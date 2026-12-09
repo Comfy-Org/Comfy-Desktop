@@ -67,6 +67,7 @@ import type { LaunchCommand } from '../../../types/sources'
 import { randomUUID } from 'node:crypto'
 import { displayLaunchUrl } from '../../cloudUrl'
 import { cloudWorkspaceUrl } from '../../cloudWorkspace'
+import { pickDeploymentForLaunch, undoDesktopDeploymentPicks } from '../../../cloud/deploymentPick'
 import type { ModelPathsOptions } from '../../models'
 import type { ActionContext, ActionResult } from './types'
 import { lastNLines, stripAnsi } from '../../stderrTail'
@@ -196,6 +197,17 @@ import {
   type ComfyFolderKind
 } from '../../startupArgFolders'
 import type { ComfyArgsSchema } from '../../comfy-args'
+
+function withCloudDeployment(url: string | undefined, deploymentId: unknown): string | undefined {
+  if (!url || typeof deploymentId !== 'string' || !deploymentId) return url
+  try {
+    const withDeployment = new URL(url)
+    withDeployment.searchParams.set('deployment', deploymentId)
+    return withDeployment.href
+  } catch {
+    return url
+  }
+}
 
 export function desktopFeatureFlags(inst: InstallationRecord): Record<string, string> {
   const flags: Record<string, string> = {
@@ -1592,19 +1604,58 @@ async function runLaunch(
       launch.pickerWorkspaceId ??
       (typeof initialPickerWorkspaceId === 'string' ? initialPickerWorkspaceId : undefined)
     let pickerWorkspaceId: string | undefined
-    do {
-      if (abort.signal.aborted) return { ok: false, cancelled: true }
-      pickerWorkspaceId = getPickerWorkspaceId()
-      try {
-        launchCmd.url = await cloudWorkspaceUrl(inst, rawUrl, pickerWorkspaceId)
-      } catch (error) {
-        if (abort.signal.aborted) return { ok: false, cancelled: true }
-        if (getPickerWorkspaceId() === pickerWorkspaceId) throw error
-      }
-    } while (getPickerWorkspaceId() !== pickerWorkspaceId)
+    const resolvePickerUrl = async (): Promise<void> => {
+      do {
+        if (abort.signal.aborted) return
+        pickerWorkspaceId = getPickerWorkspaceId()
+        try {
+          launchCmd.url = await cloudWorkspaceUrl(inst, rawUrl, pickerWorkspaceId)
+        } catch (error) {
+          if (abort.signal.aborted) return
+          if (getPickerWorkspaceId() === pickerWorkspaceId) throw error
+        }
+      } while (getPickerWorkspaceId() !== pickerWorkspaceId)
+    }
+    await resolvePickerUrl()
     if (abort.signal.aborted) return { ok: false, cancelled: true }
 
+    const requestedDeploymentId = actionData?.cloudDeploymentId
+    let launchDeploymentId: string | undefined
+    if (
+      launchCmd.url &&
+      pickerWorkspaceId &&
+      pickerWorkspaceId === initialPickerWorkspaceId &&
+      typeof requestedDeploymentId === 'string' &&
+      requestedDeploymentId
+    ) {
+      const pickedWorkspaceId = pickerWorkspaceId
+      const pickUrl = launchCmd.url
+      const stillPicked = (): boolean =>
+        !abort.signal.aborted && getPickerWorkspaceId() === pickedWorkspaceId
+      let pick = await pickDeploymentForLaunch(
+        inst,
+        pickUrl,
+        pickedWorkspaceId,
+        requestedDeploymentId,
+        stillPicked
+      )
+      while (pick === 'abandoned' && stillPicked())
+        pick = await pickDeploymentForLaunch(
+          inst,
+          pickUrl,
+          pickedWorkspaceId,
+          requestedDeploymentId,
+          stillPicked
+        )
+      if (pick !== 'abandoned' && stillPicked()) launchDeploymentId = requestedDeploymentId
+      else await resolvePickerUrl()
+    }
+    if (!launchDeploymentId && !abort.signal.aborted) {
+      await undoDesktopDeploymentPicks(inst)
+      if (getPickerWorkspaceId() !== pickerWorkspaceId) await resolvePickerUrl()
+    }
     if (_operationAborts.get(sessionId) === abort) _operationAborts.delete(sessionId)
+    if (abort.signal.aborted) return { ok: false, cancelled: true }
     const mode = _resolveLaunchMode(inst, actionData)
     _addSession(
       sessionId,
@@ -1616,13 +1667,19 @@ async function runLaunch(
     if (_onLaunch) {
       _onLaunch({
         port: launchCmd.port!,
-        url: launchCmd.url,
+        url: withCloudDeployment(launchCmd.url, launchDeploymentId),
         process: null,
         installation: inst,
         mode
       })
     }
-    return { ok: true, mode, port: launchCmd.port, url: launchCmd.url }
+    return {
+      ok: true,
+      mode,
+      port: launchCmd.port,
+      url: launchCmd.url,
+      ...(launchDeploymentId ? { cloudDeploymentId: launchDeploymentId } : {})
+    }
   }
 
   if (!fs.existsSync(launchCmd.cmd!)) {

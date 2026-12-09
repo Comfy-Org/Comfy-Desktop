@@ -59,6 +59,8 @@ export interface ComfyWindowEntry {
   constructedPartition: string | null
   firstUseMode: FirstUseMode
   titleBarText: string
+  titleBarOverride?: string | null
+  leaveConsent?: 'ask' | 'refused' | null
   sourceCategory: string | null
   previewInstallationId: string | null
   coldStartPendingReveal: boolean

@@ -94,7 +94,15 @@ export const STARTUP_OPERATIONS: ReadonlySet<string> = new Set([
   'accept',
   'bind',
   'connect',
-  'socket'
+  'socket',
+  'status_404',
+  'status_auth',
+  'status_4xx',
+  'status_5xx',
+  'status_other',
+  'redirect',
+  'oversize',
+  'invalid_body'
 ])
 
 export const STARTUP_FILES: ReadonlySet<string> = new Set([
@@ -220,8 +228,14 @@ export const PRODUCT_FIELDS: ReadonlyMap<string, FieldValue> = new Map([
   ['mutation_id', matching(HEX64)],
   ...fieldsOfType('occurred_at timestamp accepted_at', timestamp),
   ['agent_version', matching(VERSION)],
-  ...fieldsOfType('feature_flag_cohort model', matching(TOKEN)),
-  ...fieldsOfType('is_resume retryable is_blank_canvas_start has_api_nodes', bool),
+  ...fieldsOfType(
+    'feature_flag_cohort model llm_slug llm_alias_set llm_thinking llm_effort tool_idle_stop_tools repeat_guard_stop_tool',
+    matching(TOKEN)
+  ),
+  ...fieldsOfType(
+    'is_resume retryable is_blank_canvas_start has_api_nodes repeat_guard_stopped',
+    bool
+  ),
   ['entry_source', oneOf('new_tab existing_thread')],
   ['run_mode', oneOf('ask_approval auto auto_limited')],
   ['engine', oneOf('inline temporal')],
@@ -247,7 +261,7 @@ export const PRODUCT_FIELDS: ReadonlyMap<string, FieldValue> = new Map([
     )
   ],
   ...fieldsOfType(
-    'time_to_first_response_ms op_count base_version result_version apply_duration_ms duration_ms mutation_count tool_call_count input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units canvas_node_count_before canvas_node_count_after api_node_count api_node_class_count',
+    'time_to_first_response_ms op_count base_version result_version apply_duration_ms duration_ms mutation_count tool_call_count input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units priced_rounds unpriced_rounds canvas_node_count_before canvas_node_count_after api_node_count api_node_class_count tool_idle_stop_count',
     count
   )
 ])
@@ -256,12 +270,15 @@ type ProductEvent = {
   required: readonly string[]
   optional: readonly string[]
   hourlyCap: number
+  processBudget?: number
   fields?: ReadonlyMap<string, FieldValue>
 }
 
 const TURNS_PER_HOUR = 120
 
 const AGENT_MAX_RUNS_PER_TURN = 10
+
+const MODEL_ROUNDS_PER_PROCESS = 300
 
 const productEvent = (
   required: string,
@@ -301,12 +318,25 @@ export const PRODUCT_EVENTS: ReadonlyMap<string, ProductEvent> = new Map([
     'agent_turn_completed',
     productEvent(
       'session_id thread_id turn_id workflow_id',
-      'event_schema_version timestamp duration_ms mutation_count tool_call_count input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units canvas_node_count_before canvas_node_count_after is_blank_canvas_start'
+      'event_schema_version timestamp duration_ms mutation_count tool_call_count input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units canvas_node_count_before canvas_node_count_after is_blank_canvas_start tool_idle_stop_count tool_idle_stop_tools repeat_guard_stopped repeat_guard_stop_tool'
     )
   ],
   [
     'agent_turn_failed',
-    productEvent('thread_id turn_id workflow_id', 'error_class failure_stage retryable duration_ms')
+    productEvent(
+      'thread_id turn_id workflow_id',
+      'error_class failure_stage retryable duration_ms input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units priced_rounds unpriced_rounds tool_idle_stop_count tool_idle_stop_tools repeat_guard_stopped repeat_guard_stop_tool'
+    )
+  ],
+  [
+    'agent_model_round',
+    {
+      ...productEvent(
+        'thread_id turn_id',
+        'workflow_id event_schema_version llm_slug llm_alias_set llm_thinking llm_effort'
+      ),
+      processBudget: MODEL_ROUNDS_PER_PROCESS
+    }
   ],
   [
     'agent_run_submitted',
@@ -416,9 +446,11 @@ export const AUTHORING_EVENTS: ReadonlyMap<string, ProductEvent> = new Map([
 
 const PRODUCT_EVENTS_PER_PROCESS = 1500
 let productEventsThisProcess = 0
+const ownBudgetUsed = new Map<string, number>()
 
 export function _resetProductEventBudgetForTest(): void {
   productEventsThisProcess = 0
+  ownBudgetUsed.clear()
 }
 
 type AgentTapOptions = {
@@ -547,13 +579,17 @@ export function createAgentTap(opts: AgentTapOptions): {
     const parsed = parseLine(line)
     if (!parsed) return
     if (parsed !== UNKNOWN_EVENT && parsed.product) {
-      if (productEventsThisProcess >= PRODUCT_EVENTS_PER_PROCESS) return
+      const own = parsed.product.processBudget
+      const used =
+        own === undefined ? productEventsThisProcess : (ownBudgetUsed.get(parsed.event) ?? 0)
+      if (used >= (own ?? PRODUCT_EVENTS_PER_PROCESS)) return
       const bucket = rateBucket(parsed.event)
       if (bucket.count >= parsed.product.hourlyCap) return
       try {
         if (telemetry.capture(parsed.event, { ...parsed.fields, ...productContext })) {
           bucket.count++
-          productEventsThisProcess++
+          if (own === undefined) productEventsThisProcess++
+          else ownBudgetUsed.set(parsed.event, used + 1)
         }
       } catch {}
       return

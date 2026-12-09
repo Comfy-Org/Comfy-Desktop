@@ -19,6 +19,31 @@ export function huggingFaceRepoUrl(fileUrl: string): string | null {
   return `${HUGGING_FACE_ORIGIN}/${owner}/${repository}`
 }
 
+export interface HuggingFaceFileListing {
+  url: string
+  path: string
+}
+
+export function huggingFaceFileListing(fileUrl: string): HuggingFaceFileListing | null {
+  if (!isTrustedHuggingFaceUrl(fileUrl)) return null
+  const [owner, repository, route, revision, ...file] = new URL(fileUrl).pathname
+    .split('/')
+    .filter(Boolean)
+  if (!owner || !repository || route !== 'resolve' || !revision || file.length === 0) return null
+  try {
+    const folder = file
+      .slice(0, -1)
+      .map((part) => `/${part}`)
+      .join('')
+    return {
+      url: `${HUGGING_FACE_ORIGIN}/api/models/${owner}/${repository}/tree/${revision}${folder}`,
+      path: file.map(decodeURIComponent).join('/')
+    }
+  } catch {
+    return null
+  }
+}
+
 function isGatedRefusal(status: number, errorCode: string | undefined): boolean {
   return GATED_STATUS_CODES.has(status) && errorCode === GATED_ERROR_CODE
 }

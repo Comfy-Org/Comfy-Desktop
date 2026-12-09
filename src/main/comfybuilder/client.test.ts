@@ -186,7 +186,8 @@ describe('ComfyBuilderClient', () => {
           archiveRef: 'archives/one',
           archiveSha256: 'a'.repeat(64)
         }
-      ]
+      ],
+      hasCloudImage: true
     })
     await expect(client.fetchModelManifest('release/one')).resolves.toEqual({
       models: [],
@@ -325,6 +326,26 @@ describe('ComfyBuilderClient', () => {
     vi.stubGlobal('fetch', mockFetch(200, { downloadUrl: 'https://gcs/signed', expiresAt: 'x' }))
     const client = new ComfyBuilderClient({ auth: auth('t') })
     expect(await client.resolveDownloadUrl('a1')).toBe('https://gcs/signed')
+  })
+
+  it('reads which Build a release belongs to, and a Build by id', async () => {
+    const f = vi.fn(async (url: string) =>
+      url.endsWith('/v1/releases/r1')
+        ? new Response(JSON.stringify({ id: 'r1', buildId: 'b9', version: 4 }), { status: 200 })
+        : new Response(JSON.stringify({ id: 'b9', name: 'Teammate build' }), { status: 200 })
+    )
+    vi.stubGlobal('fetch', f)
+    const client = new ComfyBuilderClient({ auth: auth('t') })
+
+    await expect(client.getReleaseOwner('r1')).resolves.toEqual({ buildId: 'b9', version: 4 })
+    await expect(client.getBuild('b9')).resolves.toMatchObject({ name: 'Teammate build' })
+  })
+
+  it('refuses a release that names no Build', async () => {
+    vi.stubGlobal('fetch', mockFetch(200, { id: 'r1', version: 4 }))
+    const client = new ComfyBuilderClient({ auth: auth('t') })
+
+    await expect(client.getReleaseOwner('r1')).rejects.toMatchObject({ kind: 'server' })
   })
 
   it('lists versions from the release path', async () => {
