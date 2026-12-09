@@ -496,6 +496,48 @@ describe('undoing the build pick Desktop made when plain Comfy Cloud opens', () 
     expect(desktopPicks()).toBeUndefined()
   })
 
+  it('puts the build pick back on Stay when the undo could not save the record', async () => {
+    mocks.jar.set(PICK, { value: 'w-1|d-old', expirationDate: 1900000000 })
+    await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-build', () => true)
+    const record = desktopPicks()
+    mocks.onRecordWrite = () => {
+      mocks.onRecordWrite = null
+      throw new Error('disk full')
+    }
+    const undone = await undoDesktopDeploymentPicks(CLOUD)
+    expect(mocks.jar.get(PICK)?.value).toBe('w-1|d-old')
+
+    await reapplyDesktopDeploymentPicks(CLOUD, undone)
+
+    expect(mocks.jar.get(PICK)?.value).toBe('w-1|d-build')
+    expect(desktopPicks()).toEqual(record)
+  })
+
+  it('leaves a newer build record and the earlier pick alone on Stay', async () => {
+    mocks.jar.set(PICK, { value: 'w-1|d-old', expirationDate: 1900000000 })
+    await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-build', () => true)
+    mocks.onRecordWrite = () => {
+      mocks.onRecordWrite = null
+      throw new Error('disk full')
+    }
+    const undone = await undoDesktopDeploymentPicks(CLOUD)
+    const newer = {
+      'w-1': {
+        origin: 'https://cloud.comfy.org',
+        value: 'w-1|d-newer',
+        earlier: { value: 'w-1|d-old', expirationDate: 1900000000 }
+      }
+    }
+    mocks.records.set(CLOUD.id, { ...CLOUD, desktopDeploymentPicks: newer })
+    mocks.setCookie.mockClear()
+
+    await reapplyDesktopDeploymentPicks(CLOUD, undone)
+
+    expect(mocks.setCookie).not.toHaveBeenCalled()
+    expect(mocks.jar.get(PICK)).toEqual({ value: 'w-1|d-old', expirationDate: 1900000000 })
+    expect(desktopPicks()).toEqual(newer)
+  })
+
   it('keeps a Cloud pick made while the build record is saved on Stay', async () => {
     mocks.jar.set(PICK, { value: 'w-1|d-old', expirationDate: 1900000000 })
     await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-build', () => true)

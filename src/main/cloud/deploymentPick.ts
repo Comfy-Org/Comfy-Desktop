@@ -181,6 +181,15 @@ function isDesktopPick(value: unknown): value is DesktopDeploymentPick {
   )
 }
 
+function sameDesktopPick(a: DesktopDeploymentPick, b: DesktopDeploymentPick): boolean {
+  return (
+    a.origin === b.origin &&
+    a.value === b.value &&
+    a.earlier?.value === b.earlier?.value &&
+    a.earlier?.expirationDate === b.earlier?.expirationDate
+  )
+}
+
 function desktopPicksOf(installation: InstallationRecord | null): DesktopDeploymentPicks {
   const stored = installation?.[DESKTOP_PICKS_KEY]
   if (typeof stored !== 'object' || stored === null) return {}
@@ -304,7 +313,8 @@ export function reapplyDesktopDeploymentPicks(
     const picks = desktopPicksOf(stored)
     const reapplied: DesktopDeploymentPicks = {}
     for (const [workspaceId, pick] of Object.entries(undone)) {
-      if (picks[workspaceId]) continue
+      const recorded = picks[workspaceId]
+      if (recorded && !sameDesktopPick(recorded, pick)) continue
       const current = await savedCloudDeploymentPick(stored, pick.origin, workspaceId)
       if (current === UNREADABLE_PICK || current?.value !== pick.earlier?.value) continue
       reapplied[workspaceId] = pick
