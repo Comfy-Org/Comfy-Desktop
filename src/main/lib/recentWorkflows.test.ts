@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
   sessionWorkspace: { workspaceType: 'personal' } as Record<string, string>,
   onToken: () => {},
   fromPanel: true,
-  recentWorkflowsEnabled: true,
   openSavedWorkflow: vi.fn()
 }))
 
@@ -27,9 +26,6 @@ vi.mock('electron', () => ({
 vi.mock('../apps/openInComfy', () => ({ openSavedWorkflow: mocks.openSavedWorkflow }))
 vi.mock('../apps/localBuild', () => ({ usableLocalBuilds: async () => mocks.localBuilds }))
 vi.mock('../host/registry', () => ({ isPanelSender: () => mocks.fromPanel }))
-vi.mock('./recentWorkflowsFlag', () => ({
-  isRecentWorkflowsEnabled: async () => mocks.recentWorkflowsEnabled
-}))
 vi.mock('./i18n', () => ({ t: (key: string) => key }))
 vi.mock('../devplatform/session', () => ({
   getCloudSession: () => ({
@@ -138,7 +134,6 @@ beforeEach(async () => {
   mocks.sessionWorkspace = { workspaceType: 'personal' }
   mocks.onToken = () => {}
   mocks.fromPanel = true
-  mocks.recentWorkflowsEnabled = true
   mocks.openSavedWorkflow.mockResolvedValue({ opened: true })
   registerRecentWorkflowHandlers()
   root = await mkdtemp(path.join(tmpdir(), 'recent-workflows-'))
@@ -168,14 +163,6 @@ describe('default workflow names', () => {
 })
 
 describe('recent workflows on this computer', () => {
-  it('lists nothing while the desktop_recent_workflows flag is off', async () => {
-    const lab = await localBuild('inst-lab', 'Lab')
-    await saved(lab, 'portrait.json', 30)
-    mocks.recentWorkflowsEnabled = false
-
-    expect(await list()).toEqual([])
-  })
-
   it('lists every build’s saved workflows, newest first, subfolders included', async () => {
     const lab = await localBuild('inst-lab', 'Lab')
     const main = await localBuild('inst-main', 'Main')

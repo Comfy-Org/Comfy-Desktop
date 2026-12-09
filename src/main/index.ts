@@ -154,7 +154,6 @@ import { startWithDesktopAndOpen } from './apps/autoStartOpen'
 import { opensInDesktopWindow, stopBuildsRunningForAppsOnly } from './apps/localComfy'
 import { initWorkspaceMintSwitchFlag } from './lib/workspaceMintSwitchFlag'
 import { initManagedBuildsFlag } from './lib/managedBuildsFlag'
-import { initRecentWorkflowsFlag } from './lib/recentWorkflowsFlag'
 import { getCloudSession } from './devplatform/session'
 import { initStaffFlagTargeting } from './lib/staffFlagTargeting'
 import { initUserTier } from './lib/userTier'
@@ -1222,7 +1221,6 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     void initWorkspaceMintSwitchFlag({ distinctId: installationId })
 
     void initManagedBuildsFlag({ distinctId: installationId })
-    void initRecentWorkflowsFlag({ distinctId: installationId })
 
     getCloudSession().resumeRevocations()
 
