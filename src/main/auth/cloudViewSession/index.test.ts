@@ -1055,6 +1055,30 @@ describe('reconcileCloudViewSession across views on one partition', () => {
     }
   })
 
+  it('keeps a Cloud sign-in going for the other views when the view that asked for it closes', async () => {
+    const minted = deferred<{ kind: 'minted'; customToken: string }>()
+    h.requestWebSessionToken.mockReturnValueOnce(minted.promise)
+    const closing = fakeView({ uid: null, marker: null })
+    let closed = false
+    ;(closing.contents as unknown as { getURL: () => string }).getURL = () =>
+      closed ? 'about:blank' : CLOUD_URL
+    const staying = fakeView({ uid: null, marker: null })
+
+    const closingRun = reconcileCloudViewSession(closing.contents)
+    await vi.waitFor(() => expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1))
+    const stayingRun = reconcileCloudViewSession(staying.contents)
+    closed = true
+    minted.resolve({ kind: 'minted', customToken: 'custom-token' })
+    await Promise.all([closingRun, stayingRun])
+
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1)
+    expect(h.bindSignedInUser).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      staying.contents,
+      { via: 'desktop_web_session' }
+    )
+  })
+
   it('gives every view signing in at the same time the one refusal Cloud sent', async () => {
     h.session.fam = 'fam-shared-decline'
     h.requestWebSessionToken.mockResolvedValueOnce({ kind: 'declined', status: null })

@@ -410,10 +410,9 @@ async function obtainFirebaseSignIn(target: ViewTarget): Promise<ObtainStep> {
   const generation = session.currentAuthGeneration()
   const sub = session.currentSubject()
   const fam = session.currentGrantFamily()
-  const unchanged = (): boolean =>
-    session.currentAuthGeneration() === generation &&
-    session.currentSubject() === sub &&
-    currentOrigin(contents) === origin
+  const grantUnchanged = (): boolean =>
+    session.currentAuthGeneration() === generation && session.currentSubject() === sub
+  const unchanged = (): boolean => grantUnchanged() && currentOrigin(contents) === origin
   if (!sub) return 'done'
   if (hasActiveFirebaseSessionInjection()) return 'busy'
 
@@ -441,7 +440,7 @@ async function obtainFirebaseSignIn(target: ViewTarget): Promise<ObtainStep> {
   if (!signedIn) {
     if (isWaitingOutDecline(sub, fam)) return 'done'
     const minted = await sharedMint(key, contents, () =>
-      mintFirebaseSignIn(target, accessToken, sub, fam, key, unchanged)
+      mintFirebaseSignIn(target, accessToken, sub, fam, key, grantUnchanged)
     )
     if (minted === 'stop') return 'done'
     signedIn = minted
