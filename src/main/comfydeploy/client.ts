@@ -40,6 +40,7 @@ export interface DeploymentDetail extends DeploymentSummary {
   computeConfig?: DeploymentComputeConfig
   editor?: boolean
   revision?: number | null
+  pendingUpdate?: { releaseId?: string } | null
 }
 
 export interface ComputeCatalogGpu {

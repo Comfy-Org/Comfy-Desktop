@@ -100,6 +100,7 @@ const UPDATE_OUTCOME_MESSAGES: Record<Exclude<CloudBuildUpdateOutcome, 'updated'
   'not-newer': NOT_NEWER_MESSAGE,
   'other-build': 'Unknown Cloud build.',
   'not-deployable': 'That version isn’t ready to deploy yet.',
+  'in-progress': 'This deployment is already updating.',
   'unknown-state': UNKNOWN_FAILURE_MESSAGE,
   'stale-session': 'Your workspace changed. Try again.'
 }

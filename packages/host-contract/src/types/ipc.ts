@@ -122,7 +122,15 @@ export interface DevPlatformCloudBuildUpdate {
   version: number
 }
 
+export interface DevPlatformCloudBuildPendingUpdate {
+  releaseId: string
+  version?: number
+}
+
 export interface DevPlatformCloudBuildDetails {
+  releaseId: string
+  updateChecked: boolean
+  pendingUpdate?: DevPlatformCloudBuildPendingUpdate
   comfyuiVersion?: string
   torchVersion?: string
   cudaVersion?: string

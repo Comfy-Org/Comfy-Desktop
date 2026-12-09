@@ -109,8 +109,20 @@ export async function loadCloudBuildDetails(
     ? baseImages?.find((candidate) => candidate.id === definition.baseImage)
     : undefined
   const comfyuiVersion = comfyVersionLabel(definition?.baseComfyVersion)
-  const update = versions ? newerVersion(versions, owner.version) : undefined
+  const pendingReleaseId = deployment.pendingUpdate?.releaseId
+  const pendingVersion = versions?.find((version) => version.id === pendingReleaseId)?.version
+  const update = versions && !pendingReleaseId ? newerVersion(versions, owner.version) : undefined
   return {
+    releaseId: deployment.releaseId,
+    updateChecked: versions !== null && owner.version !== undefined,
+    ...(pendingReleaseId
+      ? {
+          pendingUpdate: {
+            releaseId: pendingReleaseId,
+            ...(pendingVersion !== undefined ? { version: pendingVersion } : {})
+          }
+        }
+      : {}),
     ...(comfyuiVersion ? { comfyuiVersion } : {}),
     ...(image?.torch ? { torchVersion: image.torch } : {}),
     ...(image?.cuda ? { cudaVersion: image.cuda } : {}),
@@ -158,6 +170,7 @@ export async function updateCloudBuild(
 ): Promise<CloudBuildUpdateOutcome> {
   const deployment = await deploy.getDeployment(deploymentId)
   if (typeof deployment.revision !== 'number') return 'unknown-state'
+  if (deployment.pendingUpdate) return 'in-progress'
   const current = await withoutBuilderDetail(builder.getReleaseOwner(deployment.releaseId))
   const versions = await withoutBuilderDetail(builder.listVersions(current.buildId))
   const target = versions.find((version) => version.id === releaseId)

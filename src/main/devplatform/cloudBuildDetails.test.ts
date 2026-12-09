@@ -111,6 +111,8 @@ describe('cloud build details', () => {
 
   it('puts versions, spend, settings and the update together', async () => {
     await expect(loadCloudBuildDetails(builder(), deploy(), 'd1')).resolves.toEqual({
+      releaseId: 'r2',
+      updateChecked: true,
       comfyuiVersion: 'v0.3.76',
       torchVersion: '2.8.0',
       cudaVersion: '12.8',
@@ -127,6 +129,24 @@ describe('cloud build details', () => {
       },
       update: { releaseId: 'r3', version: 3 }
     })
+  })
+
+  it('reports a running update instead of offering another', async () => {
+    const details = await loadCloudBuildDetails(
+      builder(),
+      deploy(deployment({ pendingUpdate: { releaseId: 'r3' } })),
+      'd1'
+    )
+    expect(details.pendingUpdate).toEqual({ releaseId: 'r3', version: 3 })
+    expect(details.update).toBeUndefined()
+  })
+
+  it('says the update check did not happen when versions could not be read', async () => {
+    const b = builder()
+    b.listVersions.mockRejectedValueOnce(new Error('down'))
+    const details = await loadCloudBuildDetails(b, deploy(), 'd1')
+    expect(details.updateChecked).toBe(false)
+    expect(details.update).toBeUndefined()
   })
 
   it('leaves out what it could not read instead of failing the page', async () => {
@@ -181,6 +201,12 @@ describe('cloud build details', () => {
     const d = deploy()
     d.getDeployment.mockResolvedValueOnce(deployment({ revision: null }))
     await expect(updateCloudBuild(builder(), d, 'd1', 'r3')).resolves.toBe('unknown-state')
+    expect(d.moveDeployment).not.toHaveBeenCalled()
+  })
+
+  it('refuses while another update is running', async () => {
+    const d = deploy(deployment({ pendingUpdate: { releaseId: 'r3' } }))
+    await expect(updateCloudBuild(builder(), d, 'd1', 'r3')).resolves.toBe('in-progress')
     expect(d.moveDeployment).not.toHaveBeenCalled()
   })
 
