@@ -12,7 +12,7 @@ Most Desktop screens are not in this repo. They come from the npm package `@comf
 | The data and calls between a screen and Electron (the host contract) | this repo, `packages/host-contract` |
 
 - If a screen's files are not under `src/renderer`, the screen lives in shell-ui. Change it in platform, and never add a copy here.
-- When a screen needs new data from Electron, land the host-contract change here first. Platform CI builds shell-ui against this repo's `main`.
+- When a screen needs new data from Electron, land the host-contract change here first. Platform reads the host contract from a pinned commit of this repo (the `@comfyorg/desktop-host-contract` line in its `pnpm-workspace.yaml`), so the platform PR moves that pin to the merged commit. Platform CI then builds this repo's `main` against the new shell-ui.
 - To see a platform change in Desktop, run `pnpm link <platform checkout>/packages/shell-ui` and then `pnpm run dev`. Use `pnpm run preview` to see it in a browser. Never commit the link.
 - A merged shell-ui change reaches Desktop only after two more PRs merge. First, platform's release PR (`chore: release shell-ui X.Y.Z`) publishes the version. Then a PR here moves `@comfyorg/shell-ui` to that version in `package.json` and `pnpm-lock.yaml`.
 
