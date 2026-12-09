@@ -7,7 +7,8 @@ import {
   injectFirebaseSession,
   isFirebaseSessionInjectionRecordOwnedBy,
   releaseFirebaseSessionInjection,
-  WEB_SESSION_CREATE_TIMEOUT_MS
+  WEB_SESSION_CREATE_TIMEOUT_MS,
+  whenNoFirebaseSessionInjection
 } from './inject'
 import { INJECTION_OWNER_KEY } from './injectScript'
 import { runOnPartition, trackPartitionCleanup } from './partitionCoordinator'
@@ -350,6 +351,22 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 describe('injectFirebaseSession', () => {
+  it('tells a waiting sign-in when the running one ends, not when it is replaced', async () => {
+    const { electron } = fakeContents()
+    const ended = vi.fn()
+
+    const first = beginFirebaseSessionInjection(electron)
+    void whenNoFirebaseSessionInjection().then(ended)
+    const second = beginFirebaseSessionInjection(electron)
+    releaseFirebaseSessionInjection(first)
+    await Promise.resolve()
+    expect(ended).not.toHaveBeenCalled()
+
+    releaseFirebaseSessionInjection(second)
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce())
+    await expect(whenNoFirebaseSessionInjection()).resolves.toBeUndefined()
+  })
+
   it('executes on the captured main frame and invalidates it when superseded', async () => {
     const { frame, electron } = fakeContents()
 

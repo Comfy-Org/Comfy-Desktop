@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import type { WebContents } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type * as InjectModule from '../firebaseBridge/inject'
 import type { DesktopIdentity } from './index'
 import type { CloudViewAuthState, DesktopSessionMarker } from './pageState'
 import { DESKTOP_SESSION_MARKER_KEY, serializeMarker } from './pageState'
@@ -23,6 +24,7 @@ const h = vi.hoisted(() => ({
   injectFirebaseSession: vi.fn(),
   releaseFirebaseSessionInjection: vi.fn(),
   hasActiveFirebaseSessionInjection: vi.fn(() => false),
+  whenNoFirebaseSessionInjection: vi.fn(() => Promise.resolve()),
   bindSignedInUser: vi.fn(),
   keepsTokensInOsKeychain: vi.fn(() => true)
 }))
@@ -58,7 +60,8 @@ vi.mock('../firebaseBridge/inject', () => ({
   beginFirebaseSessionInjection: h.beginFirebaseSessionInjection,
   injectFirebaseSession: h.injectFirebaseSession,
   releaseFirebaseSessionInjection: h.releaseFirebaseSessionInjection,
-  hasActiveFirebaseSessionInjection: h.hasActiveFirebaseSessionInjection
+  hasActiveFirebaseSessionInjection: h.hasActiveFirebaseSessionInjection,
+  whenNoFirebaseSessionInjection: h.whenNoFirebaseSessionInjection
 }))
 
 vi.mock('../firebaseBridge/flowShared', () => ({ bindSignedInUser: h.bindSignedInUser }))
@@ -943,6 +946,60 @@ describe('reconcileCloudViewSession across views on one partition', () => {
 
     expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1)
     expect(h.injectFirebaseSession).toHaveBeenCalledTimes(1)
+  })
+
+  it('signs a second view in once the first view on another partition finished its own sign-in', async () => {
+    const realGuard = await vi.importActual<typeof InjectModule>('../firebaseBridge/inject')
+    h.beginFirebaseSessionInjection.mockImplementation(((contents: WebContents) =>
+      realGuard.beginFirebaseSessionInjection(contents)) as never)
+    h.releaseFirebaseSessionInjection.mockImplementation(((
+      injection: Parameters<typeof realGuard.releaseFirebaseSessionInjection>[0]
+    ) => realGuard.releaseFirebaseSessionInjection(injection)) as never)
+    h.hasActiveFirebaseSessionInjection.mockImplementation(() =>
+      realGuard.hasActiveFirebaseSessionInjection()
+    )
+    h.whenNoFirebaseSessionInjection.mockImplementation(() =>
+      realGuard.whenNoFirebaseSessionInjection()
+    )
+    try {
+      const firstInjection = deferred<string>()
+      h.injectFirebaseSession
+        .mockImplementationOnce(() => firstInjection.promise)
+        .mockResolvedValueOnce('injected')
+      const first = fakeView({ uid: null, marker: null })
+      const second = fakeView({ uid: null, marker: null })
+
+      const firstRun = reconcileCloudViewSession(first.contents)
+      await vi.waitFor(() => expect(h.injectFirebaseSession).toHaveBeenCalledTimes(1))
+      const secondRun = reconcileCloudViewSession(second.contents)
+      await vi.waitFor(() => expect(h.whenNoFirebaseSessionInjection).toHaveBeenCalled())
+      expect(h.injectFirebaseSession).toHaveBeenCalledTimes(1)
+
+      firstInjection.resolve('injected')
+      await Promise.all([firstRun, secondRun])
+
+      expect(h.injectFirebaseSession).toHaveBeenCalledTimes(2)
+      expect(h.bindSignedInUser).toHaveBeenCalledWith(expect.anything(), first.contents, {
+        via: 'desktop_web_session'
+      })
+      expect(h.bindSignedInUser).toHaveBeenCalledWith(expect.anything(), second.contents, {
+        via: 'desktop_web_session'
+      })
+    } finally {
+      h.beginFirebaseSessionInjection.mockImplementation(() => ({ token: 'injection' }))
+      h.releaseFirebaseSessionInjection.mockImplementation(() => {})
+      h.hasActiveFirebaseSessionInjection.mockImplementation(() => false)
+      h.whenNoFirebaseSessionInjection.mockImplementation(() => Promise.resolve())
+    }
+  })
+
+  it('gives up waiting for another view sign-in after a few tries', async () => {
+    h.hasActiveFirebaseSessionInjection.mockReturnValue(true)
+
+    await reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)
+
+    expect(h.whenNoFirebaseSessionInjection).toHaveBeenCalledTimes(3)
+    expect(h.injectFirebaseSession).not.toHaveBeenCalled()
   })
 
   it('signs in views on separate partitions independently', async () => {

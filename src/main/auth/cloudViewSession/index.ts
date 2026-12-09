@@ -18,7 +18,8 @@ import {
   hasActiveFirebaseSessionInjection,
   injectFirebaseSession,
   type InjectOutcome,
-  releaseFirebaseSessionInjection
+  releaseFirebaseSessionInjection,
+  whenNoFirebaseSessionInjection
 } from '../firebaseBridge/inject'
 import {
   claimPartitionSignIn,
@@ -45,6 +46,7 @@ export const CLOUD_VIEW_SESSION_EVENT = 'comfy.desktop.auth.cloud_view_session'
 
 const PROD_CLOUD_ORIGIN = 'https://cloud.comfy.org'
 const MAX_SUPERSEDED_RETRIES = 3
+const MAX_BUSY_RETRIES = 3
 const DECLINE_RETRY_MS = 5 * 60_000
 const LASTING_DECLINE_RETRY_MS = 60 * 60_000
 const ENDPOINT_MISSING_STATUS = 404
@@ -268,17 +270,19 @@ async function injectIntoSignedOutView(
   }
 }
 
-async function signInView(target: ViewTarget): Promise<void> {
+type SignInStep = 'done' | 'busy'
+
+async function signInView(target: ViewTarget): Promise<SignInStep> {
   const release = claimPartitionSignIn(target.contents)
-  if (!release) return
+  if (!release) return 'done'
   try {
-    await signInClaimedView(target)
+    return await signInClaimedView(target)
   } finally {
     release()
   }
 }
 
-async function signInClaimedView(target: ViewTarget): Promise<void> {
+async function signInClaimedView(target: ViewTarget): Promise<SignInStep> {
   const { contents, origin, env } = target
   const session = getCloudSession()
   const generation = session.currentAuthGeneration()
@@ -288,17 +292,18 @@ async function signInClaimedView(target: ViewTarget): Promise<void> {
     session.currentAuthGeneration() === generation &&
     session.currentSubject() === sub &&
     currentOrigin(contents) === origin
-  if (!sub || isWaitingOutDecline(sub, fam) || hasActiveFirebaseSessionInjection()) return
+  if (!sub || isWaitingOutDecline(sub, fam)) return 'done'
+  if (hasActiveFirebaseSessionInjection()) return 'busy'
 
   const accessToken = await session.getGrantAccessToken()
-  if (!accessToken || !unchanged()) return
+  if (!accessToken || !unchanged()) return 'done'
   if (!holdsWebSessionScope(accessToken)) {
     reportOncePerGrant('scope_missing', sub, fam)
-    return
+    return 'done'
   }
   if (!keepsTokensInOsKeychain()) {
     reportOncePerGrant('weak_storage', sub, fam)
-    return
+    return 'done'
   }
 
   const minted = await requestWebSessionToken(accessToken)
@@ -308,36 +313,39 @@ async function signInClaimedView(target: ViewTarget): Promise<void> {
       Date.now() + declineRetryMs(minted.status, minted.code)
     )
     reportOncePerGrant('declined', sub, fam, declinedReport(minted.status, minted.code))
-    return
+    return 'done'
   }
-  if (!unchanged()) return
+  if (!unchanged()) return 'done'
 
   await waitForSignOutToAge(contents)
   const config = getFirebaseConfig(env)
   const signIn = await signInWithCustomToken(config.apiKey, minted.customToken)
   const account = await lookupAccount(config.apiKey, signIn.idToken)
   const user = buildPersistedUserFromCustomToken(config, signIn, account)
-  if (!unchanged() || hasActiveFirebaseSessionInjection()) return
+  if (!unchanged()) return 'done'
+  if (hasActiveFirebaseSessionInjection()) return 'busy'
 
   const marker: DesktopSessionMarker = { v: 1, uid: account.localId, sub, fam, state: 'active' }
   const injected = await injectIntoSignedOutView(target, user, marker)
   if (injected === UNSETTLED) {
     reportPageScriptTimeout()
-    return
+    return 'done'
   }
   if (injected === 'marker_unsaved') {
     report('marker_unsaved')
-    return
+    return 'done'
   }
   if (injected !== 'injected') {
     report('kept_existing')
-    return
+    return 'done'
   }
   bindSignedInUser(user, contents, { via: 'desktop_web_session' })
   report('signed_in')
+  return 'done'
 }
 
 type SettledStep = 'done' | 'sign_in' | 'superseded'
+type ReconcileStep = SettledStep | 'busy'
 
 async function removeDesktopSession(
   { contents, origin, apiKey }: ViewTarget,
@@ -381,7 +389,7 @@ async function settleOnPartition(target: ViewTarget): Promise<SettledStep> {
   }
 }
 
-async function reconcileOnce(contents: WebContents): Promise<SettledStep> {
+async function reconcileOnce(contents: WebContents): Promise<ReconcileStep> {
   if (contents.isDestroyed() || !isTrustedCloudUrl(contents.getURL())) return 'done'
   const expected = issuerOrigin()
   const origin = currentOrigin(contents)
@@ -390,7 +398,7 @@ async function reconcileOnce(contents: WebContents): Promise<SettledStep> {
   const target: ViewTarget = { contents, origin, apiKey: getFirebaseConfig(env).apiKey, env }
 
   const step = await runOnPartition(contents, () => settleOnPartition(target))
-  if (step === 'sign_in') await signInView(target)
+  if (step === 'sign_in' && (await signInView(target)) === 'busy') return 'busy'
   return step
 }
 
@@ -405,6 +413,7 @@ export async function reconcileCloudViewSession(contents: WebContents): Promise<
   const run = { again: true }
   running.set(contents, run)
   let supersededRetries = 0
+  let busyRetries = 0
   try {
     while (run.again && !contents.isDestroyed()) {
       run.again = false
@@ -412,6 +421,11 @@ export async function reconcileCloudViewSession(contents: WebContents): Promise<
         const step = await reconcileOnce(contents)
         if (step === 'superseded' && supersededRetries < MAX_SUPERSEDED_RETRIES) {
           supersededRetries += 1
+          run.again = true
+        }
+        if (step === 'busy' && busyRetries < MAX_BUSY_RETRIES) {
+          busyRetries += 1
+          await settledWithin(whenNoFirebaseSessionInjection(), PARTITION_LOCK_TIMEOUT_MS)
           run.again = true
         }
       } catch (err) {

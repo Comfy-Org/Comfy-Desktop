@@ -26,6 +26,7 @@ export interface FirebaseSessionInjection {
 }
 
 let activeInjection: FirebaseSessionInjection | null = null
+const injectionIdleWaiters = new Set<() => void>()
 
 function setInjectionOwnerScript(token: string | null): string {
   return `globalThis[${JSON.stringify(INJECTION_OWNER_KEY)}] = ${JSON.stringify(token)}`
@@ -67,6 +68,14 @@ export function releaseFirebaseSessionInjection(injection: FirebaseSessionInject
   if (activeInjection !== injection) return
   activeInjection = null
   invalidateInjection(injection)
+  const waiters = [...injectionIdleWaiters]
+  injectionIdleWaiters.clear()
+  for (const resolve of waiters) resolve()
+}
+
+export function whenNoFirebaseSessionInjection(): Promise<void> {
+  if (activeInjection === null) return Promise.resolve()
+  return new Promise((resolve) => injectionIdleWaiters.add(resolve))
 }
 
 export function hasActiveFirebaseSessionInjection(): boolean {
