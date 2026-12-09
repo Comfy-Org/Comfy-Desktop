@@ -11,6 +11,7 @@ import { navigatorFor } from '../host/buildNavigator'
 import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
 import {
   presetCloudDeploymentPick,
+  rememberDesktopDeploymentPick,
   restoreCloudDeploymentPick,
   savedCloudDeploymentPick,
   UNREADABLE_PICK,
@@ -621,18 +622,49 @@ async function moveOpenWindowToDeployment(
   deploymentId: string,
   deploymentTitle: string | null,
   savedPick: EarlierDeploymentPick
-): Promise<void> {
+): Promise<LeaveOutcome> {
   const outcome = await leaveForDeployment(
     entry,
     deploymentPageUrl(launchUrl, workspaceId, deploymentId)
   )
-  if (outcome === 'superseded') return
+  if (outcome === 'superseded') return outcome
   if (outcome === 'stayed') {
     await restoreCloudDeploymentPick(inst, launchUrl, workspaceId, savedPick)
-    return
+    return outcome
   }
   entry.comfyUrl = workspaceLaunchUrl(launchUrl, workspaceId)
   setTitleOverride(entry, deploymentTitle, inst.name)
+  return outcome
+}
+
+type DeploymentWindow = LeaveOutcome | 'opened' | 'no-window'
+
+async function showDeploymentInCloudWindow(
+  inst: InstallationRecord,
+  launchUrl: string,
+  workspaceId: string,
+  deploymentId: string,
+  deploymentTitle: string | null,
+  savedPick: EarlierDeploymentPick
+): Promise<DeploymentWindow> {
+  const windowWasOpen = liveEntry(inst.id) !== null
+  const entry = await windowFor(inst.id, deploymentPageUrl(launchUrl, workspaceId, deploymentId))
+  if (!entry) return 'no-window'
+  bringForward(entry)
+  if (windowWasOpen) {
+    return moveOpenWindowToDeployment(
+      inst,
+      entry,
+      launchUrl,
+      workspaceId,
+      deploymentId,
+      deploymentTitle,
+      savedPick
+    )
+  }
+  entry.comfyUrl = workspaceLaunchUrl(launchUrl, workspaceId)
+  setTitleOverride(entry, deploymentTitle, inst.name)
+  return 'opened'
 }
 
 async function openDeploymentInCloudWindow(
@@ -643,28 +675,21 @@ async function openDeploymentInCloudWindow(
   deploymentTitle: string | null
 ): Promise<boolean> {
   const savedPick = await savedCloudDeploymentPick(inst, launchUrl, workspaceId)
-  if (savedPick !== UNREADABLE_PICK) {
-    await presetCloudDeploymentPick(inst, launchUrl, workspaceId, deploymentId)
+  const picked =
+    savedPick !== UNREADABLE_PICK &&
+    (await presetCloudDeploymentPick(inst, launchUrl, workspaceId, deploymentId))
+  const shown = await showDeploymentInCloudWindow(
+    inst,
+    launchUrl,
+    workspaceId,
+    deploymentId,
+    deploymentTitle,
+    savedPick
+  )
+  if (picked && shown !== 'stayed') {
+    await rememberDesktopDeploymentPick(inst, launchUrl, workspaceId, deploymentId, savedPick)
   }
-  const windowWasOpen = liveEntry(inst.id) !== null
-  const entry = await windowFor(inst.id, deploymentPageUrl(launchUrl, workspaceId, deploymentId))
-  if (!entry) return false
-  bringForward(entry)
-  if (windowWasOpen) {
-    await moveOpenWindowToDeployment(
-      inst,
-      entry,
-      launchUrl,
-      workspaceId,
-      deploymentId,
-      deploymentTitle,
-      savedPick
-    )
-    return true
-  }
-  entry.comfyUrl = workspaceLaunchUrl(launchUrl, workspaceId)
-  setTitleOverride(entry, deploymentTitle, inst.name)
-  return true
+  return shown !== 'no-window'
 }
 
 export function openCloudDeployment(

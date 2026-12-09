@@ -1,6 +1,7 @@
 import type { WebContents } from 'electron'
 import { get as getInstallation, type InstallationRecord } from '../installations'
 import { getCloudSession } from '../devplatform/session'
+import { undoDesktopDeploymentPicks } from '../cloud/deploymentPick'
 import { navigatorFor, type NavigationResult } from '../host/buildNavigator'
 import type { ComfyWindowEntry } from '../host/registry'
 import { setTitleOverride } from '../host/titleOverride'
@@ -16,6 +17,7 @@ import { isTrustedCloudUrl } from './trustedCloudUrl'
 
 const pendingWorkspaceSyncs = new WeakMap<ComfyWindowEntry, Promise<boolean>>()
 const failedWorkspaceLoads = new WeakSet<WebContents>()
+const pagesOnUndonePick = new WeakSet<WebContents>()
 const CLOUD_TAB_WORKSPACE_KEY = 'Comfy.Workspace.Current'
 const CLOUD_TAB_SWITCH_TARGET_KEY = 'Comfy.Workspace.SwitchTargetId'
 
@@ -118,10 +120,13 @@ async function navigateToSelectedWorkspace(
     entry.installationId === installationId &&
     entry.comfyUrl === previousUrl
 
+  if (await undoDesktopDeploymentPicks(installation)) pagesOnUndonePick.add(contents)
   const nextUrl = await cloudWorkspaceUrl(installation, previousUrl, pickerWorkspaceId)
   if (!isLatest() || !stillAttached()) return false
   const sameLaunchUrl = nextUrl === previousUrl
+  const leavesUndonePick = pagesOnUndonePick.has(contents)
   const keepPage =
+    !leavesUndonePick &&
     !failedWorkspaceLoads.has(contents) &&
     (await canKeepCloudPage(contents, nextUrl, sameLaunchUrl))
   if (!isLatest() || !stillAttached()) return false
@@ -142,8 +147,11 @@ async function navigateToSelectedWorkspace(
   }
 
   failedWorkspaceLoads.delete(contents)
+  pagesOnUndonePick.delete(contents)
   entry.comfyUrl = nextUrl
-  if (!sameLaunchUrl && entry.titleBarOverride) setTitleOverride(entry, null, installation.name)
+  if ((!sameLaunchUrl || leavesUndonePick) && entry.titleBarOverride) {
+    setTitleOverride(entry, null, installation.name)
+  }
   return true
 }
 
