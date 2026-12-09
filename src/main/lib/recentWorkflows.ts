@@ -25,6 +25,7 @@ import { launchUserDirectory } from './comfyDbLock'
 import { isSavedGraphWorkflow } from './embeddedWorkflow'
 import * as i18n from './i18n'
 import { findComfyUIDir } from './migrate'
+import { isRecentWorkflowsEnabled } from './recentWorkflowsFlag'
 import { parseArgs } from './util'
 
 export const RECENT_WORKFLOW_CHANNELS = {
@@ -123,6 +124,12 @@ async function listSavedFiles(root: string): Promise<SavedFile[]> {
 function titleOf(savedPath: string): string {
   const base = savedPath.split('/').pop() ?? savedPath
   return base.slice(0, base.length - WORKFLOW_EXT.length) || base
+}
+
+const DEFAULT_WORKFLOW_NAME = /^Unsaved Workflow( \(\d+\))?$/i
+
+export function hasDefaultName(workflow: Pick<RecentWorkflow, 'title'>): boolean {
+  return DEFAULT_WORKFLOW_NAME.test(workflow.title.trim())
 }
 
 function toRecent(
@@ -275,7 +282,8 @@ export async function listRecentWorkflows(
     cloudRecents(buildIds, identity, session, subject)
   ])
   if (session.currentSubject() !== subject) return []
-  return newestFirst([...local, ...cloud], RECENT_WORKFLOW_LIMIT)
+  const named = [...local, ...cloud].filter((workflow) => !hasDefaultName(workflow))
+  return newestFirst(named, RECENT_WORKFLOW_LIMIT)
 }
 
 const READ_WITHOUT_FOLLOWING =
@@ -381,7 +389,8 @@ export async function openRecentWorkflow(raw: unknown): Promise<CatalogWorkflowL
 export function registerRecentWorkflowHandlers(): void {
   ipcMain.handle(
     RECENT_WORKFLOW_CHANNELS.list,
-    (event, buildIds: unknown, workspaceId: unknown) => {
+    async (event, buildIds: unknown, workspaceId: unknown) => {
+      if (!(await isRecentWorkflowsEnabled())) return []
       const workspace = readWorkspaceId(workspaceId)
       return isPanelSender(event.sender) && workspace
         ? listRecentWorkflows(readBuildIds(buildIds), workspace)

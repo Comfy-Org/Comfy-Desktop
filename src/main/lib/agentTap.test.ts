@@ -982,6 +982,19 @@ describe('agentTap product events', () => {
     expect(captured[0]?.ctx).toMatchObject({ engine: 'unknown', run_mode: 'auto' })
   })
 
+  it('forwards the sign-in failure credential diagnostics on agent_turn_failed', () => {
+    ingest(
+      relayed(
+        `[agent-event] agent_turn_failed thread_id=${THREAD} turn_id=${TURN} workflow_id=${WORKFLOW} error_class=model_failed failure_stage=auth auth_credential_age_s=1805 auth_credential_expired=true`
+      )
+    )
+    expect(captured).toHaveLength(1)
+    expect(captured[0]?.ctx).toMatchObject({
+      auth_credential_age_s: 1805,
+      auth_credential_expired: true
+    })
+  })
+
   it('keeps all-digit ids and the schema version as strings', () => {
     ingest(
       relayed(
