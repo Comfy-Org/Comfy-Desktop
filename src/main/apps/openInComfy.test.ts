@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   syncCloudWindowWorkspace: vi.fn(),
   maximizeIfPendingReveal: vi.fn(),
   presetPick: vi.fn(async () => true),
+  signInBeforeOpen: vi.fn(async () => {}),
   deploymentWindows: [] as unknown[],
   openDeploymentWindow: vi.fn(),
   launchUrl: 'https://cloud.comfy.org/' as string | null,
@@ -45,6 +46,9 @@ vi.mock('../lib/cloudWorkspace', () => ({
 vi.mock('../cloud/deploymentPick', () => ({
   isPlainCloudId: (id: string) => /^[A-Za-z0-9_-]{1,128}$/.test(id),
   presetDeploymentPickInPartition: mocks.presetPick
+}))
+vi.mock('../cloud/deploymentSignIn', () => ({
+  signInPartitionBeforeOpen: mocks.signInBeforeOpen
 }))
 vi.mock('../host/panelView', () => ({ setActivePanel: mocks.setActivePanel }))
 vi.mock('../host/registry', () => ({
@@ -1234,10 +1238,13 @@ describe('opening a Cloud deployment in its own window', () => {
     setCloudDeploymentWindowOpener(null)
   })
 
-  it('opens the deployment in a new window with its own browser session, after picking it there', async () => {
+  it('opens the deployment in a new window with its own browser session, after picking it and signing in there', async () => {
     mocks.presetPick.mockImplementationOnce(async () => {
       mocks.steps.push('pick')
       return true
+    })
+    mocks.signInBeforeOpen.mockImplementationOnce(async () => {
+      mocks.steps.push('sign in')
     })
 
     expect(await openCloudDeployment('ws-1', 'd1', 'Portrait studio')).toBe(true)
@@ -1255,7 +1262,8 @@ describe('opening a Cloud deployment in its own window', () => {
       deploymentId: 'd1',
       partition: 'cloud-deployment-d1'
     })
-    expect(mocks.steps).toEqual(['pick', 'window d1'])
+    expect(mocks.signInBeforeOpen).toHaveBeenCalledExactlyOnceWith('cloud-deployment-d1', pageUrl)
+    expect(mocks.steps).toEqual(['pick', 'sign in', 'window d1'])
     const window = mocks.deploymentWindows[0] as FakeWindow
     expect(window.shown).toBe(true)
     expect(window.titleBarText).toBe('Portrait studio')

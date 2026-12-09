@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   emit: vi.fn(),
   requestWebSessionToken: vi.fn(),
   signInWithCustomToken: vi.fn(),
+  refreshFirebaseIdToken: vi.fn(),
   lookupAccount: vi.fn(),
   buildPersistedUserFromCustomToken: vi.fn(),
   beginFirebaseSessionInjection: vi.fn(() => ({ token: 'injection' })),
@@ -52,6 +53,7 @@ vi.mock('./storageStrength', () => ({ keepsTokensInOsKeychain: h.keepsTokensInOs
 
 vi.mock('../desktopLoginCode/customTokenSignIn', () => ({
   signInWithCustomToken: h.signInWithCustomToken,
+  refreshFirebaseIdToken: h.refreshFirebaseIdToken,
   lookupAccount: h.lookupAccount,
   buildPersistedUserFromCustomToken: h.buildPersistedUserFromCustomToken
 }))
@@ -66,8 +68,12 @@ vi.mock('../firebaseBridge/inject', () => ({
 
 vi.mock('../firebaseBridge/flowShared', () => ({ bindSignedInUser: h.bindSignedInUser }))
 
-const { CLOUD_VIEW_SESSION_EVENT, decideCloudViewSession, reconcileCloudViewSession } =
-  await import('./index')
+const {
+  _resetForTest,
+  CLOUD_VIEW_SESSION_EVENT,
+  decideCloudViewSession,
+  reconcileCloudViewSession
+} = await import('./index')
 const { PARTITION_LOCK_TIMEOUT_MS, preemptPartitionCleanup } =
   await import('../firebaseBridge/partitionCoordinator')
 
@@ -193,6 +199,7 @@ function outcomes(): unknown[] {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  _resetForTest()
   h.session.signedIn = true
   h.session.sub = 'desktop-sub'
   h.session.fam = 'fam-1'
@@ -201,6 +208,11 @@ beforeEach(() => {
   h.requestWebSessionToken.mockResolvedValue({ kind: 'minted', customToken: 'custom-token' })
   h.signInWithCustomToken.mockResolvedValue({
     idToken: 'id',
+    refreshToken: 'rt',
+    expiresIn: '3600'
+  })
+  h.refreshFirebaseIdToken.mockResolvedValue({
+    idToken: 'refreshed-id',
     refreshToken: 'rt',
     expiresIn: '3600'
   })
@@ -1008,6 +1020,70 @@ describe('reconcileCloudViewSession across views on one partition', () => {
       reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)
     ])
 
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('reconcileCloudViewSession reusing the Firebase sign-in', () => {
+  it('signs a second view in with the sign-in it already has, without asking Cloud again', async () => {
+    await reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)
+    const second = fakeView({ uid: null, marker: null }, { partition: {} })
+    await reconcileCloudViewSession(second.contents)
+
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1)
+    expect(h.refreshFirebaseIdToken).toHaveBeenCalledWith(expect.any(String), 'rt')
+    expect(h.buildPersistedUserFromCustomToken).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { idToken: 'refreshed-id', refreshToken: 'rt', expiresIn: '3600' },
+      { localId: 'desktop-uid' }
+    )
+    expect(h.injectFirebaseSession).toHaveBeenCalledTimes(2)
+    expect(outcomes()).toEqual([{ outcome: 'signed_in' }, { outcome: 'signed_in' }])
+  })
+
+  it('signs more views in than Cloud allows sign-ins an hour with one Cloud sign-in', async () => {
+    for (let view = 0; view < 12; view += 1) {
+      await reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)
+    }
+
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1)
+    expect(h.injectFirebaseSession).toHaveBeenCalledTimes(12)
+  })
+
+  it('asks Cloud again when the held sign-in can no longer refresh', async () => {
+    await reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)
+    h.refreshFirebaseIdToken.mockRejectedValueOnce(new Error('securetoken 400'))
+
+    await reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)
+
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(2)
+    expect(h.injectFirebaseSession).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks Cloud again once Desktop holds a new grant', async () => {
+    await reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)
+    h.session.fam = 'fam-2'
+    h.session.generation = 2
+
+    await reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)
+
+    expect(h.refreshFirebaseIdToken).not.toHaveBeenCalled()
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops the held sign-in once a view signs its Desktop session out', async () => {
+    await reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)
+    h.session.signedIn = false
+    await reconcileCloudViewSession(
+      fakeView({ uid: 'desktop-uid', marker: serializeMarker(marker()) }).contents
+    )
+    h.session.signedIn = true
+
+    await reconcileCloudViewSession(
+      fakeView({ uid: null, marker: null }, { partition: {} }).contents
+    )
+
+    expect(h.refreshFirebaseIdToken).not.toHaveBeenCalled()
     expect(h.requestWebSessionToken).toHaveBeenCalledTimes(2)
   })
 })

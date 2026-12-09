@@ -8,7 +8,9 @@ import * as mainTelemetry from '../../lib/telemetry'
 import { isTrustedCloudUrl } from '../../lib/trustedCloudUrl'
 import {
   buildPersistedUserFromCustomToken,
+  type LookedUpAccount,
   lookupAccount,
+  refreshFirebaseIdToken,
   signInWithCustomToken
 } from '../desktopLoginCode/customTokenSignIn'
 import { getFirebaseConfig, type FirebaseEnv } from '../firebaseBridge/config'
@@ -282,6 +284,81 @@ async function signInView(target: ViewTarget): Promise<SignInStep> {
   }
 }
 
+interface HeldFirebaseSignIn {
+  key: string
+  refreshToken: string
+  account: LookedUpAccount
+}
+
+interface FirebaseSignIn {
+  user: Record<string, unknown>
+  uid: string
+}
+
+let heldFirebaseSignIn: HeldFirebaseSignIn | null = null
+
+function heldSignInKey(env: FirebaseEnv, sub: string, fam: string | null): string {
+  return JSON.stringify([env, sub, fam])
+}
+
+function forgetHeldFirebaseSignIn(): void {
+  heldFirebaseSignIn = null
+}
+
+async function reuseHeldFirebaseSignIn(
+  env: FirebaseEnv,
+  key: string
+): Promise<FirebaseSignIn | null> {
+  const held = heldFirebaseSignIn
+  if (!held || held.key !== key) return null
+  const config = getFirebaseConfig(env)
+  try {
+    const refreshed = await refreshFirebaseIdToken(config.apiKey, held.refreshToken)
+    if (heldFirebaseSignIn === held) {
+      heldFirebaseSignIn = { ...held, refreshToken: refreshed.refreshToken }
+    }
+    return {
+      user: buildPersistedUserFromCustomToken(config, refreshed, held.account),
+      uid: held.account.localId
+    }
+  } catch {
+    if (heldFirebaseSignIn === held) forgetHeldFirebaseSignIn()
+    return null
+  }
+}
+
+type MintStep = FirebaseSignIn | 'stop'
+
+async function mintFirebaseSignIn(
+  target: ViewTarget,
+  accessToken: string,
+  sub: string,
+  fam: string | null,
+  key: string,
+  unchanged: () => boolean
+): Promise<MintStep> {
+  const minted = await requestWebSessionToken(accessToken)
+  if (minted.kind === 'declined') {
+    declinedGrantRetryAt.set(
+      grantKey(sub, fam),
+      Date.now() + declineRetryMs(minted.status, minted.code)
+    )
+    reportOncePerGrant('declined', sub, fam, declinedReport(minted.status, minted.code))
+    return 'stop'
+  }
+  if (!unchanged()) return 'stop'
+
+  await waitForSignOutToAge(target.contents)
+  const config = getFirebaseConfig(target.env)
+  const signIn = await signInWithCustomToken(config.apiKey, minted.customToken)
+  const account = await lookupAccount(config.apiKey, signIn.idToken)
+  if (unchanged()) heldFirebaseSignIn = { key, refreshToken: signIn.refreshToken, account }
+  return {
+    user: buildPersistedUserFromCustomToken(config, signIn, account),
+    uid: account.localId
+  }
+}
+
 async function signInClaimedView(target: ViewTarget): Promise<SignInStep> {
   const { contents, origin, env } = target
   const session = getCloudSession()
@@ -292,8 +369,12 @@ async function signInClaimedView(target: ViewTarget): Promise<SignInStep> {
     session.currentAuthGeneration() === generation &&
     session.currentSubject() === sub &&
     currentOrigin(contents) === origin
-  if (!sub || isWaitingOutDecline(sub, fam)) return 'done'
+  if (!sub) return 'done'
   if (hasActiveFirebaseSessionInjection()) return 'busy'
+
+  const key = heldSignInKey(env, sub, fam)
+  const canReuse = heldFirebaseSignIn?.key === key
+  if (!canReuse && isWaitingOutDecline(sub, fam)) return 'done'
 
   const accessToken = await session.getGrantAccessToken()
   if (!accessToken || !unchanged()) return 'done'
@@ -306,26 +387,23 @@ async function signInClaimedView(target: ViewTarget): Promise<SignInStep> {
     return 'done'
   }
 
-  const minted = await requestWebSessionToken(accessToken)
-  if (minted.kind === 'declined') {
-    declinedGrantRetryAt.set(
-      grantKey(sub, fam),
-      Date.now() + declineRetryMs(minted.status, minted.code)
-    )
-    reportOncePerGrant('declined', sub, fam, declinedReport(minted.status, minted.code))
-    return 'done'
+  let signedIn: FirebaseSignIn | null = null
+  if (canReuse) {
+    await waitForSignOutToAge(contents)
+    signedIn = await reuseHeldFirebaseSignIn(env, key)
+    if (!unchanged()) return 'done'
   }
-  if (!unchanged()) return 'done'
-
-  await waitForSignOutToAge(contents)
-  const config = getFirebaseConfig(env)
-  const signIn = await signInWithCustomToken(config.apiKey, minted.customToken)
-  const account = await lookupAccount(config.apiKey, signIn.idToken)
-  const user = buildPersistedUserFromCustomToken(config, signIn, account)
+  if (!signedIn) {
+    if (isWaitingOutDecline(sub, fam)) return 'done'
+    const minted = await mintFirebaseSignIn(target, accessToken, sub, fam, key, unchanged)
+    if (minted === 'stop') return 'done'
+    signedIn = minted
+  }
+  const { user, uid } = signedIn
   if (!unchanged()) return 'done'
   if (hasActiveFirebaseSessionInjection()) return 'busy'
 
-  const marker: DesktopSessionMarker = { v: 1, uid: account.localId, sub, fam, state: 'active' }
+  const marker: DesktopSessionMarker = { v: 1, uid, sub, fam, state: 'active' }
   const injected = await injectIntoSignedOutView(target, user, marker)
   if (injected === UNSETTLED) {
     reportPageScriptTimeout()
@@ -362,7 +440,10 @@ async function removeDesktopSession(
       buildRemoveDesktopSessionScript(apiKey, origin, uid, marker, token)
     )) as RemoveDesktopSessionOutcome | null
     if (outcome !== 'kept') signedOutAt.set(contents.session, Date.now())
-    if (outcome === 'signed_out') report('signed_out')
+    if (outcome === 'signed_out') {
+      forgetHeldFirebaseSignIn()
+      report('signed_out')
+    }
     return outcome === 'superseded' ? 'superseded' : 'done'
   } finally {
     untrack()
@@ -435,4 +516,9 @@ export async function reconcileCloudViewSession(contents: WebContents): Promise<
   } finally {
     running.delete(contents)
   }
+}
+
+export function _resetForTest(): void {
+  forgetHeldFirebaseSignIn()
+  declinedGrantRetryAt.clear()
 }

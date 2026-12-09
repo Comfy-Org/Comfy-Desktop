@@ -9,6 +9,7 @@ import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/s
 import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
 import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
 import { isPlainCloudId, presetDeploymentPickInPartition } from '../cloud/deploymentPick'
+import { signInPartitionBeforeOpen } from '../cloud/deploymentSignIn'
 import { setTitleOverride } from '../host/titleOverride'
 import { setActivePanel } from '../host/panelView'
 import {
@@ -589,6 +590,7 @@ async function openCloudDeploymentNow(
     const partition = cloudDeploymentPartition(deploymentId)
     if (!(await presetDeploymentPickInPartition(partition, comfyUrl, workspaceId, deploymentId)))
       return false
+    await signInPartitionBeforeOpen(partition, comfyUrl)
     const entry = opener({ installation: inst, comfyUrl, deploymentId, partition })
     if (!entry) return false
     try {
