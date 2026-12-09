@@ -1060,8 +1060,17 @@ describe('reconcileCloudViewSession across views on one partition', () => {
     h.requestWebSessionToken.mockReturnValueOnce(minted.promise)
     const closing = fakeView({ uid: null, marker: null })
     let closed = false
-    ;(closing.contents as unknown as { getURL: () => string }).getURL = () =>
-      closed ? 'about:blank' : CLOUD_URL
+    const closingSession = closing.contents.session
+    Object.defineProperties(closing.contents, {
+      getURL: { value: () => (closed ? 'about:blank' : CLOUD_URL) },
+      isDestroyed: { value: () => closed },
+      session: {
+        get: () => {
+          if (closed) throw new TypeError('Object has been destroyed')
+          return closingSession
+        }
+      }
+    })
     const staying = fakeView({ uid: null, marker: null })
 
     const closingRun = reconcileCloudViewSession(closing.contents)
@@ -1076,6 +1085,13 @@ describe('reconcileCloudViewSession across views on one partition', () => {
       expect.anything(),
       staying.contents,
       { via: 'desktop_web_session' }
+    )
+
+    await reconcileCloudViewSession(
+      fakeView({ uid: null, marker: null }, { partition: {} }).contents
+    )
+    expect(h.requestWebSessionToken, 'a later view reuses the kept sign-in').toHaveBeenCalledTimes(
+      1
     )
   })
 
@@ -1166,7 +1182,8 @@ describe('restoreDesktopSignInWithSession', () => {
     expect(user).toEqual({ uid: 'desktop-uid' })
     expect(options).toEqual({
       marker: { key: '__comfyDesktopCloudViewSession', value: serializeMarker(marker()) },
-      keepWebSession: true
+      keepWebSession: true,
+      expectSessionUid: 'desktop-uid'
     })
     expect(h.bindSignedInUser).toHaveBeenCalledTimes(1)
   })

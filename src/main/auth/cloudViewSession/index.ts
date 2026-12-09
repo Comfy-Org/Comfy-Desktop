@@ -194,10 +194,10 @@ function isWaitingOutDecline(sub: string, fam: string | null): boolean {
 
 const signedOutAt = new WeakMap<object, number>()
 
-async function waitForSignOutToAge(contents: WebContents): Promise<void> {
+async function waitForSignOutToAge(viewSession: object): Promise<void> {
   let waitedFor: number | undefined
   for (;;) {
-    const endedAt = signedOutAt.get(contents.session)
+    const endedAt = signedOutAt.get(viewSession)
     if (endedAt === undefined || endedAt === waitedFor) return
     const wait = endedAt + SIGN_IN_AFTER_SIGN_OUT_MS - Date.now()
     if (wait <= 0) return
@@ -339,6 +339,7 @@ type MintStep = FirebaseSignIn | 'stop'
 
 async function mintFirebaseSignIn(
   target: ViewTarget,
+  viewSession: object,
   accessToken: string,
   sub: string,
   fam: string | null,
@@ -356,7 +357,7 @@ async function mintFirebaseSignIn(
   }
   if (!unchanged()) return 'stop'
 
-  await waitForSignOutToAge(target.contents)
+  await waitForSignOutToAge(viewSession)
   const config = getFirebaseConfig(target.env)
   const signIn = await signInWithCustomToken(config.apiKey, minted.customToken)
   const account = await lookupAccount(config.apiKey, signIn.idToken)
@@ -374,18 +375,18 @@ interface MintInFlight {
 
 const mintsInFlight = new Map<string, MintInFlight>()
 
-function canJoin(running: MintInFlight, contents: WebContents): boolean {
-  const endedAt = signedOutAt.get(contents.session)
+function canJoin(running: MintInFlight, viewSession: object): boolean {
+  const endedAt = signedOutAt.get(viewSession)
   return endedAt === undefined || endedAt + SIGN_IN_AFTER_SIGN_OUT_MS <= running.startedAt
 }
 
 function sharedMint(
   key: string,
-  contents: WebContents,
+  viewSession: object,
   mint: () => Promise<MintStep>
 ): Promise<MintStep> {
   const running = mintsInFlight.get(key)
-  if (running && canJoin(running, contents)) return running.step
+  if (running && canJoin(running, viewSession)) return running.step
   const started: MintInFlight = {
     startedAt: Date.now(),
     step: mint().finally(() => {
@@ -406,6 +407,8 @@ type ObtainStep = ObtainedSignIn | 'done' | 'busy'
 
 async function obtainFirebaseSignIn(target: ViewTarget): Promise<ObtainStep> {
   const { contents, origin, env } = target
+  if (contents.isDestroyed()) return 'done'
+  const viewSession: object = contents.session
   const session = getCloudSession()
   const generation = session.currentAuthGeneration()
   const sub = session.currentSubject()
@@ -433,14 +436,14 @@ async function obtainFirebaseSignIn(target: ViewTarget): Promise<ObtainStep> {
 
   let signedIn: FirebaseSignIn | null = null
   if (canReuse) {
-    await waitForSignOutToAge(contents)
+    await waitForSignOutToAge(viewSession)
     signedIn = await reuseHeldFirebaseSignIn(env, key)
     if (!unchanged()) return 'done'
   }
   if (!signedIn) {
     if (isWaitingOutDecline(sub, fam)) return 'done'
-    const minted = await sharedMint(key, contents, () =>
-      mintFirebaseSignIn(target, accessToken, sub, fam, key, grantUnchanged)
+    const minted = await sharedMint(key, viewSession, () =>
+      mintFirebaseSignIn(target, viewSession, accessToken, sub, fam, key, grantUnchanged)
     )
     if (minted === 'stop') return 'done'
     signedIn = minted
@@ -496,7 +499,8 @@ async function restoreClaimedView(target: ViewTarget, sessionUid: string): Promi
             key: DESKTOP_SESSION_MARKER_KEY,
             value: serializeMarker(obtained.marker)
           },
-          keepWebSession: true
+          keepWebSession: true,
+          expectSessionUid: sessionUid
         }),
         PARTITION_LOCK_TIMEOUT_MS
       )

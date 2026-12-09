@@ -68,10 +68,15 @@ async function launch(): Promise<void> {
 }
 
 async function quit(): Promise<void> {
-  await stopBrowser()
+  const running = ctx
+  const stopping = stopBrowser
   stopBrowser = async () => {}
-  await ctx?.cleanup()
   ctx = null
+  try {
+    await stopping()
+  } finally {
+    await running?.cleanup()
+  }
 }
 
 function authWorkspace(): Promise<string | undefined> {
@@ -150,22 +155,23 @@ async function closeDeployment(deploymentId: string): Promise<void> {
                 }
               }
               const windows = new Set<Electron.BrowserWindow>()
-              for (const contents of webContents.getAllWebContents()) {
-                if (!showsDeployment(contents)) continue
+              const pages = webContents.getAllWebContents().filter(showsDeployment)
+              for (const contents of pages) {
                 const owner = BrowserWindow.fromWebContents(contents)
                 if (owner) windows.add(owner)
               }
               for (const win of BrowserWindow.getAllWindows()) {
                 const views = win.contentView.children as { webContents?: Electron.WebContents }[]
-                if (views.some((view) => showsDeployment(view.webContents))) windows.add(win)
+                for (const view of views) {
+                  if (!showsDeployment(view.webContents)) continue
+                  windows.add(win)
+                  if (view.webContents && !pages.includes(view.webContents))
+                    pages.push(view.webContents)
+                }
               }
-              let open = 0
-              for (const win of windows) {
-                if (win.isDestroyed()) continue
-                win.destroy()
-                open += 1
-              }
-              return open
+              for (const win of windows) if (!win.isDestroyed()) win.destroy()
+              for (const contents of pages) if (!contents.isDestroyed()) contents.close()
+              return pages.length
             },
             { host: CLOUD_HOST, id: deploymentId }
           )
@@ -283,9 +289,12 @@ test.beforeEach(async () => {
 })
 
 test.afterEach(async () => {
-  await quit()
-  await web.stop()
-  await rm(userDataDir, { recursive: true, force: true })
+  try {
+    await quit()
+  } finally {
+    await web.stop()
+    await rm(userDataDir, { recursive: true, force: true })
+  }
 })
 
 test('two deployment windows open signed in on one Cloud sign-in and one web session @macos', async () => {
