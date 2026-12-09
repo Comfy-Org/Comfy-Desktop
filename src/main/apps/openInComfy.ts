@@ -575,8 +575,9 @@ async function openCloudDeploymentNow(
 ): Promise<boolean> {
   try {
     if (!isPlainCloudId(workspaceId) || !isPlainCloudId(deploymentId)) return false
+    const opener = openDeploymentWindow
     const inst = await cloudInstallation(workspaceId)
-    if (!inst || !openDeploymentWindow) return false
+    if (!inst || !opener) return false
     const open = findCloudDeploymentWindow(inst.id, deploymentId)
     if (open) {
       if (deploymentTitle !== null) setTitleOverride(open, deploymentTitle, inst.name)
@@ -588,10 +589,12 @@ async function openCloudDeploymentNow(
     const partition = cloudDeploymentPartition(deploymentId)
     if (!(await presetDeploymentPickInPartition(partition, comfyUrl, workspaceId, deploymentId)))
       return false
-    const entry = openDeploymentWindow({ installation: inst, comfyUrl, deploymentId, partition })
+    const entry = opener({ installation: inst, comfyUrl, deploymentId, partition })
     if (!entry) return false
-    setTitleOverride(entry, deploymentTitle, inst.name)
-    bringForward(entry)
+    try {
+      setTitleOverride(entry, deploymentTitle, inst.name)
+      bringForward(entry)
+    } catch {}
     return true
   } catch {
     return false

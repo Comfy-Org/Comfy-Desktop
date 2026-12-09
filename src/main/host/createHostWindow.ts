@@ -547,7 +547,7 @@ export function createHostWindow(opts: CreateHostWindowOpts): CreateHostWindowRe
     if (entry?.installationId && entry.cloudDeploymentId == null) {
       setLastFocusedInstallationId(entry.installationId)
     }
-    if (entry) {
+    if (entry && entry.cloudDeploymentId == null) {
       if (hasRunningSessionForEntry(entry)) recordInstanceSurface(entry.installationId)
       else recordDashboardSurface()
     }

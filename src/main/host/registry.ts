@@ -394,7 +394,9 @@ export function routeBuildOpen(
 ): BuildOpenRoute {
   const own = findWindowForBuild(installationId)
   if (own) return { kind: 'focus', entry: own }
-  if (requester?.installationId === installationId) return { kind: 'ignore' }
+  if (requester?.installationId === installationId && requester.cloudDeploymentId == null) {
+    return { kind: 'ignore' }
+  }
   const homeRequester = requester && isHomeHostEntry(requester) ? requester : null
   if (launchingInstallationIds.includes(installationId)) {
     return { kind: 'show-starting', entry: homeRequester }

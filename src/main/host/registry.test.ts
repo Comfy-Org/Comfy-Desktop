@@ -809,6 +809,14 @@ describe('routeBuildOpen', () => {
     expect(routeBuildOpen('inst-B', undefined, [])).toEqual({ kind: 'focus', entry: buildWindow })
   })
 
+  it('starts Comfy Cloud from Home when it is picked in a Cloud deployment window', () => {
+    const deployment = makeEntry({ installationId: 'inst-cloud' })
+    deployment.cloudDeploymentId = 'd1'
+    comfyWindows.set(deployment.windowKey, deployment)
+
+    expect(routeBuildOpen('inst-cloud', deployment, [])).toEqual({ kind: 'start-from-home' })
+  })
+
   it('focuses the Desktop window that is becoming the build window, instead of opening another Desktop window', () => {
     const becomingB = makeEntry({ installationId: null })
     const buildA = makeEntry({ installationId: 'inst-A' })
