@@ -212,6 +212,10 @@ import {
 } from './host/detach'
 import { closeBuildWindow } from './host/closeBuildWindow'
 import {
+  setCloudDeploymentWindowOpener,
+  type CloudDeploymentWindowRequest
+} from './apps/openInComfy'
+import {
   destroyPanelView,
   ensurePanelView,
   focusActiveBody,
@@ -559,6 +563,37 @@ function openInstallWindow(
   comfyUrl: string,
   isLocal: boolean
 ): boolean {
+  return createInstallWindow({ installation, comfyUrl, isLocal }) !== null
+}
+
+function openCloudDeploymentWindow({
+  installation,
+  comfyUrl,
+  deploymentId,
+  partition
+}: CloudDeploymentWindowRequest): ComfyWindowEntry | null {
+  return createInstallWindow({
+    installation,
+    comfyUrl,
+    isLocal: false,
+    cloudDeploymentId: deploymentId,
+    partition
+  })
+}
+
+function createInstallWindow({
+  installation,
+  comfyUrl,
+  isLocal,
+  cloudDeploymentId,
+  partition = expectedPartitionFor(installation)
+}: {
+  installation: InstallationRecord
+  comfyUrl: string
+  isLocal: boolean
+  cloudDeploymentId?: string
+  partition?: string
+}): ComfyWindowEntry | null {
   const installationId = installation.id
   const initialSourceCategory = sourceMap[installation.sourceId]?.category ?? null
 
@@ -574,7 +609,7 @@ function openInstallWindow(
       nodeIntegration: false,
       contextIsolation: true,
       preload: path.join(__dirname, '../preload/comfyPreload.js'),
-      partition: expectedPartitionFor(installation)
+      partition
     },
     titleBarBackground: TITLEBAR_BG,
     titleBarInstallationIdParam: installationId,
@@ -582,14 +617,19 @@ function openInstallWindow(
     initialSourceCategory
   })
 
-  const attached = attachInstall(entry, { installation, comfyUrl, isLocal })
+  const attached = attachInstall(entry, {
+    installation,
+    comfyUrl,
+    isLocal,
+    ...(cloudDeploymentId ? { cloudDeploymentId } : {})
+  })
   if (!attached) {
     entry.window.destroy()
-    return false
+    return null
   }
 
   prewarmAttachedPanel(entry)
-  return true
+  return entry
 }
 
 ipcMain.handle('quit-app', () => quitApp())
@@ -668,9 +708,8 @@ ipcMain.on('comfy-window:reset-zoom', (event) => {
   if (!found) return
   const { entry } = found
   if (entry.window.isDestroyed()) return
-  const id = entry.installationId
-  if (id === null) return
-  comfyZoomResets.get(id)?.('titlebar')
+  if (entry.installationId === null) return
+  entry.resetZoom?.('titlebar')
   focusActiveBody(entry)
 })
 
@@ -1704,6 +1743,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       isLocalInstallation: (installation) => sourceMap[installation.sourceId]?.category === 'local'
     })
     cleanupTempDownloads()
+    setCloudDeploymentWindowOpener(openCloudDeploymentWindow)
     await ipc.register({
       onLaunch,
       onBuildStarting,

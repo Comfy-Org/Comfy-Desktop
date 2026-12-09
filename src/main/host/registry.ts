@@ -42,6 +42,8 @@ export type BodyMode =
   | 'track'
   | 'load-snapshot'
 
+export type ZoomResetSource = 'titlebar' | 'menu' | 'shortcut'
+
 export interface ComfyWindowEntry {
   windowKey: number
   window: BrowserWindow
@@ -50,12 +52,14 @@ export interface ComfyWindowEntry {
   panelView: WebContentsView | null
   activePanel: ComfyPanelKey
   pendingOverlayReveal?: boolean
+  resetZoom?: (source: ZoomResetSource) => void
   overlayRevealTimer?: ReturnType<typeof setTimeout>
 
   lastTheme: { bg: string; text: string }
   layoutViews: () => void
   comfyUrl: string
   installationId: string | null
+  cloudDeploymentId?: string | null
   constructedPartition: string | null
   firstUseMode: FirstUseMode
   titleBarText: string
@@ -115,11 +119,24 @@ export function getEntryByInstallationId(installationId: string): ComfyWindowEnt
   return key === undefined ? undefined : comfyWindows.get(key)
 }
 
+export function findCloudDeploymentWindow(
+  installationId: string,
+  deploymentId: string
+): ComfyWindowEntry | null {
+  for (const entry of comfyWindows.values()) {
+    if (entry.window.isDestroyed()) continue
+    if (entry.installationId === installationId && entry.cloudDeploymentId === deploymentId) {
+      return entry
+    }
+  }
+  return null
+}
+
 function isInstallationShownInWindow(installationId: string): boolean {
   if (pendingAttachClaims.has(installationId)) return true
   for (const entry of comfyWindows.values()) {
     if (entry.window.isDestroyed()) continue
-    if (entry.installationId === installationId) return true
+    if (entry.installationId === installationId && !entry.cloudDeploymentId) return true
     if (entry.previewInstallationId === installationId) return true
   }
   return false
@@ -197,6 +214,7 @@ export function computeBodyMode(entry: ComfyWindowEntry): BodyMode {
     return entry.activePanel === 'comfy' ? 'chooser' : entry.activePanel
   }
   if (entry.activePanel !== 'comfy') return entry.activePanel
+  if (entry.cloudDeploymentId) return 'comfy'
   if (_isStopping(entry.installationId)) return 'comfy-lifecycle'
   return _runningSessions.has(entry.installationId) ? 'comfy' : 'comfy-lifecycle'
 }

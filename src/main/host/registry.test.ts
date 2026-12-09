@@ -33,6 +33,7 @@ import {
   consumeAttachClaim,
   dropAttachClaimsForWindow,
   dropInstallationIndex,
+  findCloudDeploymentWindow,
   findHostWindowByPanelSender,
   findPreferredHostByVisibility,
   getEntryByInstallationId,
@@ -174,6 +175,12 @@ describe('computeBodyMode', () => {
   it('routes the comfy pill to lifecycle when the install session is not running', () => {
     const entry = makeEntry({ installationId: 'inst-A', activePanel: 'comfy' })
     expect(computeBodyMode(entry)).toBe('comfy-lifecycle')
+  })
+
+  it('routes a Cloud deployment window to comfy, whether or not the Comfy Cloud session runs', () => {
+    const entry = makeEntry({ installationId: 'inst-cloud', activePanel: 'comfy' })
+    entry.cloudDeploymentId = 'd1'
+    expect(computeBodyMode(entry)).toBe('comfy')
   })
 
   it('routes a stopping install to lifecycle even while its session is still running', () => {
@@ -372,9 +379,41 @@ describe('launches no window hosts', () => {
     expect(unhostedLaunches(['inst-A', 'inst-B', 'inst-C'])).toEqual(['inst-C'])
   })
 
+  it('counts a Comfy Cloud launch as unhosted while only a Cloud deployment window is open', () => {
+    const deployment = makeEntry({ installationId: 'inst-cloud' })
+    deployment.cloudDeploymentId = 'd1'
+    registerHostEntry(deployment)
+    expect(unhostedLaunches(['inst-cloud'])).toEqual(['inst-cloud'])
+  })
+
   it('counts a launch as unhosted again once the window showing it is destroyed', () => {
     registerHostEntry(makeEntry({ installationId: 'inst-A', destroyed: true }))
     expect(unhostedLaunches(['inst-A'])).toEqual(['inst-A'])
+  })
+})
+
+describe('findCloudDeploymentWindow', () => {
+  function deploymentWindow(deploymentId: string, destroyed = false): ComfyWindowEntry {
+    const entry = makeEntry({ installationId: 'inst-cloud', destroyed })
+    entry.cloudDeploymentId = deploymentId
+    comfyWindows.set(entry.windowKey, entry)
+    return entry
+  }
+
+  it('finds the open window showing that deployment', () => {
+    deploymentWindow('d1')
+    const d2 = deploymentWindow('d2')
+    expect(findCloudDeploymentWindow('inst-cloud', 'd2')).toBe(d2)
+  })
+
+  it('finds nothing for a closed window, another Cloud install or the Comfy Cloud window', () => {
+    deploymentWindow('d1', true)
+    deploymentWindow('d2')
+    const cloud = makeEntry({ installationId: 'inst-cloud' })
+    comfyWindows.set(cloud.windowKey, cloud)
+    expect(findCloudDeploymentWindow('inst-cloud', 'd1')).toBeNull()
+    expect(findCloudDeploymentWindow('inst-other', 'd2')).toBeNull()
+    expect(findCloudDeploymentWindow('inst-cloud', 'd3')).toBeNull()
   })
 })
 

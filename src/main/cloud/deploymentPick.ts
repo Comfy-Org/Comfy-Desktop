@@ -47,8 +47,22 @@ function freshExpiry(): number {
   return Math.floor(Date.now() / 1000) + PICK_COOKIE_MAX_AGE_SECONDS
 }
 
-export async function presetCloudDeploymentPick(
+export function presetCloudDeploymentPick(
   installation: InstallationRecord,
+  pageUrl: string,
+  workspaceId: string,
+  deploymentId: string
+): Promise<boolean> {
+  return presetDeploymentPickInPartition(
+    expectedPartitionFor(installation),
+    pageUrl,
+    workspaceId,
+    deploymentId
+  )
+}
+
+export async function presetDeploymentPickInPartition(
+  partition: string,
   pageUrl: string,
   workspaceId: string,
   deploymentId: string
@@ -57,7 +71,7 @@ export async function presetCloudDeploymentPick(
   if (!isPickPage(pageUrl)) return false
   try {
     await session
-      .fromPartition(expectedPartitionFor(installation))
+      .fromPartition(partition)
       .cookies.set(
         pickCookie(pageUrl, workspaceId, `${workspaceId}|${deploymentId}`, freshExpiry())
       )
