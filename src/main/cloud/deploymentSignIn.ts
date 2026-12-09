@@ -73,6 +73,39 @@ async function forgetHeldWebSession(origin: string, onlyValue?: string): Promise
   ])
 }
 
+const SIGN_OUT_TIMEOUT_MS = 8000
+
+async function endHeldWebSession(origin: string): Promise<void> {
+  await session
+    .fromPartition(HELD_WEB_SESSION_PARTITION)
+    .fetch(`${origin}${SIGN_IN_PAGE_PATH}`, {
+      method: 'DELETE',
+      signal: AbortSignal.timeout(SIGN_OUT_TIMEOUT_MS)
+    })
+    .catch(() => undefined)
+  await forgetHeldWebSession(origin)
+}
+
+export async function forgetHeldWebSessionsNotForDesktopUser(): Promise<void> {
+  const owner = currentOwner()
+  const expected = owner ? ownerValue(owner) : null
+  const held = await heldStore()
+    .get({ name: WEB_SESSION_COOKIE })
+    .catch(() => [])
+  const origins = new Set(
+    held
+      .filter((cookie) => cookie.value !== '' && cookie.domain)
+      .map((cookie) => `https://${cookie.domain?.replace(/^\./, '')}`)
+  )
+  await Promise.all(
+    [...origins].map(async (origin) => {
+      const heldOwner = await findCookie(heldStore(), origin, OWNER_COOKIE).catch(() => null)
+      if (expected !== null && heldOwner?.value === expected) return
+      await endHeldWebSession(origin)
+    })
+  )
+}
+
 async function copyHeldWebSession(
   partition: string,
   origin: string,

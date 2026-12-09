@@ -600,10 +600,8 @@ async function openCloudDeploymentNow(
     const entry = opener({ installation: inst, comfyUrl, deploymentId, partition })
     if (!entry) return false
     void finished.then(() => signInWindowAgain(entry))
-    try {
-      setTitleOverride(entry, deploymentTitle, inst.name)
-      bringForward(entry)
-    } catch {}
+    setTitleOverride(entry, deploymentTitle, inst.name)
+    bringForward(entry)
     return true
   } catch {
     return false

@@ -313,6 +313,16 @@ function forgetHeldFirebaseSignIn(): void {
   heldFirebaseSignIn = null
 }
 
+export function forgetHeldSignInNotForDesktopUser(): void {
+  const held = heldFirebaseSignIn
+  if (!held) return
+  const identity = desktopIdentity()
+  const [, sub, fam] = JSON.parse(held.key) as [unknown, string, string | null]
+  if (!identity.signedIn || identity.sub !== sub || identity.fam !== fam) {
+    forgetHeldFirebaseSignIn()
+  }
+}
+
 async function reuseHeldFirebaseSignIn(
   env: FirebaseEnv,
   key: string

@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   loadURL: vi.fn(),
   reconcile: vi.fn(),
   restore: vi.fn(),
+  fetches: [] as { partition: string; url: string; method?: string }[],
   destroyed: false
 }))
 
@@ -64,7 +65,7 @@ vi.mock('electron', () => ({
       cookies: {
         get: async ({ name }: { name: string }) => {
           const cookie = jar(partition).get(name)
-          return cookie ? [cookie] : []
+          return cookie ? [{ ...cookie, domain: 'cloud.comfy.org' }] : []
         },
         set: async (cookie: StoredCookie) => {
           jar(partition).set(cookie.name, {
@@ -76,6 +77,10 @@ vi.mock('electron', () => ({
         remove: async (_url: string, name: string) => {
           jar(partition).delete(name)
         }
+      },
+      fetch: async (url: string, init: { method?: string } = {}) => {
+        h.fetches.push({ partition, url, method: init.method })
+        return { ok: true }
       }
     })
   }
@@ -108,7 +113,11 @@ vi.mock('../auth/cloudViewSession', () => ({
   desktopIdentity: () => h.identity
 }))
 
-const { HELD_WEB_SESSION_PARTITION, signInPartitionBeforeOpen } = await import('./deploymentSignIn')
+const {
+  HELD_WEB_SESSION_PARTITION,
+  forgetHeldWebSessionsNotForDesktopUser,
+  signInPartitionBeforeOpen
+} = await import('./deploymentSignIn')
 
 const SESSION = '__Host-comfy_session'
 const PAGE = 'https://cloud.comfy.org/?workspace=ws-1&deployment=d1'
@@ -127,6 +136,7 @@ beforeEach(() => {
   h.steps.length = 0
   h.options.length = 0
   h.markers.length = 0
+  h.fetches.length = 0
   h.pageMarker = null
   h.jars.clear()
   h.destroyed = false
@@ -377,5 +387,39 @@ describe('signInPartitionBeforeOpen', () => {
     await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
 
     expect(jar(HELD_WEB_SESSION_PARTITION).has(SESSION)).toBe(false)
+  })
+})
+
+describe('forgetHeldWebSessionsNotForDesktopUser', () => {
+  it('ends the held Cloud session and forgets it once Desktop signs out', async () => {
+    holdSession('held-session')
+    h.identity = { signedIn: false }
+
+    await forgetHeldWebSessionsNotForDesktopUser()
+
+    expect(h.fetches).toEqual([
+      { partition: HELD_WEB_SESSION_PARTITION, url: SIGN_IN_PAGE, method: 'DELETE' }
+    ])
+    expect(jar(HELD_WEB_SESSION_PARTITION).has(SESSION)).toBe(false)
+    expect(jar(HELD_WEB_SESSION_PARTITION).has('comfy_desktop_session_owner')).toBe(false)
+  })
+
+  it('ends a held session that belongs to the account Desktop was signed in to before', async () => {
+    holdSession('held-session')
+    h.identity = { signedIn: true, sub: 'sub-2', fam: 'fam-2' }
+
+    await forgetHeldWebSessionsNotForDesktopUser()
+
+    expect(h.fetches).toHaveLength(1)
+    expect(jar(HELD_WEB_SESSION_PARTITION).has(SESSION)).toBe(false)
+  })
+
+  it("keeps the held session while it still belongs to Desktop's account", async () => {
+    holdSession('held-session')
+
+    await forgetHeldWebSessionsNotForDesktopUser()
+
+    expect(h.fetches).toEqual([])
+    expect(jar(HELD_WEB_SESSION_PARTITION).get(SESSION)?.value).toBe('held-session')
   })
 })

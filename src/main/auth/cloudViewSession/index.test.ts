@@ -72,6 +72,7 @@ const {
   _resetForTest,
   CLOUD_VIEW_SESSION_EVENT,
   decideCloudViewSession,
+  forgetHeldSignInNotForDesktopUser,
   reconcileCloudViewSession,
   restoreDesktopSignInWithSession
 } = await import('./index')
@@ -1108,6 +1109,21 @@ describe('reconcileCloudViewSession across views on one partition', () => {
 })
 
 describe('reconcileCloudViewSession reusing the Firebase sign-in', () => {
+  it('forgets the kept sign-in once Desktop signs out, so the next sign-in asks Cloud again', async () => {
+    await reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)
+    forgetHeldSignInNotForDesktopUser()
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(1)
+
+    h.session.signedIn = false
+    forgetHeldSignInNotForDesktopUser()
+    h.session.signedIn = true
+    await reconcileCloudViewSession(
+      fakeView({ uid: null, marker: null }, { partition: {} }).contents
+    )
+
+    expect(h.requestWebSessionToken).toHaveBeenCalledTimes(2)
+  })
+
   it('signs a second view in with the sign-in it already has, without asking Cloud again', async () => {
     await reconcileCloudViewSession(fakeView({ uid: null, marker: null }).contents)
     const second = fakeView({ uid: null, marker: null }, { partition: {} })
