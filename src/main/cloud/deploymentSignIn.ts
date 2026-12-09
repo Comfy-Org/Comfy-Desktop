@@ -61,8 +61,12 @@ function cookieFor(origin: string, name: string, value: string, expirationDate?:
   }
 }
 
-async function forgetHeldWebSession(origin: string): Promise<void> {
+async function forgetHeldWebSession(origin: string, onlyValue?: string): Promise<void> {
   const cookies = heldStore()
+  if (onlyValue !== undefined) {
+    const held = await findCookie(cookies, origin, WEB_SESSION_COOKIE).catch(() => null)
+    if (held?.value !== onlyValue) return
+  }
   await Promise.all([
     cookies.remove(origin, WEB_SESSION_COOKIE).catch(() => {}),
     cookies.remove(origin, OWNER_COOKIE).catch(() => {})
@@ -73,21 +77,21 @@ async function copyHeldWebSession(
   partition: string,
   origin: string,
   owner: Owner
-): Promise<boolean> {
+): Promise<string | null> {
   const cookies = heldStore()
   const [held, heldOwner] = await Promise.all([
     findCookie(cookies, origin, WEB_SESSION_COOKIE),
     findCookie(cookies, origin, OWNER_COOKIE)
   ])
-  if (!held) return false
+  if (!held) return null
   if (heldOwner?.value !== ownerValue(owner)) {
     await forgetHeldWebSession(origin)
-    return false
+    return null
   }
   await session
     .fromPartition(partition)
     .cookies.set(cookieFor(origin, WEB_SESSION_COOKIE, held.value, held.expirationDate))
-  return true
+  return held.value
 }
 
 async function holdWebSessionFrom(partition: string, origin: string, owner: Owner): Promise<void> {
@@ -156,7 +160,8 @@ async function useHeldWebSession(
   url: string,
   owner: Owner
 ): Promise<boolean> {
-  if (!(await copyHeldWebSession(partition, origin, owner))) return false
+  const copied = await copyHeldWebSession(partition, origin, owner)
+  if (copied === null) return false
   await contents.loadURL(url)
   const uid = await sessionUserOn(contents)
   const restored =
@@ -164,8 +169,11 @@ async function useHeldWebSession(
       ? null
       : await restoreDesktopSignInWithSession(contents, uid)
   if (restored === 'restored') return true
-  await session.fromPartition(partition).cookies.remove(origin, WEB_SESSION_COOKIE)
-  if (uid === 'none' || restored === 'other_account') await forgetHeldWebSession(origin)
+  if (uid === 'none' || restored === 'other_account') await forgetHeldWebSession(origin, copied)
+  const cookies = session.fromPartition(partition).cookies
+  const now = await findCookie(cookies, origin, WEB_SESSION_COOKIE).catch(() => null)
+  if (now && now.value !== copied) return true
+  if (now) await cookies.remove(origin, WEB_SESSION_COOKIE)
   return false
 }
 

@@ -329,6 +329,33 @@ describe('signInPartitionBeforeOpen', () => {
     expect(h.reconcile).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps a newer session the person signed in to while the restore was still running', async () => {
+    holdSession('held-session')
+    h.restore.mockImplementationOnce(async () => {
+      jar('cloud-deployment-d1').set(SESSION, { name: SESSION, value: 'their-new-session' })
+      return 'failed'
+    })
+
+    await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
+
+    expect(jar('cloud-deployment-d1').get(SESSION)?.value).toBe('their-new-session')
+    expect(h.reconcile).not.toHaveBeenCalled()
+  })
+
+  it('keeps a session another window held meanwhile when Cloud says the copied one has ended', async () => {
+    holdSession('held-session')
+    h.sessionUser = 'none'
+    h.loadURL.mockImplementationOnce(async (url: string) => {
+      h.steps.push(`load ${url}`)
+      holdSession('newer-held-session')
+    })
+    h.reconcile.mockImplementation(async () => {})
+
+    await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
+
+    expect(jar(HELD_WEB_SESSION_PARTITION).get(SESSION)?.value).toBe('newer-held-session')
+  })
+
   it('never holds a session the person signed in to themselves, which sign-in only declined', async () => {
     h.reconcile.mockImplementation(async () => {
       h.pageMarker = marker({ uid: 'someone-else', state: 'declined' })
