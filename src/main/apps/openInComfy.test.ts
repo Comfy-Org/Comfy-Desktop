@@ -1,6 +1,7 @@
 // @vitest-environment node
 import type { WebContents } from 'electron'
 import { runInNewContext } from 'vm'
+import type * as TitleOverrideModule from '../host/titleOverride'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 interface FakeBuild {
@@ -13,6 +14,8 @@ interface FakeBuild {
 }
 
 const mocks = vi.hoisted(() => ({
+  titleFails: false,
+  captureException: vi.fn(),
   records: [] as Record<string, unknown>[],
   builds: [] as FakeBuild[],
   buildsInOtherWorkspaces: [] as FakeBuild[],
@@ -43,6 +46,19 @@ const mocks = vi.hoisted(() => ({
   launchUrl: 'https://cloud.comfy.org/' as string | null,
   steps: [] as string[]
 }))
+
+vi.mock('../host/titleOverride', async (importOriginal) => {
+  const actual = await importOriginal<typeof TitleOverrideModule>()
+  return {
+    ...actual,
+    setTitleOverride: (...args: Parameters<typeof actual.setTitleOverride>) => {
+      if (mocks.titleFails) throw new Error('title bar gone')
+      return actual.setTitleOverride(...args)
+    }
+  }
+})
+
+vi.mock('../lib/telemetry', () => ({ captureException: mocks.captureException }))
 
 vi.mock('../lib/cloudWorkspace', () => ({
   syncCloudWindowWorkspace: mocks.syncCloudWindowWorkspace
@@ -258,6 +274,7 @@ function openWindowsOnLaunch(): void {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.titleFails = false
   mocks.steps = []
   mocks.deploymentWindows = []
   mocks.launchUrl = CLOUD_URL
@@ -1378,6 +1395,17 @@ describe('opening a Cloud deployment in its own window', () => {
     expect(await openCloudDeployment('ws-1', 'd1', 'New name')).toBe(true)
 
     expect((mocks.deploymentWindows[0] as FakeWindow).titleBarText).toBe('New name')
+  })
+
+  it('reports a failed title or focus step but still says the window opened, so the build is not opened twice', async () => {
+    mocks.titleFails = true
+
+    expect(await openCloudDeployment('ws-1', 'd1', 'Portrait studio')).toBe(true)
+
+    expect(mocks.deploymentWindows).toHaveLength(1)
+    expect(mocks.captureException).toHaveBeenCalledExactlyOnceWith(expect.any(Error), {
+      source: 'cloud_deployment_window_open'
+    })
   })
 
   it('says it could not open when the window does not open', async () => {

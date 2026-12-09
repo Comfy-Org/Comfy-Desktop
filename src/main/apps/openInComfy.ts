@@ -12,6 +12,7 @@ import { isPlainCloudId, presetDeploymentPickInPartition } from '../cloud/deploy
 import { signInPartitionBeforeOpen } from '../cloud/deploymentSignIn'
 import { reconcileCloudViewSession } from '../auth/cloudViewSession'
 import { setTitleOverride } from '../host/titleOverride'
+import { captureException } from '../lib/telemetry'
 import { setActivePanel } from '../host/panelView'
 import {
   findCloudDeploymentWindow,
@@ -600,8 +601,12 @@ async function openCloudDeploymentNow(
     const entry = opener({ installation: inst, comfyUrl, deploymentId, partition })
     if (!entry) return false
     void finished.then(() => signInWindowAgain(entry))
-    setTitleOverride(entry, deploymentTitle, inst.name)
-    bringForward(entry)
+    try {
+      setTitleOverride(entry, deploymentTitle, inst.name)
+      bringForward(entry)
+    } catch (error) {
+      captureException(error, { source: 'cloud_deployment_window_open' })
+    }
     return true
   } catch {
     return false
