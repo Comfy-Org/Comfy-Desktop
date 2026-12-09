@@ -7,6 +7,16 @@ import type {
 import type { CatalogWorkflowLaunch } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
+import { navigatorFor } from '../host/buildNavigator'
+import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
+import {
+  presetCloudDeploymentPick,
+  restoreCloudDeploymentPick,
+  savedCloudDeploymentPick,
+  UNREADABLE_PICK,
+  type EarlierDeploymentPick
+} from '../cloud/deploymentPick'
+import { setTitleOverride } from '../host/titleOverride'
 import { setActivePanel } from '../host/panelView'
 import {
   getEntryByInstallationId,
@@ -302,7 +312,7 @@ async function markPageStale(entry: ComfyWindowEntry): Promise<void> {
   )
 }
 
-async function showWindow(installationId: string): Promise<boolean> {
+async function showWindow(installationId: string, openAt?: string): Promise<boolean> {
   const session = _runningSessions.get(installationId)
   if (!session) return false
   const open = liveEntry(installationId)
@@ -312,7 +322,7 @@ async function showWindow(installationId: string): Promise<boolean> {
   if (open?.comfyUrl) await markPageStale(open)
   _onLaunch({
     port: session.port,
-    url: session.url,
+    url: openAt ?? session.url,
     process: session.proc,
     installation,
     mode: 'window'
@@ -321,8 +331,11 @@ async function showWindow(installationId: string): Promise<boolean> {
   return true
 }
 
-async function windowFor(installationId: string): Promise<ComfyWindowEntry | null> {
-  if (!(await showWindow(installationId))) return null
+async function windowFor(
+  installationId: string,
+  openAt?: string
+): Promise<ComfyWindowEntry | null> {
+  if (!(await showWindow(installationId, openAt))) return null
   const giveUpAt = Date.now() + WINDOW_TIMEOUT_MS
   for (;;) {
     const entry = liveEntry(installationId)
@@ -499,6 +512,208 @@ export async function openCatalogInComfy(
   }
 }
 
+function deploymentPageUrl(comfyUrl: string, workspaceId: string, deploymentId: string): string {
+  const url = new URL(comfyUrl)
+  url.searchParams.set('workspace', workspaceId)
+  url.searchParams.set('deployment', deploymentId)
+  return url.href
+}
+
+async function cloudInstallation(workspaceId: string): Promise<InstallationRecord | undefined> {
+  return (await installations.list()).find(
+    (installation) =>
+      isUsableCloud(installation) && isInstallationInWorkspace(installation, workspaceId)
+  )
+}
+
+type DeploymentLaunch = 'launched' | 'already-running' | 'cancelled' | 'superseded'
+
+const deploymentLaunches = new Map<string, Promise<DeploymentLaunch>>()
+
+async function launchCloudAtOnce(
+  inst: InstallationRecord,
+  workspaceId: string,
+  deploymentId: string
+): Promise<DeploymentLaunch> {
+  if (_hasActiveLaunch(inst.id)) await otherLaunchSettled(inst.id)
+  if (_runningSessions.has(inst.id)) return 'already-running'
+  const result = await launchQuietly(inst, {
+    pickerWorkspaceId: workspaceId,
+    cloudDeploymentId: deploymentId
+  })
+  if (result.cancelled) return 'cancelled'
+  if (!_runningSessions.has(inst.id)) return 'already-running'
+  return result.ok && result.cloudDeploymentId !== deploymentId ? 'superseded' : 'launched'
+}
+
+async function launchCloudAt(
+  inst: InstallationRecord,
+  workspaceId: string,
+  deploymentId: string
+): Promise<DeploymentLaunch> {
+  const pending = deploymentLaunches.get(inst.id)
+  if (pending) {
+    await pending
+    return 'already-running'
+  }
+  const launch = launchCloudAtOnce(inst, workspaceId, deploymentId).finally(() =>
+    deploymentLaunches.delete(inst.id)
+  )
+  deploymentLaunches.set(inst.id, launch)
+  return launch
+}
+
+function workspaceLaunchUrl(launchUrl: string, workspaceId: string): string {
+  const url = new URL(launchUrl)
+  url.searchParams.set('workspace', workspaceId)
+  return url.href
+}
+
+type LeaveOutcome = 'left' | 'stayed' | 'failed' | 'superseded'
+
+function refusedLeaving(entry: ComfyWindowEntry): boolean {
+  return entry.leaveConsent === 'refused'
+}
+
+function attachmentOf(entry: ComfyWindowEntry): () => boolean {
+  const contents = entry.comfyView.webContents
+  const installationId = entry.installationId
+  const comfyUrl = entry.comfyUrl
+  return () =>
+    !entry.window.isDestroyed() &&
+    !contents.isDestroyed() &&
+    entry.comfyView.webContents === contents &&
+    entry.installationId === installationId &&
+    entry.comfyUrl === comfyUrl
+}
+
+async function leaveForDeployment(
+  entry: ComfyWindowEntry,
+  deploymentUrl: string
+): Promise<LeaveOutcome> {
+  const stillAttached = attachmentOf(entry)
+  entry.leaveConsent = 'ask'
+  try {
+    const navigation = await navigatorFor(entry).open(deploymentUrl)
+    if (navigation === 'superseded' || !stillAttached()) return 'superseded'
+    return 'left'
+  } catch {
+    if (!stillAttached()) return 'superseded'
+    return refusedLeaving(entry) ? 'stayed' : 'failed'
+  } finally {
+    entry.leaveConsent = null
+  }
+}
+
+let deploymentOpenQueue: Promise<unknown> = Promise.resolve()
+
+function oneOpenAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const next = deploymentOpenQueue.then(task, task)
+  deploymentOpenQueue = next.catch(() => undefined)
+  return next
+}
+
+async function moveOpenWindowToDeployment(
+  inst: InstallationRecord,
+  entry: ComfyWindowEntry,
+  launchUrl: string,
+  workspaceId: string,
+  deploymentId: string,
+  deploymentTitle: string | null,
+  savedPick: EarlierDeploymentPick
+): Promise<void> {
+  const outcome = await leaveForDeployment(
+    entry,
+    deploymentPageUrl(launchUrl, workspaceId, deploymentId)
+  )
+  if (outcome === 'superseded') return
+  if (outcome === 'stayed') {
+    await restoreCloudDeploymentPick(inst, launchUrl, workspaceId, savedPick)
+    return
+  }
+  entry.comfyUrl = workspaceLaunchUrl(launchUrl, workspaceId)
+  setTitleOverride(entry, deploymentTitle, inst.name)
+}
+
+async function openDeploymentInCloudWindow(
+  inst: InstallationRecord,
+  launchUrl: string,
+  workspaceId: string,
+  deploymentId: string,
+  deploymentTitle: string | null
+): Promise<boolean> {
+  const savedPick = await savedCloudDeploymentPick(inst, launchUrl, workspaceId)
+  if (savedPick !== UNREADABLE_PICK) {
+    await presetCloudDeploymentPick(inst, launchUrl, workspaceId, deploymentId)
+  }
+  const windowWasOpen = liveEntry(inst.id) !== null
+  const entry = await windowFor(inst.id, deploymentPageUrl(launchUrl, workspaceId, deploymentId))
+  if (!entry) return false
+  bringForward(entry)
+  if (windowWasOpen) {
+    await moveOpenWindowToDeployment(
+      inst,
+      entry,
+      launchUrl,
+      workspaceId,
+      deploymentId,
+      deploymentTitle,
+      savedPick
+    )
+    return true
+  }
+  entry.comfyUrl = workspaceLaunchUrl(launchUrl, workspaceId)
+  setTitleOverride(entry, deploymentTitle, inst.name)
+  return true
+}
+
+export function openCloudDeployment(
+  workspaceId: string,
+  deploymentId: string,
+  deploymentTitle: string | null = null
+): Promise<boolean> {
+  return oneOpenAtATime(() => openCloudDeploymentNow(workspaceId, deploymentId, deploymentTitle))
+}
+
+async function openCloudDeploymentNow(
+  workspaceId: string,
+  deploymentId: string,
+  deploymentTitle: string | null
+): Promise<boolean> {
+  try {
+    const inst = await cloudInstallation(workspaceId)
+    if (!inst) return false
+    const launch = await launchCloudAt(inst, workspaceId, deploymentId)
+    if (launch === 'cancelled') return true
+    if (launch === 'superseded') {
+      const entry = liveEntry(inst.id)
+      if (entry) bringForward(entry)
+      return true
+    }
+    const launchedAtDeployment = launch === 'launched'
+    const session = _runningSessions.get(inst.id)
+    const launchUrl = session?.url
+    if (!launchUrl) return false
+    if (!isTrustedCloudUrl(launchUrl)) return launchedAtDeployment
+    if (!launchedAtDeployment)
+      return await openDeploymentInCloudWindow(
+        inst,
+        launchUrl,
+        workspaceId,
+        deploymentId,
+        deploymentTitle
+      )
+    const entry = await windowFor(inst.id, deploymentPageUrl(launchUrl, workspaceId, deploymentId))
+    if (!entry) return false
+    bringForward(entry)
+    entry.comfyUrl = launchUrl
+    setTitleOverride(entry, deploymentTitle, inst.name)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export async function refreshModelListsIn(installationId: string): Promise<boolean> {
   const entry = liveEntry(installationId)
   if (!entry) return false
@@ -536,5 +751,6 @@ export async function openInComfy(
 export function _resetForTest(): void {
   sessionShownInWindow.clear()
   cloudLaunches.clear()
+  deploymentLaunches.clear()
   _resetWorkspaceClaimsForTest()
 }
