@@ -79,12 +79,13 @@ vi.mock('../auth/cloudViewSession', () => ({
 
 const { HELD_WEB_SESSION_PARTITION, signInPartitionBeforeOpen } = await import('./deploymentSignIn')
 
+const SESSION = '__Host-comfy_session'
 const PAGE = 'https://cloud.comfy.org/?workspace=ws-1&deployment=d1'
 const SIGN_IN_PAGE = 'https://cloud.comfy.org/api/auth/session'
 const OWNER = encodeURIComponent(JSON.stringify(['sub-1', 'fam-1']))
 
 function holdSession(value: string, owner = OWNER): void {
-  jar(HELD_WEB_SESSION_PARTITION).set('session', { name: 'session', value, expirationDate: 99 })
+  jar(HELD_WEB_SESSION_PARTITION).set(SESSION, { name: SESSION, value, expirationDate: 99 })
   jar(HELD_WEB_SESSION_PARTITION).set('comfy_desktop_session_owner', {
     name: 'comfy_desktop_session_owner',
     value: owner
@@ -104,8 +105,8 @@ beforeEach(() => {
   })
   h.reconcile.mockReset().mockImplementation(async () => {
     h.steps.push('sign in')
-    jar('cloud-deployment-d1').set('session', {
-      name: 'session',
+    jar('cloud-deployment-d1').set(SESSION, {
+      name: SESSION,
       value: 'new-session',
       expirationDate: 42
     })
@@ -131,7 +132,7 @@ describe('signInPartitionBeforeOpen', () => {
       }
     ])
     expect(h.steps).toEqual([`load ${SIGN_IN_PAGE}`, 'sign in', 'close'])
-    expect(jar(HELD_WEB_SESSION_PARTITION).get('session')?.value).toBe('new-session')
+    expect(jar(HELD_WEB_SESSION_PARTITION).get(SESSION)?.value).toBe('new-session')
     expect(jar(HELD_WEB_SESSION_PARTITION).get('comfy_desktop_session_owner')?.value).toBe(OWNER)
   })
 
@@ -141,8 +142,8 @@ describe('signInPartitionBeforeOpen', () => {
     await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
 
     expect(h.reconcile).not.toHaveBeenCalled()
-    expect(jar('cloud-deployment-d1').get('session')).toEqual({
-      name: 'session',
+    expect(jar('cloud-deployment-d1').get(SESSION)).toEqual({
+      name: SESSION,
       value: 'held-session',
       expirationDate: 99
     })
@@ -159,7 +160,7 @@ describe('signInPartitionBeforeOpen', () => {
     await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
 
     expect(h.reconcile).toHaveBeenCalledTimes(1)
-    expect(jar(HELD_WEB_SESSION_PARTITION).get('session')?.value).toBe('new-session')
+    expect(jar(HELD_WEB_SESSION_PARTITION).get(SESSION)?.value).toBe('new-session')
     expect(h.markers).toEqual([])
   })
 
@@ -170,8 +171,8 @@ describe('signInPartitionBeforeOpen', () => {
 
     await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
 
-    expect(jar('cloud-deployment-d1').has('session')).toBe(false)
-    expect(jar(HELD_WEB_SESSION_PARTITION).get('session')?.value).toBe('held-session')
+    expect(jar('cloud-deployment-d1').has(SESSION)).toBe(false)
+    expect(jar(HELD_WEB_SESSION_PARTITION).get(SESSION)?.value).toBe('held-session')
   })
 
   it('never hands a session held for another Desktop sign-in to a new window', async () => {
@@ -180,7 +181,7 @@ describe('signInPartitionBeforeOpen', () => {
     await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
 
     expect(h.reconcile).toHaveBeenCalledTimes(1)
-    expect(jar(HELD_WEB_SESSION_PARTITION).get('session')?.value).toBe('new-session')
+    expect(jar(HELD_WEB_SESSION_PARTITION).get(SESSION)?.value).toBe('new-session')
   })
 
   it('holds nothing when Desktop is signed out', async () => {
@@ -189,7 +190,7 @@ describe('signInPartitionBeforeOpen', () => {
     await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
 
     expect(h.reconcile).toHaveBeenCalledTimes(1)
-    expect(jar(HELD_WEB_SESSION_PARTITION).has('session')).toBe(false)
+    expect(jar(HELD_WEB_SESSION_PARTITION).has(SESSION)).toBe(false)
   })
 
   it('does nothing for a page outside Comfy Cloud', async () => {

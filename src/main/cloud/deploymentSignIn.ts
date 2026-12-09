@@ -11,7 +11,7 @@ import { createWebContentsView } from '../lib/webContentsViewLifetime'
 
 const SIGN_IN_PAGE_PATH = '/api/auth/session'
 const SIGN_IN_BEFORE_OPEN_TIMEOUT_MS = 20_000
-const WEB_SESSION_COOKIE = 'session'
+const WEB_SESSION_COOKIE = '__Host-comfy_session'
 const OWNER_COOKIE = 'comfy_desktop_session_owner'
 export const HELD_WEB_SESSION_PARTITION = 'persist:cloud-deployment-session'
 
