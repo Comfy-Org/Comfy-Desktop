@@ -173,7 +173,7 @@ describe('cloud build details', () => {
     const d = deploy()
     const b = builder()
     b.getReleaseOwner.mockResolvedValueOnce({ buildId: 'b1' } as never)
-    await expect(updateCloudBuild(b, d, 'd1', 'r3')).resolves.toBe('not-newer')
+    await expect(updateCloudBuild(b, d, 'd1', 'r3')).resolves.toBe('unknown-state')
     expect(d.moveDeployment).not.toHaveBeenCalled()
   })
 

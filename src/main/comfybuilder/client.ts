@@ -78,6 +78,7 @@ interface BuildsResponse {
 }
 interface ReleasesResponse {
   releases?: BuildVersion[]
+  nextCursor?: string | null
 }
 interface ReleaseArtifact extends Omit<Artifact, 'accelVariant'> {
   accelVariant?: string
@@ -192,8 +193,23 @@ export class ComfyBuilderClient {
   async listVersions(buildId: string): Promise<BuildVersion[]> {
     const token = await this.accessToken()
     const id = encodeURIComponent(buildId)
-    const body = await this.get<ReleasesResponse>(`/v1/builds/${id}/releases`, token)
-    return body.releases ?? []
+    const versions: BuildVersion[] = []
+    const seenCursors = new Set<string>()
+    let cursor: string | undefined
+    do {
+      let path = `/v1/builds/${id}/releases`
+      if (cursor) {
+        if (seenCursors.has(cursor)) {
+          throw new ComfyBuilderApiError('server', 'Builder returned a repeated release cursor')
+        }
+        seenCursors.add(cursor)
+        path += `?${new URLSearchParams({ cursor })}`
+      }
+      const body = await this.get<ReleasesResponse>(path, token)
+      versions.push(...(body.releases ?? []))
+      cursor = body.nextCursor || undefined
+    } while (cursor)
+    return versions
   }
 
   async getBuild(buildId: string): Promise<Build> {

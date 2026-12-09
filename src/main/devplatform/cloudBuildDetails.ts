@@ -163,7 +163,8 @@ export async function updateCloudBuild(
   const target = versions.find((version) => version.id === releaseId)
   if (!target) return 'other-build'
   if (target.deployable !== true) return 'not-deployable'
-  if (current.version === undefined || target.version <= current.version) return 'not-newer'
+  if (current.version === undefined) return 'unknown-state'
+  if (target.version <= current.version) return 'not-newer'
   if (!stillCurrent()) return 'stale-session'
   await deploy.moveDeployment(deploymentId, deployment.revision, releaseId)
   return 'updated'
