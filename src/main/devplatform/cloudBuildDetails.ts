@@ -122,7 +122,8 @@ export async function loadCloudBuildDetails(
       ? {
           pendingUpdate: {
             ...(pendingReleaseId ? { releaseId: pendingReleaseId } : {}),
-            ...(pendingVersion !== undefined ? { version: pendingVersion } : {})
+            ...(pendingVersion !== undefined ? { version: pendingVersion } : {}),
+            ...(pending.status === 'failed' ? { failed: true } : {})
           }
         }
       : {}),
@@ -162,13 +163,7 @@ async function withoutBuilderDetail<T>(work: Promise<T>): Promise<T> {
 }
 
 export type CloudBuildUpdateOutcome =
-  | 'updated'
-  | 'not-newer'
-  | 'other-build'
-  | 'not-deployable'
-  | 'in-progress'
-  | 'unknown-state'
-  | 'stale-session'
+  'updated' | 'not-newer' | 'other-build' | 'not-deployable' | 'unknown-state' | 'stale-session'
 
 export async function updateCloudBuild(
   builder: Pick<ComfyBuilderClient, 'getReleaseOwner' | 'listVersions'>,
@@ -179,7 +174,6 @@ export async function updateCloudBuild(
 ): Promise<CloudBuildUpdateOutcome> {
   const deployment = await deploy.getDeployment(deploymentId)
   if (typeof deployment.revision !== 'number') return 'unknown-state'
-  if (deployment.pendingUpdate) return 'in-progress'
   const current = await withoutBuilderDetail(builder.getReleaseOwner(deployment.releaseId))
   const versions = await withoutBuilderDetail(builder.listVersions(current.buildId))
   const target = versions.find((version) => version.id === releaseId)
@@ -188,6 +182,7 @@ export async function updateCloudBuild(
   if (current.version === undefined) return 'unknown-state'
   if (target.version <= current.version) return 'not-newer'
   if (!stillCurrent()) return 'stale-session'
-  await deploy.moveDeployment(deploymentId, deployment.revision, releaseId)
+  const baseRevision = deployment.pendingUpdate?.baseRevision ?? deployment.revision
+  await deploy.moveDeployment(deploymentId, baseRevision, releaseId)
   return 'updated'
 }

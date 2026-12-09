@@ -125,6 +125,7 @@ export interface DevPlatformCloudBuildUpdate {
 export interface DevPlatformCloudBuildPendingUpdate {
   releaseId?: string
   version?: number
+  failed?: boolean
 }
 
 export interface DevPlatformCloudBuildDetails {

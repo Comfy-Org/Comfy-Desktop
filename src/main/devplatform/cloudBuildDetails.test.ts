@@ -151,6 +151,16 @@ describe('cloud build details', () => {
     expect(details.update).toBeUndefined()
   })
 
+  it('says when a waiting update failed', async () => {
+    const details = await loadCloudBuildDetails(
+      builder(),
+      deploy(deployment({ pendingUpdate: { releaseId: 'r3', status: 'failed' } })),
+      'd1'
+    )
+    expect(details.pendingUpdate).toEqual({ releaseId: 'r3', version: 3, failed: true })
+    expect(details.update).toBeUndefined()
+  })
+
   it('says the update check did not happen when versions could not be read', async () => {
     const b = builder()
     b.listVersions.mockRejectedValueOnce(new Error('down'))
@@ -214,10 +224,12 @@ describe('cloud build details', () => {
     expect(d.moveDeployment).not.toHaveBeenCalled()
   })
 
-  it('refuses while another update is running', async () => {
-    const d = deploy(deployment({ pendingUpdate: { releaseId: 'r3' } }))
-    await expect(updateCloudBuild(builder(), d, 'd1', 'r3')).resolves.toBe('in-progress')
-    expect(d.moveDeployment).not.toHaveBeenCalled()
+  it('repeats a waiting update from its own revision so Deploy can resume it', async () => {
+    const d = deploy(
+      deployment({ revision: 9, pendingUpdate: { releaseId: 'r3', baseRevision: 7 } })
+    )
+    await expect(updateCloudBuild(builder(), d, 'd1', 'r3')).resolves.toBe('updated')
+    expect(d.moveDeployment).toHaveBeenCalledWith('d1', 7, 'r3')
   })
 
   it('stops before moving when the workspace session changed', async () => {
