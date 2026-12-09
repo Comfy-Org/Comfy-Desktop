@@ -25,7 +25,6 @@ import { launchUserDirectory } from './comfyDbLock'
 import { isSavedGraphWorkflow } from './embeddedWorkflow'
 import * as i18n from './i18n'
 import { findComfyUIDir } from './migrate'
-import { isRecentWorkflowsEnabled } from './recentWorkflowsFlag'
 import { parseArgs } from './util'
 
 export const RECENT_WORKFLOW_CHANNELS = {
@@ -390,7 +389,6 @@ export function registerRecentWorkflowHandlers(): void {
   ipcMain.handle(
     RECENT_WORKFLOW_CHANNELS.list,
     async (event, buildIds: unknown, workspaceId: unknown) => {
-      if (!(await isRecentWorkflowsEnabled())) return []
       const workspace = readWorkspaceId(workspaceId)
       return isPanelSender(event.sender) && workspace
         ? listRecentWorkflows(readBuildIds(buildIds), workspace)
