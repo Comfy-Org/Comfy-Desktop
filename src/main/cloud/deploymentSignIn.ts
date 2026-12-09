@@ -87,7 +87,10 @@ async function endHeldWebSession(origin: string): Promise<void> {
 }
 
 export async function forgetHeldWebSessionsNotForDesktopUser(): Promise<void> {
-  const owner = currentOwner()
+  await endHeldWebSessionsNotFor(currentOwner()).catch(() => {})
+}
+
+async function endHeldWebSessionsNotFor(owner: Owner | null): Promise<void> {
   const expected = owner ? ownerValue(owner) : null
   const held = await heldStore()
     .get({ name: WEB_SESSION_COOKIE })
