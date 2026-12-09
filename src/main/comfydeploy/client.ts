@@ -27,6 +27,42 @@ export interface DeploymentSummary {
   updatedAt: string
 }
 
+export interface DeploymentComputeConfig {
+  gpuClass?: string
+  region?: string
+  min?: number
+  max?: number
+  startupArgs?: string[]
+  keepWarmSeconds?: number
+}
+
+export interface DeploymentDetail extends DeploymentSummary {
+  computeConfig?: DeploymentComputeConfig
+  editor?: boolean
+  revision?: number | null
+  pendingUpdate?: { releaseId?: string; baseRevision?: number; status?: string } | null
+}
+
+export interface ComputeCatalogGpu {
+  gpuClass: string
+  label?: string
+}
+
+export interface ComputeCatalog {
+  regions?: { region: string; label?: string; gpus?: ComputeCatalogGpu[] }[]
+  requestable?: ComputeCatalogGpu[]
+}
+
+export interface SpendWindow {
+  startingOn: string
+  endingBefore: string
+}
+
+interface ServerlessSpendResponse {
+  breakdown?: { groupKey?: string; chargedMicroUsd?: number }[]
+  truncated?: boolean
+}
+
 interface DeploymentListResponse {
   deployments?: DeploymentSummary[]
   hasMore?: boolean
@@ -39,7 +75,7 @@ export interface ComfyDeployClientOptions {
   timeoutMs?: number
 }
 
-type Method = 'GET' | 'POST' | 'DELETE'
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
 const ERROR_BODY_LIMIT = 16_384
 const REASON_LIMIT = 300
@@ -105,6 +141,43 @@ export class ComfyDeployClient {
     return live
   }
 
+  async getDeployment(id: string): Promise<DeploymentDetail> {
+    return this.request<DeploymentDetail>('GET', `/v1/deployments/${encodeURIComponent(id)}`)
+  }
+
+  async getComputeCatalog(): Promise<ComputeCatalog> {
+    return this.request<ComputeCatalog>('GET', '/v1/compute-catalog?levels=all')
+  }
+
+  async moveDeployment(id: string, baseRevision: number, releaseId: string): Promise<void> {
+    await this.request('PATCH', `/v1/deployments/${encodeURIComponent(id)}`, undefined, {
+      baseRevision,
+      releaseId
+    })
+  }
+
+  async deploymentChargedMicroUsd(id: string, window: SpendWindow): Promise<number> {
+    const query = new URLSearchParams({
+      groupBy: 'deployment',
+      granularity: 'none',
+      scope: 'workspace',
+      timezone: 'UTC',
+      startingOn: window.startingOn,
+      endingBefore: window.endingBefore,
+      deploymentId: id,
+      limit: '1'
+    })
+    query.append('resource', 'compute')
+    query.append('resource', 'container_disk')
+    const body = await this.request<ServerlessSpendResponse>('GET', `/v1/usage/serverless?${query}`)
+    if (!Array.isArray(body.breakdown)) {
+      throw new ComfyBuilderApiError('server', 'Spend answer had no breakdown')
+    }
+    if (body.truncated) throw new ComfyBuilderApiError('server', 'Spend answer was partial')
+    const row = body.breakdown.find((entry) => entry.groupKey === id)
+    return typeof row?.chargedMicroUsd === 'number' ? row.chargedMicroUsd : 0
+  }
+
   async startDeployment(id: string): Promise<void> {
     await this.request('POST', `/v1/deployments/${encodeURIComponent(id)}/start`)
   }
@@ -123,13 +196,24 @@ export class ComfyDeployClient {
     return token
   }
 
-  private async request<T>(method: Method, path: string, pinnedToken?: string): Promise<T> {
+  private async request<T>(
+    method: Method,
+    path: string,
+    pinnedToken?: string,
+    payload?: unknown
+  ): Promise<T> {
     const token = pinnedToken ?? (await this.accessToken())
+    const sendsBody = payload !== undefined
     let res: Response
     try {
       res = await fetch(`${this.baseUrl}${path}`, {
         method,
-        headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+          ...(sendsBody ? { 'Content-Type': 'application/json' } : {})
+        },
+        ...(sendsBody ? { body: JSON.stringify(payload) } : {}),
         signal: AbortSignal.timeout(this.timeoutMs)
       })
     } catch (err) {

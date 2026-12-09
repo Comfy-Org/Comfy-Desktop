@@ -20,7 +20,10 @@ const mocks = vi.hoisted(() => ({
   deleteDeployment: vi.fn(async (_id: string) => {}),
   listBuilds: vi.fn(async () => [{ id: 'b1', name: 'Build' }]),
   listLiveDeployments: vi.fn(async (): Promise<unknown[]> => []),
-  listCloudBuilds: vi.fn(async (): Promise<unknown[]> => [{ deploymentId: 'd1' }])
+  listCloudBuilds: vi.fn(async (): Promise<unknown[]> => [{ deploymentId: 'd1' }]),
+  loadCloudBuildDetails: vi.fn(async (): Promise<unknown> => ({ deployment: {} })),
+  loadCloudBuildContents: vi.fn(async (): Promise<unknown> => ({ customNodes: [], models: [] })),
+  updateCloudBuild: vi.fn(async (): Promise<string> => 'updated')
 }))
 
 vi.mock('electron', () => ({
@@ -52,6 +55,11 @@ vi.mock('../../devplatform/session', () => ({
   })
 }))
 vi.mock('../../devplatform/cloudBuilds', () => ({ listCloudBuilds: mocks.listCloudBuilds }))
+vi.mock('../../devplatform/cloudBuildDetails', () => ({
+  loadCloudBuildDetails: mocks.loadCloudBuildDetails,
+  loadCloudBuildContents: mocks.loadCloudBuildContents,
+  updateCloudBuild: mocks.updateCloudBuild
+}))
 
 import {
   MANAGED_BUILDS_CHANNELS,
@@ -285,5 +293,72 @@ describe('registerManagedBuildsHandlers', () => {
     await call(MANAGED_BUILDS_CHANNELS.openOnPlatform, { kind: 'build', buildId: '' })
     await call(MANAGED_BUILDS_CHANNELS.openOnPlatform, { kind: 'other' })
     expect(mocks.openExternalUrl).not.toHaveBeenCalled()
+  })
+
+  it('reads a Cloud build’s details and contents for a signed-in panel', async () => {
+    await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildDetails, 'd1')).resolves.toEqual({
+      deployment: {}
+    })
+    await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildContents, 'd1')).resolves.toEqual({
+      customNodes: [],
+      models: []
+    })
+    mocks.signedIn = false
+    await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildDetails, 'd1')).resolves.toBeNull()
+    await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildContents, 'd1')).resolves.toBeNull()
+  })
+
+  it('answers null when the details read fails or the id is not one', async () => {
+    mocks.loadCloudBuildDetails.mockRejectedValueOnce(new Error('down'))
+    await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildDetails, 'd1')).resolves.toBeNull()
+    await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildDetails, '')).resolves.toBeNull()
+    expect(mocks.loadCloudBuildDetails).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops details that land after the workspace changed', async () => {
+    mocks.loadCloudBuildDetails.mockImplementationOnce(async () => {
+      mocks.workspaceId = 'ws-2'
+      return { deployment: {} }
+    })
+    await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildDetails, 'd1')).resolves.toBeNull()
+  })
+
+  it('updates a Cloud build for owners only', async () => {
+    await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r2')).resolves.toEqual({
+      ok: true
+    })
+    expect(mocks.updateCloudBuild).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'd1',
+      'r2',
+      expect.any(Function)
+    )
+    mocks.role = 'member'
+    await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r2')).resolves.toEqual({
+      ok: false,
+      message: 'Only workspace owners and admins can update.'
+    })
+    expect(mocks.updateCloudBuild).toHaveBeenCalledTimes(1)
+  })
+
+  it('says why an update was refused', async () => {
+    mocks.updateCloudBuild.mockResolvedValueOnce('not-newer')
+    await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r1')).resolves.toEqual({
+      ok: false,
+      message: 'This deployment already runs that version or a newer one.'
+    })
+    mocks.updateCloudBuild.mockResolvedValueOnce('not-deployable')
+    await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r4')).resolves.toEqual({
+      ok: false,
+      message: 'That version isn’t ready to deploy yet.'
+    })
+    mocks.updateCloudBuild.mockRejectedValueOnce(
+      new ComfyBuilderApiError('server', 'Another update is waiting.', 409)
+    )
+    await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r2')).resolves.toEqual({
+      ok: false,
+      message: 'Another update is waiting.'
+    })
   })
 })

@@ -197,4 +197,43 @@ describe('ComfyDeployClient', () => {
     await expect(signedOut.listLiveDeployments('b')).rejects.toMatchObject({ kind: 'unauthorized' })
     expect(f).not.toHaveBeenCalled()
   })
+
+  it('moves a deployment to a release with its base revision', async () => {
+    const f = vi.fn().mockResolvedValueOnce(jsonResponse(202, {}))
+    vi.stubGlobal('fetch', f)
+
+    await client().moveDeployment('d 1', 4, 'rel-2')
+
+    expect(f).toHaveBeenCalledWith(
+      'https://deploy.test/v1/deployments/d%201',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ baseRevision: 4, releaseId: 'rel-2' }),
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' })
+      })
+    )
+  })
+
+  it('reads one deployment’s charged spend, zero when it has no row', async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse(200, { breakdown: [{ groupKey: 'd1', chargedMicroUsd: 1500 }] })
+      )
+      .mockResolvedValueOnce(jsonResponse(200, { breakdown: [] }))
+      .mockResolvedValueOnce(jsonResponse(200, { breakdown: [], truncated: true }))
+    vi.stubGlobal('fetch', f)
+    const window = {
+      startingOn: '2026-12-03T00:00:00.000Z',
+      endingBefore: '2026-12-10T00:00:00.000Z'
+    }
+
+    await expect(client().deploymentChargedMicroUsd('d1', window)).resolves.toBe(1500)
+    await expect(client().deploymentChargedMicroUsd('d1', window)).resolves.toBe(0)
+    await expect(client().deploymentChargedMicroUsd('d1', window)).rejects.toThrow('partial')
+    const url = new URL(String(f.mock.calls[0]?.[0]))
+    expect(url.pathname).toBe('/v1/usage/serverless')
+    expect(url.searchParams.get('deploymentId')).toBe('d1')
+    expect(url.searchParams.getAll('resource')).toEqual(['compute', 'container_disk'])
+  })
 })

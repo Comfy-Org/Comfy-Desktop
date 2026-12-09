@@ -358,6 +358,36 @@ describe('ComfyBuilderClient', () => {
     expect(call[0]).toBe('https://api.test/builder/v1/builds/build%2Fone/releases')
   })
 
+  it('follows release cursors past the first page', async () => {
+    const pageOne = Array.from({ length: 20 }, (_, index) => ({
+      id: `v${22 - index}`,
+      version: 22 - index,
+      status: 'complete'
+    }))
+    const f = vi.fn(async (url: string) => {
+      const body = url.includes('cursor=next')
+        ? { releases: [{ id: 'v2', version: 2, status: 'complete', deployable: true }] }
+        : { releases: pageOne, nextCursor: 'next' }
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      })
+    })
+    vi.stubGlobal('fetch', f)
+    const client = new ComfyBuilderClient({ baseUrl: 'https://api.test/builder', auth: auth('t') })
+
+    const versions = await client.listVersions('b1')
+    expect(versions).toHaveLength(21)
+    expect(versions.at(-1)).toMatchObject({ id: 'v2', deployable: true })
+    expect(f.mock.calls[1]?.[0]).toBe('https://api.test/builder/v1/builds/b1/releases?cursor=next')
+  })
+
+  it('stops on a repeated release cursor', async () => {
+    vi.stubGlobal('fetch', mockFetch(200, { releases: [], nextCursor: 'same' }))
+    const client = new ComfyBuilderClient({ auth: auth('t') })
+    await expect(client.listVersions('b1')).rejects.toMatchObject({ kind: 'server' })
+  })
+
   it('rejects a non-HTTPS artifact URL outside loopback', async () => {
     vi.stubGlobal('fetch', mockFetch(200, { downloadUrl: 'http://storage.example/a.tar.gz' }))
     const client = new ComfyBuilderClient({ auth: auth('t') })
