@@ -114,6 +114,12 @@ describe('settings saved with a UTF-8 byte order mark', () => {
     expect(settings.has('lastSaveDialogDir')).toBe(true)
   })
 
+  it('peeks the stored values before anything loads them', () => {
+    withBom({ agentEnabled: false })
+
+    expect(settings.peekAgentEnabled()).toBe(false)
+  })
+
   it('keeps the stored values when another setting is saved', () => {
     const dir = path.join(homePath, 'Pictures', 'renders')
     withBom({ lastSaveDialogDir: dir })
