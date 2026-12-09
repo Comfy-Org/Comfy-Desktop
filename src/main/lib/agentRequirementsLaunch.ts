@@ -401,14 +401,21 @@ function cannotDownload(result: CachedResult): 'no_solution' | 'other' | false {
   return error !== null && !DOWNLOAD_FAILED.test(error) ? 'other' : false
 }
 
-const INVALID_WHEEL =
-  /(?:^|[\s`'"/\\])([A-Za-z0-9][A-Za-z0-9._]*)-\d[^-\s]*-[^\s:]+\.whl: The wheel is invalid/m
+const INVALID_WHEEL = /The wheel is invalid/
+
+const WHEEL_FILE = /(?:^|[\s`'"(/\\])([A-Za-z0-9][A-Za-z0-9._]*)-\d[^-\s]*-[^\s:()]+\.whl\b/
 
 export function invalidCachedWheel(output: string): string | null {
-  const name = stripAnsi(output).match(INVALID_WHEEL)?.[1]
-  if (name === undefined) return null
-  const pkg = normalizePackageName(name)
-  return VALID_PIP_NAME.test(pkg) ? pkg : null
+  const lines = stripAnsi(output).split(/\r?\n/)
+  const at = lines.findIndex((line) => INVALID_WHEEL.test(line))
+  if (at === -1) return null
+  for (let i = at; i >= 0; i--) {
+    const name = lines[i]!.match(WHEEL_FILE)?.[1]
+    if (name === undefined) continue
+    const pkg = normalizePackageName(name)
+    return VALID_PIP_NAME.test(pkg) ? pkg : null
+  }
+  return null
 }
 
 async function purgeCachedPackage(

@@ -653,6 +653,15 @@ describe('invalidCachedWheel', () => {
     ).toBe('comfy-agent-go')
   })
 
+  it('reads the wheel name from the line above when uv puts the cause on its own line', () => {
+    expect(
+      invalidCachedWheel(
+        'error: Failed to install: comfy_agent-0.2.0-py3-none-win_amd64.whl (comfy-agent==0.2.0)\n' +
+          '  Caused by: The wheel is invalid: Metadata field Name not found\n'
+      )
+    ).toBe('comfy-agent')
+  })
+
   it('names nothing for any other uv error', () => {
     expect(invalidCachedWheel('error: No solution found when resolving dependencies')).toBeNull()
     expect(
