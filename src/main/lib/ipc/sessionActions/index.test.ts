@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const broadcast = vi.fn<(channel: string, data: unknown) => void>()
 const delegate = vi.fn<() => Promise<{ ok: boolean }>>()
 const launch = vi.fn<() => Promise<{ ok: boolean }>>()
+const restart = vi.fn<() => Promise<{ ok: boolean }>>()
 
 vi.mock('../broadcast', () => ({
   _broadcastToRenderer: (channel: string, data: unknown) => broadcast(channel, data)
@@ -21,6 +22,7 @@ vi.mock('./copy', () => ({
 }))
 vi.mock('./migrate', () => ({ handleMigrateToStandalone: vi.fn() }))
 vi.mock('./launch', () => ({ handleLaunch: (...args: unknown[]) => launch(...(args as [])) }))
+vi.mock('./restart', () => ({ handleRestart: (...args: unknown[]) => restart(...(args as [])) }))
 vi.mock('./delegate', () => ({
   handleDelegateToSource: (...args: unknown[]) => delegate(...(args as []))
 }))
@@ -42,8 +44,10 @@ describe('dispatchSessionAction operation tracking', () => {
     broadcast.mockReset()
     delegate.mockReset()
     launch.mockReset()
+    restart.mockReset()
     delegate.mockResolvedValue({ ok: true })
     launch.mockResolvedValue({ ok: true })
+    restart.mockResolvedValue({ ok: true })
   })
 
   it('broadcasts operation-changed around a delegated action and exposes it in the snapshot', async () => {
@@ -84,6 +88,24 @@ describe('dispatchSessionAction operation tracking', () => {
     expect(broadcast).toHaveBeenCalledWith('operation-changed', {
       installationId: 'inst-1',
       actionId: 'launch',
+      active: false
+    })
+  })
+
+  it('sends a restart to the restart handler and shows it as the operation', async () => {
+    await dispatchSessionAction(ctx(), 'restart')
+
+    expect(restart).toHaveBeenCalled()
+    expect(launch).not.toHaveBeenCalled()
+    expect(delegate).not.toHaveBeenCalled()
+    expect(broadcast).toHaveBeenCalledWith('operation-changed', {
+      installationId: 'inst-1',
+      actionId: 'restart',
+      active: true
+    })
+    expect(broadcast).toHaveBeenCalledWith('operation-changed', {
+      installationId: 'inst-1',
+      actionId: 'restart',
       active: false
     })
   })
