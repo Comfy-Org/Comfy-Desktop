@@ -303,16 +303,12 @@ export function reapplyDesktopDeploymentPicks(
       if (picks[workspaceId]) continue
       const current = await savedCloudDeploymentPick(stored, pick.origin, workspaceId)
       if (current === UNREADABLE_PICK || current?.value !== pick.earlier?.value) continue
-      await restoreCloudDeploymentPick(stored, pick.origin, workspaceId, { value: pick.value })
       reapplied[workspaceId] = pick
     }
     if (Object.keys(reapplied).length === 0) return
-    try {
-      await saveDesktopPicks(installation.id, { ...picks, ...reapplied })
-    } catch {
-      for (const [workspaceId, pick] of Object.entries(reapplied)) {
-        await restoreUnlessReplaced(stored, pick.origin, workspaceId, pick.value, pick.earlier)
-      }
+    await saveDesktopPicks(installation.id, { ...picks, ...reapplied })
+    for (const [workspaceId, pick] of Object.entries(reapplied)) {
+      await restoreCloudDeploymentPick(stored, pick.origin, workspaceId, { value: pick.value })
     }
   })
 }
