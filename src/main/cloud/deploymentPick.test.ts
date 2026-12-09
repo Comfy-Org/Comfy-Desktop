@@ -455,6 +455,31 @@ describe('undoing the build pick Desktop made when plain Comfy Cloud opens', () 
     expect(mocks.jar.get(PICK)).toEqual({ value: 'w-1|d-old', expirationDate: 1900000000 })
   })
 
+  it('keeps the record when the earlier pick cannot be written back', async () => {
+    mocks.jar.set(PICK, { value: 'w-1|d-old', expirationDate: 1900000000 })
+    await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-build', () => true)
+    mocks.setCookie.mockRejectedValueOnce(new Error('cookie store busy'))
+
+    expect(await undoDesktopDeploymentPicks(CLOUD)).toEqual({})
+
+    expect(mocks.jar.get(PICK)?.value).toBe('w-1|d-build')
+    expect(Object.keys(desktopPicks() as object)).toEqual(['w-1'])
+    expect(Object.keys(await undoDesktopDeploymentPicks(CLOUD))).toEqual(['w-1'])
+    expect(mocks.jar.get(PICK)?.value).toBe('w-1|d-old')
+  })
+
+  it('reports the undo when the record cannot be saved afterwards', async () => {
+    mocks.jar.set(PICK, { value: 'w-1|d-old', expirationDate: 1900000000 })
+    await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-build', () => true)
+    mocks.onRecordWrite = () => {
+      throw new Error('disk full')
+    }
+
+    expect(Object.keys(await undoDesktopDeploymentPicks(CLOUD))).toEqual(['w-1'])
+
+    expect(mocks.jar.get(PICK)?.value).toBe('w-1|d-old')
+  })
+
   it('leaves the earlier pick when the build record cannot be saved on Stay', async () => {
     mocks.jar.set(PICK, { value: 'w-1|d-old', expirationDate: 1900000000 })
     await pickDeploymentForLaunch(CLOUD, PAGE, 'w-1', 'd-build', () => true)

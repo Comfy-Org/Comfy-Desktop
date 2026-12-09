@@ -98,20 +98,21 @@ export async function restoreCloudDeploymentPick(
   pageUrl: string,
   workspaceId: string,
   saved: EarlierDeploymentPick
-): Promise<void> {
-  if (saved === UNREADABLE_PICK) return
-  if (!PLAIN_ID.test(workspaceId) || !isPickPage(pageUrl)) return
+): Promise<boolean> {
+  if (saved === UNREADABLE_PICK) return false
+  if (!PLAIN_ID.test(workspaceId) || !isPickPage(pageUrl)) return false
   try {
     const cookies = session.fromPartition(expectedPartitionFor(installation)).cookies
     if (saved) {
       await cookies.set(
         pickCookie(pageUrl, workspaceId, saved.value, saved.expirationDate ?? freshExpiry())
       )
-      return
+      return true
     }
     await cookies.remove(new URL(pageUrl).origin, deploymentPickCookieName(workspaceId))
+    return true
   } catch {
-    return
+    return false
   }
 }
 
@@ -273,19 +274,22 @@ export function undoDesktopDeploymentPicks(
     const stored = await installations.get(installation.id)
     const picks = desktopPicksOf(stored)
     if (!stored || Object.keys(picks).length === 0) return {}
-    const unreadable: DesktopDeploymentPicks = {}
+    const kept: DesktopDeploymentPicks = {}
     const undone: DesktopDeploymentPicks = {}
     for (const [workspaceId, pick] of Object.entries(picks)) {
       const current = await savedCloudDeploymentPick(stored, pick.origin, workspaceId)
       if (current === UNREADABLE_PICK) {
-        unreadable[workspaceId] = pick
+        kept[workspaceId] = pick
         continue
       }
       if (current?.value !== pick.value) continue
-      await restoreCloudDeploymentPick(stored, pick.origin, workspaceId, pick.earlier)
-      undone[workspaceId] = pick
+      if (await restoreCloudDeploymentPick(stored, pick.origin, workspaceId, pick.earlier)) {
+        undone[workspaceId] = pick
+      } else {
+        kept[workspaceId] = pick
+      }
     }
-    await saveDesktopPicks(installation.id, unreadable)
+    await saveDesktopPicks(installation.id, kept).catch(() => {})
     return undone
   })
 }
