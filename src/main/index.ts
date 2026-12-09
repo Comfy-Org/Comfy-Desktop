@@ -195,6 +195,7 @@ import {
 } from './host/createHostWindow'
 import { attachInstall, setAttachFactories, type ZoomResetSource } from './host/attach'
 import { navigatorFor } from './host/buildNavigator'
+import { forgetStoppedBuildPage } from './host/stoppedBuildPage'
 import { resetCanvasRendered } from './lib/canvasEntry'
 import { IN_PLACE_RELAUNCH, REQUIRES_STOPPED } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { CloseComfyWindowOptions } from '@comfyorg/desktop-host-contract/src/types/ipc'
@@ -444,10 +445,13 @@ function onComfyRestarted({
 
 function onStop({ installationId }: { installationId?: string } = {}): void {
   if (installationId) {
+    const entry = getEntryByInstallationId(installationId)
+    if (entry && isInstallHost(entry)) forgetStoppedBuildPage(entry)
     refreshComfyTabBody(installationId)
   } else {
     for (const entry of comfyWindows.values()) {
       if (isInstallHost(entry)) {
+        forgetStoppedBuildPage(entry)
         refreshComfyTabBody(entry.installationId)
       }
     }
