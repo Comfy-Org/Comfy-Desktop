@@ -1,11 +1,54 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+interface StoredCookie {
+  name: string
+  value: string
+  expirationDate?: number
+}
+
 const h = vi.hoisted(() => ({
   steps: [] as string[],
   options: [] as unknown[],
+  jars: new Map<string, Map<string, StoredCookie>>(),
+  identity: { signedIn: true, sub: 'sub-1', fam: 'fam-1' } as
+    { signedIn: false } | { signedIn: true; sub: string; fam: string | null },
+  sessionUser: 'uid-1' as unknown,
+  markers: [] as string[],
   loadURL: vi.fn(),
   reconcile: vi.fn(),
   destroyed: false
+}))
+
+function jar(partition: string): Map<string, StoredCookie> {
+  let cookies = h.jars.get(partition)
+  if (!cookies) {
+    cookies = new Map()
+    h.jars.set(partition, cookies)
+  }
+  return cookies
+}
+
+vi.mock('electron', () => ({
+  session: {
+    fromPartition: (partition: string) => ({
+      cookies: {
+        get: async ({ name }: { name: string }) => {
+          const cookie = jar(partition).get(name)
+          return cookie ? [cookie] : []
+        },
+        set: async (cookie: StoredCookie) => {
+          jar(partition).set(cookie.name, {
+            name: cookie.name,
+            value: cookie.value,
+            expirationDate: cookie.expirationDate
+          })
+        },
+        remove: async (_url: string, name: string) => {
+          jar(partition).delete(name)
+        }
+      }
+    })
+  }
 }))
 
 vi.mock('../lib/webContentsViewLifetime', () => ({
@@ -15,6 +58,11 @@ vi.mock('../lib/webContentsViewLifetime', () => ({
       webContents: {
         loadURL: h.loadURL,
         isDestroyed: () => h.destroyed,
+        executeJavaScript: async (script: string) => {
+          if (script.includes('readSessionUid()')) return h.sessionUser
+          h.markers.push(script)
+          return true
+        },
         close: () => {
           h.destroyed = true
           h.steps.push('close')
@@ -24,21 +72,43 @@ vi.mock('../lib/webContentsViewLifetime', () => ({
   }
 }))
 
-vi.mock('../auth/cloudViewSession', () => ({ reconcileCloudViewSession: h.reconcile }))
+vi.mock('../auth/cloudViewSession', () => ({
+  reconcileCloudViewSession: h.reconcile,
+  desktopIdentity: () => h.identity
+}))
 
-const { signInPartitionBeforeOpen } = await import('./deploymentSignIn')
+const { HELD_WEB_SESSION_PARTITION, signInPartitionBeforeOpen } = await import('./deploymentSignIn')
 
 const PAGE = 'https://cloud.comfy.org/?workspace=ws-1&deployment=d1'
+const SIGN_IN_PAGE = 'https://cloud.comfy.org/api/auth/session'
+const OWNER = encodeURIComponent(JSON.stringify(['sub-1', 'fam-1']))
+
+function holdSession(value: string, owner = OWNER): void {
+  jar(HELD_WEB_SESSION_PARTITION).set('session', { name: 'session', value, expirationDate: 99 })
+  jar(HELD_WEB_SESSION_PARTITION).set('comfy_desktop_session_owner', {
+    name: 'comfy_desktop_session_owner',
+    value: owner
+  })
+}
 
 beforeEach(() => {
   h.steps.length = 0
   h.options.length = 0
+  h.markers.length = 0
+  h.jars.clear()
   h.destroyed = false
+  h.identity = { signedIn: true, sub: 'sub-1', fam: 'fam-1' }
+  h.sessionUser = 'uid-1'
   h.loadURL.mockReset().mockImplementation(async (url: string) => {
     h.steps.push(`load ${url}`)
   })
   h.reconcile.mockReset().mockImplementation(async () => {
     h.steps.push('sign in')
+    jar('cloud-deployment-d1').set('session', {
+      name: 'session',
+      value: 'new-session',
+      expirationDate: 42
+    })
   })
 })
 
@@ -47,7 +117,7 @@ afterEach(() => {
 })
 
 describe('signInPartitionBeforeOpen', () => {
-  it("signs the deployment's browser session in on a page that never starts the editor, then closes it", async () => {
+  it("signs the deployment's browser session in on a page that never starts the editor, then keeps that session for the next window", async () => {
     await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
 
     expect(h.options).toEqual([
@@ -60,7 +130,66 @@ describe('signInPartitionBeforeOpen', () => {
         }
       }
     ])
-    expect(h.steps).toEqual(['load https://cloud.comfy.org/api/auth/session', 'sign in', 'close'])
+    expect(h.steps).toEqual([`load ${SIGN_IN_PAGE}`, 'sign in', 'close'])
+    expect(jar(HELD_WEB_SESSION_PARTITION).get('session')?.value).toBe('new-session')
+    expect(jar(HELD_WEB_SESSION_PARTITION).get('comfy_desktop_session_owner')?.value).toBe(OWNER)
+  })
+
+  it('gives a new window the session Desktop already holds, without signing in to Cloud again', async () => {
+    holdSession('held-session')
+
+    await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
+
+    expect(h.reconcile).not.toHaveBeenCalled()
+    expect(jar('cloud-deployment-d1').get('session')).toEqual({
+      name: 'session',
+      value: 'held-session',
+      expirationDate: 99
+    })
+    expect(h.markers).toHaveLength(1)
+    expect(h.markers[0]).toContain('\\"uid\\":\\"uid-1\\"')
+    expect(h.markers[0]).toContain('\\"state\\":\\"active\\"')
+    expect(h.steps).toEqual([`load ${SIGN_IN_PAGE}`, 'close'])
+  })
+
+  it('signs in afresh and forgets the held session once Cloud says it has ended', async () => {
+    holdSession('ended-session')
+    h.sessionUser = null
+
+    await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
+
+    expect(h.reconcile).toHaveBeenCalledTimes(1)
+    expect(jar(HELD_WEB_SESSION_PARTITION).get('session')?.value).toBe('new-session')
+    expect(h.markers).toEqual([])
+  })
+
+  it('keeps the held session when Cloud could not say whether it is live', async () => {
+    holdSession('held-session')
+    h.sessionUser = undefined
+    h.reconcile.mockImplementation(async () => {})
+
+    await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
+
+    expect(jar('cloud-deployment-d1').has('session')).toBe(false)
+    expect(jar(HELD_WEB_SESSION_PARTITION).get('session')?.value).toBe('held-session')
+  })
+
+  it('never hands a session held for another Desktop sign-in to a new window', async () => {
+    holdSession('other-session', encodeURIComponent(JSON.stringify(['sub-2', 'fam-9'])))
+
+    await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
+
+    expect(h.reconcile).toHaveBeenCalledTimes(1)
+    expect(jar(HELD_WEB_SESSION_PARTITION).get('session')?.value).toBe('new-session')
+  })
+
+  it('holds nothing when Desktop is signed out', async () => {
+    h.identity = { signedIn: false }
+
+    await signInPartitionBeforeOpen('cloud-deployment-d1', PAGE)
+
+    expect(h.reconcile).toHaveBeenCalledTimes(1)
+    expect(jar(HELD_WEB_SESSION_PARTITION).has('session')).toBe(false)
   })
 
   it('does nothing for a page outside Comfy Cloud', async () => {

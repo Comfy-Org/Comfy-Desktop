@@ -137,7 +137,7 @@ function currentOrigin(contents: WebContents): string | null {
   }
 }
 
-function desktopIdentity(): DesktopIdentity {
+export function desktopIdentity(): DesktopIdentity {
   const session = getCloudSession()
   const sub = session.isSignedIn() ? session.currentSubject() : null
   return sub ? { signedIn: true, sub, fam: session.currentGrantFamily() } : { signedIn: false }
