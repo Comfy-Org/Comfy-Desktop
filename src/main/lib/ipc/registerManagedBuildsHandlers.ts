@@ -3,6 +3,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 
 import { isPanelSender } from '../../host/registry'
 import { openExternalUrl } from '../openExternal'
+import { openCloudDeployment } from '../../apps/openInComfy'
 import { isManagedBuildsEnabled } from '../managedBuildsFlag'
 import { CLOUD_WEB_BASE_URL, PLATFORM_WEB_BASE_URL } from '../../devplatform/config'
 import { getBuilderClient, getCloudSession, getDeployClient } from '../../devplatform/session'
@@ -31,6 +32,14 @@ const CLOUD_BUILD_ACTIONS: ReadonlySet<CloudBuildAction> = new Set(['start', 'st
 
 function isOpaqueId(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= 500
+}
+
+const WINDOW_TITLE_MAX_LENGTH = 200
+
+function windowTitleOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const title = value.trim()
+  return title.length > 0 && title.length <= WINDOW_TITLE_MAX_LENGTH ? title : null
 }
 
 function isTopFramePanel(event: IpcMainInvokeEvent): boolean {
@@ -168,11 +177,12 @@ export function registerManagedBuildsHandlers(): void {
 
   ipcMain.handle(
     MANAGED_BUILDS_CHANNELS.openCloudBuild,
-    async (event, deploymentId: unknown): Promise<void> => {
+    async (event, deploymentId: unknown, title: unknown): Promise<void> => {
       if (!isTopFramePanel(event) || !isOpaqueId(deploymentId)) return
       if (!(await isManagedBuildsEnabled())) return
       const workspaceId = signedInWorkspaceId()
       if (!workspaceId) return
+      if (await openCloudDeployment(workspaceId, deploymentId, windowTitleOf(title))) return
       await openExternalUrl(productLink(cloudBuildUrl(workspaceId, deploymentId), LINK_CAMPAIGN))
     }
   )
