@@ -109,16 +109,19 @@ export async function loadCloudBuildDetails(
     ? baseImages?.find((candidate) => candidate.id === definition.baseImage)
     : undefined
   const comfyuiVersion = comfyVersionLabel(definition?.baseComfyVersion)
-  const pendingReleaseId = deployment.pendingUpdate?.releaseId
-  const pendingVersion = versions?.find((version) => version.id === pendingReleaseId)?.version
-  const update = versions && !pendingReleaseId ? newerVersion(versions, owner.version) : undefined
+  const pending = deployment.pendingUpdate
+  const pendingReleaseId = pending?.releaseId
+  const pendingVersion = pendingReleaseId
+    ? versions?.find((version) => version.id === pendingReleaseId)?.version
+    : undefined
+  const update = versions && !pending ? newerVersion(versions, owner.version) : undefined
   return {
     releaseId: deployment.releaseId,
     updateChecked: versions !== null && owner.version !== undefined,
-    ...(pendingReleaseId
+    ...(pending
       ? {
           pendingUpdate: {
-            releaseId: pendingReleaseId,
+            ...(pendingReleaseId ? { releaseId: pendingReleaseId } : {}),
             ...(pendingVersion !== undefined ? { version: pendingVersion } : {})
           }
         }

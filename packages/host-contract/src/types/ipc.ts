@@ -123,7 +123,7 @@ export interface DevPlatformCloudBuildUpdate {
 }
 
 export interface DevPlatformCloudBuildPendingUpdate {
-  releaseId: string
+  releaseId?: string
   version?: number
 }
 

@@ -141,6 +141,16 @@ describe('cloud build details', () => {
     expect(details.update).toBeUndefined()
   })
 
+  it('reports a running update with no release id instead of offering another', async () => {
+    const details = await loadCloudBuildDetails(
+      builder(),
+      deploy(deployment({ pendingUpdate: {} })),
+      'd1'
+    )
+    expect(details.pendingUpdate).toEqual({})
+    expect(details.update).toBeUndefined()
+  })
+
   it('says the update check did not happen when versions could not be read', async () => {
     const b = builder()
     b.listVersions.mockRejectedValueOnce(new Error('down'))
