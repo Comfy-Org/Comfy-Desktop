@@ -115,6 +115,18 @@ export async function restoreCloudDeploymentPick(
   }
 }
 
+async function restoreUnlessReplaced(
+  installation: InstallationRecord,
+  pageUrl: string,
+  workspaceId: string,
+  desktopValue: string,
+  earlier: EarlierDeploymentPick
+): Promise<void> {
+  const current = await savedCloudDeploymentPick(installation, pageUrl, workspaceId)
+  if (current === UNREADABLE_PICK || current?.value !== desktopValue) return
+  await restoreCloudDeploymentPick(installation, pageUrl, workspaceId, earlier)
+}
+
 export type LaunchPick = 'picked' | 'unreadable' | 'abandoned'
 
 export async function pickDeploymentForLaunch(
@@ -128,14 +140,15 @@ export async function pickDeploymentForLaunch(
   if (earlier === UNREADABLE_PICK) return 'unreadable'
   if (!stillWanted()) return 'abandoned'
   const preset = await presetCloudDeploymentPick(installation, pageUrl, workspaceId, deploymentId)
+  const desktopValue = pickValue(workspaceId, deploymentId)
   if (!stillWanted()) {
-    await restoreCloudDeploymentPick(installation, pageUrl, workspaceId, earlier)
+    await restoreUnlessReplaced(installation, pageUrl, workspaceId, desktopValue, earlier)
     return 'abandoned'
   }
   if (!preset) return 'picked'
   const change = await recordDesktopPick(installation, pageUrl, workspaceId, deploymentId, earlier)
   if (stillWanted()) return 'picked'
-  await restoreCloudDeploymentPick(installation, pageUrl, workspaceId, earlier)
+  await restoreUnlessReplaced(installation, pageUrl, workspaceId, desktopValue, earlier)
   if (change) await forgetDesktopPick(installation, workspaceId, deploymentId, change)
   return 'abandoned'
 }
@@ -293,8 +306,13 @@ export function reapplyDesktopDeploymentPicks(
       await restoreCloudDeploymentPick(stored, pick.origin, workspaceId, { value: pick.value })
       reapplied[workspaceId] = pick
     }
-    if (Object.keys(reapplied).length > 0) {
+    if (Object.keys(reapplied).length === 0) return
+    try {
       await saveDesktopPicks(installation.id, { ...picks, ...reapplied })
+    } catch {
+      for (const [workspaceId, pick] of Object.entries(reapplied)) {
+        await restoreUnlessReplaced(stored, pick.origin, workspaceId, pick.value, pick.earlier)
+      }
     }
   })
 }
