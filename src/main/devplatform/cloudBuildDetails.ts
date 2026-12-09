@@ -159,7 +159,13 @@ async function withoutBuilderDetail<T>(work: Promise<T>): Promise<T> {
 }
 
 export type CloudBuildUpdateOutcome =
-  'updated' | 'not-newer' | 'other-build' | 'not-deployable' | 'unknown-state' | 'stale-session'
+  | 'updated'
+  | 'not-newer'
+  | 'other-build'
+  | 'not-deployable'
+  | 'in-progress'
+  | 'unknown-state'
+  | 'stale-session'
 
 export async function updateCloudBuild(
   builder: Pick<ComfyBuilderClient, 'getReleaseOwner' | 'listVersions'>,
