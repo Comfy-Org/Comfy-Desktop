@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
     value: 'ws-2|d-old'
   })),
   restorePick: vi.fn(async () => {}),
+  rememberPick: vi.fn(async (..._args: unknown[]) => {}),
   steps: [] as string[]
 }))
 
@@ -52,6 +53,7 @@ vi.mock('../cloud/deploymentPick', () => ({
   presetCloudDeploymentPick: mocks.presetPick,
   savedCloudDeploymentPick: mocks.savedPick,
   restoreCloudDeploymentPick: mocks.restorePick,
+  rememberDesktopDeploymentPick: mocks.rememberPick,
   UNREADABLE_PICK: 'unreadable'
 }))
 vi.mock('../host/panelView', () => ({ setActivePanel: mocks.setActivePanel }))
@@ -1252,6 +1254,29 @@ describe('opening a Cloud deployment in the Comfy Cloud window', () => {
     )
   })
 
+  it('remembers the pick it made in an open window, so a plain Cloud open can undo it', async () => {
+    mocks.records.push(CLOUD)
+    runCloud(CLOUD.id)
+    windowFor(CLOUD.id, CLOUD_URL)
+
+    expect(await openCloudDeployment('ws-2', 'd1')).toBe(true)
+
+    expect(mocks.rememberPick).toHaveBeenCalledExactlyOnceWith(CLOUD, CLOUD_URL, 'ws-2', 'd1', {
+      value: 'ws-2|d-old'
+    })
+  })
+
+  it('remembers no pick that could not be written', async () => {
+    mocks.records.push(CLOUD)
+    runCloud(CLOUD.id)
+    windowFor(CLOUD.id, CLOUD_URL)
+    mocks.presetPick.mockResolvedValueOnce(false)
+
+    expect(await openCloudDeployment('ws-2', 'd1')).toBe(true)
+
+    expect(mocks.rememberPick).not.toHaveBeenCalled()
+  })
+
   it('reopens a closed Comfy Cloud window straight at the deployment while Cloud still runs', async () => {
     mocks.records.push(CLOUD)
     runCloud(CLOUD.id)
@@ -1264,6 +1289,9 @@ describe('opening a Cloud deployment in the Comfy Cloud window', () => {
     )
     expect(mocks.navigatorOpen).not.toHaveBeenCalled()
     expect((mocks.windows.get(CLOUD.id) as FakeWindow).comfyUrl).toBe(`${CLOUD_URL}?workspace=ws-1`)
+    expect(mocks.rememberPick).toHaveBeenCalledExactlyOnceWith(CLOUD, CLOUD_URL, 'ws-1', 'd2', {
+      value: 'ws-2|d-old'
+    })
   })
 
   it('leaves the pick alone when the earlier pick cannot be read', async () => {
@@ -1274,6 +1302,7 @@ describe('opening a Cloud deployment in the Comfy Cloud window', () => {
     expect(await openCloudDeployment('ws-1', 'd2')).toBe(true)
 
     expect(mocks.presetPick).not.toHaveBeenCalled()
+    expect(mocks.rememberPick).not.toHaveBeenCalled()
   })
 
   it('keeps the new workspace and leaves the deployment title off when the picker moves during the start', async () => {
@@ -1333,6 +1362,7 @@ describe('opening a Cloud deployment in the Comfy Cloud window', () => {
     expect(cloudWindow.titleBarText).toBe('Comfy Cloud')
     expect(cloudWindow.comfyUrl).toBe(`${CLOUD_URL}?workspace=ws-1`)
     expect((cloudWindow as unknown as { leaveConsent: unknown }).leaveConsent).toBeNull()
+    expect(mocks.rememberPick).not.toHaveBeenCalled()
   })
 
   it('asks before leaving unsaved work, then retries a failed load in the deployment workspace', async () => {

@@ -3,13 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuthStatus, Workspace } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { InstallationRecord } from '../installations'
 import type { ComfyWindowEntry } from '../host/registry'
+import type { DesktopDeploymentPicks } from '../cloud/deploymentPick'
 
 const state = vi.hoisted(() => ({
   status: { signedIn: true, workspaceId: 'personal-id', workspaceType: 'personal' } as AuthStatus,
   selected: 'personal' as string | undefined,
   subject: 'user-1',
   listWorkspaces: vi.fn<() => Promise<Workspace[]>>(),
-  getInstallation: vi.fn<() => Promise<InstallationRecord | null>>()
+  getInstallation: vi.fn<() => Promise<InstallationRecord | null>>(),
+  undoDesktopPick: vi.fn<(installation: InstallationRecord) => Promise<DesktopDeploymentPicks>>(),
+  reapplyDesktopPick: vi.fn<(...args: unknown[]) => Promise<void>>()
 }))
 
 vi.mock('../devplatform/session', () => ({
@@ -21,6 +24,10 @@ vi.mock('../devplatform/session', () => ({
 }))
 vi.mock('../settings', () => ({ get: () => state.selected }))
 vi.mock('../installations', () => ({ get: state.getInstallation }))
+vi.mock('../cloud/deploymentPick', () => ({
+  undoDesktopDeploymentPicks: state.undoDesktopPick,
+  reapplyDesktopDeploymentPicks: state.reapplyDesktopPick
+}))
 
 import { LOAD_RETRY_DELAY_MS, navigatorFor } from '../host/buildNavigator'
 import { cloudReloadUrl, cloudWorkspaceUrl, syncCloudWindowWorkspace } from './cloudWorkspace'
@@ -34,6 +41,13 @@ const CLOUD: InstallationRecord = {
   createdAt: '2026-01-01T00:00:00.000Z'
 }
 const CLOUD_URL = 'https://cloud.comfy.org/?utm_source=comfy.desktop&utm_medium=app_feature'
+const UNDONE: DesktopDeploymentPicks = {
+  'personal-id': {
+    origin: 'https://cloud.comfy.org',
+    value: 'personal-id|d-build',
+    earlier: null
+  }
+}
 
 afterEach(() => {
   vi.useRealTimers()
@@ -49,6 +63,8 @@ beforeEach(() => {
     { id: 'team-a', name: 'Team A', type: 'team', role: 'member' }
   ])
   state.getInstallation.mockResolvedValue(CLOUD)
+  state.undoDesktopPick.mockResolvedValue({})
+  state.reapplyDesktopPick.mockResolvedValue(undefined)
 })
 
 describe('Cloud launch workspace', () => {
@@ -210,6 +226,100 @@ describe('reopening a Cloud window', () => {
     expect(entry.titleBarOverride).toBeNull()
     expect(entry.titleBarText).toBe(CLOUD.name)
     expect(send).toHaveBeenCalledWith('comfy-titlebar:title-changed', CLOUD.name)
+  })
+
+  function showingDeployment(entry: ComfyWindowEntry) {
+    const send = vi.fn()
+    Object.assign(entry, {
+      titleBarOverride: 'hunyuan-prod',
+      titleBarText: 'hunyuan-prod',
+      titleBarView: { webContents: { isDestroyed: () => false, send } }
+    })
+    return send
+  }
+
+  it('reloads a window still on the build Desktop opened once its pick is undone', async () => {
+    const { entry, loadURL } = openWindow()
+    const send = showingDeployment(entry)
+    const previousUrl = entry.comfyUrl
+    state.undoDesktopPick.mockResolvedValueOnce(UNDONE)
+
+    expect(await syncCloudWindowWorkspace(entry)).toBe(true)
+
+    expect(state.undoDesktopPick).toHaveBeenCalledExactlyOnceWith(CLOUD)
+    expect(loadURL).toHaveBeenCalledExactlyOnceWith(previousUrl)
+    expect(entry.titleBarOverride).toBeNull()
+    expect(entry.titleBarText).toBe(CLOUD.name)
+    expect(send).toHaveBeenCalledWith('comfy-titlebar:title-changed', CLOUD.name)
+  })
+
+  it('keeps the page and its title when Desktop has no build pick to undo', async () => {
+    const { entry, loadURL } = openWindow()
+    showingDeployment(entry)
+
+    expect(await syncCloudWindowWorkspace(entry)).toBe(true)
+
+    expect(state.undoDesktopPick).toHaveBeenCalledExactlyOnceWith(CLOUD)
+    expect(loadURL).not.toHaveBeenCalled()
+    expect(entry.titleBarOverride).toBe('hunyuan-prod')
+  })
+
+  it('still reloads off the undone pick when a newer open takes over the window', async () => {
+    const { entry, loadURL } = openWindow()
+    let newerOpen: Promise<boolean> | undefined
+    state.undoDesktopPick.mockImplementationOnce(async () => {
+      newerOpen = syncCloudWindowWorkspace(entry)
+      return UNDONE
+    })
+
+    expect(await syncCloudWindowWorkspace(entry)).toBe(false)
+    expect(await newerOpen).toBe(true)
+
+    expect(state.undoDesktopPick).toHaveBeenCalledTimes(2)
+    expect(loadURL).toHaveBeenCalledExactlyOnceWith(entry.comfyUrl)
+  })
+
+  it('asks before leaving for the undone pick, and keeps the build on Stay', async () => {
+    const { entry, loadURL } = openWindow()
+    showingDeployment(entry)
+    const previousUrl = entry.comfyUrl
+    state.undoDesktopPick.mockResolvedValueOnce(UNDONE)
+    const consentWhileLeaving: unknown[] = []
+    loadURL.mockImplementationOnce(async () => {
+      consentWhileLeaving.push(entry.leaveConsent)
+      entry.leaveConsent = 'refused'
+      throw new Error('ERR_ABORTED')
+    })
+
+    expect(await syncCloudWindowWorkspace(entry)).toBe(false)
+
+    expect(consentWhileLeaving).toEqual(['ask'])
+    expect(entry.leaveConsent).toBeNull()
+    expect(state.reapplyDesktopPick).toHaveBeenCalledExactlyOnceWith(CLOUD, UNDONE)
+    expect(entry.comfyUrl).toBe(previousUrl)
+    expect(entry.titleBarOverride).toBe('hunyuan-prod')
+
+    expect(await syncCloudWindowWorkspace(entry)).toBe(true)
+
+    expect(loadURL).toHaveBeenCalledOnce()
+    expect(entry.titleBarOverride).toBe('hunyuan-prod')
+  })
+
+  it('leaves the page for the undone pick when the person agrees to leave', async () => {
+    const { entry, loadURL } = openWindow()
+    showingDeployment(entry)
+    state.undoDesktopPick.mockResolvedValueOnce(UNDONE)
+    const consentWhileLeaving: unknown[] = []
+    loadURL.mockImplementationOnce(async () => {
+      consentWhileLeaving.push(entry.leaveConsent)
+    })
+
+    expect(await syncCloudWindowWorkspace(entry)).toBe(true)
+
+    expect(consentWhileLeaving).toEqual(['ask'])
+    expect(entry.leaveConsent).toBeNull()
+    expect(state.reapplyDesktopPick).not.toHaveBeenCalled()
+    expect(entry.titleBarOverride).toBeNull()
   })
 
   function retryPendingAfterFailedLoad(entry: ComfyWindowEntry) {
