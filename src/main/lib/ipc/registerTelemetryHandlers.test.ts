@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   captureExceptionAndForward: vi.fn((_error: unknown, _properties: unknown) => true),
   findEntryByComfySender: vi.fn(),
   getConsentState: vi.fn(() => 'granted'),
+  getOpsFlagResult: vi.fn(),
   getVersion: vi.fn(() => '1.2.5-beta.1'),
   getFlag: vi.fn(),
   handle: vi.fn(),
@@ -28,9 +29,12 @@ vi.mock('../../host/registry', () => ({
   findEntryByComfySender: mocks.findEntryByComfySender
 }))
 
+vi.mock('../deviceId', () => ({ getDeviceId: () => 'qa-desktop-installation' }))
+
 vi.mock('../telemetry', () => ({
   asDeployment: (v: unknown) => (v === 'local' || v === 'cloud' || v === 'remote' ? v : null),
   getConsentState: mocks.getConsentState,
+  getOpsFlagResult: mocks.getOpsFlagResult,
   emit: mocks.capture,
   captureExceptionAndForward: mocks.captureExceptionAndForward,
   registerPersonProperties: mocks.registerPersonProperties,
@@ -78,6 +82,69 @@ describe('registerTelemetryHandlers', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     registerTelemetryHandlers()
+  })
+
+  describe('local editor Run image enrollment', () => {
+    const channel = 'telemetry:localRunImageOutputEnabled'
+
+    function query(sender = identityEvent('http://localhost:8188')) {
+      const call = mocks.handle.mock.calls.find(([name]) => name === channel)
+      expect(call).toBeDefined()
+      const handle = call![1] as (event: unknown) => Promise<boolean>
+      return handle(sender)
+    }
+
+    beforeEach(() => {
+      mocks.getConsentState.mockReturnValue('granted')
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'install',
+        sourceCategory: 'local'
+      })
+      mocks.getOpsFlagResult.mockResolvedValue({ kind: 'value', value: true })
+    })
+
+    it('returns a boolean grant from the native installation flag', async () => {
+      await expect(query()).resolves.toBe(true)
+      expect(mocks.getOpsFlagResult).toHaveBeenCalledWith(
+        'desktop_workflow_run_image_output_enabled',
+        'qa-desktop-installation',
+        2_000
+      )
+    })
+
+    it.each([
+      ['disabled', { kind: 'value', value: false }],
+      ['string variant', { kind: 'value', value: 'true' }],
+      ['offline', { kind: 'unreachable' }]
+    ])('returns false when the native flag is %s', async (_label, result) => {
+      mocks.getOpsFlagResult.mockResolvedValue(result)
+      await expect(query()).resolves.toBe(false)
+    })
+
+    it.each(['cloud', 'remote'])(
+      'does not evaluate flags for a %s editor',
+      async (sourceCategory) => {
+        mocks.findEntryByComfySender.mockReturnValue({ installationId: 'install', sourceCategory })
+        await expect(query()).resolves.toBe(false)
+        expect(mocks.getOpsFlagResult).not.toHaveBeenCalled()
+      }
+    )
+
+    it('does not evaluate flags before consent or in editor subframes', async () => {
+      mocks.getConsentState.mockReturnValue('denied')
+      await expect(query()).resolves.toBe(false)
+      mocks.getConsentState.mockReturnValue('granted')
+      await expect(query(identityEvent('http://localhost:8188', false))).resolves.toBe(false)
+      expect(mocks.getOpsFlagResult).not.toHaveBeenCalled()
+    })
+
+    it('fails closed when consent is revoked during evaluation', async () => {
+      mocks.getOpsFlagResult.mockImplementation(async () => {
+        mocks.getConsentState.mockReturnValue('denied')
+        return { kind: 'value', value: true }
+      })
+      await expect(query()).resolves.toBe(false)
+    })
   })
 
   describe('editor Run image output', () => {
@@ -128,15 +195,18 @@ describe('registerTelemetryHandlers', () => {
       expect(mocks.capture).not.toHaveBeenCalled()
     })
 
-    it.each(['cache_only', 'freshness_unknown'])('forwards %s as a separate outcome', (outcome) => {
-      const properties = { started_at_unix_ms: Date.now(), duration_ms: 50, outcome }
-      listener(channel)(identityEvent('http://localhost:8188'), { name: resolved, properties })
-      expect(mocks.relayRunImageOutput).toHaveBeenCalledWith(
-        receiver,
-        resolved,
-        expect.objectContaining(properties)
-      )
-    })
+    it.each(['cache_only', 'freshness_unknown', 'queue_status_unknown'])(
+      'forwards %s as a separate outcome',
+      (outcome) => {
+        const properties = { started_at_unix_ms: Date.now(), duration_ms: 50, outcome }
+        listener(channel)(identityEvent('http://localhost:8188'), { name: resolved, properties })
+        expect(mocks.relayRunImageOutput).toHaveBeenCalledWith(
+          receiver,
+          resolved,
+          expect.objectContaining(properties)
+        )
+      }
+    )
 
     it('classifies Cloud from the sending installation', () => {
       const cloudReceiver = { send: vi.fn() }
