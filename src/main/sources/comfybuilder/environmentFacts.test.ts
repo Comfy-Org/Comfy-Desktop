@@ -53,3 +53,41 @@ describe('readEnvironmentFacts', () => {
     expect(readEnvironmentFacts(undefined).comfyuiVersion).toBeNull()
   })
 })
+
+describe('readEnvironmentFacts edge cases', () => {
+  it('picks the newest PyTorch when an interrupted upgrade left two', () => {
+    write(path.join(sitePackages, 'torch-2.7.0.dist-info', 'METADATA'))
+    write(path.join(sitePackages, 'torch-2.10.0+cu128.dist-info', 'METADATA'))
+    write(path.join(sitePackages, 'torch-2.8.0+cu128.dist-info', 'METADATA'))
+    expect(readEnvironmentFacts(installPath).torchVersion).toBe('2.10.0+cu128')
+  })
+
+  it('ignores an oversized ComfyUI version string', () => {
+    write(path.join('ComfyUI', 'comfyui_version.py'), `__version__ = "${'9'.repeat(500)}"\n`)
+    expect(readEnvironmentFacts(installPath).comfyuiVersion).toBeNull()
+  })
+})
+
+describe('readEnvironmentFacts on Windows', () => {
+  const realPlatform = process.platform
+
+  beforeEach(() => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+  })
+
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: realPlatform })
+  })
+
+  it('reads Python and PyTorch from the staged interpreter under venv/base', () => {
+    write(path.join('venv', 'base', 'python.exe'))
+    write(path.join('venv', 'base', 'python312.dll'))
+    write(
+      path.join('venv', 'base', 'Lib', 'site-packages', 'torch-2.8.0+cu128.dist-info', 'METADATA')
+    )
+    expect(readEnvironmentFacts(installPath)).toMatchObject({
+      pythonVersion: '3.12',
+      torchVersion: '2.8.0+cu128'
+    })
+  })
+})
