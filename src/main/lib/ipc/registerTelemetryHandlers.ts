@@ -1,5 +1,13 @@
-import { app, ipcMain, type IpcMainEvent, type WebContents, type WebFrameMain } from 'electron'
+import {
+  app,
+  ipcMain,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent,
+  type WebContents,
+  type WebFrameMain
+} from 'electron'
 import { findEntryByComfySender } from '../../host/registry'
+import { getDeviceId } from '../deviceId'
 import * as mainTelemetry from '../telemetry'
 import {
   getFlagAsync as getExperimentFlagAsync,
@@ -26,7 +34,7 @@ function asString(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 
-function senderMainFrame(event: IpcMainEvent): WebFrameMain | null {
+function senderMainFrame(event: Pick<IpcMainEvent, 'sender' | 'senderFrame'>): WebFrameMain | null {
   const frame = event.senderFrame
   const mainFrame = event.sender.mainFrame
   if (!frame || frame.processId !== mainFrame.processId || frame.routingId !== mainFrame.routingId)
@@ -163,9 +171,33 @@ const RUN_IMAGE_OUTCOMES = new Set([
   'submission_failed',
   'execution_failed',
   'cancelled',
-  'timed_out'
+  'timed_out',
+  'queue_status_unknown'
 ])
 const RUN_IMAGE_DEADLINE_MS = 120_000
+const LOCAL_RUN_IMAGE_FLAG = 'desktop_workflow_run_image_output_enabled'
+
+function localRunImageFlagInstallation(event: IpcMainInvokeEvent): string | null {
+  if (mainTelemetry.getConsentState() !== 'granted' || !senderMainFrame(event)) return null
+  const entry = findEntryByComfySender(event.sender)
+  return entry?.sourceCategory === 'local' ? (entry.installationId ?? null) : null
+}
+
+async function isLocalRunImageOutputEnabled(event: IpcMainInvokeEvent): Promise<boolean> {
+  try {
+    const installationId = localRunImageFlagInstallation(event)
+    if (!installationId) return false
+
+    const result = await mainTelemetry.getOpsFlagResult(LOCAL_RUN_IMAGE_FLAG, getDeviceId(), 2_000)
+    return (
+      result.kind === 'value' &&
+      result.value === true &&
+      localRunImageFlagInstallation(event) === installationId
+    )
+  } catch {
+    return false
+  }
+}
 
 function forwardRunImageOutput(event: IpcMainEvent, payload: unknown): void {
   if (mainTelemetry.getConsentState() !== 'granted' || !senderMainFrame(event)) return
@@ -227,6 +259,7 @@ function forwardRunImageOutput(event: IpcMainEvent, payload: unknown): void {
 
 export function registerTelemetryHandlers(): void {
   ipcMain.on('telemetry:runImageOutput', forwardRunImageOutput)
+  ipcMain.handle('telemetry:localRunImageOutputEnabled', isLocalRunImageOutputEnabled)
   ipcMain.on('telemetry:capture', (event, payload: CapturePayload) => {
     const eventName = asString(payload?.event)
     if (!eventName) return

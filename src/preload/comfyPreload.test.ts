@@ -90,6 +90,12 @@ describe('comfyPreload model access bridge', () => {
     ])
   })
 
+  it('reads the local Run image flag through its dedicated preload API', async () => {
+    mocks.invoke.mockResolvedValue(true)
+    await expect(hostedBridge().Telemetry.isLocalRunImageOutputEnabled!()).resolves.toBe(true)
+    expect(mocks.invoke).toHaveBeenCalledWith('telemetry:localRunImageOutputEnabled')
+  })
+
   it('sends Run image vitals through the dedicated editor channel', () => {
     const name = 'app:workflow_run_image_output_started'
     const properties = { started_at_unix_ms: 1000, duration_ms: 1 } as const
