@@ -106,7 +106,7 @@ function buildUpdateSection(installation: InstallationRecord): Record<string, un
               ? t('comfybuilder.upToDate')
               : null,
           badgeTone: updateAvailable ? 'update' : 'current',
-          ...(cached?.fetchedAt !== undefined ? { lastCheckedAt: cached.fetchedAt } : {}),
+          ...(cached?.fetchedAt ? { lastCheckedAt: cached.fetchedAt } : {}),
           rows
         }
       }
