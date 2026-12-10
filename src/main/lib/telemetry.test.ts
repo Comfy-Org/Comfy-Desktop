@@ -51,9 +51,9 @@ function makeStubWebContents(): {
   }
 }
 
-function registerReadyRelayTarget(wc: Electron.WebContents): void {
-  telemetry.registerTelemetryRelayTarget(wc)
-  telemetry.markTelemetryRelayTargetReady(wc)
+function registerReadyRelayTarget(target: ReturnType<typeof makeStubWebContents>): void {
+  telemetry.registerTelemetryRelayTarget(target.wc)
+  target.emit('did-finish-load')
 }
 
 interface CapturedCall {
@@ -1744,7 +1744,7 @@ describe('telemetry.captureInstallCompleted', () => {
 
   it('mirrors install.completed to Datadog so on-call has the install success count', () => {
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
 
     telemetry.captureInstallCompleted({ installationId: 'i1', method: 'manual', express: false })
 
@@ -1765,7 +1765,7 @@ describe('telemetry health denominators and startup events', () => {
   it('mirrors session.started to Datadog once a relay target is ready', () => {
     bindTestAnonymous('session-id')
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
 
     const started = target.sends.filter(
       (send) => (send.data as { event?: string }).event === 'comfy.desktop.session.started'
@@ -1779,7 +1779,7 @@ describe('telemetry health denominators and startup events', () => {
 
     bindTestAnonymous('startup-id')
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
 
     expect(
       captured.find((c) => c.event === 'comfy.desktop.app.unclean_exit')?.properties
@@ -2631,8 +2631,9 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
   })
 
   it('defers emit() renderer forwarding with the quarantined write until it ships', () => {
-    const { wc, sends } = makeStubWebContents()
-    registerReadyRelayTarget(wc)
+    const relay = makeStubWebContents()
+    const { sends } = relay
+    registerReadyRelayTarget(relay)
     telemetry.applyFirebaseUserConsensus('user-123')
     captured.length = 0
 
@@ -2647,8 +2648,9 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
   })
 
   it('drops the deferred Datadog mirror when a quarantined exception is discarded', () => {
-    const { wc, sends } = makeStubWebContents()
-    registerReadyRelayTarget(wc)
+    const relay = makeStubWebContents()
+    const { sends } = relay
+    registerReadyRelayTarget(relay)
     telemetry.applyFirebaseUserConsensus('user-a')
     captured.length = 0
     exceptions.length = 0
@@ -2899,8 +2901,8 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
   it('forwards each action to exactly one ready relay target with mainAlreadyCaptured=true', () => {
     const a = makeStubWebContents()
     const b = makeStubWebContents()
-    registerReadyRelayTarget(a.wc)
-    registerReadyRelayTarget(b.wc)
+    registerReadyRelayTarget(a)
+    registerReadyRelayTarget(b)
 
     telemetry.forwardToRenderer('comfy.desktop.execution.error', { foo: 'bar' })
 
@@ -2919,8 +2921,8 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
   it('forwards each exception to exactly one ready relay target', () => {
     const a = makeStubWebContents()
     const b = makeStubWebContents()
-    registerReadyRelayTarget(a.wc)
-    registerReadyRelayTarget(b.wc)
+    registerReadyRelayTarget(a)
+    registerReadyRelayTarget(b)
 
     telemetry.forwardExceptionToRenderer({ origin: 'main-process' }, new Error('boom'))
 
@@ -2931,8 +2933,8 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
   it('moves to the next ready relay target when the current one is destroyed', () => {
     const a = makeStubWebContents()
     const b = makeStubWebContents()
-    registerReadyRelayTarget(a.wc)
-    registerReadyRelayTarget(b.wc)
+    registerReadyRelayTarget(a)
+    registerReadyRelayTarget(b)
 
     a.destroy()
     telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
@@ -2940,7 +2942,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(b.sends).toHaveLength(1)
   })
 
-  it('holds forwarded signals until a registered relay target reports ready, then sends them in order', () => {
+  it('holds forwarded signals until a registered relay target finishes loading, then sends them in order', () => {
     const target = makeStubWebContents()
     telemetry.registerTelemetryRelayTarget(target.wc)
 
@@ -2949,7 +2951,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(target.sends).toHaveLength(0)
     expect(telemetry._relayBufferLength()).toBe(2)
 
-    expect(telemetry.markTelemetryRelayTargetReady(target.wc)).toBe(true)
+    target.emit('did-finish-load')
 
     expect(target.sends.map((send) => send.channel)).toEqual([
       'telemetry-action-from-main',
@@ -2963,7 +2965,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     const other = makeStubWebContents()
     telemetry.setConsentState('granted')
     telemetry.registerTelemetryRelayTarget(target.wc)
-    registerReadyRelayTarget(other.wc)
+    registerReadyRelayTarget(other)
 
     const started = 'app:workflow_run_image_output_started'
     const resolved = 'app:workflow_run_image_output_resolved'
@@ -2974,7 +2976,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(target.sends).toEqual([])
     expect(other.sends).toHaveLength(1)
 
-    expect(telemetry.markTelemetryRelayTargetReady(target.wc)).toBe(true)
+    target.emit('did-finish-load')
     expect(target.sends).toEqual([
       {
         channel: 'telemetry-action-from-main',
@@ -2997,12 +2999,12 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     telemetry.relayRunImageOutput(revoked.wc, event, {})
     telemetry.setConsentState('denied')
     telemetry.setConsentState('granted')
-    telemetry.markTelemetryRelayTargetReady(revoked.wc)
+    revoked.emit('did-finish-load')
 
     telemetry.registerTelemetryRelayTarget(closed.wc)
     telemetry.relayRunImageOutput(closed.wc, event, {})
     telemetry.unregisterTelemetryRelayTarget(closed.wc)
-    registerReadyRelayTarget(closed.wc)
+    registerReadyRelayTarget(closed)
 
     expect(revoked.sends).toEqual([])
     expect(closed.sends).toEqual([])
@@ -3013,19 +3015,9 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(telemetry._relayBufferLength()).toBe(1)
 
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
 
     expect(target.sends).toHaveLength(1)
-  })
-
-  it('ignores a ready report from a WebContents that is not a registered relay target', () => {
-    const stranger = makeStubWebContents()
-    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
-
-    expect(telemetry.markTelemetryRelayTargetReady(stranger.wc)).toBe(false)
-
-    expect(stranger.sends).toHaveLength(0)
-    expect(telemetry._relayBufferLength()).toBe(1)
   })
 
   it('keeps only the newest signals past the buffer cap and reports how many were dropped', () => {
@@ -3035,7 +3027,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(telemetry._relayBufferLength()).toBe(telemetry.RELAY_BUFFER_CAP)
 
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
 
     const errors = target.sends.filter((send) => send.channel === 'dd-error')
     expect(errors).toHaveLength(telemetry.RELAY_BUFFER_CAP)
@@ -3052,7 +3044,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('never lets a new signal overtake older held ones after a failed send', () => {
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
     const realSend = target.wc.send.bind(target.wc)
     let failNext = true
     target.wc.send = ((channel: string, data: unknown) => {
@@ -3084,7 +3076,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     captured.length = 0
 
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
     const droppedSends = (): { channel: string; data: unknown }[] =>
       target.sends.filter(
         (send) =>
@@ -3119,7 +3111,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('forwards a bare notice to Datadog when no error is supplied', () => {
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
 
     telemetry.forwardExceptionToRenderer({
       origin: 'renderer',
@@ -3148,7 +3140,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('forwards the scrubbed message, stack and error_type so a monitor can tell failures apart', () => {
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
     const scrubbed = new Error('workspace auth gate failed to initialise')
     scrubbed.stack = 'Error: workspace auth gate failed to initialise\n at gate.ts:1:1'
 
@@ -3179,7 +3171,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('forwards short snake_case code and outcome tokens so rejected edits can be told apart', () => {
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
 
     telemetry.forwardExceptionToRenderer(
       {
@@ -3205,7 +3197,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('forwards the frontend credential_rail and failure_code tokens on a captured renderer exception', () => {
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
 
     telemetry.forwardExceptionToRenderer(
       {
@@ -3231,7 +3223,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('forwards the frontend surface and frontend_version and drops malformed ones', () => {
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
 
     telemetry.forwardExceptionToRenderer(
       {
@@ -3268,7 +3260,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('forwards the frontend graph mismatch_kind token and drops a non-token one', () => {
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
 
     telemetry.forwardExceptionToRenderer(
       {
@@ -3303,7 +3295,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('forwards the agent attachment upload failure cause, file type and size', () => {
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
 
     telemetry.forwardExceptionToRenderer(
       {
@@ -3340,7 +3332,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     'drops an upload failure cause, file type and size that are %s',
     (_label, upload_failure_cause, file_type, file_size_bytes) => {
       const target = makeStubWebContents()
-      registerReadyRelayTarget(target.wc)
+      registerReadyRelayTarget(target)
 
       telemetry.forwardExceptionToRenderer({
         origin: 'renderer',
@@ -3360,7 +3352,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('drops a credential_rail or failure_code that is not a short snake_case token', () => {
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
 
     telemetry.forwardExceptionToRenderer({
       origin: 'renderer',
@@ -3382,7 +3374,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     ['a number', 404]
   ])('drops a code that is %s', (_label, code) => {
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
 
     telemetry.forwardExceptionToRenderer({ origin: 'renderer', code, outcome: 'Host Rejected' })
 
@@ -3396,7 +3388,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
   it('suppresses the PostHog exception copy unless the product-scoped flag opts in', () => {
     delete process.env['COMFY_DESKTOP_POSTHOG_EXCEPTIONS']
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
 
     telemetry.captureExceptionAndForward(new Error('boom'), {
       error_type: 'workspace_auth_gate_initialization_failure'
@@ -3412,7 +3404,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('emit() captures via PostHog Node AND forwards to relay targets', () => {
     const a = makeStubWebContents()
-    registerReadyRelayTarget(a.wc)
+    registerReadyRelayTarget(a)
 
     telemetry.emit('comfy.desktop.execution.error', { variant: 'standalone' })
 
@@ -3431,7 +3423,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('only forwards the one-shot warning after the shared session cap is reached', () => {
     const target = makeStubWebContents()
-    registerReadyRelayTarget(target.wc)
+    registerReadyRelayTarget(target)
     telemetry._test_resetVolumeGuards()
     for (let i = 0; i < 5000; i++) {
       telemetry.capture('comfy.desktop.execution.error', { i })
@@ -3453,7 +3445,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('skips forwarding for events NOT in the Datadog mirror allow-list (provider split)', () => {
     const a = makeStubWebContents()
-    registerReadyRelayTarget(a.wc)
+    registerReadyRelayTarget(a)
 
     telemetry.emit('comfy.desktop.install.flow.opened', { variant: 'standalone' })
 
@@ -3463,7 +3455,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('respects consent on forwardToRenderer: relay is skipped when revoked', () => {
     const a = makeStubWebContents()
-    registerReadyRelayTarget(a.wc)
+    registerReadyRelayTarget(a)
     telemetry.setConsent(false)
     telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
     expect(a.sends).toHaveLength(0)
@@ -3472,8 +3464,8 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
   it('skips destroyed relay targets', () => {
     const a = makeStubWebContents()
     const b = makeStubWebContents()
-    registerReadyRelayTarget(a.wc)
-    registerReadyRelayTarget(b.wc)
+    registerReadyRelayTarget(a)
+    registerReadyRelayTarget(b)
     a.destroy()
 
     telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
@@ -3484,7 +3476,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('auto-removes relay targets on the WebContents `destroyed` event', () => {
     const a = makeStubWebContents()
-    registerReadyRelayTarget(a.wc)
+    registerReadyRelayTarget(a)
     expect(telemetry._telemetryRelayTargetCount()).toBe(1)
 
     a.destroy()
@@ -3493,7 +3485,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('unregisterTelemetryRelayTarget removes the target', () => {
     const a = makeStubWebContents()
-    registerReadyRelayTarget(a.wc)
+    registerReadyRelayTarget(a)
     expect(telemetry._telemetryRelayTargetCount()).toBe(1)
 
     telemetry.unregisterTelemetryRelayTarget(a.wc)
@@ -3504,37 +3496,16 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
   })
 
   describe('when a title bar loads, reloads or crashes', () => {
-    beforeEach(() => {
-      vi.useFakeTimers()
-    })
-
-    afterEach(() => {
-      vi.useRealTimers()
-    })
-
-    it('treats a loaded title bar that never reports ready as ready after the fallback delay', () => {
+    it('sends held signals as soon as a title bar finishes loading', () => {
       const target = makeStubWebContents()
       telemetry.registerTelemetryRelayTarget(target.wc)
       telemetry.forwardToRenderer('comfy.desktop.execution.error', { i: 1 })
-
-      target.emit('did-finish-load')
-      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS - 1)
       expect(target.sends).toHaveLength(0)
 
-      vi.advanceTimersByTime(1)
-      expect(target.sends).toHaveLength(1)
-      expect(telemetry._relayBufferLength()).toBe(0)
-    })
-
-    it('sends as soon as a loaded title bar reports ready, without waiting for the fallback', () => {
-      const target = makeStubWebContents()
-      telemetry.registerTelemetryRelayTarget(target.wc)
-      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
       target.emit('did-finish-load')
 
-      telemetry.markTelemetryRelayTargetReady(target.wc)
-
       expect(target.sends).toHaveLength(1)
+      expect(telemetry._relayBufferLength()).toBe(0)
     })
 
     it('never treats a title bar as ready before it has finished loading', () => {
@@ -3542,20 +3513,17 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
       telemetry.registerTelemetryRelayTarget(target.wc)
       telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
 
-      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS * 10)
-
       expect(target.sends).toHaveLength(0)
       expect(telemetry._relayBufferLength()).toBe(1)
     })
 
-    it('does not mark a closed title bar ready when its fallback would have fired', () => {
+    it('does not mark a closed title bar ready when it finishes loading', () => {
       const target = makeStubWebContents()
       telemetry.registerTelemetryRelayTarget(target.wc)
       telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
-      target.emit('did-finish-load')
 
       telemetry.unregisterTelemetryRelayTarget(target.wc)
-      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS)
+      target.emit('did-finish-load')
 
       expect(target.sends).toHaveLength(0)
       expect(telemetry._relayBufferLength()).toBe(1)
@@ -3564,8 +3532,8 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     it('moves to another ready title bar when the current one crashes', () => {
       const a = makeStubWebContents()
       const b = makeStubWebContents()
-      registerReadyRelayTarget(a.wc)
-      registerReadyRelayTarget(b.wc)
+      registerReadyRelayTarget(a)
+      registerReadyRelayTarget(b)
 
       a.emit('render-process-gone')
       telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
@@ -3576,42 +3544,37 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
     it('holds signals while the only title bar has crashed', () => {
       const target = makeStubWebContents()
-      registerReadyRelayTarget(target.wc)
+      registerReadyRelayTarget(target)
 
       target.emit('render-process-gone')
       telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
-      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS * 10)
 
       expect(target.sends).toHaveLength(0)
       expect(telemetry._relayBufferLength()).toBe(1)
     })
 
-    it('holds signals while a title bar reloads and sends them once it reports ready again', () => {
+    it('holds signals while a title bar reloads and sends them once it finishes loading again', () => {
       const target = makeStubWebContents()
-      registerReadyRelayTarget(target.wc)
+      registerReadyRelayTarget(target)
 
       target.emit('did-start-loading')
       telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
       expect(target.sends).toHaveLength(0)
 
       target.emit('did-finish-load')
-      telemetry.markTelemetryRelayTargetReady(target.wc)
       expect(target.sends).toHaveLength(1)
     })
 
-    it('restarts the fallback when a title bar starts loading again before it fires', () => {
+    it('sends to a crashed title bar again once it has reloaded', () => {
       const target = makeStubWebContents()
-      telemetry.registerTelemetryRelayTarget(target.wc)
-      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      registerReadyRelayTarget(target)
 
-      target.emit('did-finish-load')
-      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS - 1)
+      target.emit('render-process-gone')
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
       target.emit('did-start-loading')
-      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS)
       expect(target.sends).toHaveLength(0)
 
       target.emit('did-finish-load')
-      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS)
       expect(target.sends).toHaveLength(1)
     })
   })
