@@ -283,9 +283,11 @@ export function registerManagedBuildsHandlers(): void {
           releaseId,
           stillCurrent
         )
+        if (!stillCurrent()) return { ok: false, message: WORKSPACE_CHANGED_MESSAGE }
         if (outcome === 'updated') return { ok: true }
         return { ok: false, message: UPDATE_OUTCOME_MESSAGES[outcome] }
       } catch (err) {
+        if (!stillCurrent()) return { ok: false, message: WORKSPACE_CHANGED_MESSAGE }
         return { ok: false, message: actionFailureMessage(err) }
       }
     }

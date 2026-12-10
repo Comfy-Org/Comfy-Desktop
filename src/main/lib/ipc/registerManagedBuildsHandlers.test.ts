@@ -402,6 +402,17 @@ describe('registerManagedBuildsHandlers', () => {
     expect(mocks.updateCloudBuild).toHaveBeenCalledTimes(3)
   })
 
+  it('says the workspace changed when it changes while an update runs', async () => {
+    mocks.updateCloudBuild.mockImplementationOnce(async () => {
+      mocks.workspaceId = 'ws-2'
+      return 'updated'
+    })
+    await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r2')).resolves.toEqual({
+      ok: false,
+      message: 'Your workspace changed. Try again.'
+    })
+  })
+
   it('says why an update was refused', async () => {
     mocks.updateCloudBuild.mockResolvedValueOnce('not-newer')
     await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r1')).resolves.toEqual({
