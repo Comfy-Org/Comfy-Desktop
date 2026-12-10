@@ -8,7 +8,7 @@ import type { DesktopDeploymentPicks } from '../cloud/deploymentPick'
 const state = vi.hoisted(() => ({
   status: { signedIn: true, workspaceId: 'personal-id', workspaceType: 'personal' } as AuthStatus,
   selected: 'personal' as string | undefined,
-  subject: 'user-1',
+  subject: 'user-1' as string | null,
   listWorkspaces: vi.fn<() => Promise<Workspace[]>>(),
   getInstallation: vi.fn<() => Promise<InstallationRecord | null>>(),
   undoDesktopPick: vi.fn<(installation: InstallationRecord) => Promise<DesktopDeploymentPicks>>(),
@@ -225,6 +225,25 @@ describe('reopening a Cloud window', () => {
 
     expect(loadURL).not.toHaveBeenCalled()
   })
+
+  it.each([null, 'user-2'])(
+    'opens Cloud with account confirmation when the Desktop subject becomes %s during the workspace read',
+    async (subject) => {
+      const { entry, executeJavaScript, loadURL } = openWindow()
+      executeJavaScript.mockImplementationOnce(async () => {
+        state.subject = subject
+        if (subject === null) state.status = { signedIn: false }
+        return 'personal-id'
+      })
+
+      await expect(syncCloudWindowWorkspace(entry, { confirmAccount: true })).resolves.toBe(true)
+
+      expect(loadURL).toHaveBeenCalledExactlyOnceWith(entry.comfyUrl)
+      const opened = new URL(entry.comfyUrl)
+      expect(opened.searchParams.get('desktop_open_cloud')).toBe('1')
+      expect(opened.searchParams.get('workspace')).toBe('personal-id')
+    }
+  )
 
   it('retargets the existing window across team and Personal selections', async () => {
     const { entry, loadURL } = openWindow()

@@ -94,11 +94,11 @@ export function cloudReloadUrl(launchUrl: string, pageUrl: string): string {
   return launch.href
 }
 
-async function hasDesktopCloudAccount(contents: WebContents, origin: string): Promise<boolean> {
-  const session = getCloudSession()
-  const subject = session.currentSubject()
-  if (!subject) return false
-
+async function cloudAccountMatches(
+  contents: WebContents,
+  origin: string,
+  subject: string
+): Promise<boolean> {
   try {
     const response = await contents.session.fetch(new URL('/api/auth/session', origin).href, {
       credentials: 'include',
@@ -110,7 +110,7 @@ async function hasDesktopCloudAccount(contents: WebContents, origin: string): Pr
     if (!response.ok) return false
     const result: unknown = await response.json()
     const { user } = (result ?? {}) as { user?: { id?: unknown } }
-    return user?.id === subject && session.currentSubject() === subject
+    return user?.id === subject
   } catch {
     return false
   }
@@ -122,7 +122,8 @@ async function canKeepCloudPage(
   sameLaunchUrl: boolean,
   confirmAccount: boolean
 ): Promise<boolean> {
-  if (!isTrustedCloudUrl(launchUrl) || !getCloudSession().status().signedIn) return sameLaunchUrl
+  const session = getCloudSession()
+  if (!isTrustedCloudUrl(launchUrl) || !session.status().signedIn) return sameLaunchUrl
   const target = new URL(launchUrl)
   const workspaceId = target.searchParams.get('workspace')
   if (!workspaceId) return sameLaunchUrl
@@ -130,7 +131,12 @@ async function canKeepCloudPage(
   const pageUrl = contents.getURL()
   if (!isTrustedCloudUrl(pageUrl) || new URL(pageUrl).origin !== target.origin)
     return sameLaunchUrl && !confirmAccount
-  if (confirmAccount && !(await hasDesktopCloudAccount(contents, target.origin))) return false
+  const subject = confirmAccount ? session.currentSubject() : null
+  if (
+    confirmAccount &&
+    (!subject || !(await cloudAccountMatches(contents, target.origin, subject)))
+  )
+    return false
 
   const currentWorkspaceId: unknown = await contents
     .executeJavaScript(
@@ -143,6 +149,7 @@ async function canKeepCloudPage(
     })()`
     )
     .catch(() => null)
+  if (confirmAccount && session.currentSubject() !== subject) return false
   if (typeof currentWorkspaceId === 'string') return currentWorkspaceId === workspaceId
 
   return new URL(pageUrl).searchParams.get('workspace') === workspaceId
