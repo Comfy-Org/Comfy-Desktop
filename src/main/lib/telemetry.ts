@@ -903,7 +903,6 @@ function deliverEvent(
 }
 
 const SURVEY_SENT_EVENT = 'survey sent'
-const SURVEY_RESPONSE_MAX_LENGTH = 2048
 
 function getSurveyClient(): PostHog | null {
   if (surveyClient) return surveyClient
@@ -950,15 +949,7 @@ async function shutdownSurveyClient(): Promise<void> {
   if (sender) await sender.shutdown()
 }
 
-export async function sendSurveyResponse(
-  surveyId: string,
-  questionId: string,
-  response: string
-): Promise<boolean> {
-  const properties: TelemetryContext = {
-    $survey_id: surveyId,
-    [`$survey_response_${questionId}`]: response.slice(0, SURVEY_RESPONSE_MAX_LENGTH)
-  }
+export async function sendSurveyResponse(properties: TelemetryContext): Promise<boolean> {
   recordIpcInvocation(`telemetry:${SURVEY_SENT_EVENT}`, properties)
   const surveyDistinctId = distinctId
   if (!canEmit() || !surveyDistinctId) return false
