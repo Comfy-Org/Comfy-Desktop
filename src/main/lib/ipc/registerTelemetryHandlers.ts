@@ -171,7 +171,10 @@ function forwardRunImageOutput(event: IpcMainEvent, payload: unknown): void {
   if (!payload || typeof payload !== 'object' || !('name' in payload) || !('properties' in payload))
     return
   const { name, properties } = payload
-  if (name !== 'workflow_run_image_output_started' && name !== 'workflow_run_image_output_resolved')
+  if (
+    name !== 'app:workflow_run_image_output_started' &&
+    name !== 'app:workflow_run_image_output_resolved'
+  )
     return
   if (!properties || typeof properties !== 'object') return
   const {
@@ -194,7 +197,7 @@ function forwardRunImageOutput(event: IpcMainEvent, payload: unknown): void {
     duration > RUN_IMAGE_DEADLINE_MS
   )
     return
-  if (name === 'workflow_run_image_output_started') {
+  if (name === 'app:workflow_run_image_output_started') {
     if (duration !== 1 || outcome !== undefined) return
   } else if (
     !RUN_IMAGE_OUTCOMES.has(outcome) ||

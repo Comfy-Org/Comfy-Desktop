@@ -76,8 +76,8 @@ describe('registerTelemetryHandlers', () => {
 
   describe('editor Run image output', () => {
     const channel = 'telemetry:runImageOutput'
-    const started = 'workflow_run_image_output_started'
-    const resolved = 'workflow_run_image_output_resolved'
+    const started = 'app:workflow_run_image_output_started'
+    const resolved = 'app:workflow_run_image_output_resolved'
     const send = vi.fn()
 
     beforeEach(() => {

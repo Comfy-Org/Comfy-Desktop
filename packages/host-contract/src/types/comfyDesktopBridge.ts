@@ -789,7 +789,7 @@ export interface ComfyDesktop2LogsBridge {
 
 export interface ComfyDesktop2TelemetryBridge {
   captureRunImageOutput?(
-    name: 'workflow_run_image_output_started' | 'workflow_run_image_output_resolved',
+    name: 'app:workflow_run_image_output_started' | 'app:workflow_run_image_output_resolved',
     properties: {
       started_at_unix_ms: number
       duration_ms: number

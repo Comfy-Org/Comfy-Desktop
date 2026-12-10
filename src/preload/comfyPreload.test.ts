@@ -91,7 +91,7 @@ describe('comfyPreload model access bridge', () => {
   })
 
   it('sends Run image vitals through the dedicated editor channel', () => {
-    const name = 'workflow_run_image_output_started'
+    const name = 'app:workflow_run_image_output_started'
     const properties = { started_at_unix_ms: 1000, duration_ms: 1 }
     hostedBridge().Telemetry.captureRunImageOutput!(name, properties)
     expect(mocks.send).toHaveBeenCalledWith('telemetry:runImageOutput', { name, properties })
