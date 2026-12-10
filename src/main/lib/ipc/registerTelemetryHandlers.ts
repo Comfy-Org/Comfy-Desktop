@@ -156,7 +156,7 @@ function withPlatformAxes(
   return properties
 }
 
-const RUN_IMAGE_OUTCOMES = new Set<unknown>([
+const RUN_IMAGE_OUTCOMES = new Set([
   'visible',
   'cache_only',
   'freshness_unknown',
@@ -201,6 +201,7 @@ function forwardRunImageOutput(event: IpcMainEvent, payload: unknown): void {
   if (name === 'app:workflow_run_image_output_started') {
     if (duration !== 1 || outcome !== undefined) return
   } else if (
+    typeof outcome !== 'string' ||
     !RUN_IMAGE_OUTCOMES.has(outcome) ||
     (outcome === 'timed_out' && duration !== RUN_IMAGE_DEADLINE_MS)
   )
@@ -212,24 +213,16 @@ function forwardRunImageOutput(event: IpcMainEvent, payload: unknown): void {
     (entry.sourceCategory !== 'local' && entry.sourceCategory !== 'cloud')
   )
     return
-  const receiver = entry.titleBarView.webContents
-  if (receiver.isDestroyed()) return
-  try {
-    receiver.send('telemetry-action-from-main', {
-      event: name,
-      mainAlreadyCaptured: true,
-      context: {
-        surface: 'vue_graph',
-        output_kind: 'persisted_image',
-        workspace_target: 'desktop',
-        product_version: app.getVersion(),
-        execution_mode: entry.sourceCategory,
-        started_at_unix_ms: start,
-        duration_ms: duration,
-        ...(outcome === undefined ? {} : { outcome })
-      }
-    })
-  } catch {}
+  mainTelemetry.relayRunImageOutput(entry.titleBarView.webContents, name, {
+    surface: 'vue_graph',
+    output_kind: 'persisted_image',
+    workspace_target: 'desktop',
+    product_version: app.getVersion(),
+    execution_mode: entry.sourceCategory,
+    started_at_unix_ms: start,
+    duration_ms: duration,
+    ...(outcome === undefined ? {} : { outcome })
+  })
 }
 
 export function registerTelemetryHandlers(): void {

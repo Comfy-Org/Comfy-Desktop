@@ -12,7 +12,8 @@ const mocks = vi.hoisted(() => ({
   recordExposure: vi.fn(),
   reportFirebaseAuthState: vi.fn(),
   registerPersonProperties: vi.fn(),
-  markTelemetryRelayTargetReady: vi.fn()
+  markTelemetryRelayTargetReady: vi.fn(),
+  relayRunImageOutput: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -33,6 +34,7 @@ vi.mock('../telemetry', () => ({
   emit: mocks.capture,
   captureExceptionAndForward: mocks.captureExceptionAndForward,
   registerPersonProperties: mocks.registerPersonProperties,
+  relayRunImageOutput: mocks.relayRunImageOutput,
   markTelemetryRelayTargetReady: mocks.markTelemetryRelayTargetReady
 }))
 
@@ -82,18 +84,18 @@ describe('registerTelemetryHandlers', () => {
     const channel = 'telemetry:runImageOutput'
     const started = 'app:workflow_run_image_output_started'
     const resolved = 'app:workflow_run_image_output_resolved'
-    const send = vi.fn()
+    const receiver = { send: vi.fn() }
 
     beforeEach(() => {
       mocks.getConsentState.mockReturnValue('granted')
       mocks.findEntryByComfySender.mockReturnValue({
         installationId: 'install',
         sourceCategory: 'local',
-        titleBarView: { webContents: { send, isDestroyed: () => false } }
+        titleBarView: { webContents: receiver }
       })
     })
 
-    it('delivers both vitals to the originating title bar with bounded editor context', () => {
+    it('queues both vitals for the originating title bar with bounded editor context', () => {
       const sender = identityEvent('http://localhost:8188')
       const start = Date.now() - 250
       const receive = listener(channel)
@@ -118,19 +120,10 @@ describe('registerTelemetryHandlers', () => {
         output_kind: 'persisted_image',
         surface: 'vue_graph'
       }
-      expect(send.mock.calls).toEqual([
-        [
-          'telemetry-action-from-main',
-          { event: started, mainAlreadyCaptured: true, context: { ...context, duration_ms: 1 } }
-        ],
-        [
-          'telemetry-action-from-main',
-          {
-            event: resolved,
-            mainAlreadyCaptured: true,
-            context: { ...context, duration_ms: 250, outcome: 'visible' }
-          }
-        ]
+      expect(receiver.send).not.toHaveBeenCalled()
+      expect(mocks.relayRunImageOutput.mock.calls).toEqual([
+        [receiver, started, { ...context, duration_ms: 1 }],
+        [receiver, resolved, { ...context, duration_ms: 250, outcome: 'visible' }]
       ])
       expect(mocks.capture).not.toHaveBeenCalled()
     })
@@ -138,20 +131,19 @@ describe('registerTelemetryHandlers', () => {
     it.each(['cache_only', 'freshness_unknown'])('forwards %s as a separate outcome', (outcome) => {
       const properties = { started_at_unix_ms: Date.now(), duration_ms: 50, outcome }
       listener(channel)(identityEvent('http://localhost:8188'), { name: resolved, properties })
-      expect(send).toHaveBeenCalledWith(
-        'telemetry-action-from-main',
-        expect.objectContaining({ context: expect.objectContaining(properties) })
+      expect(mocks.relayRunImageOutput).toHaveBeenCalledWith(
+        receiver,
+        resolved,
+        expect.objectContaining(properties)
       )
     })
 
-    it('classifies Cloud from the sending installation and tolerates a closed renderer', () => {
-      const closed = vi.fn(() => {
-        throw new Error('Render frame was disposed')
-      })
+    it('classifies Cloud from the sending installation', () => {
+      const cloudReceiver = { send: vi.fn() }
       mocks.findEntryByComfySender.mockReturnValue({
         installationId: 'cloud-install',
         sourceCategory: 'cloud',
-        titleBarView: { webContents: { isDestroyed: () => false, send: closed } }
+        titleBarView: { webContents: cloudReceiver }
       })
       const start = Date.now() - 120_000
       listener(channel)(identityEvent('https://cloud.comfy.org'), {
@@ -162,11 +154,10 @@ describe('registerTelemetryHandlers', () => {
           outcome: 'timed_out'
         }
       })
-      expect(closed).toHaveBeenCalledWith(
-        'telemetry-action-from-main',
-        expect.objectContaining({
-          context: expect.objectContaining({ execution_mode: 'cloud', outcome: 'timed_out' })
-        })
+      expect(mocks.relayRunImageOutput).toHaveBeenCalledWith(
+        cloudReceiver,
+        resolved,
+        expect.objectContaining({ execution_mode: 'cloud', outcome: 'timed_out' })
       )
     })
 
@@ -176,7 +167,7 @@ describe('registerTelemetryHandlers', () => {
         name: started,
         properties: { started_at_unix_ms: Date.now(), duration_ms: 1 }
       })
-      expect(send).not.toHaveBeenCalled()
+      expect(mocks.relayRunImageOutput).not.toHaveBeenCalled()
     })
 
     it('ignores subframes, unknown senders and unsupported installations', () => {
@@ -190,10 +181,10 @@ describe('registerTelemetryHandlers', () => {
       mocks.findEntryByComfySender.mockReturnValue({
         installationId: 'install',
         sourceCategory: 'remote',
-        titleBarView: { webContents: { send, isDestroyed: () => false } }
+        titleBarView: { webContents: receiver }
       })
       listener(channel)(identityEvent('https://remote.example'), payload)
-      expect(send).not.toHaveBeenCalled()
+      expect(mocks.relayRunImageOutput).not.toHaveBeenCalled()
     })
 
     it('drops unknown names, invalid outcomes and unbounded timings', () => {
@@ -208,7 +199,7 @@ describe('registerTelemetryHandlers', () => {
         { name: started, properties: { ...properties, started_at_unix_ms: Number.NaN } }
       ])
         listener(channel)(sender, payload)
-      expect(send).not.toHaveBeenCalled()
+      expect(mocks.relayRunImageOutput).not.toHaveBeenCalled()
     })
   })
 
