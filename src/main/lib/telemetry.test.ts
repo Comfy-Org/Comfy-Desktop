@@ -3177,6 +3177,28 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(forwardedContext).not.toHaveProperty('error_message')
   })
 
+  it('forwards stack frame paths as file URLs so Datadog can read every frame', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+    const crash = new Error("Cannot read properties of undefined (reading 'isDestroyed')")
+    crash.stack = [
+      "TypeError: Cannot read properties of undefined (reading 'isDestroyed')",
+      '    at WebContents.onCrash (C:\\Users\\[REDACTED]\\AppData\\Local\\Programs\\Comfy Desktop\\resources\\app.asar\\out\\main\\index.js:33813:4)'
+    ].join('\n')
+
+    telemetry.forwardExceptionToRenderer(
+      { origin: 'main-process', source: 'main-uncaught-exception' },
+      crash
+    )
+
+    expect((target.sends[0]!.data as Record<string, unknown>)['stack']).toBe(
+      [
+        "TypeError: Cannot read properties of undefined (reading 'isDestroyed')",
+        '    at WebContents.onCrash (file:///C:/Users/%5BREDACTED%5D/AppData/Local/Programs/Comfy%20Desktop/resources/app.asar/out/main/index.js:33813:4)'
+      ].join('\n')
+    )
+  })
+
   it('forwards short snake_case code and outcome tokens so rejected edits can be told apart', () => {
     const target = makeStubWebContents()
     registerReadyRelayTarget(target.wc)
