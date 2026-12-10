@@ -2319,7 +2319,7 @@ async function runLaunch(
     { portRetries, rebootRetries },
     installationId
   )
-  telemetry.capture('comfy.desktop.comfyui.boot_completed', {
+  telemetry.emit('comfy.desktop.comfyui.boot_completed', {
     installation_id: installationId,
     boot_id: bootId,
     variant: (inst.variant as string | undefined) ?? null,

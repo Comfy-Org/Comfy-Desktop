@@ -33,6 +33,7 @@ import {
 } from './quit-state'
 import { _broadcastToRenderer, cancelAll, keepsComfyRunningWhenWindowCloses } from './ipc/shared'
 import { deriveAppChannel, emit as emitTelemetry } from './telemetry'
+import { endRunCleanly, resumeRun } from './runMarker'
 import { buildErrorFields, errorTail } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import { scrubAll } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 
@@ -412,6 +413,7 @@ function bindUpdaterEvents(): void {
     })
     _activeUpdateOperation = null
     clearQuitReason()
+    if (operation === 'apply_restart') resumeRun()
     _autoDownloadTriggeredFor = null
     _userInitiatedDownload = false
     if (_appUpdateState.kind === 'downloading') {
@@ -619,6 +621,7 @@ export function installUpdate(userInitiated = true): void {
       startedAt: Date.now()
     }
     setQuitReason('update-install')
+    endRunCleanly()
     if (process.platform === 'darwin') {
       app.releaseSingleInstanceLock()
     }
@@ -626,6 +629,7 @@ export function installUpdate(userInitiated = true): void {
   } catch (err) {
     _activeUpdateOperation = null
     clearQuitReason()
+    resumeRun()
     emitDesktopUpdateError('apply_restart', err, {
       userInitiated,
       source: updateSource
