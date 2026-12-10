@@ -1,11 +1,17 @@
-import type { ComfyDesktop2AuthState } from '../../types/comfyDesktopBridge'
+import type { ComfyDesktop2AuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { SignInFailure } from '../cloud/signInFailure'
 import type { SignInFailureReason } from '../cloud/signInFailure'
 import * as mainTelemetry from './telemetry'
 
 export const HOST_SIGN_IN_EVENT = 'comfy.desktop.auth.host_sign_in'
 
-export type HostSignInFailureReason = SignInFailureReason | 'superseded' | 'unknown'
+export type HostSignInFailureReason =
+  SignInFailureReason | 'superseded' | 'mint_scope_missing' | 'unknown'
+
+export interface HostSignInResult {
+  state: ComfyDesktop2AuthState
+  notSignedInReason: Extract<HostSignInFailureReason, 'superseded' | 'mint_scope_missing'>
+}
 
 type HostSignInOutcome =
   | { stage: 'requested' | 'completed' }
@@ -28,17 +34,17 @@ function failureOf(error: unknown): HostSignInOutcome {
 let attemptInFlight = false
 
 export async function reportHostSignIn(
-  signIn: () => Promise<ComfyDesktop2AuthState>
+  signIn: () => Promise<HostSignInResult>
 ): Promise<ComfyDesktop2AuthState> {
-  if (attemptInFlight) return signIn()
+  if (attemptInFlight) return (await signIn()).state
   attemptInFlight = true
   report({ stage: 'requested' })
   try {
-    const state = await signIn()
+    const { state, notSignedInReason } = await signIn()
     report(
       state.status === 'signed_in'
         ? { stage: 'completed' }
-        : { stage: 'failed', reason: 'superseded' }
+        : { stage: 'failed', reason: notSignedInReason }
     )
     return state
   } catch (error) {

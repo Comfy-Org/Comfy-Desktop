@@ -11,11 +11,18 @@ import {
   DEFAULT_POSTHOG_HOST,
   isPostHogFlagDisabled as isFlagDisabled,
   isPostHogFlagEnabled as isFlagEnabled
-} from '../../shared/posthogConfig'
-import { isDatadogMirroredEvent } from '../../shared/datadogMirroredEvents'
-import { bucketError as sharedBucketError } from '../../shared/errorBucket'
-import { buildErrorFields, ERROR_MESSAGE_MAX, ERROR_STACK_MAX } from '../../shared/errorEvent'
-import { normalizeExceptionContext, scrubAll } from '../../shared/piiScrub'
+} from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
+import { isDatadogMirroredEvent } from '@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents'
+import { bucketError as sharedBucketError } from '@comfyorg/desktop-host-contract/src/shared/errorBucket'
+import {
+  buildErrorFields,
+  ERROR_MESSAGE_MAX,
+  ERROR_STACK_MAX
+} from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
+import {
+  normalizeExceptionContext,
+  scrubAll
+} from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 import {
   clearPersistedUnmergeableAnonymousEpoch,
   hasPersistedUnmergeableAnonymousEpoch,
@@ -23,7 +30,8 @@ import {
   rotatePersistedAnonymousDistinctId
 } from './anonymousIdentity'
 import { normalizePostHogUserId } from './opaqueIdentifier'
-import type { CloudUserTier } from '../../types/ipc'
+import { decideTelemetryVolume, TELEMETRY_SAMPLE_RATE_PROPERTY } from './telemetryVolumePolicy'
+import type { CloudUserTier } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { SmartAppControlState } from './smartAppControl'
 import { recordIpcInvocation } from './e2eOverrides'
 import {
@@ -64,6 +72,7 @@ export function _resetForTest(): void {
   flagEvaluationUserTier = null
   flagEvaluationSacState = null
   flagEvaluationAppVersion = null
+  flagEvaluationBetaFeatures = null
   pendingSessionStart = null
   pendingFirstLaunch = null
   pendingPersonSet = null
@@ -78,6 +87,9 @@ export function _resetForTest(): void {
   pendingIdentityMergeFileDirty = true
   queuedPendingIdentityMergeIds.clear()
   pendingLoginAttribution = null
+  surveyClient = null
+  surveyClientConfig = null
+  surveySendQueue = Promise.resolve()
 }
 
 export function _telemetryRelayTargetCount(): number {
@@ -135,6 +147,9 @@ function readPostHogConfig(isPackaged: boolean): PostHogConfig {
 }
 
 let client: PostHog | null = null
+let surveyClient: PostHog | null = null
+let surveyClientConfig: Pick<PostHogConfig, 'apiKey' | 'host'> | null = null
+let surveySendQueue: Promise<unknown> = Promise.resolve()
 let distinctId: string | null = null
 let bootstrapTimeMs: number = Date.now()
 let initialized = false
@@ -192,6 +207,12 @@ let flagEvaluationSacState: SmartAppControlState | null = null
 
 let flagEvaluationAppVersion: string | null = null
 
+let flagEvaluationBetaFeatures: boolean | null = null
+
+export function setFlagEvaluationBetaFeatures(enabled: boolean): void {
+  flagEvaluationBetaFeatures = enabled
+}
+
 export function setFlagEvaluationStaff(isStaff: boolean): void {
   flagEvaluationStaff = isStaff
 }
@@ -214,6 +235,9 @@ function opsFlagPersonProperties(): Record<string, string> {
   if (flagEvaluationAppVersion) properties['app_version'] = flagEvaluationAppVersion
   properties['platform'] = process.platform
   if (flagEvaluationSacState) properties['sac_state'] = flagEvaluationSacState
+  if (flagEvaluationBetaFeatures !== null) {
+    properties['beta_features'] = flagEvaluationBetaFeatures ? 'on' : 'off'
+  }
   if (sendsStaffProperty(flagEvaluationStaff)) properties['comfy_staff'] = 'true'
   if (consentState === 'granted' && flagEvaluationUserTier) {
     properties['user_tier'] = flagEvaluationUserTier
@@ -249,7 +273,7 @@ function enforcePersonProcessingPolicy(properties: TelemetryContext): TelemetryC
 }
 
 function _emitWarning(event: string, properties: TelemetryContext): void {
-  if (!canEmit() || !distinctId || firebaseWritesQuarantined()) return
+  if (!canEmit() || !distinctId || !isAllowedToFire(event) || firebaseWritesQuarantined()) return
   try {
     client!.capture({
       distinctId,
@@ -358,9 +382,10 @@ export function initTelemetry(opts: InitOptions): void {
     client: 'desktop'
   }
 
-  suppressEmit = !opts.isPackaged
-
   const cfg = readPostHogConfig(opts.isPackaged)
+  const localTestTransport =
+    process.env['E2E'] === '1' && /^http:\/\/127\.0\.0\.1:\d+$/.test(cfg.host)
+  suppressEmit = !opts.isPackaged && !localTestTransport
   if (!cfg.enabled) return
 
   try {
@@ -371,6 +396,7 @@ export function initTelemetry(opts: InitOptions): void {
       featureFlagsRequestTimeoutMs: 10_000,
       disableGeoip: false
     })
+    surveyClientConfig = { apiKey: cfg.apiKey, host: cfg.host }
     client.on('flush', acknowledgeDeliveredIdentityMerges)
     client.on('error', () => {
       queuedPendingIdentityMergeIds.clear()
@@ -831,10 +857,16 @@ export function capture(event: string, properties: TelemetryContext = {}): boole
   return captureEvent(event, properties, false)
 }
 
-function captureEvent(event: string, properties: TelemetryContext, forward: boolean): boolean {
-  recordIpcInvocation(`telemetry:${event}`, properties)
+function captureEvent(event: string, context: TelemetryContext, forward: boolean): boolean {
+  recordIpcInvocation(`telemetry:${event}`, context)
   if (!canEmit() || !distinctId) return false
   if (!isAllowedToFire(event)) return false
+  const volume = decideTelemetryVolume(event, installationIdProperty)
+  if (!volume.send) return false
+  const properties =
+    volume.sampleRate === null
+      ? context
+      : { ...context, [TELEMETRY_SAMPLE_RATE_PROPERTY]: volume.sampleRate }
   if (!_checkRateLimit(event)) return false
   if (firebaseWritesQuarantined()) {
     if (
@@ -868,6 +900,80 @@ function deliverEvent(
   } catch {
     return false
   }
+}
+
+const SURVEY_SENT_EVENT = 'survey sent'
+const SURVEY_RESPONSE_MAX_LENGTH = 2048
+
+function getSurveyClient(): PostHog | null {
+  if (surveyClient) return surveyClient
+  if (!surveyClientConfig) return null
+  try {
+    surveyClient = new PostHog(surveyClientConfig.apiKey, {
+      host: surveyClientConfig.host,
+      disableGeoip: false
+    })
+  } catch {
+    return null
+  }
+  return surveyClient
+}
+
+async function deliverSurveyResponse(
+  surveyDistinctId: string,
+  properties: TelemetryContext
+): Promise<boolean> {
+  const sender = getSurveyClient()
+  if (!sender) return false
+  let failed = false
+  const stopWatchingErrors = sender.on('error', () => {
+    failed = true
+  })
+  try {
+    await sender.captureImmediate({
+      distinctId: surveyDistinctId,
+      event: SURVEY_SENT_EVENT,
+      properties
+    })
+  } catch {
+    failed = true
+  } finally {
+    stopWatchingErrors()
+  }
+  return !failed
+}
+
+async function shutdownSurveyClient(): Promise<void> {
+  const sender = surveyClient
+  surveyClient = null
+  surveyClientConfig = null
+  if (sender) await sender.shutdown()
+}
+
+export async function sendSurveyResponse(
+  surveyId: string,
+  questionId: string,
+  response: string
+): Promise<boolean> {
+  const properties: TelemetryContext = {
+    $survey_id: surveyId,
+    [`$survey_response_${questionId}`]: response.slice(0, SURVEY_RESPONSE_MAX_LENGTH)
+  }
+  recordIpcInvocation(`telemetry:${SURVEY_SENT_EVENT}`, properties)
+  const surveyDistinctId = distinctId
+  if (!canEmit() || !surveyDistinctId) return false
+  if (!_checkRateLimit(SURVEY_SENT_EVENT)) return false
+  if (firebaseWritesQuarantined()) return false
+  const merged = enforcePersonProcessingPolicy({ ...defaultEventProperties, ...properties })
+  const scrubbed = scrubProperties(merged)
+  _recordCapturedEvent(SURVEY_SENT_EVENT)
+  const send = surveySendQueue.then(() =>
+    firebaseWritesQuarantined() || distinctId !== surveyDistinctId
+      ? false
+      : deliverSurveyResponse(surveyDistinctId, scrubbed)
+  )
+  surveySendQueue = send
+  return send
 }
 
 export function captureFirstLaunch(properties: TelemetryContext = {}): void {
@@ -1150,6 +1256,26 @@ export function forwardToRenderer(event: string, context: TelemetryContext = {})
   }
 }
 
+const FORWARDED_TOKEN_KEYS = [
+  'code',
+  'outcome',
+  'credential_rail',
+  'failure_code',
+  'mismatch_kind',
+  'surface',
+  'upload_failure_cause'
+] as const
+const FORWARDED_TOKEN = /^[a-z0-9_]{1,64}$/
+const FORWARDED_VERSION_KEYS = ['frontend_version'] as const
+const FORWARDED_VERSION = /^[0-9A-Za-z.+-]{1,64}$/
+const FORWARDED_MIME_TYPE_KEYS = ['file_type'] as const
+const FORWARDED_MIME_TYPE = /^[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,63}$/
+const FORWARDED_BYTE_COUNT_KEYS = ['file_size_bytes'] as const
+
+function isForwardedByteCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= -1
+}
+
 export function forwardExceptionToRenderer(context: TelemetryContext = {}, error?: Error): void {
   const allowedKeys = [
     'origin',
@@ -1166,6 +1292,22 @@ export function forwardExceptionToRenderer(context: TelemetryContext = {}, error
   for (const key of allowedKeys) {
     const value = context[key]
     if (!Array.isArray(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_TOKEN_KEYS) {
+    const value = context[key]
+    if (typeof value === 'string' && FORWARDED_TOKEN.test(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_VERSION_KEYS) {
+    const value = context[key]
+    if (typeof value === 'string' && FORWARDED_VERSION.test(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_MIME_TYPE_KEYS) {
+    const value = context[key]
+    if (typeof value === 'string' && FORWARDED_MIME_TYPE.test(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_BYTE_COUNT_KEYS) {
+    const value = context[key]
+    if (isForwardedByteCount(value)) safeContext[key] = value
   }
   const payload = {
     source: String(
@@ -1209,7 +1351,7 @@ export async function shutdown(reason: string): Promise<void> {
   } catch {}
   try {
     await flushPendingIdentityMerges()
-    await client.shutdown()
+    await Promise.all([client.shutdown(), shutdownSurveyClient()])
   } catch {
   } finally {
     client = null

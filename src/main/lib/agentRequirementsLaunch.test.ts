@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import { EventEmitter } from 'events'
 import fs from 'fs'
 import os from 'os'
@@ -14,6 +15,8 @@ import type * as pip from './pip'
 
 vi.mock('./pip', async (importOriginal) => ({
   VALID_PIP_NAME: (await importOriginal<typeof pip>()).VALID_PIP_NAME,
+  PYPI_INDEX_URL: (await importOriginal<typeof pip>()).PYPI_INDEX_URL,
+  getPipIndexArgs: (await importOriginal<typeof pip>()).getPipIndexArgs,
   installFilteredRequirementsDetailed: vi.fn(async () => ({ code: 0, output: '' })),
   runUvPipDetailed: vi.fn(async () => ({ code: 0, output: '[]' }))
 }))
@@ -41,11 +44,13 @@ vi.mock('child_process', async (importOriginal) => {
       return {}
     }
   )
-  return { ...actual, execFile, default: { ...actual, execFile } }
+  const spawn = vi.fn(actual.spawn)
+  return { ...actual, execFile, spawn, default: { ...actual, execFile, spawn } }
 })
 
 import {
   installAgentRequirements,
+  invalidCachedWheel,
   planAgentRequirementsInstall,
   prefetchAgentRequirements,
   prepareAgentPrefetch,
@@ -57,8 +62,12 @@ import {
 } from './agentRequirementsLaunch'
 import type { PrefetchRequest } from './agentRequirementsLaunch'
 import type { PrefetchReport } from './agentRequirementsOverride'
-import { installFilteredRequirementsDetailed, runUvPipDetailed } from './pip'
-import { getUvPath, getVenvPythonPath, getLegacyVenvUvPath } from './pythonEnv'
+import * as telemetry from './telemetry'
+import { _setStageDepsForTest } from './agentWheelhouse'
+import { installFilteredRequirementsDetailed, runUvPipDetailed, PYPI_INDEX_URL } from './pip'
+import { spawn } from 'child_process'
+import { getUvPath, getVenvDir, getVenvPythonPath, getLegacyVenvUvPath } from './pythonEnv'
+import { findSitePackages } from '../sources/standalone/envPaths'
 import type { InstallationRecord } from '../installations'
 import type * as ChildProcessModule from 'child_process'
 
@@ -206,6 +215,8 @@ describe('installAgentRequirements', () => {
   afterEach(() => {
     mockInstall.mockReset()
     mockInstall.mockResolvedValue({ code: 0, output: '' })
+    mockUvPip.mockReset()
+    mockUvPip.mockResolvedValue({ code: 0, output: '[]' })
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
@@ -228,7 +239,7 @@ describe('installAgentRequirements', () => {
       "a check takes no lock on a wheel another install's download is fetching"
     ).toEqual(['--offline', '--dry-run'])
     expect(mockInstall).toHaveBeenLastCalledWith(
-      plan.reqPath,
+      expect.stringMatching(/\.launch-agent-reqs-[\w-]+-core\.txt$/),
       plan.uvPath,
       plan.pythonPath,
       plan.installPath,
@@ -243,6 +254,34 @@ describe('installAgentRequirements', () => {
     )
     expect(mockInstall, 'a cache hit downloads nothing').toHaveBeenCalledTimes(2)
     expect(sendOutput.mock.calls.join('')).toContain('Installing agent requirements')
+  })
+
+  it("installs ComfyUI's agent line with the Go agent, so comfy-cli comes with it", async () => {
+    fs.writeFileSync(plan.reqPath, 'comfy-agent\n')
+    const installed: string[] = []
+    mockInstall.mockImplementation(async (file) => {
+      installed.push(fs.readFileSync(file, 'utf-8'))
+      return { code: 0, output: '' }
+    })
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(installed).toEqual(['comfy-agent[go-nonfree]\n', 'comfy-agent[go-nonfree]\n'])
+    expect(fs.readFileSync(plan.reqPath, 'utf-8'), "ComfyUI's own file is not changed").toBe(
+      'comfy-agent\n'
+    )
+    expect(
+      fs.readdirSync(dir).filter((name) => name.endsWith('-core.txt')),
+      'the copy is removed after the install'
+    ).toEqual([])
+  })
+
+  it("installs ComfyUI's file itself when it already names the Go agent", async () => {
+    fs.writeFileSync(plan.reqPath, 'comfy-agent\ncomfy-agent-go\n')
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(mockInstall.mock.calls.map((args) => args[0])).toEqual([plan.reqPath, plan.reqPath])
   })
 
   it('downloads the missing wheels in parallel into a scratch target, with the mirrors, when the cache misses', async () => {
@@ -330,6 +369,72 @@ describe('installAgentRequirements', () => {
     resolving[1]!.finish()
     await second
     expect(own(secondTag)).toEqual([])
+  })
+
+  const INVALID_WHEEL_OUTPUT =
+    'error: Failed to install: comfy_agent-0.2.0-py3-none-win_amd64.whl (comfy-agent==0.2.0)\n' +
+    '  Caused by: comfy_agent-0.2.0-py3-none-win_amd64.whl: The wheel is invalid: Metadata field Name not found\n'
+
+  const cacheCleans = (): string[][] =>
+    mockUvPip.mock.calls.map((args) => args[1]).filter((args) => args[0] === 'cache')
+
+  it("removes a damaged cached wheel from uv's cache once and installs again", async () => {
+    let damaged = true
+    mockInstall.mockImplementation(async () => {
+      if (damaged) return { code: 1, output: INVALID_WHEEL_OUTPUT }
+      return { code: 0, output: '' }
+    })
+    mockUvPip.mockImplementation(async (_uv, args) => {
+      if (args[0] === 'cache') damaged = false
+      return { code: 0, output: '' }
+    })
+    const emit = vi.spyOn(telemetry, 'emit')
+    const sendOutput = vi.fn()
+
+    await installAgentRequirements(plan, sendOutput)
+
+    expect(cacheCleans()).toEqual([['cache', 'clean', 'comfy-agent']])
+    expect(mockUvPip.mock.calls.find((args) => args[1][0] === 'cache')![2]).toBe(plan.installPath)
+    expect(mockInstall.mock.calls.at(-1)![8], 'installs from the fresh cache').toEqual([
+      '--offline'
+    ])
+    expect(emit).toHaveBeenCalledWith('comfy.desktop.agent_requirements_cache_purged', {
+      package: 'comfy-agent',
+      cleaned: true
+    })
+    expect(sendOutput.mock.calls.join('')).toContain("uv's cached copy of comfy-agent is damaged")
+    emit.mockRestore()
+  })
+
+  it('removes a damaged cached wheel at most once per launch, so a bad download cannot loop', async () => {
+    mockInstall.mockResolvedValue({ code: 1, output: INVALID_WHEEL_OUTPUT })
+    mockUvPip.mockResolvedValue({ code: 0, output: '' })
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(cacheCleans()).toHaveLength(1)
+  })
+
+  it("gives up on a cache clean that waits on uv's lock, so the launch is not held", async () => {
+    mockInstall.mockResolvedValue({ code: 1, output: INVALID_WHEEL_OUTPUT })
+    let cleanSignal: AbortSignal | undefined
+    mockUvPip.mockImplementation(async (_uv, args, _cwd, _out, uvSignal) => {
+      if (args[0] === 'cache') cleanSignal = uvSignal
+      return { code: 0, output: '' }
+    })
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(cleanSignal, 'the clean runs under a deadline').toBeInstanceOf(AbortSignal)
+    expect(cleanSignal!.aborted).toBe(false)
+  })
+
+  it('leaves the cache alone when an install fails for any other reason', async () => {
+    online(async () => ({ code: 2, output: 'error: Failed to download comfy-agent\n' }))
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(cacheCleans()).toEqual([])
   })
 
   it('reports a failed install and resolves so the launch continues', async () => {
@@ -545,6 +650,40 @@ describe('installAgentRequirements', () => {
   })
 })
 
+describe('invalidCachedWheel', () => {
+  it('names the package of the wheel uv calls invalid', () => {
+    expect(
+      invalidCachedWheel(
+        'comfy_agent-0.2.0-py3-none-win_amd64.whl: The wheel is invalid: Metadata field Name not found'
+      )
+    ).toBe('comfy-agent')
+  })
+
+  it('reads the wheel name out of a full Windows cache path', () => {
+    expect(
+      invalidCachedWheel(
+        '  Caused by: C:\\Users\\x\\AppData\\Local\\uv\\cache\\comfy_agent_go-0.2.0-py3-none-win_amd64.whl: The wheel is invalid: Metadata field Name not found'
+      )
+    ).toBe('comfy-agent-go')
+  })
+
+  it('reads the wheel name from the line above when uv puts the cause on its own line', () => {
+    expect(
+      invalidCachedWheel(
+        'error: Failed to install: comfy_agent-0.2.0-py3-none-win_amd64.whl (comfy-agent==0.2.0)\n' +
+          '  Caused by: The wheel is invalid: Metadata field Name not found\n'
+      )
+    ).toBe('comfy-agent')
+  })
+
+  it('names nothing for any other uv error', () => {
+    expect(invalidCachedWheel('error: No solution found when resolving dependencies')).toBeNull()
+    expect(
+      invalidCachedWheel('error: Failed to download comfy_agent-0.2.0-py3-none-any.whl')
+    ).toBeNull()
+  })
+})
+
 describe('installAgentRequirements handing over to the background download', () => {
   let dir = ''
   let plan: PrefetchRequest['plan']
@@ -581,7 +720,7 @@ describe('installAgentRequirements handing over to the background download', () 
     await installAgentRequirements(plan, sendOutput, undefined, undefined, null, onDeferred)
 
     expect(onDeferred).toHaveBeenCalledWith(
-      { plan, steps: [{ text: 'comfy-agent==0.2.0\n' }], signature: 'core' },
+      { plan, steps: [{ text: 'comfy-agent[go-nonfree]==0.2.0\n' }], signature: 'core' },
       'agent'
     )
     expect(sendOutput.mock.calls.join('')).toContain(
@@ -874,6 +1013,7 @@ describe("core file's temporary copy", () => {
 
 describe('installAgentRequirements with a version override', () => {
   const CORE_FILE = 'comfy-agent==0.2.0\ncomfy-cli==1.21.0\n'
+  const CORE_WITH_GO = 'comfy-agent[go-nonfree]==0.2.0\ncomfy-cli==1.21.0\n'
   const INSTALLED = JSON.stringify([
     { name: 'comfy-agent', version: '0.2.0' },
     { name: 'comfy-cli', version: '1.21.0' },
@@ -934,12 +1074,23 @@ describe('installAgentRequirements with a version override', () => {
 
   it('installs from the cache alone when it holds everything', async () => {
     cached = true
+    const onCacheRescued = vi.fn()
 
-    const decision = await installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE)
+    const decision = await installAgentRequirements(
+      plan,
+      vi.fn(),
+      undefined,
+      OVERRIDE,
+      null,
+      undefined,
+      undefined,
+      onCacheRescued
+    )
 
     expect(decision).toMatchObject({ decision: 'applied' })
     expect(offlineTries, 'the override, and no core file after an applied one').toBe(1)
     expect(calls, 'nothing went to the network').toEqual([])
+    expect(onCacheRescued, 'a warm cache is not a rescue').not.toHaveBeenCalled()
   })
 
   afterEach(() => {
@@ -1043,7 +1194,7 @@ describe('installAgentRequirements with a version override', () => {
       reason: 'previously_failed',
       pins: new Map([['comfy-agent', '0.2.3']])
     })
-    expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
     expect(mockUvPip, 'the latch is read before listing what is installed').not.toHaveBeenCalled()
   })
 
@@ -1157,7 +1308,7 @@ describe('installAgentRequirements with a version override', () => {
       pins: new Map([['comfy-agent-go', '0.1.9']])
     })
     expect(calls).toEqual([
-      { content: CORE_FILE, constraints: null },
+      { content: CORE_WITH_GO, constraints: null },
       {
         content: 'comfy-cli==1.21.0\ncomfy-agent-go==0.1.9\n',
         constraints: 'requests>=2.32.0\n'
@@ -1176,7 +1327,10 @@ describe('installAgentRequirements with a version override', () => {
     const decision = await installAgentRequirements(plan, sendOutput, undefined, old)
 
     expect(decision).toMatchObject({ decision: 'deferred', reason: 'not_cached' })
-    expect(calls.at(-1), "core's file follows").toEqual({ content: CORE_FILE, constraints: null })
+    expect(calls.at(-1), "core's file follows").toEqual({
+      content: CORE_WITH_GO,
+      constraints: null
+    })
     expect(sendOutput.mock.calls.join('')).not.toContain('bundled agent')
   })
 
@@ -1240,7 +1394,7 @@ describe('installAgentRequirements with a version override', () => {
       reason: 'core_first',
       pins: new Map([['comfy-agent', '0.2.3']])
     })
-    expect(calls, 'only core file runs').toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls, 'only core file runs').toEqual([{ content: CORE_WITH_GO, constraints: null }])
     expect(sendOutput.mock.calls.join('')).toContain(
       "refused (core_first); using ComfyUI's versions"
     )
@@ -1261,7 +1415,7 @@ describe('installAgentRequirements with a version override', () => {
       pins: new Map([['comfy-agent', '0.2.3']])
     })
     expect(calls, "core's file, then the override constrained by what it installed").toEqual([
-      { content: CORE_FILE, constraints: null },
+      { content: CORE_WITH_GO, constraints: null },
       { content: 'comfy-agent==0.2.3\ncomfy-cli==1.21.0\n', constraints: 'requests>=2.32.0\n' }
     ])
   })
@@ -1297,7 +1451,7 @@ describe('installAgentRequirements with a version override', () => {
       decision: 'refused',
       reason: 'core_first'
     })
-    expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
   })
 
   it('falls back to core file when the override files cannot be written', async () => {
@@ -1336,7 +1490,7 @@ describe('installAgentRequirements with a version override', () => {
     read.mockRestore()
 
     expect(decision).toMatchObject({ decision: 'refused', reason: 'check_failed' })
-    expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
   })
 
   it('gives each attempt its own files, so two sessions of one install cannot collide', async () => {
@@ -1412,7 +1566,7 @@ describe('installAgentRequirements with a version override', () => {
     const decision = await installAgentRequirements(plan, vi.fn())
 
     expect(decision).toBeUndefined()
-    expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
     expect(mockUvPip).not.toHaveBeenCalled()
   })
 
@@ -1422,7 +1576,7 @@ describe('installAgentRequirements with a version override', () => {
     })
 
     expect(decision).toEqual({ decision: 'refused', reason: 'bad_version' })
-    expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
   })
 
   it('refuses an override of a package core pins by a range', async () => {
@@ -1431,7 +1585,9 @@ describe('installAgentRequirements with a version override', () => {
     const decision = await installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE)
 
     expect(decision).toMatchObject({ decision: 'refused', reason: 'unsupported_line' })
-    expect(calls.map((c) => c.content)).toEqual(['comfy-agent>=0.1\ncomfy-cli==1.21.0\n'])
+    expect(calls.map((c) => c.content)).toEqual([
+      'comfy-agent[go-nonfree]>=0.1\ncomfy-cli==1.21.0\n'
+    ])
   })
 
   it('installs the pin in place of a line core left unpinned', async () => {
@@ -1466,7 +1622,7 @@ describe('installAgentRequirements with a version override', () => {
     const decision = await installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE)
 
     expect(decision).toMatchObject({ decision: 'refused', reason: 'core_first' })
-    expect(calls.map((c) => c.content)).toEqual(['comfy-agent\ncomfy-cli==1.21.0\n'])
+    expect(calls.map((c) => c.content)).toEqual(['comfy-agent[go-nonfree]\ncomfy-cli==1.21.0\n'])
   })
 
   it('refuses when the installed packages cannot be listed', async () => {
@@ -1481,7 +1637,7 @@ describe('installAgentRequirements with a version override', () => {
       const decision = await installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE)
 
       expect(decision).toMatchObject({ decision: 'refused', reason: 'check_failed' })
-      expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+      expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
     }
   })
 
@@ -1499,7 +1655,7 @@ describe('installAgentRequirements with a version override', () => {
     })
     expect(calls.map((c) => c.content)).toEqual([
       'comfy-agent==1!0.2.3\ncomfy-cli==1.21.0\n',
-      CORE_FILE
+      CORE_WITH_GO
     ])
   })
 
@@ -1518,7 +1674,7 @@ describe('installAgentRequirements with a version override', () => {
 
     expect(decision).toMatchObject({ decision: 'deferred', reason: 'not_cached' })
     expect(calls.map((c) => c.constraints === null)).toEqual([false, true])
-    expect(calls[1]!.content).toBe(CORE_FILE)
+    expect(calls[1]!.content).toBe(CORE_WITH_GO)
     expect(
       sendOutput.mock.calls
         .join('')
@@ -1533,7 +1689,7 @@ describe('installAgentRequirements with a version override', () => {
     const decision = await installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE, state)
 
     expect(decision).toMatchObject({ decision: 'reverted', reason: 'previously_failed' })
-    expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
   })
 
   it("says ComfyUI's versions follow a reverted override of pinned lines", async () => {
@@ -1584,7 +1740,7 @@ describe('installAgentRequirements with a version override', () => {
       reason: 'previously_failed',
       pins: new Map([['comfy-agent', '0.2.3']])
     })
-    expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+    expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
   })
 
   it('tries a new version even after an earlier one was reverted', async () => {
@@ -1648,7 +1804,7 @@ describe('installAgentRequirements with a version override', () => {
         {
           plan,
           steps: [
-            { text: CORE_FILE },
+            { text: CORE_WITH_GO },
             { text: 'comfy-agent==0.2.3\ncomfy-cli==1.21.0\n', constraints: 'requests>=2.32.0\n' }
           ],
           signature: 'comfy-agent==0.2.3'
@@ -1696,7 +1852,7 @@ describe('installAgentRequirements with a version override', () => {
       await installAgentRequirements(plan, vi.fn(), undefined, undefined, null, onDeferred)
 
       expect(onDeferred).toHaveBeenCalledWith(
-        { plan, steps: [{ text: CORE_FILE }], signature: 'core' },
+        { plan, steps: [{ text: CORE_WITH_GO }], signature: 'core' },
         'agent'
       )
     })
@@ -1798,7 +1954,7 @@ describe('installAgentRequirements with a version override', () => {
       expect(onDeferred).toHaveBeenCalledWith(expect.anything(), 'update')
     })
 
-    it('retires an override with no solution even when a name in it reads like a download error', async () => {
+    it('reports no solution, not a deferral, even when a name in it reads like a download error', async () => {
       respond = ({ constraints }) =>
         constraints
           ? {
@@ -1810,7 +1966,7 @@ describe('installAgentRequirements with a version override', () => {
 
       expect(await installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE)).toMatchObject({
         decision: 'reverted',
-        reason: 'install_failed'
+        reason: 'resolve_failed'
       })
     })
 
@@ -1907,7 +2063,7 @@ describe('installAgentRequirements with a version override', () => {
       })
     })
 
-    it('retires an override uv proved unsatisfiable, and hands nothing over for it', async () => {
+    it('falls back from an override uv found no solution for, handing nothing over, as a resolve failure', async () => {
       respond = ({ constraints }) =>
         constraints
           ? { code: 1, output: 'error: No solution found when resolving dependencies\n' }
@@ -1923,9 +2079,9 @@ describe('installAgentRequirements with a version override', () => {
         onDeferred
       )
 
-      expect(decision).toMatchObject({
+      expect(decision, 'a resolve failure, which the launch does not count').toMatchObject({
         decision: 'reverted',
-        reason: 'install_failed',
+        reason: 'resolve_failed',
         install: {
           exitCode: 1,
           errorTail: 'error: No solution found when resolving dependencies'
@@ -1967,7 +2123,7 @@ describe('installAgentRequirements with a version override', () => {
       ).toMatchObject({ decision: 'deferred', reason: 'not_cached' })
     })
 
-    it('puts core file back from the cache only after a same-launch retry that was retired', async () => {
+    it('puts core file back from the cache only after a same-launch retry that found no solution', async () => {
       mockUvPip
         .mockResolvedValueOnce({
           code: 0,
@@ -2003,7 +2159,7 @@ describe('installAgentRequirements with a version override', () => {
         vi.fn()
       )
 
-      expect(decision).toMatchObject({ decision: 'reverted', reason: 'install_failed' })
+      expect(decision).toMatchObject({ decision: 'reverted', reason: 'resolve_failed' })
       const lastOverride = tries.map((t) => t.core).lastIndexOf(false)
       expect(
         tries.slice(lastOverride + 1),
@@ -2376,8 +2532,22 @@ describe('installAgentRequirements with a version override', () => {
         return { code: 0, output: '' }
       })
 
-      const decision = await settle(installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE))
+      const onCacheRescued = vi.fn()
 
+      const decision = await settle(
+        installAgentRequirements(
+          plan,
+          vi.fn(),
+          undefined,
+          OVERRIDE,
+          null,
+          undefined,
+          undefined,
+          onCacheRescued
+        )
+      )
+
+      expect(onCacheRescued, 'the download finished in time, no rescue').not.toHaveBeenCalled()
       expect(
         tries,
         'no install waits on a wheel another download is fetching: check, download, then install'
@@ -2422,8 +2592,20 @@ describe('installAgentRequirements with a version override', () => {
           ? { code: 0, output: ' + comfy-agent==0.2.3\n' }
           : lasting(signal, 60_000, { code: 0, output: '' })
       )
+      const onCacheRescued = vi.fn()
 
-      const decision = await settle(installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE))
+      const decision = await settle(
+        installAgentRequirements(
+          plan,
+          vi.fn(),
+          undefined,
+          OVERRIDE,
+          null,
+          undefined,
+          undefined,
+          onCacheRescued
+        )
+      )
 
       expect(late, 'a check that writes nothing, then the install').toEqual([
         ['--offline', '--dry-run'],
@@ -2433,6 +2615,67 @@ describe('installAgentRequirements with a version override', () => {
         decision,
         'a 60 s install from the cache is never cut short at the 30 s a check gets'
       ).toMatchObject({ decision: 'applied' })
+      expect(onCacheRescued, 'the cache retry saved this launch').toHaveBeenCalledExactlyOnceWith(
+        'override'
+      )
+    })
+
+    it('reports a rescue of the core install on a launch with no override', async () => {
+      let stopped = false
+      mockInstall.mockImplementation(async (_file, ...rest) => {
+        const signal = rest[5] as AbortSignal
+        const extraArgs = rest[7] as string[]
+        if (extraArgs.includes('--offline')) return { code: stopped ? 0 : 1, output: '' }
+        if (!extraArgs.includes('--target')) return { code: 0, output: ' + comfy-agent==0.2.3\n' }
+        waiting++
+        return new Promise((resolve) =>
+          signal.addEventListener('abort', () => {
+            waiting--
+            stopped = true
+            resolve({ code: 1, output: '' })
+          })
+        )
+      })
+      const onCacheRescued = vi.fn()
+
+      await settle(
+        installAgentRequirements(
+          plan,
+          vi.fn(),
+          undefined,
+          undefined,
+          null,
+          undefined,
+          undefined,
+          onCacheRescued
+        )
+      )
+
+      expect(onCacheRescued).toHaveBeenCalledExactlyOnceWith('core')
+    })
+
+    it('reports no rescue when the install from the cache fails after the check passed', async () => {
+      downloadRunsOut((extraArgs) =>
+        extraArgs.includes('--dry-run')
+          ? { code: 0, output: '' }
+          : { code: 1, output: 'error: Failed to install\n' }
+      )
+      const onCacheRescued = vi.fn()
+
+      await settle(
+        installAgentRequirements(
+          plan,
+          vi.fn(),
+          undefined,
+          OVERRIDE,
+          null,
+          undefined,
+          undefined,
+          onCacheRescued
+        )
+      )
+
+      expect(onCacheRescued).not.toHaveBeenCalled()
     })
 
     it("stops a cache check held up behind another install's download at 30 s, and installs nothing", async () => {
@@ -2469,14 +2712,25 @@ describe('installAgentRequirements with a version override', () => {
           extraArgs.includes('--dry-run') ? check : { code: 0, output: '' }
         )
         const onDeferred = vi.fn()
+        const onCacheRescued = vi.fn()
 
         const decision = await settle(
-          installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE, null, onDeferred)
+          installAgentRequirements(
+            plan,
+            vi.fn(),
+            undefined,
+            OVERRIDE,
+            null,
+            onDeferred,
+            undefined,
+            onCacheRescued
+          )
         )
 
         expect(late).toEqual([['--offline', '--dry-run']])
         expect(decision).toMatchObject({ decision: 'deferred', install: { outcome: 'timed_out' } })
         expect(onDeferred).toHaveBeenCalledTimes(1)
+        expect(onCacheRescued).not.toHaveBeenCalled()
       }
     )
 
@@ -2542,6 +2796,7 @@ describe('installAgentRequirements with a version override', () => {
   })
   describe("keeping a working agent over core's placeholder", () => {
     const PLACEHOLDER_FILE = 'comfy-agent==0.0.0.dev0\ncomfy-cli==1.21.0\n'
+    const PLACEHOLDER_WITH_GO = 'comfy-agent[go-nonfree]==0.0.0.dev0\ncomfy-cli==1.21.0\n'
     const KEPT = 'comfy-agent==0.1.0rc5'
     const installedAgent = (version: string): void => {
       mockUvPip.mockResolvedValue({
@@ -2557,7 +2812,7 @@ describe('installAgentRequirements with a version override', () => {
       return ({ constraints }) => (constraints ? { code: 1, output } : { code: 0, output: '' })
     }
     const placeholderRuns = (): number =>
-      calls.filter((call) => call.content === PLACEHOLDER_FILE).length
+      calls.filter((call) => call.content === PLACEHOLDER_WITH_GO).length
 
     beforeEach(() => {
       fs.writeFileSync(plan.reqPath, PLACEHOLDER_FILE)
@@ -2591,9 +2846,102 @@ describe('installAgentRequirements with a version override', () => {
 
       const decision = await installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE)
 
-      expect(decision).toMatchObject({ decision: 'reverted', reason: 'install_failed', kept: KEPT })
+      expect(decision).toMatchObject({ decision: 'reverted', reason: 'resolve_failed', kept: KEPT })
       expect(placeholderRuns()).toBe(0)
     })
+
+    async function overColdCacheUv(
+      online: (pypiFirst: boolean, args: string[]) => { code: number; output: string }
+    ): Promise<void> {
+      const real = await vi.importActual<typeof pip>('./pip')
+      let fetched = false
+      vi.mocked(spawn).mockImplementation(((_cmd: string, args: string[]) => {
+        const proc = Object.assign(new EventEmitter(), {
+          stdout: new EventEmitter(),
+          stderr: new EventEmitter(),
+          pid: undefined,
+          kill: () => true
+        })
+        const answer = args.includes('--offline')
+          ? fetched
+            ? { code: 0, output: '' }
+            : { code: 1, output: 'error: No solution found when resolving dependencies\n' }
+          : online(pypiFirstArgs(args), args)
+        if (answer.code === 0 && args.includes('--target')) fetched = true
+        setImmediate(() => {
+          proc.stdout.emit('data', Buffer.from(answer.output))
+          proc.emit('close', answer.code)
+        })
+        return proc
+      }) as never)
+      mockInstall.mockImplementation(real.installFilteredRequirementsDetailed)
+    }
+    const pypiFirstArgs = (args: string[]): boolean =>
+      args[args.indexOf('--extra-index-url') + 1] === PYPI_INDEX_URL
+    const UNREACHABLE = {
+      code: 2,
+      output: 'error: Request failed after 3 retries\n  Caused by: error sending request\n'
+    }
+    const NO_SOLUTION_OUT = {
+      code: 1,
+      output: 'error: No solution found when resolving dependencies\n'
+    }
+
+    it('applies it, counting no failure, when pypi.org is unreachable and the mirror-first retry installs it', async () => {
+      await overColdCacheUv((pypiFirst, args) =>
+        pypiFirst
+          ? UNREACHABLE
+          : { code: 0, output: args.includes('--dry-run') ? ' + comfy-agent==0.2.3\n' : '' }
+      )
+
+      try {
+        const decision = await installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE)
+
+        expect(decision).toMatchObject({ decision: 'applied' })
+        const online = vi
+          .mocked(spawn)
+          .mock.calls.map(([, args]) => args as string[])
+          .filter((args) => !args.includes('--offline'))
+        expect(
+          online.map((args) => [args.includes('--dry-run'), pypiFirstArgs(args)]),
+          'the online resolve and the fetch each ran pypi.org first, then retried mirror first'
+        ).toEqual([
+          [true, true],
+          [true, false],
+          [false, true],
+          [false, false]
+        ])
+      } finally {
+        vi.mocked(spawn).mockReset()
+      }
+    })
+
+    it.each([
+      ['pypi.org is unreachable and the mirror lags', UNREACHABLE, NO_SOLUTION_OUT, 'deferred'],
+      [
+        'pypi.org finds no solution and the mirror is dead',
+        NO_SOLUTION_OUT,
+        UNREACHABLE,
+        'reverted'
+      ]
+    ])(
+      "decides on pypi.org's error when both orders fail: %s",
+      async (_label, pypiAnswer, mirrorAnswer, expected) => {
+        await overColdCacheUv((pypiFirst) => (pypiFirst ? pypiAnswer : mirrorAnswer))
+
+        try {
+          const decision = await installAgentRequirements(plan, vi.fn(), undefined, OVERRIDE)
+
+          expect(decision).toMatchObject(
+            expected === 'deferred'
+              ? { decision: 'deferred', reason: 'not_cached' }
+              : { decision: 'reverted', reason: 'resolve_failed' }
+          )
+        } finally {
+          vi.mocked(spawn).mockReset()
+        }
+      }
+    )
 
     it('keeps it while a not-yet-downloaded override fetches for the next launch', async () => {
       respond = ({ constraints }) =>
@@ -2659,7 +3007,7 @@ describe('installAgentRequirements with a version override', () => {
       })
 
       expect(decision).toEqual({ decision: 'refused', reason: 'bad_version' })
-      expect(calls).toEqual([{ content: PLACEHOLDER_FILE, constraints: null }])
+      expect(calls).toEqual([{ content: PLACEHOLDER_WITH_GO, constraints: null }])
     })
 
     it("falls back to core when core's file pins a real release", async () => {
@@ -2670,19 +3018,20 @@ describe('installAgentRequirements with a version override', () => {
       })
 
       expect(decision).toEqual({ decision: 'refused', reason: 'bad_version' })
-      expect(calls).toEqual([{ content: CORE_FILE, constraints: null }])
+      expect(calls).toEqual([{ content: CORE_WITH_GO, constraints: null }])
     })
 
     it("follows core's file when a valid answer carries no override (a dropped override)", async () => {
       const decision = await installAgentRequirements(plan, vi.fn(), undefined, undefined)
 
       expect(decision).toBeUndefined()
-      expect(calls).toEqual([{ content: PLACEHOLDER_FILE, constraints: null }])
+      expect(calls).toEqual([{ content: PLACEHOLDER_WITH_GO, constraints: null }])
     })
   })
 
   describe("replacing the placeholder under core's unpinned agent line", () => {
     const UNPINNED_FILE = 'comfy-agent\ncomfy-cli==1.21.0\n'
+    const UNPINNED_WITH_GO = 'comfy-agent[go-nonfree]\ncomfy-cli==1.21.0\n'
     const FLOOR = 'comfy-agent>0.0.0\n'
     const installedAgent = (version: string): void => {
       mockUvPip.mockResolvedValue({
@@ -2707,7 +3056,7 @@ describe('installAgentRequirements with a version override', () => {
       expect(decision).toBeUndefined()
       expect(calls.length, "core's file ran").toBeGreaterThan(0)
       expect(
-        calls.every((call) => call.content === UNPINNED_FILE && call.constraints === FLOOR)
+        calls.every((call) => call.content === UNPINNED_WITH_GO && call.constraints === FLOOR)
       ).toBe(true)
       expect(sendOutput.mock.calls.join('')).toContain(
         'Replacing the placeholder comfy-agent==0.0.0.dev0'
@@ -2723,12 +3072,28 @@ describe('installAgentRequirements with a version override', () => {
       expect(calls[0]).toEqual({ content: withExtras, constraints: FLOOR })
     })
 
+    it('moves an installed pre-release up to its release when no campaign answers', async () => {
+      installedAgent('0.1.0rc3')
+      const sendOutput = vi.fn()
+
+      const decision = await installAgentRequirements(plan, sendOutput, undefined, undefined)
+
+      expect(decision).toBeUndefined()
+      expect(calls[0]).toEqual({
+        content: UNPINNED_WITH_GO,
+        constraints: 'comfy-agent>=0.1.0\n'
+      })
+      expect(sendOutput.mock.calls.join('')).toContain(
+        'Replacing the pre-release comfy-agent==0.1.0rc3 with a released agent'
+      )
+    })
+
     it('leaves a released agent where it is', async () => {
       installedAgent('0.1.0')
 
       await installAgentRequirements(plan, vi.fn(), undefined, undefined)
 
-      expect(calls).toEqual([{ content: UNPINNED_FILE, constraints: null }])
+      expect(calls).toEqual([{ content: UNPINNED_WITH_GO, constraints: null }])
     })
 
     it("leaves core's own placeholder pin to the existing keep step", async () => {
@@ -2736,7 +3101,9 @@ describe('installAgentRequirements with a version override', () => {
 
       await installAgentRequirements(plan, vi.fn(), undefined, undefined)
 
-      expect(calls).toEqual([{ content: 'comfy-agent==0.0.0.dev0\n', constraints: null }])
+      expect(calls).toEqual([
+        { content: 'comfy-agent[go-nonfree]==0.0.0.dev0\n', constraints: null }
+      ])
     })
 
     it('leaves a campaign decision to the campaign', async () => {
@@ -2745,7 +3112,7 @@ describe('installAgentRequirements with a version override', () => {
       })
 
       expect(decision).toEqual({ decision: 'refused', reason: 'bad_version' })
-      expect(calls).toEqual([{ content: UNPINNED_FILE, constraints: null }])
+      expect(calls).toEqual([{ content: UNPINNED_WITH_GO, constraints: null }])
     })
 
     it("installs core's file as listed when no released agent can be resolved", async () => {
@@ -2785,7 +3152,7 @@ describe('installAgentRequirements with a version override', () => {
 
       expect(calls.map((call) => call.constraints)).toEqual([FLOOR, null])
       expect(onDeferred).toHaveBeenCalledWith(
-        { plan, steps: [{ text: UNPINNED_FILE }], signature: 'core' },
+        { plan, steps: [{ text: UNPINNED_WITH_GO }], signature: 'core' },
         'agent'
       )
     })
@@ -2826,7 +3193,7 @@ describe('installAgentRequirements with a version override', () => {
       await installAgentRequirements(plan, sendOutput, abort.signal, undefined)
 
       expect(abort.signal.aborted).toBe(true)
-      expect(calls).toEqual([{ content: UNPINNED_FILE, constraints: FLOOR }])
+      expect(calls).toEqual([{ content: UNPINNED_WITH_GO, constraints: FLOOR }])
       expect(sendOutput.mock.calls.join('')).not.toContain("Couldn't install a released agent")
     })
 
@@ -2840,7 +3207,7 @@ describe('installAgentRequirements with a version override', () => {
 
       expect(offlineTries).toBe(1)
       expect(onDeferred).toHaveBeenCalledWith(
-        { plan, steps: [{ text: UNPINNED_FILE, constraints: FLOOR }], signature: 'core' },
+        { plan, steps: [{ text: UNPINNED_WITH_GO, constraints: FLOOR }], signature: 'core' },
         'agent'
       )
     })
@@ -2852,7 +3219,7 @@ describe('installAgentRequirements with a version override', () => {
       await installAgentRequirements(plan, vi.fn(), undefined, undefined, null, onDeferred)
 
       expect(onDeferred).toHaveBeenCalledWith(
-        { plan, steps: [{ text: UNPINNED_FILE, constraints: FLOOR }], signature: 'core' },
+        { plan, steps: [{ text: UNPINNED_WITH_GO, constraints: FLOOR }], signature: 'core' },
         'agent'
       )
     })
@@ -2905,6 +3272,312 @@ describe('restoreCoreFrontend', () => {
     writeCore('comfyui-frontend-package>=1.0\n')
     expect(await restoreCoreFrontend(inst, vi.fn()), 'a range').toBe(true)
     expect(mockInstall).not.toHaveBeenCalled()
+  })
+
+  const installedFrontend = (envRoot = getVenvDir(installDir)): string => {
+    fs.mkdirSync(path.join(envRoot, 'lib', 'python3.12'), { recursive: true })
+    const sitePackages = findSitePackages(envRoot)!
+    for (const [file, text] of Object.entries({
+      'comfyui_frontend_package/__init__.py': 'old init',
+      'comfyui_frontend_package/static/index.html': 'old index',
+      'comfyui_frontend_package/static/locked.js': 'old locked',
+      'comfyui_frontend_package-1.28.8.dist-info/METADATA': 'Version: 1.28.8',
+      'comfyui_frontend_package_extra/__init__.py': 'not the frontend',
+      'torch/__init__.py': 'not the frontend'
+    })) {
+      fs.mkdirSync(path.dirname(path.join(sitePackages, file)), { recursive: true })
+      fs.writeFileSync(path.join(sitePackages, file), text)
+    }
+    return sitePackages
+  }
+
+  const removeHalfTheFrontend = (sitePackages: string) => async () => {
+    fs.rmSync(path.join(sitePackages, 'comfyui_frontend_package/__init__.py'))
+    fs.rmSync(path.join(sitePackages, 'comfyui_frontend_package/static/index.html'))
+    fs.rmSync(path.join(sitePackages, 'comfyui_frontend_package-1.28.8.dist-info/METADATA'))
+    fs.writeFileSync(path.join(sitePackages, 'comfyui_frontend_package/static/locked.js'), 'kept')
+    return { code: 2, output: 'error: failed to remove file: Access is denied. (os error 5)' }
+  }
+
+  const backupEntriesLeft = (): string[] =>
+    fs.readdirSync(installDir).filter((name) => name.startsWith('.launch'))
+
+  const read = (sitePackages: string, file: string): string | null =>
+    fs.existsSync(path.join(sitePackages, file))
+      ? fs.readFileSync(path.join(sitePackages, file), 'utf-8')
+      : null
+
+  it('puts back the frontend files a failed restore removed, leaving the ones it could not', async () => {
+    const inst = managedInstall()
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    const sitePackages = installedFrontend()
+    mockInstall.mockImplementationOnce(removeHalfTheFrontend(sitePackages))
+
+    expect(await restoreCoreFrontend(inst, vi.fn())).toBe(false)
+    expect(read(sitePackages, 'comfyui_frontend_package/__init__.py')).toBe('old init')
+    expect(read(sitePackages, 'comfyui_frontend_package/static/index.html')).toBe('old index')
+    expect(read(sitePackages, 'comfyui_frontend_package-1.28.8.dist-info/METADATA')).toBe(
+      'Version: 1.28.8'
+    )
+    expect(
+      read(sitePackages, 'comfyui_frontend_package/static/locked.js'),
+      'a file uv could not remove is left as it is'
+    ).toBe('kept')
+    await vi.waitFor(() => expect(backupEntriesLeft()).toEqual([]))
+  })
+
+  it('puts back the frontend of a legacy envs/default install', async () => {
+    touch(getUvPath(installDir))
+    const legacyEnv = path.join(installDir, 'envs', 'default')
+    touch(
+      process.platform === 'win32'
+        ? path.join(legacyEnv, 'Scripts', 'python.exe')
+        : path.join(legacyEnv, 'bin', 'python3')
+    )
+    const inst = { installPath: installDir } as unknown as InstallationRecord
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    const sitePackages = installedFrontend(legacyEnv)
+    mockInstall.mockImplementationOnce(removeHalfTheFrontend(sitePackages))
+
+    expect(await restoreCoreFrontend(inst, vi.fn())).toBe(false)
+    expect(read(sitePackages, 'comfyui_frontend_package/__init__.py')).toBe('old init')
+    await vi.waitFor(() => expect(backupEntriesLeft()).toEqual([]))
+  })
+
+  it('keeps the installed frontend without running uv when it cannot be copied aside', async () => {
+    const inst = managedInstall()
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    const sitePackages = installedFrontend()
+    const cp = vi.spyOn(fs.promises, 'cp').mockRejectedValueOnce(new Error('EBUSY'))
+    try {
+      expect(await restoreCoreFrontend(inst, vi.fn())).toBe(false)
+    } finally {
+      cp.mockRestore()
+    }
+    expect(mockInstall).not.toHaveBeenCalled()
+    expect(read(sitePackages, 'comfyui_frontend_package/__init__.py')).toBe('old init')
+    await vi.waitFor(() => expect(backupEntriesLeft()).toEqual([]))
+  })
+
+  it('removes a backup a crashed restore left behind before backing up again', async () => {
+    const inst = managedInstall()
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    const sitePackages = installedFrontend()
+    const orphan = path.join(installDir, '.launch-frontend-backup-999-1')
+    fs.mkdirSync(path.join(orphan, 'comfyui_frontend_package'), { recursive: true })
+    fs.writeFileSync(path.join(orphan, 'comfyui_frontend_package', '__init__.py'), 'orphan')
+    let leftDuringRestore: string[] = []
+    mockInstall.mockImplementationOnce(async () => {
+      leftDuringRestore = backupEntriesLeft().filter((name) =>
+        name.startsWith('.launch-frontend-backup-')
+      )
+      return { code: 0, output: '' }
+    })
+
+    expect(await restoreCoreFrontend(inst, vi.fn())).toBe(true)
+    expect(leftDuringRestore, "only this attempt's backup is present while uv runs").toHaveLength(1)
+    expect(leftDuringRestore).not.toContain('.launch-frontend-backup-999-1')
+    expect(fs.existsSync(path.join(sitePackages, 'comfyui_frontend_package/__init__.py'))).toBe(
+      true
+    )
+    await vi.waitFor(() => expect(backupEntriesLeft()).toEqual([]))
+  })
+
+  it('makes a second restore of the same install wait for the first and share its result', async () => {
+    const inst = managedInstall()
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    const sitePackages = installedFrontend()
+    let finishFirst: () => void = () => {}
+    let firstStarted = false
+    mockInstall.mockImplementationOnce(async () => {
+      firstStarted = true
+      await new Promise<void>((resolve) => {
+        finishFirst = resolve
+      })
+      fs.rmSync(path.join(sitePackages, 'comfyui_frontend_package/__init__.py'))
+      return { code: 2, output: '' }
+    })
+    const first = restoreCoreFrontend(inst, vi.fn())
+    await vi.waitFor(() => expect(firstStarted).toBe(true))
+
+    let secondSettled = false
+    const second = restoreCoreFrontend(inst, vi.fn()).finally(() => {
+      secondSettled = true
+    })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(secondSettled, 'the second launch waits while uv is still running').toBe(false)
+    finishFirst()
+
+    expect(await second).toBe(false)
+    expect(await first).toBe(false)
+    expect(mockInstall).toHaveBeenCalledTimes(1)
+    expect(read(sitePackages, 'comfyui_frontend_package/__init__.py')).toBe('old init')
+    await vi.waitFor(() => expect(backupEntriesLeft()).toEqual([]))
+  })
+
+  it('runs uv once for two restores of the same install started together', async () => {
+    const inst = managedInstall()
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    installedFrontend()
+
+    expect(
+      await Promise.all([restoreCoreFrontend(inst, vi.fn()), restoreCoreFrontend(inst, vi.fn())])
+    ).toEqual([true, true])
+    expect(mockInstall).toHaveBeenCalledTimes(1)
+  })
+
+  it('runs the restore again once the earlier restore of the install has finished', async () => {
+    const inst = managedInstall()
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    installedFrontend()
+    mockInstall.mockResolvedValueOnce({ code: 2, output: '' })
+
+    expect(await restoreCoreFrontend(inst, vi.fn())).toBe(false)
+    expect(await restoreCoreFrontend(inst, vi.fn())).toBe(true)
+    expect(mockInstall).toHaveBeenCalledTimes(2)
+  })
+
+  it('puts the old files back when the restore fails after writing part of the new version', async () => {
+    const inst = managedInstall()
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    const sitePackages = installedFrontend()
+    mockInstall.mockImplementationOnce(async () => {
+      fs.rmSync(path.join(sitePackages, 'comfyui_frontend_package-1.28.8.dist-info'), {
+        recursive: true
+      })
+      fs.rmSync(path.join(sitePackages, 'comfyui_frontend_package/static/index.html'))
+      fs.mkdirSync(path.join(sitePackages, 'comfyui_frontend_package-1.28.7.dist-info'))
+      return { code: 2, output: '' }
+    })
+
+    expect(await restoreCoreFrontend(inst, vi.fn())).toBe(false)
+    expect(read(sitePackages, 'comfyui_frontend_package/static/index.html')).toBe('old index')
+    expect(read(sitePackages, 'comfyui_frontend_package-1.28.8.dist-info/METADATA')).toBe(
+      'Version: 1.28.8'
+    )
+    await vi.waitFor(() => expect(backupEntriesLeft()).toEqual([]))
+  })
+
+  it('puts back the frontend files a cancelled restore removed', async () => {
+    const inst = managedInstall()
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    const sitePackages = installedFrontend()
+    const abort = new AbortController()
+    mockInstall.mockImplementationOnce(async () => {
+      await removeHalfTheFrontend(sitePackages)()
+      abort.abort()
+      return { code: 0, output: '' }
+    })
+
+    expect(await restoreCoreFrontend(inst, vi.fn(), abort.signal)).toBe(false)
+    expect(read(sitePackages, 'comfyui_frontend_package/__init__.py')).toBe('old init')
+    await vi.waitFor(() => expect(backupEntriesLeft()).toEqual([]))
+  })
+
+  it('keeps putting entries back after one of them fails', async () => {
+    const inst = managedInstall()
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    const sitePackages = installedFrontend()
+    mockInstall.mockImplementationOnce(removeHalfTheFrontend(sitePackages))
+    const copy = fs.promises.cp.bind(fs.promises)
+    let failedPutBack: string | null = null
+    const cp = vi.spyOn(fs.promises, 'cp').mockImplementation(((
+      from: string,
+      to: string,
+      options: fs.CopyOptions
+    ) => {
+      if (path.dirname(to) === sitePackages && failedPutBack === null) {
+        failedPutBack = path.basename(to)
+        return Promise.reject(new Error('EBUSY'))
+      }
+      return copy(from, to, options)
+    }) as typeof fs.promises.cp)
+    try {
+      expect(await restoreCoreFrontend(inst, vi.fn())).toBe(false)
+    } finally {
+      cp.mockRestore()
+    }
+    const other =
+      failedPutBack === 'comfyui_frontend_package'
+        ? 'comfyui_frontend_package-1.28.8.dist-info/METADATA'
+        : 'comfyui_frontend_package/__init__.py'
+    expect(read(sitePackages, other), `put back after ${failedPutBack} failed`).not.toBeNull()
+    await vi.waitFor(() => expect(backupEntriesLeft()).toEqual([]))
+  })
+
+  it('leaves the new frontend alone when the restore succeeds', async () => {
+    const inst = managedInstall()
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    const sitePackages = installedFrontend()
+    mockInstall.mockImplementationOnce(async () => {
+      fs.rmSync(path.join(sitePackages, 'comfyui_frontend_package-1.28.8.dist-info'), {
+        recursive: true
+      })
+      return { code: 0, output: '' }
+    })
+
+    expect(await restoreCoreFrontend(inst, vi.fn())).toBe(true)
+    expect(
+      fs.existsSync(path.join(sitePackages, 'comfyui_frontend_package-1.28.8.dist-info'))
+    ).toBe(false)
+    await vi.waitFor(() => expect(backupEntriesLeft()).toEqual([]))
+  })
+
+  it('copies aside only the frontend package and its dist-info', async () => {
+    const inst = managedInstall()
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    installedFrontend()
+    const cp = vi.spyOn(fs.promises, 'cp')
+    try {
+      await restoreCoreFrontend(inst, vi.fn())
+      expect(cp.mock.calls.map(([from]) => path.basename(String(from))).sort()).toEqual([
+        'comfyui_frontend_package',
+        'comfyui_frontend_package-1.28.8.dist-info'
+      ])
+    } finally {
+      cp.mockRestore()
+    }
+    await vi.waitFor(() => expect(backupEntriesLeft()).toEqual([]))
+  })
+
+  it('keeps the installed frontend without running uv when site-packages cannot be listed', async () => {
+    const inst = managedInstall()
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    const sitePackages = installedFrontend()
+    const listDir = fs.promises.readdir.bind(fs.promises) as (dir: string) => Promise<string[]>
+    const readdir = vi
+      .spyOn(fs.promises, 'readdir')
+      .mockImplementation(((dir: string) =>
+        dir === sitePackages
+          ? Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }))
+          : listDir(dir)) as unknown as typeof fs.promises.readdir)
+    try {
+      expect(await restoreCoreFrontend(inst, vi.fn())).toBe(false)
+    } finally {
+      readdir.mockRestore()
+    }
+    expect(mockInstall).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(backupEntriesLeft()).toEqual([]))
+  })
+
+  it('runs the restore when the env has no site-packages directory yet', async () => {
+    const inst = managedInstall()
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    fs.mkdirSync(path.join(getVenvDir(installDir), 'lib', 'python3.12'), { recursive: true })
+
+    expect(await restoreCoreFrontend(inst, vi.fn())).toBe(true)
+    expect(mockInstall).toHaveBeenCalledTimes(1)
+  })
+
+  it('runs the restore when site-packages holds no frontend', async () => {
+    const inst = managedInstall()
+    writeCore('comfyui-frontend-package==1.28.7\n')
+    const venv = getVenvDir(installDir)
+    fs.mkdirSync(path.join(venv, 'lib', 'python3.12'), { recursive: true })
+    fs.mkdirSync(findSitePackages(venv)!, { recursive: true })
+
+    expect(await restoreCoreFrontend(inst, vi.fn())).toBe(true)
+    expect(mockInstall).toHaveBeenCalledTimes(1)
   })
 
   it('drops the record for an install with no uv', async () => {
@@ -2967,6 +3640,8 @@ describe('prefetchAgentRequirements', () => {
   let cacheCheckAnswer: { code: number; output: string } = { code: 0, output: '' }
   let fetchAnswer: { code: number; output: string } = { code: 0, output: '' }
   let installedAnswer: { code: number; output: string }
+  let stagePlans: Call[] = []
+  let stagePlanAnswer: { code: number; output: string } = { code: 0, output: '' }
 
   const INSTALLED = JSON.stringify([
     { name: 'comfy-agent', version: '0.0.0.dev0' },
@@ -2983,6 +3658,8 @@ describe('prefetchAgentRequirements', () => {
     vi.clearAllMocks()
     calls = []
     probes = []
+    stagePlans = []
+    stagePlanAnswer = { code: 0, output: '' }
     probeAnswer = { code: 0, output: '' }
     unserved = new Set()
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-prefetch-'))
@@ -3034,6 +3711,10 @@ describe('prefetchAgentRequirements', () => {
               output: `error: No solution found when resolving dependencies\n  cause: Because there is no version of ${asked}\n`
             }
           : probeAnswer
+      }
+      if (extraArgs.includes('--dry-run') && extraArgs.includes('-v')) {
+        stagePlans.push(call)
+        return stagePlanAnswer
       }
       calls.push(call)
       if (call.subcommand === 'compile') {
@@ -3098,9 +3779,140 @@ describe('prefetchAgentRequirements', () => {
       exitCode: 0,
       downloadsStarted: 2,
       downloadsFinished: 2,
+      downloadedBytes: Math.round(98.7 * 1024 ** 2),
       errorTail: null,
       uvVersion: '0.13.4'
     })
+  })
+
+  describe('wheels Desktop downloads itself', () => {
+    const WHEEL = 'comfy_agent-0.1.0rc3-py3-none-any.whl'
+    const BODY = Buffer.from('agent-wheel')
+    const SHA = crypto.createHash('sha256').update(BODY).digest('hex')
+    const selecting = `DEBUG Selecting: comfy-agent==0.1.0rc3 [compatible] (${WHEEL})\n`
+    let fetchedPages: string[] = []
+    let downloads: string[] = []
+
+    beforeEach(() => {
+      fetchedPages = []
+      downloads = []
+      _setStageDepsForTest({
+        fetchText: async (url) => {
+          fetchedPages.push(url)
+          return url === 'https://mirror.example/simple/comfy-agent/'
+            ? `<a href="../../packages/${WHEEL}#sha256=${SHA}">${WHEEL}</a>`
+            : null
+        },
+        downloadFile: async (url, dest) => {
+          downloads.push(url)
+          fs.writeFileSync(dest, BODY)
+        },
+        sleep: async () => {}
+      })
+    })
+
+    afterEach(() => {
+      _setStageDepsForTest(null)
+    })
+
+    it('asks uv which wheels it would fetch, downloads them resumably, then has uv read them', async () => {
+      stagePlanAnswer = { code: 0, output: selecting }
+
+      const report = await finish(request())
+
+      expect(stagePlans).toHaveLength(1)
+      expect(stagePlans[0]!.content).toBe('comfy-agent==0.1.0rc3\ncomfy-agent-go==0.1.0rc3\n')
+      expect(stagePlans[0]!.extraArgs.slice(0, 4)).toEqual([
+        '--no-deps',
+        '--dry-run',
+        '-v',
+        '--target'
+      ])
+      expect(fetchedPages[0], 'the index uv is pointed at first').toBe(
+        'https://mirror.example/simple/comfy-agent/'
+      )
+      expect(downloads).toEqual([`https://mirror.example/packages/${WHEEL}`])
+      expect(fs.readFileSync(path.join(dir, '.agent-wheels', WHEEL))).toEqual(BODY)
+      const fetched = calls.at(-1)!
+      expect(fetched.extraArgs.slice(0, 2)).toEqual(['--no-deps', '--target'])
+      expect(fetched.extraArgs.slice(-2)).toEqual(['--find-links', '.agent-wheels'])
+      expect(report).toMatchObject({ outcome: 'completed', wheelsStaged: 1, wheelsNotStaged: 0 })
+    })
+
+    it('leaves the download to uv when uv cannot plan it', async () => {
+      stagePlanAnswer = { code: 1, output: 'error: Failed to fetch\n' }
+
+      await finish(request())
+
+      expect(downloads).toEqual([])
+      expect(calls.at(-1)!.extraArgs).not.toContain('--find-links')
+    })
+
+    it('points every uv run at wheels staged by an earlier run', async () => {
+      fs.mkdirSync(path.join(dir, '.agent-wheels'))
+      fs.writeFileSync(path.join(dir, '.agent-wheels', WHEEL), BODY)
+
+      await finish(request())
+
+      expect(calls.map((c) => c.extraArgs.slice(-2))).toEqual([
+        ['--find-links', '.agent-wheels'],
+        ['--find-links', '.agent-wheels']
+      ])
+    })
+
+    it('removes the staged wheels once everything is installed', async () => {
+      fs.mkdirSync(path.join(dir, '.agent-wheels'))
+      fs.writeFileSync(path.join(dir, '.agent-wheels', WHEEL), BODY)
+      compileAnswer = {
+        code: 0,
+        output: '',
+        compiled: 'comfy-agent==0.0.0.dev0\nrequests==2.32.0\n'
+      }
+
+      await finish(request())
+
+      expect(fs.existsSync(path.join(dir, '.agent-wheels'))).toBe(false)
+    })
+  })
+
+  it('adds up the size of every download, in each unit uv prints', async () => {
+    fetchAnswer = {
+      code: 0,
+      output: [
+        'Downloading comfy-agent (1.5GiB)',
+        'Downloading comfy-agent-go (49.3MiB)',
+        'Downloading tiny (512.0KiB)',
+        'Downloading odd (12B)',
+        ' Downloaded comfy-agent',
+        ' Downloaded tiny',
+        ' Downloaded odd',
+        ''
+      ].join('\n')
+    }
+
+    const report = await finish(request())
+
+    expect(report?.downloadedBytes).toBe(
+      Math.round(1.5 * 1024 ** 3 + 49.3 * 1024 ** 2 + 512 * 1024 + 12)
+    )
+  })
+
+  it('times the download runs, not the resolve before them', async () => {
+    const respond = mockInstall.getMockImplementation()!
+    mockInstall.mockImplementation(async (...args) => {
+      const extraArgs = args[8] as string[]
+      const wait = extraArgs.includes('--target') ? 200 : extraArgs.includes('-o') ? 300 : 0
+      await new Promise((resolve) => setTimeout(resolve, wait))
+      return respond(...args)
+    })
+
+    const report = await finish(request())
+
+    expect(report!.fetchMs).toBeGreaterThanOrEqual(190)
+    expect(
+      report!.elapsedMs - report!.fetchMs,
+      'the 300 ms resolve is left out'
+    ).toBeGreaterThanOrEqual(290)
   })
 
   it('leaves installed entries uv could misread out of the seed', async () => {
@@ -3442,6 +4254,7 @@ describe('prefetchAgentRequirements', () => {
       exitCode: 2,
       downloadsStarted: 2,
       downloadsFinished: 1,
+      downloadedBytes: Math.round(98.7 * 1024 ** 2),
       errorTail: 'error: Failed to download comfy-agent-go'
     })
   })
@@ -3476,7 +4289,8 @@ describe('prefetchAgentRequirements', () => {
     expect(report).toMatchObject({
       outcome: 'completed',
       downloadsStarted: 4,
-      downloadsFinished: 4
+      downloadsFinished: 4,
+      downloadedBytes: Math.round(2 * 98.7 * 1024 ** 2)
     })
   })
 
@@ -3754,6 +4568,38 @@ describe('prefetchAgentRequirements', () => {
       ).not.toContain(false)
     })
 
+    it('counts wheels staged on disk as cached even though uv would still unpack them', async () => {
+      fs.mkdirSync(path.join(dir, '.agent-wheels'))
+      fs.writeFileSync(path.join(dir, '.agent-wheels', 'comfy_agent-0.1.0rc3-py3-none-any.whl'), '')
+      fs.writeFileSync(
+        path.join(dir, '.agent-wheels', 'comfy_agent_go-0.1.0rc3-py3-none-any.whl'),
+        ''
+      )
+      cacheCheckAnswer = {
+        code: 0,
+        output:
+          'Would download 2 packages\nWould install 2 packages\n + comfy-agent==0.1.0rc3\n + comfy-agent-go==0.1.0rc3\n'
+      }
+
+      expect(await finish(eager())).toBeNull()
+      expect(calls.filter((call) => !call.extraArgs.includes('--offline'))).toHaveLength(1)
+    })
+
+    it('still fetches when a wheel that is not staged would be downloaded', async () => {
+      fs.mkdirSync(path.join(dir, '.agent-wheels'))
+      fs.writeFileSync(path.join(dir, '.agent-wheels', 'comfy_agent-0.1.0rc3-py3-none-any.whl'), '')
+      cacheCheckAnswer = {
+        code: 0,
+        output:
+          'Would download 2 packages\nWould install 2 packages\n + comfy-agent==0.1.0rc3\n + comfy-agent-go==0.1.0rc3\n'
+      }
+
+      expect(await finish(eager())).toMatchObject({ outcome: 'completed' })
+      const unstaged = calls.find((call) => call.content === 'comfy-agent-go==0.1.0rc3\n')
+      expect(unstaged?.extraArgs).toEqual(expect.arrayContaining(['--offline', '--dry-run']))
+      expect(unstaged?.extraArgs.filter((arg) => arg === '--no-deps')).toHaveLength(1)
+    })
+
     it('fetches when the check of the cached wheels fails', async () => {
       cacheCheckAnswer = { code: 2, output: 'error: Failed to read the cache\n' }
 
@@ -3797,6 +4643,7 @@ describe('prefetchAgentRequirements', () => {
         mockInstall.mockImplementation(async (_file, ...rest) => {
           const extraArgs = rest[7] as string[]
           const signal = rest[5] as AbortSignal
+          if (extraArgs.includes('-v')) return { code: 0, output: '' }
           if (extraArgs.includes('--target')) {
             return new Promise((resolve) =>
               setTimeout(() => resolve({ code: 0, output: '' }), 10 * 60_000)
@@ -3910,7 +4757,10 @@ describe('prepareAgentPrefetch', () => {
     })
 
     expect(await prepareAgentPrefetch(plan, { 'comfy-agent': '0.1.0rc3' }, null)).toMatchObject({
-      steps: [{ text: 'comfy-agent==0.0.0.dev0\n' }, { text: 'comfy-agent==0.1.0rc3\n' }]
+      steps: [
+        { text: 'comfy-agent[go-nonfree]==0.0.0.dev0\n' },
+        { text: 'comfy-agent==0.1.0rc3\n' }
+      ]
     })
   })
 
@@ -3919,7 +4769,7 @@ describe('prepareAgentPrefetch', () => {
 
     expect(await prepareAgentPrefetch(plan, { 'comfy-agent': '0.1.0rc3' }, state)).toEqual({
       plan,
-      steps: [{ text: 'comfy-agent==0.0.0.dev0\n' }],
+      steps: [{ text: 'comfy-agent[go-nonfree]==0.0.0.dev0\n' }],
       signature: 'core',
       eager: true
     })

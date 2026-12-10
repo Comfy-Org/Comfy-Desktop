@@ -17,7 +17,7 @@ const h = vi.hoisted(() => ({
   showCopyLinkBanner: vi.fn(),
   runBannerCleanup: vi.fn(),
   closeActiveBridge: vi.fn(),
-  settingsGet: vi.fn(),
+  telemetryConsent: vi.fn(),
   getDeviceId: vi.fn(() => 'machine-hash-1234'),
   createDesktopLoginCode: vi.fn(),
   exchangeDesktopLoginCode: vi.fn(),
@@ -45,7 +45,7 @@ vi.mock('../../lib/telemetry', () => ({
 
 vi.mock('../../lib/deviceId', () => ({ getDeviceId: h.getDeviceId }))
 
-vi.mock('../../settings', () => ({ get: h.settingsGet }))
+vi.mock('../../settings', () => ({ telemetryConsent: h.telemetryConsent }))
 
 vi.mock('../firebaseBridge/flowState', () => ({
   showCopyLinkBanner: h.showCopyLinkBanner,
@@ -89,7 +89,7 @@ function fakeContents(url = 'https://cloud.comfy.org/'): WebContents & {
 } {
   const mainFrame = {
     executeJavaScript: vi.fn((script: string) =>
-      Promise.resolve(script.includes('location.reload()') ? true : undefined)
+      Promise.resolve(script.includes('firebaseLocalStorageDb') ? true : undefined)
     ),
     isDestroyed: vi.fn(() => false)
   }
@@ -97,12 +97,21 @@ function fakeContents(url = 'https://cloud.comfy.org/'): WebContents & {
     isDestroyed: vi.fn(() => false),
     getURL: vi.fn(() => url),
     executeJavaScript: vi.fn(() => Promise.resolve()),
+    session: {},
     mainFrame
   } as unknown as WebContents & {
     executeJavaScript: ReturnType<typeof vi.fn>
     getURL: ReturnType<typeof vi.fn>
     mainFrame: typeof mainFrame
   }
+}
+
+function injectedSessionScript(contents: ReturnType<typeof fakeContents>): string {
+  const script = contents.mainFrame.executeJavaScript.mock.calls
+    .map(([source]) => source as string)
+    .find((source) => source.includes('firebaseLocalStorageDb'))
+  expect(script, 'the session must be written to the page').toBeDefined()
+  return script!
 }
 
 async function loadOrchestrator(): Promise<typeof OrchestratorModule> {
@@ -135,7 +144,7 @@ afterEach(() => {
 
 describe('signInViaDesktopLoginCode', () => {
   it('falls back to the legacy bridge when code creation fails, without opening the browser', async () => {
-    h.settingsGet.mockReturnValue(true)
+    h.telemetryConsent.mockReturnValue(true)
     h.createDesktopLoginCode.mockRejectedValue(new Error('create failed'))
     const mod = await loadOrchestrator()
 
@@ -149,7 +158,7 @@ describe('signInViaDesktopLoginCode', () => {
   })
 
   it('does not fall back when the view is destroyed before code creation fails', async () => {
-    h.settingsGet.mockReturnValue(true)
+    h.telemetryConsent.mockReturnValue(true)
     let destroyed = false
     h.createDesktopLoginCode.mockImplementation(async () => {
       destroyed = true
@@ -169,7 +178,7 @@ describe('signInViaDesktopLoginCode', () => {
   })
 
   it('completes the happy path: opens the browser, polls pending→complete, injects the user', async () => {
-    h.settingsGet.mockReturnValue(true)
+    h.telemetryConsent.mockReturnValue(true)
     h.createDesktopLoginCode.mockResolvedValue(GRANT)
     h.exchangeDesktopLoginCode
       .mockResolvedValueOnce({ status: 'pending' })
@@ -235,10 +244,7 @@ describe('signInViaDesktopLoginCode', () => {
     expect(h.bindSignedInUser.mock.invocationCallOrder[0]).toBeGreaterThan(
       contents.mainFrame.executeJavaScript.mock.invocationCallOrder[1]!
     )
-    expect(contents.mainFrame.executeJavaScript).toHaveBeenCalledWith(
-      expect.stringContaining('location.reload()'),
-      true
-    )
+    expect(injectedSessionScript(contents)).toContain('location.reload()')
     expect(parentWindow.restore).toHaveBeenCalled()
     expect(parentWindow.show).toHaveBeenCalled()
     expect(parentWindow.focus).toHaveBeenCalled()
@@ -323,7 +329,7 @@ describe('signInViaDesktopLoginCode', () => {
     })
   })
 
-  it('uses production Cloud for a prod sign-in opened from a local ComfyUI view', async () => {
+  it('signs a local ComfyUI view in without reloading it, so node previews stay', async () => {
     h.createDesktopLoginCode.mockResolvedValue(GRANT)
     h.exchangeDesktopLoginCode.mockResolvedValue({
       status: 'complete',
@@ -343,15 +349,41 @@ describe('signInViaDesktopLoginCode', () => {
       expect.anything()
     )
     expect(h.openExternal.mock.calls[0]![0]).toMatch(/^https:\/\/cloud\.comfy\.org\/cloud\/login/)
-    expect(contents.mainFrame.executeJavaScript).toHaveBeenCalledWith(
-      expect.stringContaining('location.reload()'),
-      true
+    const injectScript = injectedSessionScript(contents)
+    expect(injectScript).not.toContain('location.reload()')
+    expect(injectScript).toContain("new StorageEvent('storage'")
+    expect(h.bindSignedInUser).toHaveBeenCalled()
+  })
+
+  it('reports a failed sign-in when the local page could not save the session', async () => {
+    h.createDesktopLoginCode.mockResolvedValue(GRANT)
+    h.exchangeDesktopLoginCode.mockResolvedValue({
+      status: 'complete',
+      custom_token: 'custom-token-value'
+    })
+    mockSignInChain({ uid: 'uid-1' })
+    const mod = await loadOrchestrator()
+    const contents = fakeContents('http://127.0.0.1:8188/')
+    contents.mainFrame.executeJavaScript.mockImplementation((script: string) =>
+      Promise.resolve(script.includes('firebaseLocalStorageDb') ? 'session_unsaved' : undefined)
     )
+    const onError = vi.fn()
+
+    const promise = mod.signInViaDesktopLoginCode(AUTH_URL, contents, { onError })
+    await vi.runAllTimersAsync()
+
+    expect(await promise).toBe('handled')
+    expect(h.bindSignedInUser).not.toHaveBeenCalled()
+    expect(h.emit).toHaveBeenCalledWith(
+      'comfy.desktop.auth.sign_in_failed',
+      expect.objectContaining({ flow: 'desktop_login_code' })
+    )
+    expect(onError).toHaveBeenCalledOnce()
   })
 
   it('omits installation_id when telemetry consent is off or undecided', async () => {
     for (const consent of [false, undefined]) {
-      h.settingsGet.mockReturnValue(consent)
+      h.telemetryConsent.mockReturnValue(consent)
       h.createDesktopLoginCode.mockResolvedValue(GRANT)
       h.exchangeDesktopLoginCode.mockResolvedValue({
         status: 'complete',
@@ -372,7 +404,7 @@ describe('signInViaDesktopLoginCode', () => {
 
   it('keeps polling through retryable exchange errors', async () => {
     const { DesktopLoginCodeError } = await import('./client')
-    h.settingsGet.mockReturnValue(true)
+    h.telemetryConsent.mockReturnValue(true)
     h.createDesktopLoginCode.mockResolvedValue(GRANT)
     h.exchangeDesktopLoginCode
       .mockRejectedValueOnce(new DesktopLoginCodeError('server hiccup', { retryable: true }))
@@ -390,7 +422,7 @@ describe('signInViaDesktopLoginCode', () => {
   })
 
   it('does not inject the session if the view navigated off the Cloud origin', async () => {
-    h.settingsGet.mockReturnValue(true)
+    h.telemetryConsent.mockReturnValue(true)
     h.createDesktopLoginCode.mockResolvedValue(GRANT)
     h.exchangeDesktopLoginCode.mockResolvedValue({
       status: 'complete',
@@ -410,7 +442,7 @@ describe('signInViaDesktopLoginCode', () => {
     expect(await promise).toBe('handled')
     expect(h.buildPersistedUserFromCustomToken).toHaveBeenCalled()
     expect(contents.mainFrame.executeJavaScript).not.toHaveBeenCalledWith(
-      expect.stringContaining('location.reload()'),
+      expect.stringContaining('firebaseLocalStorageDb'),
       true
     )
     expect(h.bindSignedInUser).not.toHaveBeenCalled()
@@ -446,7 +478,7 @@ describe('signInViaDesktopLoginCode', () => {
 
   it('fails in place on a terminal exchange error — no legacy restart after the browser opened', async () => {
     const { DesktopLoginCodeError } = await import('./client')
-    h.settingsGet.mockReturnValue(true)
+    h.telemetryConsent.mockReturnValue(true)
     h.createDesktopLoginCode.mockResolvedValue(GRANT)
     h.exchangeDesktopLoginCode.mockRejectedValue(
       new DesktopLoginCodeError('desktop login code exchange failed: 403', { status: 403 })
@@ -478,7 +510,7 @@ describe('signInViaDesktopLoginCode', () => {
   })
 
   it('gives up at the expiry deadline with a sign_in_failed event', async () => {
-    h.settingsGet.mockReturnValue(true)
+    h.telemetryConsent.mockReturnValue(true)
     h.createDesktopLoginCode.mockResolvedValue({
       code: 'dlc_x',
       expires_in: 7,
@@ -507,7 +539,7 @@ describe('signInViaDesktopLoginCode', () => {
   })
 
   it('honors a redeem that landed in the last poll interval via a final exchange at the deadline', async () => {
-    h.settingsGet.mockReturnValue(true)
+    h.telemetryConsent.mockReturnValue(true)
     h.createDesktopLoginCode.mockResolvedValue({
       code: 'dlc_x',
       expires_in: 7,
@@ -558,7 +590,7 @@ describe('signInViaDesktopLoginCode', () => {
   })
 
   it('aborts the prior poll loop on re-entry without reporting a failure', async () => {
-    h.settingsGet.mockReturnValue(true)
+    h.telemetryConsent.mockReturnValue(true)
     h.createDesktopLoginCode.mockResolvedValue(GRANT)
     h.exchangeDesktopLoginCode.mockResolvedValue({ status: 'pending' })
     const mod = await loadOrchestrator()
@@ -579,7 +611,7 @@ describe('signInViaDesktopLoginCode', () => {
   })
 
   it('cancels a prior code flow before falling back to the legacy bridge', async () => {
-    h.settingsGet.mockReturnValue(true)
+    h.telemetryConsent.mockReturnValue(true)
     h.createDesktopLoginCode.mockResolvedValue(GRANT)
     h.exchangeDesktopLoginCode.mockResolvedValue({ status: 'pending' })
     const mod = await loadOrchestrator()
@@ -602,7 +634,7 @@ describe('signInViaDesktopLoginCode', () => {
   })
 
   it('performs no tail side-effects when superseded after the exchange completed', async () => {
-    h.settingsGet.mockReturnValue(true)
+    h.telemetryConsent.mockReturnValue(true)
     h.createDesktopLoginCode.mockResolvedValue(GRANT)
     h.exchangeDesktopLoginCode.mockResolvedValue({
       status: 'complete',
@@ -660,7 +692,7 @@ describe('signInViaDesktopLoginCode', () => {
   })
 
   it('runs the code flow for a dev-project auth URL when the view is on a loopback dev origin', async () => {
-    h.settingsGet.mockReturnValue(true)
+    h.telemetryConsent.mockReturnValue(true)
     h.createDesktopLoginCode.mockResolvedValue(GRANT)
     h.exchangeDesktopLoginCode.mockResolvedValue({
       status: 'complete',

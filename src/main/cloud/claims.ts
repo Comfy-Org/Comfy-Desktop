@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 
-import { PARTNER_NODE_MINT_SCOPE, WORKSPACE_MINT_SCOPE } from './config'
+import { PARTNER_NODE_MINT_SCOPE, WEB_SESSION_SCOPE, WORKSPACE_MINT_SCOPE } from './config'
 import type { AuthStatus } from './types'
 
 interface AccessTokenClaims {
@@ -10,6 +10,7 @@ interface AccessTokenClaims {
   workspace_type?: string
   role?: string
   scope?: string
+  sign_in_provider?: string
   fam?: unknown
   iat?: unknown
   exp?: unknown
@@ -55,6 +56,10 @@ export function holdsPartnerNodeScope(accessToken: string): boolean {
   return holdsScope(accessToken, PARTNER_NODE_MINT_SCOPE)
 }
 
+export function holdsWebSessionScope(accessToken: string): boolean {
+  return holdsScope(accessToken, WEB_SESSION_SCOPE)
+}
+
 export function lifetimeSecondsOf(accessToken: string): number | null {
   const { iat, exp } = decodeJwtPayload(accessToken) ?? {}
   if (typeof iat !== 'number' || typeof exp !== 'number') return null
@@ -69,6 +74,11 @@ export function grantFamilyOf(accessToken: string): string | null {
 
 export function subjectOf(accessToken: string): string | null {
   return decodeJwtPayload(accessToken)?.sub ?? null
+}
+
+export function signInProviderOf(accessToken: string): string | null {
+  const provider = decodeJwtPayload(accessToken)?.sign_in_provider
+  return typeof provider === 'string' ? provider : null
 }
 
 export interface TokenIdentity {

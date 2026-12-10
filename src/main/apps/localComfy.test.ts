@@ -9,7 +9,8 @@ const mocks = vi.hoisted(() => ({
   installing: new Set<string>(),
   ownModels: new Set<string>(),
   windows: new Map<string, unknown>(),
-  pages: [] as { send: (channel: string, event: unknown) => void }[],
+  pages: [] as { send: (channel: string, event: unknown) => void; isDestroyed: () => boolean }[],
+  admits: (_page: unknown): Promise<boolean> => Promise.resolve(true),
   handleLaunch: (_ctx: unknown): Promise<Record<string, unknown>> => Promise.resolve({ ok: false }),
   stopRunning: (_id: string): Promise<void> => Promise.resolve(),
   probeQueue: (_port: number): Promise<unknown> => Promise.resolve({ running: 0, pending: 0 }),
@@ -76,7 +77,11 @@ vi.mock('../lib/models', () => ({
   resolveComfyDir: (installPath: string) => `${installPath}/ComfyUI`
 }))
 vi.mock('../lib/process', () => ({ COMFY_BOOT_TIMEOUT_MS: 300_000 }))
-vi.mock('./appsPages', () => ({ liveAppsPages: () => mocks.pages }))
+vi.mock('../settings', () => ({ get: () => undefined }))
+vi.mock('./appsPages', () => ({
+  appsPageAdmits: (page: unknown) => mocks.admits(page),
+  liveAppsPages: () => mocks.pages
+}))
 vi.mock('./localRelay', () => ({
   createLocalRelay: (
     onMessage: (message: unknown) => void,
@@ -99,6 +104,8 @@ import { _resetCrashBuffer, getAllCrashes } from '../lib/crashBuffer'
 import type { InstallationRecord } from '../installations'
 import { sessionLifecycleEvents } from '../lib/ipc/shared'
 import * as local from './localComfy'
+import { busyAppOn } from './localAppEvents'
+import { _resetForTest as resetAutoStartOpen, startWithDesktopAndOpen } from './autoStartOpen'
 
 const { LOCAL_EVENT_CHANNEL, LOCAL_IDLE_STOP_MS, _resetForTest } = local
 
@@ -117,6 +124,8 @@ const BIREFNET = {
   folder: 'background_removal',
   name: 'birefnet.safetensors'
 }
+const FIRST_RUN = { ...BIREFNET, run: 'take-1' }
+const SECOND_RUN = { ...BIREFNET, run: 'take-2' }
 
 interface Asked {
   port: number
@@ -195,7 +204,10 @@ interface FakeRelay {
   stop: ReturnType<typeof vi.fn>
 }
 
-type FakePage = { send: ReturnType<typeof vi.fn<(channel: string, event: unknown) => void>> }
+type FakePage = {
+  send: ReturnType<typeof vi.fn<(channel: string, event: unknown) => void>>
+  isDestroyed: () => boolean
+}
 
 let comfy: FakeComfy
 let relay: FakeRelay
@@ -207,8 +219,18 @@ const localState = (want: unknown, from: FakePage = page) =>
 const startLocal = (want: unknown, from: FakePage = page) =>
   local.startLocal(asContents(from), want)
 const localFetch = (raw: unknown, from: FakePage = page) => local.localFetch(asContents(from), raw)
-const localDownload = (raw: unknown, from: FakePage = page) =>
-  local.localDownload(asContents(from), raw)
+const LOADED = 1
+const localDownload = (raw: unknown, from: FakePage = page, document: number | null = LOADED) =>
+  local.localDownload(asContents(from), raw, null, null, document)
+const cancelLocalDownload = (
+  raw: unknown,
+  from: FakePage = page,
+  document: number | null = LOADED
+) => local.cancelLocalDownload(asContents(from), raw, document)
+
+function fakePage(): FakePage {
+  return { send: vi.fn<(channel: string, event: unknown) => void>(), isDestroyed: () => false }
+}
 
 function fakeRelay(clientId: string): FakeRelay {
   return { clientId, follow: vi.fn(), whenOpen: vi.fn(async () => true), stop: vi.fn() }
@@ -253,10 +275,14 @@ async function startARun(): Promise<void> {
   await post('/prompt', { prompt: { 1: { class_type: 'LoadImage', inputs: {} } } })
 }
 
-function sentToPage(): unknown[] {
-  return page.send.mock.calls
+function sentToPage(to: FakePage = page): unknown[] {
+  return to.send.mock.calls
     .filter(([channel]) => channel === LOCAL_EVENT_CHANNEL)
     .map(([, event]) => event)
+}
+
+async function sendsArrive(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(0)
 }
 
 beforeEach(() => {
@@ -265,12 +291,13 @@ beforeEach(() => {
   comfy = new FakeComfy()
   vi.stubGlobal('fetch', vi.fn(comfy.answer))
   relay = fakeRelay('desktop-client')
-  page = { send: vi.fn<(channel: string, event: unknown) => void>() }
+  page = fakePage()
   launches = []
   stopped = []
   mocks.makeRelay = () => relay
   mocks.captured = []
   mocks.pages = [page]
+  mocks.admits = async () => true
   mocks.records = [build()]
   mocks.onList = () => {}
   mocks.sessions.clear()
@@ -302,6 +329,15 @@ describe('finding a ComfyUI on this computer for an app', () => {
     expect(await localState(WANT)).toEqual({
       state: 'unsupported',
       error: 'apps.local.noBuilds'
+    })
+  })
+
+  it('says to switch workspaces when the only build is in another workspace', async () => {
+    mocks.records = [build({ workspaceId: 'team-1' })]
+
+    expect(await localState(WANT)).toEqual({
+      state: 'unsupported',
+      error: 'apps.local.noBuildsInWorkspace'
     })
   })
 
@@ -466,6 +502,22 @@ describe('a run from an app page', () => {
     await localState(WANT)
   })
 
+  it("keeps ComfyUI's queue number, so a build names the app really ahead of a run", async () => {
+    const send = (appId: string) =>
+      local.localFetch(
+        asContents(page),
+        { method: 'POST', path: '/prompt', body: JSON.stringify({ prompt: {} }) },
+        appId
+      )
+    comfy.promptAnswer = { status: 200, body: { prompt_id: 'sent-first', number: 11 } }
+    await send('remove-background')
+    comfy.promptAnswer = { status: 200, body: { prompt_id: 'sent-second', number: 10 } }
+    await send('product-swap')
+
+    expect(busyAppOn(STUDIO, 'product-swap')).toBeNull()
+    expect(busyAppOn(STUDIO, 'remove-background')).toBe('product-swap')
+  })
+
   it("is sent as Desktop's client, whatever client the page named", async () => {
     const prompt = { 1: { class_type: 'LoadImage', inputs: { image: 'a.png' } } }
     const extraData = { comfy_app: { name: 'Remove Background', seconds: 12 } }
@@ -582,7 +634,7 @@ describe("what is not the page's own", () => {
 
 describe('two app pages open in two windows', () => {
   it('each reach the ComfyUI their own app was given, as its own client', async () => {
-    const other: FakePage = { send: vi.fn<(channel: string, event: unknown) => void>() }
+    const other = fakePage()
     const relays = [fakeRelay('client-for-studio'), fakeRelay('client-for-lab')]
     mocks.makeRelay = () => relays.shift()
     mocks.records = [
@@ -689,7 +741,7 @@ describe('two runs from one page on two builds', () => {
 
 describe('two app pages on two builds that each made a file of the same name', () => {
   it('each get the file from their own build', async () => {
-    const studioPage: FakePage = { send: vi.fn<(channel: string, event: unknown) => void>() }
+    const studioPage = fakePage()
     mocks.records = [build(), build({ id: LAB, name: 'Lab', installPath: '/builds/lab' })]
     running(STUDIO, PORT)
     running(LAB, LAB_PORT)
@@ -771,12 +823,13 @@ describe('what ComfyUI says about a run', () => {
     await startARun()
   })
 
-  it("reaches the app page for the page's own run", () => {
+  it("reaches the app page for the page's own run", async () => {
     mocks.hearFromComfy({ type: 'execution_start', data: { prompt_id: RUN, timestamp: 1 } })
     mocks.hearFromComfy({
       type: 'progress',
       data: { prompt_id: RUN, node: 'cut', value: 2, max: 8 }
     })
+    await sendsArrive()
 
     expect(sentToPage()).toEqual([
       { type: 'execution_start', data: { prompt_id: RUN, timestamp: 1 } },
@@ -784,13 +837,107 @@ describe('what ComfyUI says about a run', () => {
     ])
   })
 
-  it('does not reach it for another run, or for anything that is not a run update', () => {
+  it('does not reach it for another run, or for anything that is not a run update', async () => {
     mocks.hearFromComfy({ type: 'executing', data: { prompt_id: OTHER_RUN, node: '3' } })
     mocks.hearFromComfy({ type: 'status', data: { status: { exec_info: { queue_remaining: 2 } } } })
     mocks.hearFromComfy({ type: 'logs', data: { prompt_id: RUN, entries: ['secret path'] } })
     mocks.hearFromComfy({ type: 'executing' })
     mocks.hearFromComfy('junk')
     mocks.hearFromComfy(null)
+    await sendsArrive()
+
+    expect(sentToPage()).toEqual([])
+  })
+
+  it('reaches only the pages Desktop still admits, in the order ComfyUI sent them', async () => {
+    const refused = fakePage()
+    mocks.pages = [refused, page]
+    mocks.admits = async (asked) => asked !== refused
+
+    mocks.hearFromComfy({ type: 'execution_start', data: { prompt_id: RUN, timestamp: 1 } })
+    mocks.hearFromComfy({ type: 'executing', data: { prompt_id: RUN, node: 'cut' } })
+    mocks.hearFromComfy({
+      type: 'progress',
+      data: { prompt_id: RUN, node: 'cut', value: 2, max: 8 }
+    })
+    await sendsArrive()
+
+    expect(sentToPage(refused)).toEqual([])
+    expect(sentToPage()).toEqual([
+      { type: 'execution_start', data: { prompt_id: RUN, timestamp: 1 } },
+      { type: 'executing', data: { prompt_id: RUN, node: 'cut' } },
+      { type: 'progress', data: { prompt_id: RUN, node: 'cut', value: 2, max: 8 } }
+    ])
+  })
+
+  it('asks about the next update for a page only once the one before it is through', async () => {
+    const answers: ((admitted: boolean) => void)[] = []
+    mocks.admits = () => new Promise((resolve) => answers.push(resolve))
+
+    mocks.hearFromComfy({ type: 'execution_start', data: { prompt_id: RUN, timestamp: 1 } })
+    mocks.hearFromComfy({ type: 'executing', data: { prompt_id: RUN, node: 'cut' } })
+    await sendsArrive()
+    expect(answers).toHaveLength(1)
+
+    answers[0]?.(true)
+    await sendsArrive()
+    answers[1]?.(true)
+    await sendsArrive()
+
+    expect(sentToPage()).toEqual([
+      { type: 'execution_start', data: { prompt_id: RUN, timestamp: 1 } },
+      { type: 'executing', data: { prompt_id: RUN, node: 'cut' } }
+    ])
+  })
+
+  it('asks once for all the updates that came while it was still asking, and sends them in order', async () => {
+    const answers: ((admitted: boolean) => void)[] = []
+    mocks.admits = () => new Promise((resolve) => answers.push(resolve))
+
+    mocks.hearFromComfy({ type: 'execution_start', data: { prompt_id: RUN, timestamp: 1 } })
+    await sendsArrive()
+    mocks.hearFromComfy({ type: 'executing', data: { prompt_id: RUN, node: 'cut' } })
+    mocks.hearFromComfy({
+      type: 'progress',
+      data: { prompt_id: RUN, node: 'cut', value: 2, max: 8 }
+    })
+    mocks.hearFromComfy({
+      type: 'progress',
+      data: { prompt_id: RUN, node: 'cut', value: 5, max: 8 }
+    })
+    await sendsArrive()
+    expect(answers).toHaveLength(1)
+    expect(sentToPage()).toEqual([])
+
+    answers[0]?.(true)
+    await sendsArrive()
+    expect(answers).toHaveLength(2)
+    expect(sentToPage()).toEqual([
+      { type: 'execution_start', data: { prompt_id: RUN, timestamp: 1 } }
+    ])
+
+    answers[1]?.(true)
+    await sendsArrive()
+
+    expect(answers).toHaveLength(2)
+    expect(sentToPage()).toEqual([
+      { type: 'execution_start', data: { prompt_id: RUN, timestamp: 1 } },
+      { type: 'executing', data: { prompt_id: RUN, node: 'cut' } },
+      { type: 'progress', data: { prompt_id: RUN, node: 'cut', value: 2, max: 8 } },
+      { type: 'progress', data: { prompt_id: RUN, node: 'cut', value: 5, max: 8 } }
+    ])
+  })
+
+  it('does not reach a page that closed before its turn came', async () => {
+    let closed = false
+    page.isDestroyed = () => closed
+    mocks.admits = async () => {
+      closed = true
+      return true
+    }
+
+    mocks.hearFromComfy({ type: 'execution_start', data: { prompt_id: RUN, timestamp: 1 } })
+    await sendsArrive()
 
     expect(sentToPage()).toEqual([])
   })
@@ -839,10 +986,32 @@ describe('downloading a model for an app', () => {
     await vi.advanceTimersByTimeAsync(300)
     progress(200, 400)
     progress(400, 400)
+    await sendsArrive()
 
     expect(sentToPage()).toEqual([
       { type: 'download', data: { name: 'birefnet.safetensors', done: 10, total: 400 } },
       { type: 'download', data: { name: 'birefnet.safetensors', done: 200, total: 400 } },
+      { type: 'download', data: { name: 'birefnet.safetensors', done: 400, total: 400 } }
+    ])
+  })
+
+  it('tells only the pages Desktop still admits how far along it is', async () => {
+    const refused = fakePage()
+    mocks.pages = [refused, page]
+    mocks.admits = async (asked) => asked !== refused
+    const job = modelJob(new Promise(() => {}))
+    void localDownload(BIREFNET)
+    await vi.advanceTimersByTimeAsync(0)
+    const progress = job.started[0]?.['onProgress'] as (done: number, total: number) => void
+
+    progress(10, 400)
+    await vi.advanceTimersByTimeAsync(300)
+    progress(400, 400)
+    await sendsArrive()
+
+    expect(sentToPage(refused)).toEqual([])
+    expect(sentToPage()).toEqual([
+      { type: 'download', data: { name: 'birefnet.safetensors', done: 10, total: 400 } },
       { type: 'download', data: { name: 'birefnet.safetensors', done: 400, total: 400 } }
     ])
   })
@@ -854,6 +1023,98 @@ describe('downloading a model for an app', () => {
 
     modelJob(Promise.resolve({ status: 'cancelled' }))
     expect(await localDownload(BIREFNET)).toEqual({ state: 'cancelled' })
+  })
+
+  it('gives up a download the page cancels, and pauses it so the part already saved stays', async () => {
+    const job = modelJob(new Promise(() => {}))
+    const asked = localDownload(FIRST_RUN)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(cancelLocalDownload(FIRST_RUN)).toBe(true)
+
+    expect(await asked).toEqual({ state: 'cancelled' })
+    expect(job.release).toHaveBeenCalledWith('pause')
+    expect(job.release).not.toHaveBeenCalledWith('cancel')
+    expect(cancelLocalDownload(FIRST_RUN)).toBe(false)
+  })
+
+  it.each([
+    ['a file that is already there', 'done'],
+    ['a download that fails to start', 'fails']
+  ])(
+    'answers cancelled at once when the page cancels while Desktop still prepares %s',
+    async (_, ending) => {
+      const release = vi.fn()
+      let handOver: (job: unknown) => void = () => {}
+      let refuse: (error: Error) => void = () => {}
+      mocks.startModelJob = () =>
+        new Promise((resolve, reject) => {
+          handOver = resolve
+          refuse = reject
+        })
+      const asked = localDownload(FIRST_RUN)
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(cancelLocalDownload(FIRST_RUN)).toBe(true)
+      expect(await asked).toEqual({ state: 'cancelled' })
+
+      if (ending === 'done')
+        handOver({
+          id: 'job',
+          url: BIREFNET.url,
+          savePath: '/models/x',
+          release,
+          completion: Promise.resolve({ status: 'completed' })
+        })
+      else refuse(new Error('Disk is full.'))
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(release.mock.calls).toEqual(ending === 'done' ? [['pause']] : [])
+    }
+  )
+
+  it('gives up only the download of the run the page cancels, whichever asked first', async () => {
+    const job = modelJob(new Promise(() => {}))
+    const second = vi.fn()
+    const first = localDownload(FIRST_RUN)
+    void localDownload(SECOND_RUN).then(second)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(cancelLocalDownload(FIRST_RUN)).toBe(true)
+
+    expect(await first).toEqual({ state: 'cancelled' })
+    expect(second).not.toHaveBeenCalled()
+    expect(job.release.mock.calls.filter(([intent]) => intent === 'pause')).toHaveLength(1)
+  })
+
+  it('cancels nothing for another page, another file, another run or a download asked without a run', async () => {
+    const job = modelJob(new Promise(() => {}))
+    void localDownload(FIRST_RUN)
+    void localDownload(BIREFNET)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(cancelLocalDownload(FIRST_RUN, fakePage())).toBe(false)
+    expect(
+      cancelLocalDownload({
+        ...FIRST_RUN,
+        name: 'other.safetensors',
+        url: FIRST_RUN.url.replace('birefnet', 'other')
+      })
+    ).toBe(false)
+    expect(cancelLocalDownload(SECOND_RUN)).toBe(false)
+    expect(cancelLocalDownload(BIREFNET)).toBe(false)
+    expect(cancelLocalDownload({ ...BIREFNET, run: '../take-1' })).toBe(false)
+    expect(cancelLocalDownload({})).toBe(false)
+    expect(job.release).not.toHaveBeenCalled()
+  })
+
+  it('cancels nothing a page loaded earlier in the same view asked for', async () => {
+    const job = modelJob(new Promise(() => {}))
+    void localDownload(FIRST_RUN, page, LOADED)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(cancelLocalDownload(FIRST_RUN, page, LOADED + 1)).toBe(false)
+    expect(job.release).not.toHaveBeenCalled()
   })
 
   it('downloads nothing that is not a safetensors file on Hugging Face', async () => {
@@ -890,7 +1151,7 @@ describe('downloading a model for an app', () => {
 
   it('downloads nothing for a page that has not asked which build it runs on', async () => {
     const job = modelJob(Promise.resolve({ status: 'completed', savePath: '/x' }))
-    const otherPage: FakePage = { send: vi.fn<(channel: string, event: unknown) => void>() }
+    const otherPage = fakePage()
 
     expect(await localDownload(BIREFNET, otherPage)).toEqual({
       state: 'failed',
@@ -997,6 +1258,38 @@ describe('an app opened while the first build is still installing', () => {
     expect(started).toEqual([expect.objectContaining({ installationId: NEW_BUILD })])
   })
 
+  it('starts no download the page gave up while it waited for the install', async () => {
+    const started: Record<string, unknown>[] = []
+    mocks.startModelJob = async (options) => {
+      started.push(options)
+      return { id: 'job', release: vi.fn(), completion: new Promise(() => {}) }
+    }
+    mocks.ownModels.add(NEW_BUILD)
+    await localState(WANT)
+    const downloading = localDownload(FIRST_RUN)
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    expect(cancelLocalDownload(FIRST_RUN)).toBe(true)
+    expect(await downloading).toEqual({ state: 'cancelled' })
+
+    finishInstall()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(started).toEqual([])
+  })
+
+  it('answers cancelled for a download given up while the install waits, even if the install then fails', async () => {
+    mocks.ownModels.add(NEW_BUILD)
+    await localState(WANT)
+    const downloading = localDownload(FIRST_RUN)
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    cancelLocalDownload(FIRST_RUN)
+    finishInstall('failed')
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(await downloading).toEqual({ state: 'cancelled' })
+  })
+
   it('downloads nothing into a build that keeps its models inside it when its install fails', async () => {
     const job: Record<string, unknown>[] = []
     mocks.startModelJob = async (options) => {
@@ -1025,6 +1318,7 @@ describe('an app opened while the first build is still installing', () => {
     finishInstall()
     await vi.advanceTimersByTimeAsync(1_000)
     await starting
+    await sendsArrive()
 
     expect(sentToPage()).toEqual([{ type: 'setup', data: { state: 'done' } }])
   })
@@ -1224,6 +1518,53 @@ describe('a ComfyUI that Desktop started for apps', () => {
   })
 })
 
+describe('restarting a build after an app update', () => {
+  it.each([false, true])(
+    'restores the background build and its keep-running setting (%s)',
+    async (keepRunning) => {
+      const inst = build() as unknown as InstallationRecord
+      startsWhenLaunched()
+      if (keepRunning) await local.startWithDesktop(inst)
+      else await startLocal(WANT)
+      const relaunch = local.captureRelaunchForUpdate(STUDIO, 'console')
+      mocks.sessions.delete(STUDIO)
+      sessionLifecycleEvents.emit('changed')
+
+      expect(await relaunch(inst)).toBe(true)
+      expect(launches[1]).toMatchObject({
+        installationId: STUDIO,
+        actionData: { launchModeOverride: 'console', autoPortOnConflict: true }
+      })
+      expect(local.isRunningForAppsOnly(STUDIO)).toBe(true)
+      await vi.advanceTimersByTimeAsync(LOCAL_IDLE_STOP_MS)
+      expect(stopped).toEqual(keepRunning ? [] : [STUDIO])
+    }
+  )
+
+  it('keeps a previously closed build window closed and available to reopen', async () => {
+    startsWhenLaunched()
+    mocks.sessions.set(STUDIO, { port: PORT, mode: 'window' })
+    const relaunch = local.captureRelaunchForUpdate(STUDIO, 'window')
+    mocks.sessions.delete(STUDIO)
+
+    expect(await relaunch(build() as unknown as InstallationRecord)).toBe(true)
+    expect(launches[0]).toMatchObject({ actionData: { launchModeOverride: 'console' } })
+    expect(local.runsWithItsWindowClosed(STUDIO)).toBe(true)
+  })
+
+  it('restores an open window for a build first launched in the background', async () => {
+    startsWhenLaunched()
+    await startLocal(WANT)
+    mocks.windows.set(STUDIO, { window: {} })
+    const relaunch = local.captureRelaunchForUpdate(STUDIO, 'console')
+    mocks.sessions.delete(STUDIO)
+    sessionLifecycleEvents.emit('changed')
+
+    expect(await relaunch(build() as unknown as InstallationRecord)).toBe(true)
+    expect(launches[1]).toMatchObject({ actionData: { launchModeOverride: 'window' } })
+  })
+})
+
 describe('the Auto start build, started when Desktop opens', () => {
   const startWithDesktop = () => local.startWithDesktop(build() as unknown as InstallationRecord)
 
@@ -1338,6 +1679,25 @@ describe('the Auto start build, started when Desktop opens', () => {
     expect(getAllCrashes()).toEqual([])
   })
 
+  it('reports whether it is ready, so Desktop opens ComfyUI only for a build that came up', async () => {
+    startsWhenLaunched()
+    expect(await startWithDesktop()).toBe(true)
+
+    mocks.sessions.delete(STUDIO)
+    sessionLifecycleEvents.emit('changed')
+    mocks.handleLaunch = async () => ({ ok: false, message: 'ComfyUI exited with code 1' })
+    expect(await startWithDesktop()).toBe(false)
+
+    mocks.handleLaunch = async () => ({ ok: false, cancelled: true })
+    expect(await startWithDesktop()).toBe(false)
+
+    expect(
+      await local.startWithDesktop(
+        build({ sourceId: 'remote', installPath: '' }) as unknown as InstallationRecord
+      )
+    ).toBe(false)
+  })
+
   it('says nothing when its start was cancelled', async () => {
     mocks.handleLaunch = async () => ({ ok: false, cancelled: true })
 
@@ -1345,6 +1705,154 @@ describe('the Auto start build, started when Desktop opens', () => {
 
     expect(mocks.broadcasts).toEqual([])
     expect(getAllCrashes()).toEqual([])
+  })
+
+  it('is not reported ready when it is a Legacy Desktop build, whose start never waits for ComfyUI to answer', async () => {
+    mocks.handleLaunch = async (ctx) => {
+      launches.push(ctx as Record<string, unknown>)
+      mocks.sessions.set(STUDIO, { port: 0 })
+      return { ok: true, mode: 'console' }
+    }
+
+    expect(await startWithDesktop()).toBe(false)
+    expect(launches).toHaveLength(1)
+    expect(mocks.broadcasts).toEqual([])
+    expect(getAllCrashes()).toEqual([])
+  })
+
+  it('opens in a Desktop window only once its start is through, also when it restarts for new model folders after it came up', async () => {
+    let finishRestart: () => void = () => {}
+    mocks.handleLaunch = async (ctx) => {
+      launches.push(ctx as Record<string, unknown>)
+      running(STUDIO)
+      await new Promise<void>((resolve) => {
+        finishRestart = resolve
+      })
+      return { ok: true, mode: 'console', port: PORT }
+    }
+    const started = startWithDesktop()
+    await vi.advanceTimersByTimeAsync(0)
+
+    let answer: boolean | undefined
+    void local.opensInDesktopWindow(STUDIO).then((opens) => {
+      answer = opens
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(answer).toBeUndefined()
+
+    finishRestart()
+    expect(await started).toBe(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(answer).toBe(true)
+  })
+})
+
+describe('the ComfyUI window of the Auto start build, opened once it is ready', () => {
+  const opened: string[] = []
+  const openComfyWindow = async (installationId: string): Promise<void> => {
+    opened.push(installationId)
+    mocks.windows.set(installationId, { window: {} })
+  }
+  const startAndOpen = (over: Record<string, unknown> = {}) =>
+    startWithDesktopAndOpen(build(over) as unknown as InstallationRecord, openComfyWindow)
+
+  beforeEach(() => {
+    resetAutoStartOpen()
+    opened.length = 0
+  })
+
+  it('opens once the build Desktop started on launch is running', async () => {
+    startsWhenLaunched()
+
+    expect(await startAndOpen()).toBe(true)
+
+    expect(opened).toEqual([STUDIO])
+    expect(launches).toHaveLength(1)
+  })
+
+  it('starts a build set to Console only but opens no window for it', async () => {
+    startsWhenLaunched()
+
+    expect(await startAndOpen({ launchMode: 'console' })).toBe(false)
+
+    expect(launches).toHaveLength(1)
+    expect(local.isRunningForAppsOnly(STUDIO)).toBe(true)
+    expect(opened).toEqual([])
+  })
+
+  it('opens a build set to App window', async () => {
+    startsWhenLaunched()
+
+    expect(await startAndOpen({ launchMode: 'window' })).toBe(true)
+
+    expect(opened).toEqual([STUDIO])
+  })
+
+  it('opens only once per Desktop launch', async () => {
+    startsWhenLaunched()
+    await startAndOpen()
+    mocks.windows.delete(STUDIO)
+    mocks.sessions.delete(STUDIO)
+    sessionLifecycleEvents.emit('changed')
+
+    expect(await startAndOpen()).toBe(false)
+
+    expect(opened).toEqual([STUDIO])
+    expect(launches).toHaveLength(1)
+  })
+
+  it('opens nothing when a ComfyUI window for that build is already open', async () => {
+    mocks.handleLaunch = async (ctx) => {
+      launches.push(ctx as Record<string, unknown>)
+      running(STUDIO)
+      mocks.windows.set(STUDIO, { window: {} })
+      return { ok: true, mode: 'console', port: PORT }
+    }
+
+    expect(await startAndOpen()).toBe(false)
+
+    expect(opened).toEqual([])
+  })
+
+  it('opens nothing when the start fails, and Home still hears that it did not start', async () => {
+    mocks.handleLaunch = async () => ({ ok: false, message: 'ComfyUI exited with code 1' })
+
+    expect(await startAndOpen()).toBe(false)
+
+    expect(opened).toEqual([])
+    expect(mocks.broadcasts).toMatchObject([['instance-crashed', { installationId: STUDIO }]])
+  })
+
+  it('opens nothing when the person cancelled the start before it was ready', async () => {
+    mocks.handleLaunch = async () => ({ ok: false, cancelled: true })
+
+    expect(await startAndOpen()).toBe(false)
+
+    expect(opened).toEqual([])
+    expect(mocks.broadcasts).toEqual([])
+  })
+
+  it('opens nothing when the person stopped the build as its start finished', async () => {
+    mocks.handleLaunch = async (ctx) => {
+      launches.push(ctx as Record<string, unknown>)
+      return { ok: true, mode: 'console', port: PORT }
+    }
+
+    expect(await startAndOpen()).toBe(false)
+
+    expect(opened).toEqual([])
+  })
+
+  it('opens nothing for a build the person started by hand', async () => {
+    mocks.records = [build(), build({ id: LAB, name: 'Lab' })]
+    startsWhenLaunched()
+    await startAndOpen()
+
+    running(LAB, LAB_PORT)
+    sessionLifecycleEvents.emit('changed')
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(opened).toEqual([STUDIO])
   })
 })
 
@@ -1498,6 +2006,28 @@ describe('run_finished, for an app run on this computer', () => {
     expect(JSON.stringify(mocks.captured)).not.toContain('/home/someone')
   })
 
+  it('sends nothing when a step the page continues with another prompt succeeds, so one request ends once', async () => {
+    await runFromApp({ comfy_app: { name: 'Product Ads', continues: true } })
+    hear('execution_start', { timestamp: t0 })
+    hear('execution_success', { timestamp: t0 + 1_000 })
+
+    expect(captured(RUN_FINISHED)).toEqual([])
+  })
+
+  it.each([
+    ['execution_error', 'failed'],
+    ['execution_interrupted', 'cancelled']
+  ])(
+    'reports a continued step that ends with %s as %s, since the request ends there',
+    async (type, outcome) => {
+      await runFromApp({ comfy_app: { name: 'Product Ads', continues: true } })
+      hear('execution_start', { timestamp: t0 })
+      hear(type, { timestamp: t0 + 1_000 })
+
+      expect(captured(RUN_FINISHED)).toEqual([expect.objectContaining({ app_id: APP, outcome })])
+    }
+  )
+
   it('sends nothing for a graph ComfyUI refused, which never got a prompt id', async () => {
     comfy.promptAnswer = { status: 400, body: { error: { type: 'prompt_no_outputs' } } }
 
@@ -1556,6 +2086,43 @@ describe('run_finished, for an app run on this computer', () => {
 
     expect(captured(RUN_FINISHED)).toEqual([expect.objectContaining({ outcome: 'success' })])
     expect(comfy.calls(`/history/${RUN}`)).toEqual([])
+  })
+
+  it.each([
+    ['crashed', 'comfyui_crashed', STUDIO],
+    ['was stopped', 'comfyui_stopped', undefined],
+    ['was stopped as another build crashed', 'comfyui_stopped', LAB]
+  ])('tells the page why its run was lost when the ComfyUI %s', async (_case, reason, crashed) => {
+    await runFromApp()
+
+    mocks.sessions.delete(STUDIO)
+    sessionLifecycleEvents.emit('changed', crashed)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(sentToPage()).toEqual([{ type: 'run_failed', data: { prompt_id: RUN, reason } }])
+  })
+
+  it('tells the page that its run was stopped when the ComfyUI restarts', async () => {
+    await runFromApp()
+
+    sessionLifecycleEvents.emit('restarting', STUDIO)
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(sentToPage()).toEqual([
+      { type: 'run_failed', data: { prompt_id: RUN, reason: 'comfyui_stopped' } }
+    ])
+  })
+
+  it('tells the page that it does not know why, when the ComfyUI that runs lost the run', async () => {
+    comfy.historyEntry = null
+    await runFromApp()
+
+    mocks.socketOpened()
+    await vi.waitFor(() => expect(sentToPage()).toHaveLength(1))
+
+    expect(sentToPage()).toEqual([
+      { type: 'run_failed', data: { prompt_id: RUN, reason: 'unknown' } }
+    ])
   })
 
   it('reports a run ComfyUI no longer knows after the socket opens again as failed', async () => {
@@ -2030,5 +2597,24 @@ describe('a model download an app asked for', () => {
     expect(await local.localDownload(asContents(page), BIREFNET, APP)).toEqual({ state: 'done' })
 
     expect(started).toEqual([expect.objectContaining({ source: 'app', appId: APP })])
+  })
+
+  it('downloads it under the HTTPS policy, redirect hops included', async () => {
+    const started: Record<string, unknown>[] = []
+    mocks.startModelJob = async (options) => {
+      started.push(options)
+      return {
+        id: 'job',
+        release: vi.fn(),
+        completion: Promise.resolve({ status: 'completed', savePath: '/models/x' })
+      }
+    }
+    running()
+    await localState(WANT)
+    await local.localDownload(asContents(page), BIREFNET, APP)
+    const validateUrl = started[0]!.validateUrl as (url: string) => boolean
+    expect(validateUrl('https://cdn-lfs.hf.co/x.safetensors')).toBe(true)
+    expect(validateUrl('http://cdn-lfs.hf.co/x.safetensors')).toBe(false)
+    expect(validateUrl('http://169.254.169.254/latest/meta-data/')).toBe(false)
   })
 })

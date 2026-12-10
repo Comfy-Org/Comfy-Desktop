@@ -9,16 +9,21 @@ import vueParser from 'vue-eslint-parser'
 
 import noComments from './scripts/eslint/no-comments'
 import noNewVueStyleBlocks from './scripts/eslint/no-new-vue-style-blocks'
+import productLinkUtm from './scripts/eslint/product-link-utm'
 
 const extraFileExtensions = ['.vue']
 
-const publishedApiSpecs = ['./src/types/comfyDesktopBridge.ts']
+const publishedApiSpecs = ['./packages/host-contract/src/types/comfyDesktopBridge.ts']
 
 const useOpenExternalHelper =
   'Use openExternalUrl or tryOpenExternalUrl from src/main/lib/openExternal.ts. They hand the OS only http, https and mailto links.'
 
 const desktop = {
-  rules: { 'no-comments': noComments, 'no-new-vue-style-blocks': noNewVueStyleBlocks }
+  rules: {
+    'no-comments': noComments,
+    'no-new-vue-style-blocks': noNewVueStyleBlocks,
+    'product-link-utm': productLinkUtm
+  }
 }
 
 const commonParserOptions = {
@@ -101,6 +106,16 @@ export default defineConfig([
     }
   },
   {
+    files: ['./src/**/*.{ts,vue}', './packages/host-contract/src/**/*.ts'],
+    ignores: [
+      './src/**/*.test.ts',
+      './packages/**/*.test.ts',
+      './src/**/tests/**',
+      './src/renderer/src/preview/fixtures.ts'
+    ],
+    rules: { 'desktop/product-link-utm': 'error' }
+  },
+  {
     files: publishedApiSpecs,
     rules: { 'desktop/no-comments': ['error', { allowDocComments: true }] }
   },
@@ -120,6 +135,12 @@ export default defineConfig([
             "CallExpression[callee.property.name='loadURL']:matches([callee.object.name='comfyContents'], [callee.object.property.name='webContents'][callee.object.object.property.name='comfyView'])",
           message:
             'Navigate a build window through navigatorFor(entry) in src/main/host/buildNavigator.ts. It decides which request wins when a refresh, retry, restart or workspace switch overlap.'
+        },
+        {
+          selector:
+            "CallExpression:matches([callee.name='get'], [callee.property.name='get'])[arguments.0.value='telemetryEnabled']",
+          message:
+            'Read telemetry consent with settings.telemetryConsent(). settings.get can serve a stale settings.json.bak when settings.json is unreadable.'
         }
       ]
     }
@@ -135,8 +156,8 @@ export default defineConfig([
     }
   },
   {
-    files: ['./src/{main,preload,shared}/**/*.ts'],
-    ignores: ['./src/main/lib/openExternal.ts', './src/**/*.test.ts'],
+    files: ['./src/{main,preload}/**/*.ts', './packages/host-contract/src/shared/**/*.ts'],
+    ignores: ['./src/main/lib/openExternal.ts', './src/**/*.test.ts', './packages/**/*.test.ts'],
     rules: {
       'no-restricted-properties': [
         'error',

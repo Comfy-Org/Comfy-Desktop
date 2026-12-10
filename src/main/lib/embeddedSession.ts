@@ -1,7 +1,9 @@
 import type { WebContents, WebFrameMain } from 'electron'
 
-import { identityOf } from '../cloud/claims'
+import { canMintWorkspaceTokens, identityOf } from '../cloud/claims'
+import { CLOUD_CONFIG } from '../cloud/config'
 import { getCloudSession, rejectAccessToken } from '../devplatform/session'
+import { isLocalInstall } from '../host/localInstall'
 import { comfyWindows, findEntryByComfySender } from '../host/registry'
 import type { ComfyWindowEntry } from '../host/registry'
 import type { WorkspaceSwitchOutcome } from '../cloud/types'
@@ -11,19 +13,19 @@ import type {
   ComfyDesktop2BillingHandoff,
   ComfyDesktop2BillingHandoffIntent,
   ComfyDesktop2BillingHandoffReceiver
-} from '../../types/comfyDesktopBridge'
-import { areAppsEnabled } from '../apps/appsConfig'
-import { isAppsPageSender, liveAppsPages } from '../apps/appsPages'
-import { isEmbeddedSessionEnabled } from './embeddedSessionFlag'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import { appsPageAdmits, isAppsPageSender, liveAppsPages } from '../apps/appsPages'
+import type { HostSignInResult } from './hostSignInTelemetry'
 import * as mainTelemetry from './telemetry'
 import { getViewWorkspaceGrants } from './viewWorkspaceGrants'
 
-export const EMBEDDED_SESSION_DISABLED_EVENT = 'comfy.desktop.auth.embedded_session_disabled'
+export const VIEW_SIGN_IN_REQUIRED_EVENT = 'comfy.desktop.auth.view_sign_in_required'
 
 export const EMBEDDED_SESSION_CHANNELS = {
   getState: 'desktop2-auth:get-state',
   getWorkspaceToken: 'desktop2-auth:get-workspace-token',
   getPartnerNodeToken: 'desktop2-auth:get-partner-node-token',
+  getCloudOrigin: 'desktop2-auth:get-cloud-origin',
   requestSignIn: 'desktop2-auth:request-sign-in',
   signOut: 'desktop2-auth:sign-out',
   switchWorkspace: 'desktop2-auth:switch-workspace',
@@ -31,7 +33,6 @@ export const EMBEDDED_SESSION_CHANNELS = {
   changed: 'desktop2-auth:changed'
 } as const
 
-const DISABLED: ComfyDesktop2AuthState = { status: 'disabled' }
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
 export interface EmbeddedSessionSender {
@@ -57,7 +58,7 @@ export function isLoopbackComfyUrl(url: string): boolean {
 }
 
 function servesEntry(entry: ComfyWindowEntry, currentUrl: string): boolean {
-  if (!entry.installationId || !isLoopbackComfyUrl(entry.comfyUrl)) return false
+  if (!isLocalInstall(entry) || !isLoopbackComfyUrl(entry.comfyUrl)) return false
   const expected = originOf(entry.comfyUrl)
   return expected !== null && originOf(currentUrl) === expected
 }
@@ -74,51 +75,104 @@ export function isTrustedSender({ sender, senderFrame }: EmbeddedSessionSender):
   return servesEntry(entry, senderFrame.url)
 }
 
-let disabledReported = false
+type SessionGate = () => Promise<boolean>
 
-function reportDisabledOncePerProcess(): void {
-  if (disabledReported) return
-  disabledReported = true
-  mainTelemetry.emit(EMBEDDED_SESSION_DISABLED_EVENT)
-}
+const ALWAYS_ENABLED: SessionGate = async () => true
 
-async function enabledForLocalView(): Promise<boolean> {
-  const enabled = await isEmbeddedSessionEnabled()
-  if (!enabled) reportDisabledOncePerProcess()
-  return enabled
-}
+type SignedInAuthState = Extract<ComfyDesktop2AuthState, { status: 'signed_in' }>
 
-async function sessionState(
-  enabled: () => Promise<boolean> = isEmbeddedSessionEnabled
-): Promise<ComfyDesktop2AuthState> {
-  if (!(await enabled())) return DISABLED
+type ViewSession =
+  | { status: 'disabled' }
+  | { status: 'signed_out'; reason: 'no_grant' | 'mint_scope_missing' }
+  | { status: 'signed_in'; state: SignedInAuthState }
+
+const DISABLED_SESSION: ViewSession = { status: 'disabled' }
+
+async function viewSession(enabled: SessionGate = ALWAYS_ENABLED): Promise<ViewSession> {
+  if (!(await enabled())) return DISABLED_SESSION
   const session = getCloudSession()
   const grant = await session.getGrantAccessToken()
   const identity = grant ? identityOf(grant) : null
-  if (!identity) return { status: 'signed_out' }
+  if (!grant || !identity) return { status: 'signed_out', reason: 'no_grant' }
+  if (!canMintWorkspaceTokens(grant)) return { status: 'signed_out', reason: 'mint_scope_missing' }
   const { userId, email } = identity
   const workspaceId = session.currentWorkspaceId()
   return {
     status: 'signed_in',
-    userId,
-    ...(email ? { email } : {}),
-    ...(workspaceId ? { workspaceId } : {})
+    state: {
+      status: 'signed_in',
+      userId,
+      ...(email ? { email } : {}),
+      ...(workspaceId ? { workspaceId } : {})
+    }
   }
 }
 
-type SessionGate = () => Promise<boolean>
+function authStateOf(session: ViewSession): ComfyDesktop2AuthState {
+  return session.status === 'signed_in' ? session.state : { status: session.status }
+}
+
+let signInRequiredReported = false
+
+function toldToView(session: ViewSession): ComfyDesktop2AuthState {
+  if (
+    session.status === 'signed_out' &&
+    session.reason === 'mint_scope_missing' &&
+    !signInRequiredReported
+  ) {
+    signInRequiredReported = true
+    mainTelemetry.emit(VIEW_SIGN_IN_REQUIRED_EVENT, { reason: session.reason })
+  }
+  return authStateOf(session)
+}
+
+function appsPageGate(page: WebContents): SessionGate {
+  return () => appsPageAdmits(page)
+}
 
 function gateForSender(event: EmbeddedSessionSender): SessionGate | null {
-  if (isTrustedSender(event)) return enabledForLocalView
-  if (isAppsPageSender(event.sender, event.senderFrame)) return areAppsEnabled
+  if (isTrustedSender(event)) return ALWAYS_ENABLED
+  if (isAppsPageSender(event.sender, event.senderFrame)) return appsPageGate(event.sender)
   return null
+}
+
+async function sessionForSender(event: EmbeddedSessionSender): Promise<ViewSession> {
+  const gate = gateForSender(event)
+  return gate ? viewSession(gate) : DISABLED_SESSION
 }
 
 export async function stateForSender(
   event: EmbeddedSessionSender
 ): Promise<ComfyDesktop2AuthState> {
+  return toldToView(await sessionForSender(event))
+}
+
+export async function signInForSender(
+  event: EmbeddedSessionSender,
+  signIn: () => Promise<unknown>
+): Promise<HostSignInResult> {
+  const cloudSession = getCloudSession()
+  const familyBefore = cloudSession.currentGrantFamily()
+  await signIn()
+  const session = await sessionForSender(event)
+  const cloudIssuedGrantWithoutMintScope =
+    session.status === 'signed_out' &&
+    session.reason === 'mint_scope_missing' &&
+    cloudSession.currentGrantFamily() !== familyBefore
+  return {
+    state: toldToView(session),
+    notSignedInReason: cloudIssuedGrantWithoutMintScope ? 'mint_scope_missing' : 'superseded'
+  }
+}
+
+function signedInGate(gate: SessionGate): SessionGate {
+  return async () => (await viewSession(gate)).status === 'signed_in'
+}
+
+export async function cloudOriginForSender(event: EmbeddedSessionSender): Promise<string | null> {
   const gate = gateForSender(event)
-  return gate ? sessionState(gate) : DISABLED
+  if (!gate || !(await gate())) return null
+  return new URL(CLOUD_CONFIG.issuer).origin
 }
 
 export async function workspaceTokenForSender(
@@ -138,7 +192,7 @@ export async function partnerNodeTokenForSender(
   if (typeof workspaceId !== 'string' || workspaceId === '') return null
   const gate = gateForSender(event)
   if (!gate) return null
-  return getViewWorkspaceGrants().partnerNodeTokenFor(event.sender, workspaceId, gate)
+  return getViewWorkspaceGrants().partnerNodeTokenFor(event.sender, workspaceId, signedInGate(gate))
 }
 
 export async function switchWorkspaceForSender(
@@ -203,8 +257,7 @@ export async function billingHandoffForSender(
     return { status: 'disabled' }
   if (!isTrustedSender(event)) return { status: 'disabled' }
   const grants = getViewWorkspaceGrants()
-  if (!grants.mayHold(event.sender, workspaceId) || !(await enabledForLocalView()))
-    return { status: 'disabled' }
+  if (!grants.mayHold(event.sender, workspaceId)) return { status: 'disabled' }
   const accessToken = await getCloudSession().getGrantAccessToken()
   if (!accessToken) return { status: 'sign_in_again' }
   const handoff = await issueBillingHandoff(accessToken, {
@@ -221,25 +274,44 @@ export async function billingHandoffForSender(
   return grants.mayHold(event.sender, workspaceId) ? handoff : { status: 'disabled' }
 }
 
+function servesLiveEntry(entry: ComfyWindowEntry): boolean {
+  const contents = entry.comfyView.webContents
+  return !contents.isDestroyed() && servesEntry(entry, contents.getURL())
+}
+
+function hasServedLocalEntry(): boolean {
+  for (const entry of comfyWindows.values()) {
+    if (servesLiveEntry(entry)) return true
+  }
+  return false
+}
+
 let broadcastGeneration = 0
 
 export async function broadcastEmbeddedSessionChanged(): Promise<void> {
   const generation = ++broadcastGeneration
-  const [localState, appsState] = await Promise.all([sessionState(), sessionState(areAppsEnabled)])
+  if (!hasServedLocalEntry() && liveAppsPages().length === 0) return
+  const session = await viewSession()
   if (generation !== broadcastGeneration) return
-  if (localState.status !== 'disabled') {
-    for (const entry of comfyWindows.values()) {
-      const contents = entry.comfyView.webContents
-      if (contents.isDestroyed() || !servesEntry(entry, contents.getURL())) continue
-      contents.send(EMBEDDED_SESSION_CHANNELS.changed, localState)
-    }
+  for (const entry of comfyWindows.values()) {
+    if (!servesLiveEntry(entry)) continue
+    entry.comfyView.webContents.send(EMBEDDED_SESSION_CHANNELS.changed, toldToView(session))
   }
-  if (appsState.status === 'disabled') return
-  for (const contents of liveAppsPages()) {
-    contents.send(EMBEDDED_SESSION_CHANNELS.changed, appsState)
-  }
+  await Promise.all(
+    liveAppsPages().map((contents) => sendWhenAdmitted(contents, session, generation))
+  )
+}
+
+async function sendWhenAdmitted(
+  contents: WebContents,
+  session: ViewSession,
+  generation: number
+): Promise<void> {
+  const admitted = await appsPageAdmits(contents)
+  if (!admitted || generation !== broadcastGeneration || contents.isDestroyed()) return
+  contents.send(EMBEDDED_SESSION_CHANNELS.changed, toldToView(session))
 }
 
 export function _resetForTest(): void {
-  disabledReported = false
+  signInRequiredReported = false
 }

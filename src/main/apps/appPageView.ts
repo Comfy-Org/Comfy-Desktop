@@ -1,27 +1,56 @@
-import { session } from 'electron'
+import { net, session } from 'electron'
 import type { Event, Session, WebContents, WebContentsView } from 'electron'
 import path from 'path'
 
-import { isAppsListUrl, isInAppsScope, isWebUrl } from '../../shared/appsLocation'
-import type { AppsLocation } from '../../shared/appsLocation'
-import type { AppOutputAction, AppOutputs, AppPagePlacement, AppPageStatus } from '../../types/ipc'
+import {
+  isAppsListUrl,
+  isInAppsScope,
+  isWebUrl
+} from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
+import type { AppsLocation } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
+import type {
+  AppOutputAction,
+  AppOutputs,
+  AppPagePlacement,
+  AppPageStatus,
+  AppRun,
+  AppSwitchStop,
+  DraftClosingStop,
+  RunningApp,
+  TitleBarApps
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type { ComfyDesktopRun } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { comfyWindows } from '../host/registry'
 import type { ComfyWindowEntry } from '../host/registry'
 import { attachSessionDownloadHandler } from '../lib/comfyDownloadManager'
 import { attachContextMenu } from '../lib/contextMenu'
+import { recordExposure } from '../lib/experiments'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import * as mainTelemetry from '../lib/telemetry'
 import { COMFY_BG } from '../lib/theme'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
-import { pageUrlForListedApp } from './appsCatalog'
-import { areAppsEnabled, currentAppsLocation } from './appsConfig'
+import { pageTestGroupForListedApp, pageUrlForListedApp, titleForListedApp } from './appsCatalog'
+import { currentAppsLocation } from './appsConfig'
+import { startAnsweringFromKeptCopies, stopAnsweringFromKeptCopies } from './appsOffline'
 import { registerAppsPage } from './appsPages'
+import { readReportedRuns } from '@comfyorg/desktop-host-contract/src/shared/reportedRuns'
+import { draftOf, draftPageUrl, draftSession, forgetDrafts, revokeDraft } from './draftApps'
+import { pageUrlForHiddenApp, titleForHiddenApp } from './hiddenApps'
+import type { DraftApp } from './draftApps'
+import { cloudIdentity, isDraftStillAllowed } from './draftLinks'
+import { pageTestPropertiesOf } from './pageTest'
+import type { PageTestGroup } from './pageTest'
 
 export const APPS_PARTITION = 'persist:comfy-apps'
 export const APP_PAGE_STATUS_CHANNEL = 'apps:page-status-changed'
 export const APP_PAGE_CLOSED_CHANNEL = 'apps:page-closed'
+export const APP_BACK_TO_LIST_ASKED_CHANNEL = 'apps:back-to-list-asked'
+export const APPS_LIST_CHANGED_CHANNEL = 'apps:list-changed'
 export const APP_OUTPUTS_CHANNEL = 'apps:outputs'
 export const APP_OUTPUT_ACTION_CHANNEL = 'apps-outputs:action'
+export const APP_RUNS_CHANNEL = 'apps:runs-changed'
+export const TITLE_BAR_APPS_CHANNEL = 'comfy-titlebar:apps-running-changed'
+export const MAX_BACKGROUND_RUNS = 3
 export const APP_OPENED_EVENT = 'comfy.desktop.apps.app_opened'
 export const APP_PAGE_FAILED_EVENT = 'comfy.desktop.apps.app_page_failed'
 
@@ -34,6 +63,7 @@ type PageFailure = 'http_status' | 'network' | 'crashed' | 'redirected'
 export interface LoadedAppPage {
   appId: string
   document: number
+  pageTest?: PageTestGroup
 }
 
 interface ShownOutputs {
@@ -43,17 +73,30 @@ interface ShownOutputs {
 }
 
 interface HostedPage {
+  windowKey: number
   view: WebContentsView
+  session: Session
   appId: string | null
   loaded: LoadedAppPage | null
   loadStarted: boolean
+  retriedFromKeptCopies: boolean
   loadingUrl: string | null
+  loadingPageTest: PageTestGroup | null
+  pageTest: PageTestGroup | null
+  startUrl: string | null
   routeBase: string | null
   documents: number
   status: AppPageStatus
   wanted: boolean
   focusWhenReady: boolean
   outputs: ShownOutputs | null
+  running: boolean
+  finished: boolean
+  runs: ComfyDesktopRun[] | null
+  runLives: Map<string, number>
+  staffTitle: string | null
+  fromStaffList: boolean
+  openedBy: string | null
   forget: () => void
 }
 
@@ -63,6 +106,8 @@ interface PageHost {
 }
 
 const hostedByWindow = new Map<number, HostedPage>()
+const backgroundByWindow = new Map<number, Map<string, HostedPage>>()
+const watchedWindows = new WeakSet<object>()
 const securedSessions = new WeakSet<Session>()
 const watchedPanels = new WeakSet<WebContents>()
 
@@ -105,6 +150,10 @@ function applyVisibility(hosted: HostedPage): void {
   const contents = hosted.view.webContents
   if (contents.isDestroyed()) return
   hosted.view.setVisible(isOnScreen(hosted))
+  if (isOnScreen(hosted) && hosted.finished) {
+    hosted.finished = false
+    announceRuns(hosted.windowKey)
+  }
   if (!isOnScreen(hosted) || !hosted.focusWhenReady) return
   hosted.focusWhenReady = false
   contents.focus()
@@ -116,6 +165,138 @@ function conceal(hosted: HostedPage): void {
   applyVisibility(hosted)
 }
 
+function backgroundOf(windowKey: number): Map<string, HostedPage> {
+  const known = backgroundByWindow.get(windowKey)
+  if (known) return known
+  const pages = new Map<string, HostedPage>()
+  backgroundByWindow.set(windowKey, pages)
+  return pages
+}
+
+function pagesOf(windowKey: number): HostedPage[] {
+  const current = hostedByWindow.get(windowKey)
+  const background = [...(backgroundByWindow.get(windowKey)?.values() ?? [])]
+  return current ? [current, ...background] : background
+}
+
+function everyPage(): HostedPage[] {
+  const windowKeys = new Set([...hostedByWindow.keys(), ...backgroundByWindow.keys()])
+  return [...windowKeys].flatMap(pagesOf)
+}
+
+function listedTitleOf(appId: string): string | null {
+  return titleForListedApp(appId) ?? titleForHiddenApp(appId)
+}
+
+function titleOf(hosted: HostedPage, appId: string): string {
+  return listedTitleOf(appId) ?? hosted.staffTitle ?? appId
+}
+
+function runsOf(windowKey: number): AppRun[] {
+  return pagesOf(windowKey).flatMap(({ appId, running, finished }) =>
+    appId !== null && (running || finished) ? [{ appId, running, finished }] : []
+  )
+}
+
+function appsWhere(windowKey: number, matches: (run: AppRun) => boolean): RunningApp[] {
+  return pagesOf(windowKey).flatMap((hosted) => {
+    const { appId, running, finished } = hosted
+    if (appId === null || !(running || finished) || !matches({ appId, running, finished })) {
+      return []
+    }
+    return [{ id: appId, title: titleOf(hosted, appId) }]
+  })
+}
+
+export function runningApps(windowKey: number): RunningApp[] {
+  return appsWhere(windowKey, (run) => run.running)
+}
+
+export function titleBarApps(windowKey: number): TitleBarApps {
+  return {
+    running: runningApps(windowKey),
+    ready: appsWhere(windowKey, (run) => run.finished && !run.running)
+  }
+}
+
+export interface ReportedRun extends ComfyDesktopRun {
+  lifeId: number
+}
+
+export interface ReportedRunPage {
+  appId: string
+  title: string
+  page: WebContents
+  runs: ReportedRun[]
+}
+
+let runLivesStarted = 0
+
+const reportedRunsListeners = new Set<(windowKey: number) => void>()
+
+export function onReportedRunsChanged(listener: (windowKey: number) => void): () => void {
+  reportedRunsListeners.add(listener)
+  return () => reportedRunsListeners.delete(listener)
+}
+
+export function reportedRunPages(windowKey: number): ReportedRunPage[] {
+  return pagesOf(windowKey).flatMap((hosted) => {
+    const { appId, runs } = hosted
+    if (
+      appId === null ||
+      runs === null ||
+      !hosted.loaded ||
+      hosted.view.webContents.isDestroyed()
+    ) {
+      return []
+    }
+    return [
+      {
+        appId,
+        title: titleOf(hosted, appId),
+        page: hosted.view.webContents,
+        runs: runs.map((run) => ({ ...run, lifeId: hosted.runLives.get(run.id) ?? 0 }))
+      }
+    ]
+  })
+}
+
+function announceRunLists(windowKey: number): void {
+  for (const listener of reportedRunsListeners) listener(windowKey)
+}
+
+function announceRuns(windowKey: number): void {
+  panelOf(windowKey)?.send(APP_RUNS_CHANNEL, runsOf(windowKey))
+  const titleBar = comfyWindows.get(windowKey)?.titleBarView?.webContents
+  if (titleBar && !titleBar.isDestroyed()) {
+    titleBar.send(TITLE_BAR_APPS_CHANNEL, titleBarApps(windowKey))
+  }
+  announceRunLists(windowKey)
+}
+
+function forgetRun(hosted: HostedPage): void {
+  const hadRuns = hosted.runs !== null
+  hosted.runs = null
+  if (!hosted.running && !hosted.finished && !hadRuns) return
+  hosted.running = false
+  hosted.finished = false
+  announceRuns(hosted.windowKey)
+}
+
+function setRunning(hosted: HostedPage, running: boolean): void {
+  if (hosted.running === running) return
+  hosted.running = running
+  hosted.finished = !running && !isOnScreen(hosted) && hosted.loaded !== null
+  announceRuns(hosted.windowKey)
+}
+
+function closePage(hosted: HostedPage): void {
+  hosted.forget()
+  if (hosted.view.webContents.isDestroyed()) return
+  comfyWindows.get(hosted.windowKey)?.window.contentView.removeChildView(hosted.view)
+  hosted.view.webContents.close()
+}
+
 function setStatus(windowKey: number, hosted: HostedPage, status: AppPageStatus): void {
   if (hosted.status === status) return
   hosted.status = status
@@ -125,7 +306,11 @@ function setStatus(windowKey: number, hosted: HostedPage, status: AppPageStatus)
 
 function fail(windowKey: number, hosted: HostedPage, reason: PageFailure): void {
   if (hosted.status !== 'failed') {
-    mainTelemetry.capture(APP_PAGE_FAILED_EVENT, { app_id: hosted.appId, reason })
+    mainTelemetry.capture(APP_PAGE_FAILED_EVENT, {
+      app_id: hosted.appId,
+      ...pageTestPropertiesOf(pageTestOfPage(hosted)),
+      reason
+    })
   }
   setStatus(windowKey, hosted, 'failed')
 }
@@ -155,9 +340,47 @@ function isInAppRoute(base: string, url: string): boolean {
   return at === route || at.startsWith(`${route}/`)
 }
 
+interface PageChoice {
+  url: string
+  pageTest: PageTestGroup | null
+}
+
+function pageChoiceForApp(appId: string): PageChoice | null {
+  const draftUrl = draftPageUrl(appId)
+  if (draftUrl !== null) return { url: draftUrl, pageTest: null }
+  const pageTest = pageTestGroupForListedApp(appId)
+  const url = pageTest?.pageUrl ?? pageUrlForListedApp(appId) ?? pageUrlForHiddenApp(appId)
+  return url ? { url, pageTest } : null
+}
+
+function pageUrlForApp(appId: string): string | null {
+  return pageChoiceForApp(appId)?.url ?? null
+}
+
+function pageTestOfPage(hosted: HostedPage): PageTestGroup | null {
+  return hosted.loadStarted ? hosted.loadingPageTest : (hosted.loaded?.pageTest ?? null)
+}
+
+function noteAppOpened(appId: string, hosted: HostedPage): void {
+  mainTelemetry.capture(APP_OPENED_EVENT, {
+    app_id: appId,
+    ...pageTestPropertiesOf(pageTestOfPage(hosted))
+  })
+}
+
+function recordShownExposure(hosted: HostedPage): void {
+  const pageTest = hosted.loaded?.pageTest
+  if (pageTest) recordExposure(pageTest.key, pageTest.variant, 'shard')
+}
+
+function sessionForApp(appId: string): Session {
+  const draft = draftOf(appId)
+  return draft ? draftSession(draft.origin, draft.mount) : session.fromPartition(APPS_PARTITION)
+}
+
 function routeBaseOf(hosted: HostedPage): string | null {
   if (hosted.routeBase !== null) return hosted.routeBase
-  return hosted.appId === null ? null : pageUrlForListedApp(hosted.appId)
+  return hosted.appId === null ? null : pageUrlForApp(hosted.appId)
 }
 
 function isInLoadedRoute(hosted: HostedPage, url: string): boolean {
@@ -165,17 +388,26 @@ function isInLoadedRoute(hosted: HostedPage, url: string): boolean {
   return base !== null && isInAppRoute(base, url)
 }
 
-function commitDocument(hosted: HostedPage, url: string): void {
+function loadedPageOf(hosted: HostedPage, appId: string): LoadedAppPage {
+  const { documents: document, pageTest } = hosted
+  return pageTest ? { appId, document, pageTest } : { appId, document }
+}
+
+function finishStartedLoad(hosted: HostedPage, url: string): void {
+  hosted.routeBase = url
+  hosted.pageTest = hosted.loadingPageTest
+}
+
+function commitDocument(hosted: HostedPage, url: string): boolean {
   hosted.documents += 1
   const appId = hosted.appId
   const started = hosted.loadStarted
   hosted.loadStarted = false
   hosted.loadingUrl = null
-  if (started) hosted.routeBase = url
+  if (started) finishStartedLoad(hosted, url)
   hosted.loaded =
-    appId !== null && (started || isInLoadedRoute(hosted, url))
-      ? { appId, document: hosted.documents }
-      : null
+    appId !== null && (started || isInLoadedRoute(hosted, url)) ? loadedPageOf(hosted, appId) : null
+  return started
 }
 
 function moveWithinDocument(hosted: HostedPage, url: string): void {
@@ -184,12 +416,20 @@ function moveWithinDocument(hosted: HostedPage, url: string): void {
     if (appId === null || url !== hosted.loadingUrl) return
     hosted.loadStarted = false
     hosted.loadingUrl = null
-    hosted.routeBase = url
-    hosted.loaded = { appId, document: hosted.documents }
+    finishStartedLoad(hosted, url)
+    hosted.loaded = loadedPageOf(hosted, appId)
+    recordShownExposure(hosted)
     return
   }
   hosted.loaded =
-    appId !== null && isInLoadedRoute(hosted, url) ? { appId, document: hosted.documents } : null
+    appId !== null && isInLoadedRoute(hosted, url) ? loadedPageOf(hosted, appId) : null
+  if (!hosted.loaded) dropRunList(hosted)
+}
+
+function dropRunList(hosted: HostedPage): void {
+  if (hosted.runs === null) return
+  hosted.runs = null
+  announceRunLists(hosted.windowKey)
 }
 
 function dismissStaleOutputs(windowKey: number, hosted: HostedPage): void {
@@ -199,35 +439,153 @@ function dismissStaleOutputs(windowKey: number, hosted: HostedPage): void {
   panelOf(windowKey)?.send(APP_OUTPUTS_CHANNEL, shown.page.appId, null)
 }
 
-function load(windowKey: number, hosted: HostedPage, url: string): void {
+function choosePageSource(hosted: HostedPage): void {
+  if (showsDraftSession(hosted)) return
+  if (net.isOnline()) stopAnsweringFromKeptCopies(hosted.session)
+  else startAnsweringFromKeptCopies(hosted.session, currentAppsLocation())
+}
+
+function retriedFromKeptCopies(hosted: HostedPage, failedUrl: string): boolean {
+  if (showsDraftSession(hosted) || hosted.retriedFromKeptCopies) return false
+  const url = failedUrl || hosted.loadingUrl
+  if (!url) return false
+  hosted.retriedFromKeptCopies = true
+  startAnsweringFromKeptCopies(hosted.session, currentAppsLocation())
+  void hosted.view.webContents.loadURL(url).catch(() => {})
+  return true
+}
+
+function load(
+  windowKey: number,
+  hosted: HostedPage,
+  url: string,
+  pageTest: PageTestGroup | null
+): void {
+  choosePageSource(hosted)
+  hosted.retriedFromKeptCopies = false
   hosted.loaded = null
   hosted.loadStarted = true
   hosted.loadingUrl = url
+  hosted.loadingPageTest = pageTest
+  hosted.startUrl = url
   hosted.routeBase = null
   setStatus(windowKey, hosted, 'loading')
   void hosted.view.webContents.loadURL(url).catch(() => {})
 }
 
+function isDraft(appId: string | null): appId is string {
+  return appId !== null && draftOf(appId) !== null
+}
+
+export function tellPanelsTheListChanged(): void {
+  for (const windowKey of comfyWindows.keys()) panelOf(windowKey)?.send(APPS_LIST_CHANGED_CHANNEL)
+}
+
+function isHeld(hosted: HostedPage): boolean {
+  if (hostedByWindow.get(hosted.windowKey) === hosted) return true
+  return (
+    hosted.appId !== null && backgroundByWindow.get(hosted.windowKey)?.get(hosted.appId) === hosted
+  )
+}
+
+function disposePage(hosted: HostedPage): void {
+  if (hostedByWindow.get(hosted.windowKey) === hosted) hostedByWindow.delete(hosted.windowKey)
+  const background = backgroundByWindow.get(hosted.windowKey)
+  if (hosted.appId !== null && background?.get(hosted.appId) === hosted) {
+    background.delete(hosted.appId)
+  }
+  closePage(hosted)
+  forgetRun(hosted)
+}
+
+function dropDraft(droppedIn: number, appId: string | null): boolean {
+  if (!isDraft(appId)) return false
+  revokeDraft(appId)
+  for (const hosted of everyPage()) {
+    if (hosted.appId !== appId) continue
+    conceal(hosted)
+    disposePage(hosted)
+    if (hosted.windowKey !== droppedIn) panelOf(hosted.windowKey)?.send(APP_PAGE_CLOSED_CHANNEL)
+  }
+  tellPanelsTheListChanged()
+  return true
+}
+
+function isDraftRunning(appId: string): boolean {
+  return everyPage().some((page) => page.appId === appId && page.running)
+}
+
+function titleForApp(appId: string): string {
+  return draftOf(appId)?.card.title ?? listedTitleOf(appId) ?? appId
+}
+
+function isOnStaffListOnly(appId: string): boolean {
+  return draftPageUrl(appId) === null && pageUrlForListedApp(appId) === null
+}
+
+function draftClosingStop(appId: string): DraftClosingStop {
+  return { appTitle: titleForApp(appId), closesDraft: true }
+}
+
+function askedBeforeClosingDraft(windowKey: number, hosted: HostedPage): boolean {
+  const appId = hosted.appId
+  if (!isDraft(appId) || !isDraftRunning(appId)) return false
+  panelOf(windowKey)?.send(APP_BACK_TO_LIST_ASKED_CHANNEL, appId, draftClosingStop(appId))
+  return true
+}
+
 function closeForList(windowKey: number, hosted: HostedPage, pageStillShowsApp: boolean): void {
+  const shown = hostedByWindow.get(windowKey) === hosted
+  if (dropDraft(windowKey, hosted.appId)) {
+    if (shown) panelOf(windowKey)?.send(APP_PAGE_CLOSED_CHANNEL)
+    return
+  }
+  if (!shown) {
+    dropBackgroundPage(hosted)
+    return
+  }
   if (!pageStillShowsApp) {
     hosted.appId = null
     hosted.loaded = null
     hosted.routeBase = null
+    dropRunList(hosted)
   }
   conceal(hosted)
   panelOf(windowKey)?.send(APP_PAGE_CLOSED_CHANNEL)
 }
 
-function disposeHostedPage(windowKey: number): void {
-  const hosted = hostedByWindow.get(windowKey)
-  if (!hosted) return
-  hostedByWindow.delete(windowKey)
-  hosted.forget()
-  if (!hosted.view.webContents.isDestroyed()) hosted.view.webContents.close()
+function dropBackgroundPage(hosted: HostedPage): void {
+  const background = backgroundByWindow.get(hosted.windowKey)
+  if (!hosted.appId || background?.get(hosted.appId) !== hosted) return
+  background.delete(hosted.appId)
+  closePage(hosted)
+  announceRuns(hosted.windowKey)
 }
 
-function createHostedPage({ windowKey, entry }: PageHost, location: AppsLocation): HostedPage {
-  const appsSession = session.fromPartition(APPS_PARTITION)
+function disposeWindowPages(windowKey: number): void {
+  const pages = pagesOf(windowKey)
+  hostedByWindow.delete(windowKey)
+  backgroundByWindow.delete(windowKey)
+  for (const hosted of pages) {
+    hosted.forget()
+    if (!hosted.view.webContents.isDestroyed()) hosted.view.webContents.close()
+  }
+}
+
+function showsDraftSession(hosted: HostedPage): boolean {
+  return hosted.session !== session.fromPartition(APPS_PARTITION)
+}
+
+async function admitsBridge(hosted: HostedPage): Promise<boolean> {
+  if (!showsDraftSession(hosted)) return true
+  return hosted.appId !== null && (await isDraftStillAllowed(hosted.appId))
+}
+
+function createHostedPage(
+  { windowKey, entry }: PageHost,
+  location: AppsLocation,
+  appsSession: Session
+): HostedPage {
   secureSession(appsSession, location)
   const view = createWebContentsView({
     webPreferences: {
@@ -235,7 +593,8 @@ function createHostedPage({ windowKey, entry }: PageHost, location: AppsLocation
       preload: path.join(__dirname, '../preload/appsPreload.js'),
       nodeIntegration: false,
       contextIsolation: true,
-      sandbox: true
+      sandbox: true,
+      backgroundThrottling: false
     }
   })
   view.setBackgroundColor(COMFY_BG)
@@ -244,23 +603,38 @@ function createHostedPage({ windowKey, entry }: PageHost, location: AppsLocation
 
   const contents = view.webContents
   const hosted: HostedPage = {
+    windowKey,
     view,
+    session: appsSession,
     appId: null,
     loaded: null,
     loadStarted: false,
+    retriedFromKeptCopies: false,
     loadingUrl: null,
+    loadingPageTest: null,
+    pageTest: null,
+    startUrl: null,
     routeBase: null,
     documents: 0,
     status: 'loading',
     wanted: false,
     focusWhenReady: false,
     outputs: null,
-    forget: registerAppsPage(contents)
+    running: false,
+    finished: false,
+    runs: null,
+    runLives: new Map(),
+    staffTitle: null,
+    fromStaffList: false,
+    openedBy: null,
+    forget: registerAppsPage(contents, () => admitsBridge(hosted))
   }
   const steer = (event: Event, url: string, pageStillShowsApp: boolean): void => {
     if (isAppsListUrl(location, url)) {
       event.preventDefault()
-      closeForList(windowKey, hosted, pageStillShowsApp)
+      if (!askedBeforeClosingDraft(windowKey, hosted)) {
+        closeForList(windowKey, hosted, pageStillShowsApp)
+      }
       return
     }
     if (isInAppsScope(location, url)) return
@@ -282,10 +656,12 @@ function createHostedPage({ windowKey, entry }: PageHost, location: AppsLocation
     return { action: 'deny' }
   })
   contents.on('did-navigate', (_event, url, httpResponseCode) => {
-    commitDocument(hosted, url)
+    forgetRun(hosted)
+    const loadedNow = commitDocument(hosted, url)
     dismissStaleOutputs(windowKey, hosted)
     if (isAppsListUrl(location, url)) closeForList(windowKey, hosted, false)
     else if (httpResponseCode >= FIRST_HTTP_ERROR_STATUS) fail(windowKey, hosted, 'http_status')
+    else if (loadedNow) recordShownExposure(hosted)
   })
   contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
     if (!isMainFrame) return
@@ -297,14 +673,20 @@ function createHostedPage({ windowKey, entry }: PageHost, location: AppsLocation
     if (hosted.status !== 'loading' || !isInAppsScope(location, contents.getURL())) return
     setStatus(windowKey, hosted, 'ready')
   })
-  contents.on('did-fail-load', (_event, errorCode, _description, _url, isMainFrame) => {
-    if (isMainFrame && errorCode !== NAVIGATION_ABORTED) fail(windowKey, hosted, 'network')
+  contents.on('did-fail-load', (_event, errorCode, _description, url, isMainFrame) => {
+    if (!isMainFrame || errorCode === NAVIGATION_ABORTED) return
+    if (retriedFromKeptCopies(hosted, url)) return
+    fail(windowKey, hosted, 'network')
   })
-  contents.on('render-process-gone', () => fail(windowKey, hosted, 'crashed'))
+  contents.on('render-process-gone', () => {
+    forgetRun(hosted)
+    fail(windowKey, hosted, 'crashed')
+  })
   attachContextMenu(entry.window, contents)
-  entry.window.once('closed', () => disposeHostedPage(windowKey))
-
-  hostedByWindow.set(windowKey, hosted)
+  if (!watchedWindows.has(entry.window)) {
+    watchedWindows.add(entry.window)
+    entry.window.once('closed', () => disposeWindowPages(windowKey))
+  }
   return hosted
 }
 
@@ -321,8 +703,64 @@ function hostedFor(host: PageHost): HostedPage | null {
   const hosted = hostedByWindow.get(host.windowKey)
   if (!hosted) return null
   if (!hosted.view.webContents.isDestroyed()) return hosted
-  disposeHostedPage(host.windowKey)
+  hostedByWindow.delete(host.windowKey)
+  hosted.forget()
   return null
+}
+
+function makeRoomInBackground(background: Map<string, HostedPage>): boolean {
+  if (background.size < MAX_BACKGROUND_RUNS) return true
+  const idle = [...background.values()].find((page) => !page.running)
+  if (!idle) return false
+  dropBackgroundPage(idle)
+  return true
+}
+
+function runningAppToKeep(current: HostedPage): string | null {
+  if (!current.running || current.appId === null) return null
+  return makeRoomInBackground(backgroundOf(current.windowKey)) ? current.appId : null
+}
+
+function keptPageFor(
+  background: Map<string, HostedPage>,
+  appId: string,
+  appsSession: Session
+): HostedPage | null {
+  const kept = background.get(appId)
+  if (!kept) return null
+  background.delete(appId)
+  if (kept.session === appsSession) return kept
+  closePage(kept)
+  forgetRun(kept)
+  return null
+}
+
+function pageForApp(
+  host: PageHost,
+  appId: string,
+  location: AppsLocation,
+  appsSession: Session
+): HostedPage {
+  const current = hostedFor(host)
+  if (current?.appId === appId && current.session === appsSession) return current
+  const background = backgroundOf(host.windowKey)
+  const kept = keptPageFor(background, appId, appsSession)
+  if (current) {
+    const keptRunning = runningAppToKeep(current)
+    if (keptRunning !== null) {
+      conceal(current)
+      background.set(keptRunning, current)
+    } else if (kept || current.session !== appsSession) {
+      hostedByWindow.delete(host.windowKey)
+      closePage(current)
+      forgetRun(current)
+    } else {
+      return current
+    }
+  }
+  const page = kept ?? createHostedPage(host, location, appsSession)
+  hostedByWindow.set(host.windowKey, page)
+  return page
 }
 
 function isMeasure(value: unknown): value is number {
@@ -331,7 +769,7 @@ function isMeasure(value: unknown): value is number {
 
 function parsePlacement(raw: unknown): AppPagePlacement | null {
   if (!raw || typeof raw !== 'object') return null
-  const { x, y, width, height, cornerRadius, justOpened, retry, focus } = raw as Record<
+  const { x, y, width, height, cornerRadius, justOpened, retry, focus, hidden } = raw as Record<
     string,
     unknown
   >
@@ -345,7 +783,8 @@ function parsePlacement(raw: unknown): AppPagePlacement | null {
     cornerRadius,
     justOpened: justOpened === true,
     retry: retry === true,
-    focus: focus === true
+    focus: focus === true,
+    hidden: hidden === true
   }
 }
 
@@ -388,11 +827,17 @@ function concealWhenPanelGoes(windowKey: number, panel: WebContents): void {
   })
 }
 
+function hostedPageOf(contents: WebContents): HostedPage | undefined {
+  return everyPage().find((hosted) => hosted.view.webContents === contents)
+}
+
+export function visibleAppHost(contents: WebContents): ComfyWindowEntry | null {
+  const hosted = hostedPageOf(contents)
+  return hosted && isOnScreen(hosted) ? (comfyWindows.get(hosted.windowKey) ?? null) : null
+}
+
 export function loadedAppPage(contents: WebContents): LoadedAppPage | null {
-  for (const hosted of hostedByWindow.values()) {
-    if (hosted.view.webContents === contents) return hosted.loaded
-  }
-  return null
+  return hostedPageOf(contents)?.loaded ?? null
 }
 
 export async function showAppPage(
@@ -401,25 +846,61 @@ export async function showAppPage(
   rawPlacement: unknown
 ): Promise<AppPageStatus> {
   const placement = parsePlacement(rawPlacement)
-  if (typeof appId !== 'string' || !placement || !(await areAppsEnabled())) return 'failed'
-  const pageUrl = pageUrlForListedApp(appId)
+  if (typeof appId !== 'string' || !placement) return 'failed'
+  const choice = pageChoiceForApp(appId)
   const host = hostOf(panel)
-  if (!pageUrl || !host) return 'failed'
-  const hosted = hostedFor(host) ?? createHostedPage(host, currentAppsLocation())
+  if (!choice || !host) return 'failed'
+  const { url: pageUrl, pageTest } = choice
+  const appsSession = sessionForApp(appId)
+  const shown = hostedFor(host)?.appId ?? null
+  if (shown !== appId) dropDraft(host.windowKey, shown)
+  const hosted = pageForApp(host, appId, currentAppsLocation(), appsSession)
   concealWhenPanelGoes(host.windowKey, panel)
   const askedFresh = placement.justOpened === true || placement.retry === true
   const retriesFailedPage = askedFresh && hosted.status === 'failed'
-  if (hosted.appId !== appId || retriesFailedPage) {
+  const draftMoved = isDraft(appId) && hosted.startUrl !== pageUrl
+  if (hosted.appId !== appId || retriesFailedPage || draftMoved) {
     hosted.appId = appId
-    load(host.windowKey, hosted, pageUrl)
+    hosted.fromStaffList = isOnStaffListOnly(appId)
+    hosted.staffTitle = hosted.fromStaffList ? titleForHiddenApp(appId) : null
+    hosted.openedBy = cloudIdentity()
+    load(host.windowKey, hosted, pageUrl, pageTest)
   }
-  if (placement.justOpened) mainTelemetry.capture(APP_OPENED_EVENT, { app_id: appId })
-  hosted.wanted = true
+  if (placement.justOpened) noteAppOpened(appId, hosted)
+  hosted.wanted = !placement.hidden
   hosted.focusWhenReady = hosted.focusWhenReady || askedFresh || placement.focus === true
   place(host.entry, hosted.view, placement)
   raiseAbovePanel(host.entry, hosted.view)
   applyVisibility(hosted)
   return hosted.status
+}
+
+export function closeDraftPages(only?: readonly DraftApp[]): void {
+  for (const hosted of everyPage()) {
+    if (!showsDraftSession(hosted) || !isHeld(hosted)) continue
+    const draft = hosted.appId === null ? null : draftOf(hosted.appId)
+    if (only && draft && !only.includes(draft)) continue
+    if (hosted.appId !== null) closeForList(hosted.windowKey, hosted, false)
+    if (isHeld(hosted)) disposePage(hosted)
+  }
+  forgetDrafts(only)
+  tellPanelsTheListChanged()
+}
+
+export function closeStaffPagesOfOtherAccounts(): void {
+  const identity = cloudIdentity()
+  for (const hosted of everyPage()) {
+    if (!hosted.fromStaffList || hosted.appId === null || hosted.openedBy === identity) continue
+    closeForList(hosted.windowKey, hosted, false)
+    if (isHeld(hosted)) disposePage(hosted)
+  }
+}
+
+export function closeAppPage(panel: WebContents, appId: unknown): void {
+  const host = hostOf(panel)
+  const hosted = host && hostedFor(host)
+  if (!hosted || hosted.appId === null || hosted.appId !== appId) return
+  closeForList(host.windowKey, hosted, true)
 }
 
 export function hideAppPage(panel: WebContents): void {
@@ -428,16 +909,85 @@ export function hideAppPage(panel: WebContents): void {
   if (hosted) conceal(hosted)
 }
 
+const FROZEN_FRAME_JPEG_QUALITY = 90
+
 export async function captureAppPage(panel: WebContents): Promise<string | null> {
   const host = hostOf(panel)
   const hosted = host && hostedFor(host)
   if (!hosted || !isOnScreen(hosted)) return null
   try {
     const frame = await hosted.view.webContents.capturePage()
-    return frame.isEmpty() ? null : frame.toDataURL()
+    if (frame.isEmpty()) return null
+    return `data:image/jpeg;base64,${frame.toJPEG(FROZEN_FRAME_JPEG_QUALITY).toString('base64')}`
   } catch {
     return null
   }
+}
+
+export function noteAppPageRunning(contents: WebContents, running: unknown): void {
+  if (typeof running !== 'boolean') return
+  const hosted = hostedPageOf(contents)
+  if (!hosted || (running && !hosted.loaded)) return
+  setRunning(hosted, running)
+}
+
+export function noteAppPageRuns(contents: WebContents, runs: unknown): void {
+  const hosted = hostedPageOf(contents)
+  if (!hosted) return
+  const next = hosted.loaded ? readReportedRuns(runs) : null
+  if (JSON.stringify(next) === JSON.stringify(hosted.runs)) return
+  hosted.runLives = nextRunLives(hosted.runs, hosted.runLives, next)
+  hosted.runs = next
+  announceRunLists(hosted.windowKey)
+}
+
+const isGoing = (run: ComfyDesktopRun): boolean => run.state === 'running' || run.state === 'queued'
+
+function nextRunLives(
+  previous: ComfyDesktopRun[] | null,
+  lives: Map<string, number>,
+  next: ComfyDesktopRun[] | null
+): Map<string, number> {
+  const nextLives = new Map<string, number>()
+  for (const run of next ?? []) {
+    const before = previous?.find(({ id }) => id === run.id)
+    const sameLife = before !== undefined && (isGoing(before) || !isGoing(run))
+    nextLives.set(run.id, (sameLife ? lives.get(run.id) : undefined) ?? ++runLivesStarted)
+  }
+  return nextLives
+}
+
+export function askPageToStopRun(windowKey: number, lifeId: unknown, runId: unknown): void {
+  const hosted = pagesOf(windowKey).find(
+    (page) =>
+      typeof runId === 'string' &&
+      page.runLives.get(runId) === lifeId &&
+      page.runs?.some((run) => run.id === runId && run.canStop === true) === true
+  )
+  if (!hosted || hosted.view.webContents.isDestroyed()) return
+  hosted.view.webContents.send('apps-page:stop-run', runId)
+}
+
+export function appSwitchStopsRun(panel: WebContents, appId: unknown): AppSwitchStop | null {
+  const host = hostOf(panel)
+  const current = host && hostedFor(host)
+  const shown = current?.appId ?? null
+  if (!current || shown === null || shown === appId) return null
+  if (isDraft(shown)) return isDraftRunning(shown) ? draftClosingStop(shown) : null
+  if (!current.running) return null
+  const background = [...backgroundOf(current.windowKey).values()]
+  const otherRuns = background.filter((page) => page.running && page.appId !== appId).length
+  if (otherRuns < MAX_BACKGROUND_RUNS) return null
+  return { appTitle: titleForApp(shown), otherRuns }
+}
+
+export function appRuns(panel: WebContents): AppRun[] {
+  const host = hostOf(panel)
+  return host ? runsOf(host.windowKey) : []
+}
+
+export function runningAppCount(): number {
+  return everyPage().filter((page) => page.running && page.appId !== null).length
 }
 
 function isStillLoaded(hosted: HostedPage, page: LoadedAppPage): boolean {
@@ -450,8 +1000,9 @@ export function showAppOutputs(
   outputs: AppOutputs,
   files: readonly (string | null)[] = []
 ): boolean {
-  for (const [windowKey, hosted] of hostedByWindow) {
+  for (const hosted of everyPage()) {
     if (hosted.view.webContents !== contents) continue
+    const windowKey = hosted.windowKey
     const panel = panelOf(windowKey)
     if (!panel || !isOnScreen(hosted) || !isStillLoaded(hosted, sentFrom)) return false
     hosted.outputs = { page: sentFrom, count: outputs.items.length, files }
@@ -481,4 +1032,5 @@ export function sendAppOutputAction(panel: WebContents, action: AppOutputAction)
 
 export function _resetForTest(): void {
   hostedByWindow.clear()
+  backgroundByWindow.clear()
 }

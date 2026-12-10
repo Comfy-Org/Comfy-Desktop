@@ -52,6 +52,7 @@ import {
   type SessionInfo
 } from '../lib/ipc/shared'
 import { attachInstall, setAttachFactories } from './attach'
+import { navigatorFor } from './buildNavigator'
 import { comfyWindows, getEntryByInstallationId, nextWindowKey } from './registry'
 import type { ComfyWindowEntry } from './registry'
 
@@ -210,5 +211,81 @@ describe('closing the window of a build while its ComfyUI starts again', () => {
     entry._installCleanup?.()
 
     expect(update.signal.aborted).toBe(true)
+  })
+})
+
+describe('a build page waiting on the user', () => {
+  function openWindowWithIpc(): {
+    entry: ComfyWindowEntry
+    sendFromPage: (channel: string, ...args: unknown[]) => void
+    emitContents: (event: string, ...args: unknown[]) => void
+    flashFrame: ReturnType<typeof vi.fn>
+  } {
+    const entry = openWindow()
+    const contentsListeners: Array<[string, (...args: unknown[]) => void]> = []
+    const contents = entry.comfyView.webContents as unknown as Record<string, unknown>
+    contents.on = (event: string, listener: (...args: unknown[]) => void) => {
+      contentsListeners.push([event, listener])
+    }
+    const emitContents = (event: string, ...args: unknown[]): void => {
+      for (const [name, listener] of contentsListeners) if (name === event) listener(...args)
+    }
+    const flashFrame = vi.fn()
+    Object.assign(entry.window, { flashFrame, on: () => {}, removeListener: () => {} })
+    return {
+      entry,
+      flashFrame,
+      emitContents,
+      sendFromPage: (channel, ...args) => emitContents('ipc-message', {}, channel, ...args)
+    }
+  }
+
+  it('flashes the unfocused window when the page reports it needs the user, and stops on detach', () => {
+    const { entry, sendFromPage, flashFrame } = openWindowWithIpc()
+    showBuild(entry, true)
+
+    sendFromPage('desktop2-attention-needed', true)
+    entry._installCleanup?.()
+
+    expect(flashFrame.mock.calls).toEqual([[true], [false]])
+  })
+
+  it('ignores a report that is not exactly true', () => {
+    const { entry, sendFromPage, flashFrame } = openWindowWithIpc()
+    showBuild(entry, true)
+
+    sendFromPage('desktop2-attention-needed', 'yes')
+
+    expect(flashFrame).not.toHaveBeenCalled()
+  })
+
+  it('ends the wait when the page is replaced, so the next page can ask again', () => {
+    const { entry, sendFromPage, emitContents, flashFrame } = openWindowWithIpc()
+    showBuild(entry, true)
+
+    sendFromPage('desktop2-attention-needed', true)
+    emitContents('did-navigate')
+    sendFromPage('desktop2-attention-needed', true)
+
+    expect(flashFrame.mock.calls).toEqual([[true], [false], [true]])
+  })
+})
+
+describe('a window opened while its build is still starting', () => {
+  it('loads no page, even on a refresh, until the build runs and gives it an address', () => {
+    const entry = openWindow()
+    const loadURL = vi.fn(async () => {})
+    Object.assign(entry.comfyView.webContents, { loadURL, stop: vi.fn() })
+    const installation = {
+      id: STUDIO,
+      name: 'Studio',
+      sourceId: 'standalone'
+    } as InstallationRecord
+
+    attachInstall(entry, { installation, comfyUrl: '', isLocal: true })
+    navigatorFor(entry).refresh()
+
+    expect(getEntryByInstallationId(STUDIO), 'the window belongs to the build').toBe(entry)
+    expect(loadURL, 'nothing to load before ComfyUI runs').not.toHaveBeenCalled()
   })
 })

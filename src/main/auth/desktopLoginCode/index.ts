@@ -27,7 +27,9 @@ import {
   emitSignInFailure,
   type HandleFirebasePopupOpts,
   isOnOrigin,
-  originOf
+  originOf,
+  SessionUnsavedError,
+  signsInWithoutReload
 } from '../firebaseBridge/flowShared'
 import {
   beginFirebaseSessionInjection,
@@ -91,7 +93,7 @@ export async function signInViaDesktopLoginCode(
     app_version: app.getVersion(),
     code_challenge: codeChallengeS256(codeVerifier)
   }
-  if (settings.get('telemetryEnabled') === true) {
+  if (settings.telemetryConsent() === true) {
     request.installation_id = getDeviceId()
   }
 
@@ -180,9 +182,11 @@ export async function signInViaDesktopLoginCode(
       sessionInjection,
       sessionTargetOrigin,
       user,
-      firebaseConfig.apiKey
+      firebaseConfig.apiKey,
+      { signInWithoutReload: signsInWithoutReload(sessionTargetOrigin) }
     )
-    if (!injected) return 'handled'
+    if (injected === 'session_unsaved') throw new SessionUnsavedError()
+    if (injected !== 'injected') return 'handled'
     if (controller.signal.aborted) return 'handled'
     bindSignedInUser(user, comfyContents, { via: 'desktop_login_code' })
     restoreParentWindow(opts.parentWindow)

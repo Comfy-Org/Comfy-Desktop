@@ -24,6 +24,11 @@ fs.mkdirSync(adminUserDataPath, { recursive: true })
 fs.mkdirSync(xdgConfigHome, { recursive: true })
 fs.mkdirSync(xdgCacheHome, { recursive: true })
 
+const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
+  catalogWorkflowsEnabled: () => catalogWorkflows.enabled
+}))
+
 let settings: {
   set: (key: string, value: unknown) => void
   get: (key: string) => unknown
@@ -32,6 +37,9 @@ let settings: {
   resolveBetaFeaturesEnabled: () => boolean
   readSettled: (signal?: AbortSignal) => Promise<Record<string, unknown> | null>
   peekBetaFeaturesEnabled: () => boolean
+  peekAgentEnabled: () => boolean
+  startPage: () => string
+  telemetryConsent: () => boolean | undefined
   getTrackedSettingsTelemetryProperties: (
     keys?: readonly string[]
   ) => Record<string, boolean | number | string | null>
@@ -76,6 +84,50 @@ afterAll(() => {
   if (originalXdgCacheHome === undefined) delete process.env.XDG_CACHE_HOME
   else process.env.XDG_CACHE_HOME = originalXdgCacheHome
   fs.rmSync(tmpRoot, { recursive: true, force: true })
+})
+
+function failReads(...failing: string[]): void {
+  vi.spyOn(Atomics, 'wait').mockReturnValue('timed-out')
+  const realRead = fs.readFileSync.bind(fs) as typeof fs.readFileSync
+  vi.spyOn(fs, 'readFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, opts?: unknown) => {
+    if (typeof p === 'string' && failing.includes(p)) {
+      const err = new Error('fake EPERM') as NodeJS.ErrnoException
+      err.code = 'EPERM'
+      throw err
+    }
+    return realRead(p, opts as BufferEncoding)
+  }) as typeof fs.readFileSync)
+}
+
+describe('settings saved with a UTF-8 byte order mark', () => {
+  const withBom = (stored: Record<string, unknown>): void => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, '\uFEFF' + JSON.stringify(stored), 'utf-8')
+  }
+
+  it('reads the stored values instead of falling back to defaults', () => {
+    const dir = path.join(homePath, 'Pictures', 'renders')
+    withBom({ onAppClose: 'quit', lastSaveDialogDir: dir })
+
+    expect(settings.get('onAppClose')).toBe('quit')
+    expect(settings.get('lastSaveDialogDir')).toBe(dir)
+    expect(settings.has('lastSaveDialogDir')).toBe(true)
+  })
+
+  it('peeks the stored values before anything loads them', () => {
+    withBom({ agentEnabled: false })
+
+    expect(settings.peekAgentEnabled()).toBe(false)
+  })
+
+  it('keeps the stored values when another setting is saved', () => {
+    const dir = path.join(homePath, 'Pictures', 'renders')
+    withBom({ lastSaveDialogDir: dir })
+
+    settings.set('onAppClose', 'quit')
+
+    expect(readPersistedSettings()['lastSaveDialogDir']).toBe(dir)
+  })
 })
 
 describe('settings unset/default semantics', () => {
@@ -539,6 +591,28 @@ describe('getTrackedSettingsTelemetryProperties (telemetry policy)', () => {
     })
   })
 
+  it('startPage reports the page by name, unset as home, and null for a hand-edited value', () => {
+    expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
+      setting_start_page: 'home'
+    })
+    settings.set('startPage', 'chooser')
+    expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
+      setting_start_page: 'builds'
+    })
+    settings.set('startPage', 'assets')
+    expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
+      setting_start_page: 'assets'
+    })
+    settings.set('startPage', 'workflows')
+    expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
+      setting_start_page: 'workflows'
+    })
+    fs.writeFileSync(settingsPath, JSON.stringify({ startPage: '/Users/me/secret' }), 'utf-8')
+    expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
+      setting_start_page: null
+    })
+  })
+
   it('omits the dark-only theme setting entirely', () => {
     settings.set('theme', 'light')
     const props = settings.getTrackedSettingsTelemetryProperties()
@@ -563,6 +637,16 @@ describe('getTrackedSettingsTelemetryProperties (telemetry policy)', () => {
     settings.set('hardwareAcceleration', false)
     expect(settings.getTrackedSettingsTelemetryProperties(['hardwareAcceleration'])).toEqual({
       setting_hardware_acceleration: false
+    })
+  })
+
+  it('agentEnabled: unset reports on and explicit false reports off', () => {
+    expect(settings.getTrackedSettingsTelemetryProperties(['agentEnabled'])).toEqual({
+      setting_agent_enabled: true
+    })
+    settings.set('agentEnabled', false)
+    expect(settings.getTrackedSettingsTelemetryProperties(['agentEnabled'])).toEqual({
+      setting_agent_enabled: false
     })
   })
 
@@ -643,6 +727,48 @@ describe('getTrackedSettingsTelemetryProperties (telemetry policy)', () => {
   })
 })
 
+describe('startPage', () => {
+  beforeEach(() => {
+    catalogWorkflows.enabled = true
+  })
+
+  it('opens on Home when the setting is unset', () => {
+    expect(settings.startPage()).toBe('home')
+  })
+
+  it('opens on the page that was picked', () => {
+    settings.set('startPage', 'chooser')
+    expect(settings.startPage()).toBe('chooser')
+    settings.set('startPage', 'apps')
+    expect(settings.startPage()).toBe('apps')
+  })
+
+  it('opens on Home when settings.json holds a page that does not exist', () => {
+    settings.set('startPage', 'apps')
+    fs.writeFileSync(settingsPath, JSON.stringify({ startPage: 'library' }), 'utf-8')
+    expect(settings.startPage()).toBe('home')
+  })
+
+  it('opens on Workflows when it was picked', () => {
+    settings.set('startPage', 'workflows')
+    expect(settings.startPage()).toBe('workflows')
+  })
+
+  it('opens on Home while catalog workflows are turned off, and keeps Workflows saved', () => {
+    catalogWorkflows.enabled = false
+    settings.set('startPage', 'workflows')
+    expect(settings.startPage()).toBe('home')
+    expect(settings.get('startPage')).toBe('workflows')
+  })
+
+  it('stores nothing when Home is picked again', () => {
+    settings.set('startPage', 'chooser')
+    settings.set('startPage', 'home')
+    expect(settings.has('startPage')).toBe(false)
+    expect(settings.startPage()).toBe('home')
+  })
+})
+
 describe('locked settings.json served from .bak (issue #1367)', () => {
   afterEach(() => {
     vi.restoreAllMocks()
@@ -671,6 +797,30 @@ describe('locked settings.json served from .bak (issue #1367)', () => {
 
     vi.restoreAllMocks()
     expect(readPersistedSettings()).toEqual({ pypiMirror: 'https://newer.example' })
+  })
+})
+
+describe('peekAgentEnabled', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('is on until the user turns it off', () => {
+    expect(settings.peekAgentEnabled()).toBe(true)
+    settings.set('agentEnabled', false)
+    expect(settings.peekAgentEnabled()).toBe(false)
+  })
+
+  it('answers off only when settings say off, even with settings.json unreadable', () => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, JSON.stringify({}))
+    fs.writeFileSync(settingsPath + '.bak', JSON.stringify({ agentEnabled: false }))
+    failReads(settingsPath)
+    expect(settings.peekAgentEnabled(), 'the backup says off').toBe(false)
+
+    vi.restoreAllMocks()
+    failReads(settingsPath, settingsPath + '.bak')
+    expect(settings.peekAgentEnabled(), 'nothing readable says off').toBe(true)
   })
 })
 
@@ -717,47 +867,35 @@ describe('peekBetaFeaturesEnabled', () => {
 })
 
 describe('resolveBetaFeaturesEnabled', () => {
-  it.each([true, false])(
-    'retains a stored %s from a backup when the primary is unreadable',
-    (choice) => {
-      fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
-      fs.writeFileSync(settingsPath, JSON.stringify({ betaFeaturesEnabled: !choice }))
-      fs.writeFileSync(settingsPath + '.bak', JSON.stringify({ betaFeaturesEnabled: choice }))
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
 
-      const realRead = fs.readFileSync.bind(fs) as typeof fs.readFileSync
-      vi.spyOn(fs, 'readFileSync').mockImplementation(((
-        p: fs.PathOrFileDescriptor,
-        opts?: unknown
-      ) => {
-        if (p === settingsPath) {
-          const err = new Error('fake EPERM') as NodeJS.ErrnoException
-          err.code = 'EPERM'
-          throw err
-        }
-        return realRead(p, opts as BufferEncoding)
-      }) as typeof fs.readFileSync)
+  it.each([
+    ['an opt-out', { betaFeaturesEnabled: false, telemetryEnabled: true }],
+    ['an opt-in', { betaFeaturesEnabled: true }],
+    ['an opt-in and a telemetry opt-in', { betaFeaturesEnabled: true, telemetryEnabled: true }]
+  ])('keeps beta off with %s in the backup when the primary is unreadable', (_label, backup) => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    const primary = JSON.stringify({ betaFeaturesEnabled: true, telemetryEnabled: true })
+    fs.writeFileSync(settingsPath, primary)
+    fs.writeFileSync(settingsPath + '.bak', JSON.stringify(backup))
+    failReads(settingsPath)
 
-      expect(settings.resolveBetaFeaturesEnabled()).toBe(choice)
-    }
-  )
+    expect(settings.telemetryConsent(), 'consent is withheld').toBeUndefined()
+    expect(settings.resolveBetaFeaturesEnabled(), 'resolve').toBe(false)
+    expect(settings.peekBetaFeaturesEnabled(), 'peek').toBe(false)
+
+    vi.restoreAllMocks()
+    expect(fs.readFileSync(settingsPath, 'utf-8')).toBe(primary)
+  })
 
   it('does not enroll from a stale telemetry backup when the primary is unreadable', () => {
     fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
     fs.writeFileSync(settingsPath, JSON.stringify({ telemetryEnabled: false }))
     fs.writeFileSync(settingsPath + '.bak', JSON.stringify({ telemetryEnabled: true }))
 
-    const realRead = fs.readFileSync.bind(fs) as typeof fs.readFileSync
-    vi.spyOn(fs, 'readFileSync').mockImplementation(((
-      p: fs.PathOrFileDescriptor,
-      opts?: unknown
-    ) => {
-      if (p === settingsPath) {
-        const err = new Error('fake EPERM') as NodeJS.ErrnoException
-        err.code = 'EPERM'
-        throw err
-      }
-      return realRead(p, opts as BufferEncoding)
-    }) as typeof fs.readFileSync)
+    failReads(settingsPath)
 
     expect(settings.resolveBetaFeaturesEnabled()).toBe(false)
 
@@ -990,5 +1128,63 @@ describe('settings.json and its .bak both unreadable', () => {
     locked.add(settingsPath)
 
     expect(settings.get('firstUseCompleted')).toBe(false)
+  })
+})
+
+describe('telemetryConsent', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it.each([
+    ['an opt-in', { telemetryEnabled: true }, true],
+    ['an opt-out', { telemetryEnabled: false }, false],
+    ['no choice', {}, undefined]
+  ])('returns %s from a readable settings.json', (_label, stored, expected) => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, JSON.stringify(stored))
+
+    expect(settings.telemetryConsent()).toBe(expected)
+  })
+
+  it('does not take consent from a backup when settings.json is unreadable', () => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, JSON.stringify({ telemetryEnabled: false }))
+    fs.writeFileSync(settingsPath + '.bak', JSON.stringify({ telemetryEnabled: true }))
+    failReads(settingsPath)
+
+    expect(settings.get('telemetryEnabled'), 'get serves the stale backup').toBe(true)
+    expect(settings.telemetryConsent()).toBeUndefined()
+  })
+
+  it('has no consent when neither file is readable', () => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, JSON.stringify({ telemetryEnabled: true }))
+    failReads(settingsPath, settingsPath + '.bak')
+
+    expect(settings.telemetryConsent()).toBeUndefined()
+  })
+
+  it('keeps a decline from the backup when settings.json is unreadable', () => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, JSON.stringify({ telemetryEnabled: true }))
+    fs.writeFileSync(settingsPath + '.bak', JSON.stringify({ telemetryEnabled: false }))
+    failReads(settingsPath)
+
+    expect(settings.telemetryConsent()).toBe(false)
+  })
+
+  it('keeps consent restored from a backup when settings.json is missing', () => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath + '.bak', JSON.stringify({ telemetryEnabled: true }))
+
+    expect(settings.telemetryConsent()).toBe(true)
+  })
+
+  it('ignores a non-boolean stored value', () => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, JSON.stringify({ telemetryEnabled: 'true' }))
+
+    expect(settings.telemetryConsent()).toBeUndefined()
   })
 })

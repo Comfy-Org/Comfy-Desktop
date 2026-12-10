@@ -3,16 +3,19 @@ import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import MenuView from './MenuView.vue'
 import DownloadsView from './DownloadsView.vue'
 import DownloadsFullView from './DownloadsFullView.vue'
-import InstancePickerView from './InstancePickerView.vue'
-import GlobalSettingsView from './GlobalSettingsView.vue'
-import ModalDialog from '../components/ModalDialog.vue'
-import DialogHost from '../components/DialogHost.vue'
-import { useModal } from '../composables/useModal'
+import InstancePickerView from '@renderer/comfyTitlePopup/InstancePickerView.vue'
+import GlobalSettingsView from '@renderer/comfyTitlePopup/GlobalSettingsView.vue'
+import RunOverviewView from './RunOverviewView.vue'
+import ModalDialog from '@renderer/components/ModalDialog.vue'
+import DialogHost from '@renderer/components/DialogHost.vue'
+import { useModal } from '@renderer/composables/useModal'
 import { dismissPickerModals } from './dismissPickerModals'
+import { stopFollowingReportedRuns } from './runStopRequests'
 import { popupLocaleSource } from './pickerSettingsApiShim'
-import { useAppLocale } from '../lib/useAppLocale'
-import type { DetailSection, SnapshotListData } from '../types/ipc'
-import type { PopupDownloadsState as DownloadsState } from '../../../preload/comfyTitlePopupPreload'
+import { useAppLocale } from '@renderer/lib/useAppLocale'
+import type { DetailSection, SnapshotListData, TitleBarRunOverview } from '@renderer/types/ipc'
+import { RUNNING_APP_ITEM } from '@renderer/types/ipc'
+import type { PopupDownloadsState as DownloadsState } from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 
 interface MenuItem {
   id?: string
@@ -28,6 +31,7 @@ interface PickerInstall {
   sourceCategory: string
   version?: string
   lastLaunchedAt?: number
+  lastStoppedAt?: number
   installPath?: string
   status?: string
   statusTag?: { style: string; label: string; detail?: string }
@@ -122,9 +126,15 @@ type PopupConfig =
       snapshot: GlobalSettingsSnapshot
       theme: { bg: string; text: string }
     }
+  | {
+      kind: 'runs'
+      overview: TitleBarRunOverview
+      theme: { bg: string; text: string }
+    }
 
 interface Bridge {
   activate(id: string): void
+  stopRun(lifeId: number, runId: string): void
   close(): void
   ready(): void
   notifyRendered(): void
@@ -134,6 +144,7 @@ interface Bridge {
   onGlobalSettingsSnapshot(cb: (snapshot: GlobalSettingsSnapshot) => void): () => void
   requestSize(height: number): void
   onWillShow(cb: (info: { kind: PopupConfig['kind'] }) => void): () => void
+  onDidHide(cb: () => void): () => void
   onDismissModals(cb: () => void): () => void
 }
 
@@ -189,9 +200,19 @@ const globalSettingsSnapshot = ref<GlobalSettingsSnapshot>({
   }
 })
 const downloadsState = ref<DownloadsState>({ active: [], recent: [] })
+const NO_RUN_OVERVIEW: TitleBarRunOverview = { runs: [], apps: [] }
+const runOverview = ref<TitleBarRunOverview>(NO_RUN_OVERVIEW)
 
 function handleActivate(id: string): void {
   bridge?.activate(id)
+}
+
+function openRunApp(appId: string): void {
+  bridge?.activate(`${RUNNING_APP_ITEM}${appId}`)
+}
+
+function stopRun(lifeId: number, runId: string): void {
+  bridge?.stopRun(lifeId, runId)
 }
 
 const { state: modalState } = useModal()
@@ -200,6 +221,7 @@ const { syncLocale } = useAppLocale(popupLocaleSource())
 
 function handleKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
+  if (event.isComposing || event.defaultPrevented) return
   if (modalState.visible) return
   event.preventDefault()
   bridge?.close()
@@ -210,29 +232,39 @@ let unsubDownloads: (() => void) | undefined
 let unsubInstancePicker: (() => void) | undefined
 let unsubGlobalSettings: (() => void) | undefined
 let unsubWillShow: (() => void) | undefined
+let unsubDidHide: (() => void) | undefined
 let unsubDismissModals: (() => void) | undefined
 
 let renderSeq = 0
+
+function requestRunOverviewSize(contentHeight: number): void {
+  bridge?.requestSize(contentHeight + 2)
+}
 
 function measureAndRequestSize(): void {
   if (kind.value === 'downloads') {
     const headEl = document.querySelector('.downloads-head') as HTMLElement | null
     const listEl = document.querySelector('.downloads-list, .downloads-empty') as HTMLElement | null
-    const footEl = document.querySelector('.downloads-foot') as HTMLElement | null
-    if (!footEl || !listEl) return
+    if (!listEl) return
+    const cs = getComputedStyle(listEl)
     let listH: number
     if (listEl.classList.contains('downloads-list')) {
       let childrenH = 0
       for (const child of listEl.children) {
         childrenH += (child as HTMLElement).offsetHeight
       }
-      const cs = getComputedStyle(listEl)
       listH = childrenH + parseFloat(cs.paddingTop || '0') + parseFloat(cs.paddingBottom || '0')
     } else {
       listH = listEl.offsetHeight
     }
-    const total = (headEl?.offsetHeight ?? 0) + listH + footEl.offsetHeight + 2
+    listH += parseFloat(cs.marginTop || '0') + parseFloat(cs.marginBottom || '0')
+    const total = (headEl?.offsetHeight ?? 0) + listH + 2
     bridge?.requestSize(total)
+    return
+  }
+  if (kind.value === 'runs') {
+    const contentEl = document.querySelector('.run-overview-content') as HTMLElement | null
+    if (contentEl) requestRunOverviewSize(contentEl.offsetHeight)
     return
   }
   if (kind.value === 'instance-picker') {
@@ -250,6 +282,7 @@ onMounted(() => {
     }
     kind.value = cfg.kind
     items.value = cfg.kind === 'menu' ? cfg.items : []
+    runOverview.value = cfg.kind === 'runs' ? cfg.overview : NO_RUN_OVERVIEW
     if (cfg.kind === 'instance-picker') {
       pickerSnapshot.value = cfg.snapshot
     } else if (cfg.kind === 'global-settings') {
@@ -277,6 +310,7 @@ onMounted(() => {
     if (showKind === 'instance-picker') return
     dismissPickerModals()
   })
+  unsubDidHide = bridge?.onDidHide(stopFollowingReportedRuns)
   unsubDismissModals = bridge?.onDismissModals(() => {
     dismissPickerModals()
   })
@@ -312,6 +346,7 @@ onUnmounted(() => {
   unsubInstancePicker?.()
   unsubGlobalSettings?.()
   unsubWillShow?.()
+  unsubDidHide?.()
   unsubDismissModals?.()
   window.removeEventListener('keydown', handleKeydown)
 })
@@ -319,23 +354,32 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="popup box-border m-0 h-full w-full overflow-hidden border border-solid border-border text-text select-none"
+    class="popup box-border m-0 h-full w-full overflow-hidden text-text select-none"
     :class="{
+      'border border-solid border-border': kind !== 'instance-picker',
       'is-menu rounded-lg bg-popover text-xs': kind === 'menu',
       'rounded-card bg-neutral-800 [box-shadow:var(--shadow-highlight)]':
-        kind !== 'menu' && kind !== 'global-settings',
-      'is-picker': kind === 'instance-picker',
+        kind !== 'menu' &&
+        kind !== 'instance-picker' &&
+        kind !== 'global-settings' &&
+        kind !== 'downloads-full',
+      'is-picker bg-transparent': kind === 'instance-picker',
       'is-global-settings': kind === 'global-settings',
       'is-downloads-full': kind === 'downloads-full',
-      'rounded-panel border-[var(--modal-surface-border)] bg-[var(--modal-surface-bg)]':
-        kind === 'instance-picker' || kind === 'downloads-full',
-      'border-0 bg-transparent': kind === 'global-settings'
+      'border-0 bg-transparent': kind === 'global-settings' || kind === 'downloads-full'
     }"
   >
     <MenuView v-if="kind === 'menu'" :items="items" @activate="handleActivate" />
     <DownloadsView v-else-if="kind === 'downloads'" :state="downloadsState" />
     <DownloadsFullView v-else-if="kind === 'downloads-full'" :state="downloadsState" />
     <InstancePickerView v-else-if="kind === 'instance-picker'" :snapshot="pickerSnapshot" />
+    <RunOverviewView
+      v-else-if="kind === 'runs'"
+      :overview="runOverview"
+      @open="openRunApp"
+      @stop="stopRun"
+      @resize="requestRunOverviewSize"
+    />
     <GlobalSettingsView v-else :snapshot="globalSettingsSnapshot" />
     <ModalDialog />
     <DialogHost />

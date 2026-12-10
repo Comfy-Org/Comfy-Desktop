@@ -30,8 +30,7 @@ vi.mock('electron', () => ({
 vi.mock('./oauth', async (importOriginal) => ({
   revoke: (await importOriginal<typeof OAuthModule>()).revoke,
   signIn: vi.fn(),
-  refresh: vi.fn(),
-  openAuthorizePage: vi.fn(() => Promise.resolve())
+  refresh: vi.fn()
 }))
 vi.mock('./workspaces', () => ({
   listWorkspaces: vi.fn(async () => [{ id: 'w-1', name: 'One', type: 'team', role: 'member' }]),
@@ -48,7 +47,7 @@ import * as mainTelemetry from '../lib/telemetry'
 import { isWorkspaceMintSwitchEnabled } from '../lib/workspaceMintSwitchFlag'
 import { statusFromAccessToken } from './claims'
 import { CLOUD_CONFIG } from './config'
-import { openAuthorizePage, refresh, signIn } from './oauth'
+import { refresh, signIn } from './oauth'
 import type * as OAuthModule from './oauth'
 import {
   CloudSession,
@@ -67,6 +66,7 @@ import {
   _resetForTest,
   clearTokens,
   loadPendingRevocations,
+  loadWorkspaceToken,
   saveGrant,
   saveWorkspaceToken
 } from './tokenStore'
@@ -410,7 +410,6 @@ describe('CloudSession background token reads never open the browser', () => {
     ).resolves.toEqual([null, null])
 
     expect(signIn).not.toHaveBeenCalled()
-    expect(openAuthorizePage).not.toHaveBeenCalled()
     expect(onReturned).toHaveBeenCalledOnce()
     expect(session.currentWorkspaceId()).toBe('w1')
     expect(session.status()).toMatchObject({ workspaceId: 'w1' })
@@ -524,23 +523,6 @@ describe('CloudSession browser sign-in', () => {
     expect(session.currentWorkspaceId()).toBe('w3')
   })
 
-  it('reopens the pending sign-in page when login is requested again', async () => {
-    mocked(signIn).mockImplementation(async (options) => {
-      options?.onAuthorizeUrl?.('https://cloud.test/authorize?state=s1')
-      return new Promise(() => {})
-    })
-    const session = new CloudSession()
-
-    void session.login()
-    await vi.waitFor(() => expect(signIn).toHaveBeenCalledOnce())
-    void session.login()
-
-    expect(signIn).toHaveBeenCalledOnce()
-    expect(openAuthorizePage).toHaveBeenCalledExactlyOnceWith(
-      'https://cloud.test/authorize?state=s1'
-    )
-  })
-
   it('does not reopen a sign-in page after logout', async () => {
     mocked(signIn).mockImplementation(async (options) => {
       options?.onAuthorizeUrl?.('https://cloud.test/authorize?state=s1')
@@ -554,7 +536,75 @@ describe('CloudSession browser sign-in', () => {
     void session.login()
 
     expect(signIn).toHaveBeenCalledTimes(2)
-    expect(openAuthorizePage).not.toHaveBeenCalled()
+  })
+
+  it('restarts the browser sign-in on request and answers every caller with the new one', async () => {
+    let attempt = 0
+    mocked(signIn).mockImplementation((options) => {
+      attempt += 1
+      if (attempt === 2) return Promise.resolve(signedInResult(grantOn('w1')))
+      options?.onAuthorizeUrl?.('https://cloud.test/authorize?state=s1')
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(options.signal?.reason))
+      })
+    })
+    const session = new CloudSession()
+
+    const first = session.login()
+    await vi.waitFor(() => expect(signIn).toHaveBeenCalledOnce())
+    const second = session.login()
+
+    await expect(first).resolves.toMatchObject({ signedIn: true, workspaceId: 'w1' })
+    await expect(second).resolves.toMatchObject({ signedIn: true, workspaceId: 'w1' })
+    expect(signIn).toHaveBeenCalledTimes(2)
+    expect(session.isSignedIn()).toBe(true)
+  })
+
+  it('reports a restarted browser wait as restarted, not as failed', async () => {
+    let attempt = 0
+    mocked(signIn).mockImplementation((options) => {
+      attempt += 1
+      if (attempt === 2) return Promise.resolve(signedInResult(grantOn('w1')))
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(options.signal?.reason))
+      })
+    })
+    const session = new CloudSession()
+
+    const first = session.login()
+    await vi.waitFor(() => expect(signIn).toHaveBeenCalledOnce())
+    void session.login()
+    await first
+
+    expect(mainTelemetry.emit).toHaveBeenCalledWith(SESSION_SIGN_IN_EVENT, {
+      purpose: 'sign_in',
+      outcome: 'restarted'
+    })
+    expect(mainTelemetry.emit).not.toHaveBeenCalledWith(
+      SESSION_SIGN_IN_EVENT,
+      expect.objectContaining({ outcome: 'failed' })
+    )
+  })
+
+  it('drops the browser wait on logout and tags it as superseded', async () => {
+    mocked(signIn).mockImplementation(
+      (options) =>
+        new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener('abort', () => reject(options.signal?.reason))
+        })
+    )
+    const session = new CloudSession()
+
+    const login = session.login()
+    await vi.waitFor(() => expect(signIn).toHaveBeenCalledOnce())
+    session.logout()
+
+    await expect(login).rejects.toMatchObject({ reason: 'superseded' })
+    expect(signIn).toHaveBeenCalledOnce()
+    expect(mainTelemetry.emit).toHaveBeenCalledWith(SESSION_SIGN_IN_EVENT, {
+      purpose: 'sign_in',
+      outcome: 'superseded'
+    })
   })
 
   it('does not persist browser auth that finishes after logout', async () => {
@@ -583,7 +633,6 @@ describe('CloudSession.switchWorkspace with no browser', () => {
     await expect(session.switchWorkspace('wB')).resolves.toMatchObject({ workspaceId: 'wB' })
 
     expect(signIn).toHaveBeenCalledOnce()
-    expect(openAuthorizePage).not.toHaveBeenCalled()
     expect(mintRequests.map(({ workspaceId }) => workspaceId)).toEqual(['wB', 'wC'])
     expect(switchEvents()).toEqual([
       { outcome: 'minted' },
@@ -749,7 +798,6 @@ describe('CloudSession.switchWorkspace with no browser', () => {
       })
 
       expect(signIn).not.toHaveBeenCalled()
-      expect(openAuthorizePage).not.toHaveBeenCalled()
       expect(session.currentWorkspaceId()).toBe('w1')
       expect(switchEvents()).toEqual([{ outcome }])
       expect(browserEvents()).toEqual([])
@@ -1674,24 +1722,6 @@ describe('CloudSession regressions', () => {
     await stale
 
     expect(mintRequests).toHaveLength(2)
-  })
-})
-
-describe('CloudSession.heldWorkspaceToken', () => {
-  it('reads a held token without minting, refreshing or moving Desktop', async () => {
-    saveGrant(grantOn('w1', { scope: READ_ONLY_SCOPE }))
-    saveWorkspaceToken('w2', { accessToken: mintedJwt('w2'), expiresAt: FUTURE })
-    saveWorkspaceToken('w3', { accessToken: mintedJwt('w3'), expiresAt: PAST })
-    const session = new CloudSession()
-    await session.switchWorkspace('w3', 'restored')
-    const active = session.currentWorkspaceId()
-
-    expect(session.heldWorkspaceToken('w2')).toBe(mintedJwt('w2'))
-    expect(session.heldWorkspaceToken('w3')).toBeNull()
-
-    expect(session.currentWorkspaceId()).toBe(active)
-    expect(mintRequests).toEqual([])
-    expect(signIn).not.toHaveBeenCalled()
   })
 })
 
@@ -2654,7 +2684,7 @@ describe('CloudSession workspace mint telemetry', () => {
       ])
 
       expect(switches[0]).toMatchObject({ workspaceId: 'w1', workspaceSwitchFailure: 'retryable' })
-      expect(session.heldWorkspaceToken('w2')).toBeNull()
+      expect(loadWorkspaceToken('w2')).toBeNull()
       expect(eventsNamed(WORKSPACE_TOKEN_MINT_FAILED_EVENT)).toEqual([
         { reason: 'unusable_token', problem }
       ])

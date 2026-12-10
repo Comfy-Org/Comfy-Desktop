@@ -362,7 +362,7 @@ export async function runComfyUIUpdate(
                 `\n⚠ Requirements dry-run detected potential conflicts:\n${dryRunResult.stderr || dryRunResult.stdout}\n`
               )
               sendOutput?.(
-                'Proceeding with install attempt — some conflicts may be benign.\nTip: Use "Copy & Update" for a risk-free update that leaves this installation untouched.\n'
+                'Proceeding with install attempt — some conflicts may be benign.\nTip: Use "Duplicate & update" for a risk-free update that leaves this installation untouched.\n'
               )
             } else if (dryRunResult.stderr) {
               sendOutput?.(dryRunResult.stderr)
@@ -373,10 +373,13 @@ export async function runComfyUIUpdate(
             sendProgress('deps', { percent: -1, status: t('standalone.updateDepsInstalling') })
             const pipResult = await runUvPipDetailed(
               uvPath,
-              ['pip', 'install', '-r', filteredReqPath, '--python', activeEnvPython, ...indexArgs],
+              ['pip', 'install', '-r', filteredReqPath, '--python', activeEnvPython],
               installPath,
               sendOutput ?? (() => {}),
-              signal
+              signal,
+              undefined,
+              undefined,
+              settings.getMirrorConfig()
             )
             if (pipResult.code !== 0) {
               depFailure = withOutputTail(

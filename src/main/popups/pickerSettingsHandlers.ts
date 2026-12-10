@@ -1,6 +1,6 @@
 import { app, ipcMain } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
-import { PICKER_SETTINGS_CHANNELS as CH } from '../../types/ipc'
+import { PICKER_SETTINGS_CHANNELS as CH } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 type InvokeHandler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
 function dispatchInvoke(
@@ -55,13 +55,17 @@ export function registerPickerSettingsIpc(options: PickerSettingsIpcOptions): vo
 
   ipcMain.handle(
     CH.getFieldOptions,
-    (event, payload: { sourceId?: unknown; fieldId?: unknown; selections?: unknown }) =>
+    (
+      event,
+      payload: { sourceId?: unknown; fieldId?: unknown; selections?: unknown; context?: unknown }
+    ) =>
       dispatchInvoke(
         'get-field-options',
         event,
         payload?.sourceId,
         payload?.fieldId,
-        payload?.selections
+        payload?.selections,
+        payload?.context
       )
   )
 

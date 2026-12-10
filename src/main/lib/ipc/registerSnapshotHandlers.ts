@@ -33,9 +33,9 @@ import {
   allocateUniqueDir
 } from './shared'
 import type { LatestTagOverride, SnapshotExportEnvelope, FieldOption, Snapshot } from './shared'
-import type { CopyEvent } from '../../../types/ipc'
+import type { CopyEvent } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import * as telemetry from '../telemetry'
-import { DEFAULT_INSTALL_NAME } from '../../../shared/defaultInstallName'
+import { DEFAULT_INSTALL_NAME } from '@comfyorg/desktop-host-contract/src/shared/defaultInstallName'
 import { resolveSnapshotManagedTarget } from '../../sources/standalone/torchStackCatalog'
 import { torchTupleMatches } from '../../sources/standalone/torchStackTypes'
 import {
@@ -403,7 +403,7 @@ export function registerSnapshotHandlers(): void {
     if (!win) return { ok: false, message: 'No window.' }
 
     const { canceled, filePaths } = await dialog.showOpenDialog(win, {
-      filters: [{ name: 'Snapshot', extensions: ['json'] }],
+      filters: [{ name: i18n.t('snapshots.fileTypeName'), extensions: ['json'] }],
       properties: ['openFile']
     })
     if (canceled || filePaths.length === 0) return { ok: false }

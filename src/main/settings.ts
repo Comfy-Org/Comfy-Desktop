@@ -1,4 +1,5 @@
 import path from 'path'
+import type { KnownSettings } from '@comfyorg/desktop-host-contract/src/types/settings'
 import fs from 'fs'
 import { app } from 'electron'
 import {
@@ -11,56 +12,18 @@ import {
 } from './lib/paths'
 import { MODEL_FOLDER_TYPES } from './lib/models'
 import {
+  isNewWindowDashboardPage,
+  isShownDashboardPage,
+  type NewWindowDashboardPage
+} from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
+import {
   readFileSafe,
   readFileSafeAsync,
   writeFileSafe,
   type SafeReadOutcome
 } from './lib/safe-file'
 
-export interface KnownSettings {
-  cacheDir: string
-  maxCachedDownloads: number
-  onAppClose: 'tray' | 'quit'
-  modelsDirs: string[]
-  inputDir: string
-  outputDir: string
-  installDir: string
-  language?: string
-  theme?: string
-  autoUpdate?: boolean
-  autoInstallUpdates?: boolean
-  autoLaunchOnStartup?: string
-  autoStartAwaitingFirstStart?: string
-  confirmBeforeClosingWindow?: boolean
-  keepComfyRunningWhenWindowCloses?: boolean
-  warnBeforeRunningMultipleInstances?: boolean
-  hardwareAcceleration?: boolean
-  pypiMirror?: string
-  useChineseMirrors?: boolean
-  chineseMirrorsPrompted?: boolean
-  telemetryEnabled?: boolean
-  betaFeaturesEnabled?: boolean
-  firstUseCompleted?: boolean
-  minimaxAnnouncementSeen?: boolean
-  cloudNodesAnnouncementSeen?: boolean
-  comfyRouterAnnouncementSeen?: boolean
-  comfyApiAnnouncementSeen?: boolean
-  hasSeenCentralPillHint?: boolean
-  betaNoticeAnnouncedArgs?: string[]
-  hideCloudFromPicker?: boolean
-  oemManagedModelDirs?: string[]
-  oemWorkflowImportVersion?: number
-  lastSaveDialogDir?: string
-  dashboardWorkspaceId?: string
-  pendingDownloadedUpdateVersion?: string
-  lastStartupUpdateAttemptVersion?: string
-  startupInstallNotReadyVersion?: string
-  startupInstallNotReadyCount?: number
-  pendingDesktopUpdateAttemptId?: string
-  pendingDesktopUpdateAttemptVersion?: string
-  installUpdatesOnStartup?: boolean
-  showInstallerUI?: boolean
-}
+export type { KnownSettings }
 
 export type Settings = KnownSettings & Record<string, unknown>
 
@@ -106,6 +69,14 @@ type SettingSchemaEntry<K extends keyof KnownSettings> = {
   telemetry: SettingTelemetryPolicy<K>
 }
 
+const START_PAGE_NAMES: Record<NewWindowDashboardPage, string> = {
+  home: 'home',
+  chooser: 'builds',
+  workflows: 'workflows',
+  apps: 'apps',
+  assets: 'assets'
+}
+
 const SETTINGS_SCHEMA = {
   cacheDir: { nullable: false, telemetry: { policy: 'presence' } },
   maxCachedDownloads: {
@@ -149,6 +120,18 @@ const SETTINGS_SCHEMA = {
     nullable: false,
     telemetry: { policy: 'value', toTelemetry: (raw) => raw === true }
   },
+  openComfyInNewWindow: {
+    nullable: false,
+    telemetry: { policy: 'value', toTelemetry: (raw) => raw !== false }
+  },
+  startPage: {
+    nullable: false,
+    telemetry: {
+      policy: 'value',
+      toTelemetry: (raw) =>
+        raw === undefined ? 'home' : isNewWindowDashboardPage(raw) ? START_PAGE_NAMES[raw] : null
+    }
+  },
   keepComfyRunningWhenWindowCloses: { nullable: false, telemetry: { policy: 'omit' } },
   warnBeforeRunningMultipleInstances: {
     nullable: false,
@@ -166,12 +149,17 @@ const SETTINGS_SCHEMA = {
   chineseMirrorsPrompted: { nullable: false, telemetry: { policy: 'omit' } },
   telemetryEnabled: { nullable: false, telemetry: { policy: 'omit' } },
   betaFeaturesEnabled: { nullable: false, telemetry: { policy: 'omit' } },
+  agentEnabled: {
+    nullable: false,
+    telemetry: { policy: 'value', toTelemetry: (raw) => raw !== false }
+  },
   firstUseCompleted: { nullable: false, telemetry: { policy: 'omit' } },
   minimaxAnnouncementSeen: { nullable: false, telemetry: { policy: 'omit' } },
   cloudNodesAnnouncementSeen: { nullable: false, telemetry: { policy: 'omit' } },
   comfyRouterAnnouncementSeen: { nullable: false, telemetry: { policy: 'omit' } },
-  comfyApiAnnouncementSeen: { nullable: false, telemetry: { policy: 'omit' } },
   hasSeenCentralPillHint: { nullable: false, telemetry: { policy: 'omit' } },
+  homeTourAudience: { nullable: false, telemetry: { policy: 'omit' } },
+  homeTourDone: { nullable: false, telemetry: { policy: 'omit' } },
   betaNoticeAnnouncedArgs: { nullable: false, telemetry: { policy: 'omit' } },
   hideCloudFromPicker: {
     nullable: false,
@@ -300,6 +288,10 @@ function sanitizeModelsDirs(value: unknown, currentDefault: string): string[] {
   return result
 }
 
+function parseStored(text: string): unknown {
+  return JSON.parse(text.replace(/^\uFEFF/, ''))
+}
+
 let e2eSeedApplied = false
 function maybeSeedFromEnv(): void {
   if (e2eSeedApplied) return
@@ -337,7 +329,7 @@ function loadOutcome(preRead?: SafeReadOutcome): {
   if (read.kind === 'data') {
     unreadable = read.primaryUnreadable === true
     try {
-      const obj: unknown = JSON.parse(read.data)
+      const obj: unknown = parseStored(read.data)
       if (obj && typeof obj === 'object' && !Array.isArray(obj))
         parsed = obj as Record<string, unknown>
     } catch (err) {
@@ -493,10 +485,16 @@ export function get(key: string): unknown {
   return value
 }
 
+export function startPage(): NewWindowDashboardPage {
+  const page: unknown = get('startPage')
+  return isShownDashboardPage(page) ? page : 'home'
+}
+
 const EMPTY_STRING_MEANS_UNSET: ReadonlySet<string> = new Set<KnownSettingKey>(['pypiMirror'])
 
 const DEFAULT_VALUE_MEANS_UNSET: ReadonlyMap<string, unknown> = new Map<KnownSettingKey, unknown>([
-  ['autoLaunchOnStartup', AUTO_LAUNCH_NONE]
+  ['autoLaunchOnStartup', AUTO_LAUNCH_NONE],
+  ['startPage', 'home']
 ])
 
 export function set<K extends string>(
@@ -549,6 +547,17 @@ export async function readSettled(signal?: AbortSignal): Promise<Settings | null
   return null
 }
 
+export function telemetryConsent(): boolean | undefined {
+  const { settings, unreadable } = loadOutcome()
+  return consentIn(settings, unreadable)
+}
+
+function consentIn(settings: Partial<Settings>, unreadable: boolean): boolean | undefined {
+  const stored = settings.telemetryEnabled
+  if (typeof stored !== 'boolean') return undefined
+  return unreadable && stored ? undefined : stored
+}
+
 export function resolveBetaFeaturesEnabled(): boolean {
   const { settings, unreadable } = loadOutcome()
   const enabled = betaFeaturesEnabledIn(settings, unreadable)
@@ -558,24 +567,33 @@ export function resolveBetaFeaturesEnabled(): boolean {
   return enabled
 }
 
-export function peekBetaFeaturesEnabled(): boolean {
+function peekStoredSettings(): { stored: Partial<Settings>; primaryUnreadable: boolean } | null {
   maybeSeedFromEnv()
   const read = readFileSafe(dataPath, { restore: false })
-  if (read.kind === 'unreadable') return false
+  if (read.kind === 'unreadable') return null
   let stored: Partial<Settings> = {}
   if (read.kind === 'data') {
     try {
-      const obj: unknown = JSON.parse(read.data)
+      const obj: unknown = parseStored(read.data)
       if (obj && typeof obj === 'object' && !Array.isArray(obj)) stored = obj as Partial<Settings>
     } catch {}
   }
-  return betaFeaturesEnabledIn(stored, read.kind === 'data' && read.primaryUnreadable === true)
+  return { stored, primaryUnreadable: read.kind === 'data' && read.primaryUnreadable === true }
+}
+
+export function peekBetaFeaturesEnabled(): boolean {
+  const peek = peekStoredSettings()
+  return peek !== null && betaFeaturesEnabledIn(peek.stored, peek.primaryUnreadable)
+}
+
+export function peekAgentEnabled(): boolean {
+  return peekStoredSettings()?.stored.agentEnabled !== false
 }
 
 function betaFeaturesEnabledIn(settings: Partial<Settings>, unreadable: boolean): boolean {
   const stored = settings.betaFeaturesEnabled
-  if (typeof stored === 'boolean') return stored
-  return unreadable ? false : settings.telemetryEnabled === true
+  if (typeof stored === 'boolean' && !unreadable) return stored
+  return consentIn(settings, unreadable) === true
 }
 
 function camelToSnake(s: string): string {
@@ -621,7 +639,7 @@ export function has(key: string): boolean {
   const read = readFileSafe(dataPath)
   if (read.kind !== 'data') return false
   try {
-    const parsed: unknown = JSON.parse(read.data)
+    const parsed: unknown = parseStored(read.data)
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false
     const value = (parsed as Record<string, unknown>)[key]
     if (value === undefined || value === null) return false

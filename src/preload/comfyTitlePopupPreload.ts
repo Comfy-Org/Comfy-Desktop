@@ -1,306 +1,22 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
-import type { Category, ViewKind } from '../shared/viewKind'
-import { PICKER_SETTINGS_CHANNELS as CH, POPUP_KIND } from '../types/ipc'
+import {
+  PICKER_SETTINGS_CHANNELS as CH,
+  POPUP_KIND
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type {
-  CloseComfyWindowOptions,
-  PopupTheme,
-  TerminalRestore,
-  TitlePopupMenuItem
-} from '../types/ipc'
+  TitleBarRunOverview,
+  TitlePopupKind
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
-export interface PopupInstancePickerInstall {
-  id: string
-  name: string
-  sourceLabel: string
-  sourceCategory: string
-  version?: string
-  statusTag?: { style: string; label: string; detail?: string }
-  lastLaunchedAt?: number
-  installPath?: string
-  status?: string
-  [key: string]: unknown
-}
-
-export interface PopupInstancePickerSnapshot {
-  installs: PopupInstancePickerInstall[]
-  activeInstallationId: string | null
-  currentView?: ViewKind
-  currentCategory?: Category | null
-  runningInstallationIds: string[]
-  selectedInstallationId: string | null
-  pickerSelectionEpoch?: number
-  selectedSettings: Record<string, unknown>[] | null
-  selectedSnapshots: Record<string, unknown> | null
-  initialTab: string | null
-  autoAction: string | null
-  autoActionNonce: number
-  operatingInstallationIds: string[]
-  installOperationStatus: Record<
-    string,
-    {
-      status: string
-      percent: number
-      done: boolean
-      ok: boolean | null
-      error: string | null
-      cancellable: boolean
-      title: string
-      actionId: string
-      actionData?: Record<string, unknown>
-    }
-  >
-}
-
-export interface PopupGlobalSettingsModelsDir {
-  path: string
-  isPrimary: boolean
-}
-
-export interface PopupGlobalSettingsSnapshot {
-  initialTab: 'general' | 'updates' | 'storage' | 'advanced' | 'logs' | null
-  languageFields: Record<string, unknown>[]
-  generalFields: Record<string, unknown>[]
-  telemetryFields: Record<string, unknown>[]
-  desktopUpdateFields: Record<string, unknown>[]
-  cacheFields: Record<string, unknown>[]
-  advancedFields: Record<string, unknown>[]
-  sharedDirectoriesFields: Record<string, unknown>[]
-  installLocationFields: Record<string, unknown>[]
-  modelsDirs: PopupGlobalSettingsModelsDir[]
-  modelsSystemDefault: string
-  telemetryGranted: boolean
-  appUpdate: {
-    state: Record<string, unknown>
-    progress: Record<string, unknown> | null
-    isDownloading: boolean
-    capabilities: { systemManaged: boolean; canSelfUpdate: boolean }
-    installedVersion: string
-    platform: NodeJS.Platform
-    lastCheckedAt: number | null
-  }
-  githubUrl: string
-  githubStars: number | null
-  githubStarsLoading: boolean
-  i18n: {
-    overview: string
-    updates: string
-    storage: string
-    models: string
-    advanced: string
-    logs: string
-    sharedDirectories: string
-  }
-}
-
-export type TitlePopupConfig =
-  | { kind: typeof POPUP_KIND.menu; items: TitlePopupMenuItem[]; theme: PopupTheme }
-  | { kind: typeof POPUP_KIND.downloads; theme: PopupTheme }
-  | { kind: typeof POPUP_KIND.downloadsFull; theme: PopupTheme }
-  | {
-      kind: typeof POPUP_KIND.instancePicker
-      snapshot: PopupInstancePickerSnapshot
-      theme: PopupTheme
-    }
-  | {
-      kind: typeof POPUP_KIND.globalSettings
-      snapshot: PopupGlobalSettingsSnapshot
-      theme: PopupTheme
-    }
-
-export interface PopupDownloadEntry {
-  id?: string
-  url: string
-  filename: string
-  directory?: string
-  savePath?: string
-  progress: number
-  receivedBytes?: number
-  totalBytes?: number
-  speedBytesPerSec?: number
-  etaSeconds?: number
-  status: 'pending' | 'downloading' | 'paused' | 'completed' | 'error' | 'cancelled'
-  error?: string
-  createdAt?: number
-  isImage?: boolean
-  canPause?: boolean
-}
-
-export interface PopupDownloadsState {
-  active: PopupDownloadEntry[]
-  recent: PopupDownloadEntry[]
-}
-
-export type PopupDownloadAction =
-  | { action: 'pause'; ref?: string; url: string }
-  | { action: 'resume'; ref?: string; url: string }
-  | { action: 'cancel'; ref?: string; url: string }
-  | { action: 'show-in-folder'; ref?: string; url: string; savePath: string }
-  | { action: 'dismiss'; ref?: string; url: string }
-  | { action: 'retry'; ref?: string; url: string }
-  | { action: 'clear-finished' }
-
-export type PopupSettingsTab = 'comfy' | 'directories' | 'downloads' | 'global' | 'global-storage'
-
-export interface ComfyTitlePopupBridge {
-  platform: NodeJS.Platform
-  activate(id: string): void
-  close(): void
-  ready(): void
-  notifyRendered(): void
-  onConfig(cb: (config: TitlePopupConfig) => void): () => void
-  onDownloadsChanged(cb: (state: PopupDownloadsState) => void): () => void
-  downloadsAction(action: PopupDownloadAction): void
-  openSettingsTab(tab: PopupSettingsTab): void
-  openDownloadsModal(): void
-  requestSize(height: number): void
-  onInstancePickerSnapshot(cb: (snapshot: PopupInstancePickerSnapshot) => void): () => void
-  pickInstall(installationId: string): void
-  openNewInstall(): void
-  restartInstall(installationId: string, opts?: { confirmed?: boolean }): void
-  getDownloadThumbnail(savePath: string): Promise<string | null>
-  setPickerSelectedInstall(installationId: string | null): void
-  pickerUpdateField(
-    installationId: string,
-    fieldId: string,
-    value: unknown
-  ): Promise<{ ok: boolean; message?: string }>
-  pickerRunAction(
-    installationId: string,
-    actionId: 'snapshot-save' | 'snapshot-restore' | 'snapshot-delete',
-    actionData?: Record<string, unknown>
-  ): Promise<{ ok: boolean; message?: string }>
-  openInstallAction(installationId: string, actionId: string): void
-  onWillShow(cb: (info: { kind: TitlePopupConfig['kind'] }) => void): () => void
-  onGlobalSettingsSnapshot(cb: (snapshot: PopupGlobalSettingsSnapshot) => void): () => void
-  globalSettingsUpdateField(
-    fieldId: string,
-    value: unknown
-  ): Promise<{ ok: boolean; message?: string }>
-  globalSettingsSetModelsDirs(dirs: string[]): Promise<{ ok: boolean }>
-  globalSettingsBrowseFolder(defaultPath?: string): Promise<string | null>
-  globalSettingsOpenPath(path: string): void
-  globalSettingsOpenLogsFolder(): void
-  globalSettingsRevealPath(path: string): void
-  globalSettingsOpenExternal(url: string): void
-  globalSettingsCheckForUpdate(): Promise<{ available: boolean; version?: string; error?: string }>
-  globalSettingsDownloadUpdate(): Promise<void>
-  globalSettingsInstallUpdate(): void
-  globalSettingsSetLastCheckedAt(value: number): void
-  globalSettingsRemoveAppData(options: { deleteInstances: boolean; deleteModels: boolean }): void
-
-  pickerSettingsGetDetailSections(installationId: string): Promise<Record<string, unknown>[]>
-  pickerSettingsGetDiskSpace(path: string): Promise<{ total: number; free: number }>
-  pickerSettingsUpdateInstallation(
-    installationId: string,
-    data: Record<string, unknown>
-  ): Promise<Record<string, unknown> | void>
-  pickerSettingsRunAction(
-    installationId: string,
-    actionId: string,
-    actionData?: Record<string, unknown>
-  ): Promise<Record<string, unknown>>
-  pickerSettingsGetFieldOptions(
-    sourceId: string,
-    fieldId: string,
-    selections: Record<string, unknown>
-  ): Promise<Record<string, unknown>[]>
-  pickerSettingsGetStableTags(): Promise<string[]>
-  pickerSettingsGetUniqueName(baseName: string): Promise<string>
-  pickerSettingsGetInstallations(): Promise<Record<string, unknown>[]>
-  pickerSettingsGetInstallationSize(installationId: string): Promise<{ sizeBytes: number }>
-  pickerSettingsStopComfyUI(installationId: string): Promise<void>
-  pickerSettingsCloseComfyWindow(
-    installationId: string,
-    opts?: CloseComfyWindowOptions
-  ): Promise<boolean>
-  pickerSettingsGetSnapshots(installationId: string): Promise<Record<string, unknown>>
-  pickerSettingsGetSnapshotDetail(
-    installationId: string,
-    filename: string
-  ): Promise<Record<string, unknown>>
-  pickerSettingsGetSnapshotDiff(
-    installationId: string,
-    filename: string,
-    mode: 'previous' | 'current'
-  ): Promise<Record<string, unknown>>
-  pickerSettingsExportSnapshot(
-    installationId: string,
-    filename: string
-  ): Promise<{ ok: boolean; message?: string }>
-  pickerSettingsExportAllSnapshots(
-    installationId: string
-  ): Promise<{ ok: boolean; message?: string }>
-  pickerSettingsImportSnapshotsPreview(): Promise<{
-    ok: boolean
-    preview?: Record<string, unknown>
-    message?: string
-  }>
-  pickerSettingsImportSnapshotsDiff(
-    installationId: string
-  ): Promise<{ ok: boolean; diff?: Record<string, unknown>; message?: string }>
-  pickerSettingsImportSnapshotsConfirm(installationId: string): Promise<{
-    ok: boolean
-    imported?: number
-    restoreToken?: string
-    message?: string
-  }>
-  pickerSettingsPreviewSnapshotFile(): Promise<{
-    ok: boolean
-    preview?: Record<string, unknown>
-    message?: string
-  }>
-  pickerSettingsGetComfyArgs(
-    installationId: string
-  ): Promise<{ args: Record<string, unknown>[]; error?: string } | null>
-  pickerSettingsGetCoreBetaArgs(
-    installationId: string,
-    launchArgs?: string
-  ): Promise<{ timing: 'session' | 'next-launch'; args: { arg: string; name: string | null }[] }>
-  pickerSettingsBrowseFolder(opts?: { defaultPath?: string }): Promise<string | null>
-  pickerSettingsCancelOperation(installationId: string): Promise<void>
-  pickerSettingsPreviewLocalMigration(installationId: string): Promise<Record<string, unknown>>
-  terminalSubscribe(installationId: string): Promise<TerminalRestore>
-  terminalUnsubscribe(installationId: string): Promise<void>
-  terminalWrite(installationId: string, data: string): Promise<void>
-  terminalResize(installationId: string, cols: number, rows: number): Promise<void>
-  terminalRestart(installationId: string): Promise<TerminalRestore>
-  onTerminalOutput(callback: (data: { installationId: string; data: string }) => void): () => void
-  onTerminalExited(callback: (data: { installationId: string }) => void): () => void
-  pickerSettingsRelaunchApp(): void
-  pickerSettingsOpenGlobalSettings(
-    tab?: 'general' | 'updates' | 'storage' | 'advanced' | 'logs',
-    opts?: { highlightField?: string }
-  ): void
-  pickerSettingsGetLocaleMessages(): Promise<Record<string, unknown>>
-  pickerSettingsGetLocale(): Promise<string>
-  pickerSettingsOnLocaleChanged(
-    cb: (payload: { locale: string; messages: Record<string, unknown> }) => void
-  ): () => void
-  pickerSettingsOnReleaseCacheEnriched(callback: (data: { repo: string }) => void): () => void
-  pickerForwardShowProgress(payload: {
-    installationId: string
-    actionId: string
-    actionData?: Record<string, unknown>
-    title: string
-    cancellable?: boolean
-    triggersInstanceStart?: boolean
-    opKind?: 'launch' | 'install' | 'update' | 'destructive' | 'snapshot' | 'generic'
-    isRestart?: boolean
-    routing?: 'same-host' | 'target-host' | 'inline-picker'
-    successChoice?: boolean
-  }): void
-  pickerStartBackgroundOp(payload: {
-    installationId: string
-    actionId: string
-    actionData?: Record<string, unknown>
-    title: string
-    cancellable: boolean
-  }): void
-  pickerCancelBackgroundOp(installationId: string): void
-  pickerDismissBackgroundOp(installationId: string): void
-  onDismissModals(cb: () => void): () => void
-}
+import type {
+  PopupInstancePickerSnapshot,
+  PopupGlobalSettingsSnapshot,
+  TitlePopupConfig,
+  PopupDownloadsState,
+  ComfyTitlePopupBridge
+} from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
+export type * from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 
 function isPopupConfig(value: unknown): value is TitlePopupConfig {
   if (!value || typeof value !== 'object') return false
@@ -309,22 +25,29 @@ function isPopupConfig(value: unknown): value is TitlePopupConfig {
     items?: unknown
     theme?: unknown
     snapshot?: unknown
+    overview?: unknown
   }
-  if (
-    v.kind !== POPUP_KIND.menu &&
-    v.kind !== POPUP_KIND.downloads &&
-    v.kind !== POPUP_KIND.downloadsFull &&
-    v.kind !== POPUP_KIND.instancePicker &&
-    v.kind !== POPUP_KIND.globalSettings
-  )
-    return false
+  if (!isPopupKind(v.kind)) return false
   if (!v.theme || typeof v.theme !== 'object') return false
   const theme = v.theme as { bg?: unknown; text?: unknown }
   if (typeof theme.bg !== 'string' || typeof theme.text !== 'string') return false
   if (v.kind === POPUP_KIND.menu && !Array.isArray(v.items)) return false
   if (v.kind === POPUP_KIND.instancePicker && !isInstancePickerSnapshot(v.snapshot)) return false
   if (v.kind === POPUP_KIND.globalSettings && !isGlobalSettingsSnapshot(v.snapshot)) return false
+  if (v.kind === POPUP_KIND.runs && !isRunOverview(v.overview)) return false
   return true
+}
+
+const POPUP_KINDS = new Set<unknown>(Object.values(POPUP_KIND))
+
+function isPopupKind(value: unknown): value is TitlePopupKind {
+  return POPUP_KINDS.has(value)
+}
+
+function isRunOverview(value: unknown): value is TitleBarRunOverview {
+  if (!value || typeof value !== 'object') return false
+  const v = value as { runs?: unknown; apps?: unknown }
+  return Array.isArray(v.runs) && Array.isArray(v.apps)
 }
 
 function isGlobalSettingsSnapshot(value: unknown): value is PopupGlobalSettingsSnapshot {
@@ -411,6 +134,9 @@ const bridge: ComfyTitlePopupBridge = {
   activate: (id) => {
     ipcRenderer.send('comfy-titlepopup:item-activated', { id })
   },
+  stopRun: (lifeId, runId) => {
+    ipcRenderer.send('comfy-titlepopup:stop-run', lifeId, runId)
+  },
   close: () => {
     ipcRenderer.send('comfy-titlepopup:close')
   },
@@ -493,18 +219,16 @@ const bridge: ComfyTitlePopupBridge = {
     const handler = (_event: IpcRendererEvent, data: unknown): void => {
       if (!data || typeof data !== 'object') return
       const kind = (data as { kind?: unknown }).kind
-      if (
-        kind !== POPUP_KIND.menu &&
-        kind !== POPUP_KIND.downloads &&
-        kind !== POPUP_KIND.downloadsFull &&
-        kind !== POPUP_KIND.instancePicker &&
-        kind !== POPUP_KIND.globalSettings
-      )
-        return
+      if (!isPopupKind(kind)) return
       cb({ kind })
     }
     ipcRenderer.on('comfy-titlepopup:will-show', handler)
     return () => ipcRenderer.removeListener('comfy-titlepopup:will-show', handler)
+  },
+  onDidHide: (cb) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('comfy-titlepopup:did-hide', handler)
+    return () => ipcRenderer.removeListener('comfy-titlepopup:did-hide', handler)
   },
   onGlobalSettingsSnapshot: (cb) => {
     const handler = (_event: IpcRendererEvent, data: unknown): void => {
@@ -512,6 +236,11 @@ const bridge: ComfyTitlePopupBridge = {
     }
     ipcRenderer.on('comfy-titlepopup:global-settings-changed', handler)
     return () => ipcRenderer.removeListener('comfy-titlepopup:global-settings-changed', handler)
+  },
+  onGlobalSettingsAuthChanged: (cb) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('comfy-titlepopup:auth-changed', handler)
+    return () => ipcRenderer.removeListener('comfy-titlepopup:auth-changed', handler)
   },
   globalSettingsUpdateField: (fieldId, value) =>
     ipcRenderer.invoke('comfy-titlepopup:global-settings-update-field', { fieldId, value }),
@@ -531,6 +260,7 @@ const bridge: ComfyTitlePopupBridge = {
   globalSettingsOpenExternal: (url) => {
     ipcRenderer.send('comfy-titlepopup:global-settings-open-external', { url })
   },
+  globalSettingsRuntimeVersion: () => ipcRenderer.invoke('comfy-titlepopup:runtime-version'),
   globalSettingsCheckForUpdate: () =>
     ipcRenderer.invoke('comfy-titlepopup:global-settings-check-for-update'),
   globalSettingsDownloadUpdate: () =>
@@ -544,6 +274,8 @@ const bridge: ComfyTitlePopupBridge = {
   globalSettingsRemoveAppData: (options) => {
     ipcRenderer.send('comfy-titlepopup:global-settings-remove-app-data', options)
   },
+  globalSettingsCanOpenDraftApps: () => ipcRenderer.invoke('apps:can-paste-draft'),
+  globalSettingsOpenDraftApp: (address) => ipcRenderer.invoke('apps:open-pasted-draft', address),
   pickerSettingsGetDetailSections: (installationId) =>
     ipcRenderer.invoke(CH.getDetailSections, { installationId }),
   pickerSettingsGetDiskSpace: (path) => ipcRenderer.invoke(CH.getDiskSpace, { path }),
@@ -551,8 +283,8 @@ const bridge: ComfyTitlePopupBridge = {
     ipcRenderer.invoke(CH.updateInstallation, { installationId, data }),
   pickerSettingsRunAction: (installationId, actionId, actionData) =>
     ipcRenderer.invoke(CH.runAction, { installationId, actionId, actionData }),
-  pickerSettingsGetFieldOptions: (sourceId, fieldId, selections) =>
-    ipcRenderer.invoke(CH.getFieldOptions, { sourceId, fieldId, selections }),
+  pickerSettingsGetFieldOptions: (sourceId, fieldId, selections, context) =>
+    ipcRenderer.invoke(CH.getFieldOptions, { sourceId, fieldId, selections, context }),
   pickerSettingsGetInstallations: () => ipcRenderer.invoke(CH.getInstallations),
   pickerSettingsGetStableTags: () => ipcRenderer.invoke(CH.getStableTags),
   pickerSettingsGetUniqueName: (baseName) => ipcRenderer.invoke(CH.getUniqueName, { baseName }),
@@ -626,6 +358,11 @@ const bridge: ComfyTitlePopupBridge = {
     const handler = (_event: IpcRendererEvent, data: unknown) => callback(data as { repo: string })
     ipcRenderer.on('release-cache-enriched', handler)
     return () => ipcRenderer.removeListener('release-cache-enriched', handler)
+  },
+  pickerSettingsOnSettingsChanged: (callback) => {
+    const handler = (_event: IpcRendererEvent, data: { key: string }): void => callback(data)
+    ipcRenderer.on('settings-changed', handler)
+    return () => ipcRenderer.removeListener('settings-changed', handler)
   },
   pickerForwardShowProgress: (payload) => {
     ipcRenderer.send('comfy-titlepopup:forward-show-progress', payload)

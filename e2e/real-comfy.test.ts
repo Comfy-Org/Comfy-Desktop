@@ -21,7 +21,8 @@ import {
   pickFromSetupDropdown,
   pickFromSetupDropdownByText,
   WHERE_IT_IS_DROPDOWN,
-  setupDropdownValue
+  setupDropdownValue,
+  showBuildsPage
 } from './support/chooserHelpers'
 import {
   armLaunchReadyHold,
@@ -383,8 +384,8 @@ test('installs on the Home build card, then starts it there and turns on Auto st
 
   await ctx.panel.waitForVisible('[data-testid="home-build-installing"]', { timeout: 15_000 })
   expect(
-    await ctx.panel.exists('[data-testid="home-open-comfyui"]'),
-    'Open ComfyUI stays hidden while the only local build installs'
+    await ctx.panel.exists('[data-testid="sidebar-create"]'),
+    'Create stays hidden while the only local build installs'
   ).toBe(false)
   await expect
     .poll(() => ctx.panel.exists('[data-testid="home-build-installing"]'), {
@@ -511,7 +512,7 @@ async function closeExtraWindowsKeepComfyHost(): Promise<void> {
   await keepOnlyComfyHostWindow(ctx.app)
 }
 
-test('picker Dashboard opens a chooser without stopping the running install @sec-setup @real-comfy', async () => {
+test('title bar Home opens Home without stopping the running install @sec-setup @real-comfy', async () => {
   test.skip(HYDRATED, 'reuse mode: no running install-backed host exists')
   const before = await evalWithRetry(() =>
     ctx.app.evaluate(({ BrowserWindow }) => {
@@ -520,9 +521,8 @@ test('picker Dashboard opens a chooser without stopping the running install @sec
     })
   )
 
-  const popup = await openPickerInWindow(ctx.app, ctx.titleBar)
-  await popup.waitForVisible('.picker-home', { timeout: 10_000 })
-  expect(await popup.click('.picker-home')).toBe(true)
+  await ctx.titleBar.waitForVisible('.title-home-button', { timeout: 10_000 })
+  expect(await ctx.titleBar.click('.title-home-button')).toBe(true)
 
   await waitForWebContents(ctx.app, 'panel.html')
   await expectChooserVisible(ctx.panel)
@@ -747,7 +747,7 @@ async function openBuildStopMenu(tab?: string) {
   await closeExtraWindowsKeepComfyHost()
   const [buildWindowId] = await desktopWindowIds()
   const buildTitleBar = new WebContentsPage(ctx.app, await ctx.titleBar.url())
-  const homeWindowId = await openDashboardWindowViaPickerHome({ stayOnHome: true })
+  const homeWindowId = await openHomeWindowViaTitleBar({ stayOnHome: true })
   const popup = await openPickerInWindow(ctx.app, buildTitleBar, tab)
   await popup.waitForVisible(byTestId(TID.pickerMoreTrigger), { timeout: 15_000 })
   await popup.clickUntilVisible(
@@ -1222,11 +1222,27 @@ function findStackSnapshot(
   )
 }
 
+async function waitForLiveSnapshotsPane(popup: WebContentsPage, filename: string): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        popup.evaluate<boolean>(`(() => {
+          const panes = document.querySelectorAll('.settings-v2-tab-pane')
+          return panes.length === 1 &&
+            !/-(enter|leave)-(active|from|to)/.test(panes[0].className) &&
+            !!panes[0].querySelector(${JSON.stringify(byTestId(TID.snapshotRow(filename)))})
+        })()`),
+      { timeout: 15_000, intervals: [50, 100, 250] }
+    )
+    .toBe(true)
+}
+
 async function restoreSnapshotViaPicker(filename: string): Promise<void> {
   await waitForOperationDrain(_updateInstallId)
   const beforeSession = await getRunningSessionSnapshot(ctx.app, _updateInstallId)
   const popup = await openPickerInWindow(ctx.app, ctx.titleBar, 'snapshots')
   await popup.waitForSelector(byTestId(TID.snapshotRow(filename)), { timeout: 30_000 })
+  await waitForLiveSnapshotsPane(popup, filename)
   await popup.clickUntilVisible(
     byTestId(TID.snapshotRow(filename)),
     byTestId(TID.snapshotRowRestore(filename)),
@@ -1458,7 +1474,12 @@ test('per-install Manager security level + network mode land in Manager config.i
     ).toBe(false)
     const res = await fetch(
       `${await comfyOrigin()}/api/v2/snapshot/remove?target=${encodeURIComponent(probeTarget)}`,
-      { method: 'POST', signal: AbortSignal.timeout(15_000) }
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+        signal: AbortSignal.timeout(15_000)
+      }
     )
     if (res.status !== 403) {
       expect(res.status, `unexpected snapshot/remove probe status ${res.status}`).toBe(200)
@@ -1497,7 +1518,7 @@ test('per-install Manager security level + network mode land in Manager config.i
 
   const popup = await openPickerInWindow(ctx.app, ctx.titleBar, 'config')
 
-  const trigger = 'button.ui-select-trigger[aria-label="Manager Security Level"]'
+  const trigger = 'button.ui-select-trigger[aria-label="Manager security level"]'
   await popup.waitForVisible(trigger, { timeout: 15_000 })
   expect(await popup.textOf(trigger)).toContain(initialLabel)
 
@@ -1505,7 +1526,7 @@ test('per-install Manager security level + network mode land in Manager config.i
 
   await expect.poll(readRecordLevel, { timeout: 10_000, intervals: [100, 250] }).toBe(target.value)
 
-  const modeTrigger = 'button.ui-select-trigger[aria-label="Manager Network Mode"]'
+  const modeTrigger = 'button.ui-select-trigger[aria-label="Manager network mode"]'
   await popup.waitForVisible(modeTrigger, { timeout: 15_000 })
   expect(await popup.textOf(modeTrigger)).toContain(initialModeLabel)
   await popup.selectOption(modeTrigger, targetMode.label)
@@ -2327,12 +2348,12 @@ test('dashboard kebab "Copy Installation" creates a real ~500MB copy @sec-copy @
 
   await pickFromBuildsTileMenu(ctx.panel, _updateInstallId, 'copy-install')
 
-  await waitForWebContents(ctx.app, 'comfyTitlePopup.html')
-  const popup = titlePopupPage(ctx.app)
   const newName = `ComfyUI Kebab Copy E2E ${randomUUID().slice(0, 8)}`
-  await submitCopyNamePrompt(popup, newName)
-
-  await waitForProgressTakeoverAfterPopupClose()
+  await submitCopyNamePrompt(ctx.panel, newName)
+  expect(
+    await isPopupVisible(ctx.app, 'comfyTitlePopup.html'),
+    'Copy asks for the name on the build page, not in the build popup'
+  ).toBe(false)
 
   const copyRecord = await waitForCopyRegistered(newName)
   _kebabCopyInstallId = copyRecord.id
@@ -2365,10 +2386,11 @@ test('dashboard kebab "Copy Installation" creates a real ~500MB copy @sec-copy @
   const copyDispatches = runActions.filter((c) => c.actionId === 'copy')
   expect(
     copyDispatches.length,
-    'kebab dispatch must route copy through the picker, not call runAction directly'
+    'kebab Copy must dispatch the copy action at most once'
   ).toBeLessThanOrEqual(1)
 
   await closeTitlePopupIfOpen(ctx.app)
+  await showBuildsPage(ctx.panel)
 })
 
 test('Manage drawer "Untrack" removes the install from the registry without touching disk @sec-copy @real-comfy', async () => {
@@ -2458,12 +2480,10 @@ function desktopWindowIds(): Promise<number[]> {
   )
 }
 
-async function openDashboardWindowViaPickerHome({ stayOnHome = false } = {}): Promise<number> {
+async function openHomeWindowViaTitleBar({ stayOnHome = false } = {}): Promise<number> {
   const beforeWinIds = await desktopWindowIds()
-  const popup = await openPickerInWindow(ctx.app, ctx.titleBar)
-  await popup.waitForVisible('.picker-home', { timeout: 10_000 })
-  expect(await popup.click('.picker-home')).toBe(true)
-  await closeTitlePopupIfOpen(ctx.app)
+  await ctx.titleBar.waitForVisible('.title-home-button', { timeout: 10_000 })
+  expect(await ctx.titleBar.click('.title-home-button')).toBe(true)
   let newWindowId = 0
   await expect
     .poll(
@@ -2536,7 +2556,7 @@ test('creates a Remote Connection record pointed at the running local server thr
   _remoteExpectedFile = path.join(_remoteOutputRoot, 'nested', 'output_00001_.png')
   expect(existsSync(_remoteOutputRoot), 'unique output root unexpectedly pre-exists').toBe(false)
 
-  _remoteDashboardWindowId = await openDashboardWindowViaPickerHome()
+  _remoteDashboardWindowId = await openHomeWindowViaTitleBar()
   await clickNewInstallTile(ctx.panel)
   await expectNewBuildModalOpen(ctx.panel)
   await waitForButtonEnabled(
@@ -2802,7 +2822,7 @@ test('cleans up the remote connection: window closed, record untracked, local in
     })
     .toBe(true)
 
-  await openDashboardWindowViaPickerHome()
+  await openHomeWindowViaTitleBar()
   await ctx.panel.waitForVisible(byTestId(TID.dashboardTile(_remoteInstallId)), { timeout: 15_000 })
   await untrackViaManageDrawer(_remoteInstallId)
   await expect

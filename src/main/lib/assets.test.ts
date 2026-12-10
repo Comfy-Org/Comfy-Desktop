@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { Readable, Writable } from 'stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DownloadProgress } from './comfyDownloadManager'
-import type { CloudAssetPage } from '../../types/ipc'
+import type { CloudAssetPage } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const getInstallation = vi.fn()
 const getAccessToken = vi.fn()
@@ -112,7 +112,9 @@ const {
 
 const fetchMock = vi.fn()
 const realFs = await vi.importActual<typeof NodeFs>('node:fs')
-const SAMPLE_VIDEO = path.resolve('src/renderer/public/install-showcase-scene/Assets/earpods.webm')
+const SAMPLE_VIDEO = path.resolve(
+  'node_modules/@comfyorg/shell-ui/renderer/public/install-showcase-scene/Assets/earpods.webm'
+)
 
 function pngHeader(width: number, height: number): Uint8Array<ArrayBuffer> {
   const header = Buffer.alloc(33)
@@ -608,6 +610,7 @@ describe('listAssets', () => {
       v1: new Uint8Array(realFs.readFileSync(SAMPLE_VIDEO))
     }
     const rangesAsked: string[] = []
+    const redirectModes: (RequestRedirect | undefined)[] = []
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.includes('/assets?'))
         return jsonResponse({
@@ -625,6 +628,7 @@ describe('listAssets', () => {
           headers: { Location: `https://storage.googleapis.com/bucket/${id}?sig=1` }
         })
       rangesAsked.push(new Headers(init?.headers).get('Range') ?? '')
+      redirectModes.push(init?.redirect)
       const file = files[/bucket\/([^?]+)/.exec(url)![1]!]!
       return new Response(file, { status: 206 })
     })
@@ -645,6 +649,10 @@ describe('listAssets', () => {
     expect(rangesAsked.toSorted(), 'only the start of each file is asked for').toEqual([
       'bytes=0-524287',
       'bytes=0-65535'
+    ])
+    expect(redirectModes, 'signed preview URLs are fetched without following redirects').toEqual([
+      'error',
+      'error'
     ])
   })
 })

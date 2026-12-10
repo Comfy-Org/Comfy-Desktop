@@ -22,16 +22,16 @@ import {
   revealOutputFile,
   trashOutputFile
 } from './outputFolders'
-import type { CloudAssetLookup } from '../../types/ipc'
+import type { CloudAssetLookup } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { runPool } from '../sources/standalone/templateDownloadCore'
 import { mediaFactsFromBytes } from './mediaFacts'
-import { LOCAL_ASSETS_SOURCE } from '../../types/ipc'
+import { LOCAL_ASSETS_SOURCE } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type {
   AssetKind,
   AssetSummary,
   CloudAssetPage,
   CloudAssetPageRequest
-} from '../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const ASSETS_LIST_CHANNEL = 'assets:list'
 const ASSETS_DOWNLOAD_CHANNEL = 'assets:download'
@@ -211,7 +211,7 @@ function contentPath(assetId: string, disposition: ContentDisposition): string {
   return `/api/assets/${encodeURIComponent(assetId)}/content?disposition=${disposition}`
 }
 
-async function resolveCloudContentUrl(
+export async function resolveCloudContentUrl(
   assetId: string,
   accessToken: string,
   disposition: ContentDisposition,
@@ -229,7 +229,7 @@ async function resolveCloudContentUrl(
   }
 }
 
-async function firstBytes(response: Response, limit: number): Promise<Uint8Array> {
+export async function firstBytes(response: Response, limit: number): Promise<Uint8Array> {
   const reader = response.body?.getReader()
   if (!reader) return new Uint8Array()
   const chunks: Uint8Array[] = []
@@ -256,6 +256,7 @@ async function addMediaFacts(summary: AssetSummary, deadline: AbortSignal): Prom
   try {
     const res = await fetch(summary.previewUrl, {
       headers: { Range: `bytes=0-${limit - 1}` },
+      redirect: 'error',
       signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), deadline])
     })
     if (!res.ok) return
@@ -359,7 +360,7 @@ export async function findCloudAsset(
   return lookUpCloudAsset(accessToken, name).catch(() => LOOKUP_INCOMPLETE)
 }
 
-async function cloudAccessToken(installationId: string): Promise<string | null> {
+export async function cloudAccessToken(installationId: string): Promise<string | null> {
   const inst = await installations.get(installationId)
   if (!inst || sourceMap[inst.sourceId]?.category !== 'cloud') return null
   return getCloudSession().getAccessToken()

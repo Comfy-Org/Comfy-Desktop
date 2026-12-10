@@ -1,7 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { shell } from 'electron'
-import { untrackAction } from '../lib/actions'
+import { renameAction, revealInFolderLabel, untrackAction } from '../lib/actions'
 import { findDesktopExecutable } from '../lib/desktopDetect'
 import { t } from '../lib/i18n'
 import type { InstallationRecord } from '../installations'
@@ -100,8 +100,8 @@ export const desktop: SourcePlugin = {
         tab: 'status',
         title: t('desktop.installInfo'),
         fields: [
-          { label: t('common.installMethod'), value: t('desktop.label') },
-          { label: t('desktop.basePath'), value: installation.installPath || '—' },
+          { key: 'install-method', label: t('common.installMethod'), value: t('desktop.label') },
+          { key: 'location', label: t('desktop.basePath'), value: installation.installPath || '—' },
           ...(execPath ? [{ label: t('desktop.executable'), value: execPath }] : []),
           {
             label: t('desktop.tracked'),
@@ -127,9 +127,10 @@ export const desktop: SourcePlugin = {
               confirmLabel: t('desktop.migrateConfirm')
             }
           },
+          renameAction(installation.name),
           {
             id: 'open-folder',
-            label: t('actions.openDirectory'),
+            label: revealInFolderLabel(),
             style: 'default',
             enabled: !!installation.installPath
           },

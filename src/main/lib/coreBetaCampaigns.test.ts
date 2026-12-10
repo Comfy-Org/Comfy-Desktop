@@ -9,7 +9,8 @@ import {
   parseCampaignRecords,
   parseCampaignRegistry,
   heldArgUnanswered,
-  planCampaignArgs
+  planCampaignArgs,
+  scopeCampaignRegistry
 } from './coreBetaCampaigns'
 import type { CampaignAnswer, CampaignFacts } from './coreBetaCampaigns'
 import type { ComfyArgsSchema } from './comfy-args'
@@ -390,13 +391,126 @@ describe('planCampaignArgs: enrol', () => {
     const inRange = { ...base, commits: { head: 'b'.repeat(40), ancestry: new Map([[SHA, true]]) } }
     expect(args(planCampaignArgs(inRange))).toEqual(['--enable-agent'])
   })
+})
 
-  it('applies nothing and records nothing when beta is off', () => {
-    expect(planCampaignArgs(facts({ betaEnabled: false, records: member }))).toEqual({
-      applied: [],
-      misses: [],
-      trace: []
-    })
+describe('planCampaignArgs: beta off', () => {
+  const OTHER = 'desktop_core_beta_other'
+  const grantFor = (arg: string) => ({
+    arg,
+    min_core_version: '0.3.60',
+    enrolment: { epoch: 1, epochs: [1] }
+  })
+  const HASHING = '--enable-asset-hashing'
+  const agentAndHashing = {
+    ...agentPayload(),
+    grants: [...(agentPayload() as { grants: unknown[] }).grants, grantFor(HASHING)]
+  }
+  const schema = schemaOf('enable-agent', 'enable-assets', 'enable-asset-hashing')
+  const sameCampaign = {
+    registry: [{ key: KEY, args: ['--enable-agent', HASHING] }],
+    answers: new Map([[KEY, answer('enrol', agentAndHashing)]]),
+    schema
+  }
+  const otherCampaign = {
+    registry: [
+      { key: KEY, args: ['--enable-agent'] },
+      { key: OTHER, args: [HASHING] }
+    ],
+    answers: new Map([
+      [KEY, answer('enrol')],
+      [OTHER, answer('enrol', { grants: [grantFor(HASHING)] })]
+    ]),
+    schema
+  }
+
+  it('applies the agent grant and carries its requirement pins', () => {
+    const plan = planCampaignArgs(facts({ betaEnabled: false }))
+    expect(args(plan)).toEqual(['--enable-agent'])
+    expect(plan.applied[0]).toMatchObject({ enrolledNow: true, epoch: 1 })
+    expect(appliedPassThrough(plan.applied, '--enable-agent')).toEqual({ 'comfy-agent': '0.2.3' })
+  })
+
+  it('holds a member on the agent grant', () => {
+    const plan = planCampaignArgs(
+      facts({ betaEnabled: false, records: member, answers: new Map([[KEY, answer('hold')]]) })
+    )
+    expect(plan.applied).toMatchObject([{ grant: { arg: '--enable-agent' }, enrolledNow: false }])
+  })
+
+  it.each([
+    ['in the agent campaign', sameCampaign],
+    ['in another campaign', otherCampaign]
+  ])('keeps a beta-only grant %s out with beta off', (_where, scenario) => {
+    expect(args(planCampaignArgs(facts(scenario)))).toEqual(['--enable-agent', HASHING])
+    const off = planCampaignArgs(facts({ ...scenario, betaEnabled: false }))
+    expect(args(off)).toEqual(['--enable-agent'])
+    expect(off.misses).toEqual([])
+    expect(off.trace.join('\n')).not.toContain(HASHING)
+  })
+
+  it('reports a held beta-only arg with no answer only while beta is on', () => {
+    const records = {
+      [OTHER]: { [HASHING]: { epoch: 1, enrolledAt: NOW - 30 * 24 * HOUR_MS } }
+    }
+    const unanswered = { records, registry: [], answers: new Map() }
+    expect(planCampaignArgs(facts(unanswered)).misses).toEqual([
+      { key: OTHER, arg: HASHING, member: true, reason: 'no_answer' }
+    ])
+    expect(planCampaignArgs(facts({ ...unanswered, betaEnabled: false })).misses).toEqual([])
+  })
+
+  const commitGated = {
+    grants: [
+      { arg: '--enable-agent', commit_ranges: [[SHA, null]], enrolment: { epoch: 1, epochs: [1] } }
+    ]
+  }
+  it.each([
+    ['an id that does not last', { idClass: 'random_fallback' as const }, 'id_class'],
+    [
+      'an enrol answer older than 48 h',
+      { answers: new Map([[KEY, answer('enrol', agentPayload(), NOW - 49 * HOUR_MS)]]) },
+      'stale_answer'
+    ],
+    [
+      '--disable-agent in the launch args',
+      { presentArgs: ['--enable-assets', '--disable-agent'] },
+      'present'
+    ],
+    ['a missing required arg', { presentArgs: [] }, 'requires_args'],
+    [
+      'a core outside the commit range',
+      { answers: new Map([[KEY, answer('enrol', commitGated)]]) },
+      'gates'
+    ],
+    ['a core without the arg', { schema: schemaOf('enable-assets') }, 'unsupported']
+  ])('still refuses the agent grant for %s', (_name, overrides, reason) => {
+    const plan = planCampaignArgs(facts({ betaEnabled: false, ...overrides }))
+    expect(plan.applied).toEqual([])
+    expect(plan.misses).toMatchObject([{ key: KEY, arg: '--enable-agent', reason }])
+  })
+
+  it('enrols nobody on hold or on a false answer', () => {
+    for (const variant of ['hold', false]) {
+      const plan = planCampaignArgs(
+        facts({ betaEnabled: false, answers: new Map([[KEY, answer(variant)]]) })
+      )
+      expect(plan).toEqual({ applied: [], misses: [], trace: [] })
+    }
+  })
+})
+
+describe('scopeCampaignRegistry', () => {
+  const registry = [
+    { key: KEY, args: ['--enable-agent', '--enable-asset-hashing'] },
+    { key: KEY_W2, args: ['--enable-asset-hashing'] }
+  ]
+
+  it('keeps the whole registry with beta on', () => {
+    expect(scopeCampaignRegistry(registry, true)).toEqual(registry)
+  })
+
+  it('keeps only the agent arg, and drops a campaign left with none, with beta off', () => {
+    expect(scopeCampaignRegistry(registry, false)).toEqual([{ key: KEY, args: ['--enable-agent'] }])
   })
 })
 
@@ -519,10 +633,10 @@ describe('planCampaignArgs: members with no answer', () => {
     ).toEqual([])
   })
 
-  it('reports nothing while beta is off', () => {
+  it('still reports a held agent arg with no answer while beta is off', () => {
     expect(
       planCampaignArgs(facts({ records: member, registry: [], betaEnabled: false })).misses
-    ).toEqual([])
+    ).toEqual([{ key: KEY, arg: '--enable-agent', member: true, reason: 'no_answer' }])
   })
 })
 
@@ -681,29 +795,30 @@ describe('enrolledAgentOverride', () => {
   const of = (a: CampaignAnswer, registry = listed) => ({ registry, answers: new Map([[KEY, a]]) })
 
   it('returns the override an enrolling answer for the agent carries', () => {
-    expect(enrolledAgentOverride(of(fresh(answer('enrol'))), NOW, 'machine_derived')).toEqual({
+    expect(enrolledAgentOverride(of(fresh(answer('enrol'))), {}, NOW, 'machine_derived')).toEqual({
       override: { 'comfy-agent': '0.2.3' }
     })
   })
 
   it('names no override for an enrolling answer that carries none', () => {
     const payload: CampaignAnswer = { ...fresh(answer('enrol')), payload: { grants: [] } }
-    expect(enrolledAgentOverride(of(payload), NOW, 'machine_derived')).toEqual({
+    expect(enrolledAgentOverride(of(payload), {}, NOW, 'machine_derived')).toEqual({
       override: undefined
     })
   })
 
   it('is null for an answer a launch could not enrol on', () => {
     const enrol = fresh(answer('enrol'))
-    expect(enrolledAgentOverride(of(fresh(answer('hold'))), NOW, 'machine_derived')).toBeNull()
-    expect(enrolledAgentOverride(of(enrol), NOW, 'random_fallback'), 'id class').toBeNull()
+    expect(enrolledAgentOverride(of(fresh(answer('hold'))), {}, NOW, 'machine_derived')).toBeNull()
+    expect(enrolledAgentOverride(of(enrol), {}, NOW, 'random_fallback'), 'id class').toBeNull()
     expect(
-      enrolledAgentOverride(of(enrol), NOW + ENROL_MAX_AGE_MS + 1, 'machine_derived'),
+      enrolledAgentOverride(of(enrol), {}, NOW + ENROL_MAX_AGE_MS + 1, 'machine_derived'),
       'too old to enrol'
     ).toBeNull()
     expect(
       enrolledAgentOverride(
         of(enrol, [{ key: KEY, args: ['--enable-assets'] }]),
+        {},
         NOW,
         'machine_derived'
       ),
@@ -712,6 +827,7 @@ describe('enrolledAgentOverride', () => {
     expect(
       enrolledAgentOverride(
         { registry: [], answers: new Map([[KEY, enrol]]) },
+        {},
         NOW,
         'machine_derived'
       ),
@@ -721,6 +837,50 @@ describe('enrolledAgentOverride', () => {
       ...enrol,
       grants: enrol.grants.map((g) => ({ ...g, grant: { ...g.grant, arg: '--enable-assets' } }))
     }
-    expect(enrolledAgentOverride(of(assets), NOW, 'machine_derived'), 'grants no agent').toBeNull()
+    expect(
+      enrolledAgentOverride(of(assets), {}, NOW, 'machine_derived'),
+      'grants no agent'
+    ).toBeNull()
+  })
+
+  it("keeps a member on its campaign's override after the campaign stops enrolling", () => {
+    const later = 'core-beta-later'
+    const registry = [
+      { key: KEY, args: ['--enable-agent'] },
+      { key: later, args: ['--enable-agent'] }
+    ]
+    const laterAnswer = fresh(
+      answer('enrol', {
+        ...agentPayload(),
+        agent_requirements_override: { 'comfy-agent': '0.9.0' }
+      })
+    )
+    const answers = new Map([
+      [KEY, fresh(answer('hold'))],
+      [later, laterAnswer]
+    ])
+    expect(enrolledAgentOverride({ registry, answers }, member, NOW, 'machine_derived')).toEqual({
+      override: { 'comfy-agent': '0.2.3' }
+    })
+    expect(
+      enrolledAgentOverride({ registry, answers }, {}, NOW, 'machine_derived'),
+      'a non-member enrols on the open campaign'
+    ).toEqual({ override: { 'comfy-agent': '0.9.0' } })
+  })
+
+  it('holds a member to the 7-day answer age rather than the 48 h enrol age', () => {
+    const twoDaysOld = answer('hold', agentPayload(), NOW - ENROL_MAX_AGE_MS - 1)
+    expect(enrolledAgentOverride(of(twoDaysOld), member, NOW, 'machine_derived')).toEqual({
+      override: { 'comfy-agent': '0.2.3' }
+    })
+    const tooOld = answer('hold', agentPayload(), NOW - HOLD_MAX_AGE_MS - 1)
+    expect(enrolledAgentOverride(of(tooOld), member, NOW, 'machine_derived')).toBeNull()
+  })
+
+  it('does not count a record from another enrolment epoch as membership', () => {
+    const otherEpoch = { [KEY]: { '--enable-agent': { epoch: 9, enrolledAt: NOW } } }
+    expect(
+      enrolledAgentOverride(of(fresh(answer('hold'))), otherEpoch, NOW, 'machine_derived')
+    ).toBeNull()
   })
 })

@@ -11,12 +11,14 @@ vi.mock('./git', () => ({ readGitHead: vi.fn() }))
 
 import {
   clearSchemaCache,
+  dropValuelessArgs,
   filterUnsupportedArgs,
   getComfyArgsSchema,
   peekComfyArgsSchema,
   parseHelpOutput,
   validateArgs
 } from './comfy-args'
+import type { ComfyArgsSchema } from './comfy-args'
 
 const mockedExecFile = vi.mocked(execFile)
 const mockedReadGitHead = vi.mocked(readGitHead)
@@ -63,6 +65,17 @@ options:
                         Default preview method for sampler nodes.
   --verbose [{DEBUG,INFO,WARNING,ERROR,CRITICAL}]
                         Set the logging level
+  --enable-manager      Enable the ComfyUI-Manager feature.
+`
+
+const FEATURE_FLAG_HELP = `usage: main.py [-h] [--port PORT] [--feature-flag KEY[=VALUE]] [--list-feature-flags] [--enable-manager]
+
+options:
+  -h, --help            show this help message and exit
+  --port PORT           Set the listen port.
+  --feature-flag KEY[=VALUE]
+                        Set a server feature flag. Can be specified multiple times.
+  --list-feature-flags  Print the registry of known CLI-settable feature flags as JSON and exit.
   --enable-manager      Enable the ComfyUI-Manager feature.
 `
 
@@ -214,28 +227,24 @@ options:
     expect(byName.get('enable-manager')?.type).toBe('boolean')
   })
 
-  it('hides --feature-flag / --list-feature-flags from suggestion list but keeps them in knownFlags', () => {
-    const helpWithFeatureFlags = `usage: main.py [-h] [--port PORT] [--feature-flag KEY=VALUE] [--list-feature-flags] [--enable-manager]
+  it('keeps --feature-flag as a hidden value arg, accepted when typed but never listed', () => {
+    const schema = parseHelpOutput(FEATURE_FLAG_HELP)
 
-options:
-  -h, --help            show this help message and exit
-  --port PORT           Set the listen port.
-  --feature-flag KEY=VALUE
-                        Set a server feature flag as a key=value pair.
-  --list-feature-flags  Print the registry of known CLI-settable feature flags as JSON and exit.
-  --enable-manager      Enable the ComfyUI-Manager feature.
-`
-    const schema = parseHelpOutput(helpWithFeatureFlags)
-    const argNames = new Set(schema.args.map((a) => a.name))
+    expect(schema.args.find((a) => a.name === 'feature-flag')).toMatchObject({
+      type: 'value',
+      hidden: true
+    })
+    expect(schema.args.filter((a) => a.hidden).map((a) => a.name)).toEqual(['feature-flag'])
+  })
 
-    expect(argNames.has('feature-flag')).toBe(false)
-    expect(argNames.has('list-feature-flags')).toBe(false)
+  it('leaves --list-feature-flags out of the args, since it prints the flag registry and exits', () => {
+    const schema = parseHelpOutput(FEATURE_FLAG_HELP)
 
-    expect(schema.knownFlags.has('feature-flag')).toBe(true)
-    expect(schema.knownFlags.has('list-feature-flags')).toBe(true)
-
-    expect(argNames.has('port')).toBe(true)
-    expect(argNames.has('enable-manager')).toBe(true)
+    expect(schema.args.map((a) => a.name)).not.toContain('list-feature-flags')
+    expect(
+      [...schema.knownFlags].filter((name) => name.includes('feature-flag')),
+      'launch probes these to decide whether to pass Desktop feature flags'
+    ).toEqual(['feature-flag', 'list-feature-flags'])
   })
 
   it('lets user-typed --feature-flag survive filterUnsupportedArgs', () => {
@@ -263,6 +272,19 @@ describe('getComfyArgsSchema', () => {
     clearSchemaCache(installationId)
     mockedExecFile.mockReset()
     mockedReadGitHead.mockReset()
+  })
+
+  it("allows ComfyUI's --help 60 seconds before giving up", async () => {
+    mockHelpOutput(() => SAMPLE_HELP)
+
+    await getComfyArgsSchema('python', 'main.py', '.', installationId)
+
+    expect(mockedExecFile).toHaveBeenCalledWith(
+      'python',
+      ['-s', 'main.py', '--help'],
+      expect.objectContaining({ timeout: 60_000 }),
+      expect.any(Function)
+    )
   })
 
   it('reuses a schema for one commit and refreshes it when the checkout changes', async () => {
@@ -348,6 +370,106 @@ describe('validateArgs', () => {
   })
 })
 
+describe('dropValuelessArgs', () => {
+  const schema: ComfyArgsSchema = {
+    args: [
+      { name: 'cuda-device', flag: '--cuda-device', help: '', type: 'value', category: 'gpuVram' },
+      { name: 'listen', flag: '--listen', help: '', type: 'optional-value', category: 'network' },
+      { name: 'lowvram', flag: '--lowvram', help: '', type: 'boolean', category: 'gpuVram' },
+      {
+        name: 'extra-model-paths-config',
+        flag: '--extra-model-paths-config',
+        help: '',
+        type: 'multi-value',
+        category: 'paths'
+      }
+    ],
+    knownFlags: new Set(['cuda-device', 'listen', 'lowvram', 'extra-model-paths-config'])
+  }
+
+  it.each([
+    ['last with no value', ['--lowvram', '--cuda-device'], ['--lowvram']],
+    ['before another flag', ['--cuda-device', '--lowvram'], ['--lowvram']],
+    ['with an empty inline value', ['--cuda-device=', '--lowvram'], ['--lowvram']]
+  ])('drops a flag that needs a value %s', (_case, args, kept) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(
+        dropValuelessArgs(args, schema),
+        'a bare --cuda-device makes argparse exit; an empty one hides every GPU'
+      ).toEqual(kept)
+      expect(warn, 'the app log names what was dropped').toHaveBeenCalledWith(
+        expect.stringContaining('--cuda-device')
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it.each([
+    [['--tls-keyfile', '--tls-certfile', 'c.pem']],
+    [['--tls-keyfile', 'k.pem', '--tls-certfile']]
+  ])(
+    'keeps a TLS flag with no value, so ComfyUI refuses to start instead of serving plain HTTP: %j',
+    (args) => {
+      const tls =
+        parseHelpOutput(`usage: main.py [-h] [--tls-keyfile TLS_KEYFILE] [--tls-certfile TLS_CERTFILE]
+
+options:
+  --tls-keyfile TLS_KEYFILE
+                        Path to TLS (SSL) key file.
+  --tls-certfile TLS_CERTFILE
+                        Path to TLS (SSL) certificate file.
+`)
+      expect(tls.args.map((a) => a.type)).toEqual(['value', 'value'])
+      expect(dropValuelessArgs(args, tls), 'ComfyUI enables TLS only with both files').toEqual(args)
+    }
+  )
+
+  it('drops a --feature-flag with no value and keeps every repeat that has its KEY[=VALUE]', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(
+        dropValuelessArgs(
+          ['--feature-flag', 'a=1', '--feature-flag', 'b', '--feature-flag', '--port', '8188'],
+          parseHelpOutput(FEATURE_FLAG_HELP)
+        ),
+        'a bare --feature-flag makes argparse exit: "expected one argument"'
+      ).toEqual(['--feature-flag', 'a=1', '--feature-flag', 'b', '--port', '8188'])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('keeps a bare variadic flag, which may take zero values', () => {
+    const fast = parseHelpOutput(`usage: main.py [-h] [--fast [FAST ...]] [--lowvram]
+
+options:
+  --fast [FAST ...]     Enable fast optimisations; with no arguments, all of them.
+  --lowvram             Use less VRAM.
+`)
+    expect(
+      dropValuelessArgs(['--fast', '--lowvram'], fast),
+      '--fast with no values is how ComfyUI enables every fast optimisation'
+    ).toEqual(['--fast', '--lowvram'])
+  })
+
+  it('keeps flags that have their value, optional values and booleans', () => {
+    const args = [
+      '--cuda-device',
+      '0',
+      '--cuda-device=1',
+      '--listen',
+      '--lowvram',
+      '--extra-model-paths-config',
+      'a.yaml',
+      '--cuda-device',
+      './cuda-device'
+    ]
+    expect(dropValuelessArgs(args, schema)).toEqual(args)
+  })
+})
+
 describe('filterUnsupportedArgs', () => {
   it('removes unsupported flags and their values', () => {
     const schema = parseHelpOutput(SAMPLE_HELP)
@@ -380,6 +502,14 @@ describe('filterUnsupportedArgs', () => {
       '--use-ck-attention',
       '--enable-manager'
     ])
+  })
+
+  it('drops --list-feature-flags, which prints the flag registry and exits instead of starting ComfyUI', () => {
+    const filtered = filterUnsupportedArgs(
+      ['--list-feature-flags', '--feature-flag', 'a=1', '--enable-manager'],
+      parseHelpOutput(FEATURE_FLAG_HELP)
+    )
+    expect(filtered).toEqual(['--feature-flag', 'a=1', '--enable-manager'])
   })
 
   it('does not consume next token when skipping --unknown=value', () => {

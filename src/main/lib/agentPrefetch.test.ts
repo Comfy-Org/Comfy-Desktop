@@ -3,9 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const harness = vi.hoisted(() => ({
   records: new Map<string, Record<string, unknown>>(),
   betaEnabled: true,
+  agentEnabled: true,
   mirrors: { pypiMirror: undefined as string | undefined, useChineseMirrors: false },
   answers: new Map<string, unknown>(),
   registry: [] as { key: string; args: string[] }[],
+  campaignRecords: {} as Record<string, unknown>,
+  campaignReads: [] as unknown[],
   idClass: 'machine_derived',
   runs: [] as { request: unknown; finish: (report: unknown) => void; done?: boolean }[],
   busy: false,
@@ -26,11 +29,16 @@ vi.mock('../installations', () => ({
 
 vi.mock('../settings', () => ({
   getMirrorConfig: () => harness.mirrors,
-  peekBetaFeaturesEnabled: () => harness.betaEnabled
+  peekBetaFeaturesEnabled: () => harness.betaEnabled,
+  peekAgentEnabled: () => harness.agentEnabled
 }))
 
 vi.mock('./coreBetaCampaignFlags', () => ({
-  getCoreBetaCampaigns: async () => ({ registry: harness.registry, answers: harness.answers })
+  getCoreBetaCampaigns: async (opts: unknown) => {
+    harness.campaignReads.push(opts)
+    return { registry: harness.registry, answers: harness.answers }
+  },
+  readCampaignRecords: () => harness.campaignRecords
 }))
 
 vi.mock('./deviceId', () => ({ getIdClass: () => harness.idClass }))
@@ -79,8 +87,12 @@ const REPORT = {
   elapsedMs: 5,
   downloadsStarted: 2,
   downloadsFinished: 1,
+  downloadedBytes: 51_800_474,
+  fetchMs: 3,
   errorTail: 'error: Failed to download',
-  uvVersion: '0.13.4'
+  uvVersion: '0.13.4',
+  wheelsStaged: 1,
+  wheelsNotStaged: 1
 }
 
 const request = (signature: string): PrefetchRequest => ({
@@ -112,9 +124,12 @@ beforeEach(() => {
   vi.spyOn(telemetry, 'emit').mockImplementation((() => {}) as unknown as typeof telemetry.emit)
   harness.records = new Map([['a', { id: 'a', installPath: '/a' }]])
   harness.betaEnabled = true
+  harness.agentEnabled = true
   harness.mirrors = { pypiMirror: undefined, useChineseMirrors: false }
   harness.answers = new Map()
   harness.registry = [{ key: 'agent', args: ['--enable-agent'] }]
+  harness.campaignRecords = {}
+  harness.campaignReads = []
   harness.idClass = 'machine_derived'
   harness.runs = []
   harness.busy = false
@@ -141,9 +156,13 @@ describe('startAgentPrefetch', () => {
         elapsed_ms: 5,
         downloads_started: 2,
         downloads_finished: 1,
+        downloaded_bytes: 51_800_474,
+        fetch_ms: 3,
         error_tail: 'error: Failed to download',
         index: 'pypi',
-        uv_version: '0.13.4'
+        uv_version: '0.13.4',
+        wheels_staged: 1,
+        wheels_not_staged: 1
       }
     ])
   })
@@ -193,6 +212,43 @@ describe('prefetchEnrolledAgents', () => {
       ]
     ])
     harness.plannable = new Set(['/a', '/b'])
+  })
+
+  it("downloads a member's campaign override from the live answers after the campaign stops enrolling", async () => {
+    harness.records = new Map([['a', { id: 'a', installPath: '/a' }]])
+    harness.answers = new Map([['agent', { ...ENROL, enrol: false }]])
+    harness.campaignRecords = { agent: { '--enable-agent': { epoch: 1, enrolledAt: Date.now() } } }
+
+    const done = prefetchEnrolledAgents()
+    await vi.waitFor(() => expect(harness.runs).toHaveLength(1))
+    harness.runs[0]!.finish(null)
+    await done
+
+    expect(harness.campaignReads).toEqual([{ live: true, betaEnabled: true }])
+    expect(harness.runs[0]!.request).toMatchObject({ signature: 'comfy-agent==0.1.0rc3' })
+  })
+
+  it('downloads for an enrolled agent with beta features off, reading the beta-off scope', async () => {
+    harness.records = new Map([['a', { id: 'a', installPath: '/a' }]])
+    harness.answers = new Map([['agent', ENROL]])
+    harness.betaEnabled = false
+
+    const done = prefetchEnrolledAgents()
+    await vi.waitFor(() => expect(harness.runs).toHaveLength(1))
+    harness.runs[0]!.finish(null)
+    await done
+
+    expect(harness.campaignReads).toEqual([{ live: true, betaEnabled: false }])
+  })
+
+  it('downloads nothing, and reads no campaign, when the Comfy Agent setting is off', async () => {
+    harness.answers = new Map([['agent', ENROL]])
+    harness.plannable = new Set()
+    harness.agentEnabled = false
+
+    await prefetchEnrolledAgents()
+
+    expect(harness.campaignReads).toEqual([])
   })
 
   it('downloads for every install that can take the agent, one install at a time', async () => {
@@ -345,13 +401,6 @@ describe('prefetchEnrolledAgents', () => {
       () => {
         harness.answers = new Map([['agent', ENROL]])
         harness.registry = [{ key: 'agent', args: ['--enable-assets'] }]
-      }
-    ],
-    [
-      'beta features are off',
-      () => {
-        harness.answers = new Map([['agent', ENROL]])
-        harness.betaEnabled = false
       }
     ]
   ])('downloads nothing when %s', async (_label, arrange) => {

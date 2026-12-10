@@ -1,13 +1,17 @@
 import * as mainTelemetry from '../lib/telemetry'
 import type { TelemetryContext } from '../lib/telemetry'
+import { pageTestPropertiesOf } from './pageTest'
+import type { PageTestGroup } from './pageTest'
+import { isPartnerRefusal } from './partnerRefusal'
 
 export const RUN_FINISHED_EVENT = 'comfy.desktop.apps.run_finished'
 export const SETUP_EVENT = 'comfy.desktop.apps.setup'
-export const COMFYUI_EXITED = 'comfyui_exited'
+const COMFYUI_EXITED = 'comfyui_exited'
 const BLOCKED_BRANCH = 'ExecutionBlocked'
 
 const MAX_RUNS = 200
 const MAX_EARLY_RUNS = 50
+const MAX_CONTINUED_RUNS = 50
 const CLASS_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
 const DOTTED_NAME = /^[A-Za-z_][A-Za-z0-9_.]{0,255}$/
 const RUN_ENDS: Readonly<Record<string, RunOutcome>> = {
@@ -16,23 +20,33 @@ const RUN_ENDS: Readonly<Record<string, RunOutcome>> = {
   execution_interrupted: 'cancelled'
 }
 
-export type RunOutcome = 'success' | 'failed' | 'cancelled'
+export type RunOutcome = 'success' | 'failed' | 'cancelled' | 'refused'
 export type SetupStage = 'install' | 'start'
+export type LostRunReason = 'comfyui_crashed' | 'comfyui_stopped' | 'unknown'
 
 export interface RunEnd {
   outcome: RunOutcome
   errorClass?: string
+  lost?: LostRunReason
   at: number
   startedAt?: number
 }
 
+type RunEnding = Pick<RunEnd, 'outcome' | 'errorClass'>
+
 interface Run {
   buildId: string
   appId: string | null
+  pageTest: PageTestGroup | null
+  continues: boolean
   submittedAt: number
+  queueNumber?: number
   startedAt?: number
   heardEnd?: RunEnd
+  pageEnd?: RunOutcome
 }
+
+type RunLabels = Pick<Run, 'appId' | 'pageTest'>
 
 interface EarlyRun {
   startedAt?: number
@@ -41,6 +55,22 @@ interface EarlyRun {
 
 const runs = new Map<string, Run>()
 const earlyRuns = new Map<string, EarlyRun>()
+const continuedRuns = new Map<string, RunLabels>()
+const runWatchers = new Set<() => void>()
+let runLost: (promptId: string, reason: LostRunReason) => void = () => {}
+
+function runsChanged(): void {
+  for (const watcher of runWatchers) watcher()
+}
+
+export function onRunsChanged(watcher: () => void): () => void {
+  runWatchers.add(watcher)
+  return () => runWatchers.delete(watcher)
+}
+
+export function onRunLost(watcher: (promptId: string, reason: LostRunReason) => void): void {
+  runLost = watcher
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -59,8 +89,8 @@ function wholeSeconds(ms: number): number {
   return Math.max(0, Math.round(ms / 1000))
 }
 
-function appIdOf(appId: string | null): TelemetryContext {
-  return appId ? { app_id: appId } : {}
+function appIdOf(appId: string | null, pageTest: PageTestGroup | null): TelemetryContext {
+  return appId ? { app_id: appId, ...pageTestPropertiesOf(pageTest) } : {}
 }
 
 export function errorClassOf(exceptionType: unknown): string | undefined {
@@ -73,6 +103,14 @@ export function errorClassOf(exceptionType: unknown): string | undefined {
     .replace(/_+/g, '_')
     .replace(/^_|_$/g, '')
     .toLowerCase()
+}
+
+function errorEndingOf(data: Record<string, unknown>): RunEnding {
+  const errorClass = errorClassOf(data['exception_type'])
+  return {
+    outcome: isPartnerRefusal(data['exception_message']) ? 'refused' : 'failed',
+    ...(errorClass ? { errorClass } : {})
+  }
 }
 
 function timeOf(data: Record<string, unknown>, now: number): number {
@@ -89,23 +127,52 @@ function timesOf(run: Run, end: RunEnd): TelemetryContext {
   }
 }
 
-function sendRunFinished(run: Run, end: RunEnd): void {
+function captureRunFinished(properties: TelemetryContext): boolean {
   try {
-    mainTelemetry.capture(RUN_FINISHED_EVENT, {
-      ...appIdOf(run.appId),
-      where: 'local',
-      outcome: end.outcome,
-      ...timesOf(run, end),
-      ...(end.errorClass ? { error_class: end.errorClass } : {})
-    })
-  } catch {}
+    return mainTelemetry.capture(RUN_FINISHED_EVENT, properties)
+  } catch {
+    return false
+  }
+}
+
+function sendPageEnd(run: RunLabels, outcome: RunOutcome): boolean {
+  return captureRunFinished({ ...appIdOf(run.appId, run.pageTest), where: 'local', outcome })
+}
+
+function sendRunFinished(promptId: string, run: Run, end: RunEnd): void {
+  if (run.continues && end.outcome === 'success') {
+    if (run.pageEnd) sendPageEnd(run, run.pageEnd)
+    else keepNewest(continuedRuns, promptId, run, MAX_CONTINUED_RUNS)
+    return
+  }
+  captureRunFinished({
+    ...appIdOf(run.appId, run.pageTest),
+    where: 'local',
+    outcome: end.outcome,
+    ...timesOf(run, end),
+    ...(end.errorClass ? { error_class: end.errorClass } : {})
+  })
+}
+
+export function pageEndedRun(promptId: string, appId: string, outcome: RunOutcome): boolean {
+  const run = runs.get(promptId)
+  if (run?.continues && run.appId === appId && !run.pageEnd) {
+    run.pageEnd = outcome
+    return true
+  }
+  const continued = continuedRuns.get(promptId)
+  if (continued?.appId !== appId) return false
+  continuedRuns.delete(promptId)
+  return sendPageEnd(continued, outcome)
 }
 
 export function finishRun(promptId: string, end: RunEnd): void {
   const run = runs.get(promptId)
   if (!run) return
   runs.delete(promptId)
-  sendRunFinished(run, end)
+  sendRunFinished(promptId, run, end)
+  if (end.lost) runLost(promptId, end.lost)
+  runsChanged()
 }
 
 export function finishHeardRun(promptId: string): void {
@@ -121,14 +188,26 @@ export function runAccepted(
   promptId: string,
   buildId: string,
   appId: string | null,
-  submittedAt: number
+  submittedAt: number,
+  queueNumber?: number,
+  pageTest: PageTestGroup | null = null,
+  continues = false
 ): void {
   if (runs.has(promptId)) return
   const early = earlyRuns.get(promptId)
   earlyRuns.delete(promptId)
-  const run: Run = { buildId, appId, submittedAt, startedAt: early?.startedAt }
+  const run: Run = {
+    buildId,
+    appId,
+    pageTest,
+    continues,
+    submittedAt,
+    queueNumber,
+    startedAt: early?.startedAt
+  }
   keepNewest(runs, promptId, run, MAX_RUNS)
   if (early?.end) finishRun(promptId, early.end)
+  else runsChanged()
 }
 
 function noteEarly(promptId: string, change: EarlyRun): void {
@@ -152,14 +231,16 @@ export function noteRunMessage(message: unknown, now = Date.now()): void {
   const at = timeOf(data, now)
   const run = runs.get(promptId)
   if (type === 'execution_start') {
-    if (run) run.startedAt ??= at
-    else noteEarly(promptId, { startedAt: at })
+    if (!run) noteEarly(promptId, { startedAt: at })
+    else if (run.startedAt === undefined) {
+      run.startedAt = at
+      runsChanged()
+    }
     return
   }
   const outcome = RUN_ENDS[type]
   if (!outcome || isBlockedBranch(type, data)) return
-  const errorClass = outcome === 'failed' ? errorClassOf(data['exception_type']) : undefined
-  const end: RunEnd = { outcome, at, ...(errorClass ? { errorClass } : {}) }
+  const end: RunEnd = { ...(type === 'execution_error' ? errorEndingOf(data) : { outcome }), at }
   if (!run) noteEarly(promptId, { end })
   else if (run.startedAt === undefined) run.heardEnd ??= end
   else finishRun(promptId, end)
@@ -185,19 +266,18 @@ export function runEndFromHistory(entry: unknown, now = Date.now()): RunEnd | nu
   const notices: unknown[] = Array.isArray(status['messages']) ? status['messages'] : []
   const messages = notices.filter((message) => !isBlockedNotice(message))
   const startedAt = messageTime(messages, 'execution_start')
-  const timed = (outcome: RunOutcome, type: string, errorClass?: string): RunEnd => ({
-    outcome,
+  const timed = (ending: RunEnding, type: string): RunEnd => ({
+    ...ending,
     at: messageTime(messages, type) ?? now,
-    ...(startedAt === undefined ? {} : { startedAt }),
-    ...(errorClass ? { errorClass } : {})
+    ...(startedAt === undefined ? {} : { startedAt })
   })
   if (messageOf(messages, 'execution_interrupted')) {
-    return timed('cancelled', 'execution_interrupted')
+    return timed({ outcome: 'cancelled' }, 'execution_interrupted')
   }
   const error = messageOf(messages, 'execution_error')
-  if (error) return timed('failed', 'execution_error', errorClassOf(error['exception_type']))
-  if (status['status_str'] === 'success') return timed('success', 'execution_success')
-  return status['status_str'] === 'error' ? timed('failed', 'execution_error') : null
+  if (error) return timed(errorEndingOf(error), 'execution_error')
+  if (status['status_str'] === 'success') return timed({ outcome: 'success' }, 'execution_success')
+  return status['status_str'] === 'error' ? timed({ outcome: 'failed' }, 'execution_error') : null
 }
 
 export function runsOn(buildId: string): string[] {
@@ -208,6 +288,24 @@ export function unstartedRunsOn(buildId: string): string[] {
   return runsOn(buildId).filter((promptId) => runs.get(promptId)?.startedAt === undefined)
 }
 
+export function busyAppOn(buildId: string, askingAppId: string | null = null): string | null {
+  const onBuild = [...runs.values()].filter(
+    (run): run is Run & { appId: string } => run.buildId === buildId && run.appId !== null
+  )
+  const working = onBuild.find((run) => run.startedAt !== undefined)
+  if (working) return working.appId === askingAppId ? null : working.appId
+  const queue = inQueueOrder(onBuild)
+  const asking = queue.findIndex((run) => run.appId === askingAppId)
+  const [firstInQueue] = asking === -1 ? queue : queue.slice(0, asking)
+  return firstInQueue?.appId ?? null
+}
+
+function inQueueOrder<T extends Run>(queued: T[]): T[] {
+  const numbered = queued.every((run) => run.queueNumber !== undefined)
+  const place = (run: T): number => (numbered ? (run.queueNumber ?? 0) : run.submittedAt)
+  return [...queued].sort((a, b) => place(a) - place(b))
+}
+
 export function isFollowing(promptId: string): boolean {
   return runs.has(promptId)
 }
@@ -216,9 +314,13 @@ export function buildsWithRuns(): string[] {
   return [...new Set([...runs.values()].map((run) => run.buildId))]
 }
 
-export function failRunsOn(buildId: string, errorClass: string, now = Date.now()): void {
+export function lostRun(reason: LostRunReason): Omit<RunEnd, 'at'> {
+  return { outcome: 'failed', errorClass: COMFYUI_EXITED, lost: reason }
+}
+
+export function failRunsOn(buildId: string, reason: LostRunReason, now = Date.now()): void {
   for (const promptId of runsOn(buildId)) {
-    settleRun(promptId, null, { outcome: 'failed', errorClass, at: now })
+    settleRun(promptId, null, { ...lostRun(reason), at: now })
   }
 }
 
@@ -228,21 +330,26 @@ export interface SetupStep {
   cancelled(): void
 }
 
-function sendSetup(stage: SetupStage, appId: string | null, extra: TelemetryContext): void {
+function sendSetup(stage: SetupStage, labels: TelemetryContext, extra: TelemetryContext): void {
   try {
-    mainTelemetry.capture(SETUP_EVENT, { ...appIdOf(appId), stage, ...extra })
+    mainTelemetry.capture(SETUP_EVENT, { ...labels, stage, ...extra })
   } catch {}
 }
 
-export function setupStarted(stage: SetupStage, appId: string | null): SetupStep {
+export function setupStarted(
+  stage: SetupStage,
+  appId: string | null,
+  pageTest: PageTestGroup | null = null
+): SetupStep {
   const startedAt = Date.now()
+  const labels = appIdOf(appId, pageTest)
   let ended = false
-  sendSetup(stage, appId, { outcome: 'started' })
+  sendSetup(stage, labels, { outcome: 'started' })
   const end = (extra: TelemetryContext | null): void => {
     if (ended) return
     ended = true
     if (!extra) return
-    sendSetup(stage, appId, { ...extra, seconds: wholeSeconds(Date.now() - startedAt) })
+    sendSetup(stage, labels, { ...extra, seconds: wholeSeconds(Date.now() - startedAt) })
   }
   return {
     finished: () => end({ outcome: 'finished' }),
@@ -252,6 +359,9 @@ export function setupStarted(stage: SetupStage, appId: string | null): SetupStep
 }
 
 export function _resetForTest(): void {
+  runWatchers.clear()
+  runLost = () => {}
   runs.clear()
   earlyRuns.clear()
+  continuedRuns.clear()
 }

@@ -4,11 +4,28 @@ import path from 'path'
 import { execFile } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import * as settings from '../settings'
-import { VALID_PIP_NAME, installFilteredRequirementsDetailed, runUvPipDetailed } from './pip'
+import * as telemetry from './telemetry'
+import {
+  VALID_PIP_NAME,
+  getPipIndexArgs,
+  installFilteredRequirementsDetailed,
+  runUvPipDetailed
+} from './pip'
 import type { UvPipResult } from './pip'
 import { getActivePythonPath, getActiveUvPath } from './pythonEnv'
+import { findSitePackages } from '../sources/standalone/envPaths'
 import type { InstallationRecord } from '../installations'
 import { stripAnsi } from './stderrTail'
+import {
+  clearWheelhouse,
+  findLinksArgs,
+  indexUrlsFromArgs,
+  isStagedPin,
+  parseSelectedWheels,
+  stageWheels,
+  stagedPins
+} from './agentWheelhouse'
+import type { StageResult } from './agentWheelhouse'
 import {
   FRONTEND_PACKAGE,
   agentGoBehindAgent,
@@ -25,7 +42,8 @@ import {
   parseInstalled,
   parseAgentRequirementsOverride,
   pinsOverBareLines,
-  placeholderAgentFloor
+  placeholderAgentFloor,
+  withAgentGoExtra
 } from './agentRequirementsOverride'
 import type {
   AgentOverrideState,
@@ -146,28 +164,36 @@ async function goneWithin(pid: number, ms: number): Promise<boolean> {
 export async function reapOrphanedAgentUv(installPath: string): Promise<void> {
   if (process.platform === 'win32') return
   const names = await fs.promises.readdir(installPath).catch((): string[] => [])
-  await Promise.all(
+  const reaped = await Promise.all(
     names
       .filter((entry) => entry.startsWith(UV_RECORD_PREFIX))
       .map((name) => reapRecord(path.join(installPath, name)))
   )
+  const killed = reaped.filter(Boolean).length
+  if (killed === 0) return
+  try {
+    telemetry.emit('comfy.desktop.agent_requirements_orphan_reaped', { killed })
+  } catch {}
 }
 
-async function reapRecord(record: string): Promise<void> {
+async function reapRecord(record: string): Promise<boolean> {
   let keep = false
+  let killed = false
   try {
     const { pid, startedAt } = JSON.parse(await fs.promises.readFile(record, 'utf-8'))
     const valid = Number.isInteger(pid) && pid > 1 && Number.isFinite(startedAt)
-    if (valid && runningOwnUv.has(pid)) return
+    if (valid && runningOwnUv.has(pid)) return false
     const fresh = valid && Date.now() - startedAt < RECORD_MAX_AGE_MS
     const identity = fresh ? await recordedUvIdentity(pid, startedAt) : 'other'
     keep = identity === 'unknown'
     if (identity === 'match') {
       killGroup(pid)
       keep = !(await goneWithin(pid, FORCE_STOP_TIMEOUT_MS))
+      killed = !keep
     }
   } catch {}
   if (!keep) await fs.promises.rm(record, { force: true }).catch(() => {})
+  return killed
 }
 
 type InstallOutcome =
@@ -274,7 +300,7 @@ async function runBoundedInstall(
     sendOutput,
     uvAbort.signal,
     settings.getMirrorConfig(),
-    extraArgs,
+    [...(extraArgs ?? []), ...findLinksArgs(plan.installPath)],
     (proc) => {
       uvProc = proc
       recordUv(proc, plan.installPath)
@@ -368,12 +394,52 @@ function uvErrorSection(output: string): string | null {
   return start === -1 ? null : lines.slice(start).join('\n').trim()
 }
 
-function cannotDownload(result: CachedResult): boolean {
+function cannotDownload(result: CachedResult): 'no_solution' | 'other' | false {
   if (!result.online || result.report.outcome !== 'exited') return false
+  if (NO_SOLUTION.test(stripAnsi(result.output))) return 'no_solution'
   const error = uvErrorSection(result.output)
-  return (
-    NO_SOLUTION.test(stripAnsi(result.output)) || (error !== null && !DOWNLOAD_FAILED.test(error))
+  return error !== null && !DOWNLOAD_FAILED.test(error) ? 'other' : false
+}
+
+const CACHE_PURGE_TIMEOUT_MS = 30_000
+
+const INVALID_WHEEL = /The wheel is invalid/
+
+const WHEEL_FILE = /(?:^|[\s`'"(/\\])([A-Za-z0-9][A-Za-z0-9._]*)-\d[^-\s]*-[^\s:()]+\.whl\b/
+
+export function invalidCachedWheel(output: string): string | null {
+  const lines = stripAnsi(output).split(/\r?\n/)
+  const at = lines.findIndex((line) => INVALID_WHEEL.test(line))
+  if (at === -1) return null
+  for (let i = at; i >= 0; i--) {
+    const name = lines[i]!.match(WHEEL_FILE)?.[1]
+    if (name === undefined) continue
+    const pkg = normalizePackageName(name)
+    return VALID_PIP_NAME.test(pkg) ? pkg : null
+  }
+  return null
+}
+
+async function purgeCachedPackage(
+  plan: AgentRequirementsInstall,
+  pkg: string,
+  sendOutput: (text: string) => void,
+  signal?: AbortSignal
+): Promise<boolean> {
+  sendOutput(`\nuv's cached copy of ${pkg} is damaged; removing it so it downloads again\n`)
+  const deadline = AbortSignal.timeout(CACHE_PURGE_TIMEOUT_MS)
+  const cleaned = await runUvPipDetailed(
+    plan.uvPath,
+    ['cache', 'clean', pkg],
+    plan.installPath,
+    () => {},
+    signal ? AbortSignal.any([signal, deadline]) : deadline
+  ).then(
+    ({ code }) => code === 0,
+    () => false
   )
+  telemetry.emit('comfy.desktop.agent_requirements_cache_purged', { package: pkg, cleaned })
+  return cleaned && !signal?.aborted
 }
 
 export type Deferral = 'agent' | 'update'
@@ -385,27 +451,54 @@ export async function installAgentRequirements(
   override?: unknown,
   overrideState: AgentOverrideState | null = null,
   onDeferred?: (request: PrefetchRequest, deferral: Deferral) => void,
-  onCoreFailed?: (report: InstallReport) => void
+  onCoreFailed?: (report: InstallReport) => void,
+  onCacheRescued?: (step: 'core' | 'override') => void
 ): Promise<OverrideDecision | undefined> {
   sendOutput('\nInstalling agent requirements…\n')
   let onlineLeft = ONLINE_BUDGET_MS
+  let purged = false
+  const purgeOnce = async (output: string): Promise<boolean> => {
+    if (purged || signal?.aborted) return false
+    const pkg = invalidCachedWheel(output)
+    if (pkg === null) return false
+    purged = true
+    return purgeCachedPackage(plan, pkg, sendOutput, signal)
+  }
   const run: CachedRun = async (reqPath, tempName, constraints, network = true) => {
+    const withGo = reqPath === plan.reqPath ? await writeCoreWithAgentGo(plan, tempName) : null
+    try {
+      return await runSource(withGo ?? reqPath, reqPath, tempName, constraints, network)
+    } finally {
+      if (withGo) await fs.promises.unlink(withGo).catch(() => {})
+    }
+  }
+  const runSource = async (
+    source: string,
+    reqPath: string,
+    tempName: string,
+    constraints: { name: string; text: string } | undefined,
+    network: boolean
+  ): Promise<CachedResult> => {
     const extraArgs = constraints ? ['--constraint', constraints.name] : []
     const cacheHoldsAll = (): Promise<BoundedResult> =>
-      checkCache(plan, reqPath, tempName, CACHE_CHECK_TIMEOUT_MS, () => {}, signal, extraArgs)
+      checkCache(plan, source, tempName, CACHE_CHECK_TIMEOUT_MS, () => {}, signal, extraArgs)
     const fromCache = (output = sendOutput): Promise<BoundedResult> =>
-      runBoundedInstall(plan, reqPath, tempName, OFFLINE_TIMEOUT_MS, output, signal, {
+      runBoundedInstall(plan, source, tempName, OFFLINE_TIMEOUT_MS, output, signal, {
         extraArgs: [OFFLINE, ...extraArgs]
       })
-    const checked = await cacheHoldsAll()
-    const cached = checked.ok ? await fromCache(() => {}) : checked
+    const fromCacheQuietly = async (): Promise<BoundedResult> => {
+      const checked = await cacheHoldsAll()
+      return checked.ok ? fromCache(() => {}) : checked
+    }
+    const first = await fromCacheQuietly()
+    const cached = !first.ok && (await purgeOnce(first.output)) ? await fromCacheQuietly() : first
     if (cached.ok || signal?.aborted || !network || onlineLeft <= 0) {
       return { ...cached, online: false }
     }
     const startedAt = Date.now()
     const fetched = await fetchForLaunch(
       plan,
-      reqPath,
+      source,
       constraints?.text,
       onlineLeft,
       sendOutput,
@@ -416,6 +509,7 @@ export async function installAgentRequirements(
       const late =
         fetched.stage === 'fetch' && fetched.run.report.outcome === 'timed_out' && !signal?.aborted
       const retried = late && (await cacheHoldsAll()).ok ? await fromCache() : null
+      if (retried?.ok) onCacheRescued?.(reqPath === plan.reqPath ? 'core' : 'override')
       return retried?.ok ? { ...retried, online: true } : { ...fetched.run, online: true }
     }
     if (fetched.kind !== 'fetched') {
@@ -446,8 +540,8 @@ export async function installAgentRequirements(
         ? []
         : [
             floor && floorQueued && floor.coreText === coreText
-              ? { text: coreText, constraints: floor.agentFloor }
-              : { text: coreText }
+              ? { text: withAgentGoExtra(coreText), constraints: floor.agentFloor }
+              : { text: withAgentGoExtra(coreText) }
           ]),
       ...(overrideStep ? [overrideStep] : [])
     ]
@@ -507,6 +601,22 @@ export async function installAgentRequirements(
   return retried
 }
 
+async function writeCoreWithAgentGo(
+  plan: AgentRequirementsInstall,
+  tempName: string
+): Promise<string | null> {
+  try {
+    const coreText = await fs.promises.readFile(plan.reqPath, 'utf-8')
+    const withGo = withAgentGoExtra(coreText)
+    if (withGo === coreText) return null
+    const at = path.join(plan.installPath, tempName.replace(/\.txt$/, '') + '-core.txt')
+    await fs.promises.writeFile(at, withGo, 'utf-8')
+    return at
+  } catch {
+    return null
+  }
+}
+
 async function installedPlaceholderFloor(
   plan: AgentRequirementsInstall,
   signal?: AbortSignal
@@ -536,7 +646,7 @@ async function runCore(
   try {
     await fs.promises.writeFile(at, floor.constraints, { encoding: 'utf-8', flag: 'wx' })
     sendOutput(
-      `Replacing the placeholder ${floor.placeholder} with a released agent: ComfyUI's agent requirements name the agent without a version\n`
+      `Replacing the ${floorKind(floor)} ${floor.placeholder} with a released agent: ComfyUI's agent requirements name the agent without a version\n`
     )
     floored = await run(plan.reqPath, tempName, { name, text: floor.constraints })
   } catch {
@@ -551,6 +661,10 @@ async function runCore(
     `Couldn't install a released agent over ${floor.placeholder}; installing ComfyUI's agent requirements as listed\n`
   )
   return { result: await asListed(), floor: floorFailure(floored) }
+}
+
+function floorKind(floor: PlaceholderFloor): string {
+  return floor.prerelease ? 'pre-release' : 'placeholder'
 }
 
 function floorFailure(floored: CachedResult): FloorOutcome {
@@ -595,7 +709,38 @@ async function checkCache(
   const check = await runBoundedInstall(plan, reqPath, tempName, timeoutMs, output, signal, {
     extraArgs: [OFFLINE, '--dry-run', ...extraArgs]
   })
-  return { ...check, ok: check.ok && !WOULD_DOWNLOAD.test(check.output) }
+  if (!check.ok || !WOULD_DOWNLOAD.test(check.output)) return check
+  const staged = stagedPins(plan.installPath)
+  const planned = check.output
+    .split(/\r?\n/)
+    .flatMap((line) => line.match(DRY_RUN_ADDED)?.[1] ?? [])
+  const remote = planned.filter((pin) => !isStagedPin(staged, pin))
+  if (remote.length === planned.length) return { ...check, ok: false }
+  if (remote.length === 0) return check
+  const restName = `${tempName}-unstaged.txt`
+  const restPath = path.join(plan.installPath, restName)
+  await fs.promises.writeFile(restPath, remote.join('\n') + '\n', 'utf-8')
+  try {
+    const rest = await runBoundedInstall(
+      plan,
+      restPath,
+      `${tempName}-unstaged-filtered.txt`,
+      timeoutMs,
+      () => {},
+      signal,
+      {
+        extraArgs: [
+          OFFLINE,
+          '--dry-run',
+          ...(extraArgs.includes('--no-deps') ? [] : ['--no-deps']),
+          ...extraArgs
+        ]
+      }
+    )
+    return { ...check, ok: rest.ok && !WOULD_DOWNLOAD.test(rest.output) }
+  } finally {
+    await fs.promises.unlink(restPath).catch(() => {})
+  }
 }
 
 async function tryOverride(
@@ -640,9 +785,9 @@ async function tryOverride(
     })
     if (signal?.aborted) return { decision: 'reverted', reason: 'install_failed', pins }
     if (!installed.ok) {
-      return cannotDownload(installed)
-        ? revertOnInstall(sendOutput, pins, installed.report)
-        : deferOverride(sendOutput, pins, installed.report)
+      const cause = cannotDownload(installed)
+      if (!cause) return deferOverride(sendOutput, pins, installed.report)
+      return revertOnInstall(sendOutput, pins, installed.report, cause === 'no_solution')
     }
   } catch {
     return revertOnInstall(sendOutput, pins)
@@ -798,7 +943,9 @@ async function preparePrefetch(
       const ready = await prepareOverride(plan, parsed.pins, state, signal, true)
       if (ready.kind === 'ready') {
         const { coreText, text, constraints, listed } = ready
-        const core = coreFileInstalled(coreText, listed) ? [] : [{ text: coreText }]
+        const core = coreFileInstalled(coreText, listed)
+          ? []
+          : [{ text: withAgentGoExtra(coreText) }]
         return {
           plan,
           steps: [...core, { text, constraints }],
@@ -808,7 +955,7 @@ async function preparePrefetch(
       }
     }
     const text = await fs.promises.readFile(plan.reqPath, 'utf-8')
-    return { plan, steps: [{ text }], signature: 'core', eager: true }
+    return { plan, steps: [{ text: withAgentGoExtra(text) }], signature: 'core', eager: true }
   } catch {
     return null
   }
@@ -828,17 +975,42 @@ function deferOverride(
 function revertOnInstall(
   sendOutput: (text: string) => void,
   pins: OverridePins,
-  install?: InstallReport
+  install?: InstallReport,
+  noSolution = false
 ): OverrideDecision {
   sendOutput(
-    `agent version override ${overrideSignature(pins)} did not install; using ComfyUI's versions\n`
+    `agent version override ${overrideSignature(pins)} ${noSolution ? 'found no solution' : 'did not install'}; using ComfyUI's versions\n`
   )
-  return { decision: 'reverted', reason: 'install_failed', pins, ...(install ? { install } : {}) }
+  const reason = noSolution ? 'resolve_failed' : 'install_failed'
+  return { decision: 'reverted', reason, pins, ...(install ? { install } : {}) }
 }
 
 const FRONTEND_RESTORE_TIMEOUT_MS = 60_000
 
-export async function restoreCoreFrontend(
+const FRONTEND_BACKUP_PREFIX = '.launch-frontend-backup-'
+const FRONTEND_MODULE = FRONTEND_PACKAGE.replace(/-/g, '_')
+const isFrontendDistInfo = (entry: string): boolean =>
+  entry.startsWith(`${FRONTEND_MODULE}-`) && entry.endsWith('.dist-info')
+const restoringInstalls = new Map<string, Promise<boolean>>()
+
+export function restoreCoreFrontend(
+  installation: InstallationRecord,
+  sendOutput: (text: string) => void,
+  signal?: AbortSignal
+): Promise<boolean> {
+  const running = restoringInstalls.get(installation.installPath)
+  if (running) {
+    sendOutput(`\nWaiting for another launch to finish putting ${FRONTEND_PACKAGE} back…\n`)
+    return running
+  }
+  const restore = restoreFrontendOnce(installation, sendOutput, signal).finally(() =>
+    restoringInstalls.delete(installation.installPath)
+  )
+  restoringInstalls.set(installation.installPath, restore)
+  return restore
+}
+
+async function restoreFrontendOnce(
   installation: InstallationRecord,
   sendOutput: (text: string) => void,
   signal?: AbortSignal
@@ -854,7 +1026,10 @@ export async function restoreCoreFrontend(
   if (version === null) return true
   const tag = attemptTag()
   const reqPath = path.join(installation.installPath, `.launch-frontend-restore-${tag}-src.txt`)
+  const backupDir = path.join(installation.installPath, `${FRONTEND_BACKUP_PREFIX}${tag}`)
   try {
+    await removeScratch(installation.installPath, (name) => name.startsWith(FRONTEND_BACKUP_PREFIX))
+    const savedFrom = await backUpFrontend(pythonPath, backupDir)
     await fs.promises.writeFile(reqPath, `${FRONTEND_PACKAGE}==${version}\n`, 'utf-8')
     sendOutput(`\nPutting ComfyUI's ${FRONTEND_PACKAGE}==${version} back…\n`)
     const restored = await runBoundedInstall(
@@ -872,11 +1047,45 @@ export async function restoreCoreFrontend(
       signal,
       { extraArgs: ['--no-deps'] }
     )
+    if (!restored.ok && savedFrom !== null) {
+      sendOutput(`Putting back any ${FRONTEND_PACKAGE} files the failed restore removed\n`)
+      await putBackMissingFiles(backupDir, savedFrom)
+    }
     return restored.ok
-  } catch {
+  } catch (err) {
+    console.warn('frontend restore: kept the installed frontend:', err)
     return false
   } finally {
     void fs.promises.unlink(reqPath).catch(() => {})
+    void fs.promises.rm(backupDir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+async function backUpFrontend(pythonPath: string, backupDir: string): Promise<string | null> {
+  const sitePackages = findSitePackages(path.dirname(path.dirname(pythonPath)))
+  if (sitePackages === null) return null
+  const listed = await fs.promises.readdir(sitePackages).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return []
+    throw err
+  })
+  const entries = listed.filter((entry) => entry === FRONTEND_MODULE || isFrontendDistInfo(entry))
+  if (entries.length === 0) return null
+  for (const entry of entries) {
+    await fs.promises.cp(path.join(sitePackages, entry), path.join(backupDir, entry), {
+      recursive: true
+    })
+  }
+  return sitePackages
+}
+
+async function putBackMissingFiles(backupDir: string, sitePackages: string): Promise<void> {
+  for (const entry of await fs.promises.readdir(backupDir)) {
+    await fs.promises
+      .cp(path.join(backupDir, entry), path.join(sitePackages, entry), {
+        recursive: true,
+        force: false
+      })
+      .catch((err: unknown) => console.warn(`frontend restore: could not put back ${entry}:`, err))
   }
 }
 
@@ -947,9 +1156,20 @@ export async function holdAgentPrefetch(installPath: string): Promise<() => void
 
 const UV_DOWNLOADING_LINE = /^\s*Downloading\s/
 const UV_DOWNLOADED_LINE = /^\s*Downloaded\s/
+const UV_DOWNLOADING_SIZE = /^\s*Downloading\s+\S+\s+\(([\d.]+)\s*(B|KiB|MiB|GiB)\)/
+const BYTES_PER_UNIT: Record<string, number> = { B: 1, KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3 }
 const DRY_RUN_ADDED = /^ \+ (\S+==\S+)$/
 const COMPILED_PIN = /^([A-Za-z0-9][\w.-]*)==(\S+)$/
 const WOULD_DOWNLOAD = /^Would download /m
+
+function downloadingBytes(output: string): number {
+  let bytes = 0
+  for (const line of output.split(/\r?\n/)) {
+    const match = line.match(UV_DOWNLOADING_SIZE)
+    if (match) bytes += Number(match[1]) * BYTES_PER_UNIT[match[2]!]!
+  }
+  return Math.round(bytes)
+}
 
 async function runPrefetch(
   request: PrefetchRequest,
@@ -958,6 +1178,8 @@ async function runPrefetch(
   const { plan } = request
   const startedAt = Date.now()
   let uvVersion: string | null = null
+  let wheelsStaged = 0
+  let wheelsNotStaged = 0
   const fetches: BoundedResult[] = []
   const lines = (pattern: RegExp): number =>
     fetches.flatMap((run) => run.output.split(/\r?\n/)).filter((line) => pattern.test(line)).length
@@ -967,21 +1189,33 @@ async function runPrefetch(
     elapsedMs: Date.now() - startedAt,
     downloadsStarted: lines(UV_DOWNLOADING_LINE),
     downloadsFinished: lines(UV_DOWNLOADED_LINE),
+    downloadedBytes: fetches.reduce((sum, run) => sum + downloadingBytes(run.output), 0),
+    fetchMs: fetches.reduce((sum, run) => sum + run.report.elapsedMs, 0),
     errorTail: run?.report.errorTail ?? null,
-    uvVersion
+    uvVersion,
+    wheelsStaged,
+    wheelsNotStaged
   })
   try {
     uvVersion = await readUvVersion(plan, signal)
     await removePrefetchFiles(plan.installPath)
     let cachedSteps = 0
     let declined = false
+    let pinned = 0
     for (const [index, step] of request.steps.entries()) {
       const left = (): number => Math.max(0, PREFETCH_TIMEOUT_MS - (Date.now() - startedAt))
       const fetched = await fetchStep(plan, step, `${PREFETCH_PREFIX}${attemptTag()}-${index}`, {
         eager: request.eager === true,
         signal,
         left,
-        mode: 'prefetch'
+        mode: 'prefetch',
+        onPins: (count) => {
+          pinned += count
+        },
+        onStaged: ({ staged, failed }) => {
+          wheelsStaged += staged.length
+          wheelsNotStaged += failed.length
+        }
       })
       if (fetched.kind === 'unlisted') return done(signal.aborted ? 'cancelled' : 'list_failed')
       if (fetched.kind === 'cached') cachedSteps++
@@ -994,6 +1228,7 @@ async function runPrefetch(
         return done(outcome === 'exited' ? exited : outcome, fetched.run)
       }
     }
+    if (pinned === 0) await clearWheelhouse(plan.installPath)
     if (cachedSteps === request.steps.length) return null
     const nothing = declined ? 'not_served' : 'nothing_missing'
     return done(fetches.length ? 'completed' : nothing, fetches.at(-1))
@@ -1030,13 +1265,17 @@ async function fetchStep(
     signal,
     left,
     mode,
-    output = () => {}
+    output = () => {},
+    onPins,
+    onStaged
   }: {
     eager: boolean
     signal: AbortSignal
     left: () => number
     mode: 'launch' | 'prefetch'
     output?: (text: string) => void
+    onPins?: (count: number) => void
+    onStaged?: (result: StageResult) => void
   }
 ): Promise<StepResult> {
   const srcPath = path.join(plan.installPath, `${tag}-src.txt`)
@@ -1123,6 +1362,7 @@ async function fetchStep(
     const unreachable = eager && !NO_SOLUTION.test(error) && DOWNLOAD_FAILED.test(error)
     return { kind: 'failed', stage: unreachable ? 'unreachable' : 'resolve', run: resolved }
   }
+  onPins?.(pins.length)
   if (pins.length === 0) return { kind: eager ? 'cached' : 'nothing' }
   await fs.promises.writeFile(pinsPath, pins.join('\n') + '\n', 'utf-8')
   if (eager) {
@@ -1136,6 +1376,10 @@ async function fetchStep(
       ['--no-deps', '--target', tag]
     )
     if (check.ok) return { kind: 'cached' }
+  }
+  if (mode === 'prefetch') {
+    const staged = await stageForPrefetch(plan, pinsPath, tag, left, signal)
+    if (staged) onStaged?.(staged)
   }
   const fetched = await runBoundedInstall(
     plan,
@@ -1155,6 +1399,44 @@ async function fetchStep(
 }
 
 const PIP_VERSION = /^[A-Za-z0-9][A-Za-z0-9.+!_-]*$/
+
+const STAGE_PLAN_TIMEOUT_MS = 2 * 60_000
+
+const UV_RESERVE_MS = 3 * 60_000
+
+async function stageForPrefetch(
+  plan: AgentRequirementsInstall,
+  pinsPath: string,
+  tag: string,
+  left: () => number,
+  signal: AbortSignal
+): Promise<StageResult | null> {
+  try {
+    const budget = left() - UV_RESERVE_MS
+    if (budget <= 0 || signal.aborted) return null
+    const planned = await runBoundedInstall(
+      plan,
+      pinsPath,
+      `${tag}-pins-plan.txt`,
+      Math.min(budget, STAGE_PLAN_TIMEOUT_MS),
+      () => {},
+      signal,
+      { extraArgs: ['--no-deps', '--dry-run', '-v', '--target', tag] }
+    )
+    if (!planned.ok) return null
+    const wheels = parseSelectedWheels(stripAnsi(planned.output))
+    if (wheels.length === 0) return null
+    const { pypiMirror, useChineseMirrors } = settings.getMirrorConfig()
+    const indexUrls = indexUrlsFromArgs(getPipIndexArgs(pypiMirror, useChineseMirrors))
+    return await stageWheels(plan.installPath, wheels, indexUrls, {
+      signal,
+      deadline: Date.now() + Math.max(0, left() - UV_RESERVE_MS)
+    })
+  } catch (err) {
+    console.warn('agent requirements: could not stage agent wheels:', err)
+    return null
+  }
+}
 
 async function fetchForLaunch(
   plan: AgentRequirementsInstall,

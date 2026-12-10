@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'events'
 import os from 'os'
 import type { InstallationRecord } from '../../installations'
+import type * as InstallFailureRecordModule from '../installFailureRecord'
 
 vi.mock('electron', () => ({
   app: {
@@ -44,6 +45,11 @@ vi.mock('../../installations', () => ({
   remove: vi.fn(async () => {})
 }))
 
+vi.mock('../installFailureRecord', async (importOriginal) => ({
+  ...(await importOriginal<typeof InstallFailureRecordModule>()),
+  hasInstallFailure: vi.fn((id: string) => id === 'retryable')
+}))
+
 import { enrichInstallationsForRenderer } from './registerInstallationHandlers'
 
 function installation(id: string, sourceId: string): InstallationRecord {
@@ -74,5 +80,20 @@ describe('enrichInstallationsForRenderer', () => {
       cloud: false,
       server: false
     })
+  })
+
+  it('marks a failed build that can be tried again, and tells the others to reinstall', () => {
+    const { enriched } = enrichInstallationsForRenderer([
+      { ...installation('retryable', 'standalone'), status: 'failed' },
+      { ...installation('older', 'standalone'), status: 'failed' }
+    ])
+    const [retryable, older] = enriched
+
+    expect(retryable).toMatchObject({
+      installFailureSaved: true,
+      statusTag: { style: 'danger', detail: 'errors.installFailedRetryDetail' }
+    })
+    expect(older).not.toHaveProperty('installFailureSaved')
+    expect(older).toMatchObject({ statusTag: { detail: 'errors.installFailedDetail' } })
   })
 })

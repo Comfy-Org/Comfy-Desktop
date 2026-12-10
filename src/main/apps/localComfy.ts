@@ -5,11 +5,13 @@ import type {
   ComfyDesktopLocalComfy,
   ComfyDesktopLocalDownload,
   ComfyDesktopLocalEvent
-} from '../../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { getEntryByInstallationId } from '../host/registry'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
 import { startManagedModelJob } from '../lib/comfyDownloadManager'
+import type { ModelJobHandle } from '../lib/comfyDownloadManager'
+import { isSecurePublicDownloadUrl } from '../lib/downloadUrlPolicy'
 import { probeQueue } from '../lib/comfyProcessRecord'
 import type { QueueAnswer } from '../lib/comfyProcessRecord'
 import { recordCrash } from '../lib/crashBuffer'
@@ -26,15 +28,16 @@ import {
   stopRunning
 } from '../lib/ipc/shared'
 import { COMFY_BOOT_TIMEOUT_MS } from '../lib/process'
-import { liveAppsPages } from './appsPages'
+import { appsPageAdmits, liveAppsPages } from './appsPages'
 import {
   _resetForTest as _resetLocalAppEventsForTest,
   buildsWithRuns,
-  COMFYUI_EXITED,
   failRunsOn,
   finishHeardRun,
   isFollowing,
+  lostRun,
   noteRunMessage,
+  onRunLost,
   runAccepted,
   runEndFromHistory,
   runsOn,
@@ -42,7 +45,7 @@ import {
   setupStarted,
   unstartedRunsOn
 } from './localAppEvents'
-import type { RunEnd, SetupStep } from './localAppEvents'
+import type { LostRunReason, RunEnd, SetupStep } from './localAppEvents'
 import {
   chooseInstallingBuild,
   chooseLocalBuild,
@@ -52,6 +55,7 @@ import {
   pickedBuild,
   runningPortOf,
   usableLocalBuilds,
+  usableLocalBuildsInAnyWorkspace,
   wantedVersion
 } from './localBuild'
 import type { LocalBuild, LocalChoice } from './localBuild'
@@ -63,10 +67,11 @@ import {
   UPLOAD_SUBFOLDER
 } from './localCalls'
 import type { LocalCall } from './localCalls'
-import { readModelRequest } from './localModelRequest'
+import { readModelRequest, readRunKey } from './localModelRequest'
 import type { ModelRequest } from './localModelRequest'
 import { createLocalRelay } from './localRelay'
 import type { LocalRelay } from './localRelay'
+import type { PageTestGroup } from './pageTest'
 
 export const LOCAL_EVENT_CHANNEL = 'apps-local:event'
 export const LOCAL_IDLE_STOP_MS = 10 * 60_000
@@ -104,14 +109,27 @@ interface ChosenBuild extends LocalBuild {
   installing: boolean
 }
 
+interface PageDownload {
+  url: string
+  run: string | null
+  document: number | null
+  job: ModelJobHandle | null
+  givenUp: boolean
+  giveUp: () => void
+  whenGivenUp: Promise<void>
+}
+
 interface ForApp {
   appId: string | null
+  pageTest: PageTestGroup | null
 }
 
 let idleTimer: ReturnType<typeof setTimeout> | null = null
 let watchingSessions = false
 let downloadsUnderWay = 0
 const targetByPage = new WeakMap<WebContents, Target>()
+const downloadsByPage = new WeakMap<WebContents, PageDownload[]>()
+const pageSends = new WeakMap<WebContents, ComfyDesktopLocalEvent[]>()
 const relayByBuild = new Map<string, LocalRelay>()
 const startedHere = new Set<string>()
 const keptRunning = new Set<string>()
@@ -135,8 +153,31 @@ function rememberBounded<T>(map: Map<string, T>, key: string, value: T, limit: n
   }
 }
 
+async function sendIfAdmitted(page: WebContents, batch: ComfyDesktopLocalEvent[]): Promise<void> {
+  if (page.isDestroyed() || !(await appsPageAdmits(page)) || page.isDestroyed()) return
+  for (const event of batch) page.send(LOCAL_EVENT_CHANNEL, event)
+}
+
+async function drainPage(page: WebContents, pending: ComfyDesktopLocalEvent[]): Promise<void> {
+  while (pending.length > 0) {
+    await sendIfAdmitted(page, pending.splice(0)).catch(() => {})
+  }
+  pageSends.delete(page)
+}
+
+function sendToPage(page: WebContents, event: ComfyDesktopLocalEvent): void {
+  const pending = pageSends.get(page)
+  if (pending) {
+    pending.push(event)
+    return
+  }
+  const fresh = [event]
+  pageSends.set(page, fresh)
+  void drainPage(page, fresh)
+}
+
 function sendToPages(event: ComfyDesktopLocalEvent): void {
-  for (const page of liveAppsPages()) page.send(LOCAL_EVENT_CHANNEL, event)
+  for (const page of liveAppsPages()) sendToPage(page, event)
 }
 
 function relayRunUpdate(message: unknown): void {
@@ -169,7 +210,7 @@ function relayFor(installationId: string, port: number): LocalRelay {
   return relay
 }
 
-function stopFollowingStoppedBuilds(): void {
+function stopFollowingStoppedBuilds(crashedId?: string): void {
   for (const id of startedHere) {
     if (runningPortOf(id) !== null) continue
     startedHere.delete(id)
@@ -181,14 +222,25 @@ function stopFollowingStoppedBuilds(): void {
     relayByBuild.delete(id)
   }
   for (const id of buildsWithRuns()) {
-    if (runningPortOf(id) === null) failRunsOn(id, COMFYUI_EXITED)
+    if (runningPortOf(id) !== null) continue
+    failRunsOn(id, id === crashedId ? 'comfyui_crashed' : 'comfyui_stopped')
   }
+}
+
+function loseRunsOnRestart(buildId: string): void {
+  failRunsOn(buildId, 'comfyui_stopped')
+}
+
+function tellPagesOfLostRun(promptId: string, reason: LostRunReason): void {
+  sendToPages({ type: 'run_failed', data: { prompt_id: promptId, reason } })
 }
 
 function watchSessions(): void {
   if (watchingSessions) return
   watchingSessions = true
   sessionLifecycleEvents.on('changed', stopFollowingStoppedBuilds)
+  sessionLifecycleEvents.on('restarting', loseRunsOnRestart)
+  onRunLost(tellPagesOfLostRun)
 }
 
 function isEmpty(queue: QueueAnswer): boolean {
@@ -227,10 +279,10 @@ function noteUse(): void {
     idleStoppable().length > 0 ? setTimeout(() => void stopIdleBuilds(), LOCAL_IDLE_STOP_MS) : null
 }
 
-function whyNoBuild(choice: Exclude<LocalChoice, { kind: 'build' }>): string {
-  return choice.kind === 'too-old'
-    ? i18n.t('apps.local.tooOld', { version: choice.wanted })
-    : i18n.t('apps.local.noBuilds')
+async function whyNoBuild(choice: Exclude<LocalChoice, { kind: 'build' }>): Promise<string> {
+  if (choice.kind === 'too-old') return i18n.t('apps.local.tooOld', { version: choice.wanted })
+  const elsewhere = (await usableLocalBuildsInAnyWorkspace()).length > 0
+  return i18n.t(elsewhere ? 'apps.local.noBuildsInWorkspace' : 'apps.local.noBuilds')
 }
 
 function stateOf(build: ChosenBuild): ComfyDesktopLocalComfy['state'] {
@@ -261,7 +313,8 @@ async function chooseTarget(page: WebContents, want: unknown): Promise<ChosenBui
   const installing = chooseInstallingBuild(await installingLocalBuilds(), wanted)
   if (installing) return rememberTarget(page, installing, true)
   const recheck = chooseLocalBuild(await usableLocalBuilds(), wanted, picked)
-  return recheck.kind === 'build' ? rememberTarget(page, recheck.build, false) : whyNoBuild(recheck)
+  if (recheck.kind === 'build') return rememberTarget(page, recheck.build, false)
+  return whyNoBuild(recheck)
 }
 
 export function pageBuildId(page: WebContents): string | null {
@@ -304,10 +357,14 @@ async function endInstallStep(installationId: string, step: SetupStep): Promise<
   step.cancelled()
 }
 
-function waitForInstall(installationId: string, appId: string | null): Promise<void> {
+function waitForInstall(
+  installationId: string,
+  appId: string | null,
+  pageTest: PageTestGroup | null
+): Promise<void> {
   const waiting = installWaits.get(installationId)
   if (waiting) return waiting
-  const step = setupStarted('install', appId)
+  const step = setupStarted('install', appId, pageTest)
   const wait = installSettled(installationId)
     .then(() => endInstallStep(installationId, step).catch(() => {}))
     .finally(() => installWaits.delete(installationId))
@@ -344,7 +401,7 @@ async function launchWithoutWindow(
   if (_hasActiveLaunch(installationId)) return waitForOtherLaunch(installationId)
   const inst = await installations.get(installationId)
   if (!inst) return { ok: false }
-  const step = forApp ? setupStarted('start', forApp.appId) : null
+  const step = forApp ? setupStarted('start', forApp.appId, forApp.pageTest) : null
   let result: ActionResult
   try {
     result = await launchQuietly(inst, {
@@ -356,12 +413,37 @@ async function launchWithoutWindow(
     throw err
   }
   endStartStep(step, result)
-  if (result.ok) {
-    startedHere.add(installationId)
-    if (keepRunning) keptRunning.add(installationId)
-    else keptRunning.delete(installationId)
-  }
+  if (result.ok) trackAppLaunch(installationId, keepRunning)
   return result
+}
+
+function trackAppLaunch(id: string, keepRunning: boolean): void {
+  startedHere.add(id)
+  if (keepRunning) keptRunning.add(id)
+  else keptRunning.delete(id)
+}
+
+export type RelaunchUpdatedBuild = (updated: InstallationRecord) => Promise<boolean>
+
+export function captureRelaunchForUpdate(id: string, mode: string): RelaunchUpdatedBuild {
+  const appStarted = startedHere.has(id)
+  const keepRunning = keptRunning.has(id)
+  const windowClosed = runsWithItsWindowClosed(id)
+  const launchMode = getEntryByInstallationId(id) ? 'window' : windowClosed ? 'console' : mode
+  return async (updated: InstallationRecord): Promise<boolean> => {
+    const result = await launchQuietly(updated, {
+      launchModeOverride: launchMode,
+      autoPortOnConflict: appStarted
+    })
+    if (!result.ok) return false
+    if (appStarted) {
+      trackAppLaunch(id, keepRunning)
+      noteUse()
+    }
+    const session = _runningSessions.get(id)
+    if (session && windowClosed) session.hadWindow = true
+    return true
+  }
 }
 
 export function isRunningForAppsOnly(installationId: string): boolean {
@@ -380,6 +462,11 @@ export function runsWithItsWindowClosed(installationId: string): boolean {
     runningPortOf(installationId) !== null &&
     !getEntryByInstallationId(installationId)
   )
+}
+
+export async function opensInDesktopWindow(installationId: string): Promise<boolean> {
+  await launches.get(installationId)
+  return isRunningForAppsOnly(installationId) || runsWithItsWindowClosed(installationId)
 }
 
 export function hasBuildsRunningForAppsOnly(): boolean {
@@ -423,11 +510,12 @@ function isLocalSource(inst: InstallationRecord): boolean {
   return sourceMap[inst.sourceId]?.category === 'local'
 }
 
-export async function startWithDesktop(inst: InstallationRecord): Promise<void> {
-  if (!isLocalSource(inst)) return
+export async function startWithDesktop(inst: InstallationRecord): Promise<boolean> {
+  if (!isLocalSource(inst)) return false
   watchSessions()
   const result = await launchOnce(inst.id, true)
-  if (result.ok || result.cancelled) return
+  if (result.ok) return runningPortOf(inst.id) !== null
+  if (result.cancelled) return false
   const failure = {
     installationId: inst.id,
     installationName: inst.name,
@@ -436,19 +524,21 @@ export async function startWithDesktop(inst: InstallationRecord): Promise<void> 
   }
   recordCrash(failure)
   _broadcastToRenderer('instance-crashed', failure)
+  return false
 }
 
 async function chooseInstalledTarget(
   page: WebContents,
   want: unknown,
-  appId: string | null
+  appId: string | null,
+  pageTest: PageTestGroup | null
 ): Promise<ChosenBuild | string> {
   const build = await chooseTarget(page, want)
   if (typeof build === 'string' || !build.installing) return build
-  await waitForInstall(build.id, appId)
+  await waitForInstall(build.id, appId, pageTest)
   const installed = await chooseTarget(page, want)
   if (typeof installed !== 'string' && !installed.installing) {
-    page.send(LOCAL_EVENT_CHANNEL, { type: 'setup', data: { state: 'done' } })
+    sendToPage(page, { type: 'setup', data: { state: 'done' } })
   }
   return installed
 }
@@ -456,15 +546,17 @@ async function chooseInstalledTarget(
 export async function startLocal(
   page: WebContents,
   want: unknown,
-  appId: string | null = null
+  appId: string | null = null,
+  pageTest: PageTestGroup | null = null
 ): Promise<ComfyDesktopLocalComfy> {
-  const build = await chooseInstalledTarget(page, want, appId)
+  const build = await chooseInstalledTarget(page, want, appId, pageTest)
   if (typeof build === 'string') return { state: 'unsupported', error: build }
   if (build.installing) {
     return { ...describe(build), error: i18n.t('apps.local.stillInstalling', { name: build.name }) }
   }
   watchSessions()
-  const launched = build.port === null ? await launchOnce(build.id, false, { appId }) : null
+  const launched =
+    build.port === null ? await launchOnce(build.id, false, { appId, pageTest }) : null
   const port = runningPortOf(build.id)
   if (port === null) {
     return {
@@ -556,7 +648,8 @@ async function sendRun(
   port: number,
   relay: LocalRelay,
   call: Extract<LocalCall, { kind: 'prompt' }>,
-  appId: string | null
+  appId: string | null,
+  pageTest: PageTestGroup | null
 ): Promise<ComfyDesktopLocalAnswer> {
   await relay.whenOpen(RELAY_READY_MS)
   const submittedAt = Date.now()
@@ -567,7 +660,10 @@ async function sendRun(
   const started = parsed(answer)
   if (isRecord(started) && typeof started['prompt_id'] === 'string') {
     rememberBounded(ownRuns, started['prompt_id'], buildId, MAX_RUNS_REMEMBERED)
-    runAccepted(started['prompt_id'], buildId, appId, submittedAt)
+    const queueNumber = typeof started['number'] === 'number' ? started['number'] : undefined
+    const tag = call.extraData['comfy_app']
+    const continues = isRecord(tag) && tag['continues'] === true
+    runAccepted(started['prompt_id'], buildId, appId, submittedAt, queueNumber, pageTest, continues)
   }
   return answer
 }
@@ -620,10 +716,8 @@ function checkUnheardRuns(buildId: string): void {
   const promptIds = runsOn(buildId)
   if (promptIds.length === 0) return
   const port = runningPortOf(buildId)
-  if (port === null) return failRunsOn(buildId, COMFYUI_EXITED)
-  settleUnheardRuns(port, promptIds, { outcome: 'failed', errorClass: COMFYUI_EXITED }).catch(
-    () => {}
-  )
+  if (port === null) return failRunsOn(buildId, 'unknown')
+  settleUnheardRuns(port, promptIds, lostRun('unknown')).catch(() => {})
 }
 
 function checkClearedRuns(buildId: string): void {
@@ -681,7 +775,8 @@ async function answerCall(
   port: number,
   relay: LocalRelay,
   call: LocalCall,
-  appId: string | null
+  appId: string | null,
+  pageTest: PageTestGroup | null
 ): Promise<ComfyDesktopLocalAnswer> {
   switch (call.kind) {
     case 'queue':
@@ -694,7 +789,7 @@ async function answerCall(
     case 'upload':
       return forward(port, '/upload/image', { method: 'POST', form: uploadForm(call) })
     case 'prompt':
-      return sendRun(buildId, port, relay, call, appId)
+      return sendRun(buildId, port, relay, call, appId, pageTest)
     case 'history':
       return ownRuns.has(call.promptId) ? readRun(buildId, port, call.promptId) : refusal()
     case 'view':
@@ -741,7 +836,8 @@ function runBuildOf(call: LocalCall, targetId: string | undefined): string | und
 export async function localFetch(
   page: WebContents,
   raw: unknown,
-  appId: string | null = null
+  appId: string | null = null,
+  pageTest: PageTestGroup | null = null
 ): Promise<ComfyDesktopLocalAnswer> {
   const call = readLocalCall(raw)
   if (!call) return refusal()
@@ -750,7 +846,7 @@ export async function localFetch(
   const port = buildId ? runningPortOf(buildId) : null
   if (!buildId || port === null) throw new Error(i18n.t('apps.local.notRunning'))
   noteUse()
-  return answerCall(buildId, port, relayFor(buildId, port), call, appId)
+  return answerCall(buildId, port, relayFor(buildId, port), call, appId, pageTest)
 }
 
 function downloadProgress(name: string): (done: number, total: number) => void {
@@ -763,34 +859,83 @@ function downloadProgress(name: string): (done: number, total: number) => void {
   }
 }
 
+function trackDownload(
+  page: WebContents,
+  url: string,
+  run: string | null,
+  document: number | null
+): PageDownload {
+  let giveUp = (): void => {}
+  const whenGivenUp = new Promise<void>((resolve) => (giveUp = resolve))
+  const download: PageDownload = {
+    url,
+    run,
+    document,
+    job: null,
+    givenUp: false,
+    whenGivenUp,
+    giveUp: () => {
+      download.givenUp = true
+      download.job?.release('pause')
+      giveUp()
+    }
+  }
+  downloadsByPage.set(page, [...(downloadsByPage.get(page) ?? []), download])
+  return download
+}
+
+function untrackDownload(page: WebContents, download: PageDownload): void {
+  const left = (downloadsByPage.get(page) ?? []).filter((other) => other !== download)
+  if (left.length > 0) downloadsByPage.set(page, left)
+  else downloadsByPage.delete(page)
+}
+
 async function downloadInto(
   installationId: string,
   model: ModelRequest,
-  appId: string | null
+  appId: string | null,
+  download: PageDownload
 ): Promise<ComfyDesktopLocalDownload> {
-  const job = await startManagedModelJob({
+  const starting = startManagedModelJob({
     url: model.url,
     filename: model.name,
     directory: model.folder,
     installationId,
     source: 'app',
     appId,
+    validateUrl: isSecurePublicDownloadUrl,
     onProgress: downloadProgress(model.name)
   })
+  const job = await Promise.race([starting, download.whenGivenUp.then(() => null)])
+  if (!job || download.givenUp) {
+    starting.then(
+      (late) => late.release('pause'),
+      () => {}
+    )
+    return { state: 'cancelled' }
+  }
+  download.job = job
   try {
-    const outcome = await job.completion
+    const outcome = await Promise.race([
+      job.completion,
+      download.whenGivenUp.then(() => ({ status: 'cancelled' as const }))
+    ])
+    if (download.givenUp || outcome.status === 'cancelled') return { state: 'cancelled' }
     if (outcome.status === 'completed') return { state: 'done' }
-    if (outcome.status === 'cancelled') return { state: 'cancelled' }
     return { state: 'failed', error: outcome.error }
   } finally {
     job.release()
   }
 }
 
-async function readyForModels(installationId: string, appId: string | null): Promise<boolean> {
+async function readyForModels(
+  installationId: string,
+  appId: string | null,
+  pageTest: PageTestGroup | null
+): Promise<boolean> {
   const target = await modelTargetOf(installationId)
   if (!target?.installing || !target.modelsInsideBuild) return target !== null
-  await waitForInstall(installationId, appId)
+  await waitForInstall(installationId, appId, pageTest)
   const after = await modelTargetOf(installationId)
   return after !== null && !after.installing
 }
@@ -798,21 +943,51 @@ async function readyForModels(installationId: string, appId: string | null): Pro
 export async function localDownload(
   page: WebContents,
   raw: unknown,
-  appId: string | null = null
+  appId: string | null = null,
+  pageTest: PageTestGroup | null = null,
+  document: number | null = null
 ): Promise<ComfyDesktopLocalDownload> {
   const model = readModelRequest(raw)
   if (!model) return { state: 'failed', error: i18n.t('apps.local.modelRefused') }
   const target = targetByPage.get(page)
-  if (!target || !(await readyForModels(target.id, appId))) {
-    return { state: 'failed', error: i18n.t('apps.local.noBuilds') }
-  }
-  downloadsUnderWay += 1
+  if (!target) return { state: 'failed', error: i18n.t('apps.local.noBuilds') }
+  const download = trackDownload(page, model.url, readRunKey(raw), document)
   try {
-    return await downloadInto(target.id, model, appId)
+    const ready = await Promise.race([
+      readyForModels(target.id, appId, pageTest),
+      download.whenGivenUp.then(() => null)
+    ])
+    if (ready === null || download.givenUp) return { state: 'cancelled' }
+    if (!ready) return { state: 'failed', error: i18n.t('apps.local.noBuilds') }
+    downloadsUnderWay += 1
+    try {
+      return await downloadInto(target.id, model, appId, download)
+    } finally {
+      downloadsUnderWay -= 1
+      noteUse()
+    }
   } finally {
-    downloadsUnderWay -= 1
-    noteUse()
+    untrackDownload(page, download)
   }
+}
+
+export function cancelLocalDownload(
+  page: WebContents,
+  raw: unknown,
+  document: number | null = null
+): boolean {
+  const model = readModelRequest(raw)
+  const run = readRunKey(raw)
+  if (!model || !run) return false
+  const asked = (downloadsByPage.get(page) ?? []).filter(
+    (download) =>
+      !download.givenUp &&
+      download.url === model.url &&
+      download.run === run &&
+      download.document === document
+  )
+  for (const download of asked) download.giveUp()
+  return asked.length > 0
 }
 
 export function _resetForTest(): void {
@@ -821,7 +996,10 @@ export function _resetForTest(): void {
   downloadsUnderWay = 0
   for (const relay of relayByBuild.values()) relay.stop()
   relayByBuild.clear()
-  if (watchingSessions) sessionLifecycleEvents.off('changed', stopFollowingStoppedBuilds)
+  if (watchingSessions) {
+    sessionLifecycleEvents.off('changed', stopFollowingStoppedBuilds)
+    sessionLifecycleEvents.off('restarting', loseRunsOnRestart)
+  }
   watchingSessions = false
   startedHere.clear()
   keptRunning.clear()

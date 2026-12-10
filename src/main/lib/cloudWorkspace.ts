@@ -1,8 +1,14 @@
 import type { WebContents } from 'electron'
 import { get as getInstallation, type InstallationRecord } from '../installations'
 import { getCloudSession } from '../devplatform/session'
-import { navigatorFor, type NavigationResult } from '../host/buildNavigator'
+import {
+  reapplyDesktopDeploymentPicks,
+  undoDesktopDeploymentPicks,
+  type DesktopDeploymentPicks
+} from '../cloud/deploymentPick'
+import { navigatorFor, type BuildNavigator, type NavigationResult } from '../host/buildNavigator'
 import type { ComfyWindowEntry } from '../host/registry'
+import { setTitleOverride } from '../host/titleOverride'
 import * as settings from '../settings'
 import {
   DASHBOARD_WORKSPACE_SETTING,
@@ -10,11 +16,12 @@ import {
   installationWorkspaceId,
   isPersonalWorkspace,
   workspaceContextId
-} from '../../shared/workspaces'
+} from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { isTrustedCloudUrl } from './trustedCloudUrl'
 
 const pendingWorkspaceSyncs = new WeakMap<ComfyWindowEntry, Promise<boolean>>()
 const failedWorkspaceLoads = new WeakSet<WebContents>()
+const undonePicksOnPage = new WeakMap<WebContents, DesktopDeploymentPicks>()
 const CLOUD_TAB_WORKSPACE_KEY = 'Comfy.Workspace.Current'
 const CLOUD_TAB_SWITCH_TARGET_KEY = 'Comfy.Workspace.SwitchTargetId'
 
@@ -95,6 +102,28 @@ async function canKeepCloudPage(
   return new URL(pageUrl).searchParams.get('workspace') === workspaceId
 }
 
+function noteUndonePicks(contents: WebContents, undone: DesktopDeploymentPicks): void {
+  if (Object.keys(undone).length === 0) return
+  undonePicksOnPage.set(contents, { ...undonePicksOnPage.get(contents), ...undone })
+}
+
+async function openPage(
+  entry: ComfyWindowEntry,
+  navigator: BuildNavigator,
+  url: string,
+  askToLeave: boolean
+): Promise<NavigationResult | 'stayed'> {
+  if (askToLeave) entry.leaveConsent = 'ask'
+  try {
+    return await navigator.open(url)
+  } catch (error) {
+    if (askToLeave && entry.leaveConsent === 'refused') return 'stayed'
+    throw error
+  } finally {
+    if (askToLeave) entry.leaveConsent = null
+  }
+}
+
 interface CloudWindowOpenOptions {
   pickerWorkspaceId?: string
 }
@@ -117,10 +146,14 @@ async function navigateToSelectedWorkspace(
     entry.installationId === installationId &&
     entry.comfyUrl === previousUrl
 
+  noteUndonePicks(contents, await undoDesktopDeploymentPicks(installation))
   const nextUrl = await cloudWorkspaceUrl(installation, previousUrl, pickerWorkspaceId)
   if (!isLatest() || !stillAttached()) return false
   const sameLaunchUrl = nextUrl === previousUrl
+  const undonePicks = undonePicksOnPage.get(contents)
+  const leavesUndonePick = undonePicks !== undefined
   const keepPage =
+    !leavesUndonePick &&
     !failedWorkspaceLoads.has(contents) &&
     (await canKeepCloudPage(contents, nextUrl, sameLaunchUrl))
   if (!isLatest() || !stillAttached()) return false
@@ -130,18 +163,27 @@ async function navigateToSelectedWorkspace(
   if (keepPage) {
     navigator.keepCurrentPage()
   } else {
-    let navigation: NavigationResult
+    let navigation: NavigationResult | 'stayed'
     try {
-      navigation = await navigator.open(nextUrl)
+      navigation = await openPage(entry, navigator, nextUrl, leavesUndonePick)
     } catch (error) {
       if (stillAttached()) failedWorkspaceLoads.add(contents)
       throw error
     }
-    if (navigation === 'superseded' || !stillAttached()) return false
+    if (navigation === 'stayed' && undonePicks && stillAttached()) {
+      undonePicksOnPage.delete(contents)
+      await reapplyDesktopDeploymentPicks(installation, undonePicks)
+      return false
+    }
+    if (navigation !== 'loaded' || !stillAttached()) return false
   }
 
   failedWorkspaceLoads.delete(contents)
+  undonePicksOnPage.delete(contents)
   entry.comfyUrl = nextUrl
+  if ((!sameLaunchUrl || leavesUndonePick) && entry.titleBarOverride) {
+    setTitleOverride(entry, null, installation.name)
+  }
   return true
 }
 

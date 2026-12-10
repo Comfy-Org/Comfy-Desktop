@@ -47,7 +47,7 @@ interface UpdateAction {
   id: string
   progressTitle: string
   data?: { channel?: string; isDowngrade?: boolean; stackId?: string }
-  confirm?: { title?: string; message?: string }
+  confirm?: { title?: string; message?: string; note?: string }
   prompt?: { defaultValue?: string; uniquifyDefault?: boolean }
 }
 interface ChannelOption {
@@ -94,6 +94,29 @@ function baseInstall(overrides: Partial<InstallationRecord> = {}): InstallationR
     comfyVersion: { commit: 'abc1234', baseTag: 'v0.3.20', commitsAhead: 0 },
     ...overrides
   } as InstallationRecord
+}
+
+function setStableTarget(tag: string): void {
+  vi.mocked(releaseCache.getEffectiveInfo).mockImplementation((_repo, channel) =>
+    channel === 'stable'
+      ? {
+          installedTag: 'unknown',
+          baseTag: tag,
+          commitsAhead: 0,
+          latestTag: tag,
+          releaseName: tag,
+          checkedAt: Date.now()
+        }
+      : {
+          installedTag: 'unknown',
+          commitSha: 'def5678cafebabe',
+          baseTag: tag,
+          commitsAhead: 40,
+          latestTag: 'def5678',
+          releaseName: `${tag}+40`,
+          checkedAt: Date.now()
+        }
+  )
 }
 
 describe('updateSections — update-comfyui action payload', () => {
@@ -172,6 +195,55 @@ describe('updateSections — update-comfyui action payload', () => {
     expect(action!.progressTitle).toBe('standalone.updatingTitle')
   })
 
+  it('calls stable an update, not a downgrade, from a master build behind the stable tag', () => {
+    setStableTarget('v0.46.0')
+    const action = getUpdateAction(
+      baseInstall({
+        updateChannel: 'latest',
+        comfyVersion: { commit: 'abc1234', baseTag: 'v0.45.0', commitsAhead: 27 }
+      } as Partial<InstallationRecord>),
+      'stable'
+    )
+    expect(action!.data?.isDowngrade).toBe(false)
+    expect(action!.progressTitle).not.toBe('standalone.downgradingTitle')
+  })
+
+  it('calls stable an update when the base tag is older and commitsAhead is unknown', () => {
+    setStableTarget('v0.46.0')
+    const action = getUpdateAction(
+      baseInstall({
+        comfyVersion: { commit: 'abc1234', baseTag: 'v0.45.0', commitsAhead: undefined }
+      } as Partial<InstallationRecord>),
+      'stable'
+    )
+    expect(action!.data?.isDowngrade).toBe(false)
+    expect(action!.progressTitle).toBe('standalone.updatingTitle')
+  })
+
+  it('still calls stable a downgrade from a master build past the stable tag', () => {
+    setStableTarget('v0.46.0')
+    const action = getUpdateAction(
+      baseInstall({
+        updateChannel: 'latest',
+        comfyVersion: { commit: 'abc1234', baseTag: 'v0.46.0', commitsAhead: 3 }
+      } as Partial<InstallationRecord>),
+      'stable'
+    )
+    expect(action!.data?.isDowngrade).toBe(true)
+  })
+
+  it('calls stable a downgrade from a build whose base tag is newer than the stable tag', () => {
+    setStableTarget('v0.46.0')
+    const action = getUpdateAction(
+      baseInstall({
+        comfyVersion: { commit: 'abc1234', baseTag: 'v0.47.0', commitsAhead: 0 }
+      } as Partial<InstallationRecord>),
+      'stable'
+    )
+    expect(action!.data?.isDowngrade).toBe(true)
+    expect(action!.progressTitle).toBe('standalone.downgradingTitle')
+  })
+
   it('still carries actionData.channel when switching channels (regression guard for lifecycle:705)', () => {
     const action = getUpdateAction(baseInstall({ updateChannel: 'stable' }), 'latest')
     expect(action!.data?.channel).toBe('latest')
@@ -184,9 +256,17 @@ describe('updateSections — update-comfyui action payload', () => {
     expect(action!.data?.isDowngrade).toBeDefined()
   })
 
-  it('confirm copy explains how to restore after custom-node breakage', () => {
+  it('confirm explains how to restore after custom-node breakage in a separate note', () => {
     const action = getUpdateAction(baseInstall({ updateChannel: 'stable' }), 'stable')
-    expect(action!.confirm?.message).toContain('standalone.updateSnapshotUndoHint')
+    expect(action!.confirm?.note).toBe('standalone.updateSnapshotUndoHint')
+    expect(action!.confirm?.message).not.toContain('standalone.updateSnapshotUndoHint')
+    expect(action!.confirm?.message).not.toContain('\n\n')
+  })
+
+  it('asks the update as the title and shows the version change as the message', () => {
+    const action = getUpdateAction(baseInstall({ updateChannel: 'stable' }), 'stable')
+    expect(action!.confirm?.title).toBe('standalone.updateConfirmTitleTo')
+    expect(action!.confirm?.message).toBe('standalone.updateConfirmVersionChange')
   })
 })
 
@@ -444,7 +524,7 @@ describe('updateSections — PyTorch picker', () => {
     expect(action!.confirm?.message).not.toContain('standalone.pytorchCapConfirmWarning')
   })
 
-  it('offers Copy & Change PyTorch beside Change PyTorch, carrying the stackId and a name prompt', () => {
+  it('offers Duplicate & change PyTorch beside Change PyTorch, carrying the stackId and a name prompt', () => {
     vi.mocked(getCachedTorchStacks).mockReturnValue([indexEntry()])
     const options = getPytorchOptions(
       baseInstall({ name: 'My Comfy', variant: 'win-nvidia' } as Partial<InstallationRecord>)

@@ -4,7 +4,11 @@ import os from 'os'
 import path from 'path'
 import { EventEmitter } from 'events'
 import type { TelemetryValue } from './telemetry'
-import { DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST } from '../../shared/posthogConfig'
+import {
+  DEFAULT_POSTHOG_API_KEY,
+  DEFAULT_POSTHOG_HOST
+} from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
+import { installationSampleBucket } from './telemetryVolumePolicy'
 
 vi.mock('electron', () => ({
   app: {
@@ -75,8 +79,22 @@ const featureFlagResultCalls: Array<{
 }> = []
 const posthogConstructorCalls: Array<{ apiKey: string; options: Record<string, unknown> }> = []
 
+interface MockPostHogClient {
+  shutdownCalls: number
+  emitError(error: Error): void
+}
+const posthogInstances: MockPostHogClient[] = []
+
+interface PendingImmediateCapture {
+  call: CapturedCall
+  accept(): void
+  reportError(): void
+}
+const pendingImmediateCaptures: PendingImmediateCapture[] = []
+
 const posthogClientMock = vi.hoisted(() => ({
   failNextCaptures: 0,
+  immediateCaptureOutcome: 'sent' as 'sent' | 'rejected' | 'reported-error' | 'deferred',
   failNextFlushes: 0,
   autoFailNextIdentifies: 0,
   featureFlagResult: undefined as
@@ -97,9 +115,15 @@ vi.mock('posthog-node', () => ({
   PostHog: class {
     private listeners = new Map<string, Set<(...args: unknown[]) => void>>()
     private queuedIdentifies: Array<Record<string, unknown>> = []
+    shutdownCalls = 0
 
     constructor(apiKey: string, options: Record<string, unknown>) {
       posthogConstructorCalls.push({ apiKey, options })
+      posthogInstances.push(this)
+    }
+
+    emitError(error: Error): void {
+      this.emit('error', error)
     }
 
     on(event: string, listener: (...args: unknown[]) => void): () => void {
@@ -115,6 +139,31 @@ vi.mock('posthog-node', () => ({
       if (posthogClientMock.failNextCaptures > 0) {
         posthogClientMock.failNextCaptures--
         throw new Error('sdk rejected capture')
+      }
+      captured.push(call)
+    }
+    async captureImmediate(call: CapturedCall): Promise<void> {
+      if (posthogClientMock.immediateCaptureOutcome === 'rejected') {
+        throw new Error('sdk rejected immediate capture')
+      }
+      if (posthogClientMock.immediateCaptureOutcome === 'reported-error') {
+        this.emit('error', new Error('batch request failed'))
+        return
+      }
+      if (posthogClientMock.immediateCaptureOutcome === 'deferred') {
+        return new Promise<void>((resolve) => {
+          pendingImmediateCaptures.push({
+            call,
+            accept: () => {
+              captured.push(call)
+              resolve()
+            },
+            reportError: () => {
+              this.emit('error', new Error('batch request failed'))
+              resolve()
+            }
+          })
+        })
       }
       captured.push(call)
     }
@@ -151,6 +200,7 @@ vi.mock('posthog-node', () => ({
       return Promise.resolve()
     }
     shutdown(): Promise<void> {
+      this.shutdownCalls++
       return Promise.resolve()
     }
     getFeatureFlagResult(
@@ -248,6 +298,7 @@ interface SetupTelemetryOptions {
 }
 
 type PostHogEnvName =
+  | 'E2E'
   | 'POSTHOG_API_KEY'
   | 'POSTHOG_HOST'
   | 'POSTHOG_ENABLED'
@@ -258,6 +309,7 @@ type PostHogEnvName =
   | 'POSTHOG_EXCEPTIONS'
 
 const postHogEnvNames: PostHogEnvName[] = [
+  'E2E',
   'POSTHOG_API_KEY',
   'POSTHOG_HOST',
   'POSTHOG_ENABLED',
@@ -291,6 +343,8 @@ function setupTelemetry(options: SetupTelemetryOptions = {}): void {
   exceptions.length = 0
   featureFlagResultCalls.length = 0
   posthogConstructorCalls.length = 0
+  posthogInstances.length = 0
+  pendingImmediateCaptures.length = 0
   for (const name of postHogEnvNames) delete process.env[name]
   process.env[isPackaged ? 'COMFY_DESKTOP_POSTHOG_API_KEY' : 'POSTHOG_API_KEY'] = 'test-key'
   process.env['COMFY_DESKTOP_POSTHOG_ENABLED'] = '1'
@@ -311,6 +365,7 @@ afterEach(() => {
   anonymousIdentityMock.index = 0
   anonymousIdentityMock.fail = false
   posthogClientMock.failNextCaptures = 0
+  posthogClientMock.immediateCaptureOutcome = 'sent'
   posthogClientMock.failNextFlushes = 0
   posthogClientMock.autoFailNextIdentifies = 0
   posthogClientMock.featureFlagResult = undefined
@@ -389,24 +444,21 @@ describe('telemetry default event properties', () => {
     expect(started?.properties).toMatchObject({ sac_state: 'on' })
   })
 
-  it('carries apps_enabled on session.started when boot passes it in', () => {
+  it('carries prior_session_unclean on session.started when boot passes it in', () => {
     setupTelemetry({ consent: null, bind: null })
     telemetry._resetForTest()
     telemetry.initTelemetry({
       appVersion: '0.0.0',
       appEnv: 'test',
       isPackaged: true,
-      sessionStartProps: { prior_session_unclean: false, apps_enabled: true }
+      sessionStartProps: { prior_session_unclean: true }
     })
     telemetry.setConsentState('granted')
     bindTestAnonymous('boot-id')
 
     const started = captured.filter((c) => c.event === 'comfy.desktop.session.started')
     expect(started).toHaveLength(1)
-    expect(started[0]?.properties).toMatchObject({
-      apps_enabled: true,
-      prior_session_unclean: false
-    })
+    expect(started[0]?.properties).toMatchObject({ prior_session_unclean: true })
   })
 
   it('adds sac_state to every capture once read, keeping installation_id', () => {
@@ -526,6 +578,55 @@ describe('telemetry default event properties', () => {
   })
 })
 
+describe('telemetry volume policy', () => {
+  const SAMPLED_EVENT = 'comfy.desktop.comfyui.assets.seeder.scan_completed'
+  const candidates = Array.from({ length: 200 }, (_, index) => `volume-install-${index}`)
+  const sampledIn = candidates.find((id) => installationSampleBucket(id) < 0.025)!
+  const sampledOut = candidates.find((id) => installationSampleBucket(id) >= 0.025)!
+
+  it('never sends a dropped event', () => {
+    setupTelemetry({ bind: sampledIn })
+    captured.length = 0
+
+    expect(telemetry.capture('billing.capability_read.succeeded', {})).toBe(false)
+    telemetry.emit('app:named_values_shadow_diff_mismatch', {})
+
+    expect(captured).toEqual([])
+  })
+
+  it('sends a sampled event from a sampled-in installation with its sample rate', () => {
+    setupTelemetry({ bind: sampledIn })
+    captured.length = 0
+
+    expect(telemetry.capture(SAMPLED_EVENT, { elapsed_ms: 12 })).toBe(true)
+
+    expect(captured).toHaveLength(1)
+    expect(captured[0]!.properties).toMatchObject({
+      elapsed_ms: 12,
+      telemetry_sample_rate: 0.025,
+      installation_id: sampledIn
+    })
+  })
+
+  it('drops a sampled event from a sampled-out installation without spending its rate budget', () => {
+    setupTelemetry({ bind: sampledOut })
+    captured.length = 0
+
+    for (let i = 0; i < 100; i++) telemetry.capture(SAMPLED_EVENT, {})
+
+    expect(captured).toEqual([])
+  })
+
+  it('leaves events outside the policy without a sample rate', () => {
+    setupTelemetry({ bind: sampledOut })
+    captured.length = 0
+
+    telemetry.capture('comfy.desktop.test.event', {})
+
+    expect(captured[0]!.properties).not.toHaveProperty('telemetry_sample_rate')
+  })
+})
+
 describe('telemetry PostHog client options', () => {
   function constructorOptions(): Record<string, unknown> {
     expect(posthogConstructorCalls).toHaveLength(1)
@@ -634,6 +735,38 @@ describe('telemetry PostHog client options', () => {
       apiKey: 'scoped-key',
       options: { host: 'https://scoped-posthog.example' }
     })
+  })
+
+  it.each([
+    ['emits in E2E with a loopback host', '1', 'http://127.0.0.1:4321', 1],
+    ['suppresses E2E events with the default host', '1', undefined, 0],
+    ['suppresses loopback events outside E2E', undefined, 'http://127.0.0.1:4321', 0],
+    ['suppresses loopback events when E2E is not exactly 1', 'true', 'http://127.0.0.1:4321', 0],
+    ['suppresses E2E events with an https loopback host', '1', 'https://127.0.0.1:4321', 0],
+    ['suppresses E2E events with a remote host', '1', 'http://example.com:4321', 0],
+    ['suppresses E2E events with a portless loopback host', '1', 'http://127.0.0.1', 0],
+    [
+      'suppresses E2E events with loopback as remote credentials',
+      '1',
+      'http://127.0.0.1:4321@example.com',
+      0
+    ],
+    [
+      'suppresses E2E events with loopback inside a remote URL',
+      '1',
+      'https://example.com/?http://127.0.0.1:4321',
+      0
+    ]
+  ])('%s in an unpackaged build', (_title, e2e, host, expectedCount) => {
+    setupTelemetry({
+      isPackaged: false,
+      env: { E2E: e2e, COMFY_DESKTOP_POSTHOG_HOST: host }
+    })
+
+    const event = 'comfy.desktop.sidebar.page_opened'
+    telemetry.capture(event, { from_page: 'home', page: 'apps' })
+
+    expect(captured.filter((call) => call.event === event)).toHaveLength(expectedCount)
   })
 
   it('honors the product-scoped disable switch during unpackaged development', () => {
@@ -869,6 +1002,34 @@ describe('ops-flag person targeting', () => {
       expect(lastPersonProperties()).toEqual({ ...BASE_PROPS, sac_state: 'on' })
     }
   )
+
+  it.each([
+    [true, 'on'],
+    [false, 'off']
+  ] as const)(
+    'sends beta_features with beta %s, with or without consent',
+    async (enabled, value) => {
+      for (const consent of ['granted', 'denied', null] as const) {
+        setupTelemetry({ consent })
+        telemetry.setFlagEvaluationBetaFeatures(enabled)
+
+        await evaluate()
+
+        expect(lastPersonProperties(), `consent ${consent}`).toEqual({
+          ...BASE_PROPS,
+          beta_features: value
+        })
+      }
+    }
+  )
+
+  it('sends no beta_features before the setting has been read', async () => {
+    setupTelemetry({ consent: 'granted' })
+
+    await evaluate()
+
+    expect(lastPersonProperties()).not.toHaveProperty('beta_features')
+  })
 
   it('sends no sac_state before it has been read', async () => {
     setupTelemetry({ consent: 'granted' })
@@ -1823,6 +1984,239 @@ describe('telemetry consent state (3-state)', () => {
   })
 })
 
+describe('telemetry.sendSurveyResponse', () => {
+  const SURVEY_KEYS = {
+    $survey_id: 'survey-id',
+    '$survey_response_question-id': 'An app that colors line art'
+  }
+
+  beforeEach(() => {
+    setupTelemetry({ consent: null, bind: null })
+  })
+
+  it.each(['denied', 'undecided'] as const)(
+    'sends the answer the person submitted while consent is %s, and nothing else',
+    async (state) => {
+      telemetry.setConsentState(state)
+      bindTestAnonymous('test-distinct-id')
+      captured.length = 0
+
+      telemetry.capture('comfy.desktop.session.started', {})
+      const sent = await telemetry.sendSurveyResponse(
+        'survey-id',
+        'question-id',
+        'An app that colors line art'
+      )
+
+      expect(sent).toBe(true)
+      expect(captured.map((c) => c.event)).toEqual(['survey sent'])
+      expect(captured[0]).toMatchObject({
+        distinctId: 'test-distinct-id',
+        properties: { ...SURVEY_KEYS, app_version: '0.0.0', $process_person_profile: false }
+      })
+    }
+  )
+
+  it('keeps survey answers out of the consent-gated capture path', () => {
+    telemetry.setConsentState('denied')
+    bindTestAnonymous('test-distinct-id')
+    captured.length = 0
+
+    expect(telemetry.capture('survey sent', SURVEY_KEYS)).toBe(false)
+    expect(captured).toHaveLength(0)
+  })
+
+  it('cuts a long answer to 2048 characters', async () => {
+    telemetry.setConsentState('granted')
+    bindTestAnonymous('test-distinct-id')
+    captured.length = 0
+
+    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'x'.repeat(3000))).toBe(
+      true
+    )
+
+    expect(captured[0]?.properties?.['$survey_response_question-id']).toBe('x'.repeat(2048))
+  })
+
+  it('returns false and sends nothing when PostHog is turned off', async () => {
+    setupTelemetry({ consent: 'granted', env: { COMFY_DESKTOP_POSTHOG_ENABLED: '0' } })
+
+    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(posthogConstructorCalls).toHaveLength(0)
+    expect(captured).toHaveLength(0)
+  })
+
+  it('returns false and sends nothing without a distinct id', async () => {
+    telemetry.setConsentState('granted')
+
+    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(captured).toHaveLength(0)
+  })
+
+  it('returns false when PostHog rejects the immediate capture', async () => {
+    telemetry.setConsentState('denied')
+    bindTestAnonymous('test-distinct-id')
+    captured.length = 0
+    posthogClientMock.immediateCaptureOutcome = 'rejected'
+
+    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(captured).toHaveLength(0)
+  })
+
+  it('returns false when PostHog reports that the request failed', async () => {
+    telemetry.setConsentState('denied')
+    bindTestAnonymous('test-distinct-id')
+    captured.length = 0
+    posthogClientMock.immediateCaptureOutcome = 'reported-error'
+
+    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+
+    posthogClientMock.immediateCaptureOutcome = 'sent'
+    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(true)
+  })
+
+  it('stops sending once the answer hits the per-event rate limit', async () => {
+    telemetry.setConsentState('denied')
+    bindTestAnonymous('test-distinct-id')
+    captured.length = 0
+
+    for (let i = 0; i < 60; i++) {
+      expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', `An app ${i}`)).toBe(
+        true
+      )
+    }
+
+    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'One more')).toBe(false)
+    expect(captured.filter((c) => c.event === 'survey sent')).toHaveLength(60)
+    expect(captured.map((c) => c.event)).not.toContain('comfy.desktop.telemetry.rate_limited')
+  })
+
+  it('returns false and sends nothing while the signed-in identity is being confirmed', async () => {
+    telemetry.setConsentState('granted')
+    bindTestAnonymous('test-distinct-id')
+    telemetry.applyFirebaseUserConsensus('user-123')
+    telemetry.applyFirebasePendingConsensus()
+    captured.length = 0
+
+    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+
+    telemetry.releaseFirebasePendingConsensus()
+    expect(captured.filter((c) => c.event === 'survey sent')).toHaveLength(0)
+  })
+
+  it('drops a queued answer when identity confirmation starts before its turn to send', async () => {
+    telemetry.setConsentState('granted')
+    bindTestAnonymous('test-distinct-id')
+    telemetry.applyFirebaseUserConsensus('user-123')
+    captured.length = 0
+    posthogClientMock.immediateCaptureOutcome = 'deferred'
+
+    const first = telemetry.sendSurveyResponse('survey-id', 'question-id', 'First app')
+    const second = telemetry.sendSurveyResponse('survey-id', 'question-id', 'Second app')
+    await vi.waitFor(() => expect(pendingImmediateCaptures).toHaveLength(1))
+    telemetry.applyFirebasePendingConsensus()
+    pendingImmediateCaptures[0]!.accept()
+
+    expect(await first).toBe(true)
+    expect(await second).toBe(false)
+    expect(pendingImmediateCaptures).toHaveLength(1)
+    expect(
+      captured
+        .filter((c) => c.event === 'survey sent')
+        .map((c) => c.properties?.['$survey_response_question-id'])
+    ).toEqual(['First app'])
+  })
+
+  it('drops a queued answer when a different user is confirmed before its turn to send', async () => {
+    telemetry.setConsentState('granted')
+    bindTestAnonymous('test-distinct-id')
+    telemetry.applyFirebaseUserConsensus('user-a')
+    captured.length = 0
+    posthogClientMock.immediateCaptureOutcome = 'deferred'
+
+    const first = telemetry.sendSurveyResponse('survey-id', 'question-id', 'First app')
+    const second = telemetry.sendSurveyResponse('survey-id', 'question-id', 'Second app')
+    await vi.waitFor(() => expect(pendingImmediateCaptures).toHaveLength(1))
+    telemetry.applyFirebasePendingConsensus()
+    telemetry.applyFirebaseUserConsensus('user-b')
+    pendingImmediateCaptures[0]!.accept()
+
+    expect(await first).toBe(true)
+    expect(await second).toBe(false)
+    expect(pendingImmediateCaptures).toHaveLength(1)
+    expect(
+      captured
+        .filter((c) => c.event === 'survey sent')
+        .map((c) => c.properties?.['$survey_response_question-id'])
+    ).toEqual(['First app'])
+  })
+
+  it('sends answers on a PostHog client of their own, made on the first send and reused', async () => {
+    telemetry.setConsentState('denied')
+    bindTestAnonymous('test-distinct-id')
+    expect(posthogInstances).toHaveLength(1)
+
+    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(true)
+    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'Another app')).toBe(true)
+
+    expect(posthogInstances).toHaveLength(2)
+    expect(posthogConstructorCalls[1]).toEqual({
+      apiKey: 'test-key',
+      options: { host: DEFAULT_POSTHOG_HOST, disableGeoip: false }
+    })
+  })
+
+  it('still reports a sent answer when the main client fails a request meanwhile', async () => {
+    telemetry.setConsentState('denied')
+    bindTestAnonymous('test-distinct-id')
+    posthogClientMock.immediateCaptureOutcome = 'deferred'
+
+    const result = telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')
+    await vi.waitFor(() => expect(pendingImmediateCaptures).toHaveLength(1))
+    posthogInstances[0]!.emitError(new Error('flag request failed'))
+    pendingImmediateCaptures[0]!.accept()
+
+    expect(await result).toBe(true)
+  })
+
+  it('sends overlapping answers one after the other, each with its own result', async () => {
+    telemetry.setConsentState('denied')
+    bindTestAnonymous('test-distinct-id')
+    captured.length = 0
+    posthogClientMock.immediateCaptureOutcome = 'deferred'
+
+    const first = telemetry.sendSurveyResponse('survey-id', 'question-id', 'First app')
+    const second = telemetry.sendSurveyResponse('survey-id', 'question-id', 'Second app')
+    await vi.waitFor(() => expect(pendingImmediateCaptures).toHaveLength(1))
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    expect(pendingImmediateCaptures).toHaveLength(1)
+
+    pendingImmediateCaptures[0]!.reportError()
+    expect(await first).toBe(false)
+
+    await vi.waitFor(() => expect(pendingImmediateCaptures).toHaveLength(2))
+    pendingImmediateCaptures[1]!.accept()
+    expect(await second).toBe(true)
+
+    expect(
+      captured
+        .filter((c) => c.event === 'survey sent')
+        .map((c) => c.properties?.['$survey_response_question-id'])
+    ).toEqual(['Second app'])
+  })
+
+  it('shuts the survey client down with the main client', async () => {
+    telemetry.setConsentState('denied')
+    bindTestAnonymous('test-distinct-id')
+    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(true)
+
+    await telemetry.shutdown('quit')
+
+    expect(posthogInstances.map((instance) => instance.shutdownCalls)).toEqual([1, 1])
+    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+  })
+})
+
 describe('telemetry pre-consent person properties', () => {
   beforeEach(() => {
     setupTelemetry({ consent: null, bind: null })
@@ -2502,6 +2896,222 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
       'context'
     ] as Record<string, unknown>
     expect(forwardedContext).not.toHaveProperty('error_message')
+  })
+
+  it('forwards short snake_case code and outcome tokens so rejected edits can be told apart', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'error_applying_agent_widget_edit',
+        code: 'opaque_widgets',
+        outcome: 'host_rejected'
+      },
+      new Error('error_applying_agent_widget_edit')
+    )
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'error_applying_agent_widget_edit',
+          code: 'opaque_widgets',
+          outcome: 'host_rejected'
+        }
+      }
+    })
+  })
+
+  it('forwards the frontend credential_rail and failure_code tokens on a captured renderer exception', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'agent_consent_setting_load_failure',
+        credential_rail: 'workspace_token',
+        failure_code: 'session_revoked'
+      },
+      new Error('Comfy account authentication is required')
+    )
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'agent_consent_setting_load_failure',
+          credential_rail: 'workspace_token',
+          failure_code: 'session_revoked'
+        }
+      }
+    })
+  })
+
+  it('forwards the frontend surface and frontend_version and drops malformed ones', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'agent_crdt_widget_owner_unresolved',
+        surface: 'agent',
+        frontend_version: '1.61.13+abc123'
+      },
+      new Error('widget owner unresolved')
+    )
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      surface: 'Agent Panel',
+      frontend_version: '1.61.13 (local build)'
+    })
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'agent_crdt_widget_owner_unresolved',
+          surface: 'agent',
+          frontend_version: '1.61.13+abc123'
+        }
+      }
+    })
+    const rejected = (target.sends[1]!.data as Record<string, unknown>)['context'] as Record<
+      string,
+      unknown
+    >
+    expect(rejected).not.toHaveProperty('surface')
+    expect(rejected).not.toHaveProperty('frontend_version')
+  })
+
+  it('forwards the frontend graph mismatch_kind token and drops a non-token one', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'graph_serialization_state_mismatch',
+        outcome: 'degraded',
+        mismatch_kind: 'stored_without_live_adapter'
+      },
+      new Error('Graph serialization state mismatch')
+    )
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      mismatch_kind: 'stored node 12 has no live adapter'
+    })
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'graph_serialization_state_mismatch',
+          outcome: 'degraded',
+          mismatch_kind: 'stored_without_live_adapter'
+        }
+      }
+    })
+    const rejected = (target.sends[1]!.data as Record<string, unknown>)['context'] as Record<
+      string,
+      unknown
+    >
+    expect(rejected).not.toHaveProperty('mismatch_kind')
+  })
+
+  it('forwards the agent attachment upload failure cause, file type and size', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'agent_attachment_upload_failed',
+        surface: 'agent',
+        upload_failure_cause: 'http_400',
+        file_type: 'image/png',
+        file_size_bytes: 937412
+      },
+      new Error('Agent attachment upload failed')
+    )
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'agent_attachment_upload_failed',
+          surface: 'agent',
+          upload_failure_cause: 'http_400',
+          file_type: 'image/png',
+          file_size_bytes: 937412
+        }
+      }
+    })
+  })
+
+  it.each([
+    ['free text', 'Upload failed for cat.png', 'my picture', -2],
+    ['a path', '/home/someone/cat.png', '/home/someone/cat.png', 1.5],
+    ['an over-long value', 'a'.repeat(65), `image/${'a'.repeat(65)}`, Number.MAX_VALUE],
+    ['the wrong type', 400, 7, '937412']
+  ])(
+    'drops an upload failure cause, file type and size that are %s',
+    (_label, upload_failure_cause, file_type, file_size_bytes) => {
+      const target = makeStubWebContents()
+      telemetry.registerTelemetryRelayTarget(target.wc)
+
+      telemetry.forwardExceptionToRenderer({
+        origin: 'renderer',
+        upload_failure_cause,
+        file_type,
+        file_size_bytes
+      })
+
+      const forwardedContext = (target.sends[0]!.data as Record<string, unknown>)[
+        'context'
+      ] as Record<string, unknown>
+      expect(forwardedContext).not.toHaveProperty('upload_failure_cause')
+      expect(forwardedContext).not.toHaveProperty('file_type')
+      expect(forwardedContext).not.toHaveProperty('file_size_bytes')
+    }
+  )
+
+  it('drops a credential_rail or failure_code that is not a short snake_case token', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      credential_rail: 'Bearer abc.def',
+      failure_code: '/home/someone/token.json'
+    })
+
+    const forwardedContext = (target.sends[0]!.data as Record<string, unknown>)[
+      'context'
+    ] as Record<string, unknown>
+    expect(forwardedContext).not.toHaveProperty('credential_rail')
+    expect(forwardedContext).not.toHaveProperty('failure_code')
+  })
+
+  it.each([
+    ['free text', 'Widget seed on node 12 was rejected'],
+    ['a path', '/home/someone/ComfyUI/models'],
+    ['an over-long token', 'a'.repeat(65)],
+    ['a number', 404]
+  ])('drops a code that is %s', (_label, code) => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer({ origin: 'renderer', code, outcome: 'Host Rejected' })
+
+    const forwardedContext = (target.sends[0]!.data as Record<string, unknown>)[
+      'context'
+    ] as Record<string, unknown>
+    expect(forwardedContext).not.toHaveProperty('code')
+    expect(forwardedContext).not.toHaveProperty('outcome')
   })
 
   it('suppresses the PostHog exception copy unless the product-scoped flag opts in', () => {
