@@ -1,6 +1,4 @@
-export const ALLOWED_EXTENSIONS = ['.safetensors', '.sft', '.ckpt', '.pth', '.pt']
-
-export function stripQueryParams(rawFilename: string): string {
-  const qIdx = rawFilename.indexOf('?')
-  return qIdx >= 0 ? rawFilename.substring(0, qIdx) : rawFilename
-}
+export {
+  ALLOWED_EXTENSIONS,
+  stripQueryParams
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'

@@ -35,7 +35,7 @@ import {
   resolveTemplateInputAssetsFromJson,
   type TemplateInputAsset
 } from './templateInputAssets'
-import { TEMPLATE_INPUT_BASE } from './curatedTemplates'
+import { TEMPLATE_INPUT_BASE } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import type { InstallationRecord } from '../../installations'
 
 const inst = { id: 'i1' } as unknown as InstallationRecord

@@ -4,77 +4,23 @@ import * as installations from '../../installations'
 import * as settings from '../../settings'
 import { download, downloadMetaPath, isDownloadComplete } from '../../lib/download'
 import { isSecurePublicDownloadUrl } from '../../lib/downloadUrlPolicy'
-import { stripQueryParams } from '../../lib/downloadFilename'
 import { installInputDir } from '../../lib/models'
 import { effectiveFolder } from '../../lib/outputFolders'
 import { startupArgOrSharedFolder, usesStartupArgFolders } from '../../lib/startupArgFolders'
 import { loadTemplateJson } from './templateModels'
-import { TEMPLATE_INPUT_BASE } from './curatedTemplates'
 import type { InstallationRecord } from '../../installations'
 
-export interface TemplateInputAsset {
-  assetId: string
-  filename: string
-  mediaType: 'image' | 'video' | 'audio'
-  previewUrl: string
-  url: string
-}
+import {
+  isSafeInputAsset,
+  resolveTemplateInputAssetsFromJson,
+  type TemplateInputAsset
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 
-const LOAD_NODE_TYPES = new Set([
-  'LoadImage',
-  'LoadImageMask',
-  'LoadAudio',
-  'LoadVideo',
-  'VHS_LoadVideo'
-])
-
-type TemplateInputMediaType = TemplateInputAsset['mediaType']
-
-const MEDIA_TYPE_BY_EXTENSION: Readonly<Record<string, TemplateInputMediaType>> = {
-  '.png': 'image',
-  '.jpg': 'image',
-  '.jpeg': 'image',
-  '.webp': 'image',
-  '.gif': 'image',
-  '.bmp': 'image',
-  '.mp4': 'video',
-  '.webm': 'video',
-  '.mov': 'video',
-  '.mp3': 'audio',
-  '.wav': 'audio',
-  '.flac': 'audio',
-  '.ogg': 'audio',
-  '.m4a': 'audio'
-}
-
-function mediaTypeForFilename(filename: string): TemplateInputMediaType | undefined {
-  return MEDIA_TYPE_BY_EXTENSION[path.extname(filename).toLowerCase()]
-}
-
-function isSafeInputAsset(name: string): boolean {
-  if (!name || name.includes('/') || name.includes('\\') || name.includes('..')) return false
-  return mediaTypeForFilename(name) !== undefined
-}
-
-export const INACTIVE_NODE_MODES: ReadonlySet<unknown> = new Set([2, 4])
-
-function walkLoadNodes(nodes: unknown, out: string[]): void {
-  if (!Array.isArray(nodes)) return
-  for (const node of nodes) {
-    if (!node || typeof node !== 'object') continue
-    const n = node as { type?: unknown; mode?: unknown; widgets_values?: unknown; nodes?: unknown }
-    if (INACTIVE_NODE_MODES.has(n.mode)) continue
-    if (
-      typeof n.type === 'string' &&
-      LOAD_NODE_TYPES.has(n.type) &&
-      Array.isArray(n.widgets_values)
-    ) {
-      const first = n.widgets_values[0]
-      if (typeof first === 'string') out.push(first)
-    }
-    if (Array.isArray(n.nodes)) walkLoadNodes(n.nodes, out)
-  }
-}
+export {
+  INACTIVE_NODE_MODES,
+  resolveTemplateInputAssetsFromJson,
+  type TemplateInputAsset
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 
 const SNAPSHOT_TTL_MS = 30_000
 const snapshotCache = new Map<
@@ -101,32 +47,6 @@ export async function resolveTemplateInputAssetSnapshot(
     if (value === null && snapshotCache.get(key) === entry) snapshotCache.delete(key)
   })
   return snapshot
-}
-
-export function resolveTemplateInputAssetsFromJson(json: unknown): TemplateInputAsset[] {
-  if (!json || typeof json !== 'object') return []
-
-  const doc = json as { nodes?: unknown; definitions?: { subgraphs?: unknown } }
-  const names: string[] = []
-  walkLoadNodes(doc.nodes, names)
-  const subgraphs = doc.definitions?.subgraphs
-  if (Array.isArray(subgraphs)) {
-    for (const sg of subgraphs) {
-      if (sg && typeof sg === 'object') walkLoadNodes((sg as { nodes?: unknown }).nodes, names)
-    }
-  }
-
-  const seen = new Set<string>()
-  const result: TemplateInputAsset[] = []
-  for (const raw of names) {
-    const filename = stripQueryParams(raw)
-    const mediaType = mediaTypeForFilename(filename)
-    if (!isSafeInputAsset(filename) || !mediaType || seen.has(filename)) continue
-    seen.add(filename)
-    const url = `${TEMPLATE_INPUT_BASE}/${encodeURIComponent(filename)}`
-    result.push({ assetId: filename, filename, mediaType, previewUrl: url, url })
-  }
-  return result
 }
 
 export function resolveInputDir(installation: InstallationRecord): string {

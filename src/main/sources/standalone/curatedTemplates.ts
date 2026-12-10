@@ -16,7 +16,6 @@ export const TEMPLATE_MODALITY_ORDER: readonly TemplateModality[] = [
 
 const RAW_TEMPLATES_REPO = 'https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main'
 export const RAW_TEMPLATES_BASE = `${RAW_TEMPLATES_REPO}/templates`
-export const TEMPLATE_INPUT_BASE = `${RAW_TEMPLATES_REPO}/input`
 
 export const INDEX_URL = `${RAW_TEMPLATES_BASE}/index.json`
 
