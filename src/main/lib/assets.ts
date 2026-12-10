@@ -5,6 +5,7 @@ import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import type { ReadableStream as WebReadableStream } from 'stream/web'
 import { app, BrowserWindow, dialog, ipcMain, nativeImage } from 'electron'
+import { identityOf } from '../cloud/claims'
 import { CLOUD_CONFIG } from '../cloud/config'
 import { getCloudSession } from '../devplatform/session'
 import { findHostWindowByPanelSender, isPanelSender } from '../host/registry'
@@ -25,6 +26,7 @@ import {
 import type { CloudAssetLookup } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { runPool } from '../sources/standalone/templateDownloadCore'
 import { mediaFactsFromBytes } from './mediaFacts'
+import type { MediaFacts } from './mediaFacts'
 import { LOCAL_ASSETS_SOURCE } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type {
   AssetKind,
@@ -54,6 +56,7 @@ const EMPTY_PAGE: CloudAssetPage = { assets: [], total: 0 }
 const REQUEST_TIMEOUT_MS = 20_000
 const PREVIEW_BATCH_TIMEOUT_MS = 30_000
 const SIGNED_URL_CONCURRENCY = 6
+const PREVIEW_REUSE_MS = 30 * 60_000
 const SIGNED_STORAGE_HOST = 'storage.googleapis.com'
 const HEADER_BYTES: Partial<Record<AssetKind, number>> = {
   image: 64 * 1024,
@@ -81,6 +84,7 @@ interface AssetRow {
   preview_url?: string | null
   preview_id?: string | null
   tags?: unknown
+  metadata?: unknown
 }
 
 type ContentDisposition = 'inline' | 'attachment'
@@ -309,7 +313,57 @@ async function fetchLookupPage(url: string, accessToken: string): Promise<Lookup
   return { rows: assets, hasMore, nextCursor: nextCursor ?? null }
 }
 
+function positiveNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+}
+
+function storedMediaFacts(row: AssetRow): MediaFacts | null {
+  if (!row.metadata || typeof row.metadata !== 'object') return null
+  const { width, height, duration } = row.metadata as Record<string, unknown>
+  const facts = {
+    width: positiveNumber(width),
+    height: positiveNumber(height),
+    durationSeconds: positiveNumber(duration)
+  }
+  return facts.width && facts.height ? facts : null
+}
+
+const keptPreviews = new Map<string, { savedAt: number; preview: Partial<AssetSummary> }>()
+
+function keepPreview(key: string, summary: AssetSummary): void {
+  const now = Date.now()
+  for (const [oldKey, kept] of keptPreviews) {
+    if (now - kept.savedAt < PREVIEW_REUSE_MS) break
+    keptPreviews.delete(oldKey)
+  }
+  const { previewUrl, thumbnailUrl, width, height, durationSeconds } = summary
+  keptPreviews.delete(key)
+  keptPreviews.set(key, {
+    savedAt: now,
+    preview: { previewUrl, thumbnailUrl, width, height, durationSeconds }
+  })
+}
+
 async function addPreview(
+  summary: AssetSummary,
+  row: AssetRow,
+  accessToken: string,
+  deadline: AbortSignal
+): Promise<void> {
+  const identity = identityOf(accessToken)
+  const key = identity && JSON.stringify([identity.userId, identity.workspaceId ?? '', row.id])
+  const kept = key ? keptPreviews.get(key) : undefined
+  if (kept && Date.now() - kept.savedAt < PREVIEW_REUSE_MS) {
+    Object.assign(summary, kept.preview)
+    return
+  }
+  await resolvePreview(summary, row, accessToken, deadline)
+  if (key && !deadline.aborted && (summary.previewUrl || summary.thumbnailUrl)) {
+    keepPreview(key, summary)
+  }
+}
+
+async function resolvePreview(
   summary: AssetSummary,
   row: AssetRow,
   accessToken: string,
@@ -325,7 +379,9 @@ async function addPreview(
   }
   if (summary.kind === null || summary.kind === '3d') return
   summary.previewUrl = await resolveCloudContentUrl(summary.id, accessToken, 'inline', deadline)
-  await addMediaFacts(summary, deadline)
+  const stored = storedMediaFacts(row)
+  if (stored) Object.assign(summary, stored)
+  else await addMediaFacts(summary, deadline)
 }
 
 async function withPreview(row: AssetRow, accessToken: string): Promise<AssetSummary> {

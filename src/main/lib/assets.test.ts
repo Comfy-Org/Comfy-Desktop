@@ -655,6 +655,131 @@ describe('listAssets', () => {
       'error'
     ])
   })
+
+  describe('previews', () => {
+    function cloudToken(userId: string, workspaceId: string): string {
+      const claims = { sub: userId, workspace_id: workspaceId }
+      return `header.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature`
+    }
+
+    function serveCloud(rows: unknown[], links: { status: number } = { status: 302 }): string[] {
+      const asked: string[] = []
+      fetchMock.mockImplementation(async (url: string) => {
+        if (url.includes('/assets?')) {
+          asked.push('list')
+          return jsonResponse({ assets: rows, total: rows.length, has_more: false })
+        }
+        const id = /\/assets\/([^/]+)\/content/.exec(url)?.[1]
+        if (id) {
+          asked.push(`link ${id}`)
+          const link = `https://storage.googleapis.com/bucket/${id}?sig=${asked.length}`
+          return links.status === 302
+            ? new Response(null, { status: 302, headers: { Location: link } })
+            : new Response(null, { status: links.status })
+        }
+        asked.push(`file ${/bucket\/([^?]+)/.exec(url)?.[1]}`)
+        return new Response(pngHeader(64, 32), { status: 206 })
+      })
+      return asked
+    }
+
+    beforeEach(() => {
+      getInstallation.mockResolvedValue({ id: 'cloud-1', sourceId: 'cloud' })
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('takes the size and length Cloud stores with an output, and reads the file only without them', async () => {
+      getAccessToken.mockResolvedValue('token')
+      const asked = serveCloud([
+        { id: 'p1', name: 'still.png', metadata: { kind: 'image', width: 768, height: 1344 } },
+        { id: 'v1', name: 'clip.mp4', metadata: { width: 1280, height: 720, duration: 6.708 } },
+        { id: 'p2', name: 'old.png', metadata: { width: '768', height: 0 } },
+        { id: 'p3', name: 'older.png' }
+      ])
+
+      const { assets } = await listAssets('cloud-1', FIRST_PAGE)
+
+      expect(assets.map((a) => [a.id, a.width, a.height, a.durationSeconds])).toEqual([
+        ['p1', 768, 1344, null],
+        ['v1', 1280, 720, 6.708],
+        ['p2', 64, 32, null],
+        ['p3', 64, 32, null]
+      ])
+      expect(asked.filter((step) => step.startsWith('file')).toSorted()).toEqual([
+        'file p2',
+        'file p3'
+      ])
+    })
+
+    it('reuses each link for 30 minutes in the same account and workspace', async () => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+      getAccessToken.mockResolvedValue(cloudToken('reuse-user', 'ws-1'))
+      const asked = serveCloud([{ id: 'r1', name: 'kept.png', metadata: { width: 8, height: 4 } }])
+
+      const first = await listAssets('cloud-1', FIRST_PAGE)
+      getAccessToken.mockResolvedValue(`${cloudToken('reuse-user', 'ws-1')}-refreshed`)
+      now.mockReturnValue(1_000_000 + 30 * 60_000 - 1)
+      const again = await listAssets('cloud-1', FIRST_PAGE)
+
+      expect(again.assets).toEqual(first.assets)
+      expect(asked, 'a new token for the same workspace asks for no new link').toEqual([
+        'list',
+        'link r1',
+        'list'
+      ])
+
+      now.mockReturnValue(1_000_000 + 30 * 60_000)
+      const later = await listAssets('cloud-1', FIRST_PAGE)
+
+      expect(asked.slice(3)).toEqual(['list', 'link r1'])
+      expect(later.assets[0]!.previewUrl).not.toBe(first.assets[0]!.previewUrl)
+    })
+
+    it('asks for new links in another workspace or account', async () => {
+      const asked = serveCloud([{ id: 'w1', name: 'shared.png', metadata: { width: 8, height: 4 } }])
+
+      for (const [userId, workspaceId] of [
+        ['split-user', 'ws-1'],
+        ['split-user', 'ws-2'],
+        ['other-user', 'ws-1']
+      ]) {
+        getAccessToken.mockResolvedValue(cloudToken(userId!, workspaceId!))
+        await listAssets('cloud-1', FIRST_PAGE)
+      }
+
+      expect(asked.filter((step) => step === 'link w1')).toHaveLength(3)
+    })
+
+    it('keeps no link Cloud did not give, and asks again next time', async () => {
+      getAccessToken.mockResolvedValue(cloudToken('refused-user', 'ws-1'))
+      const asked = serveCloud([{ id: 'f1', name: 'gone.png' }], { status: 404 })
+
+      await listAssets('cloud-1', FIRST_PAGE)
+      await listAssets('cloud-1', FIRST_PAGE)
+
+      expect(asked).toEqual(['list', 'link f1', 'list', 'link f1'])
+    })
+
+    it('keeps nothing for a page stopped before its links came back', async () => {
+      getAccessToken.mockResolvedValue(cloudToken('stopped-user', 'ws-1'))
+      const asked = serveCloud([{ id: 's1', name: 'slow.png', metadata: { width: 8, height: 4 } }])
+      const serve = fetchMock.getMockImplementation()!
+      const stop = new AbortController()
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('/content')) stop.abort()
+        return serve(url, init)
+      })
+
+      await expect(listAssets('cloud-1', FIRST_PAGE, stop.signal)).rejects.toThrow()
+      fetchMock.mockImplementation(serve)
+      await listAssets('cloud-1', FIRST_PAGE)
+
+      expect(asked).toEqual(['list', 'link s1', 'list', 'link s1'])
+    })
+  })
 })
 
 describe('findCloudAsset', () => {
