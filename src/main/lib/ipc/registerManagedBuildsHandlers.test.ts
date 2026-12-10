@@ -191,6 +191,21 @@ describe('registerManagedBuildsHandlers', () => {
     )
   })
 
+  it('asks to sign in again when Comfy Cloud refuses the sign-in, even though the session ended', async () => {
+    mocks.stopDeployment.mockImplementationOnce(async () => {
+      mocks.workspaceId = ''
+      throw new ComfyBuilderApiError(
+        'unauthorized',
+        'Sign in to Comfy Cloud again to change this deployment.',
+        401
+      )
+    })
+    await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')).resolves.toEqual({
+      ok: false,
+      message: 'Sign in to Comfy Cloud again to change this deployment.'
+    })
+  })
+
   it('says the workspace changed when it changes while a deployment action runs', async () => {
     mocks.stopDeployment.mockImplementationOnce(async () => {
       mocks.workspaceId = 'ws-2'

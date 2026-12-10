@@ -119,6 +119,12 @@ function actionFailureMessage(err: unknown): string {
   return err.message || UNKNOWN_FAILURE_MESSAGE
 }
 
+function refusalAfterAction(err: unknown, stillCurrent: () => boolean): string {
+  const signInRefused = err instanceof ComfyBuilderApiError && err.kind === 'unauthorized'
+  if (!signInRefused && !stillCurrent()) return WORKSPACE_CHANGED_MESSAGE
+  return actionFailureMessage(err)
+}
+
 async function runAction(deploymentId: string, action: CloudBuildAction): Promise<void> {
   const deploy = getDeployClient()
   if (action === 'start') await deploy.startDeployment(deploymentId)
@@ -186,8 +192,7 @@ export function registerManagedBuildsHandlers(): void {
         await runAction(deploymentId, action as CloudBuildAction)
         return stillCurrent() ? { ok: true } : { ok: false, message: WORKSPACE_CHANGED_MESSAGE }
       } catch (err) {
-        if (!stillCurrent()) return { ok: false, message: WORKSPACE_CHANGED_MESSAGE }
-        return { ok: false, message: actionFailureMessage(err) }
+        return { ok: false, message: refusalAfterAction(err, stillCurrent) }
       }
     }
   )
@@ -287,8 +292,7 @@ export function registerManagedBuildsHandlers(): void {
         if (outcome === 'updated') return { ok: true }
         return { ok: false, message: UPDATE_OUTCOME_MESSAGES[outcome] }
       } catch (err) {
-        if (!stillCurrent()) return { ok: false, message: WORKSPACE_CHANGED_MESSAGE }
-        return { ok: false, message: actionFailureMessage(err) }
+        return { ok: false, message: refusalAfterAction(err, stillCurrent) }
       }
     }
   )
