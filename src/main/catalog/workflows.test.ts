@@ -390,7 +390,7 @@ describe('Home example workflows from the Comfy content catalog', () => {
     await expect(listHomeWorkflows('en')).rejects.toThrow('templates offline')
   })
 
-  it('never shows more cards than the Home row holds', async () => {
+  it('sends Home at most its limit of workflows to choose its row from', async () => {
     serveCatalog({
       desktop: Array.from({ length: HOME_WORKFLOW_LIMIT + 5 }, (_, index) =>
         catalogItem({ uid: `workflow-${index}` })

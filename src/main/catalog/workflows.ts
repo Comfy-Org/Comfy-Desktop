@@ -20,7 +20,7 @@ import { badgesFrom } from '@comfyorg/desktop-host-contract/src/shared/catalogBa
 
 // eslint-disable-next-line desktop/product-link-utm
 export const HUB_ORIGIN = 'https://comfy.org'
-export const HOME_WORKFLOW_LIMIT = 12
+export const HOME_WORKFLOW_LIMIT = 48
 
 const HUB_WORKFLOW_PATH_PREFIX = '/hub/workflows/'
 const CATALOG_PAGE_SIZE = 100
