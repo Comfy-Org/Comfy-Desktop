@@ -102,6 +102,21 @@ describe('comfybuilder.getDetailSections', () => {
     expect(buildField?.value).toBe('v7')
   })
 
+  it('lists Python and PyTorch with the ComfyUI version, so the Overview can show them', () => {
+    const status = sectionsFor(record()).find((s) => s.tab === 'status')
+    const ids = fieldIds(status)
+    expect(ids).toEqual(expect.arrayContaining(['comfyui-version', 'python', 'pytorch']))
+    const python = (status?.fields ?? []).find((f) => f.key === 'python')
+    expect(python?.value).toBe('—')
+  })
+
+  it('sends when the published versions were last read, once they have been', () => {
+    expect(statsField(record())?.value).not.toHaveProperty('lastCheckedAt')
+    setCachedVersions('d1', [7, 8])
+    const checkedAt = (statsField(record())?.value as { lastCheckedAt?: number }).lastCheckedAt
+    expect(checkedAt).toBe(getCachedVersions('d1')?.fetchedAt)
+  })
+
   it('pins all session-dispatched Build actions', () => {
     const pinned = sectionsFor(record()).find((s) => s.pinBottom === true)
     const ids = (pinned?.actions ?? []).map((a) => a.id)
