@@ -681,7 +681,6 @@ describe('the dedicated workflow catalog', () => {
               title: 'Wan: Image to Video',
               template_name: 'video_wan_i2v',
               usage: 3,
-              open_source: false,
               date: '2020-01-01'
             }
           }),
@@ -713,6 +712,44 @@ describe('the dedicated workflow catalog', () => {
     expect(odd?.downloadBytes).toBe(1_000)
     expect(unlisted).toMatchObject({ uses: 40, downloadBytes: 2_000 })
     expect(unlisted).not.toHaveProperty('makes')
+  })
+
+  it("marks a partner workflow from the catalog's open_source first, then the template list, then an API tag", async () => {
+    serveCatalog({
+      desktop: [],
+      everything: [
+        catalogItem({ uid: 'catalog-open', data: { title: 'Catalog open', open_source: true } }),
+        catalogItem({
+          uid: 'catalog-partner',
+          data: { title: 'Catalog partner', open_source: false }
+        }),
+        catalogItem({ uid: 'list-partner', data: { title: 'List partner', tags: ['Video'] } }),
+        catalogItem({ uid: 'list-open', data: { title: 'List open', tags: ['API'] } }),
+        catalogItem({ uid: 'api-tag', data: { title: 'API tag', tags: ['API'] } }),
+        catalogItem({ uid: 'no-signal', data: { title: 'No signal', tags: ['Video'] } })
+      ],
+      templates: [
+        { name: 'catalog_open', title: 'Catalog open', openSource: false },
+        { name: 'catalog_partner', title: 'Catalog partner', openSource: true },
+        { name: 'list_partner', title: 'List partner', openSource: false },
+        { name: 'list_open', title: 'List open', openSource: true },
+        { name: 'api_tag', title: 'API tag' },
+        { name: 'no_signal', title: 'No signal' }
+      ]
+    })
+
+    const licenses = Object.fromEntries(
+      (await listCatalogWorkflows('en')).map(({ id, license }) => [id, license])
+    )
+
+    expect(licenses).toEqual({
+      'catalog-open': 'open-source',
+      'catalog-partner': 'partner',
+      'list-partner': 'partner',
+      'list-open': 'open-source',
+      'api-tag': 'partner',
+      'no-signal': null
+    })
   })
 
   it('takes what a workflow makes from its own outputs over its category, the richest kind first', async () => {
