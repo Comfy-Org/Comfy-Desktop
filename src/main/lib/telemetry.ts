@@ -58,6 +58,7 @@ const RELAY_DROPPED_EVENT = 'comfy.desktop.telemetry.relay_dropped'
 const _telemetryRelayTargets = new Set<Electron.WebContents>()
 const _readyTelemetryRelayTargets = new Set<Electron.WebContents>()
 const _relayReadyFallbackTimers = new Map<Electron.WebContents, ReturnType<typeof setTimeout>>()
+const targetedRelayBuffers = new Map<Electron.WebContents, RelayMessage[]>()
 let _relayBuffer: RelayMessage[] = []
 let _relayDroppedCount = 0
 let _reportingRelayDrops = false
@@ -89,6 +90,7 @@ function withdrawRelayReadiness(wc: Electron.WebContents): void {
 function removeRelayTarget(wc: Electron.WebContents): void {
   withdrawRelayReadiness(wc)
   _telemetryRelayTargets.delete(wc)
+  targetedRelayBuffers.delete(wc)
 }
 
 export function registerTelemetryRelayTarget(wc: Electron.WebContents): void {
@@ -107,6 +109,7 @@ export function markTelemetryRelayTargetReady(wc: Electron.WebContents): boolean
   if (!_telemetryRelayTargets.has(wc) || wc.isDestroyed()) return false
   cancelRelayReadyFallback(wc)
   _readyTelemetryRelayTargets.add(wc)
+  flushTargetedRelayBuffer(wc)
   flushRelayBuffer()
   return true
 }
@@ -117,6 +120,7 @@ export function _resetTelemetryRelayTargets(): void {
   _telemetryRelayTargets.clear()
   _readyTelemetryRelayTargets.clear()
   _relayBuffer = []
+  targetedRelayBuffers.clear()
   _relayDroppedCount = 0
   _reportingRelayDrops = false
 }
@@ -132,17 +136,16 @@ function activeRelayTarget(): Electron.WebContents | null {
   return null
 }
 
-function bufferRelayMessage(message: RelayMessage): void {
-  _relayBuffer.push(message)
-  if (_relayBuffer.length > RELAY_BUFFER_CAP) {
-    _relayBuffer.shift()
+function bufferRelayMessage(message: RelayMessage, buffer = _relayBuffer): void {
+  buffer.push(message)
+  if (buffer.length > RELAY_BUFFER_CAP) {
+    buffer.shift()
     _relayDroppedCount++
   }
 }
 
-function sendRelayMessage(message: RelayMessage): boolean {
-  const target = activeRelayTarget()
-  if (!target) return false
+function sendRelayMessage(message: RelayMessage, target = activeRelayTarget()): boolean {
+  if (!target || target.isDestroyed()) return false
   try {
     target.send(message.channel, message.data)
     return true
@@ -156,10 +159,42 @@ function relayToDatadog(message: RelayMessage): void {
   flushRelayBuffer()
 }
 
-function drainRelayBuffer(): boolean {
-  while (_relayBuffer.length > 0) {
-    if (!sendRelayMessage(_relayBuffer[0]!)) return false
-    _relayBuffer.shift()
+export function relayRunImageOutput(
+  target: Electron.WebContents,
+  event: string,
+  context: TelemetryContext
+): void {
+  if (
+    getConsentState() !== 'granted' ||
+    !_telemetryRelayTargets.has(target) ||
+    target.isDestroyed()
+  )
+    return
+  const buffer = targetedRelayBuffers.get(target) ?? []
+  targetedRelayBuffers.set(target, buffer)
+  bufferRelayMessage(
+    {
+      channel: 'telemetry-action-from-main',
+      data: { event, context, mainAlreadyCaptured: true }
+    },
+    buffer
+  )
+  flushTargetedRelayBuffer(target)
+}
+
+function flushTargetedRelayBuffer(target: Electron.WebContents): void {
+  if (!_readyTelemetryRelayTargets.has(target)) return
+  const buffer = targetedRelayBuffers.get(target)
+  if (!buffer) return
+  if (getConsentState() === 'granted' && !drainRelayBuffer(buffer, target)) return
+  targetedRelayBuffers.delete(target)
+  reportRelayDrops()
+}
+
+function drainRelayBuffer(buffer = _relayBuffer, target?: Electron.WebContents): boolean {
+  while (buffer.length > 0) {
+    if (!sendRelayMessage(buffer[0]!, target)) return false
+    buffer.shift()
   }
   return true
 }
@@ -185,6 +220,7 @@ function reportRelayDrops(): void {
 
 function discardRelayBuffer(): void {
   _relayBuffer = []
+  targetedRelayBuffers.clear()
   _relayDroppedCount = 0
 }
 
@@ -474,6 +510,7 @@ export function setConsentState(state: ConsentState): void {
   if (state !== 'granted') {
     void client?.flush().catch(() => {})
     if (state === 'denied') discardDeferredTelemetry()
+    else targetedRelayBuffers.clear()
     return
   }
   if (previous !== 'granted') {

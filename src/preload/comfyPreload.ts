@@ -89,6 +89,8 @@ const captureException: NonNullable<ComfyDesktop2TelemetryBridge['captureExcepti
 
 const Telemetry: ComfyDesktop2TelemetryBridge = {
   capture: (event, properties): void => sendTelemetry('telemetry:capture', { event, properties }),
+  captureRunImageOutput: (name, properties) =>
+    sendTelemetry('telemetry:runImageOutput', { name, properties }),
   captureException,
   reportFirebaseAuthState
 }

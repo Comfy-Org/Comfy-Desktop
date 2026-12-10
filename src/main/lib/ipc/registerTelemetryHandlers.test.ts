@@ -4,16 +4,20 @@ const mocks = vi.hoisted(() => ({
   capture: vi.fn(),
   captureExceptionAndForward: vi.fn((_error: unknown, _properties: unknown) => true),
   findEntryByComfySender: vi.fn(),
+  getConsentState: vi.fn(() => 'granted'),
+  getVersion: vi.fn(() => '1.2.5-beta.1'),
   getFlag: vi.fn(),
   handle: vi.fn(),
   on: vi.fn(),
   recordExposure: vi.fn(),
   reportFirebaseAuthState: vi.fn(),
   registerPersonProperties: vi.fn(),
-  markTelemetryRelayTargetReady: vi.fn()
+  markTelemetryRelayTargetReady: vi.fn(),
+  relayRunImageOutput: vi.fn()
 }))
 
 vi.mock('electron', () => ({
+  app: { getVersion: mocks.getVersion },
   ipcMain: {
     handle: mocks.handle,
     on: mocks.on
@@ -26,9 +30,11 @@ vi.mock('../../host/registry', () => ({
 
 vi.mock('../telemetry', () => ({
   asDeployment: (v: unknown) => (v === 'local' || v === 'cloud' || v === 'remote' ? v : null),
+  getConsentState: mocks.getConsentState,
   emit: mocks.capture,
   captureExceptionAndForward: mocks.captureExceptionAndForward,
   registerPersonProperties: mocks.registerPersonProperties,
+  relayRunImageOutput: mocks.relayRunImageOutput,
   markTelemetryRelayTargetReady: mocks.markTelemetryRelayTargetReady
 }))
 
@@ -72,6 +78,129 @@ describe('registerTelemetryHandlers', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     registerTelemetryHandlers()
+  })
+
+  describe('editor Run image output', () => {
+    const channel = 'telemetry:runImageOutput'
+    const started = 'app:workflow_run_image_output_started'
+    const resolved = 'app:workflow_run_image_output_resolved'
+    const receiver = { send: vi.fn() }
+
+    beforeEach(() => {
+      mocks.getConsentState.mockReturnValue('granted')
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'install',
+        sourceCategory: 'local',
+        titleBarView: { webContents: receiver }
+      })
+    })
+
+    it('queues both vitals for the originating title bar with bounded editor context', () => {
+      const sender = identityEvent('http://localhost:8188')
+      const start = Date.now() - 250
+      const receive = listener(channel)
+      receive(sender, { name: started, properties: { started_at_unix_ms: start, duration_ms: 1 } })
+      receive(sender, {
+        name: resolved,
+        properties: {
+          started_at_unix_ms: start,
+          duration_ms: 250,
+          outcome: 'visible',
+          workspace_target: 'web',
+          execution_mode: 'cloud',
+          product_version: '8.8.8',
+          filename: 'private.png'
+        }
+      })
+      const context = {
+        started_at_unix_ms: start,
+        workspace_target: 'desktop',
+        product_version: '1.2.5-beta.1',
+        execution_mode: 'local',
+        output_kind: 'persisted_image',
+        surface: 'vue_graph'
+      }
+      expect(receiver.send).not.toHaveBeenCalled()
+      expect(mocks.relayRunImageOutput.mock.calls).toEqual([
+        [receiver, started, { ...context, duration_ms: 1 }],
+        [receiver, resolved, { ...context, duration_ms: 250, outcome: 'visible' }]
+      ])
+      expect(mocks.capture).not.toHaveBeenCalled()
+    })
+
+    it.each(['cache_only', 'freshness_unknown'])('forwards %s as a separate outcome', (outcome) => {
+      const properties = { started_at_unix_ms: Date.now(), duration_ms: 50, outcome }
+      listener(channel)(identityEvent('http://localhost:8188'), { name: resolved, properties })
+      expect(mocks.relayRunImageOutput).toHaveBeenCalledWith(
+        receiver,
+        resolved,
+        expect.objectContaining(properties)
+      )
+    })
+
+    it('classifies Cloud from the sending installation', () => {
+      const cloudReceiver = { send: vi.fn() }
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'cloud-install',
+        sourceCategory: 'cloud',
+        titleBarView: { webContents: cloudReceiver }
+      })
+      const start = Date.now() - 120_000
+      listener(channel)(identityEvent('https://cloud.comfy.org'), {
+        name: resolved,
+        properties: {
+          started_at_unix_ms: start,
+          duration_ms: 120_000,
+          outcome: 'timed_out'
+        }
+      })
+      expect(mocks.relayRunImageOutput).toHaveBeenCalledWith(
+        cloudReceiver,
+        resolved,
+        expect.objectContaining({ execution_mode: 'cloud', outcome: 'timed_out' })
+      )
+    })
+
+    it.each(['denied', 'undecided'])('drops events when consent is %s', (consent) => {
+      mocks.getConsentState.mockReturnValue(consent)
+      listener(channel)(identityEvent('https://cloud.comfy.org'), {
+        name: started,
+        properties: { started_at_unix_ms: Date.now(), duration_ms: 1 }
+      })
+      expect(mocks.relayRunImageOutput).not.toHaveBeenCalled()
+    })
+
+    it('ignores subframes, unknown senders and unsupported installations', () => {
+      const payload = {
+        name: started,
+        properties: { started_at_unix_ms: Date.now(), duration_ms: 1 }
+      }
+      listener(channel)(identityEvent('http://localhost:8188', false), payload)
+      mocks.findEntryByComfySender.mockReturnValue(null)
+      listener(channel)(identityEvent('http://localhost:8188'), payload)
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'install',
+        sourceCategory: 'remote',
+        titleBarView: { webContents: receiver }
+      })
+      listener(channel)(identityEvent('https://remote.example'), payload)
+      expect(mocks.relayRunImageOutput).not.toHaveBeenCalled()
+    })
+
+    it('drops unknown names, invalid outcomes and unbounded timings', () => {
+      const sender = identityEvent('http://localhost:8188')
+      const properties = { started_at_unix_ms: Date.now(), duration_ms: 1 }
+      for (const payload of [
+        null,
+        { name: 'unrelated', properties },
+        { name: resolved, properties },
+        { name: resolved, properties: { ...properties, outcome: 'unexpected' } },
+        { name: resolved, properties: { ...properties, duration_ms: 120001, outcome: 'visible' } },
+        { name: started, properties: { ...properties, started_at_unix_ms: Number.NaN } }
+      ])
+        listener(channel)(sender, payload)
+      expect(mocks.relayRunImageOutput).not.toHaveBeenCalled()
+    })
   })
 
   it('marks the sending WebContents ready to relay Datadog signals', () => {
