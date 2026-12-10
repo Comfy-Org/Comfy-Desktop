@@ -601,4 +601,19 @@ describe('resolveCoreCommitState while the git backend is starting', () => {
     const state = await resolving
     expect(state.ancestry.get(LOWER)).toBe(true)
   })
+
+  it('resolves nothing when the launch is cancelled while the git backend starts', async () => {
+    trackGitBackendSetup(new Promise<void>(() => {}))
+    const abort = new AbortController()
+    const resolving = resolveCoreCommitState(
+      REPO,
+      { kind: 'head', commit: HEAD },
+      [LOWER],
+      abort.signal
+    )
+    abort.abort()
+    const state = await resolving
+    expect(state.ancestry.size).toBe(0)
+    expect(git.findMergeBase).not.toHaveBeenCalled()
+  })
 })

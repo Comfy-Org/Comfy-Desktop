@@ -36,6 +36,21 @@ describe('awaitGitBackendSetup', () => {
     expect(await waiting).toBe('timed_out')
   })
 
+  it('stops waiting when the launch is cancelled', async () => {
+    trackGitBackendSetup(new Promise<void>(() => {}))
+    const abort = new AbortController()
+    const waiting = awaitGitBackendSetup(60_000, abort.signal)
+    abort.abort()
+    expect(await waiting).toBe('aborted')
+  })
+
+  it('does not wait for a launch that is already cancelled', async () => {
+    trackGitBackendSetup(new Promise<void>(() => {}))
+    const abort = new AbortController()
+    abort.abort()
+    expect(await awaitGitBackendSetup(60_000, abort.signal)).toBe('aborted')
+  })
+
   it('returns at once after the setup has settled', async () => {
     trackGitBackendSetup(Promise.resolve())
     await awaitGitBackendSetup(5_000)

@@ -13,16 +13,24 @@ export function trackGitBackendSetup(work: Promise<void>): void {
   })
 }
 
-export async function awaitGitBackendSetup(maxWaitMs: number): Promise<'ready' | 'timed_out'> {
+export async function awaitGitBackendSetup(
+  maxWaitMs: number,
+  signal?: AbortSignal
+): Promise<'ready' | 'timed_out' | 'aborted'> {
   if (setup === null || settled) return 'ready'
+  if (signal?.aborted) return 'aborted'
   let timer: ReturnType<typeof setTimeout> | undefined
-  const timedOut = new Promise<'timed_out'>((resolve) => {
+  let onAbort: (() => void) | undefined
+  const stopped = new Promise<'timed_out' | 'aborted'>((resolve) => {
     timer = setTimeout(() => resolve('timed_out'), Math.max(0, maxWaitMs))
+    onAbort = () => resolve('aborted')
+    signal?.addEventListener('abort', onAbort, { once: true })
   })
   try {
-    return await Promise.race([setup.then(() => 'ready' as const), timedOut])
+    return await Promise.race([setup.then(() => 'ready' as const), stopped])
   } finally {
     clearTimeout(timer)
+    if (onAbort) signal?.removeEventListener('abort', onAbort)
   }
 }
 

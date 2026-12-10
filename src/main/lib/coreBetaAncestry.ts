@@ -200,7 +200,9 @@ export async function resolveCoreCommitState(
   if (!FULL_SHA_RE.test(head)) return NO_CORE_COMMITS
   const ancestry = new Map<string, boolean>()
   const deadline = Date.now() + RESOLVE_BUDGET_MS
-  if ((await awaitGitBackendSetup(GIT_BACKEND_WAIT_MS)) === 'timed_out') {
+  const backend = await awaitGitBackendSetup(GIT_BACKEND_WAIT_MS, signal)
+  if (backend === 'aborted') return { head, ancestry }
+  if (backend === 'timed_out') {
     console.log(
       `[core-beta] ancestry: git backend still starting after ${GIT_BACKEND_WAIT_MS}ms; resolving with what is available`
     )
