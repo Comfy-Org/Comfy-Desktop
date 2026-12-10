@@ -360,7 +360,7 @@ function modelsFor(
 }
 
 function licenseFor(data: JsonRecord, facts: JsonRecord | null): CatalogWorkflowLicense | null {
-  const openSource = typeof facts?.openSource === 'boolean' ? facts.openSource : data.open_source
+  const openSource = typeof data.open_source === 'boolean' ? data.open_source : facts?.openSource
   if (openSource === true) return 'open-source'
   if (openSource === false) return 'partner'
   return textList(data.tags).includes('API') ? 'partner' : null
