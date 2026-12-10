@@ -61,7 +61,6 @@ import {
 export {
   getAppVersion,
   stopRunning,
-  cancelLaunching,
   hasRunningSessions,
   getSessionProcess,
   hasActiveOperations,
