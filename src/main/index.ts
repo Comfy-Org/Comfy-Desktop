@@ -111,6 +111,8 @@ import {
   stopRunning,
   resolveTheme,
   MSG_CANCELLED,
+  BUILD_STOPPED,
+  sessionLifecycleEvents,
   type PickerOperationStatus
 } from './lib/ipc/shared'
 import { enrichInstallationsForRenderer } from './lib/ipc/registerInstallationHandlers'
@@ -153,6 +155,7 @@ import { runningPortOf } from './apps/localBuild'
 import { startWithDesktopAndOpen } from './apps/autoStartOpen'
 import { opensInDesktopWindow, stopBuildsRunningForAppsOnly } from './apps/localComfy'
 import { initWorkspaceMintSwitchFlag } from './lib/workspaceMintSwitchFlag'
+import { initManagedBuildsFlag } from './lib/managedBuildsFlag'
 import { getCloudSession } from './devplatform/session'
 import { initStaffFlagTargeting } from './lib/staffFlagTargeting'
 import { initUserTier } from './lib/userTier'
@@ -193,6 +196,7 @@ import {
 } from './host/createHostWindow'
 import { attachInstall, setAttachFactories, type ZoomResetSource } from './host/attach'
 import { navigatorFor } from './host/buildNavigator'
+import { forgetPagesOfStoppedBuilds, forgetStoppedBuildPage } from './host/stoppedBuildPage'
 import { resetCanvasRendered } from './lib/canvasEntry'
 import { IN_PLACE_RELAUNCH, REQUIRES_STOPPED } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { CloseComfyWindowOptions } from '@comfyorg/desktop-host-contract/src/types/ipc'
@@ -367,7 +371,7 @@ async function onModelFolderRelaunch({
   const token = ++relaunchTokenCounter
 
   relaunchStates.set(installationId, { originalUrl, theme, navBlocker: blockNav, token })
-  await navigatorFor(entry).showSplash(theme)
+  navigatorFor(entry).keepCurrentPage()
 }
 
 function dropRelaunchState(entry: ComfyWindowEntry, installationId: string): void {
@@ -443,10 +447,13 @@ function onComfyRestarted({
 
 function onStop({ installationId }: { installationId?: string } = {}): void {
   if (installationId) {
+    const entry = getEntryByInstallationId(installationId)
+    if (entry && isInstallHost(entry)) forgetStoppedBuildPage(entry)
     refreshComfyTabBody(installationId)
   } else {
     for (const entry of comfyWindows.values()) {
       if (isInstallHost(entry)) {
+        forgetStoppedBuildPage(entry)
         refreshComfyTabBody(entry.installationId)
       }
     }
@@ -1215,6 +1222,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
 
     void initWorkspaceMintSwitchFlag({ distinctId: installationId })
 
+    void initManagedBuildsFlag({ distinctId: installationId })
+
     getCloudSession().resumeRevocations()
 
     mainTelemetry.capture('comfy.desktop.app.language_resolved', {
@@ -1701,6 +1710,10 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       isLocalInstallation: (installation) => sourceMap[installation.sourceId]?.category === 'local'
     })
     cleanupTempDownloads()
+    forgetPagesOfStoppedBuilds(sessionLifecycleEvents, BUILD_STOPPED, (installationId) => {
+      const entry = getEntryByInstallationId(installationId)
+      return entry && isInstallHost(entry) ? entry : undefined
+    })
     await ipc.register({
       onLaunch,
       onBuildStarting,

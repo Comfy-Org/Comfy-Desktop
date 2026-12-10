@@ -104,6 +104,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   entry.installationId = installationId
   entry.comfyUrl = comfyUrl
   entry.titleBarText = installation.name
+  entry.titleBarOverride = null
   entry.sourceCategory = sourceMap[installation.sourceId]?.category ?? null
   entry.previewInstallationId = null
   indexInstallationId(installationId, entry.windowKey)
@@ -136,7 +137,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
 
   const onInstallationUpdated = (updated: InstallationRecord): void => {
     if (updated.id !== entry.installationId) return
-    const nextTabText = updated.name
+    const nextTabText = entry.titleBarOverride ?? updated.name
     if (nextTabText !== entry.titleBarText) {
       entry.titleBarText = nextTabText
       if (!titleBarView.webContents.isDestroyed()) {

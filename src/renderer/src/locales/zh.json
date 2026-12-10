@@ -115,5 +115,11 @@
       "message": "此工作流有尚未保存的更改，这些更改将会丢失。",
       "confirmLabel": "放弃更改"
     }
+  },
+  "leavePage": {
+    "message": "要离开此工作流吗？",
+    "detail": "打开此部署会重新加载 Comfy Cloud。未保存的更改将会丢失。",
+    "leave": "离开",
+    "stay": "留下"
   }
 }

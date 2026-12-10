@@ -8,6 +8,7 @@ import {
   EMBEDDED_SESSION_CHANNELS,
   isTrustedSender,
   partnerNodeTokenForSender,
+  signInForSender,
   stateForSender,
   switchWorkspaceForSender,
   workspaceTokenForSender
@@ -32,10 +33,7 @@ export function registerEmbeddedSessionHandlers(): void {
     EMBEDDED_SESSION_CHANNELS.requestSignIn,
     async (event): Promise<ComfyDesktop2AuthState> => {
       if ((await stateForSender(event)).status === 'disabled') return { status: 'disabled' }
-      return reportHostSignIn(async () => {
-        await signInToCloud()
-        return stateForSender(event)
-      })
+      return reportHostSignIn(() => signInForSender(event, signInToCloud))
     }
   )
 

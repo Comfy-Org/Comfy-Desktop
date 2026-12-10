@@ -46,6 +46,7 @@ vi.mock('../installations', () => ({
 import {
   accountKey,
   epochMs,
+  hasDefaultName,
   isSavedWorkflowPath,
   newestFirst,
   readCloudListing,
@@ -143,6 +144,24 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
+describe('default workflow names', () => {
+  it.each([
+    'Unsaved Workflow',
+    'Unsaved Workflow (2)',
+    'unsaved workflow (14)',
+    ' Unsaved Workflow '
+  ])('treats %j as a default name', (title) => {
+    expect(hasDefaultName({ title })).toBe(true)
+  })
+
+  it.each(['Unsaved Workflow copy', 'My Unsaved Workflow', 'Unsaved Workflow (v2)', 'portrait'])(
+    'keeps %j',
+    (title) => {
+      expect(hasDefaultName({ title })).toBe(false)
+    }
+  )
+})
+
 describe('recent workflows on this computer', () => {
   it('lists every build’s saved workflows, newest first, subfolders included', async () => {
     const lab = await localBuild('inst-lab', 'Lab')
@@ -158,6 +177,28 @@ describe('recent workflows on this computer', () => {
       ['wan loop', 'video/wan loop.json', 'Main', 'local'],
       ['portrait', 'portrait.json', 'Lab', 'local']
     ])
+  })
+
+  it('leaves out workflows still named Unsaved Workflow', async () => {
+    const lab = await localBuild('inst-lab', 'Lab')
+    await saved(lab, 'Unsaved Workflow.json', 1)
+    await saved(lab, 'Unsaved Workflow (2).json', 2)
+    await saved(lab, 'portrait.json', 30)
+
+    const recents = await list()
+
+    expect(recents.map((w) => w.title)).toEqual(['portrait'])
+  })
+
+  it('counts the ten after leaving out default names', async () => {
+    const lab = await localBuild('inst-lab', 'Lab')
+    for (let i = 0; i < 3; i++) await saved(lab, `Unsaved Workflow (${i + 2}).json`, i)
+    for (let i = 0; i < 12; i++) await saved(lab, `flow ${i}.json`, i + 3)
+
+    const recents = await list()
+
+    expect(recents).toHaveLength(10)
+    expect(recents.every((w) => !w.title.startsWith('Unsaved Workflow'))).toBe(true)
   })
 
   it('keeps only the ten most recent', async () => {

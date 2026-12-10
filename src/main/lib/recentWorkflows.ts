@@ -125,6 +125,12 @@ function titleOf(savedPath: string): string {
   return base.slice(0, base.length - WORKFLOW_EXT.length) || base
 }
 
+const DEFAULT_WORKFLOW_NAME = /^Unsaved Workflow( \(\d+\))?$/i
+
+export function hasDefaultName(workflow: Pick<RecentWorkflow, 'title'>): boolean {
+  return DEFAULT_WORKFLOW_NAME.test(workflow.title.trim())
+}
+
 function toRecent(
   file: SavedFile,
   build: { id: string; name: string },
@@ -275,7 +281,8 @@ export async function listRecentWorkflows(
     cloudRecents(buildIds, identity, session, subject)
   ])
   if (session.currentSubject() !== subject) return []
-  return newestFirst([...local, ...cloud], RECENT_WORKFLOW_LIMIT)
+  const named = [...local, ...cloud].filter((workflow) => !hasDefaultName(workflow))
+  return newestFirst(named, RECENT_WORKFLOW_LIMIT)
 }
 
 const READ_WITHOUT_FOLLOWING =
@@ -381,7 +388,7 @@ export async function openRecentWorkflow(raw: unknown): Promise<CatalogWorkflowL
 export function registerRecentWorkflowHandlers(): void {
   ipcMain.handle(
     RECENT_WORKFLOW_CHANNELS.list,
-    (event, buildIds: unknown, workspaceId: unknown) => {
+    async (event, buildIds: unknown, workspaceId: unknown) => {
       const workspace = readWorkspaceId(workspaceId)
       return isPanelSender(event.sender) && workspace
         ? listRecentWorkflows(readBuildIds(buildIds), workspace)

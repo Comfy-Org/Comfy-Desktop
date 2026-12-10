@@ -328,6 +328,7 @@ export function _detachInstallImpl(entry: ComfyWindowEntry): void {
   }
 
   entry.titleBarText = CHOOSER_HOST_TITLE_TEXT
+  entry.titleBarOverride = null
   entry.sourceCategory = null
   entry.previewInstallationId = null
   entry.activePanel = 'comfy'

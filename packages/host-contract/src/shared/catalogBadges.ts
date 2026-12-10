@@ -1,9 +1,5 @@
-import { APP_ID_PATTERN } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
-import type {
-  AppBadge,
-  AppBadgeStyle,
-  AppBadgeWords
-} from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { APP_ID_PATTERN } from './appsLocation'
+import type { AppBadge, AppBadgeStyle, AppBadgeWords } from '../types/ipc'
 
 const MAX_TEXT_LENGTH = 4096
 const BADGE_STYLES: readonly AppBadgeStyle[] = ['crown', 'chip', 'label']

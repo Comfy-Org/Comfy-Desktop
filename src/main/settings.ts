@@ -288,6 +288,10 @@ function sanitizeModelsDirs(value: unknown, currentDefault: string): string[] {
   return result
 }
 
+function parseStored(text: string): unknown {
+  return JSON.parse(text.replace(/^\uFEFF/, ''))
+}
+
 let e2eSeedApplied = false
 function maybeSeedFromEnv(): void {
   if (e2eSeedApplied) return
@@ -325,7 +329,7 @@ function loadOutcome(preRead?: SafeReadOutcome): {
   if (read.kind === 'data') {
     unreadable = read.primaryUnreadable === true
     try {
-      const obj: unknown = JSON.parse(read.data)
+      const obj: unknown = parseStored(read.data)
       if (obj && typeof obj === 'object' && !Array.isArray(obj))
         parsed = obj as Record<string, unknown>
     } catch (err) {
@@ -570,7 +574,7 @@ function peekStoredSettings(): { stored: Partial<Settings>; primaryUnreadable: b
   let stored: Partial<Settings> = {}
   if (read.kind === 'data') {
     try {
-      const obj: unknown = JSON.parse(read.data)
+      const obj: unknown = parseStored(read.data)
       if (obj && typeof obj === 'object' && !Array.isArray(obj)) stored = obj as Partial<Settings>
     } catch {}
   }
@@ -635,7 +639,7 @@ export function has(key: string): boolean {
   const read = readFileSafe(dataPath)
   if (read.kind !== 'data') return false
   try {
-    const parsed: unknown = JSON.parse(read.data)
+    const parsed: unknown = parseStored(read.data)
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false
     const value = (parsed as Record<string, unknown>)[key]
     if (value === undefined || value === null) return false

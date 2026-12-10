@@ -430,6 +430,8 @@ export function _hasActiveLocalLaunch(): boolean {
 
 export const sessionLifecycleEvents = new EventEmitter()
 
+export const BUILD_STOPPED = 'stopped'
+
 function appendInstallResultToLog(installationId: string, message: string): void {
   try {
     appendLog(installationId, `\n${message}\n`)
@@ -1110,6 +1112,7 @@ export function _removeSession(installationId: string, crashed = false): void {
   _runningSessions.delete(installationId)
   markSessionStopped(installationId, session)
   _broadcastToRenderer('instance-stopped', { installationId })
+  sessionLifecycleEvents.emit(BUILD_STOPPED, installationId)
   sessionLifecycleEvents.emit('changed', crashed ? installationId : undefined)
 }
 
@@ -1490,6 +1493,7 @@ export async function stopRunning(
     flushOperationOutput(installationId)
     _stoppingInstallationIds.delete(installationId)
     _broadcastToRenderer('instance-stopped', { installationId })
+    sessionLifecycleEvents.emit(BUILD_STOPPED, installationId)
     sessionLifecycleEvents.emit('changed')
   } else {
     const sessions = [..._runningSessions.entries()]
@@ -1518,6 +1522,7 @@ export async function stopRunning(
     for (const [id] of sessions) {
       _stoppingInstallationIds.delete(id)
       _broadcastToRenderer('instance-stopped', { installationId: id })
+      sessionLifecycleEvents.emit(BUILD_STOPPED, id)
     }
     if (sessions.length > 0) sessionLifecycleEvents.emit('changed')
   }
