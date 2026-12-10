@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { canStartDeployments } from './workspaceRoles'
+import { offersDeploymentControls } from './workspaceRoles'
 
-describe('canStartDeployments', () => {
+describe('offersDeploymentControls', () => {
   it.each(['owner', 'admin', 'member'])('offers deployment controls to a %s', (role) => {
-    expect(canStartDeployments(role)).toBe(true)
+    expect(offersDeploymentControls(role)).toBe(true)
   })
 
   it.each([undefined, ''])('hides deployment controls without a workspace role (%s)', (role) => {
-    expect(canStartDeployments(role)).toBe(false)
+    expect(offersDeploymentControls(role)).toBe(false)
   })
 })
