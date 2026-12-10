@@ -52,22 +52,51 @@ interface RelayMessage {
 }
 
 export const RELAY_BUFFER_CAP = 200
+export const RELAY_READY_FALLBACK_MS = 10_000
 const RELAY_DROPPED_EVENT = 'comfy.desktop.telemetry.relay_dropped'
 
 const _telemetryRelayTargets = new Set<Electron.WebContents>()
 const _readyTelemetryRelayTargets = new Set<Electron.WebContents>()
+const _relayReadyFallbackTimers = new Map<Electron.WebContents, ReturnType<typeof setTimeout>>()
 let _relayBuffer: RelayMessage[] = []
 let _relayDroppedCount = 0
 let _reportingRelayDrops = false
 
-function removeRelayTarget(wc: Electron.WebContents): void {
-  _telemetryRelayTargets.delete(wc)
+function cancelRelayReadyFallback(wc: Electron.WebContents): void {
+  const timer = _relayReadyFallbackTimers.get(wc)
+  if (timer === undefined) return
+  clearTimeout(timer)
+  _relayReadyFallbackTimers.delete(wc)
+}
+
+function armRelayReadyFallback(wc: Electron.WebContents): void {
+  if (!_telemetryRelayTargets.has(wc) || _readyTelemetryRelayTargets.has(wc)) return
+  cancelRelayReadyFallback(wc)
+  _relayReadyFallbackTimers.set(
+    wc,
+    setTimeout(() => {
+      _relayReadyFallbackTimers.delete(wc)
+      markTelemetryRelayTargetReady(wc)
+    }, RELAY_READY_FALLBACK_MS)
+  )
+}
+
+function withdrawRelayReadiness(wc: Electron.WebContents): void {
+  cancelRelayReadyFallback(wc)
   _readyTelemetryRelayTargets.delete(wc)
+}
+
+function removeRelayTarget(wc: Electron.WebContents): void {
+  withdrawRelayReadiness(wc)
+  _telemetryRelayTargets.delete(wc)
 }
 
 export function registerTelemetryRelayTarget(wc: Electron.WebContents): void {
   _telemetryRelayTargets.add(wc)
   wc.once('destroyed', () => removeRelayTarget(wc))
+  wc.on('did-start-loading', () => withdrawRelayReadiness(wc))
+  wc.on('render-process-gone', () => withdrawRelayReadiness(wc))
+  wc.on('did-finish-load', () => armRelayReadyFallback(wc))
 }
 
 export function unregisterTelemetryRelayTarget(wc: Electron.WebContents): void {
@@ -76,12 +105,15 @@ export function unregisterTelemetryRelayTarget(wc: Electron.WebContents): void {
 
 export function markTelemetryRelayTargetReady(wc: Electron.WebContents): boolean {
   if (!_telemetryRelayTargets.has(wc) || wc.isDestroyed()) return false
+  cancelRelayReadyFallback(wc)
   _readyTelemetryRelayTargets.add(wc)
   flushRelayBuffer()
   return true
 }
 
 export function _resetTelemetryRelayTargets(): void {
+  for (const timer of _relayReadyFallbackTimers.values()) clearTimeout(timer)
+  _relayReadyFallbackTimers.clear()
   _telemetryRelayTargets.clear()
   _readyTelemetryRelayTargets.clear()
   _relayBuffer = []

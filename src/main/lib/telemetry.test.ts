@@ -23,6 +23,7 @@ function makeStubWebContents(): {
   wc: Electron.WebContents
   sends: { channel: string; data: unknown }[]
   destroy: () => void
+  emit: (event: 'did-start-loading' | 'did-finish-load' | 'render-process-gone') => void
 } {
   const sends: { channel: string; data: unknown }[] = []
   let destroyed = false
@@ -32,6 +33,9 @@ function makeStubWebContents(): {
     send: (channel: string, data: unknown) => sends.push({ channel, data }),
     once: (event: string, cb: () => void) => {
       ee.once(event, cb)
+    },
+    on: (event: string, cb: () => void) => {
+      ee.on(event, cb)
     }
   } as unknown as Electron.WebContents
   return {
@@ -40,6 +44,9 @@ function makeStubWebContents(): {
     destroy: () => {
       destroyed = true
       ee.emit('destroyed')
+    },
+    emit: (event) => {
+      ee.emit(event)
     }
   }
 }
@@ -3458,6 +3465,119 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
     telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
     expect(a.sends).toHaveLength(0)
+  })
+
+  describe('when a title bar loads, reloads or crashes', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('treats a loaded title bar that never reports ready as ready after the fallback delay', () => {
+      const target = makeStubWebContents()
+      telemetry.registerTelemetryRelayTarget(target.wc)
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', { i: 1 })
+
+      target.emit('did-finish-load')
+      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS - 1)
+      expect(target.sends).toHaveLength(0)
+
+      vi.advanceTimersByTime(1)
+      expect(target.sends).toHaveLength(1)
+      expect(telemetry._relayBufferLength()).toBe(0)
+    })
+
+    it('sends as soon as a loaded title bar reports ready, without waiting for the fallback', () => {
+      const target = makeStubWebContents()
+      telemetry.registerTelemetryRelayTarget(target.wc)
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      target.emit('did-finish-load')
+
+      telemetry.markTelemetryRelayTargetReady(target.wc)
+
+      expect(target.sends).toHaveLength(1)
+    })
+
+    it('never treats a title bar as ready before it has finished loading', () => {
+      const target = makeStubWebContents()
+      telemetry.registerTelemetryRelayTarget(target.wc)
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+
+      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS * 10)
+
+      expect(target.sends).toHaveLength(0)
+      expect(telemetry._relayBufferLength()).toBe(1)
+    })
+
+    it('does not mark a closed title bar ready when its fallback would have fired', () => {
+      const target = makeStubWebContents()
+      telemetry.registerTelemetryRelayTarget(target.wc)
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      target.emit('did-finish-load')
+
+      telemetry.unregisterTelemetryRelayTarget(target.wc)
+      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS)
+
+      expect(target.sends).toHaveLength(0)
+      expect(telemetry._relayBufferLength()).toBe(1)
+    })
+
+    it('moves to another ready title bar when the current one crashes', () => {
+      const a = makeStubWebContents()
+      const b = makeStubWebContents()
+      registerReadyRelayTarget(a.wc)
+      registerReadyRelayTarget(b.wc)
+
+      a.emit('render-process-gone')
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+
+      expect(a.sends).toHaveLength(0)
+      expect(b.sends).toHaveLength(1)
+    })
+
+    it('holds signals while the only title bar has crashed', () => {
+      const target = makeStubWebContents()
+      registerReadyRelayTarget(target.wc)
+
+      target.emit('render-process-gone')
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS * 10)
+
+      expect(target.sends).toHaveLength(0)
+      expect(telemetry._relayBufferLength()).toBe(1)
+    })
+
+    it('holds signals while a title bar reloads and sends them once it reports ready again', () => {
+      const target = makeStubWebContents()
+      registerReadyRelayTarget(target.wc)
+
+      target.emit('did-start-loading')
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      expect(target.sends).toHaveLength(0)
+
+      target.emit('did-finish-load')
+      telemetry.markTelemetryRelayTargetReady(target.wc)
+      expect(target.sends).toHaveLength(1)
+    })
+
+    it('restarts the fallback when a title bar starts loading again before it fires', () => {
+      const target = makeStubWebContents()
+      telemetry.registerTelemetryRelayTarget(target.wc)
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+
+      target.emit('did-finish-load')
+      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS - 1)
+      target.emit('did-start-loading')
+      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS)
+      expect(target.sends).toHaveLength(0)
+
+      target.emit('did-finish-load')
+      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS)
+      expect(target.sends).toHaveLength(1)
+    })
   })
 })
 
