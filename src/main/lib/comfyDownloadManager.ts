@@ -986,6 +986,9 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
       pending.transferBytes = { receivedBytes, totalBytes }
       if (now - (pending.lastReportAt ?? 0) < MODEL_PROGRESS_REPORT_MS) return
       reportModelTransferProgress(pending, now)
+    },
+    onStagingSparse: (sparse) => {
+      if (gen === pending.attemptGen) pending.telemetry?.noteSparseStaging(sparse)
     }
   })
   pending.transport = transport
