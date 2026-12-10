@@ -377,6 +377,7 @@ interface StartingMark {
   installationName: string
   startedAt: number
   windowClosed?: boolean
+  restartsLocalBuild?: boolean
 }
 
 const _launchingInstances = new Map<string, StartingMark>()
@@ -433,6 +434,10 @@ export function _getActiveLaunchIds(): string[] {
 
 export function _hasActiveLocalLaunch(): boolean {
   return [..._activeLaunches.values()].some((launch) => launch.local)
+}
+
+export function _isRestartingLocalBuild(): boolean {
+  return [..._launchingInstances.values()].some((mark) => mark.restartsLocalBuild === true)
 }
 
 export const sessionLifecycleEvents = new EventEmitter()
@@ -512,13 +517,18 @@ export function _getLaunchingInstances(): { installationId: string; installation
   )
 }
 
-export function _markLaunching(installationId: string, installationName: string): void {
+export function _markLaunching(
+  installationId: string,
+  installationName: string,
+  { restartsLocalBuild }: { restartsLocalBuild?: boolean } = {}
+): void {
   const known = _launchingInstances.get(installationId)
   const wasNew = known === undefined
   _launchingInstances.set(installationId, {
     installationName,
     startedAt: known?.startedAt ?? Date.now(),
-    windowClosed: known?.windowClosed
+    windowClosed: known?.windowClosed,
+    restartsLocalBuild: restartsLocalBuild ?? known?.restartsLocalBuild
   })
   _broadcastToRenderer('instance-launching', { installationId, installationName })
   if (wasNew) sessionLifecycleEvents.emit('changed')

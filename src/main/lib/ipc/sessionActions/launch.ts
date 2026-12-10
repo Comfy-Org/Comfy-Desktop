@@ -945,7 +945,7 @@ export function _cleanupFailedLaunchSetup(
   clearBetaActivationClaim(installationId)
 }
 
-const isLocalSource = (sourceId: string): boolean =>
+export const isLocalSource = (sourceId: string): boolean =>
   (sourceMap[sourceId]?.category ?? 'local') === 'local'
 
 export function otherLocalComfyUIs(
