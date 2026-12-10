@@ -15,6 +15,7 @@ import { CLOUD_CONFIG } from '../cloud/config'
 import { fetchJSON, forgetCachedResponses } from '../lib/fetch'
 import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
 import {
+  HOME_ROW_SIZE,
   HOME_WORKFLOW_LIMIT,
   _resetCatalogWorkflowsForTest,
   hubUrlForListedWorkflow,
@@ -399,6 +400,26 @@ describe('Home example workflows from the Comfy content catalog', () => {
     })
 
     expect(await listHomeWorkflows('en')).toHaveLength(HOME_WORKFLOW_LIMIT)
+  })
+
+  it('stops reading catalog pages once the Home row is full, and sends all of the first page', async () => {
+    const firstPageCount = HOME_ROW_SIZE + 8
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) return templateIndex()
+      if (new URL(url).searchParams.has('cursor')) throw new Error('HTTP 503')
+      return {
+        items: Array.from({ length: firstPageCount }, (_, index) =>
+          catalogItem({ uid: `workflow-${index}` })
+        ),
+        has_more: true,
+        next_cursor: 'page-two'
+      }
+    })
+
+    const workflows = await listHomeWorkflows('en')
+
+    expect(workflows).toHaveLength(firstPageCount)
+    expect(catalogRequests()).toHaveLength(1)
   })
 
   it('shows the title and description in the app language when the catalog has them', async () => {

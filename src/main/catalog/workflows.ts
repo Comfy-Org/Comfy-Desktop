@@ -20,6 +20,7 @@ import { badgesFrom } from '@comfyorg/desktop-host-contract/src/shared/catalogBa
 
 // eslint-disable-next-line desktop/product-link-utm
 export const HUB_ORIGIN = 'https://comfy.org'
+export const HOME_ROW_SIZE = 12
 export const HOME_WORKFLOW_LIMIT = 48
 
 const HUB_WORKFLOW_PATH_PREFIX = '/hub/workflows/'
@@ -671,7 +672,7 @@ async function homeTemplates(
         locale
       )
     )
-    if (page.nextCursor === null || uniqueWorkflows(found).length >= HOME_WORKFLOW_LIMIT) break
+    if (page.nextCursor === null || uniqueWorkflows(found).length >= HOME_ROW_SIZE) break
     cursor = page.nextCursor
   }
   return uniqueWorkflows(found).slice(0, HOME_WORKFLOW_LIMIT)
