@@ -576,7 +576,7 @@ function refusedLeaving(entry: ComfyWindowEntry): boolean {
   return entry.leaveConsent === 'refused'
 }
 
-export function attachmentOf(entry: ComfyWindowEntry): () => boolean {
+function attachmentOf(entry: ComfyWindowEntry): () => boolean {
   const contents = entry.comfyView.webContents
   const installationId = entry.installationId
   const comfyUrl = entry.comfyUrl

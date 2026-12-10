@@ -195,6 +195,35 @@ test('return to dashboard replaces a page that asks to stay once the person pick
   ).toBe(1)
 })
 
+test('a double-click on Back to Home asks once, and Leave returns the window @linux', async () => {
+  await clickInstallTile(ctx.panel, REMOTE_NAME)
+  pageId = await waitForWebContents(ctx.app, remoteUrl, 30_000)
+  await expect
+    .poll(() =>
+      ctx.app.evaluate(({ webContents }, wcId) => {
+        const wc = webContents.fromId(wcId)
+        return !!wc && !wc.isLoading() && wc.getURL().startsWith('http')
+      }, pageId)
+    )
+    .toBe(true)
+  await ctx.app.evaluate(async ({ webContents }, wcId) => {
+    await webContents
+      .fromId(wcId)!
+      .executeJavaScript(
+        `window.addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = '' }); true`,
+        true
+      )
+  }, pageId)
+  await answerLeavePromptsWith('leave')
+
+  const clickBackToHome = (): Promise<boolean | 'panel replaced'> =>
+    returnFromBuildPanel().catch(() => 'panel replaced' as const)
+  await Promise.all([clickBackToHome(), clickBackToHome()])
+
+  expect(await leavePrompts(), 'the double-click asked more than once').toHaveLength(1)
+  await expect.poll(pageUrl, { message: 'the page stayed loaded after Leave' }).toBe('about:blank')
+})
+
 test('a page with nothing unsaved returns to the dashboard without asking @linux', async () => {
   await answerLeavePromptsWith('stay')
   await clickInstallTile(ctx.panel, REMOTE_NAME)

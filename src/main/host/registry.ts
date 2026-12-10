@@ -60,7 +60,7 @@ export interface ComfyWindowEntry {
   firstUseMode: FirstUseMode
   titleBarText: string
   titleBarOverride?: string | null
-  leaveConsent?: 'ask' | 'ask-before-dashboard' | 'refused' | null
+  leaveConsent?: 'ask' | 'ask-before-dashboard' | 'refused' | 'stayed-before-dashboard' | null
   sourceCategory: string | null
   previewInstallationId: string | null
   coldStartPendingReveal: boolean

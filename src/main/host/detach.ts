@@ -18,7 +18,6 @@ import {
 } from './registry'
 import type { ComfyWindowEntry } from './registry'
 import { navigatorFor } from './buildNavigator'
-import { attachmentOf } from '../apps/openInComfy'
 import {
   applyChooserHostTheme,
   CHOOSER_HOST_TITLE_TEXT,
@@ -137,19 +136,9 @@ export async function returnToDashboard(parentEntryId: number): Promise<void> {
 }
 
 export async function returnPanelHostToDashboard(entry: ComfyWindowEntry): Promise<boolean> {
-  if (!(await leavesPageOrDiscardsUnsavedWork(entry)) || entry.window.isDestroyed()) return false
+  if (!(await askToLeave(entry)) || entry.window.isDestroyed()) return false
   entry.detachInstall()
   return true
-}
-
-const pendingLeaves = new WeakMap<ComfyWindowEntry, Promise<boolean>>()
-
-function leavesPageOrDiscardsUnsavedWork(entry: ComfyWindowEntry): Promise<boolean> {
-  const pending = pendingLeaves.get(entry)
-  if (pending) return pending
-  const leaving = askToLeave(entry).finally(() => pendingLeaves.delete(entry))
-  pendingLeaves.set(entry, leaving)
-  return leaving
 }
 
 export const PAGE_ANSWER_TIMEOUT_MS = 5_000
@@ -158,20 +147,20 @@ function pageAnswerDeadline(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, PAGE_ANSWER_TIMEOUT_MS))
 }
 
-function personPickedStay(entry: ComfyWindowEntry): boolean {
-  return entry.leaveConsent === 'refused'
+function leaveAnswer(entry: ComfyWindowEntry): ComfyWindowEntry['leaveConsent'] {
+  return entry.leaveConsent
 }
 
 async function askToLeave(entry: ComfyWindowEntry): Promise<boolean> {
   if (entry.comfyView.webContents.isDestroyed()) return true
   if (entry.leaveConsent) return false
-  const stillShowsTheBuild = attachmentOf(entry)
   entry.leaveConsent = 'ask-before-dashboard'
   try {
     await Promise.race([navigatorFor(entry).blank(), pageAnswerDeadline()])
-    return !personPickedStay(entry) && stillShowsTheBuild()
+    return leaveAnswer(entry) === 'ask-before-dashboard'
   } finally {
-    if (entry.leaveConsent === 'ask-before-dashboard' || personPickedStay(entry)) {
+    const answer = leaveAnswer(entry)
+    if (answer === 'ask-before-dashboard' || answer === 'stayed-before-dashboard') {
       entry.leaveConsent = null
     }
   }

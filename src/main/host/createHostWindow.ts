@@ -760,7 +760,8 @@ export function buildComfyView(
     if (!entry) return
     const asking = entry.leaveConsent === 'ask' || entry.leaveConsent === 'ask-before-dashboard'
     if (asking && !confirmsLeavingPage(entry)) {
-      entry.leaveConsent = 'refused'
+      entry.leaveConsent =
+        entry.leaveConsent === 'ask-before-dashboard' ? 'stayed-before-dashboard' : 'refused'
       return
     }
     e.preventDefault()

@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   pageVetoesLeaving: false,
   leaveInterrupted: false,
   pageFrozen: false,
+  contentsDestroyed: false,
   personLeaves: false,
   leavePrompts: [] as (string | null | undefined)[],
   whileAsking: null as ((entry: ComfyWindowEntry) => void) | null
@@ -119,7 +120,7 @@ function askThePersonLikeTheUnloadHandler(entry: ComfyWindowEntry): void {
   if (!mocks.pageVetoesLeaving || entry.leaveConsent !== 'ask-before-dashboard') return
   mocks.leavePrompts.push(entry.leaveConsent)
   if (mocks.personLeaves) return
-  entry.leaveConsent = 'refused'
+  entry.leaveConsent = 'stayed-before-dashboard'
   throw new Error('ERR_ABORTED')
 }
 
@@ -127,7 +128,7 @@ function makeComfyContents(
   owner: () => ComfyWindowEntry
 ): ComfyWindowEntry['comfyView']['webContents'] {
   const contents = {
-    isDestroyed: () => false,
+    isDestroyed: () => mocks.contentsDestroyed,
     loadURL: vi.fn(async () => {
       if (mocks.leaveInterrupted) throw new Error('ERR_ABORTED')
       if (mocks.pageFrozen) await new Promise(() => {})
@@ -176,6 +177,7 @@ afterEach(() => {
   mocks.personLeaves = false
   mocks.leavePrompts = []
   mocks.whileAsking = null
+  mocks.contentsDestroyed = false
 })
 
 describe('closeAllHostWindows', () => {
@@ -652,6 +654,16 @@ describe('returning to the dashboard from a running ComfyUI', () => {
     expect(entry.detachInstall).toHaveBeenCalledTimes(1)
   })
 
+  it('returns without checking a page whose contents are already gone', async () => {
+    mocks.contentsDestroyed = true
+    const entry = openRunningComfy()
+
+    await expect(returnPanelHostToDashboard(entry)).resolves.toBe(true)
+
+    expect(entry.comfyView.webContents.loadURL).not.toHaveBeenCalled()
+    expect(entry.detachInstall).toHaveBeenCalledTimes(1)
+  })
+
   describe('when the page has unsaved changes and asks to stay', () => {
     const STOP = 'This will stop the current ComfyUI.'
 
@@ -667,6 +679,7 @@ describe('returning to the dashboard from a running ComfyUI', () => {
 
       expect(mocks.leavePrompts).toEqual(['ask-before-dashboard'])
       expect(entry.detachInstall).toHaveBeenCalledTimes(1)
+      expect(entry.leaveConsent, 'the question is cleared after Leave').toBeNull()
     })
 
     it('keeps the page and its ComfyUI when the person picks Stay', async () => {
@@ -732,19 +745,25 @@ describe('returning to the dashboard from a running ComfyUI', () => {
       expect(entry.detachInstall).not.toHaveBeenCalled()
     })
 
-    it('keeps a deployment that opened into the window during the check, and its question', async () => {
-      mocks.pageVetoesLeaving = false
-      mocks.whileAsking = (entry) => {
-        entry.leaveConsent = 'ask'
-        entry.comfyUrl = 'https://cloud.comfy.org/?deployment=d1'
+    it.for<{ name: string; deployment: ComfyWindowEntry['leaveConsent'] }>([
+      { name: 'is still asking', deployment: 'ask' },
+      { name: 'was answered with Stay', deployment: 'refused' },
+      { name: 'already finished', deployment: null }
+    ])(
+      'leaves the window to a Cloud deployment that took over during the check and $name',
+      async ({ deployment }) => {
+        mocks.pageVetoesLeaving = false
+        mocks.whileAsking = (entry) => {
+          entry.leaveConsent = deployment
+        }
+        const entry = openRunningComfy()
+
+        await expect(returnPanelHostToDashboard(entry)).resolves.toBe(false)
+
+        expect(entry.leaveConsent, "the deployment's own question is left alone").toBe(deployment)
+        expect(entry.detachInstall).not.toHaveBeenCalled()
       }
-      const entry = openRunningComfy()
-
-      await expect(returnPanelHostToDashboard(entry)).resolves.toBe(false)
-
-      expect(entry.leaveConsent).toBe('ask')
-      expect(entry.detachInstall).not.toHaveBeenCalled()
-    })
+    )
 
     it('asks once for overlapping requests from the panel, and Stay keeps the page for both', async () => {
       const entry = openRunningComfy()
@@ -757,6 +776,20 @@ describe('returning to the dashboard from a running ComfyUI', () => {
       expect(answers).toEqual([false, false])
       expect(mocks.leavePrompts).toHaveLength(1)
       expect(entry.detachInstall).not.toHaveBeenCalled()
+    })
+
+    it('asks once for a double-click, and Leave returns once', async () => {
+      mocks.personLeaves = true
+      const entry = openRunningComfy()
+
+      const answers = await Promise.all([
+        returnPanelHostToDashboard(entry),
+        returnPanelHostToDashboard(entry)
+      ])
+
+      expect(answers).toEqual([true, false])
+      expect(mocks.leavePrompts).toHaveLength(1)
+      expect(entry.detachInstall).toHaveBeenCalledTimes(1)
     })
 
     it('asks again on the next attempt after the person picks Stay', async () => {
