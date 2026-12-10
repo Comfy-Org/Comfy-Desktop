@@ -5,5 +5,5 @@ export function canStartDeployments(role: string | undefined): boolean {
 }
 
 export function offersDeploymentControls(role: string | undefined): boolean {
-  return role !== undefined && role !== ''
+  return role !== undefined && role.trim() !== ''
 }

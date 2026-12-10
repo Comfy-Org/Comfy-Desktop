@@ -171,9 +171,34 @@ describe('registerManagedBuildsHandlers', () => {
     await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'start')).resolves.toEqual(
       {
         ok: false,
-        message: 'This deployment’s project is frozen. You can still stop or delete it.'
+        message:
+          'This deployment’s project is frozen, so it can’t start or change. You can still stop or delete it.'
       }
     )
+  })
+
+  it('shows Comfy Cloud’s own words for any other refusal it gives a reason for', async () => {
+    mocks.startDeployment.mockRejectedValueOnce(
+      new ComfyBuilderApiError(
+        'forbidden',
+        'Projects aren’t available in this workspace.',
+        403,
+        'projects_not_available'
+      )
+    )
+    await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'start')).resolves.toEqual(
+      { ok: false, message: 'Projects aren’t available in this workspace.' }
+    )
+  })
+
+  it('says the workspace changed when it changes while a deployment action runs', async () => {
+    mocks.stopDeployment.mockImplementationOnce(async () => {
+      mocks.workspaceId = 'ws-2'
+    })
+    await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')).resolves.toEqual({
+      ok: false,
+      message: 'Your workspace changed. Try again.'
+    })
   })
 
   it('refuses unknown actions, other senders and a disabled flag', async () => {

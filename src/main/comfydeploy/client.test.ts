@@ -193,6 +193,43 @@ describe('ComfyDeployClient', () => {
     })
   })
 
+  it('reads an upper-case refusal code and never shows a bare code as the reason', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(403, { error: 'PERMISSION_DENIED' }))
+    )
+
+    await expect(client().startDeployment('d1')).rejects.toMatchObject({
+      kind: 'forbidden',
+      code: 'permission_denied',
+      message: 'You don’t have access to this deployment.'
+    })
+  })
+
+  it('reads a refusal code sent as code', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(403, { code: 'project_frozen', message: 'frozen' }))
+    )
+
+    await expect(client().startDeployment('d1')).rejects.toMatchObject({
+      code: 'project_frozen',
+      message: 'frozen'
+    })
+  })
+
+  it('treats a null refusal body as no reason', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(403, null))
+    )
+
+    await expect(client().startDeployment('d1')).rejects.toMatchObject({
+      kind: 'forbidden',
+      message: 'You don’t have access to this deployment.'
+    })
+  })
+
   it('reports a 401 to the token provider and throws unauthorized', async () => {
     vi.stubGlobal(
       'fetch',

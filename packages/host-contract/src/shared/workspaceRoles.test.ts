@@ -7,7 +7,10 @@ describe('offersDeploymentControls', () => {
     expect(offersDeploymentControls(role)).toBe(true)
   })
 
-  it.each([undefined, ''])('hides deployment controls without a workspace role (%s)', (role) => {
-    expect(offersDeploymentControls(role)).toBe(false)
-  })
+  it.each([undefined, '', '   '])(
+    'hides deployment controls without a workspace role (%s)',
+    (role) => {
+      expect(offersDeploymentControls(role)).toBe(false)
+    }
+  )
 })

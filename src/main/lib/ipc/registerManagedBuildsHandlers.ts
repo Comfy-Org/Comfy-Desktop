@@ -97,21 +97,24 @@ const UNKNOWN_FAILURE_MESSAGE = 'Comfy Cloud couldn’t complete this. Try again
 const NO_PERMISSION_MESSAGE =
   'You don’t have permission to change this deployment. Ask a workspace admin or the project’s admin.'
 const PROJECT_FROZEN_MESSAGE =
-  'This deployment’s project is frozen. You can still stop or delete it.'
+  'This deployment’s project is frozen, so it can’t start or change. You can still stop or delete it.'
+const WORKSPACE_CHANGED_MESSAGE = 'Your workspace changed. Try again.'
 
 const UPDATE_OUTCOME_MESSAGES: Record<Exclude<CloudBuildUpdateOutcome, 'updated'>, string> = {
   'not-newer': NOT_NEWER_MESSAGE,
   'other-build': 'Unknown Cloud build.',
   'not-deployable': 'That version isn’t ready to deploy yet.',
   'unknown-state': UNKNOWN_FAILURE_MESSAGE,
-  'stale-session': 'Your workspace changed. Try again.'
+  'stale-session': WORKSPACE_CHANGED_MESSAGE
 }
 
 function actionFailureMessage(err: unknown): string {
   if (!(err instanceof ComfyBuilderApiError)) return UNKNOWN_FAILURE_MESSAGE
   if (err.kind === 'network') return NETWORK_FAILURE_MESSAGE
   if (err.kind === 'forbidden') {
-    return err.code === 'project_frozen' ? PROJECT_FROZEN_MESSAGE : NO_PERMISSION_MESSAGE
+    if (err.code === 'project_frozen') return PROJECT_FROZEN_MESSAGE
+    if (err.code === 'permission_denied' || !err.code) return NO_PERMISSION_MESSAGE
+    return err.message || NO_PERMISSION_MESSAGE
   }
   return err.message || UNKNOWN_FAILURE_MESSAGE
 }
@@ -177,11 +180,13 @@ export function registerManagedBuildsHandlers(): void {
       if (!isOpaqueId(deploymentId) || !CLOUD_BUILD_ACTIONS.has(action as CloudBuildAction)) {
         return { ok: false, message: 'Unknown Cloud build.' }
       }
-      if (!signedInWorkspaceId()) return { ok: false, message: 'Not signed in.' }
+      const stillCurrent = currentWorkspaceSession()
+      if (!stillCurrent) return { ok: false, message: 'Not signed in.' }
       try {
         await runAction(deploymentId, action as CloudBuildAction)
-        return { ok: true }
+        return stillCurrent() ? { ok: true } : { ok: false, message: WORKSPACE_CHANGED_MESSAGE }
       } catch (err) {
+        if (!stillCurrent()) return { ok: false, message: WORKSPACE_CHANGED_MESSAGE }
         return { ok: false, message: actionFailureMessage(err) }
       }
     }

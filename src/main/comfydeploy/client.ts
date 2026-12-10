@@ -90,15 +90,20 @@ async function serverRefusal(res: Response): Promise<ServerRefusal> {
   try {
     const text = await res.text()
     if (!text || Buffer.byteLength(text, 'utf8') > ERROR_BODY_LIMIT) return {}
-    const body = JSON.parse(text) as { message?: unknown; error?: unknown }
+    const parsed: unknown = JSON.parse(text)
+    if (!parsed || typeof parsed !== 'object') return {}
+    const body = parsed as { message?: unknown; error?: unknown; code?: unknown }
+    const rawCode =
+      typeof body.code === 'string' ? body.code : typeof body.error === 'string' ? body.error : ''
+    const normalisedCode = rawCode.trim().toLowerCase()
+    const code = ERROR_CODE.test(normalisedCode) ? normalisedCode : undefined
+    const errorText = typeof body.error === 'string' ? body.error : ''
     const reason =
       typeof body.message === 'string'
         ? body.message
-        : typeof body.error === 'string'
-          ? body.error
-          : ''
-    const code =
-      typeof body.error === 'string' && ERROR_CODE.test(body.error) ? body.error : undefined
+        : errorText.trim().toLowerCase() === code
+          ? ''
+          : errorText
     return {
       ...(reason.trim() ? { reason: reason.trim().slice(0, REASON_LIMIT) } : {}),
       ...(code ? { code } : {})
