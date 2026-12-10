@@ -758,7 +758,8 @@ export function buildComfyView(
   comfyContents.on('will-prevent-unload', (e) => {
     const entry = comfyWindows.get(windowKey)
     if (!entry) return
-    if (entry.leaveConsent === 'ask' && !confirmsLeavingPage(entry)) {
+    const asking = entry.leaveConsent === 'ask' || entry.leaveConsent === 'ask-before-dashboard'
+    if (asking && !confirmsLeavingPage(entry)) {
       entry.leaveConsent = 'refused'
       return
     }
@@ -773,7 +774,12 @@ function confirmsLeavingPage(entry: ComfyWindowEntry): boolean {
   return (
     dialog.showMessageBoxSync(
       entry.window,
-      leavePagePrompt((key, params) => i18n.t(key, params), entry.leaveDetailKey)
+      leavePagePrompt(
+        (key, params) => i18n.t(key, params),
+        entry.leaveConsent === 'ask-before-dashboard'
+          ? 'leavePage.returnDetail'
+          : 'leavePage.detail'
+      )
     ) === LEAVE_PAGE_BUTTON
   )
 }

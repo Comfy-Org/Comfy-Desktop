@@ -18,6 +18,7 @@ import {
 } from './registry'
 import type { ComfyWindowEntry } from './registry'
 import { navigatorFor } from './buildNavigator'
+import { attachmentOf } from '../apps/openInComfy'
 import {
   applyChooserHostTheme,
   CHOOSER_HOST_TITLE_TEXT,
@@ -132,9 +133,7 @@ export async function returnToDashboard(parentEntryId: number): Promise<void> {
   const cleared = panelAlive
     ? await consultPanelRendererReturnToDashboard(entry.panelView)
     : await confirmReturnToDashboardViaSystemModal(entry)
-  if (!cleared || !(await leavesPageOrDiscardsUnsavedWork(entry))) return
-  if (entry.window.isDestroyed()) return
-  entry.detachInstall()
+  if (cleared) await returnPanelHostToDashboard(entry)
 }
 
 export async function returnPanelHostToDashboard(entry: ComfyWindowEntry): Promise<boolean> {
@@ -165,14 +164,16 @@ function personPickedStay(entry: ComfyWindowEntry): boolean {
 
 async function askToLeave(entry: ComfyWindowEntry): Promise<boolean> {
   if (entry.comfyView.webContents.isDestroyed()) return true
-  entry.leaveConsent = 'ask'
-  entry.leaveDetailKey = 'leavePage.returnDetail'
+  if (entry.leaveConsent) return false
+  const stillShowsTheBuild = attachmentOf(entry)
+  entry.leaveConsent = 'ask-before-dashboard'
   try {
     await Promise.race([navigatorFor(entry).blank(), pageAnswerDeadline()])
-    return !personPickedStay(entry)
+    return !personPickedStay(entry) && stillShowsTheBuild()
   } finally {
-    entry.leaveConsent = null
-    entry.leaveDetailKey = undefined
+    if (entry.leaveConsent === 'ask-before-dashboard' || personPickedStay(entry)) {
+      entry.leaveConsent = null
+    }
   }
 }
 
