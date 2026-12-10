@@ -4,6 +4,7 @@ import { findEntryByComfySender } from '../../host/registry'
 import type { ComfyDesktop2AuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import {
   billingHandoffForSender,
+  cloudLaunchAccountForSender,
   cloudOriginForSender,
   EMBEDDED_SESSION_CHANNELS,
   isTrustedSender,
@@ -18,6 +19,9 @@ import { signInToCloud, signOutOfCloud, switchCloudWorkspace } from './registerD
 
 export function registerEmbeddedSessionHandlers(): void {
   ipcMain.handle(EMBEDDED_SESSION_CHANNELS.getState, (event) => stateForSender(event))
+  ipcMain.handle(EMBEDDED_SESSION_CHANNELS.getCloudLaunchAccount, (event) =>
+    cloudLaunchAccountForSender(event)
+  )
 
   ipcMain.handle(EMBEDDED_SESSION_CHANNELS.getWorkspaceToken, (event, workspaceId: unknown) =>
     workspaceTokenForSender(event, workspaceId)

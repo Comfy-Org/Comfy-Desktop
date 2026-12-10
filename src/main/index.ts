@@ -832,7 +832,8 @@ async function prepareBuildWindowFocus(
   if (entry.installationId) releaseWindowWorkspaceClaim(entry.installationId)
   try {
     return (
-      (await syncCloudWindowWorkspace(entry, { pickerWorkspaceId })) && !entry.window.isDestroyed()
+      (await syncCloudWindowWorkspace(entry, { pickerWorkspaceId, confirmAccount: true })) &&
+      !entry.window.isDestroyed()
     )
   } catch (error) {
     if (entry.window.isDestroyed()) return false

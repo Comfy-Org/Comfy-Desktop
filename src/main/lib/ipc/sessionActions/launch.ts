@@ -1609,7 +1609,7 @@ async function runLaunch(
         if (abort.signal.aborted) return
         pickerWorkspaceId = getPickerWorkspaceId()
         try {
-          launchCmd.url = await cloudWorkspaceUrl(inst, rawUrl, pickerWorkspaceId)
+          launchCmd.url = await cloudWorkspaceUrl(inst, rawUrl, pickerWorkspaceId, true)
         } catch (error) {
           if (abort.signal.aborted) return
           if (getPickerWorkspaceId() === pickerWorkspaceId) throw error
