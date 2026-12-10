@@ -46,6 +46,7 @@ import { registerProcessErrorHandlers } from './lib/processErrorHandlers'
 import { registerOutputFilesScheme, registerOutputFolderHandlers } from './lib/outputFolders'
 import { initAppLog, flushOperationOutput } from './lib/appLog'
 import { pruneCrashDumps } from './lib/crashDumps'
+import { beginRun, endRunCleanly, previousRunEvents, resumeRun } from './lib/runMarker'
 import { createStartupReentryGate } from './lib/startupReentryGate'
 import { registerTitleTooltipIpc } from './popups/titleTooltip'
 import { registerTitleCoachmarkIpc } from './popups/titleCoachmark'
@@ -111,6 +112,8 @@ import {
   stopRunning,
   resolveTheme,
   MSG_CANCELLED,
+  BUILD_STOPPED,
+  sessionLifecycleEvents,
   type PickerOperationStatus
 } from './lib/ipc/shared'
 import { enrichInstallationsForRenderer } from './lib/ipc/registerInstallationHandlers'
@@ -154,7 +157,6 @@ import { startWithDesktopAndOpen } from './apps/autoStartOpen'
 import { opensInDesktopWindow, stopBuildsRunningForAppsOnly } from './apps/localComfy'
 import { initWorkspaceMintSwitchFlag } from './lib/workspaceMintSwitchFlag'
 import { initManagedBuildsFlag } from './lib/managedBuildsFlag'
-import { initRecentWorkflowsFlag } from './lib/recentWorkflowsFlag'
 import { getCloudSession } from './devplatform/session'
 import { initStaffFlagTargeting } from './lib/staffFlagTargeting'
 import { initUserTier } from './lib/userTier'
@@ -196,6 +198,7 @@ import {
 } from './host/createHostWindow'
 import { attachInstall, setAttachFactories, type ZoomResetSource } from './host/attach'
 import { navigatorFor } from './host/buildNavigator'
+import { forgetPagesOfStoppedBuilds, forgetStoppedBuildPage } from './host/stoppedBuildPage'
 import { resetCanvasRendered } from './lib/canvasEntry'
 import { IN_PLACE_RELAUNCH, REQUIRES_STOPPED } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { CloseComfyWindowOptions } from '@comfyorg/desktop-host-contract/src/types/ipc'
@@ -373,7 +376,7 @@ async function onModelFolderRelaunch({
   const token = ++relaunchTokenCounter
 
   relaunchStates.set(installationId, { originalUrl, theme, navBlocker: blockNav, token })
-  await navigatorFor(entry).showSplash(theme)
+  navigatorFor(entry).keepCurrentPage()
 }
 
 function dropRelaunchState(entry: ComfyWindowEntry, installationId: string): void {
@@ -449,10 +452,13 @@ function onComfyRestarted({
 
 function onStop({ installationId }: { installationId?: string } = {}): void {
   if (installationId) {
+    const entry = getEntryByInstallationId(installationId)
+    if (entry && isInstallHost(entry)) forgetStoppedBuildPage(entry)
     refreshComfyTabBody(installationId)
   } else {
     for (const entry of comfyWindows.values()) {
       if (isInstallHost(entry)) {
+        forgetStoppedBuildPage(entry)
         refreshComfyTabBody(entry.installationId)
       }
     }
@@ -1131,15 +1137,19 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     })
     window.on('session-end', () => {
       setSessionEnding()
+      endRunCleanly()
       updater.suppressInstallOnQuit()
     })
+  })
+
+  app.on('quit', () => {
+    endRunCleanly()
   })
 
   app.whenReady().then(async () => {
     initAppLog()
     registerProcessErrorHandlers()
     nativeTheme.themeSource = 'dark'
-    pruneCrashDumps()
     console.info(
       `App started v${APP_VERSION} pid=${process.pid} platform=${process.platform} crashDumps=${app.getPath('crashDumps')}`
     )
@@ -1174,6 +1184,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
 
     migrateXdgPaths()
     persistWinDataRootChoice()
+    const previousRun = beginRun({ appVersion: APP_VERSION })
+    pruneCrashDumps()
 
     const locale = (settings.get('language') as string | undefined) || app.getLocale().split('-')[0]
     i18n.init(locale)
@@ -1206,6 +1218,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     })
     mainTelemetry.setConsentState(initialConsent)
     mainTelemetry.installAppHooks()
+    for (const { event, properties } of previousRunEvents(previousRun, priorSessionUnclean)) {
+      mainTelemetry.stageStartupEvent(event, properties)
+    }
 
     const existingInstallation = hasCompletedFirstLaunch() || hasPersistedDeviceId()
     recordHomeTourAudience(existingInstallation)
@@ -1258,7 +1273,6 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     void initWorkspaceMintSwitchFlag({ distinctId: installationId })
 
     void initManagedBuildsFlag({ distinctId: installationId })
-    void initRecentWorkflowsFlag({ distinctId: installationId })
 
     getCloudSession().resumeRevocations()
 
@@ -1747,6 +1761,10 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     })
     cleanupTempDownloads()
     setCloudDeploymentWindowOpener(openCloudDeploymentWindow)
+    forgetPagesOfStoppedBuilds(sessionLifecycleEvents, BUILD_STOPPED, (installationId) => {
+      const entry = getEntryByInstallationId(installationId)
+      return entry && isInstallHost(entry) ? entry : undefined
+    })
     await ipc.register({
       onLaunch,
       onBuildStarting,
@@ -1803,6 +1821,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         if (updateInstallQuitStarted) return
         app.removeListener('before-quit', onUpdateInstallQuit)
         clearQuitReason()
+        resumeRun()
         updater.recordStartupInstallBackstopRecovered()
         void openSurfaceAndDismissSplash().then(() => {
           hostReentryGate.open()
