@@ -51,6 +51,7 @@ import {
   newestFirst,
   readCloudListing,
   RECENT_WORKFLOW_CHANNELS,
+  RECENT_WORKFLOW_LIMIT,
   registerRecentWorkflowHandlers,
   userDirOf
 } from './recentWorkflows'
@@ -190,31 +191,32 @@ describe('recent workflows on this computer', () => {
     expect(recents.map((w) => w.title)).toEqual(['portrait'])
   })
 
-  it('counts the ten after leaving out default names', async () => {
+  it('counts the limit after leaving out default names', async () => {
     const lab = await localBuild('inst-lab', 'Lab')
     for (let i = 0; i < 3; i++) await saved(lab, `Unsaved Workflow (${i + 2}).json`, i)
-    for (let i = 0; i < 12; i++) await saved(lab, `flow ${i}.json`, i + 3)
+    for (let i = 0; i < RECENT_WORKFLOW_LIMIT + 2; i++) await saved(lab, `flow ${i}.json`, i + 3)
 
     const recents = await list()
 
-    expect(recents).toHaveLength(10)
+    expect(recents).toHaveLength(RECENT_WORKFLOW_LIMIT)
     expect(recents.every((w) => !w.title.startsWith('Unsaved Workflow'))).toBe(true)
   })
 
-  it('keeps only the ten most recent', async () => {
+  it('keeps only the hundred most recent, enough for the Recent page', async () => {
     const lab = await localBuild('inst-lab', 'Lab')
-    for (let i = 0; i < 12; i++) await saved(lab, `flow ${i}.json`, i)
+    for (let i = 0; i < RECENT_WORKFLOW_LIMIT + 2; i++) await saved(lab, `flow ${i}.json`, i)
 
     const recents = await list()
 
-    expect(recents).toHaveLength(10)
+    expect(RECENT_WORKFLOW_LIMIT).toBe(100)
+    expect(recents).toHaveLength(RECENT_WORKFLOW_LIMIT)
     expect(recents[0]!.title).toBe('flow 0')
   })
 
-  it('counts the ten only among the builds asked for', async () => {
+  it('counts the limit only among the builds asked for', async () => {
     const lab = await localBuild('inst-lab', 'Lab')
     const other = await localBuild('inst-other', 'Other workspace')
-    for (let i = 0; i < 12; i++) await saved(other, `newer ${i}.json`, i)
+    for (let i = 0; i < RECENT_WORKFLOW_LIMIT + 2; i++) await saved(other, `newer ${i}.json`, i)
     await saved(lab, 'portrait.json', 60)
 
     const recents = await list(['inst-lab'])
