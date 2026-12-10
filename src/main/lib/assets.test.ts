@@ -739,7 +739,9 @@ describe('listAssets', () => {
     })
 
     it('asks for new links in another workspace or account', async () => {
-      const asked = serveCloud([{ id: 'w1', name: 'shared.png', metadata: { width: 8, height: 4 } }])
+      const asked = serveCloud([
+        { id: 'w1', name: 'shared.png', metadata: { width: 8, height: 4 } }
+      ])
 
       for (const [userId, workspaceId] of [
         ['split-user', 'ws-1'],
