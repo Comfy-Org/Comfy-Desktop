@@ -29,6 +29,11 @@ function collectDumps(dir: string): { file: string; mtimeMs: number }[] {
   return out
 }
 
+export function countCrashDumpsSince(sinceMs: number, opts?: { dir?: string }): number {
+  const dir = opts?.dir ?? getCrashDumpsDir()
+  return collectDumps(dir).filter((dump) => dump.mtimeMs > sinceMs).length
+}
+
 export function pruneCrashDumps(opts?: { dir?: string; maxFiles?: number }): number {
   const dir = opts?.dir ?? getCrashDumpsDir()
   const maxFiles = opts?.maxFiles ?? MAX_CRASH_DUMPS
