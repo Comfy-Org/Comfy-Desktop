@@ -20,3 +20,15 @@ describe('asking before a deployment replaces unsaved work in Comfy Cloud', () =
     )
   })
 })
+
+describe('asking before Return to Dashboard replaces unsaved work', () => {
+  it('keeps Leave and Stay and says some workflows have unsaved changes', () => {
+    const prompt = leavePagePrompt((key) => lookupEnMessage(key) ?? key, 'leavePage.returnDetail')
+
+    expect(prompt.buttons).toEqual(['Leave', 'Stay'])
+    expect(prompt.cancelId).toBe(1)
+    expect(prompt.detail).toBe(
+      "Some workflows have changes that haven't been saved. They will be lost."
+    )
+  })
+})

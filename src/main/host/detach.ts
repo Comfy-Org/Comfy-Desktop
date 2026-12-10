@@ -18,7 +18,6 @@ import {
 } from './registry'
 import type { ComfyWindowEntry } from './registry'
 import { navigatorFor } from './buildNavigator'
-import { tryToLeave } from './unloadVeto'
 import {
   applyChooserHostTheme,
   CHOOSER_HOST_TITLE_TEXT,
@@ -154,23 +153,27 @@ function leavesPageOrDiscardsUnsavedWork(entry: ComfyWindowEntry): Promise<boole
   return leaving
 }
 
+export const PAGE_ANSWER_TIMEOUT_MS = 5_000
+
+function pageAnswerDeadline(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, PAGE_ANSWER_TIMEOUT_MS))
+}
+
+function personPickedStay(entry: ComfyWindowEntry): boolean {
+  return entry.leaveConsent === 'refused'
+}
+
 async function askToLeave(entry: ComfyWindowEntry): Promise<boolean> {
-  const contents = entry.comfyView.webContents
-  if (contents.isDestroyed()) return true
-  const outcome = await tryToLeave(contents, () => navigatorFor(entry).blank())
-  if (outcome !== 'vetoed') return true
-  if (entry.window.isDestroyed()) return false
-  return openSystemModalAsync({
-    parent: entry.window,
-    spec: {
-      title: i18n.t('dashboard.discardUnsaved.title'),
-      message: i18n.t('dashboard.discardUnsaved.message'),
-      confirmLabel: i18n.t('dashboard.discardUnsaved.confirmLabel'),
-      cancelLabel: i18n.t('common.cancel'),
-      confirmStyle: 'danger',
-      theme: entry.lastTheme
-    }
-  })
+  if (entry.comfyView.webContents.isDestroyed()) return true
+  entry.leaveConsent = 'ask'
+  entry.leaveDetailKey = 'leavePage.returnDetail'
+  try {
+    await Promise.race([navigatorFor(entry).blank(), pageAnswerDeadline()])
+    return !personPickedStay(entry)
+  } finally {
+    entry.leaveConsent = null
+    entry.leaveDetailKey = undefined
+  }
 }
 
 async function confirmReturnToDashboardViaSystemModal(entry: ComfyWindowEntry): Promise<boolean> {

@@ -1,3 +1,4 @@
+import type { LeavePageDetailKey } from './leavePagePrompt'
 import { EventEmitter } from 'events'
 import type { BrowserWindow, WebContents, WebContentsView } from 'electron'
 import { _runningSessions, _isStopping, noteStartHadWindow } from '../lib/ipc/shared'
@@ -61,6 +62,7 @@ export interface ComfyWindowEntry {
   titleBarText: string
   titleBarOverride?: string | null
   leaveConsent?: 'ask' | 'refused' | null
+  leaveDetailKey?: LeavePageDetailKey
   sourceCategory: string | null
   previewInstallationId: string | null
   coldStartPendingReveal: boolean

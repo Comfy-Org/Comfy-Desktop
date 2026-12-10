@@ -109,16 +109,10 @@
     "setupTorchForDriver": "正在为你的 NVIDIA 驱动安装 PyTorch {version}…",
     "setupTorchForDriverFailed": "无法安装适用于你的 NVIDIA 驱动的 PyTorch（{message}）。请检查网络连接后重新安装，或更新 NVIDIA 驱动。"
   },
-  "dashboard": {
-    "discardUnsaved": {
-      "title": "放弃未保存的更改？",
-      "message": "此工作流有尚未保存的更改，这些更改将会丢失。",
-      "confirmLabel": "放弃更改"
-    }
-  },
   "leavePage": {
     "message": "要离开此工作流吗？",
     "detail": "打开此部署会重新加载 Comfy Cloud。未保存的更改将会丢失。",
+    "returnDetail": "部分工作流有尚未保存的更改，这些更改将会丢失。",
     "leave": "离开",
     "stay": "留下"
   }

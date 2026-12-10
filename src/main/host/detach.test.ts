@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type * as SystemModalModule from '../popups/systemModal'
 import type * as SettingsModule from '../settings'
 import zh from '@comfyorg/shell-ui/locales/zh.json'
-import desktopZh from '../../renderer/src/locales/zh.json'
 
 const mocks = vi.hoisted(() => ({
   confirmBeforeClosing: false,
@@ -26,7 +25,8 @@ const mocks = vi.hoisted(() => ({
   leaveInterrupted: false,
   pageFrozen: false,
   answers: [] as boolean[],
-  pendingAnswer: undefined as Promise<boolean> | undefined
+  personLeaves: false,
+  leavePrompts: [] as (string | undefined)[]
 }))
 
 vi.mock('electron', () => ({
@@ -60,7 +60,7 @@ vi.mock('../popups/systemModal', async (importOriginal) => ({
   ...(await importOriginal<typeof SystemModalModule>()),
   openSystemModalAsync: async (options: (typeof mocks.asked)[number]) => {
     mocks.asked.push(options)
-    return mocks.answers.shift() ?? mocks.pendingAnswer ?? mocks.agrees
+    return mocks.answers.shift() ?? mocks.agrees
   }
 }))
 vi.mock('../settings', async (importOriginal) => {
@@ -84,12 +84,12 @@ import {
   nextWindowKey,
   type ComfyWindowEntry
 } from './registry'
-import { PAGE_ANSWER_TIMEOUT_MS, takeUnloadVeto } from './unloadVeto'
 import {
   closeAllHostWindows,
   confirmAndCloseAllHostWindows,
   confirmAndCloseHostWindow,
   detachOrphanedInstallHosts,
+  PAGE_ANSWER_TIMEOUT_MS,
   preClearedClose,
   returnPanelHostToDashboard,
   returnToDashboard
@@ -114,23 +114,33 @@ function makeWindow(opts: { destroyed?: boolean } = {}): FakeWindow {
   return win
 }
 
-function makeComfyContents(): ComfyWindowEntry['comfyView']['webContents'] {
+function askThePersonLikeTheUnloadHandler(entry: ComfyWindowEntry): void {
+  if (!mocks.pageVetoesLeaving || entry.leaveConsent !== 'ask') return
+  mocks.leavePrompts.push(entry.leaveDetailKey)
+  if (mocks.personLeaves) return
+  entry.leaveConsent = 'refused'
+  throw new Error('ERR_ABORTED')
+}
+
+function makeComfyContents(
+  owner: () => ComfyWindowEntry
+): ComfyWindowEntry['comfyView']['webContents'] {
   const contents = {
     isDestroyed: () => false,
     loadURL: vi.fn(async () => {
-      if (mocks.pageVetoesLeaving && takeUnloadVeto(contents as never)) await new Promise(() => {})
       if (mocks.leaveInterrupted) throw new Error('ERR_ABORTED')
       if (mocks.pageFrozen) await new Promise(() => {})
+      askThePersonLikeTheUnloadHandler(owner())
     })
   }
   return contents as unknown as ComfyWindowEntry['comfyView']['webContents']
 }
 
 function makeEntry(window: FakeWindow): ComfyWindowEntry {
-  return {
+  const entry: ComfyWindowEntry = {
     windowKey: nextWindowKey(),
     window: window as unknown as ComfyWindowEntry['window'],
-    comfyView: { webContents: makeComfyContents() } as ComfyWindowEntry['comfyView'],
+    comfyView: { webContents: makeComfyContents(() => entry) } as ComfyWindowEntry['comfyView'],
     titleBarView: { webContents: {} } as unknown as ComfyWindowEntry['titleBarView'],
     panelView: null,
     activePanel: 'comfy',
@@ -147,6 +157,7 @@ function makeEntry(window: FakeWindow): ComfyWindowEntry {
     _installCleanup: null,
     detachInstall: () => {}
   }
+  return entry
 }
 
 beforeEach(() => {
@@ -159,10 +170,11 @@ afterEach(() => {
   _runningSessions.clear()
   mocks.keepComfyRunning = undefined
   mocks.pageVetoesLeaving = false
-  mocks.pendingAnswer = undefined
   mocks.leaveInterrupted = false
   mocks.pageFrozen = false
   mocks.answers = []
+  mocks.personLeaves = false
+  mocks.leavePrompts = []
 })
 
 describe('closeAllHostWindows', () => {
@@ -638,79 +650,76 @@ describe('returning to the dashboard from a running ComfyUI', () => {
   })
 
   describe('when the page has unsaved changes and asks to stay', () => {
-    const DISCARD = "This workflow has changes that haven't been saved. They will be lost."
+    const STOP = 'This will stop the current ComfyUI.'
 
     beforeEach(() => {
       mocks.pageVetoesLeaving = true
     })
 
-    it('asks in the app language', async () => {
-      mocks.locale = 'zh'
-      onTestFinished(() => {
-        mocks.locale = 'en'
-      })
+    it('asks with the Return to Dashboard wording, and Leave returns to the dashboard', async () => {
+      mocks.personLeaves = true
       const entry = openRunningComfy()
 
       await returnToDashboard(entry.windowKey)
 
-      expect(mocks.asked[0]?.spec).toMatchObject({
-        title: desktopZh.dashboard.discardUnsaved.title,
-        message: desktopZh.dashboard.discardUnsaved.message,
-        confirmLabel: desktopZh.dashboard.discardUnsaved.confirmLabel,
-        cancelLabel: zh.common.cancel
-      })
-    })
-
-    it('asks before discarding them, and Discard changes returns to the dashboard', async () => {
-      mocks.agrees = true
-      const entry = openRunningComfy()
-
-      await returnToDashboard(entry.windowKey)
-
-      expect(mocks.asked.map((asked) => asked.spec)).toEqual([
-        expect.objectContaining({ message: DISCARD, confirmStyle: 'danger' })
-      ])
+      expect(mocks.leavePrompts).toEqual(['leavePage.returnDetail'])
       expect(entry.detachInstall).toHaveBeenCalledTimes(1)
     })
 
-    it('keeps the page and its ComfyUI when the person cancels', async () => {
+    it('keeps the page and its ComfyUI when the person picks Stay', async () => {
       const entry = openRunningComfy()
 
       await returnToDashboard(entry.windowKey)
 
-      expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([DISCARD])
+      expect(mocks.leavePrompts).toHaveLength(1)
       expect(entry.detachInstall).not.toHaveBeenCalled()
+    })
+
+    it('stops asking once the check is over, so closing the window later is not held up', async () => {
+      const entry = openRunningComfy()
+
+      await returnToDashboard(entry.windowKey)
+
+      expect(entry.leaveConsent).toBeNull()
+      expect(entry.leaveDetailKey).toBeUndefined()
     })
 
     it('asks about stopping ComfyUI first, then about the unsaved changes, with keepComfyRunningWhenWindowCloses off', async () => {
       mocks.keepComfyRunning = false
       mocks.agrees = true
+      mocks.personLeaves = true
       const entry = openRunningComfy()
 
       await returnToDashboard(entry.windowKey)
 
-      expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([
-        'This will stop the current ComfyUI.',
-        DISCARD
-      ])
+      expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([STOP])
+      expect(mocks.leavePrompts).toHaveLength(1)
       expect(entry.detachInstall).toHaveBeenCalledTimes(1)
     })
 
-    it('keeps the page when the person agrees to stop ComfyUI but cancels discarding the changes', async () => {
+    it('keeps the page when the person agrees to stop ComfyUI but picks Stay', async () => {
       mocks.keepComfyRunning = false
-      mocks.answers = [true, false]
+      mocks.answers = [true]
       const entry = openRunningComfy()
 
       await returnToDashboard(entry.windowKey)
 
-      expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([
-        'This will stop the current ComfyUI.',
-        DISCARD
-      ])
+      expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([STOP])
+      expect(mocks.leavePrompts).toHaveLength(1)
       expect(entry.detachInstall).not.toHaveBeenCalled()
     })
 
-    it('asks once for overlapping requests from the panel, and Cancel keeps the page for both', async () => {
+    it('does not touch the page when the person cancels stopping ComfyUI', async () => {
+      mocks.keepComfyRunning = false
+      const entry = openRunningComfy()
+
+      await returnToDashboard(entry.windowKey)
+
+      expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([STOP])
+      expect(entry.comfyView.webContents.loadURL).not.toHaveBeenCalled()
+    })
+
+    it('asks once for overlapping requests from the panel, and Stay keeps the page for both', async () => {
       const entry = openRunningComfy()
 
       const answers = await Promise.all([
@@ -719,56 +728,19 @@ describe('returning to the dashboard from a running ComfyUI', () => {
       ])
 
       expect(answers).toEqual([false, false])
-      expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([DISCARD])
+      expect(mocks.leavePrompts).toHaveLength(1)
       expect(entry.detachInstall).not.toHaveBeenCalled()
     })
 
-    it('shares the open discard prompt with a request that arrives while the person decides', async () => {
-      let answer!: (agreed: boolean) => void
-      mocks.pendingAnswer = new Promise((resolve) => (answer = resolve))
-      const entry = openRunningComfy()
-
-      const first = returnPanelHostToDashboard(entry)
-      await vi.waitFor(() => expect(mocks.asked).toHaveLength(1))
-      const second = returnPanelHostToDashboard(entry)
-      answer(false)
-
-      await expect(Promise.all([first, second])).resolves.toEqual([false, false])
-      expect(mocks.asked).toHaveLength(1)
-      expect(entry.detachInstall).not.toHaveBeenCalled()
-    })
-
-    it('asks again on the next attempt after the person cancels', async () => {
+    it('asks again on the next attempt after the person picks Stay', async () => {
       const entry = openRunningComfy()
       await returnPanelHostToDashboard(entry)
-      mocks.agrees = true
+      mocks.personLeaves = true
 
       await expect(returnPanelHostToDashboard(entry)).resolves.toBe(true)
 
-      expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([DISCARD, DISCARD])
+      expect(mocks.leavePrompts).toHaveLength(2)
       expect(entry.detachInstall).toHaveBeenCalledTimes(1)
-    })
-
-    it('returns to the dashboard from the panel once the person discards', async () => {
-      mocks.agrees = true
-      const entry = openRunningComfy()
-
-      await expect(returnPanelHostToDashboard(entry)).resolves.toBe(true)
-
-      expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([DISCARD])
-      expect(entry.detachInstall).toHaveBeenCalledTimes(1)
-    })
-
-    it('does not leave the page when the person cancels stopping ComfyUI', async () => {
-      mocks.keepComfyRunning = false
-      const entry = openRunningComfy()
-
-      await returnToDashboard(entry.windowKey)
-
-      expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([
-        'This will stop the current ComfyUI.'
-      ])
-      expect(entry.comfyView.webContents.loadURL).not.toHaveBeenCalled()
     })
   })
 })

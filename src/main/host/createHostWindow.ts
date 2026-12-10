@@ -84,7 +84,6 @@ import {
   unregisterHostEntry
 } from './registry'
 import type { ComfyWindowEntry, ComfyPanelKey } from './registry'
-import { takeUnloadVeto } from './unloadVeto'
 
 export type CloseConsultResult = 'cleared' | 'aborted' | 'defer'
 
@@ -759,7 +758,6 @@ export function buildComfyView(
   comfyContents.on('will-prevent-unload', (e) => {
     const entry = comfyWindows.get(windowKey)
     if (!entry) return
-    if (takeUnloadVeto(comfyContents)) return
     if (entry.leaveConsent === 'ask' && !confirmsLeavingPage(entry)) {
       entry.leaveConsent = 'refused'
       return
@@ -775,7 +773,7 @@ function confirmsLeavingPage(entry: ComfyWindowEntry): boolean {
   return (
     dialog.showMessageBoxSync(
       entry.window,
-      leavePagePrompt((key, params) => i18n.t(key, params))
+      leavePagePrompt((key, params) => i18n.t(key, params), entry.leaveDetailKey)
     ) === LEAVE_PAGE_BUTTON
   )
 }
