@@ -128,8 +128,12 @@ describe('registerTelemetryHandlers', () => {
       expect(mocks.capture).not.toHaveBeenCalled()
     })
 
-    it.each(['cache_only', 'freshness_unknown'])('forwards %s as a separate outcome', (outcome) => {
-      const properties = { started_at_unix_ms: Date.now(), duration_ms: 50, outcome }
+    it.each([
+      ['cache_only', 50],
+      ['freshness_unknown', 50],
+      ['queue_status_unknown', 120_000]
+    ])('forwards %s as a separate outcome', (outcome, duration) => {
+      const properties = { started_at_unix_ms: Date.now(), duration_ms: duration, outcome }
       listener(channel)(identityEvent('http://localhost:8188'), { name: resolved, properties })
       expect(mocks.relayRunImageOutput).toHaveBeenCalledWith(
         receiver,

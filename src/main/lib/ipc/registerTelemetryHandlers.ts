@@ -163,6 +163,7 @@ const RUN_IMAGE_OUTCOMES = new Set([
   'submission_failed',
   'execution_failed',
   'cancelled',
+  'queue_status_unknown',
   'timed_out'
 ])
 const RUN_IMAGE_DEADLINE_MS = 120_000
@@ -203,7 +204,8 @@ function forwardRunImageOutput(event: IpcMainEvent, payload: unknown): void {
   } else if (
     typeof outcome !== 'string' ||
     !RUN_IMAGE_OUTCOMES.has(outcome) ||
-    (outcome === 'timed_out' && duration !== RUN_IMAGE_DEADLINE_MS)
+    ((outcome === 'timed_out' || outcome === 'queue_status_unknown') &&
+      duration !== RUN_IMAGE_DEADLINE_MS)
   )
     return
 
