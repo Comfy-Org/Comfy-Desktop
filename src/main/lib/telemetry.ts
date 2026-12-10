@@ -12,7 +12,6 @@ import {
   isPostHogFlagDisabled as isFlagDisabled,
   isPostHogFlagEnabled as isFlagEnabled
 } from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
-import { isDatadogMirroredEvent } from '@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents'
 import { bucketError as sharedBucketError } from '@comfyorg/desktop-host-contract/src/shared/errorBucket'
 import {
   buildErrorFields,
@@ -447,7 +446,6 @@ function _emitWarning(event: string, properties: TelemetryContext): boolean {
       event,
       properties: enforcePersonProcessingPolicy({ ...defaultEventProperties, ...properties })
     })
-    forwardToRenderer(event, properties)
     return true
   } catch {
     return false
@@ -622,14 +620,15 @@ function emitStagedLoginAttribution(confirmedUserId: string): void {
   if (userId === confirmedUserId) capture(FIREBASE_LOGIN_ATTRIBUTION_EVENT, context)
 }
 
-interface QuarantinedWrite {
-  kind: 'event' | 'exception'
-  event?: string
-  error?: unknown
-  properties: TelemetryContext
-  forward: boolean
-  timestamp: Date
-}
+type QuarantinedWrite =
+  | { kind: 'event'; event: string; properties: TelemetryContext; timestamp: Date }
+  | {
+      kind: 'exception'
+      error: unknown
+      properties: TelemetryContext
+      forward: boolean
+      timestamp: Date
+    }
 
 let quarantinedWrites: QuarantinedWrite[] = []
 const QUARANTINED_WRITES_CAP = 200
@@ -652,8 +651,8 @@ function flushQuarantinedWrites(): void {
   for (const write of writes) {
     if (write.kind === 'exception') {
       if (consentState === 'granted') deliverException(write.error, write.properties, write.forward)
-    } else if (write.event && isAllowedToFire(write.event)) {
-      deliverEvent(write.event, write.properties, write.forward, write.timestamp)
+    } else if (isAllowedToFire(write.event)) {
+      deliverEvent(write.event, write.properties, write.timestamp)
     }
   }
 }
@@ -761,17 +760,12 @@ function tryFlushDeferred(): void {
       pendingPersonSetOnce = null
     }
   }
-  if (
-    pendingSessionStart &&
-    captureEvent('comfy.desktop.session.started', pendingSessionStart, true)
-  ) {
+  if (pendingSessionStart && capture('comfy.desktop.session.started', pendingSessionStart)) {
     pendingSessionStart = null
   }
   if (pendingStartupEvents.length > 0) {
     const staged = pendingStartupEvents
-    pendingStartupEvents = staged.filter(
-      ({ event, properties }) => !captureEvent(event, properties, true)
-    )
+    pendingStartupEvents = staged.filter(({ event, properties }) => !capture(event, properties))
   }
   if (pendingFirstLaunch && capture('comfy.desktop.app.first_launch', pendingFirstLaunch)) {
     pendingFirstLaunch = null
@@ -1044,10 +1038,10 @@ function capturePersonProperties(
 }
 
 export function capture(event: string, properties: TelemetryContext = {}): boolean {
-  return captureEvent(event, properties, false)
+  return captureEvent(event, properties)
 }
 
-function captureEvent(event: string, context: TelemetryContext, forward: boolean): boolean {
+function captureEvent(event: string, context: TelemetryContext): boolean {
   recordIpcInvocation(`telemetry:${event}`, context)
   if (!canEmit() || !distinctId) return false
   if (!isAllowedToFire(event)) return false
@@ -1059,14 +1053,12 @@ function captureEvent(event: string, context: TelemetryContext, forward: boolean
       : { ...context, [TELEMETRY_SAMPLE_RATE_PROPERTY]: volume.sampleRate }
   if (!_checkRateLimit(event)) return false
   if (firebaseWritesQuarantined()) {
-    if (
-      !queueQuarantinedWrite({ kind: 'event', event, properties, forward, timestamp: new Date() })
-    )
+    if (!queueQuarantinedWrite({ kind: 'event', event, properties, timestamp: new Date() }))
       return false
     _recordCapturedEvent(event)
     return true
   }
-  if (!deliverEvent(event, properties, forward, null)) return false
+  if (!deliverEvent(event, properties, null)) return false
   _recordCapturedEvent(event)
   return true
 }
@@ -1074,7 +1066,6 @@ function captureEvent(event: string, context: TelemetryContext, forward: boolean
 function deliverEvent(
   event: string,
   properties: TelemetryContext,
-  forward: boolean,
   timestamp: Date | null
 ): boolean {
   try {
@@ -1085,7 +1076,6 @@ function deliverEvent(
       properties: scrubProperties(merged),
       ...(timestamp ? { timestamp } : {})
     })
-    if (forward) forwardToRenderer(event, properties)
     return true
   } catch {
     return false
@@ -1424,15 +1414,6 @@ export async function trackedStep<T>(
 
 export const bucketError = sharedBucketError
 
-export function forwardToRenderer(event: string, context: TelemetryContext = {}): void {
-  if (!isAllowedToFire(event)) return
-  if (!isDatadogMirroredEvent(event)) return
-  relayToDatadog({
-    channel: 'telemetry-action-from-main',
-    data: { event, context, mainAlreadyCaptured: true }
-  })
-}
-
 const FORWARDED_TOKEN_KEYS = [
   'code',
   'outcome',
@@ -1499,7 +1480,7 @@ export function forwardExceptionToRenderer(context: TelemetryContext = {}, error
 }
 
 export function emit(event: string, context: TelemetryContext = {}): void {
-  captureEvent(event, context, true)
+  captureEvent(event, context)
 }
 
 export async function shutdown(reason: string): Promise<void> {
