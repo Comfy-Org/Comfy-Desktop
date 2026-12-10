@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   captureExceptionAndForward: vi.fn((_error: unknown, _properties: unknown) => true),
   findEntryByComfySender: vi.fn(),
   getConsentState: vi.fn(() => 'granted'),
+  getVersion: vi.fn(() => '1.2.5-beta.1'),
   getFlag: vi.fn(),
   handle: vi.fn(),
   on: vi.fn(),
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('electron', () => ({
+  app: { getVersion: mocks.getVersion },
   ipcMain: {
     handle: mocks.handle,
     on: mocks.on
@@ -104,12 +106,14 @@ describe('registerTelemetryHandlers', () => {
           outcome: 'visible',
           workspace_target: 'web',
           execution_mode: 'cloud',
+          product_version: '8.8.8',
           filename: 'private.png'
         }
       })
       const context = {
         started_at_unix_ms: start,
         workspace_target: 'desktop',
+        product_version: '1.2.5-beta.1',
         execution_mode: 'local',
         output_kind: 'persisted_image',
         surface: 'vue_graph'

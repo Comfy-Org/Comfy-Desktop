@@ -1,4 +1,4 @@
-import { ipcMain, type IpcMainEvent, type WebContents, type WebFrameMain } from 'electron'
+import { app, ipcMain, type IpcMainEvent, type WebContents, type WebFrameMain } from 'electron'
 import { findEntryByComfySender } from '../../host/registry'
 import * as mainTelemetry from '../telemetry'
 import {
@@ -222,6 +222,7 @@ function forwardRunImageOutput(event: IpcMainEvent, payload: unknown): void {
         surface: 'vue_graph',
         output_kind: 'persisted_image',
         workspace_target: 'desktop',
+        product_version: app.getVersion(),
         execution_mode: entry.sourceCategory,
         started_at_unix_ms: start,
         duration_ms: duration,
