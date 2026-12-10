@@ -10,7 +10,8 @@ const mocks = vi.hoisted(() => ({
   on: vi.fn(),
   recordExposure: vi.fn(),
   reportFirebaseAuthState: vi.fn(),
-  registerPersonProperties: vi.fn()
+  registerPersonProperties: vi.fn(),
+  markTelemetryRelayTargetReady: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -29,7 +30,8 @@ vi.mock('../telemetry', () => ({
   getConsentState: mocks.getConsentState,
   emit: mocks.capture,
   captureExceptionAndForward: mocks.captureExceptionAndForward,
-  registerPersonProperties: mocks.registerPersonProperties
+  registerPersonProperties: mocks.registerPersonProperties,
+  markTelemetryRelayTargetReady: mocks.markTelemetryRelayTargetReady
 }))
 
 vi.mock('../firebaseAuthIdentity', () => ({
@@ -204,6 +206,19 @@ describe('registerTelemetryHandlers', () => {
         listener(channel)(sender, payload)
       expect(send).not.toHaveBeenCalled()
     })
+  })
+
+  it('marks the sending WebContents ready to relay Datadog signals', () => {
+    const sender = { id: 7 }
+    listener('telemetry:relayReady')({ sender }, undefined)
+
+    expect(mocks.markTelemetryRelayTargetReady).toHaveBeenCalledWith(sender)
+  })
+
+  it('ignores a relay-ready report with no sender', () => {
+    listener('telemetry:relayReady')(undefined, undefined)
+
+    expect(mocks.markTelemetryRelayTargetReady).not.toHaveBeenCalled()
   })
 
   it('caps event property keys, arrays, and strings', () => {

@@ -247,6 +247,10 @@ export function registerTelemetryHandlers(): void {
     mainTelemetry.captureExceptionAndForward(err, properties)
   })
 
+  ipcMain.on('telemetry:relayReady', (event) => {
+    if (event?.sender) mainTelemetry.markTelemetryRelayTargetReady(event.sender)
+  })
+
   ipcMain.on('telemetry:registerProperties', (_event, properties: unknown) => {
     const props = asPersonProps(properties)
     if (Object.keys(props).length === 0) return
