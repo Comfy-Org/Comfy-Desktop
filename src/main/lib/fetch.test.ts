@@ -70,6 +70,18 @@ describe('fetchJSON — happy path preserved by refactor', () => {
     expect(requests.length).toBe(1)
   })
 
+  it('exposes Retry-After on an HTTP error', async () => {
+    const result = fetchJSON(PRIMARY)
+    requests[0]!.emit('response', makeResponse(503, '', { 'retry-after': '1' }))
+    await new Promise((resolve) => setImmediate(resolve))
+    requests[1]!.emit('error', new Error('mirror down'))
+    await expect(result).rejects.toMatchObject({
+      message: 'HTTP 503',
+      status: 503,
+      retryAfter: '1'
+    })
+  })
+
   it('rejects with the primary HTTP error when the mirror retry also fails, no cached fallback', async () => {
     const p = fetchJSON(PRIMARY)
     requests[0]!.emit('response', makeResponse(500, ''))
