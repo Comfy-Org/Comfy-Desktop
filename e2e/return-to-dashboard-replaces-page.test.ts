@@ -99,11 +99,9 @@ function leavePrompts(): Promise<LeavePrompt[]> {
   )
 }
 
-test.beforeAll(async () => {
-  ctx.app.context().on('dialog', () => {})
+async function openRemotePage(): Promise<void> {
   await clickInstallTile(ctx.panel, REMOTE_NAME)
   pageId = await waitForWebContents(ctx.app, remoteUrl, 30_000)
-
   await expect
     .poll(() =>
       ctx.app.evaluate(({ webContents }, wcId) => {
@@ -112,6 +110,22 @@ test.beforeAll(async () => {
       }, pageId)
     )
     .toBe(true)
+}
+
+async function addUnloadVeto(): Promise<void> {
+  await ctx.app.evaluate(async ({ webContents }, wcId) => {
+    await webContents
+      .fromId(wcId)!
+      .executeJavaScript(
+        `window.addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = '' }); true`,
+        true
+      )
+  }, pageId)
+}
+
+test.beforeAll(async () => {
+  ctx.app.context().on('dialog', () => {})
+  await openRemotePage()
 
   await ctx.app.evaluate(async ({ webContents }, wcId) => {
     const wc = webContents.fromId(wcId)!
@@ -142,8 +156,14 @@ function windowTitles(): Promise<string[]> {
 test('picking Stay on the unsaved-changes prompt keeps the page @linux', async () => {
   await answerLeavePromptsWith('stay')
   const titlesBefore = await windowTitles()
+  const started = Date.now()
 
   await returnFirstInstallHostToDashboard(ctx.app)
+
+  expect(
+    Date.now() - started,
+    'Stay waited out the 5 s limit instead of returning at once'
+  ).toBeLessThan(3_000)
 
   expect(await leavePrompts()).toEqual([{ message: LEAVE_MESSAGE, detail: RETURN_DETAIL }])
   expect(
@@ -152,6 +172,23 @@ test('picking Stay on the unsaved-changes prompt keeps the page @linux', async (
   ).toEqual(titlesBefore)
   expect(await pageUrl(), 'the page was replaced although the person cancelled').toBe(remoteUrl)
 })
+
+function buildPanelIsReady(): Promise<boolean> {
+  return ctx.app.evaluate(async ({ BrowserWindow, WebContentsView }, wcId) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      const views = win.contentView.children.filter(
+        (child): child is InstanceType<typeof WebContentsView> => child instanceof WebContentsView
+      )
+      if (!views.some((view) => view.webContents.id === wcId)) continue
+      const panel = views.find((view) => view.webContents.getURL().includes('panel.html'))
+      if (!panel || panel.webContents.isLoading()) return false
+      return (await panel.webContents.executeJavaScript(
+        "typeof window.api?.returnToDashboard === 'function'"
+      )) as boolean
+    }
+    return false
+  }, pageId)
+}
 
 function returnFromBuildPanel(): Promise<boolean> {
   return ctx.app.evaluate(async ({ BrowserWindow, WebContentsView }, wcId) => {
@@ -196,25 +233,12 @@ test('return to dashboard replaces a page that asks to stay once the person pick
 })
 
 test('a double-click on Back to Home asks once, and Leave returns the window @linux', async () => {
-  await clickInstallTile(ctx.panel, REMOTE_NAME)
-  pageId = await waitForWebContents(ctx.app, remoteUrl, 30_000)
-  await expect
-    .poll(() =>
-      ctx.app.evaluate(({ webContents }, wcId) => {
-        const wc = webContents.fromId(wcId)
-        return !!wc && !wc.isLoading() && wc.getURL().startsWith('http')
-      }, pageId)
-    )
-    .toBe(true)
-  await ctx.app.evaluate(async ({ webContents }, wcId) => {
-    await webContents
-      .fromId(wcId)!
-      .executeJavaScript(
-        `window.addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = '' }); true`,
-        true
-      )
-  }, pageId)
+  await openRemotePage()
+  await addUnloadVeto()
   await answerLeavePromptsWith('leave')
+  await expect
+    .poll(buildPanelIsReady, { message: 'the build panel never finished loading' })
+    .toBe(true)
 
   const clickBackToHome = (): Promise<boolean | 'panel replaced'> =>
     returnFromBuildPanel().catch(() => 'panel replaced' as const)
@@ -226,8 +250,7 @@ test('a double-click on Back to Home asks once, and Leave returns the window @li
 
 test('a page with nothing unsaved returns to the dashboard without asking @linux', async () => {
   await answerLeavePromptsWith('stay')
-  await clickInstallTile(ctx.panel, REMOTE_NAME)
-  pageId = await waitForWebContents(ctx.app, remoteUrl, 30_000)
+  await openRemotePage()
 
   expect(await returnFirstInstallHostToDashboard(ctx.app)).not.toBeNull()
 
@@ -239,16 +262,8 @@ test('a page with nothing unsaved returns to the dashboard without asking @linux
 
 test('returning while a refresh is still loading reaches the dashboard @linux', async () => {
   test.setTimeout(60_000)
-  await clickInstallTile(ctx.panel, REMOTE_NAME)
-  pageId = await waitForWebContents(ctx.app, remoteUrl, 30_000)
-  await expect
-    .poll(() =>
-      ctx.app.evaluate(({ webContents }, wcId) => {
-        const wc = webContents.fromId(wcId)
-        return !!wc && !wc.isLoading() && wc.getURL().startsWith('http')
-      }, pageId)
-    )
-    .toBe(true)
+  await answerLeavePromptsWith('stay')
+  await openRemotePage()
   holdImages = true
   try {
     await ctx.app.evaluate(({ webContents }, wcId) => {
@@ -281,23 +296,11 @@ test('returning while a refresh is still loading reaches the dashboard @linux', 
 
 test('a frozen page with unsaved changes still returns to the dashboard @linux', async () => {
   test.setTimeout(60_000)
-  await clickInstallTile(ctx.panel, REMOTE_NAME)
-  pageId = await waitForWebContents(ctx.app, remoteUrl, 30_000)
-  await expect
-    .poll(() =>
-      ctx.app.evaluate(({ webContents }, wcId) => {
-        const wc = webContents.fromId(wcId)
-        return !!wc && !wc.isLoading() && wc.getURL().startsWith('http')
-      }, pageId)
-    )
-    .toBe(true)
-  await ctx.app.evaluate(async ({ webContents }, wcId) => {
-    const wc = webContents.fromId(wcId)!
-    await wc.executeJavaScript(
-      `window.addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = '' }); true`,
-      true
-    )
-    void wc.executeJavaScript('setTimeout(() => { for (;;) {} }, 0); true')
+  await answerLeavePromptsWith('stay')
+  await openRemotePage()
+  await addUnloadVeto()
+  await ctx.app.evaluate(({ webContents }, wcId) => {
+    void webContents.fromId(wcId)!.executeJavaScript('setTimeout(() => { for (;;) {} }, 0); true')
   }, pageId)
   await expect
     .poll(
@@ -317,6 +320,7 @@ test('a frozen page with unsaved changes still returns to the dashboard @linux',
     )
     .toBe('frozen')
 
+  const started = Date.now()
   const returning = returnFirstInstallHostToDashboard(ctx.app)
   const gaveUp = new Promise<string>((resolve) =>
     setTimeout(() => resolve('still waiting on the page'), 20_000)
@@ -330,4 +334,8 @@ test('a frozen page with unsaved changes still returns to the dashboard @linux',
     await returnFirstInstallHostToDashboard(ctx.app),
     'the window still hosts the frozen page'
   ).toBeNull()
+  expect(
+    Date.now() - started,
+    'the frozen page returned before the 5 s limit, so something else let it go'
+  ).toBeGreaterThanOrEqual(4_500)
 })

@@ -447,10 +447,13 @@ describe('blanking a window for a check that waits on it', () => {
   it('settles when the blank page loads', async () => {
     const { navigator, finish } = openBuildWindow()
 
-    const blanking = navigator.blank()
+    let settled = false
+    const blanking = navigator.blank().then(() => (settled = true))
+    await Promise.resolve()
+    expect(settled, 'blank() settled before its load finished').toBe(false)
     finish('about:blank')
 
-    await expect(blanking).resolves.toBeUndefined()
+    await expect(blanking).resolves.toBe(true)
   })
 
   it('settles without failing when the blank load is aborted', async () => {
