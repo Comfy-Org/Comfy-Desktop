@@ -52,7 +52,7 @@ interface RelayMessage {
 }
 
 export const RELAY_BUFFER_CAP = 200
-export const RELAY_READY_FALLBACK_MS = 10_000
+export const RELAY_READY_FALLBACK_MS = 2_000
 const RELAY_DROPPED_EVENT = 'comfy.desktop.telemetry.relay_dropped'
 
 const _telemetryRelayTargets = new Set<Electron.WebContents>()

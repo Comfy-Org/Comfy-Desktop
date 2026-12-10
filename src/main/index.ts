@@ -1102,7 +1102,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     })
   })
 
-  app.on('will-quit', () => {
+  app.on('quit', () => {
     endRunCleanly()
   })
 

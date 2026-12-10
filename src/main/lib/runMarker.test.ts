@@ -7,11 +7,6 @@ vi.mock('electron', () => ({
   app: { getPath: () => os.tmpdir() }
 }))
 
-const isPidAlive = vi.fn<(pid: number) => boolean>(() => false)
-vi.mock('./processIdentity', () => ({
-  isPidAlive: (pid: number) => isPidAlive(pid)
-}))
-
 import {
   RUN_MARKER_FILE,
   _resetRunMarkerForTest,
@@ -28,8 +23,6 @@ describe('runMarker', () => {
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'run-marker-'))
     dumpsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'run-marker-dumps-'))
-    isPidAlive.mockReset()
-    isPidAlive.mockReturnValue(false)
     _resetRunMarkerForTest()
   })
 
@@ -80,13 +73,12 @@ describe('runMarker', () => {
     expect(health.uncleanExit).toBeNull()
   })
 
-  it('does not report an unclean exit while the previous process is still alive', () => {
-    writePrevious({ pid: 999_999, appVersion: '1.2.3', startedAt: 1_000_000, cleanExit: false })
-    isPidAlive.mockReturnValue(true)
+  it('reports an unclean exit even when the previous pid now belongs to a live process', () => {
+    writePrevious({ pid: process.pid, appVersion: '1.2.3', startedAt: 1_000_000, cleanExit: false })
 
     const health = beginRun({ appVersion: '1.2.4', now: 2_000_000, dir, crashDumpsDir: dumpsDir })
 
-    expect(health.uncleanExit).toBeNull()
+    expect(health.uncleanExit).toEqual({ previousAppVersion: '1.2.3', previousRunAgeS: 1_000 })
   })
 
   it('leaves the run age empty when the previous start time is in the future', () => {
@@ -106,15 +98,22 @@ describe('runMarker', () => {
     expect(readMarker()).toMatchObject({ appVersion: '1.2.4', cleanExit: false })
   })
 
-  it('counts only crash dumps written since the previous run started', () => {
+  it('counts only crash dumps written between the previous run start and this process start', () => {
     const previousStart = Date.now() - 60_000
+    const processStartedAt = previousStart + 30_000
     writePrevious({ pid: 999_999, appVersion: '1.2.3', startedAt: previousStart, cleanExit: true })
     makeDump('before.dmp', previousStart - 10_000)
     makeDump('during-1.dmp', previousStart + 10_000)
     makeDump('during-2.dmp', previousStart + 20_000)
     makeDump('notes.txt', previousStart + 20_000)
+    makeDump('this-launch.dmp', processStartedAt + 5_000)
 
-    const health = beginRun({ appVersion: '1.2.4', dir, crashDumpsDir: dumpsDir })
+    const health = beginRun({
+      appVersion: '1.2.4',
+      processStartedAt,
+      dir,
+      crashDumpsDir: dumpsDir
+    })
 
     expect(health).toEqual({ uncleanExit: null, crashDumpCount: 2 })
   })

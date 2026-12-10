@@ -7,7 +7,7 @@ vi.mock('electron', () => ({
   app: { getPath: () => os.tmpdir() }
 }))
 
-import { countCrashDumpsSince, pruneCrashDumps } from './crashDumps'
+import { countCrashDumpsBetween, pruneCrashDumps } from './crashDumps'
 
 describe('pruneCrashDumps', () => {
   let tmpDir: string
@@ -71,7 +71,7 @@ describe('pruneCrashDumps', () => {
   })
 })
 
-describe('countCrashDumpsSince', () => {
+describe('countCrashDumpsBetween', () => {
   let tmpDir: string
 
   afterEach(() => {
@@ -84,21 +84,23 @@ describe('countCrashDumpsSince', () => {
     fs.utimesSync(file, mtimeMs / 1000, mtimeMs / 1000)
   }
 
-  it('counts .dmp files newer than the given time, including Crashpad subdirectories', () => {
+  it('counts .dmp files inside the window, including Crashpad subdirectories', () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crashdumps-'))
     const reports = path.join(tmpDir, 'reports')
     fs.mkdirSync(reports)
-    const since = Date.now() - 60_000
-    makeDumpAt(tmpDir, 'old.dmp', since - 1_000)
-    makeDumpAt(tmpDir, 'new.dmp', since + 1_000)
-    makeDumpAt(reports, 'nested.dmp', since + 2_000)
-    makeDumpAt(tmpDir, 'not-a-dump.log', since + 2_000)
+    const from = Date.now() - 60_000
+    const to = from + 30_000
+    makeDumpAt(tmpDir, 'before.dmp', from - 1_000)
+    makeDumpAt(tmpDir, 'inside.dmp', from + 1_000)
+    makeDumpAt(reports, 'nested.dmp', from + 2_000)
+    makeDumpAt(tmpDir, 'not-a-dump.log', from + 2_000)
+    makeDumpAt(tmpDir, 'after.dmp', to + 1_000)
 
-    expect(countCrashDumpsSince(since, { dir: tmpDir })).toBe(2)
+    expect(countCrashDumpsBetween(from, to, { dir: tmpDir })).toBe(2)
   })
 
   it('is zero when the dir is missing', () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crashdumps-'))
-    expect(countCrashDumpsSince(0, { dir: path.join(tmpDir, 'nope') })).toBe(0)
+    expect(countCrashDumpsBetween(0, Date.now(), { dir: path.join(tmpDir, 'nope') })).toBe(0)
   })
 })

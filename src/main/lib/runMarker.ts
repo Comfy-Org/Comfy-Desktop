@@ -1,8 +1,7 @@
 import path from 'path'
 import { configDir } from './paths'
-import { isPidAlive } from './processIdentity'
 import { readFileSafe, writeFileSafe } from './safe-file'
-import { countCrashDumpsSince } from './crashDumps'
+import { countCrashDumpsBetween } from './crashDumps'
 
 export const RUN_MARKER_FILE = 'run-marker.json'
 
@@ -55,24 +54,20 @@ function writeMarker(marker: RunMarker): void {
   } catch {}
 }
 
-function previousRunWasUnclean(previous: RunMarker): boolean {
-  if (previous.cleanExit) return false
-  if (previous.pid === process.pid) return false
-  return !isPidAlive(previous.pid)
-}
-
 export function beginRun(opts: {
   appVersion: string
   now?: number
+  processStartedAt?: number
   dir?: string
   crashDumpsDir?: string
 }): PreviousRunHealth {
   markerDir = opts.dir ?? null
   const now = opts.now ?? Date.now()
+  const processStartedAt = opts.processStartedAt ?? now - Math.round(process.uptime() * 1000)
   const previous = readMarker()
   const health: PreviousRunHealth = { uncleanExit: null, crashDumpCount: 0 }
   if (previous) {
-    if (previousRunWasUnclean(previous)) {
+    if (!previous.cleanExit) {
       health.uncleanExit = {
         previousAppVersion: previous.appVersion || null,
         previousRunAgeS:
@@ -80,7 +75,7 @@ export function beginRun(opts: {
       }
     }
     try {
-      health.crashDumpCount = countCrashDumpsSince(previous.startedAt, {
+      health.crashDumpCount = countCrashDumpsBetween(previous.startedAt, processStartedAt, {
         dir: opts.crashDumpsDir
       })
     } catch {}
