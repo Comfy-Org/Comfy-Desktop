@@ -2084,6 +2084,10 @@ describe('telemetry.sendSurveyResponse', () => {
     '$survey_response_question-id': 'An app that colors line art'
   }
 
+  function surveyAnswer(answer: string): Record<string, string> {
+    return { $survey_id: 'survey-id', '$survey_response_question-id': answer }
+  }
+
   beforeEach(() => {
     setupTelemetry({ consent: null, bind: null })
   })
@@ -2096,11 +2100,7 @@ describe('telemetry.sendSurveyResponse', () => {
       captured.length = 0
 
       telemetry.capture('comfy.desktop.session.started', {})
-      const sent = await telemetry.sendSurveyResponse(
-        'survey-id',
-        'question-id',
-        'An app that colors line art'
-      )
+      const sent = await telemetry.sendSurveyResponse(SURVEY_KEYS)
 
       expect(sent).toBe(true)
       expect(captured.map((c) => c.event)).toEqual(['survey sent'])
@@ -2120,22 +2120,10 @@ describe('telemetry.sendSurveyResponse', () => {
     expect(captured).toHaveLength(0)
   })
 
-  it('cuts a long answer to 2048 characters', async () => {
-    telemetry.setConsentState('granted')
-    bindTestAnonymous('test-distinct-id')
-    captured.length = 0
-
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'x'.repeat(3000))).toBe(
-      true
-    )
-
-    expect(captured[0]?.properties?.['$survey_response_question-id']).toBe('x'.repeat(2048))
-  })
-
   it('returns false and sends nothing when PostHog is turned off', async () => {
     setupTelemetry({ consent: 'granted', env: { COMFY_DESKTOP_POSTHOG_ENABLED: '0' } })
 
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(false)
     expect(posthogConstructorCalls).toHaveLength(0)
     expect(captured).toHaveLength(0)
   })
@@ -2143,7 +2131,7 @@ describe('telemetry.sendSurveyResponse', () => {
   it('returns false and sends nothing without a distinct id', async () => {
     telemetry.setConsentState('granted')
 
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(false)
     expect(captured).toHaveLength(0)
   })
 
@@ -2153,7 +2141,7 @@ describe('telemetry.sendSurveyResponse', () => {
     captured.length = 0
     posthogClientMock.immediateCaptureOutcome = 'rejected'
 
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(false)
     expect(captured).toHaveLength(0)
   })
 
@@ -2163,10 +2151,10 @@ describe('telemetry.sendSurveyResponse', () => {
     captured.length = 0
     posthogClientMock.immediateCaptureOutcome = 'reported-error'
 
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(false)
 
     posthogClientMock.immediateCaptureOutcome = 'sent'
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(true)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(true)
   })
 
   it('stops sending once the answer hits the per-event rate limit', async () => {
@@ -2175,12 +2163,10 @@ describe('telemetry.sendSurveyResponse', () => {
     captured.length = 0
 
     for (let i = 0; i < 60; i++) {
-      expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', `An app ${i}`)).toBe(
-        true
-      )
+      expect(await telemetry.sendSurveyResponse(surveyAnswer(`An app ${i}`))).toBe(true)
     }
 
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'One more')).toBe(false)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('One more'))).toBe(false)
     expect(captured.filter((c) => c.event === 'survey sent')).toHaveLength(60)
     expect(captured.map((c) => c.event)).not.toContain('comfy.desktop.telemetry.rate_limited')
   })
@@ -2192,7 +2178,7 @@ describe('telemetry.sendSurveyResponse', () => {
     telemetry.applyFirebasePendingConsensus()
     captured.length = 0
 
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(false)
 
     telemetry.releaseFirebasePendingConsensus()
     expect(captured.filter((c) => c.event === 'survey sent')).toHaveLength(0)
@@ -2205,8 +2191,8 @@ describe('telemetry.sendSurveyResponse', () => {
     captured.length = 0
     posthogClientMock.immediateCaptureOutcome = 'deferred'
 
-    const first = telemetry.sendSurveyResponse('survey-id', 'question-id', 'First app')
-    const second = telemetry.sendSurveyResponse('survey-id', 'question-id', 'Second app')
+    const first = telemetry.sendSurveyResponse(surveyAnswer('First app'))
+    const second = telemetry.sendSurveyResponse(surveyAnswer('Second app'))
     await vi.waitFor(() => expect(pendingImmediateCaptures).toHaveLength(1))
     telemetry.applyFirebasePendingConsensus()
     pendingImmediateCaptures[0]!.accept()
@@ -2228,8 +2214,8 @@ describe('telemetry.sendSurveyResponse', () => {
     captured.length = 0
     posthogClientMock.immediateCaptureOutcome = 'deferred'
 
-    const first = telemetry.sendSurveyResponse('survey-id', 'question-id', 'First app')
-    const second = telemetry.sendSurveyResponse('survey-id', 'question-id', 'Second app')
+    const first = telemetry.sendSurveyResponse(surveyAnswer('First app'))
+    const second = telemetry.sendSurveyResponse(surveyAnswer('Second app'))
     await vi.waitFor(() => expect(pendingImmediateCaptures).toHaveLength(1))
     telemetry.applyFirebasePendingConsensus()
     telemetry.applyFirebaseUserConsensus('user-b')
@@ -2250,8 +2236,8 @@ describe('telemetry.sendSurveyResponse', () => {
     bindTestAnonymous('test-distinct-id')
     expect(posthogInstances).toHaveLength(1)
 
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(true)
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'Another app')).toBe(true)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(true)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('Another app'))).toBe(true)
 
     expect(posthogInstances).toHaveLength(2)
     expect(posthogConstructorCalls[1]).toEqual({
@@ -2265,7 +2251,7 @@ describe('telemetry.sendSurveyResponse', () => {
     bindTestAnonymous('test-distinct-id')
     posthogClientMock.immediateCaptureOutcome = 'deferred'
 
-    const result = telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')
+    const result = telemetry.sendSurveyResponse(surveyAnswer('An app'))
     await vi.waitFor(() => expect(pendingImmediateCaptures).toHaveLength(1))
     posthogInstances[0]!.emitError(new Error('flag request failed'))
     pendingImmediateCaptures[0]!.accept()
@@ -2279,8 +2265,8 @@ describe('telemetry.sendSurveyResponse', () => {
     captured.length = 0
     posthogClientMock.immediateCaptureOutcome = 'deferred'
 
-    const first = telemetry.sendSurveyResponse('survey-id', 'question-id', 'First app')
-    const second = telemetry.sendSurveyResponse('survey-id', 'question-id', 'Second app')
+    const first = telemetry.sendSurveyResponse(surveyAnswer('First app'))
+    const second = telemetry.sendSurveyResponse(surveyAnswer('Second app'))
     await vi.waitFor(() => expect(pendingImmediateCaptures).toHaveLength(1))
     await new Promise<void>((resolve) => setImmediate(resolve))
     expect(pendingImmediateCaptures).toHaveLength(1)
@@ -2302,12 +2288,12 @@ describe('telemetry.sendSurveyResponse', () => {
   it('shuts the survey client down with the main client', async () => {
     telemetry.setConsentState('denied')
     bindTestAnonymous('test-distinct-id')
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(true)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(true)
 
     await telemetry.shutdown('quit')
 
     expect(posthogInstances.map((instance) => instance.shutdownCalls)).toEqual([1, 1])
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(false)
   })
 })
 

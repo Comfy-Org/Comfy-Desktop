@@ -304,6 +304,17 @@ export type DraftAppRequest =
 export type DraftAppPasteAnswer =
   { kind: 'asked' } | { kind: 'refused'; title: string; message: string }
 
+export type AppRequestUsage = 'personal' | 'freelance' | 'inHouse' | 'building' | 'learning'
+
+export type AppRequestTeam = 'aiStudio' | 'brand' | 'agency' | 'film' | 'game' | 'design' | 'other'
+
+export interface AppRequest {
+  usage: AppRequestUsage
+  team: AppRequestTeam
+  teamOther: string
+  app: string
+}
+
 export interface AppRun {
   appId: string
   running: boolean
@@ -1645,7 +1656,7 @@ export interface ElectronApi {
   acceptDraftApp(token: string): Promise<DraftAppRequest | null>
   onAppOutputs(callback: (appId: string, outputs: AppOutputs | null) => void): () => void
   sendAppOutputAction(action: AppOutputAction): void
-  sendAppRequest(text: string): Promise<boolean>
+  sendAppRequest(request: AppRequest | string): Promise<boolean>
   getBuildStorageSnapshot(): Promise<BuildStorageSnapshot>
   openGlobalSettings(
     tab?: 'general' | 'updates' | 'storage' | 'advanced' | 'logs',
