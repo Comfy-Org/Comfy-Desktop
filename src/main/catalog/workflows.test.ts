@@ -1138,6 +1138,49 @@ describe('loading the workflow catalog sooner', () => {
     return { opened, open }
   }
 
+  it('waits for Retry-After and retries the refused page without restarting the catalog', async () => {
+    let refusedAt = 0
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) return templateIndex()
+      if (!new URL(url).searchParams.has('cursor')) {
+        return { items: [catalogItem({ uid: 'first' })], has_more: true, next_cursor: 'p2' }
+      }
+      if (refusedAt === 0) {
+        refusedAt = Date.now()
+        throw Object.assign(new Error('HTTP 503'), { status: 503, retryAfter: '1' })
+      }
+      expect(Date.now() - refusedAt).toBeGreaterThanOrEqual(1000)
+      return { items: [catalogItem({ uid: 'second' })] }
+    })
+
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['first', 'second'])
+    expect(pageRequestsBy(null)).toBe(1)
+    expect(pageRequestsBy('p2')).toBe(2)
+  })
+
+  it('tries a busy page only once more before returning an error', async () => {
+    const busy = Object.assign(new Error('HTTP 503'), { status: 503, retryAfter: '0' })
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) return templateIndex()
+      throw busy
+    })
+    await expect(listCatalogWorkflows('en')).rejects.toBe(busy)
+    expect(pageRequestsBy(null)).toBe(2)
+  })
+
+  it.each([undefined, '-1', 'invalid', '60'])(
+    'skips retry when Retry-After is %s',
+    async (retryAfter) => {
+      const busy = Object.assign(new Error('HTTP 503'), { status: 503, retryAfter })
+      mockedFetchJSON.mockImplementation(async (url) => {
+        if (isTemplateIndexRequest(url)) return templateIndex()
+        throw busy
+      })
+      await expect(listCatalogWorkflows('en')).rejects.toBe(busy)
+      expect(pageRequestsBy(null)).toBe(1)
+    }
+  )
+
   it('asks for the template list while the first catalog page is still on its way', async () => {
     const gate = pageGate()
     servePagesWaitingOn(gate.opened, async () => templateIndex())
@@ -1230,14 +1273,6 @@ describe('loading the workflow catalog sooner', () => {
     stop()
 
     expect(arrived).not.toHaveBeenCalled()
-  })
-
-  it('reads no saved list for arriving pages while no one is listening', async () => {
-    servePagesWaitingOn(Promise.resolve(), async () => templateIndex())
-
-    await listCatalogWorkflows('en')
-
-    expect(mockedReadSaved).not.toHaveBeenCalled()
   })
 })
 
@@ -1337,7 +1372,12 @@ describe('the workflow catalog saved on disk', () => {
 
     await listCatalogWorkflows('en')
 
-    expect(await savedItems()).toEqual({ version: 3, issuer: CLOUD_CONFIG.issuer, items })
+    expect(await savedItems()).toEqual({
+      version: 3,
+      issuer: CLOUD_CONFIG.issuer,
+      loadedAt: expect.any(Number),
+      items
+    })
   })
 
   it('saves only what a card needs, and reads it back into the same cards in every language', async () => {
@@ -1409,7 +1449,8 @@ describe('the workflow catalog saved on disk', () => {
       ([url]) => new URL(url).pathname === '/api/v1/catalog/items'
     )
     expect(catalogFetches.length).toBeGreaterThan(1)
-    for (const [, opts] of catalogFetches) expect(opts).toEqual({ refresh: true, remember: false })
+    for (const [, opts] of catalogFetches)
+      expect(opts).toMatchObject({ refresh: true, remember: false })
   })
 
   it('writes the saved list one save at a time', async () => {
@@ -1481,15 +1522,12 @@ describe('the workflow catalog saved on disk', () => {
     warn.mockRestore()
   })
 
-  it('keeps a checked list saved by a language change while an unchecked load was still looking for a saved list', async () => {
+  it('keeps a checked list saved by a language change while an unchecked load is still fetching', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    let finishRead: () => void = () => {}
-    mockedReadSaved.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishRead = () => resolve({ kind: 'absent' })
-        })
-    )
+    let finishFirstPage: () => void = () => {}
+    const firstPage = new Promise<void>((resolve) => {
+      finishFirstPage = resolve
+    })
     let templatesReadable = false
     mockedFetchJSON.mockImplementation(async (url) => {
       if (isTemplateIndexRequest(url)) {
@@ -1499,6 +1537,7 @@ describe('the workflow catalog saved on disk', () => {
           { name: 'video_ltx_i2v', title: 'LTX: Image to Video', requiresCustomNodes: ['kjnodes'] }
         ])
       }
+      if (!templatesReadable) await firstPage
       return {
         items: [
           catalogItem({ uid: 'native' }),
@@ -1511,12 +1550,12 @@ describe('the workflow catalog saved on disk', () => {
     })
 
     const englishLoad = listCatalogWorkflows('en')
-    await vi.waitFor(() => expect(mockedReadSaved).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(catalogRequests()).toHaveLength(1))
     templatesReadable = true
     expect((await listCatalogWorkflows('zh-CN')).map(({ id }) => id)).toEqual(['native'])
     await vi.waitFor(() => expect(mockedWriteSaved).toHaveBeenCalledOnce())
 
-    finishRead()
+    finishFirstPage()
     expect((await englishLoad).map(({ id }) => id)).toEqual(['native', 'needs-nodes'])
     await new Promise((resolve) => setImmediate(resolve))
 
@@ -1597,12 +1636,51 @@ describe('the workflow catalog saved on disk', () => {
     expect(await savedCatalogWorkflows('en')).toBeNull()
   })
 
-  it('hands back the list already loaded this session without reading the disk', async () => {
+  it('reuses a completed list on restart until ten minutes after it was fetched', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const start = Date.now()
+      serveCatalog({ desktop: [catalogItem({ uid: 'saved' })], everything: [] })
+      await listCatalogWorkflows('en')
+      const saved = JSON.stringify(await savedItems())
+
+      _resetCatalogWorkflowsForTest()
+      mockedFetchJSON.mockClear()
+      serveSavedFile(saved)
+      serveCatalog({ desktop: [catalogItem({ uid: 'updated' })], everything: [] })
+      vi.setSystemTime(start + 9 * 60_000)
+      warmCatalogWorkflows('en')
+      expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['saved'])
+      expect(mockedFetchJSON).not.toHaveBeenCalled()
+
+      vi.setSystemTime(start + 10 * 60_000)
+      expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['updated'])
+      expect(catalogRequests()).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('refreshes a restored list fetched while the template index was unavailable', async () => {
+    serveCatalogPagesInTurn({ items: [catalogItem({ uid: 'fallback' })] })
+    await listCatalogWorkflows('en')
+    const saved = JSON.stringify(await savedItems())
+
+    _resetCatalogWorkflowsForTest()
+    mockedFetchJSON.mockClear()
+    serveSavedFile(saved)
+    serveCatalog({ desktop: [catalogItem({ uid: 'checked' })], everything: [] })
+
+    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['checked'])
+    expect(catalogRequests()).toHaveLength(1)
+  })
+
+  it('hands back the list already loaded this session without rereading the disk', async () => {
     serveCatalog({ desktop: [catalogItem({ uid: 'loaded' })], everything: [], templates: [] })
     await listCatalogWorkflows('en')
 
     expect((await savedCatalogWorkflows('en'))?.map(({ id }) => id)).toEqual(['loaded'])
-    expect(mockedReadSaved).not.toHaveBeenCalled()
+    expect(mockedReadSaved).toHaveBeenCalledOnce()
   })
 
   it('reads back a list it saved this session in another language', async () => {
@@ -1610,7 +1688,7 @@ describe('the workflow catalog saved on disk', () => {
     await listCatalogWorkflows('en')
 
     expect((await savedCatalogWorkflows('zh-CN'))?.[0]?.title).toBe('放大图像并修复细节')
-    expect(mockedReadSaved).not.toHaveBeenCalled()
+    expect(mockedReadSaved).toHaveBeenCalledOnce()
   })
 
   it('falls back to the saved list when the catalog cannot be reached', async () => {
