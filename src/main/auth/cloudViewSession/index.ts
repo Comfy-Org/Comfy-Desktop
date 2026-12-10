@@ -5,7 +5,7 @@ import { holdsWebSessionScope } from '../../cloud/claims'
 import { CLOUD_CONFIG } from '../../cloud/config'
 import { getCloudSession } from '../../devplatform/session'
 import * as mainTelemetry from '../../lib/telemetry'
-import { isTrustedCloudUrl } from '../../lib/trustedCloudUrl'
+import { isCloudHandoffUrl } from '../../lib/trustedCloudUrl'
 import {
   buildPersistedUserFromCustomToken,
   lookupAccount,
@@ -382,7 +382,7 @@ async function settleOnPartition(target: ViewTarget): Promise<SettledStep> {
 }
 
 async function reconcileOnce(contents: WebContents): Promise<SettledStep> {
-  if (contents.isDestroyed() || !isTrustedCloudUrl(contents.getURL())) return 'done'
+  if (contents.isDestroyed() || !isCloudHandoffUrl(contents.getURL())) return 'done'
   const expected = issuerOrigin()
   const origin = currentOrigin(contents)
   if (!expected || origin !== expected) return 'done'

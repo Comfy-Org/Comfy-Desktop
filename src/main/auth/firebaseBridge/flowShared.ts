@@ -1,7 +1,7 @@
 import type { BrowserWindow, WebContents } from 'electron'
 
 import { bindMainVerifiedFirebaseUser } from '../../lib/firebaseAuthIdentity'
-import { isTrustedCloudUrl } from '../../lib/trustedCloudUrl'
+import { isCloudHandoffUrl } from '../../lib/trustedCloudUrl'
 import * as mainTelemetry from '../../lib/telemetry'
 import { extractErrorClass } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 
@@ -25,7 +25,7 @@ export function originOf(url: string): string | null {
 }
 
 export function signsInWithoutReload(origin: string): boolean {
-  return !isTrustedCloudUrl(origin)
+  return !isCloudHandoffUrl(origin)
 }
 
 export function isOnOrigin(contents: WebContents, expectedOrigin: string): boolean {

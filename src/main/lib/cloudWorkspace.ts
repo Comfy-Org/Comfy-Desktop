@@ -17,7 +17,7 @@ import {
   isPersonalWorkspace,
   workspaceContextId
 } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
-import { isTrustedCloudUrl } from './trustedCloudUrl'
+import { isCloudHandoffUrl } from './trustedCloudUrl'
 
 const pendingWorkspaceSyncs = new WeakMap<ComfyWindowEntry, Promise<boolean>>()
 const failedWorkspaceLoads = new WeakSet<WebContents>()
@@ -32,7 +32,7 @@ export async function cloudWorkspaceUrl(
   pickerWorkspaceId?: string,
   confirmAccount = false
 ): Promise<string> {
-  if (installation.sourceId !== 'cloud' || !isTrustedCloudUrl(rawUrl)) return rawUrl
+  if (installation.sourceId !== 'cloud' || !isCloudHandoffUrl(rawUrl)) return rawUrl
 
   const session = getCloudSession()
   const status = session.status()
@@ -81,7 +81,7 @@ function returnsToWorkspace(page: URL, workspaceId: string): boolean {
 }
 
 export function cloudReloadUrl(launchUrl: string, pageUrl: string): string {
-  if (!isTrustedCloudUrl(launchUrl) || !isTrustedCloudUrl(pageUrl)) return launchUrl
+  if (!isCloudHandoffUrl(launchUrl) || !isCloudHandoffUrl(pageUrl)) return launchUrl
   const launch = new URL(launchUrl)
   const page = new URL(pageUrl)
   if (page.origin !== launch.origin || page.searchParams.has('workspace')) return launchUrl
@@ -122,13 +122,13 @@ async function canKeepCloudPage(
   sameLaunchUrl: boolean,
   confirmAccount: boolean
 ): Promise<boolean> {
-  if (!isTrustedCloudUrl(launchUrl) || !getCloudSession().status().signedIn) return sameLaunchUrl
+  if (!isCloudHandoffUrl(launchUrl) || !getCloudSession().status().signedIn) return sameLaunchUrl
   const target = new URL(launchUrl)
   const workspaceId = target.searchParams.get('workspace')
   if (!workspaceId) return sameLaunchUrl
 
   const pageUrl = contents.getURL()
-  if (!isTrustedCloudUrl(pageUrl) || new URL(pageUrl).origin !== target.origin)
+  if (!isCloudHandoffUrl(pageUrl) || new URL(pageUrl).origin !== target.origin)
     return sameLaunchUrl && !confirmAccount
   if (confirmAccount && !(await hasDesktopCloudAccount(contents, target.origin))) return false
 

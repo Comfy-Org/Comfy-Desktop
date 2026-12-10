@@ -7,6 +7,7 @@ import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import { desktopFont } from './scripts/desktop-font.mjs'
 import tailwindcss from '@tailwindcss/vite'
+import { stagingCloudPreviewOrigin } from './src/main/cloud/previewOrigin'
 
 const require = createRequire(import.meta.url)
 const { resolveDatadogReleaseVersion } = require('./scripts/datadog-release-version.cjs') as {
@@ -64,7 +65,7 @@ function sharedRendererHtml(): Plugin {
 
 process.env.VITE_DATADOG_RUM_VERSION = resolveDatadogReleaseVersion(process.env)
 
-export default defineConfig({
+const config = defineConfig({
   main: {
     plugins: [tailwindcss()],
     build: {
@@ -123,3 +124,17 @@ export default defineConfig({
     plugins: [sharedRendererHtml(), vue(), tailwindcss(), desktopFont()]
   }
 })
+
+export default defineConfig(({ command, mode }) => ({
+  ...config,
+  main: {
+    ...config.main,
+    define: {
+      __STAGING_CLOUD_PREVIEW_ORIGIN__: JSON.stringify(
+        command === 'build'
+          ? stagingCloudPreviewOrigin(mode, process.env.COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN)
+          : null
+      )
+    }
+  }
+}))

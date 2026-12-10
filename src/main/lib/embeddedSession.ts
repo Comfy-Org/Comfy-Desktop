@@ -17,7 +17,7 @@ import type {
 import { appsPageAdmits, isAppsPageSender, liveAppsPages } from '../apps/appsPages'
 import type { HostSignInResult } from './hostSignInTelemetry'
 import * as mainTelemetry from './telemetry'
-import { isTrustedCloudUrl } from './trustedCloudUrl'
+import { isCloudHandoffUrl } from './trustedCloudUrl'
 import { getViewWorkspaceGrants } from './viewWorkspaceGrants'
 
 export const VIEW_SIGN_IN_REQUIRED_EVENT = 'comfy.desktop.auth.view_sign_in_required'
@@ -88,7 +88,7 @@ export function cloudLaunchAccountForSender({
     return null
 
   const url = URL.parse(senderFrame.url)
-  if (!url || !isTrustedCloudUrl(url.href) || url.origin !== originOf(CLOUD_CONFIG.issuer))
+  if (!url || !isCloudHandoffUrl(url.href) || url.origin !== originOf(CLOUD_CONFIG.issuer))
     return null
   if (url.searchParams.get('desktop_open_cloud') !== '1') return null
 
