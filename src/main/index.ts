@@ -1,3 +1,4 @@
+import './cloud/stagingPreviewProfileEntry'
 import './lib/uninstallCleanupEntry'
 import {
   app,

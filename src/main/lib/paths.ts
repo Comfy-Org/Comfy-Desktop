@@ -1,13 +1,14 @@
 import { app } from 'electron'
 import path from 'path'
 import fs from 'fs'
+import { STAGING_CLOUD_PREVIEW_ORIGIN } from '../cloud/config'
 
-const isLinux = process.platform === 'linux'
+const usesXdgPaths = process.platform === 'linux' && !STAGING_CLOUD_PREVIEW_ORIGIN
 
 const APP_NAME = 'comfyui-desktop-2'
 
 export function configDir(): string {
-  if (isLinux) {
+  if (usesXdgPaths) {
     const base = process.env.XDG_CONFIG_HOME || path.join(app.getPath('home'), '.config')
     return path.join(base, APP_NAME)
   }
@@ -15,7 +16,7 @@ export function configDir(): string {
 }
 
 export function cacheDir(): string {
-  if (isLinux) {
+  if (usesXdgPaths) {
     const base = process.env.XDG_CACHE_HOME || path.join(app.getPath('home'), '.cache')
     return path.join(base, APP_NAME)
   }
@@ -23,7 +24,7 @@ export function cacheDir(): string {
 }
 
 export function dataDir(): string {
-  if (isLinux) {
+  if (usesXdgPaths) {
     const base = process.env.XDG_DATA_HOME || path.join(app.getPath('home'), '.local', 'share')
     return path.join(base, APP_NAME)
   }
@@ -31,7 +32,7 @@ export function dataDir(): string {
 }
 
 export function stateDir(): string {
-  if (isLinux) {
+  if (usesXdgPaths) {
     const base = process.env.XDG_STATE_HOME || path.join(app.getPath('home'), '.local', 'state')
     return path.join(base, APP_NAME)
   }
@@ -98,6 +99,7 @@ export function persistWinDataRootChoice(): void {
 }
 
 export function defaultDataRoot(): string {
+  if (STAGING_CLOUD_PREVIEW_ORIGIN) return app.getPath('userData')
   const drive = selectedInstallDrive()
   if (drive) return path.join(drive, 'Comfy-Desktop')
   if (process.platform === 'win32') return winSystemDriveRoot()
@@ -105,6 +107,9 @@ export function defaultDataRoot(): string {
 }
 
 export function defaultBenchmarksDir(): string {
+  if (STAGING_CLOUD_PREVIEW_ORIGIN) {
+    return path.join(defaultDataRoot(), 'ComfyUI-Shared', 'benchmarks')
+  }
   const root =
     process.platform === 'win32'
       ? path.join(
@@ -116,6 +121,7 @@ export function defaultBenchmarksDir(): string {
 }
 
 export function defaultDownloadCacheDir(): string {
+  if (STAGING_CLOUD_PREVIEW_ORIGIN) return path.join(cacheDir(), 'download-cache')
   if (selectedInstallDrive()) {
     return path.join(defaultDataRoot(), 'ComfyUI-Cache', 'download-cache')
   }
@@ -164,7 +170,7 @@ function migrateIfNeeded(oldPath: string, newPath: string): void {
 }
 
 export function migrateXdgPaths(): void {
-  if (!isLinux) return
+  if (!usesXdgPaths) return
   const oldBase = app.getPath('userData')
 
   migrateIfNeeded(path.join(oldBase, 'download-cache'), path.join(cacheDir(), 'download-cache'))

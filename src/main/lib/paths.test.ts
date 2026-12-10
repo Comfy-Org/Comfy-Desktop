@@ -33,6 +33,25 @@ function stubPlatform(platform: NodeJS.Platform): void {
   vi.stubGlobal('process', { ...process, platform })
 }
 
+describe('staging preview paths', () => {
+  it('keeps Linux configuration and default install data inside the preview profile', async () => {
+    stubPlatform('linux')
+    vi.stubGlobal('__STAGING_CLOUD_PREVIEW_ORIGIN__', 'https://pr-42.testenvs.comfy.org')
+    vi.stubEnv('XDG_CONFIG_HOME', '/production-config')
+    vi.stubEnv('XDG_DATA_HOME', '/production-data')
+    try {
+      const paths = await loadPaths()
+      expect(paths.configDir()).toBe(HOME)
+      expect(paths.dataDir()).toBe(HOME)
+      expect(paths.cacheDir()).toBe(HOME)
+      expect(paths.stateDir()).toBe(HOME)
+      expect(paths.builtinDefaultInstallDir()).toBe(path.join(HOME, 'ComfyUI-Installs'))
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})
+
 describe('drive-aware defaults', () => {
   it('redirects data dirs to the app drive when the app is on a non-home drive (win32)', async () => {
     stubPlatform('win32')
