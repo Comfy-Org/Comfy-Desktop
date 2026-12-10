@@ -795,7 +795,13 @@ export interface ComfyDesktop2TelemetryBridge {
     properties: {
       started_at_unix_ms: number
       duration_ms: number
-      outcome?: 'visible' | 'submission_failed' | 'execution_failed' | 'cancelled' | 'timed_out'
+      outcome?:
+        | 'visible'
+        | 'cache_only'
+        | 'submission_failed'
+        | 'execution_failed'
+        | 'cancelled'
+        | 'timed_out'
     }
   ): void
   capture(event: string, properties?: ComfyDesktop2TelemetryProperties): void

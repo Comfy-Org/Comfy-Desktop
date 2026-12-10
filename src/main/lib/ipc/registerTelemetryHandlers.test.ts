@@ -129,6 +129,15 @@ describe('registerTelemetryHandlers', () => {
       expect(mocks.capture).not.toHaveBeenCalled()
     })
 
+    it('forwards confirmed cache reuse as a separate outcome', () => {
+      const properties = { started_at_unix_ms: Date.now(), duration_ms: 50, outcome: 'cache_only' }
+      listener(channel)(identityEvent('http://localhost:8188'), { name: resolved, properties })
+      expect(send).toHaveBeenCalledWith(
+        'telemetry-action-from-main',
+        expect.objectContaining({ context: expect.objectContaining(properties) })
+      )
+    })
+
     it('classifies Cloud from the sending installation and tolerates a closed renderer', () => {
       const closed = vi.fn(() => {
         throw new Error('Render frame was disposed')
