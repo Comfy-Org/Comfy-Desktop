@@ -82,14 +82,15 @@ const ALWAYS_ENABLED: SessionGate = async () => true
 type SignedInAuthState = Extract<ComfyDesktop2AuthState, { status: 'signed_in' }>
 
 type ViewSession =
-  | { status: 'disabled' }
+  | { status: 'disabled'; reason: 'off' | 'not_local' }
   | { status: 'signed_out'; reason: 'no_grant' | 'mint_scope_missing' }
   | { status: 'signed_in'; state: SignedInAuthState }
 
-const DISABLED_SESSION: ViewSession = { status: 'disabled' }
+const OFF: ViewSession = { status: 'disabled', reason: 'off' }
+const NOT_LOCAL: ViewSession = { status: 'disabled', reason: 'not_local' }
 
 async function viewSession(enabled: SessionGate = ALWAYS_ENABLED): Promise<ViewSession> {
-  if (!(await enabled())) return DISABLED_SESSION
+  if (!(await enabled())) return OFF
   const session = getCloudSession()
   const grant = await session.getGrantAccessToken()
   const identity = grant ? identityOf(grant) : null
@@ -109,7 +110,9 @@ async function viewSession(enabled: SessionGate = ALWAYS_ENABLED): Promise<ViewS
 }
 
 function authStateOf(session: ViewSession): ComfyDesktop2AuthState {
-  return session.status === 'signed_in' ? session.state : { status: session.status }
+  if (session.status === 'signed_in') return session.state
+  if (session.status === 'disabled') return { status: 'disabled', reason: session.reason }
+  return { status: 'signed_out' }
 }
 
 let signInRequiredReported = false
@@ -138,7 +141,7 @@ function gateForSender(event: EmbeddedSessionSender): SessionGate | null {
 
 async function sessionForSender(event: EmbeddedSessionSender): Promise<ViewSession> {
   const gate = gateForSender(event)
-  return gate ? viewSession(gate) : DISABLED_SESSION
+  return gate ? viewSession(gate) : NOT_LOCAL
 }
 
 export async function stateForSender(
