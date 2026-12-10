@@ -522,6 +522,10 @@ export function _clearLaunchingFailed(installationId: string): void {
   if (had) sessionLifecycleEvents.emit('changed')
 }
 
+export function _isStartingBuild(installationId: string): boolean {
+  return _hasActiveLaunch(installationId) || _launchingInstances.has(installationId)
+}
+
 export const _stoppingInstallationIds = new Set<string>()
 
 export function _getStoppingInstallationIds(): string[] {
