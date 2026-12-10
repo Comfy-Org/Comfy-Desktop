@@ -175,6 +175,24 @@ describe('ComfyDeployClient', () => {
     })
   })
 
+  it('keeps Comfy Cloud’s refusal code on a 403', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(403, {
+          error: 'project_frozen',
+          message: 'this deployment’s project is frozen; it can still be stopped or deleted'
+        })
+      )
+    )
+
+    await expect(client().startDeployment('d1')).rejects.toMatchObject({
+      kind: 'forbidden',
+      status: 403,
+      code: 'project_frozen'
+    })
+  })
+
   it('reports a 401 to the token provider and throws unauthorized', async () => {
     vi.stubGlobal(
       'fetch',

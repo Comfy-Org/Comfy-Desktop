@@ -7,7 +7,6 @@ import { openCloudDeployment } from '../../apps/openInComfy'
 import { isManagedBuildsEnabled } from '../managedBuildsFlag'
 import { CLOUD_WEB_BASE_URL, PLATFORM_WEB_BASE_URL } from '../../devplatform/config'
 import { getBuilderClient, getCloudSession, getDeployClient } from '../../devplatform/session'
-import { canStartDeployments } from '@comfyorg/desktop-host-contract/src/shared/workspaceRoles'
 import { listCloudBuilds } from '../../devplatform/cloudBuilds'
 import {
   loadCloudBuildContents,
@@ -95,6 +94,10 @@ function parsePlatformTarget(value: unknown): PlatformPageTarget | null {
 const NETWORK_FAILURE_MESSAGE = 'Couldn’t reach Comfy Cloud. Check your connection and try again.'
 const NOT_NEWER_MESSAGE = 'This deployment already runs that version or a newer one.'
 const UNKNOWN_FAILURE_MESSAGE = 'Comfy Cloud couldn’t complete this. Try again.'
+const NO_PERMISSION_MESSAGE =
+  'You don’t have permission to change this deployment. Ask a workspace admin or the project’s admin.'
+const PROJECT_FROZEN_MESSAGE =
+  'This deployment’s project is frozen. You can still stop or delete it.'
 
 const UPDATE_OUTCOME_MESSAGES: Record<Exclude<CloudBuildUpdateOutcome, 'updated'>, string> = {
   'not-newer': NOT_NEWER_MESSAGE,
@@ -107,6 +110,9 @@ const UPDATE_OUTCOME_MESSAGES: Record<Exclude<CloudBuildUpdateOutcome, 'updated'
 function actionFailureMessage(err: unknown): string {
   if (!(err instanceof ComfyBuilderApiError)) return UNKNOWN_FAILURE_MESSAGE
   if (err.kind === 'network') return NETWORK_FAILURE_MESSAGE
+  if (err.kind === 'forbidden') {
+    return err.code === 'project_frozen' ? PROJECT_FROZEN_MESSAGE : NO_PERMISSION_MESSAGE
+  }
   return err.message || UNKNOWN_FAILURE_MESSAGE
 }
 
@@ -172,9 +178,6 @@ export function registerManagedBuildsHandlers(): void {
         return { ok: false, message: 'Unknown Cloud build.' }
       }
       if (!signedInWorkspaceId()) return { ok: false, message: 'Not signed in.' }
-      if (!canStartDeployments(getCloudSession().status().role)) {
-        return { ok: false, message: 'Only workspace owners and admins can manage deployments.' }
-      }
       try {
         await runAction(deploymentId, action as CloudBuildAction)
         return { ok: true }
@@ -267,9 +270,6 @@ export function registerManagedBuildsHandlers(): void {
       }
       const stillCurrent = currentWorkspaceSession()
       if (!stillCurrent) return { ok: false, message: 'Not signed in.' }
-      if (!canStartDeployments(getCloudSession().status().role)) {
-        return { ok: false, message: 'Only workspace owners and admins can update.' }
-      }
       try {
         const outcome = await updateCloudBuild(
           getBuilderClient(),
