@@ -26,7 +26,7 @@ on:
           - rc
           - stable
       override_version:
-        description: "ADMINS ONLY (comfy_desktop_admins). Exact version to write, e.g. 1.2.0-rc.1. Skips bump/channel. Leave empty unless the normal bump cannot produce the version you need."
+        description: 'ADMINS ONLY (comfy_desktop_admins). Exact version to write, e.g. 1.2.0-rc.1. Skips bump/channel. Leave empty unless the normal bump cannot produce the version you need.'
         required: false
         type: string
         default: ''
