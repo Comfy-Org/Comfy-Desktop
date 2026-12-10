@@ -159,6 +159,7 @@ function withPlatformAxes(
 const RUN_IMAGE_OUTCOMES = new Set<unknown>([
   'visible',
   'cache_only',
+  'freshness_unknown',
   'submission_failed',
   'execution_failed',
   'cancelled',

@@ -798,6 +798,7 @@ export interface ComfyDesktop2TelemetryBridge {
       outcome?:
         | 'visible'
         | 'cache_only'
+        | 'freshness_unknown'
         | 'submission_failed'
         | 'execution_failed'
         | 'cancelled'

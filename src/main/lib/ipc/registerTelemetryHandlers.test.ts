@@ -131,8 +131,8 @@ describe('registerTelemetryHandlers', () => {
       expect(mocks.capture).not.toHaveBeenCalled()
     })
 
-    it('forwards confirmed cache reuse as a separate outcome', () => {
-      const properties = { started_at_unix_ms: Date.now(), duration_ms: 50, outcome: 'cache_only' }
+    it.each(['cache_only', 'freshness_unknown'])('forwards %s as a separate outcome', (outcome) => {
+      const properties = { started_at_unix_ms: Date.now(), duration_ms: 50, outcome }
       listener(channel)(identityEvent('http://localhost:8188'), { name: resolved, properties })
       expect(send).toHaveBeenCalledWith(
         'telemetry-action-from-main',
