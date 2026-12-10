@@ -63,6 +63,12 @@ describe('readEnvironmentFacts edge cases', () => {
     expect(readEnvironmentFacts(installPath).torchVersion).toBe('2.10.0+cu128')
   })
 
+  it('picks the newer of two nightly PyTorch builds of the same release', () => {
+    write(path.join(sitePackages, 'torch-2.10.0.dev20260701+cu128.dist-info', 'METADATA'))
+    write(path.join(sitePackages, 'torch-2.10.0.dev20260702+cu128.dist-info', 'METADATA'))
+    expect(readEnvironmentFacts(installPath).torchVersion).toBe('2.10.0.dev20260702+cu128')
+  })
+
   it('ignores a ComfyUI version that is not a version number', () => {
     write(path.join('ComfyUI', 'comfyui_version.py'), '__version__ = "unknown"\n')
     expect(readEnvironmentFacts(installPath).comfyuiVersion).toBeNull()
@@ -73,6 +79,32 @@ describe('readEnvironmentFacts edge cases', () => {
     expect(readEnvironmentFacts(installPath).comfyuiVersion).toBeNull()
   })
 })
+
+describe.skipIf(process.platform === 'win32')(
+  'readEnvironmentFacts on a POSIX build archive',
+  () => {
+    it('reads the full Python version from the staged headers when pyvenv.cfg has none', () => {
+      write(path.join('venv', 'pyvenv.cfg'), 'relocatable = true\n')
+      write(
+        path.join('venv', 'include', 'python3.12', 'patchlevel.h'),
+        '#define PY_MINOR_VERSION        12\n#define PY_VERSION              "3.12.9"\n'
+      )
+      write(
+        path.join('venv', 'lib', 'python3.12', 'site-packages', 'torch-2.8.0.dist-info', 'METADATA')
+      )
+      expect(readEnvironmentFacts(installPath)).toMatchObject({
+        pythonVersion: '3.12.9',
+        torchVersion: '2.8.0'
+      })
+    })
+
+    it('falls back to the stdlib folder name without headers', () => {
+      write(path.join('venv', 'pyvenv.cfg'), 'relocatable = true\n')
+      write(path.join('venv', 'lib', 'python3.12', 'os.py'))
+      expect(readEnvironmentFacts(installPath).pythonVersion).toBe('3.12')
+    })
+  }
+)
 
 describe('readEnvironmentFacts on Windows', () => {
   const realPlatform = process.platform
@@ -85,17 +117,29 @@ describe('readEnvironmentFacts on Windows', () => {
     Object.defineProperty(process, 'platform', { value: realPlatform })
   })
 
-  it('reads Python and PyTorch from the staged interpreter under venv/base', () => {
-    write(path.join('venv', 'base', 'python.exe'))
-    write(path.join('venv', 'base', 'python311.dll'))
-    write(path.join('venv', 'base', 'python312.dll'))
+  function writeBuildArchive(): void {
     write(
-      path.join('venv', 'base', 'Lib', 'site-packages', 'torch-2.8.0+cu128.dist-info', 'METADATA')
+      path.join('venv', 'pyvenv.cfg'),
+      'home = C:\\build\\venv\\base\nrelocatable = true\ninclude-system-site-packages = false\n'
     )
+    write(path.join('venv', 'base', 'python.exe'))
+    write(path.join('venv', 'base', 'python312.dll'))
+    write(path.join('venv', 'Lib', 'site-packages', 'torch-2.8.0+cu128.dist-info', 'METADATA'))
+  }
+
+  it('reads PyTorch from venv and Python from the staged interpreter headers', () => {
+    writeBuildArchive()
+    write(path.join('venv', 'base', 'include', 'patchlevel.h'), '#define PY_VERSION "3.12.9"\n')
     expect(readEnvironmentFacts(installPath)).toMatchObject({
-      pythonVersion: '3.12',
+      pythonVersion: '3.12.9',
       torchVersion: '2.8.0+cu128'
     })
+  })
+
+  it('falls back to the interpreter DLL name without headers', () => {
+    writeBuildArchive()
+    write(path.join('venv', 'base', 'python311.dll'))
+    expect(readEnvironmentFacts(installPath).pythonVersion).toBe('3.12')
   })
 
   it('prefers the full Python version from venv/pyvenv.cfg', () => {

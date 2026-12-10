@@ -13,7 +13,9 @@ const MAX_VERSION_LENGTH = 64
 const COMFY_VERSION_LINE = /^__version__\s*=\s*['"]([^'"\n]{1,64})['"]/m
 const PYTHON_VERSION_LINE = /^version(?:_info)?\s*=\s*(\d{1,3}\.\d{1,3}(?:\.\d{1,3})?)/m
 const COMFY_VERSION_SHAPE = /^v?\d+\.\d+/
+const PATCHLEVEL_VERSION = /^#define\s+PY_VERSION\s+"(\d{1,3}\.\d{1,3}(?:\.\d{1,3})?)/m
 const WINDOWS_PYTHON_DLL = /^python3(\d+)\.dll$/i
+const POSIX_PYTHON_LIB = /^python3\.(\d+)$/
 const TORCH_DIST_INFO = /^torch-(.+?)\.dist-info$/i
 
 function closeQuietly(fd: number): void {
@@ -39,11 +41,22 @@ function readText(file: string): string | null {
   }
 }
 
-function versionKey(version: string): { parts: number[]; final: boolean } {
-  const match = /^(\d+(?:\.\d+)*)(.*)$/.exec(version)
-  if (!match) return { parts: [], final: false }
-  const rest = match[2] ?? ''
-  return { parts: match[1]!.split('.').map(Number), final: rest === '' || rest.startsWith('+') }
+interface VersionKey {
+  parts: number[]
+  prerelease: string
+}
+
+function versionKey(version: string): VersionKey {
+  const match = /^(\d+(?:\.\d+)*)([^+]*)/.exec(version)
+  if (!match) return { parts: [], prerelease: '~' }
+  return { parts: match[1]!.split('.').map(Number), prerelease: match[2] ?? '' }
+}
+
+function newestPrerelease(a: string, b: string): number {
+  if (a === b) return 0
+  if (a === '') return -1
+  if (b === '') return 1
+  return b.localeCompare(a, 'en', { numeric: true })
 }
 
 function newestFirst(a: string, b: string): number {
@@ -53,7 +66,7 @@ function newestFirst(a: string, b: string): number {
     const diff = (kb.parts[i] ?? 0) - (ka.parts[i] ?? 0)
     if (diff !== 0) return diff
   }
-  return Number(kb.final) - Number(ka.final)
+  return newestPrerelease(ka.prerelease, kb.prerelease)
 }
 
 function listDir(dir: string): string[] {
@@ -64,17 +77,10 @@ function listDir(dir: string): string[] {
   }
 }
 
-function environmentRoot(installPath: string): string {
-  const venv = path.join(installPath, 'venv')
+function interpreterRoot(venv: string): string {
   if (process.platform !== 'win32') return venv
   const staged = path.join(venv, 'base')
   return fs.existsSync(path.join(staged, 'python.exe')) ? staged : venv
-}
-
-function sitePackagesDir(envRoot: string): string | null {
-  return process.platform === 'win32'
-    ? path.join(envRoot, 'Lib', 'site-packages')
-    : findSitePackages(envRoot)
 }
 
 function comfyuiVersion(installPath: string): string | null {
@@ -89,20 +95,46 @@ function configVersion(dir: string): string | undefined {
   return text ? PYTHON_VERSION_LINE.exec(text)?.[1] : undefined
 }
 
-function pythonVersion(installPath: string, envRoot: string): string | null {
-  const fromConfig = configVersion(path.join(installPath, 'venv')) ?? configVersion(envRoot)
-  if (fromConfig) return fromConfig
-  if (process.platform !== 'win32') return null
-  const minors = listDir(envRoot)
-    .map((entry) => WINDOWS_PYTHON_DLL.exec(entry)?.[1])
+function newestMinor(entries: string[], pattern: RegExp): number | undefined {
+  return entries
+    .map((entry) => pattern.exec(entry)?.[1])
     .filter((m): m is string => m !== undefined)
     .map(Number)
-    .sort((a, b) => b - a)
-  return minors.length > 0 ? `3.${minors[0]}` : null
+    .sort((a, b) => b - a)[0]
 }
 
-function torchVersion(envRoot: string): string | null {
-  const sitePackages = sitePackagesDir(envRoot)
+function patchlevelVersion(file: string): string | undefined {
+  const text = readText(file)
+  return text ? PATCHLEVEL_VERSION.exec(text)?.[1] : undefined
+}
+
+function headerVersion(interpreter: string): string | undefined {
+  const include = path.join(interpreter, 'include')
+  if (process.platform === 'win32') return patchlevelVersion(path.join(include, 'patchlevel.h'))
+  const minor = newestMinor(listDir(include), POSIX_PYTHON_LIB)
+  if (minor === undefined) return undefined
+  return patchlevelVersion(path.join(include, `python3.${minor}`, 'patchlevel.h'))
+}
+
+function libraryVersion(interpreter: string): string | null {
+  const minor =
+    process.platform === 'win32'
+      ? newestMinor(listDir(interpreter), WINDOWS_PYTHON_DLL)
+      : newestMinor(listDir(path.join(interpreter, 'lib')), POSIX_PYTHON_LIB)
+  return minor === undefined ? null : `3.${minor}`
+}
+
+function pythonVersion(venv: string, interpreter: string): string | null {
+  return (
+    configVersion(venv) ??
+    configVersion(interpreter) ??
+    headerVersion(interpreter) ??
+    libraryVersion(interpreter)
+  )
+}
+
+function torchVersion(venv: string): string | null {
+  const sitePackages = findSitePackages(venv)
   if (!sitePackages) return null
   const versions = listDir(sitePackages)
     .map((entry) => TORCH_DIST_INFO.exec(entry)?.[1])
@@ -113,10 +145,10 @@ function torchVersion(envRoot: string): string | null {
 
 export function readEnvironmentFacts(installPath: string | undefined): EnvironmentFacts {
   if (!installPath) return { comfyuiVersion: null, pythonVersion: null, torchVersion: null }
-  const envRoot = environmentRoot(installPath)
+  const venv = path.join(installPath, 'venv')
   return {
     comfyuiVersion: comfyuiVersion(installPath),
-    pythonVersion: pythonVersion(installPath, envRoot),
-    torchVersion: torchVersion(envRoot)
+    pythonVersion: pythonVersion(venv, interpreterRoot(venv)),
+    torchVersion: torchVersion(venv)
   }
 }
