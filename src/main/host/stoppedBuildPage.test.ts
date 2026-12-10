@@ -1,3 +1,4 @@
+import { EventEmitter } from 'events'
 import { describe, expect, it, vi } from 'vitest'
 import type { ComfyWindowEntry } from './registry'
 
@@ -8,7 +9,7 @@ const splash = vi.hoisted(() => ({
 vi.mock('../lib/relaunchPage', () => ({ showSplashPage: splash.show }))
 
 import { navigatorFor } from './buildNavigator'
-import { forgetStoppedBuildPage } from './stoppedBuildPage'
+import { forgetPagesOfStoppedBuilds, forgetStoppedBuildPage } from './stoppedBuildPage'
 
 const BUILD_URL = 'http://127.0.0.1:8188'
 
@@ -60,5 +61,43 @@ describe('forgetStoppedBuildPage', () => {
 
     await expect(opening).resolves.toBe('superseded')
     expect(loadURL.mock.calls.map(([url]) => url)).toEqual([BUILD_URL, 'about:blank'])
+  })
+})
+
+describe('forgetPagesOfStoppedBuilds', () => {
+  const STOPPED = 'stopped'
+
+  it('forgets the page of a build however it stopped, so an update or crash restart shows no old splash', () => {
+    const events = new EventEmitter()
+    const { entry, loadURL } = buildWindow(BUILD_URL)
+    forgetPagesOfStoppedBuilds(events, STOPPED, (id) => (id === 'build-a' ? entry : undefined))
+
+    events.emit(STOPPED, 'build-a')
+
+    expect(entry.comfyUrl).toBe('')
+    expect(loadURL).toHaveBeenCalledExactlyOnceWith('about:blank')
+    expect(splash.show).not.toHaveBeenCalled()
+  })
+
+  it('leaves windows of other builds alone', () => {
+    const events = new EventEmitter()
+    const { entry, loadURL } = buildWindow(BUILD_URL)
+    forgetPagesOfStoppedBuilds(events, STOPPED, (id) => (id === 'build-a' ? entry : undefined))
+
+    events.emit(STOPPED, 'build-b')
+
+    expect(entry.comfyUrl).toBe(BUILD_URL)
+    expect(loadURL).not.toHaveBeenCalled()
+  })
+
+  it('stops listening once it is undone', () => {
+    const events = new EventEmitter()
+    const { entry } = buildWindow(BUILD_URL)
+    const undo = forgetPagesOfStoppedBuilds(events, STOPPED, () => entry)
+
+    undo()
+    events.emit(STOPPED, 'build-a')
+
+    expect(entry.comfyUrl).toBe(BUILD_URL)
   })
 })
