@@ -275,6 +275,9 @@ test('Comfy Cloud stays available and reopens in the selected team or Personal w
         return net.fetch(request, { bypassCustomProtocolHandlers: true })
       }
       if (url.pathname === '/api/auth/session') {
+        if (request.headers.get('origin') !== url.origin) {
+          return Response.json({ code: 'origin_not_allowed' }, { status: 403 })
+        }
         return Response.json({ user: { id: subject } })
       }
       return new Response(

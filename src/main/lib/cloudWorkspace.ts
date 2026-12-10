@@ -102,6 +102,7 @@ async function hasDesktopCloudAccount(contents: WebContents, origin: string): Pr
   try {
     const response = await contents.session.fetch(new URL('/api/auth/session', origin).href, {
       credentials: 'include',
+      headers: { Origin: origin },
       cache: 'no-store',
       redirect: 'error',
       signal: AbortSignal.timeout(5_000)
