@@ -34,7 +34,10 @@ describe('sparse staging file on Windows NTFS', () => {
       expect(stats.size).toBe(4 * GIB)
       expect(stats.blocks * 512).toBeLessThan(64 * 1024 * 1024)
 
-      vi.spyOn(fs, 'statfsSync').mockReturnValue({ bavail: DISK_SPACE_RESERVE_BYTES, bsize: 1 } as never)
+      vi.spyOn(fs, 'statfsSync').mockReturnValue({
+        bavail: DISK_SPACE_RESERVE_BYTES,
+        bsize: 1
+      } as never)
       expect(diskSpaceShortfall(stagingPath, 4 * GIB)).toMatch(
         /^Free up \d+\.\d GB of space, then try again$/
       )

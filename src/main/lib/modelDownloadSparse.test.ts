@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type ExecFileCallback = (err: Error | null) => void
 
-const execFile = vi.fn<(file: string, args: string[], options: object, cb: ExecFileCallback) => void>()
+const execFile =
+  vi.fn<(file: string, args: string[], options: object, cb: ExecFileCallback) => void>()
 
 vi.mock('child_process', () => ({
   execFile: (file: string, args: string[], options: object, cb: ExecFileCallback) =>
