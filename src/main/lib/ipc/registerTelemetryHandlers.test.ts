@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   capture: vi.fn(),
   captureExceptionAndForward: vi.fn((_error: unknown, _properties: unknown) => true),
   findEntryByComfySender: vi.fn(),
+  getConsentState: vi.fn(() => 'granted'),
   getFlag: vi.fn(),
   handle: vi.fn(),
   on: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock('../../host/registry', () => ({
 
 vi.mock('../telemetry', () => ({
   asDeployment: (v: unknown) => (v === 'local' || v === 'cloud' || v === 'remote' ? v : null),
+  getConsentState: mocks.getConsentState,
   emit: mocks.capture,
   captureExceptionAndForward: mocks.captureExceptionAndForward,
   registerPersonProperties: mocks.registerPersonProperties
@@ -70,6 +72,129 @@ describe('registerTelemetryHandlers', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     registerTelemetryHandlers()
+  })
+
+  describe('editor Run image output', () => {
+    const channel = 'telemetry:runImageOutput'
+    const started = 'workflow_run_image_output_started'
+    const resolved = 'workflow_run_image_output_resolved'
+    const send = vi.fn()
+
+    beforeEach(() => {
+      mocks.getConsentState.mockReturnValue('granted')
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'install',
+        sourceCategory: 'local',
+        titleBarView: { webContents: { send, isDestroyed: () => false } }
+      })
+    })
+
+    it('delivers both vitals to the originating title bar with bounded editor context', () => {
+      const sender = identityEvent('http://localhost:8188')
+      const start = Date.now() - 250
+      const receive = listener(channel)
+      receive(sender, { name: started, properties: { started_at_unix_ms: start, duration_ms: 1 } })
+      receive(sender, {
+        name: resolved,
+        properties: {
+          started_at_unix_ms: start,
+          duration_ms: 250,
+          outcome: 'visible',
+          workspace_target: 'web',
+          execution_mode: 'cloud',
+          filename: 'private.png'
+        }
+      })
+      const context = {
+        started_at_unix_ms: start,
+        workspace_target: 'desktop',
+        execution_mode: 'local',
+        output_kind: 'persisted_image',
+        surface: 'vue_graph'
+      }
+      expect(send.mock.calls).toEqual([
+        [
+          'telemetry-action-from-main',
+          { event: started, mainAlreadyCaptured: true, context: { ...context, duration_ms: 1 } }
+        ],
+        [
+          'telemetry-action-from-main',
+          {
+            event: resolved,
+            mainAlreadyCaptured: true,
+            context: { ...context, duration_ms: 250, outcome: 'visible' }
+          }
+        ]
+      ])
+      expect(mocks.capture).not.toHaveBeenCalled()
+    })
+
+    it('classifies Cloud from the sending installation and tolerates a closed renderer', () => {
+      const closed = vi.fn(() => {
+        throw new Error('Render frame was disposed')
+      })
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'cloud-install',
+        sourceCategory: 'cloud',
+        titleBarView: { webContents: { isDestroyed: () => false, send: closed } }
+      })
+      const start = Date.now() - 120_000
+      listener(channel)(identityEvent('https://cloud.comfy.org'), {
+        name: resolved,
+        properties: {
+          started_at_unix_ms: start,
+          duration_ms: 120_000,
+          outcome: 'timed_out'
+        }
+      })
+      expect(closed).toHaveBeenCalledWith(
+        'telemetry-action-from-main',
+        expect.objectContaining({
+          context: expect.objectContaining({ execution_mode: 'cloud', outcome: 'timed_out' })
+        })
+      )
+    })
+
+    it.each(['denied', 'undecided'])('drops events when consent is %s', (consent) => {
+      mocks.getConsentState.mockReturnValue(consent)
+      listener(channel)(identityEvent('https://cloud.comfy.org'), {
+        name: started,
+        properties: { started_at_unix_ms: Date.now(), duration_ms: 1 }
+      })
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it('ignores subframes, unknown senders and unsupported installations', () => {
+      const payload = {
+        name: started,
+        properties: { started_at_unix_ms: Date.now(), duration_ms: 1 }
+      }
+      listener(channel)(identityEvent('http://localhost:8188', false), payload)
+      mocks.findEntryByComfySender.mockReturnValue(null)
+      listener(channel)(identityEvent('http://localhost:8188'), payload)
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'install',
+        sourceCategory: 'remote',
+        titleBarView: { webContents: { send, isDestroyed: () => false } }
+      })
+      listener(channel)(identityEvent('https://remote.example'), payload)
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it('drops unknown names, invalid outcomes and unbounded timings', () => {
+      const sender = identityEvent('http://localhost:8188')
+      const properties = { started_at_unix_ms: Date.now(), duration_ms: 1 }
+      for (const payload of [
+        null,
+        { name: 'unrelated', properties },
+        { name: resolved, properties },
+        { name: resolved, properties: { ...properties, outcome: 'unexpected' } },
+        { name: resolved, properties: { ...properties, duration_ms: 120001, outcome: 'visible' } },
+        { name: started, properties: { ...properties, started_at_unix_ms: Number.NaN } }
+      ])
+        listener(channel)(sender, payload)
+      expect(send).not.toHaveBeenCalled()
+    })
   })
 
   it('caps event property keys, arrays, and strings', () => {
