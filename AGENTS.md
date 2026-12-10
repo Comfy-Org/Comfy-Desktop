@@ -32,3 +32,7 @@ This repository does not allow code comments.
 
 - Send every user-facing comfy.org link through `productLink(url, campaign)` from `packages/host-contract/src/shared/productLink.ts`. `desktop/product-link-utm` in `pnpm run lint` enforces this.
 - The UTM convention and campaign naming live in [docs/guidance/product-links.md](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/guidance/product-links.md) in ComfyUI_frontend.
+
+## Design review
+
+- When reviewing a change a user can see, also run the [design-os](https://github.com/Comfy-Org/design-os) design review (`/comfydesign-design-review <PR link>`).
