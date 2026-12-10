@@ -35,6 +35,7 @@ import {
   resolveCoreCommitState
 } from './coreBetaAncestry'
 import { NO_CORE_COMMITS } from './coreBetaGrants'
+import { _resetGitBackendSetupForTest, trackGitBackendSetup } from './gitBackendReady'
 
 const REPO = '/installs/comfy/ComfyUI'
 const HEAD = 'e'.repeat(40)
@@ -575,5 +576,29 @@ describe('proveCommitRelation', () => {
       error: failure
     })
     expect(warn).not.toHaveBeenCalled()
+  })
+})
+
+describe('resolveCoreCommitState while the git backend is starting', () => {
+  afterEach(() => _resetGitBackendSetupForTest())
+
+  it('waits for the git backend before checking ancestry', async () => {
+    let backendReady = false
+    let finish!: () => void
+    trackGitBackendSetup(
+      new Promise<void>((resolve) => {
+        finish = () => {
+          backendReady = true
+          resolve()
+        }
+      })
+    )
+    git.findMergeBase.mockImplementation(async () => (backendReady ? LOWER : undefined))
+    const resolving = resolveCoreCommitState(REPO, { kind: 'head', commit: HEAD }, [LOWER])
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(git.findMergeBase).not.toHaveBeenCalled()
+    finish()
+    const state = await resolving
+    expect(state.ancestry.get(LOWER)).toBe(true)
   })
 })
