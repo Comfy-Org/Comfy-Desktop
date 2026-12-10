@@ -4,6 +4,7 @@ import path from 'path'
 import * as settings from '../settings'
 import { r2MirrorUrl } from './r2Mirror'
 import { diskSpaceShortfall } from './modelDownloadSpace'
+import { markSparse, stagingNeedsSparseFlag } from './modelDownloadSparse'
 import { refusedDownloadMessage } from './huggingFaceGate'
 import type { DownloadSessionName } from './huggingFaceSession'
 import {
@@ -62,6 +63,7 @@ export interface ModelTransferOptions {
   segmentTuning?: Partial<SegmentTuning>
   validateUrl?: DownloadUrlCheck
   onProgress?: (p: ModelTransferProgress) => void
+  onStagingSparse?: (sparse: boolean) => void
 }
 
 export interface ModelTransferHandle {
@@ -136,7 +138,8 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     sha256,
     idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
     validateUrl = isPermittedDownloadUrl,
-    onProgress
+    onProgress,
+    onStagingSparse
   } = opts
   const tuning: SegmentTuning = { ...DEFAULT_SEGMENT_TUNING, ...opts.segmentTuning }
   let knownSha256 = sha256
@@ -194,13 +197,16 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
 
   let segmentedRun: SegmentedRun | null = null
   let segmentsHalting: Promise<void> | null = null
+  let stagingMarking: Promise<void> | null = null
 
   const shutdown = (cb: () => void, persistSegments = true): void => {
     clearIdle()
     abortRequest()
     const run = segmentedRun
     segmentedRun = null
-    const halting = run ? run.halt({ persist: persistSegments }) : segmentsHalting
+    const halting = run
+      ? run.halt({ persist: persistSegments })
+      : (segmentsHalting ?? stagingMarking)
     if (!halting) {
       closeStream(cb)
       return
@@ -411,26 +417,26 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     run.start()
   }
 
-  const openStagingAt = (size: number, truncate: boolean): number | null => {
-    let fd: number
+  const openStaging = (flags: 'w' | 'r+'): number | null => {
     try {
-      fd = fs.openSync(stagingPath, truncate ? 'w' : 'r+')
+      return fs.openSync(stagingPath, flags)
     } catch (err) {
       failRetaining(`Download failed: cannot open staging file: ${(err as Error).message}`)
       return null
     }
-    if (truncate) {
+  }
+
+  const sizeStaging = (fd: number, size: number): boolean => {
+    try {
+      fs.ftruncateSync(fd, size)
+      return true
+    } catch (err) {
       try {
-        fs.ftruncateSync(fd, size)
-      } catch (err) {
-        try {
-          fs.closeSync(fd)
-        } catch {}
-        failRetaining(`Download failed: cannot size staging file: ${(err as Error).message}`)
-        return null
-      }
+        fs.closeSync(fd)
+      } catch {}
+      failRetaining(`Download failed: cannot size staging file: ${(err as Error).message}`)
+      return false
     }
-    return fd
   }
 
   const segmentedMeta = (
@@ -476,9 +482,27 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       failRetaining('Download failed: cannot write staging metadata')
       return
     }
-    const fd = openStagingAt(totalBytes, true)
+    const fd = openStaging('w')
     if (fd === null) return
-    runSegments(fd, meta, validator, sourceUrl)
+    const sizeAndRun = (): void => {
+      if (sizeStaging(fd, totalBytes)) runSegments(fd, meta, validator, sourceUrl)
+    }
+    if (!stagingNeedsSparseFlag()) {
+      sizeAndRun()
+      return
+    }
+    const marking = markSparse(stagingPath).then((sparse) => {
+      if (stagingMarking === marking) stagingMarking = null
+      onStagingSparse?.(sparse)
+      if (phase !== 'active') {
+        try {
+          fs.closeSync(fd)
+        } catch {}
+        return
+      }
+      sizeAndRun()
+    })
+    stagingMarking = marking
   }
 
   const resumeSegments = (meta: StagedDownloadMeta): boolean => {
@@ -502,7 +526,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       return true
     }
     const sourceUrl = meta.segmentsFromMirror && mirror ? mirror : url
-    const fd = openStagingAt(meta.expectedSize, false)
+    const fd = openStaging('r+')
     if (fd === null) return true
     runSegments(fd, segmentedMeta(meta, segments, sourceUrl !== url), validator, sourceUrl)
     return true

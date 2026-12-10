@@ -15,7 +15,6 @@ function freeBytesAt(dir: string): number | null {
 function stagedBytesOnDisk(stagingPath: string): number {
   try {
     const stats = fs.statSync(stagingPath)
-    if (process.platform === 'win32') return stats.size
     return Math.min(stats.size, stats.blocks * 512)
   } catch {
     return 0

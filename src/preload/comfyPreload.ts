@@ -88,7 +88,11 @@ const captureException: NonNullable<ComfyDesktop2TelemetryBridge['captureExcepti
   })
 
 const Telemetry: ComfyDesktop2TelemetryBridge = {
+  isLocalRunImageOutputEnabled: async () =>
+    (await ipcRenderer.invoke('telemetry:localRunImageOutputEnabled')) === true,
   capture: (event, properties): void => sendTelemetry('telemetry:capture', { event, properties }),
+  captureRunImageOutput: (name, properties) =>
+    sendTelemetry('telemetry:runImageOutput', { name, properties }),
   captureException,
   reportFirebaseAuthState
 }

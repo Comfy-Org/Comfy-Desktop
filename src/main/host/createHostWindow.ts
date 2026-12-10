@@ -37,6 +37,7 @@ import {
 } from '../lib/titleBarOverlay'
 import {
   _hasActiveLocalLaunch,
+  _isRestartingLocalBuild,
   _registerExtraBroadcastTarget,
   _runningSessions,
   _unregisterExtraBroadcastTarget,
@@ -131,7 +132,11 @@ export function shouldShowInstallCloseConfirm(
 }
 
 function localComfyRunningOrStarting(): boolean {
-  return [..._runningSessions.values()].some((session) => !session.url) || _hasActiveLocalLaunch()
+  return (
+    [..._runningSessions.values()].some((session) => !session.url) ||
+    _hasActiveLocalLaunch() ||
+    _isRestartingLocalBuild()
+  )
 }
 
 export function desktopStaysWithoutWindows(): boolean {

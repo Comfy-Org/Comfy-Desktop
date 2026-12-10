@@ -94,6 +94,7 @@ export class ModelDownloadTelemetry {
   private receivedBytes = 0
   private totalBytes: number | null = null
   private resumeCount = 0
+  private sparseStaging?: boolean
   private settled = false
 
   constructor({
@@ -124,6 +125,10 @@ export class ModelDownloadTelemetry {
     if (totalBytes !== undefined && Number.isSafeInteger(totalBytes) && totalBytes > 0) {
       this.totalBytes = totalBytes
     }
+  }
+
+  noteSparseStaging(sparse: boolean): void {
+    this.sparseStaging = sparse
   }
 
   report(state: DownloadState): void {
@@ -158,6 +163,7 @@ export class ModelDownloadTelemetry {
         size_bucket: toSizeBucket(this.totalBytes),
         duration_ms: Math.max(0, Date.now() - this.startedAt!),
         resume_count: this.resumeCount,
+        ...(this.sparseStaging === undefined ? {} : { sparse_staging: this.sparseStaging }),
         ...extra
       })
     } catch {}
