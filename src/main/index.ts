@@ -1140,7 +1140,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     migrateXdgPaths()
     persistWinDataRootChoice()
 
-    const locale = (settings.get('language') as string | undefined) || app.getLocale().split('-')[0]
+    const locale = settings.get('language') || i18n.resolveSystemLocale(app.getLocale())
     i18n.init(locale)
 
     installTranslatedAppMenu()

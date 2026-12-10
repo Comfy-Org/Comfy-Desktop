@@ -23,6 +23,7 @@ import {
   listHomeWorkflows,
   onCatalogWorkflowsArriving,
   savedCatalogWorkflows,
+  toCatalogWorkflow,
   warmCatalogWorkflows
 } from './workflows'
 
@@ -98,6 +99,19 @@ beforeEach(() => {
 })
 
 describe('Home example workflows from the Comfy content catalog', () => {
+  it('uses Taiwan catalog translations when present and source copy otherwise', () => {
+    const localized = catalogItem({
+      data: { translations: { 'zh-TW': { title: '放大並還原細節' } } }
+    })
+    const simplifiedOnly = catalogItem({})
+
+    expect(toCatalogWorkflow(localized, 'zh-TW')?.card.title).toBe('放大並還原細節')
+    expect(toCatalogWorkflow(simplifiedOnly, 'zh-TW')?.card.title).toBe(
+      'Upscale and restore detail'
+    )
+    expect(toCatalogWorkflow(simplifiedOnly, 'zh')?.card.title).toBe('放大图像并修复细节')
+  })
+
   it('shows the workflows the catalog marks for Desktop', async () => {
     serveCatalog({
       desktop: [catalogItem({ uid: 'picked-for-desktop' })],

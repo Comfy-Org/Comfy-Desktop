@@ -262,7 +262,7 @@ function translationFor(data: JsonRecord, locale: string): JsonRecord | null {
   const translations = asRecord(data.translations)
   if (!translations) return null
   const exact = asRecord(translations[locale])
-  if (exact) return exact
+  if (exact || locale === 'zh-TW') return exact
   const language = locale.split('-')[0]
   const sameLanguage = Object.keys(translations).find((key) => key.split('-')[0] === language)
   return sameLanguage ? asRecord(translations[sameLanguage]) : null
