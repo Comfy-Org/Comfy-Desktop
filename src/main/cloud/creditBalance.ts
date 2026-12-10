@@ -5,6 +5,8 @@ export const CREDIT_BALANCE_MIN_INTERVAL_MS = 30_000
 
 const SIGNED_OUT: CreditBalanceState = { status: 'signed_out' }
 
+class BalanceRestrictedError extends Error {}
+
 function finite(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
@@ -57,6 +59,7 @@ export class CreditBalance {
       signal: AbortSignal.timeout(15_000)
     })
     if (res.status === 401) this.session.rejectAccessToken(accessToken)
+    if (res.status === 403) throw new BalanceRestrictedError()
     const cents = res.ok ? balanceCentsOf(await res.json().catch(() => null)) : null
     if (cents === null) throw new Error(`Credit balance unreadable: HTTP ${res.status}`)
     return cents
@@ -69,8 +72,9 @@ export class CreditBalance {
       const token = await this.session.getAccessToken()
       if (!token) throw new Error('No Cloud access token')
       next = { status: 'ready', cents: await this.fetchCents(token) }
-    } catch {
-      next = this.state.status === 'ready' ? null : { status: 'error' }
+    } catch (error) {
+      if (error instanceof BalanceRestrictedError) next = { status: 'restricted' }
+      else next = this.state.status === 'ready' ? null : { status: 'error' }
     }
     this.inFlight = null
     if (this.forceQueued) {
