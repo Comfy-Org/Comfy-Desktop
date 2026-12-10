@@ -43,6 +43,22 @@ describe('withFileUrlFrames', () => {
     )
   })
 
+  it('turns the path of an anonymous async frame into a file URL', () => {
+    const stack = [
+      'Error: boom',
+      '    at async C:\\Users\\[REDACTED]\\AppData\\Local\\Programs\\Comfy Desktop\\resources\\app.asar\\out\\main\\index.js:10:5',
+      '    at async /Applications/Comfy Desktop.app/Contents/Resources/app.asar/out/main/index.js:20:7'
+    ].join('\n')
+
+    expect(withFileUrlFrames(stack)).toBe(
+      [
+        'Error: boom',
+        '    at async file:///C:/Users/%5BREDACTED%5D/AppData/Local/Programs/Comfy%20Desktop/resources/app.asar/out/main/index.js:10:5',
+        '    at async file:///Applications/Comfy%20Desktop.app/Contents/Resources/app.asar/out/main/index.js:20:7'
+      ].join('\n')
+    )
+  })
+
   it('keeps parentheses and non-ASCII folder names inside the file URL', () => {
     const stack = [
       'Error: boom',

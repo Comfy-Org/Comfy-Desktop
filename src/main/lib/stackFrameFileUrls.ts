@@ -1,5 +1,5 @@
 const FRAME_FILE_PATH =
-  /^([ \t]*at (?:[^(\n]* \()?)((?:[A-Za-z]:[\\/]|\/)[^\n]*?)(?=:\d+:\d+(?:\)|$))/gm
+  /^([ \t]*at (?:async )?(?:[^(\n]* \()?)((?:[A-Za-z]:[\\/]|\/)[^\n]*?)(?=:\d+:\d+(?:\)|$))/gm
 const OUTSIDE_FILE_URL_PATH = /[^\w\-.~!$&'*+,;=:@/]/gu
 const utf8 = new TextEncoder()
 
