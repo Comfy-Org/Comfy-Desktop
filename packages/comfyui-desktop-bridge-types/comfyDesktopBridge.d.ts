@@ -790,6 +790,7 @@ export interface ComfyDesktop2LogsBridge {
   onOutput(callback: (msg: LogsOutputMsg) => void): () => void
 }
 export interface ComfyDesktop2TelemetryBridge {
+  isLocalRunImageOutputEnabled?(): Promise<boolean>
   captureRunImageOutput?(
     ...args:
       | [
@@ -812,8 +813,8 @@ export interface ComfyDesktop2TelemetryBridge {
               | 'submission_failed'
               | 'execution_failed'
               | 'cancelled'
-              | 'queue_status_unknown'
               | 'timed_out'
+              | 'queue_status_unknown'
           }
         ]
   ): void
