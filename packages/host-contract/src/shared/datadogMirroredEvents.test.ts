@@ -7,11 +7,24 @@ import {
 } from './datadogMirroredEvents'
 
 describe('isDatadogMirroredEvent', () => {
-  it('mirrors boot_failed but not boot_started / boot_completed', () => {
+  it('mirrors boot_failed and boot_completed but not boot_started', () => {
     expect(isDatadogMirroredEvent('comfy.desktop.comfyui.boot_failed')).toBe(true)
     expect(isDatadogMirroredEvent('comfy.desktop.comfyui.asset_scan_error')).toBe(true)
+    expect(isDatadogMirroredEvent('comfy.desktop.comfyui.boot_completed')).toBe(true)
     expect(isDatadogMirroredEvent('comfy.desktop.comfyui.boot_started')).toBe(false)
-    expect(isDatadogMirroredEvent('comfy.desktop.comfyui.boot_completed')).toBe(false)
+  })
+
+  it.each([
+    ['comfy.desktop.session.started', true],
+    ['comfy.desktop.app.unclean_exit', true],
+    ['comfy.desktop.app.crash_dumps_found', true],
+    ['comfy.desktop.install.completed', true],
+    ['comfy.desktop.app_update.install_outcome', true],
+    ['comfy.desktop.telemetry.relay_dropped', true],
+    ['comfy.desktop.session.ended', false],
+    ['comfy.desktop.app_update.install_triggered', false]
+  ])('mirrors the health denominator %s: %s', (name, mirrored) => {
+    expect(isDatadogMirroredEvent(name)).toBe(mirrored)
   })
 
   it('mirrors view_token_mint_failed but not view_token_minted', () => {
@@ -45,6 +58,7 @@ describe('isDatadogMirroredEvent', () => {
     ['comfy.desktop.auth.stored_session_failed', true],
     ['comfy.desktop.auth.stored_session_restored', false],
     ['comfy.desktop.auth.view_token_refused', true],
+    ['comfy.desktop.auth.view_sign_in_required', true],
     ['comfy.desktop.auth.sign_in_started', false]
   ])('mirrors %s: %s', (name, mirrored) => {
     expect(isDatadogMirroredEvent(name)).toBe(mirrored)
@@ -144,7 +158,13 @@ describe('stripDatadogDroppedKeys', () => {
       'error_stack',
       'error_tail',
       'error_traceback',
-      'last_stderr'
+      'last_stderr',
+      'shipit_error_tail'
     ])
+  })
+
+  it('drops the ShipIt error tail from a mirrored update install outcome', () => {
+    const out = stripDatadogDroppedKeys({ outcome: 'failed', shipit_error_tail: 'tail text' })
+    expect(out).toEqual({ outcome: 'failed' })
   })
 })

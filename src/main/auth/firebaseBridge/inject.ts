@@ -17,7 +17,7 @@ export {
 }
 export type { InjectWriteOptions }
 
-export type InjectOutcome = 'injected' | 'kept' | 'marker_unsaved'
+export type InjectOutcome = 'injected' | 'kept' | 'marker_unsaved' | 'session_unsaved'
 
 export interface FirebaseSessionInjection {
   contents: WebContents
@@ -122,5 +122,6 @@ async function injectOnPartition(
     true
   )
   if (result === 'marker_unsaved') return 'marker_unsaved'
+  if (result === 'session_unsaved') return 'session_unsaved'
   return result === true && activeInjection === injection ? 'injected' : 'kept'
 }

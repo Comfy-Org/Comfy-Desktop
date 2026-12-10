@@ -12,6 +12,15 @@ export const DATADOG_MIRRORED_EVENT_NAMES: ReadonlySet<string> = new Set([
   'comfy.desktop.auth.workspace_token_mint_failed',
   'comfy.desktop.auth.stored_session_failed',
   'comfy.desktop.auth.view_token_refused',
+  'comfy.desktop.auth.view_sign_in_required',
+
+  'comfy.desktop.session.started',
+  'comfy.desktop.app.unclean_exit',
+  'comfy.desktop.app.crash_dumps_found',
+  'comfy.desktop.comfyui.boot_completed',
+  'comfy.desktop.install.completed',
+  'comfy.desktop.app_update.install_outcome',
+  'comfy.desktop.telemetry.relay_dropped',
 
   'comfy.desktop.execution.error',
   'comfy.desktop.comfyui.exited',
@@ -70,7 +79,8 @@ export const DATADOG_DROPPED_CONTEXT_KEYS: ReadonlySet<string> = new Set([
   'error_tail',
   'error_traceback',
   'error_stack',
-  'last_stderr'
+  'last_stderr',
+  'shipit_error_tail'
 ])
 
 export function stripDatadogDroppedKeys<T extends Record<string, unknown>>(context: T): T {

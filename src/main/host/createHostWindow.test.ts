@@ -69,7 +69,14 @@ vi.mock('../settings', async (importOriginal) => {
 })
 
 import type { InstallationRecord } from '../installations'
-import { _beginLaunch, _endLaunch, _runningSessions, type SessionInfo } from '../lib/ipc/shared'
+import {
+  _beginLaunch,
+  _clearLaunchingFailed,
+  _endLaunch,
+  _markLaunching,
+  _runningSessions,
+  type SessionInfo
+} from '../lib/ipc/shared'
 import { comfyWindows, nextWindowKey, type ComfyWindowEntry } from './registry'
 import {
   buildFirebaseAuthForwardedError,
@@ -720,6 +727,21 @@ describe('closeStopsLocalComfy', () => {
         Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
         expect(desktopStaysWithoutWindows()).toBe(false)
         expect(quitsOnceEveryWindowClosed()).toBe(true)
+      }
+    )
+
+    it.each([
+      [true, true],
+      [false, false]
+    ] as const)(
+      'keeps Desktop open on macOS between a restart stopping the build and launching it: local build %s, stays %s',
+      (restartsLocalBuild, stays) => {
+        _markLaunching('studio', 'Studio', { restartsLocalBuild })
+        onTestFinished(() => _clearLaunchingFailed('studio'))
+
+        Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+        expect(desktopStaysWithoutWindows()).toBe(stays)
+        expect(quitsOnceEveryWindowClosed()).toBe(!stays)
       }
     )
   })
