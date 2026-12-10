@@ -763,6 +763,48 @@ describe('listAssets', () => {
       expect(asked).toEqual(['list', 'link f1', 'list', 'link f1'])
     })
 
+    it('reads the size of a JPEG from the file, which knows whether the photo is turned', async () => {
+      getAccessToken.mockResolvedValue('token')
+      const asked = serveCloud([
+        { id: 'j1', name: 'photo.JPG', metadata: { width: 4000, height: 3000 } },
+        { id: 'j2', name: 'scan', mime_type: 'image/jpeg', metadata: { width: 4000, height: 3000 } }
+      ])
+
+      await listAssets('cloud-1', FIRST_PAGE)
+
+      expect(asked.filter((step) => step.startsWith('file')).toSorted()).toEqual([
+        'file j1',
+        'file j2'
+      ])
+    })
+
+    it("asks for a new link once a 3D output's picture changes", async () => {
+      getAccessToken.mockResolvedValue(cloudToken('model-user', 'ws-1'))
+      const asked = serveCloud([{ id: 'm1', name: 'fox.glb', preview_id: 'p1' }])
+      await listAssets('cloud-1', FIRST_PAGE)
+      const changed = serveCloud([{ id: 'm1', name: 'fox.glb', preview_id: 'p2' }])
+
+      const { assets } = await listAssets('cloud-1', FIRST_PAGE)
+
+      expect(asked).toEqual(['list', 'link p1'])
+      expect(changed).toEqual(['list', 'link p2'])
+      expect(assets[0]!.thumbnailUrl).toContain('bucket/p2')
+    })
+
+    it('reads a file again next time when its size or length could not be read', async () => {
+      getAccessToken.mockResolvedValue(cloudToken('unread-user', 'ws-1'))
+      const asked = serveCloud([{ id: 'a1', name: 'voice.wav' }])
+      const serve = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+        url.includes('bucket/') ? new Response(null, { status: 503 }) : serve(url, init)
+      )
+
+      await listAssets('cloud-1', FIRST_PAGE)
+      await listAssets('cloud-1', FIRST_PAGE)
+
+      expect(asked).toEqual(['list', 'link a1', 'list', 'link a1'])
+    })
+
     it('keeps nothing for a page stopped before its links came back', async () => {
       getAccessToken.mockResolvedValue(cloudToken('stopped-user', 'ws-1'))
       const asked = serveCloud([{ id: 's1', name: 'slow.png', metadata: { width: 8, height: 4 } }])

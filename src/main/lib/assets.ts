@@ -319,6 +319,7 @@ function positiveNumber(value: unknown): number | null {
 
 function storedMediaFacts(row: AssetRow): MediaFacts | null {
   if (!row.metadata || typeof row.metadata !== 'object') return null
+  if (row.mime_type === 'image/jpeg' || /\.jpe?g$/i.test(row.name)) return null
   const { width, height, duration } = row.metadata as Record<string, unknown>
   const facts = {
     width: positiveNumber(width),
@@ -351,16 +352,20 @@ async function addPreview(
   deadline: AbortSignal
 ): Promise<void> {
   const identity = identityOf(accessToken)
-  const key = identity && JSON.stringify([identity.userId, identity.workspaceId ?? '', row.id])
+  const key =
+    identity &&
+    JSON.stringify([identity.userId, identity.workspaceId ?? '', row.id, row.preview_id ?? null])
   const kept = key ? keptPreviews.get(key) : undefined
   if (kept && Date.now() - kept.savedAt < PREVIEW_REUSE_MS) {
     Object.assign(summary, kept.preview)
     return
   }
   await resolvePreview(summary, row, accessToken, deadline)
-  if (key && !deadline.aborted && (summary.previewUrl || summary.thumbnailUrl)) {
-    keepPreview(key, summary)
-  }
+  const found =
+    summary.kind === '3d'
+      ? summary.thumbnailUrl
+      : summary.previewUrl && (summary.width || summary.durationSeconds)
+  if (key && found && !deadline.aborted) keepPreview(key, summary)
 }
 
 async function resolvePreview(
