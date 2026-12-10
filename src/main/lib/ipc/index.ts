@@ -21,6 +21,7 @@ import {
   sweepOrphanPartitions,
   UPDATE_CHECK_INTERVAL
 } from './shared'
+import { trackGitBackendSetup } from '../gitBackendReady'
 import { R2_BASE_URL } from '../r2Mirror'
 import * as releaseCache from '../release-cache'
 import type { RegisterCallbacks } from './shared'
@@ -257,7 +258,9 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
       )
     }
 
-    await configureGitBackend()
+    const gitBackendSetup = configureGitBackend()
+    trackGitBackendSetup(gitBackendSetup)
+    await gitBackendSetup
 
     try {
       await Promise.all([getLatestStableTag(), getStableTags()])

@@ -15,7 +15,7 @@ import type {
   CatalogWorkflowMakes,
   CatalogWorkflowMedia
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
-import { badgesFrom } from './badges'
+import { badgesFrom } from '@comfyorg/desktop-host-contract/src/shared/catalogBadges'
 
 // eslint-disable-next-line desktop/product-link-utm
 export const HUB_ORIGIN = 'https://comfy.org'

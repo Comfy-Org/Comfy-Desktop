@@ -474,7 +474,7 @@ test('Signed out, See all workflows on Home opens the full catalog, and a workfl
     .poll(() => ctx.panel.allText(HOME_WORKFLOW_TITLES), LONG_WAIT)
     .toEqual([FEATURED_WORKFLOW_TITLE])
 
-  expect(await ctx.panel.click('[data-testid="home-see-all-workflows"]')).toBe(true)
+  expect(await ctx.panel.click('[data-testid="home-all-workflows"]')).toBe(true)
   const catalogCard = '[data-testid="workflow-card-catalog-only"]'
   await ctx.panel.waitForVisible(catalogCard)
   expect(await ctx.panel.click(catalogCard)).toBe(true)
