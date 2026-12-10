@@ -373,7 +373,13 @@ export { _runningSessions }
 export type { SessionInfo }
 export const _pendingPorts = new Map<number, string>()
 
-const _launchingInstances = new Map<string, { installationName: string; startedAt: number }>()
+interface StartingMark {
+  installationName: string
+  startedAt: number
+  windowClosed?: boolean
+}
+
+const _launchingInstances = new Map<string, StartingMark>()
 
 interface ActiveLaunch {
   abort: AbortController
@@ -399,6 +405,7 @@ export function _beginLaunch(
     _resolveSettled: resolveSettled,
     local
   }
+  if (_launchingInstances.get(installationId)?.windowClosed) launch.hadWindow = true
   _activeLaunches.set(installationId, launch)
   return launch
 }
@@ -510,7 +517,8 @@ export function _markLaunching(installationId: string, installationName: string)
   const wasNew = known === undefined
   _launchingInstances.set(installationId, {
     installationName,
-    startedAt: known?.startedAt ?? Date.now()
+    startedAt: known?.startedAt ?? Date.now(),
+    windowClosed: known?.windowClosed
   })
   _broadcastToRenderer('instance-launching', { installationId, installationName })
   if (wasNew) sessionLifecycleEvents.emit('changed')
@@ -1565,7 +1573,12 @@ export function noteWindowClosed(installationId: string): void {
 
 export function noteStartHadWindow(installationId: string): void {
   const launch = _activeLaunches.get(installationId)
-  if (launch) launch.hadWindow = true
+  if (launch) {
+    launch.hadWindow = true
+    return
+  }
+  const mark = _launchingInstances.get(installationId)
+  if (mark) mark.windowClosed = true
 }
 
 export function launchHadWindow(installationId: string): boolean {

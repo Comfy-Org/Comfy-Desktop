@@ -26,6 +26,8 @@ vi.mock('../../installations', async (importOriginal) => ({
 }))
 
 import {
+  launchHadWindow,
+  noteWindowClosed,
   _beginLaunch,
   _clearLaunchingFailed,
   _endLaunch,
@@ -54,5 +56,37 @@ describe('telling whether a build is starting', () => {
 
   it('does not count a build that is neither launching nor marked as starting', () => {
     expect(_isStartingBuild('build-a')).toBe(false)
+  })
+})
+
+describe('remembering a window closed during a restart', () => {
+  it('keeps ComfyUI in the background when the window closed before the new launch began', () => {
+    _markLaunching('build-a', 'Build A')
+    noteWindowClosed('build-a')
+
+    const launch = _beginLaunch('build-a')
+
+    expect(launchHadWindow('build-a')).toBe(true)
+    _endLaunch('build-a', launch)
+  })
+
+  it('opens a window as usual when nothing closed during the restart', () => {
+    _markLaunching('build-a', 'Build A')
+
+    const launch = _beginLaunch('build-a')
+
+    expect(launchHadWindow('build-a')).toBe(false)
+    _endLaunch('build-a', launch)
+  })
+
+  it('forgets the closed window once the starting mark is cleared', () => {
+    _markLaunching('build-a', 'Build A')
+    noteWindowClosed('build-a')
+    _clearLaunchingFailed('build-a')
+
+    const launch = _beginLaunch('build-a')
+
+    expect(launchHadWindow('build-a')).toBe(false)
+    _endLaunch('build-a', launch)
   })
 })
