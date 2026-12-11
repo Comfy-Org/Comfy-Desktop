@@ -4,16 +4,21 @@ const mocks = vi.hoisted(() => ({
   capture: vi.fn(),
   captureExceptionAndForward: vi.fn((_error: unknown, _properties: unknown) => true),
   findEntryByComfySender: vi.fn(),
+  getConsentState: vi.fn(() => 'granted'),
+  getOpsFlagResult: vi.fn(),
+  getVersion: vi.fn(() => '1.2.5-beta.1'),
   getFlag: vi.fn(),
   handle: vi.fn(),
   on: vi.fn(),
   recordExposure: vi.fn(),
   reportFirebaseAuthState: vi.fn(),
   registerPersonProperties: vi.fn(),
-  markTelemetryRelayTargetReady: vi.fn()
+  markTelemetryRelayTargetReady: vi.fn(),
+  relayRunImageOutput: vi.fn()
 }))
 
 vi.mock('electron', () => ({
+  app: { getVersion: mocks.getVersion },
   ipcMain: {
     handle: mocks.handle,
     on: mocks.on
@@ -24,11 +29,16 @@ vi.mock('../../host/registry', () => ({
   findEntryByComfySender: mocks.findEntryByComfySender
 }))
 
+vi.mock('../deviceId', () => ({ getDeviceId: () => 'qa-desktop-installation' }))
+
 vi.mock('../telemetry', () => ({
   asDeployment: (v: unknown) => (v === 'local' || v === 'cloud' || v === 'remote' ? v : null),
+  getConsentState: mocks.getConsentState,
+  getOpsFlagResult: mocks.getOpsFlagResult,
   emit: mocks.capture,
   captureExceptionAndForward: mocks.captureExceptionAndForward,
   registerPersonProperties: mocks.registerPersonProperties,
+  relayRunImageOutput: mocks.relayRunImageOutput,
   markTelemetryRelayTargetReady: mocks.markTelemetryRelayTargetReady
 }))
 
@@ -72,6 +82,195 @@ describe('registerTelemetryHandlers', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     registerTelemetryHandlers()
+  })
+
+  describe('local editor Run image enrollment', () => {
+    const channel = 'telemetry:localRunImageOutputEnabled'
+
+    function query(sender = identityEvent('http://localhost:8188')) {
+      const call = mocks.handle.mock.calls.find(([name]) => name === channel)
+      expect(call).toBeDefined()
+      const handle = call![1] as (event: unknown) => Promise<boolean>
+      return handle(sender)
+    }
+
+    beforeEach(() => {
+      mocks.getConsentState.mockReturnValue('granted')
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'install',
+        sourceCategory: 'local'
+      })
+      mocks.getOpsFlagResult.mockResolvedValue({ kind: 'value', value: true })
+    })
+
+    it('returns a boolean grant from the native installation flag', async () => {
+      await expect(query()).resolves.toBe(true)
+      expect(mocks.getOpsFlagResult).toHaveBeenCalledWith(
+        'desktop_workflow_run_image_output_enabled',
+        'qa-desktop-installation',
+        2_000
+      )
+    })
+
+    it.each([
+      ['disabled', { kind: 'value', value: false }],
+      ['string variant', { kind: 'value', value: 'true' }],
+      ['offline', { kind: 'unreachable' }]
+    ])('returns false when the native flag is %s', async (_label, result) => {
+      mocks.getOpsFlagResult.mockResolvedValue(result)
+      await expect(query()).resolves.toBe(false)
+    })
+
+    it.each(['cloud', 'remote'])(
+      'does not evaluate flags for a %s editor',
+      async (sourceCategory) => {
+        mocks.findEntryByComfySender.mockReturnValue({ installationId: 'install', sourceCategory })
+        await expect(query()).resolves.toBe(false)
+        expect(mocks.getOpsFlagResult).not.toHaveBeenCalled()
+      }
+    )
+
+    it('does not evaluate flags before consent or in editor subframes', async () => {
+      mocks.getConsentState.mockReturnValue('denied')
+      await expect(query()).resolves.toBe(false)
+      mocks.getConsentState.mockReturnValue('granted')
+      await expect(query(identityEvent('http://localhost:8188', false))).resolves.toBe(false)
+      expect(mocks.getOpsFlagResult).not.toHaveBeenCalled()
+    })
+
+    it('fails closed when consent is revoked during evaluation', async () => {
+      mocks.getOpsFlagResult.mockImplementation(async () => {
+        mocks.getConsentState.mockReturnValue('denied')
+        return { kind: 'value', value: true }
+      })
+      await expect(query()).resolves.toBe(false)
+    })
+  })
+
+  describe('editor Run image output', () => {
+    const channel = 'telemetry:runImageOutput'
+    const started = 'app:workflow_run_image_output_started'
+    const resolved = 'app:workflow_run_image_output_resolved'
+    const receiver = { send: vi.fn() }
+
+    beforeEach(() => {
+      mocks.getConsentState.mockReturnValue('granted')
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'install',
+        sourceCategory: 'local',
+        titleBarView: { webContents: receiver }
+      })
+    })
+
+    it('queues both vitals for the originating title bar with bounded editor context', () => {
+      const sender = identityEvent('http://localhost:8188')
+      const start = Date.now() - 250
+      const receive = listener(channel)
+      receive(sender, { name: started, properties: { started_at_unix_ms: start, duration_ms: 1 } })
+      receive(sender, {
+        name: resolved,
+        properties: {
+          started_at_unix_ms: start,
+          duration_ms: 250,
+          outcome: 'visible',
+          workspace_target: 'web',
+          execution_mode: 'cloud',
+          product_version: '8.8.8',
+          filename: 'private.png'
+        }
+      })
+      const context = {
+        started_at_unix_ms: start,
+        workspace_target: 'desktop',
+        product_version: '1.2.5-beta.1',
+        execution_mode: 'local',
+        output_kind: 'persisted_image',
+        surface: 'vue_graph'
+      }
+      expect(receiver.send).not.toHaveBeenCalled()
+      expect(mocks.relayRunImageOutput.mock.calls).toEqual([
+        [receiver, started, { ...context, duration_ms: 1 }],
+        [receiver, resolved, { ...context, duration_ms: 250, outcome: 'visible' }]
+      ])
+      expect(mocks.capture).not.toHaveBeenCalled()
+    })
+
+    it.each(['cache_only', 'freshness_unknown', 'queue_status_unknown'])(
+      'forwards %s as a separate outcome',
+      (outcome) => {
+        const properties = { started_at_unix_ms: Date.now(), duration_ms: 50, outcome }
+        listener(channel)(identityEvent('http://localhost:8188'), { name: resolved, properties })
+        expect(mocks.relayRunImageOutput).toHaveBeenCalledWith(
+          receiver,
+          resolved,
+          expect.objectContaining(properties)
+        )
+      }
+    )
+
+    it('classifies Cloud from the sending installation', () => {
+      const cloudReceiver = { send: vi.fn() }
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'cloud-install',
+        sourceCategory: 'cloud',
+        titleBarView: { webContents: cloudReceiver }
+      })
+      const start = Date.now() - 120_000
+      listener(channel)(identityEvent('https://cloud.comfy.org'), {
+        name: resolved,
+        properties: {
+          started_at_unix_ms: start,
+          duration_ms: 120_000,
+          outcome: 'timed_out'
+        }
+      })
+      expect(mocks.relayRunImageOutput).toHaveBeenCalledWith(
+        cloudReceiver,
+        resolved,
+        expect.objectContaining({ execution_mode: 'cloud', outcome: 'timed_out' })
+      )
+    })
+
+    it.each(['denied', 'undecided'])('drops events when consent is %s', (consent) => {
+      mocks.getConsentState.mockReturnValue(consent)
+      listener(channel)(identityEvent('https://cloud.comfy.org'), {
+        name: started,
+        properties: { started_at_unix_ms: Date.now(), duration_ms: 1 }
+      })
+      expect(mocks.relayRunImageOutput).not.toHaveBeenCalled()
+    })
+
+    it('ignores subframes, unknown senders and unsupported installations', () => {
+      const payload = {
+        name: started,
+        properties: { started_at_unix_ms: Date.now(), duration_ms: 1 }
+      }
+      listener(channel)(identityEvent('http://localhost:8188', false), payload)
+      mocks.findEntryByComfySender.mockReturnValue(null)
+      listener(channel)(identityEvent('http://localhost:8188'), payload)
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'install',
+        sourceCategory: 'remote',
+        titleBarView: { webContents: receiver }
+      })
+      listener(channel)(identityEvent('https://remote.example'), payload)
+      expect(mocks.relayRunImageOutput).not.toHaveBeenCalled()
+    })
+
+    it('drops unknown names, invalid outcomes and unbounded timings', () => {
+      const sender = identityEvent('http://localhost:8188')
+      const properties = { started_at_unix_ms: Date.now(), duration_ms: 1 }
+      for (const payload of [
+        null,
+        { name: 'unrelated', properties },
+        { name: resolved, properties },
+        { name: resolved, properties: { ...properties, outcome: 'unexpected' } },
+        { name: resolved, properties: { ...properties, duration_ms: 120001, outcome: 'visible' } },
+        { name: started, properties: { ...properties, started_at_unix_ms: Number.NaN } }
+      ])
+        listener(channel)(sender, payload)
+      expect(mocks.relayRunImageOutput).not.toHaveBeenCalled()
+    })
   })
 
   it('marks the sending WebContents ready to relay Datadog signals', () => {

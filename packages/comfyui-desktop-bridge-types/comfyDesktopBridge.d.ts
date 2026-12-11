@@ -791,6 +791,34 @@ export interface ComfyDesktop2LogsBridge {
   onOutput(callback: (msg: LogsOutputMsg) => void): () => void
 }
 export interface ComfyDesktop2TelemetryBridge {
+  isLocalRunImageOutputEnabled?(): Promise<boolean>
+  captureRunImageOutput?(
+    ...args:
+      | [
+          name: 'app:workflow_run_image_output_started',
+          properties: {
+            started_at_unix_ms: number
+            duration_ms: 1
+            outcome?: never
+          }
+        ]
+      | [
+          name: 'app:workflow_run_image_output_resolved',
+          properties: {
+            started_at_unix_ms: number
+            duration_ms: number
+            outcome:
+              | 'visible'
+              | 'cache_only'
+              | 'freshness_unknown'
+              | 'submission_failed'
+              | 'execution_failed'
+              | 'cancelled'
+              | 'timed_out'
+              | 'queue_status_unknown'
+          }
+        ]
+  ): void
   capture(event: string, properties?: ComfyDesktop2TelemetryProperties): void
   /** Capture a hosted-frontend exception through Desktop's privacy and release-context boundary. */
   captureException?(error: ComfyDesktop2Error, properties?: ComfyDesktop2TelemetryProperties): void

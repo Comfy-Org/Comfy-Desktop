@@ -8,7 +8,7 @@ import { hasRunGate, runGateState } from '../catalog/runGate'
 import { getComfyTerminalContentScript } from '../lib/comfyTerminalContentScript'
 import { closeInstallPopouts } from '../lib/popoutWindows'
 import {
-  _hasActiveLaunch,
+  _isStartingBuild,
   _operationAborts,
   keepsComfyRunningWhenWindowCloses,
   noteWindowClosed,
@@ -447,7 +447,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
     if (id !== null) {
       const keepsRunning = isLocal && keepsComfyRunningWhenWindowCloses()
       const inFlight = _operationAborts.get(id)
-      if (inFlight && !(keepsRunning && _hasActiveLaunch(id))) {
+      if (inFlight && !(keepsRunning && _isStartingBuild(id))) {
         inFlight.abort()
         _operationAborts.delete(id)
       }

@@ -1,4 +1,5 @@
 import path from 'path'
+import { setTimeout as delay } from 'node:timers/promises'
 import semver from 'semver'
 import { readOpenRequest } from '../apps/openRequest'
 import { CLOUD_CONFIG } from '../cloud/config'
@@ -19,7 +20,8 @@ import { badgesFrom } from '@comfyorg/desktop-host-contract/src/shared/catalogBa
 
 // eslint-disable-next-line desktop/product-link-utm
 export const HUB_ORIGIN = 'https://comfy.org'
-export const HOME_WORKFLOW_LIMIT = 12
+export const HOME_ROW_SIZE = 12
+export const HOME_WORKFLOW_LIMIT = 48
 
 const HUB_WORKFLOW_PATH_PREFIX = '/hub/workflows/'
 const CATALOG_PAGE_SIZE = 100
@@ -360,7 +362,7 @@ function modelsFor(
 }
 
 function licenseFor(data: JsonRecord, facts: JsonRecord | null): CatalogWorkflowLicense | null {
-  const openSource = typeof facts?.openSource === 'boolean' ? facts.openSource : data.open_source
+  const openSource = typeof data.open_source === 'boolean' ? data.open_source : facts?.openSource
   if (openSource === true) return 'open-source'
   if (openSource === false) return 'partner'
   return textList(data.tags).includes('API') ? 'partner' : null
@@ -582,19 +584,42 @@ function uniqueWorkflows(workflows: ResolvedWorkflow[]): ResolvedWorkflow[] {
   })
 }
 
-async function withinTimeout<T>(request: Promise<T>, what: string): Promise<T> {
+async function withinTimeout<T>(
+  request: (signal: AbortSignal) => Promise<T>,
+  what: string
+): Promise<T> {
+  const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
-      request,
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error(`${what} request timed out`)), FETCH_TIMEOUT_MS)
+        timer = setTimeout(() => {
+          reject(new Error(`${what} request timed out`))
+          controller.abort()
+        }, FETCH_TIMEOUT_MS)
         timer.unref?.()
-      })
+      }),
+      request(controller.signal)
     ])
   } finally {
     clearTimeout(timer)
   }
+}
+
+function retryAfterMs(error: unknown): number {
+  if (
+    !(error instanceof Error) ||
+    !('status' in error) ||
+    error.status !== 503 ||
+    !('retryAfter' in error) ||
+    typeof error.retryAfter !== 'string'
+  ) {
+    return Number.NaN
+  }
+  const value = error.retryAfter.trim()
+  if (/^\d+$/.test(value)) return Number(value) * 1000
+  const date = new Date(value)
+  return date.toUTCString() === value ? Math.max(0, date.getTime() - Date.now()) : Number.NaN
 }
 
 let catalogPagesForgotten = false
@@ -608,11 +633,26 @@ function fetchPage(url: string): Promise<unknown> {
     catalogPagesForgotten = true
     forgetCachedResponses(isCatalogItemsUrl)
   }
-  return withinTimeout(fetchJSON(url, { refresh: true, remember: false }), 'Catalog workflows')
+  return withinTimeout(async (signal) => {
+    const startedAt = performance.now()
+    const options = { refresh: true, remember: false, signal }
+    try {
+      return await fetchJSON(url, options)
+    } catch (err) {
+      const wait = retryAfterMs(err)
+      if (!Number.isFinite(wait) || wait >= FETCH_TIMEOUT_MS - (performance.now() - startedAt)) {
+        throw err
+      }
+      await delay(wait, undefined, { signal })
+      return fetchJSON(url, options)
+    }
+  }, 'Catalog workflows')
 }
 
 async function fetchTemplateIndex(): Promise<TemplateIndex> {
-  return parseTemplateIndex(await withinTimeout(fetchJSON(templateIndexUrl()), 'Template index'))
+  return parseTemplateIndex(
+    await withinTimeout((signal) => fetchJSON(templateIndexUrl(), { signal }), 'Template index')
+  )
 }
 
 async function homeTemplates(
@@ -632,7 +672,7 @@ async function homeTemplates(
         locale
       )
     )
-    if (page.nextCursor === null || uniqueWorkflows(found).length >= HOME_WORKFLOW_LIMIT) break
+    if (page.nextCursor === null || uniqueWorkflows(found).length >= HOME_ROW_SIZE) break
     cursor = page.nextCursor
   }
   return uniqueWorkflows(found).slice(0, HOME_WORKFLOW_LIMIT)
@@ -681,6 +721,7 @@ async function fetchCatalogItems(
 
 interface SavedCatalog {
   issuer: string
+  loadedAt: number
   items: unknown[]
 }
 
@@ -702,7 +743,11 @@ async function readSavedCatalogFile(): Promise<SavedCatalog | null> {
     ) {
       return null
     }
-    return { issuer: saved.issuer, items: saved.items }
+    return {
+      issuer: saved.issuer,
+      loadedAt: typeof saved.loadedAt === 'number' ? saved.loadedAt : 0,
+      items: saved.items
+    }
   } catch {
     return null
   }
@@ -719,10 +764,10 @@ async function writeSavedCatalog(contents: string): Promise<void> {
   }
 }
 
-function saveCatalog(fetched: unknown[]): Promise<void> {
+function saveCatalog(fetched: unknown[], loadedAt = 0): Promise<void> {
   const languages = shownLanguages()
   const items = fetched.flatMap((item) => savedFieldsOf(item, languages) ?? [])
-  const saved = { issuer: CLOUD_CONFIG.issuer, items }
+  const saved = { issuer: CLOUD_CONFIG.issuer, loadedAt, items }
   catalogSaves++
   savedCatalog = Promise.resolve(saved)
   const contents = JSON.stringify({ version: SAVED_CATALOG_VERSION, ...saved })
@@ -730,12 +775,16 @@ function saveCatalog(fetched: unknown[]): Promise<void> {
   return catalogWrites
 }
 
-async function savedCatalogFor(locale: string): Promise<ResolvedWorkflow[] | null> {
+async function savedCatalogFor(
+  locale: string,
+  options?: { freshOnly: boolean }
+): Promise<CacheEntry | null> {
   savedCatalog ??= readSavedCatalogFile()
   const saved = await savedCatalog
   if (saved?.issuer !== CLOUD_CONFIG.issuer) return null
+  if (options?.freshOnly && !cacheIsFresh(saved.loadedAt)) return null
   const workflows = uniqueWorkflows(workflowsFrom(saved.items, locale))
-  return workflows.length > 0 ? workflows : null
+  return workflows.length > 0 ? { locale, loadedAt: saved.loadedAt, workflows } : null
 }
 
 async function fetchDesktopCatalogItems(pageArrived: PageArrived): Promise<unknown[]> {
@@ -791,7 +840,7 @@ async function fetchCatalogWorkflows(locale: string): Promise<ResolvedWorkflow[]
   const workflows = uniqueWorkflows(workflowsFrom(items, locale))
   if (workflows.length === 0) return workflows
   if (templates !== null) {
-    void saveCatalog(items)
+    void saveCatalog(items, Date.now())
     return workflows
   }
   const savesBefore = catalogSaves
@@ -816,44 +865,53 @@ function cardsOf(workflows: ResolvedWorkflow[]): CatalogWorkflow[] {
   return workflows.map(({ card }) => card)
 }
 
+function cacheIsFresh(loadedAt: number): boolean {
+  const age = Date.now() - loadedAt
+  return loadedAt > 0 && age >= 0 && age < CACHE_TTL_MS
+}
+
 function workflowCache(
   fetchWorkflows: (locale: string) => Promise<ResolvedWorkflow[]>,
-  savedWorkflows: (locale: string) => Promise<ResolvedWorkflow[] | null> = async () => null
+  savedWorkflows?: typeof savedCatalogFor
 ) {
   let cache: CacheEntry | null = null
   let inFlight: { locale: string; request: Promise<ResolvedWorkflow[]> } | null = null
+
+  async function load(locale: string): Promise<CacheEntry> {
+    const saved = await savedWorkflows?.(locale, { freshOnly: true })
+    if (saved) return saved
+    const workflows = await fetchWorkflows(locale)
+    return { locale, loadedAt: Date.now(), workflows }
+  }
+
   return {
     async savedCards(locale: string): Promise<CatalogWorkflow[] | null> {
       if (cache?.locale === locale) return cardsOf(cache.workflows)
-      const saved = await savedWorkflows(locale)
+      const saved = await savedWorkflows?.(locale)
       if (cache?.locale === locale) return cardsOf(cache.workflows)
       if (!saved) return null
-      rememberListed(saved)
-      return cardsOf(saved)
+      rememberListed(saved.workflows)
+      return cardsOf(saved.workflows)
     },
     async cards(locale: string): Promise<CatalogWorkflow[]> {
-      if (
-        cache?.locale === locale &&
-        cache.workflows.length > 0 &&
-        Date.now() - cache.loadedAt < CACHE_TTL_MS
-      ) {
+      if (cache?.locale === locale && cache.workflows.length > 0 && cacheIsFresh(cache.loadedAt)) {
         return cache.workflows.map(({ card }) => card)
       }
       if (inFlight?.locale === locale) {
         return (await inFlight.request).map(({ card }) => card)
       }
-      const request = fetchWorkflows(locale)
-        .then((workflows) => {
-          rememberListed(workflows)
-          if (inFlight?.request === request) cache = { locale, loadedAt: Date.now(), workflows }
-          return workflows
+      const request = load(locale)
+        .then((entry) => {
+          rememberListed(entry.workflows)
+          if (inFlight?.request === request) cache = entry
+          return entry.workflows
         })
         .catch(async (err: unknown) => {
           if (cache?.locale === locale && cache.workflows.length > 0) return cache.workflows
-          const saved = await savedWorkflows(locale)
-          if (!saved?.length) throw err
-          rememberListed(saved)
-          return saved
+          const saved = await savedWorkflows?.(locale)
+          if (!saved) throw err
+          rememberListed(saved.workflows)
+          return saved.workflows
         })
         .finally(() => {
           if (inFlight?.request === request) inFlight = null

@@ -2958,6 +2958,56 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(telemetry._relayBufferLength()).toBe(0)
   })
 
+  it('holds Run vitals for their own title bar while other title bars are ready', () => {
+    const target = makeStubWebContents()
+    const other = makeStubWebContents()
+    telemetry.setConsentState('granted')
+    telemetry.registerTelemetryRelayTarget(target.wc)
+    registerReadyRelayTarget(other.wc)
+
+    const started = 'app:workflow_run_image_output_started'
+    const resolved = 'app:workflow_run_image_output_resolved'
+    telemetry.relayRunImageOutput(target.wc, started, { duration_ms: 1 })
+    telemetry.relayRunImageOutput(target.wc, resolved, { duration_ms: 30 })
+    telemetry.forwardToRenderer('comfy.desktop.execution.error')
+
+    expect(target.sends).toEqual([])
+    expect(other.sends).toHaveLength(1)
+
+    expect(telemetry.markTelemetryRelayTargetReady(target.wc)).toBe(true)
+    expect(target.sends).toEqual([
+      {
+        channel: 'telemetry-action-from-main',
+        data: { event: started, context: { duration_ms: 1 }, mainAlreadyCaptured: true }
+      },
+      {
+        channel: 'telemetry-action-from-main',
+        data: { event: resolved, context: { duration_ms: 30 }, mainAlreadyCaptured: true }
+      }
+    ])
+    expect(other.sends).toHaveLength(1)
+  })
+
+  it('discards held Run vitals when consent is revoked or the originating title bar closes', () => {
+    const revoked = makeStubWebContents()
+    const closed = makeStubWebContents()
+    const event = 'app:workflow_run_image_output_started'
+    telemetry.setConsentState('granted')
+    telemetry.registerTelemetryRelayTarget(revoked.wc)
+    telemetry.relayRunImageOutput(revoked.wc, event, {})
+    telemetry.setConsentState('denied')
+    telemetry.setConsentState('granted')
+    telemetry.markTelemetryRelayTargetReady(revoked.wc)
+
+    telemetry.registerTelemetryRelayTarget(closed.wc)
+    telemetry.relayRunImageOutput(closed.wc, event, {})
+    telemetry.unregisterTelemetryRelayTarget(closed.wc)
+    registerReadyRelayTarget(closed.wc)
+
+    expect(revoked.sends).toEqual([])
+    expect(closed.sends).toEqual([])
+  })
+
   it('holds forwarded signals while no relay target is registered at all', () => {
     telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
     expect(telemetry._relayBufferLength()).toBe(1)
