@@ -53,6 +53,29 @@ describe('staging preview OAuth', () => {
     )
   })
 
+  it.each(['request', 'body'] as const)(
+    'preserves the caller cancellation during the discovery %s',
+    async (phase) => {
+      vi.stubGlobal('__STAGING_CLOUD_PREVIEW_ORIGIN__', PREVIEW)
+      const { signIn } = await import('./oauth')
+      const { SignInFailure } = await import('./signInFailure')
+      const controller = new AbortController()
+      const reason = new SignInFailure('Sign-in restarted', 'restarted')
+      const cancel = async () => {
+        controller.abort(reason)
+        throw new DOMException('Aborted', 'AbortError')
+      }
+      const fetchDiscovery = vi.fn(async () => {
+        if (phase === 'request') return await cancel()
+        return { ok: true, json: cancel }
+      })
+      vi.stubGlobal('fetch', fetchDiscovery)
+
+      await expect(signIn({ signal: controller.signal })).rejects.toBe(reason)
+      expect(startLoopbackListener).not.toHaveBeenCalled()
+    }
+  )
+
   it.each(['issuer', 'authorization_endpoint', 'token_endpoint'] as const)(
     'rejects a mismatched %s before initiating sign-in',
     async (field) => {

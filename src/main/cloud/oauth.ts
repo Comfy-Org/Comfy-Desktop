@@ -71,6 +71,7 @@ async function verifyStagingPreviewIssuer(
     redirect: 'error',
     signal: signal ? AbortSignal.any([timeout, signal]) : timeout
   }).catch((cause: unknown) => {
+    signal?.throwIfAborted()
     throw new SignInFailure(
       'Could not verify the staging preview OAuth issuer',
       timeout.aborted ? 'timeout' : 'network',
@@ -78,6 +79,7 @@ async function verifyStagingPreviewIssuer(
     )
   })
   const metadata: unknown = response.ok ? await response.json().catch(() => null) : null
+  signal?.throwIfAborted()
   const expected = { issuer, authorization_endpoint: authorizeUrl, token_endpoint: tokenUrl }
   if (
     !metadata ||
