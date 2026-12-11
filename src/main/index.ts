@@ -22,6 +22,7 @@ import todesktop from '@todesktop/runtime'
 import * as ipc from './lib/ipc'
 import { getAppVersion } from './lib/ipc'
 import { recordHomeTourAudience } from './lib/homeTourAudience'
+import { prepareRestartFromPicker } from './lib/ipc/pickerRestart'
 import { requestHomeTourReplay } from './lib/ipc/registerHomeTourHandlers'
 import type { ExitCallbackInfo } from './lib/ipc'
 import { closeAllPopouts } from './lib/popoutWindows'
@@ -1695,9 +1696,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
           if (!confirmed) return
         }
         try {
-          const cancelled = await ipc.cancelLaunching(installationId)
+          const cancelled = await prepareRestartFromPicker(installationId)
           recordIpcInvocation('picker-restart:cancel-launching', { installationId, cancelled })
-          await ipc.stopRunning(installationId)
         } catch (err) {
           console.error(`Picker restart: stop failed for ${installationId}:`, err)
           return
