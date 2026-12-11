@@ -74,7 +74,8 @@ import { hasHomeSections, shownHomeSections, type HomeSectionId } from './home/h
 import { lastOutput } from './create/smartSearch'
 import { homeHidesPersonal } from './home/homeUser'
 import HomeFit from './home/HomeFit.vue'
-import { homeLayout } from './home/homeLayout'
+import { homeLayout, isAltLayout, type AltLayout, type FitLayout } from './home/homeLayout'
+import HomeAlt from './home/alt/HomeAlt.vue'
 
 /**
  * Home: which version of each section shows is picked in marParts.ts. What
@@ -264,6 +265,12 @@ const fitMode = computed(() => {
   if ((installPending.value || flow.ready) && !cardInBuilds.value) return null
   return id
 })
+const altMode = computed<AltLayout | null>(() =>
+  fitMode.value && isAltLayout(fitMode.value) ? fitMode.value : null
+)
+const fitOnly = computed<FitLayout | null>(() =>
+  fitMode.value && !isAltLayout(fitMode.value) ? fitMode.value : null
+)
 const fitSections = computed(() =>
   shownHomeSections.value.filter((id: HomeSectionId) => {
     if (id === 'search') return smartOnHome.value
@@ -342,9 +349,29 @@ const flowSections = computed(() =>
     <HomeInstall v-if="(installPending || flow.ready) && !cardInBuilds" />
     <template v-if="gated"></template>
     <MarStartOriginal v-else-if="firstRun && !cardInBuilds" />
+    <HomeAlt
+      v-else-if="altMode"
+      :mode="altMode"
+      :greeting
+      :sections="fitSections"
+      :recent="fitRecent"
+      :cover-kind="recentsCoverKind"
+    >
+      <template #search>
+        <SmartSearch
+          :ref="setHomeSearch"
+          v-model="homeQuery"
+          list-id="home-smart-list"
+          compact
+          @key="homeSearchKey"
+          @ask="homeAsk"
+          @workflow="openWorkflow"
+        />
+      </template>
+    </HomeAlt>
     <HomeFit
-      v-else-if="fitMode"
-      :mode="fitMode"
+      v-else-if="fitOnly"
+      :mode="fitOnly"
       :greeting
       :sections="fitSections"
       :recent="fitRecent"

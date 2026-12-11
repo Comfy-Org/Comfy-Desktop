@@ -12,7 +12,7 @@ import { openCatalog } from '../explore/catalogNav'
 import { catalogName, ownWorkflowsName } from '../shell/sidebarSections'
 import { go } from '../../useProto'
 import type { RecentsCover } from '../cover'
-import type { FitRecent, HomeLayout } from './homeLayout'
+import type { FitLayout, FitRecent } from './homeLayout'
 
 type Part = 'workflows' | 'apps' | 'both' | 'recents' | 'builds'
 type Top = 'line' | 'search' | 'hero'
@@ -31,7 +31,7 @@ interface Plan {
   recentsMax?: number
 }
 
-const PLANS: Record<Exclude<HomeLayout, 'current'>, Plan> = {
+const PLANS: Record<FitLayout, Plan> = {
   compact: { top: 'line', body: 'stack', recents: 'mini', builds: 'slim' },
   fold: { top: 'search', body: 'stack', recents: 'mini', builds: 'slim', solve: 'fold' },
   tabs: { top: 'line', body: 'stack', recents: 'cards', builds: 'slim', merge: true },
@@ -59,7 +59,7 @@ const PLANS: Record<Exclude<HomeLayout, 'current'>, Plan> = {
 }
 
 const { mode, greeting, sections, recent, coverKind } = defineProps<{
-  mode: Exclude<HomeLayout, 'current'>
+  mode: FitLayout
   greeting: string
   sections: string[]
   recent: FitRecent[]

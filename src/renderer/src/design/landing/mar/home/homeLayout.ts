@@ -12,6 +12,21 @@ export type HomeLayout =
   | 'list'
   | 'welcome'
   | 'grid'
+  | AltLayout
+
+export type AltLayout =
+  | 'today'
+  | 'command'
+  | 'split'
+  | 'dock'
+  | 'accordion'
+  | 'filmstrip'
+  | 'feed'
+  | 'columns'
+  | 'nodes'
+  | 'icons'
+
+export type FitLayout = Exclude<HomeLayout, 'current' | AltLayout>
 
 export const HOME_LAYOUTS: { value: HomeLayout; label: string }[] = [
   { value: 'current', label: 'Current' },
@@ -24,8 +39,22 @@ export const HOME_LAYOUTS: { value: HomeLayout; label: string }[] = [
   { value: 'hero', label: '7 · Big Templates, slim rest' },
   { value: 'list', label: '8 · Recently used as a list' },
   { value: 'welcome', label: '9 · Keeps the welcome' },
-  { value: 'grid', label: '10 · One grid' }
+  { value: 'grid', label: '10 · One grid' },
+  { value: 'today', label: '11 · Today: one featured, a mosaic' },
+  { value: 'command', label: '12 · Search first, results below' },
+  { value: 'split', label: '13 · Index and big preview' },
+  { value: 'dock', label: '14 · Gallery with a dock' },
+  { value: 'accordion', label: '15 · One section open' },
+  { value: 'filmstrip', label: '16 · Viewer and filmstrip' },
+  { value: 'feed', label: '17 · One feed with filters' },
+  { value: 'columns', label: '18 · Columns that scroll' },
+  { value: 'nodes', label: '19 · Nodes on a canvas' },
+  { value: 'icons', label: '20 · Apps as app icons' }
 ]
+
+const ALT_LAYOUTS: readonly HomeLayout[] = HOME_LAYOUTS.slice(11).map((l) => l.value)
+
+export const isAltLayout = (id: HomeLayout): id is AltLayout => ALT_LAYOUTS.includes(id)
 
 const KEY = 'comfy.design.mar.homeLayout'
 

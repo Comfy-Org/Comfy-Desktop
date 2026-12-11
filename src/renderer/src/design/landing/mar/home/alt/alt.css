@@ -1,0 +1,26 @@
+:root .proto-ui.proto-ui.proto-ui .ha .mbr-row {
+  min-width: 0;
+  margin-top: 0;
+}
+:root .proto-ui.proto-ui.proto-ui .ha .mbr-row.alt-even .mbr-grid.mbr-grid {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 8px;
+}
+:root .proto-ui.proto-ui.proto-ui .ha .mbr-row.alt-even :is(.mbr-tile, .mbr-new) {
+  min-width: 0;
+  max-width: none;
+}
+:root .proto-ui.proto-ui.proto-ui .ha .hsh {
+  margin-bottom: 10px;
+}
+:root .proto-ui.proto-ui.proto-ui .ha .mbr-row.alt-tight.is-chips .mbr-device {
+  display: none;
+}
+:root .proto-ui.proto-ui.proto-ui .ha .mbr-row.alt-tight.is-chips .mbr-tile {
+  padding-left: 16px;
+}
+:root .proto-ui.proto-ui.proto-ui .ha .mbr-row.alt-tight.is-chips .mss-machine-kicker > .truncate {
+  display: none;
+}

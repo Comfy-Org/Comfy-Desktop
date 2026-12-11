@@ -338,6 +338,17 @@ https://comfy-organization.slack.com/archives/C09A24D4692/p1796261120949479
 
 Playground › Home layout, on Home in the versions with Home sections. It tries 10 ways to fit Templates, Apps, Recently used and Builds on a laptop window (1280×720 and up) without scrolling. Order and section switches still come from Home sections. Template and App tiles are square, titles stay on one line, and tile size follows the window.
 
-- Link: `homeLayout=` one of `current` (default, left out), `compact`, `fold`, `tabs`, `rail`, `pairs`, `shelves`, `hero`, `list`, `welcome`, `grid`.
+- Link: `homeLayout=` one of `current` (default, left out), `compact`, `fold`, `tabs`, `rail`, `pairs`, `shelves`, `hero`, `list`, `welcome`, `grid`, `today`, `command`, `split`, `dock`, `accordion`, `filmstrip`, `feed`, `columns`, `nodes`, `icons`.
 - Compact rows: greeting and search on one line, 2 square rows, recents as small cards, builds as slim rows. Fits the window: the tile size is worked out from the window so Builds ends at the bottom edge. Templates | Apps tabs: one big row with a switch. Your work on the right: Templates and Apps left, Recently used and Builds in a side column. Side by side: Templates and Apps in one band, recents and builds in the next. Titles on the left: each row has its title in a left column. Big Templates, slim rest: Templates large, Apps small, Builds as chips. Recently used as a list: a 3-column list. Keeps the welcome: centered greeting kept, smaller tiles. One grid: every row shares one column grid.
+- Second round (modes 11 to 20): each one changes the kind of layout, not the row spacing. Priority is Templates, Apps, Recently used, Builds. Builds comes last but stays on screen at 1280×720 and up, with the sidebar open or closed.
+  - `today`: one featured template on the left, a mosaic of Templates and Apps sized to the same height. Recents and Builds sit below. From App Store Today and Photos For You.
+  - `command`: a centered launcher panel under the search, with square rows, a work row and a key hint footer. From Raycast, Linear's command menu and Arc.
+  - `split`: an index on the left (Templates, Apps, Recently used, with a peek, and Builds pinned at the bottom). Hover or click previews the section in a big grid on the right. From the Figma file browser and Arc's peek.
+  - `dock`: a full-height gallery of Templates and Apps that scrolls sideways, and a floating glass dock with recents and builds. From the macOS Dock and the trays in Canva and Runway.
+  - `accordion`: one section open and filling the space. The others collapse to bars with thumbnails, and Builds is a short bar at the end. From Linear's groups and macOS Settings.
+  - `filmstrip`: one big square preview with its title and an Open button, a filmstrip of Templates and Apps to scrub, and recents and builds beside the preview. From Lightroom's filmstrip and the Photos scrubber.
+  - `feed`: one even square feed that mixes types with a tag on each tile, filter chips (All, Templates, Apps, Recently used), and Builds at the foot. From Midjourney Explore and Spotify's filter chips.
+  - `columns`: full-height columns that scroll on their own: Templates, Apps, then Recently used with Builds pinned. From TweetDeck and Linear boards.
+  - `nodes`: the sections are nodes on a dotted canvas, joined by wires: Templates and Apps lead to Recently used, which leads to Builds. From the ComfyUI graph and Lovart's canvas.
+  - `icons`: big Template tiles, and Apps as rounded app icons with labels on a springboard panel. Recents and Builds sit below. From the iOS home screen and Launchpad.
 - First run and the install card keep the current Home. On Cloud, Builds is left out.
