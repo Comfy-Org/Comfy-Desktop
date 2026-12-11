@@ -16,7 +16,8 @@ import {
   _resetForTest,
   initManagedBuildsFlag,
   isManagedBuildsEnabled,
-  MANAGED_BUILDS_FLAG_KEY
+  MANAGED_BUILDS_FLAG_KEY,
+  MANAGED_BUILDS_SAVED_MAX_AGE_MS
 } from './managedBuildsFlag'
 
 const BOOT = { distinctId: 'install-1' }
@@ -63,15 +64,32 @@ describe('managed builds flag', () => {
     await expect(isManagedBuildsEnabled()).resolves.toBe(false)
   })
 
-  it('a fetched off replaces a saved on', async () => {
+  it("answers with this launch's fetched off, not a saved on, right after boot", async () => {
     await bootAnswering({ kind: 'value', value: true })
     _resetForTest()
 
-    await bootAnswering({ kind: 'value', value: false })
-    await vi.waitFor(() => expect(getOpsFlagResult).toHaveBeenCalledTimes(2))
-    await new Promise((resolve) => setImmediate(resolve))
+    let answer: (result: unknown) => void = () => {}
+    getOpsFlagResult.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    await initManagedBuildsFlag(BOOT)
+    const enabled = isManagedBuildsEnabled()
+    answer({ kind: 'value', value: false })
 
-    await expect(isManagedBuildsEnabled()).resolves.toBe(false)
+    await expect(enabled).resolves.toBe(false)
+  })
+
+  it('stops trusting a saved on after a week offline', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      await bootAnswering({ kind: 'value', value: true })
+      _resetForTest()
+      vi.setSystemTime(Date.now() + MANAGED_BUILDS_SAVED_MAX_AGE_MS + 1)
+
+      await bootAnswering({ kind: 'unreachable' })
+
+      await expect(isManagedBuildsEnabled()).resolves.toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('an on that arrives after the deadline applies and is saved', async () => {
