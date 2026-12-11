@@ -945,7 +945,7 @@ export function _cleanupFailedLaunchSetup(
   clearBetaActivationClaim(installationId)
 }
 
-const isLocalSource = (sourceId: string): boolean =>
+export const isLocalSource = (sourceId: string): boolean =>
   (sourceMap[sourceId]?.category ?? 'local') === 'local'
 
 export function otherLocalComfyUIs(
@@ -2319,7 +2319,7 @@ async function runLaunch(
     { portRetries, rebootRetries },
     installationId
   )
-  telemetry.capture('comfy.desktop.comfyui.boot_completed', {
+  telemetry.emit('comfy.desktop.comfyui.boot_completed', {
     installation_id: installationId,
     boot_id: bootId,
     variant: (inst.variant as string | undefined) ?? null,
