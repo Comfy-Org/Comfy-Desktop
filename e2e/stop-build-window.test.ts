@@ -32,6 +32,9 @@ function card(id: string): string {
 }
 
 async function openStopConfirmation(): Promise<void> {
+  await ctx.panel.evaluate(
+    `document.querySelector('${card(STOPPED_ID)}')?.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'instant' })`
+  )
   expect(await ctx.panel.click(`${card(STOPPED_ID)} [data-testid="home-build-more"]`)).toBe(true)
   await ctx.panel.waitForVisible('[data-testid="build-menu-stop"]')
   expect(await ctx.panel.click('[data-testid="build-menu-stop"]')).toBe(true)
