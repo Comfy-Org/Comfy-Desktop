@@ -1,18 +1,25 @@
 import { test, expect } from '@playwright/test'
 import { launchApp, type AppContext } from './launchApp'
 import { getIpcInvocations, resetIpcInvocations } from './support/devHooks'
-import { titlePopupPage, waitForWebContents } from './support/cdpPages'
+import { listings, startCatalog } from './support/firstPartyCatalog'
+import { WebContentsPage, titlePopupPage, waitForWebContents } from './support/cdpPages'
 
 let ctx: AppContext
+let site: Awaited<ReturnType<typeof startCatalog>>
 
 test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(async () => {
-  ctx = await launchApp()
+  site = await startCatalog()
+  ctx = await launchApp({ extraEnv: { COMFY_APPS_URL: `${site.url}/apps/` } }, { stayOnHome: true })
 })
 
 test.afterAll(async () => {
-  await ctx?.cleanup()
+  try {
+    await ctx?.cleanup()
+  } finally {
+    site?.stop()
+  }
 })
 
 test('cold start lands on Set up with the waffle menu hidden @real-comfy', async () => {
@@ -58,4 +65,41 @@ test('ToS + Change surfaces the waffle menu; Skip Onboarding reveals Home @real-
   }>
   expect(modeCalls.length).toBeGreaterThan(0)
   expect(modeCalls[modeCalls.length - 1]!.mode).toBe('none')
+})
+
+test('Home offers apps before launching a graph and the catalog opens each first-party destination @real-comfy', async () => {
+  const { panel, app } = ctx
+  await panel.waitForVisible('[data-testid="home-apps"] [data-testid="home-row-card"]')
+  expect(await getIpcInvocations(app, 'run-action')).toEqual([])
+  expect(await panel.allText('[data-testid="home-apps"] [data-testid="home-row-title"]')).toEqual(
+    expect.arrayContaining(listings.map(({ title }) => title))
+  )
+  expect(await panel.click('[data-testid="home-all-apps"]')).toBe(true)
+  await panel.waitForVisible('[data-testid="apps-grid"]')
+  const cards = await panel.evaluate<unknown>('window.api.listApps()')
+  for (const { id, title, description, cover, still, page } of listings) {
+    await test.step(title, async () => {
+      expect(cards).toContainEqual(
+        expect.objectContaining({
+          id,
+          title,
+          description,
+          covers: expect.arrayContaining([
+            expect.objectContaining({
+              url: new URL(cover, site.url).href,
+              stillUrl: new URL(still, site.url).href
+            })
+          ])
+        })
+      )
+      const card = `[data-testid="app-card-${id}"]`
+      expect(await panel.textOf(`${card} [data-testid="app-card-name"]`)).toBe(title)
+      expect(await panel.click(card)).toBe(true)
+      await waitForWebContents(app, page)
+      const opened = new WebContentsPage(app, page)
+      await opened.waitForVisible('#back')
+      expect(await opened.click('#back')).toBe(true)
+      await panel.waitForVisible('[data-testid="apps-grid"]')
+    })
+  }
 })
