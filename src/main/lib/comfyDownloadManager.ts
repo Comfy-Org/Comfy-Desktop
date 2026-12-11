@@ -11,7 +11,10 @@ import { expectedPartitionFor } from '../host/partition'
 import { downloadSessionByName, downloadSessionName } from './huggingFaceSession'
 import { TEMP_DIR_NAME } from './models'
 import { _broadcastToRenderer } from './ipc/shared'
-import { ALLOWED_EXTENSIONS, stripQueryParams } from './downloadFilename'
+import {
+  ALLOWED_EXTENSIONS,
+  stripQueryParams
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import type { ComfyTemplateInputReference } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import {
   buildExistenceCandidates,

@@ -6,7 +6,7 @@ const getDiskSpace = vi.fn(async (_dir: string) => ({ free: 1e15, total: 1e15 })
 const resolveDownloadContextById = vi.fn(async (_id: string): Promise<unknown> => null)
 const areModelsPresent = vi.fn(async (_id: string, _models: unknown[]) => false)
 
-vi.mock('./templateModels', () => ({
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph', () => ({
   resolveTemplateModelsFromJson: (json: unknown) => resolveTemplateModelsFromJson(json)
 }))
 const downloadTemplateInputAssets = vi.fn(async () => [])
