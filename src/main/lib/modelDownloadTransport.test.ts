@@ -2224,6 +2224,28 @@ describe('disk space', () => {
     expect(fs.readFileSync(stagingPathFor(finalPath), 'utf8')).toBe('01234')
   })
 
+  it('keeps the deadline when only the resumed response reveals that the file will not fit', async () => {
+    const expiresAt = Date.now() + 10_000
+    fs.mkdirSync(path.dirname(finalPath), { recursive: true })
+    fs.writeFileSync(stagingPathFor(finalPath), '01234')
+    const metaPath = stagingMetaPathFor(finalPath)
+    writeStagedMeta(metaPath, stagedMeta({ expectedSize: 0, spacePauseExpiresAt: expiresAt }))
+    freeBytes(DISK_SPACE_RESERVE_BYTES)
+    const { done } = startModelTransfer(baseOpts())
+    const response = makeResponse(206, { 'content-range': 'bytes 5-9/10' })
+    requests[0]!.emit('response', response)
+    await expect(done).resolves.toEqual({
+      outcome: 'paused',
+      spacePause: { receivedBytes: 5, totalBytes: 10, expiresAt }
+    })
+    expect(readStagedMeta(metaPath)).toMatchObject({
+      expectedSize: 10,
+      spacePauseExpiresAt: expiresAt
+    })
+    await expect(startModelTransfer(baseOpts()).done).resolves.toMatchObject({ outcome: 'paused' })
+    expect(requests).toHaveLength(1)
+  })
+
   it('preserves progress on other write errors', async () => {
     const { done } = startModelTransfer(baseOpts())
     const response = makeResponse(200, { 'content-length': '10', etag: '"v1"' })

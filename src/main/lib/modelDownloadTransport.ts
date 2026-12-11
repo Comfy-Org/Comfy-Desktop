@@ -615,13 +615,15 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       existingMeta !== null &&
       (existingMeta.url === url ||
         (knownSha256 !== undefined && existingMeta.sha256 === knownSha256))
-    const resumingSpacePause = existingMeta?.spacePauseExpiresAt !== undefined
     if (existingMeta && stagedContentMatches && fs.existsSync(stagingPath)) {
-      if (existingMeta.spacePauseExpiresAt) {
-        if (!hasSpaceToResume(stagingPath, existingMeta.expectedSize)) {
-          onDiskFull()
-          return
-        }
+      if (
+        existingMeta.spacePauseExpiresAt &&
+        !hasSpaceToResume(stagingPath, existingMeta.expectedSize)
+      ) {
+        onDiskFull()
+        return
+      }
+      if (existingMeta.spacePauseExpiresAt && existingMeta.segments) {
         delete existingMeta.spacePauseExpiresAt
         if (!writeStagedMeta(metaPath, existingMeta)) {
           onDiskFull()
@@ -891,8 +893,12 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         const shortfall = diskSpaceShortfall(stagingPath, effectiveSize)
         if (shortfall) {
           clearIdle()
-          if (isResumed && resumingSpacePause) onDiskFull()
-          else failRetaining(shortfall)
+          if (isResumed && existingMeta?.spacePauseExpiresAt) {
+            if (!existingMeta.expectedSize) {
+              writeStagedMeta(metaPath, { ...existingMeta, expectedSize: effectiveSize })
+            }
+            onDiskFull()
+          } else failRetaining(shortfall)
           return
         }
 
