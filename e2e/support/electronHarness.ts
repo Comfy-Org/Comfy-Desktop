@@ -34,6 +34,7 @@ export interface SeedOptions {
   posthogPort?: number
   installations?: SeedInstallation[]
   settings?: Record<string, unknown>
+  usePersistedSettings?: boolean
   onSetup?: (paths: { homeDir: string; appDataDir: string }) => Promise<void>
   opsFlags?: Record<string, unknown>
   profileDir?: string
@@ -288,7 +289,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
 
   let persistedSettings: Record<string, unknown> = {}
-  if (reuseDir) {
+  if (reuseDir && !options?.usePersistedSettings) {
     try {
       const parsed: unknown = JSON.parse(
         await readFile(path.join(appDataDir, 'settings.json'), 'utf-8')
@@ -304,12 +305,9 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     { ...persistedSettings, ...(options?.settings ?? {}) },
     options?.opsFlags
   )
-  if (options?.posthogPort) {
-    env['COMFY_DESKTOP_POSTHOG_HOST'] = `http://127.0.0.1:${options.posthogPort}`
-    env['COMFY_DESKTOP_POSTHOG_API_KEY'] = 'phc_desktop_e2e'
-    env['COMFY_DESKTOP_POSTHOG_ENABLED'] = '1'
-    env['POSTHOG_ENABLED'] = '1'
-  }
+  delete env['E2E_POSTHOG_PORT']
+  if (options?.usePersistedSettings) delete env['E2E_SETTINGS_SEED']
+  if (options?.posthogPort !== undefined) env['E2E_POSTHOG_PORT'] = String(options.posthogPort)
   if (seedRecords.length > 0) {
     env['E2E_INSTALLATIONS_SEED'] = JSON.stringify(seedRecords)
   }
