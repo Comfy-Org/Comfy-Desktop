@@ -5,7 +5,8 @@ export const MANAGED_BUILDS_FLAG_KEY = 'desktop_managed_builds'
 const flag = makeOpsFlag<boolean>({
   key: MANAGED_BUILDS_FLAG_KEY,
   fallback: false,
-  parse: (value) => value === true || value === 'on'
+  parse: (value) => value === true || value === 'on',
+  persist: true
 })
 
 export const initManagedBuildsFlag = flag.init
