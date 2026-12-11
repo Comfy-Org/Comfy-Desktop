@@ -9,9 +9,11 @@ import { desktopFont } from './scripts/desktop-font.mjs'
 import tailwindcss from '@tailwindcss/vite'
 
 const require = createRequire(import.meta.url)
-const { resolveDatadogReleaseVersion } = require('./scripts/datadog-release-version.cjs') as {
-  resolveDatadogReleaseVersion: (env?: NodeJS.ProcessEnv) => string
-}
+const { resolveDatadogReleaseVersion, resolveDatadogService } =
+  require('./scripts/datadog-release-version.cjs') as {
+    resolveDatadogReleaseVersion: (env?: NodeJS.ProcessEnv) => string
+    resolveDatadogService: (env?: NodeJS.ProcessEnv) => string
+  }
 
 const rendererRoot = dirname(require.resolve('@comfyorg/shell-ui/renderer/panel.html'))
 const localesRoot = dirname(require.resolve('@comfyorg/shell-ui/locales/en.json'))
@@ -63,6 +65,7 @@ function sharedRendererHtml(): Plugin {
 }
 
 process.env.VITE_DATADOG_RUM_VERSION = resolveDatadogReleaseVersion(process.env)
+process.env.VITE_DATADOG_RUM_SERVICE = resolveDatadogService(process.env)
 
 export default defineConfig({
   main: {

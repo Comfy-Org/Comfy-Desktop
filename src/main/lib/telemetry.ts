@@ -30,6 +30,7 @@ import {
   rotatePersistedAnonymousDistinctId
 } from './anonymousIdentity'
 import { normalizePostHogUserId } from './opaqueIdentifier'
+import { withFileUrlFrames } from './stackFrameFileUrls'
 import { decideTelemetryVolume, TELEMETRY_SAMPLE_RATE_PROPERTY } from './telemetryVolumePolicy'
 import type { CloudUserTier } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { SmartAppControlState } from './smartAppControl'
@@ -1491,7 +1492,7 @@ export function forwardExceptionToRenderer(context: TelemetryContext = {}, error
       safeContext['source'] ?? safeContext['forwarded_source'] ?? 'captured-exception'
     ),
     message: error?.message || 'Desktop application exception',
-    ...(error?.stack ? { stack: error.stack } : {}),
+    ...(error?.stack ? { stack: withFileUrlFrames(error.stack) } : {}),
     context: safeContext,
     skipPostHog: true
   }
