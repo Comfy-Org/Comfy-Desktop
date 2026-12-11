@@ -216,7 +216,7 @@ describe('Downloads popup layout', () => {
     expect(rect(line).right).toBeLessThanOrEqual(rect(pause).left)
   })
 
-  it('shows saved progress and the cleanup date beside Resume and Cancel on a disk pause', async () => {
+  it('shows only the low-space instruction beside Resume and Cancel', async () => {
     const wrapper = await mountPopup({
       active: [
         {
@@ -226,14 +226,14 @@ describe('Downloads popup layout', () => {
           status: 'paused',
           receivedBytes: 3 * 1024 ** 3,
           progress: 0.5,
-          spacePauseExpiresAt: new Date(2026, 11, 18).getTime()
+          pauseReason: 'disk-space'
         }
       ],
       recent: []
     })
     const row = wrapper.get('.is-paused')
-    expect(row.text()).toContain('Free up disk space to resume')
-    expect(row.text()).toContain('3.00 GB saved until Dec 18')
+    expect(row.get('.downloads-item-sub').text()).toBe('Free up disk space to resume')
+    expect(row.findAll('.downloads-item-text > span')).toHaveLength(2)
     expect(row.get('.downloads-item-resume').attributes('aria-label')).toBe('Resume')
     expect(row.get('.downloads-item-close').attributes('aria-label')).toBe('Cancel')
     for (const line of row.findAll('.downloads-item-text > span:not(.downloads-item-name)')) {

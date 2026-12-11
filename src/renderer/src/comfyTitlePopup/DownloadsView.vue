@@ -15,7 +15,7 @@ import {
   RotateCcw,
   X
 } from '@lucide/vue'
-import { fileLabel, savedUntil, statusKindClass, statusLine } from './downloadFormatters'
+import { fileLabel, statusKindClass, statusLine } from './downloadFormatters'
 import { revealInFolderKey } from '@renderer/composables/usePlatform'
 import DownloadThumbnail from './DownloadThumbnail.vue'
 import type {
@@ -23,7 +23,7 @@ import type {
   PopupDownloadsState as DownloadsState
 } from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 
 type DownloadAction =
   | { action: 'pause'; ref?: string; url: string }
@@ -247,12 +247,9 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
           >
           <span
             class="downloads-item-sub text-xs leading-3.5 text-text-muted"
-            :class="{ truncate: !d.spacePauseExpiresAt }"
+            :class="{ truncate: d.pauseReason !== 'disk-space' }"
             >{{ subtitle(d) }}</span
           >
-          <span v-if="d.spacePauseExpiresAt" class="text-xs leading-3.5 text-text-muted">{{
-            savedUntil(d, t, locale)
-          }}</span>
         </div>
         <div
           v-if="hasPauseToggle(d) || canRetry(d) || isRowClickable(d)"

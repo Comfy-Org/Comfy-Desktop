@@ -236,7 +236,7 @@ describe('disk space pauses', () => {
       const row = () => activeRows().find((entry) => entry.id === job.id)
       expect(row()).toMatchObject({
         status: 'paused',
-        spacePauseExpiresAt: expiresAt,
+        pauseReason: 'disk-space',
         receivedBytes: 75,
         progress: 0.75
       })
@@ -244,7 +244,7 @@ describe('disk space pauses', () => {
       await flush()
       await vi.advanceTimersByTimeAsync(2_000)
       expect(row()?.status).toBe('downloading')
-      expect(row()?.spacePauseExpiresAt).toBeUndefined()
+      expect(row()?.pauseReason).toBeUndefined()
       expect(removeStagedArtifacts).not.toHaveBeenCalledWith(job.savePath)
       const resumed = transfers.at(-1)!
       expect(resumed).not.toBe(first)
@@ -287,7 +287,7 @@ describe('disk space pauses', () => {
       const row = (job: typeof recent) => activeRows().find((entry) => entry.id === job.meta.jobId)
       expect(row(expired)).toBeUndefined()
       expect(removeStagedArtifacts).toHaveBeenCalledWith(expired.finalPath)
-      expect(row(recent)?.spacePauseExpiresAt).toBe(recent.meta.spacePauseExpiresAt)
+      expect(row(recent)?.pauseReason).toBe('disk-space')
       expect(mod.cancelModelDownload(cancelled.meta.jobId)).toBe(true)
       expect(removeStagedArtifacts).toHaveBeenCalledWith(cancelled.finalPath)
       replaced.meta.spacePauseExpiresAt = undefined
@@ -295,6 +295,7 @@ describe('disk space pauses', () => {
       expect(row(recent)).toBeUndefined()
       expect(removeStagedArtifacts).toHaveBeenCalledWith(recent.finalPath)
       expect(row(manual)?.status).toBe('paused')
+      expect(row(manual)?.pauseReason).toBeUndefined()
       expect(removeStagedArtifacts).not.toHaveBeenCalledWith(manual.finalPath)
       expect(removeStagedArtifacts).not.toHaveBeenCalledWith(replaced.finalPath)
     } finally {

@@ -56,7 +56,6 @@
     "thumbnailAlt": "Thumbnail of {name}",
     "statusWaiting": "Waiting…",
     "freeSpaceToResume": "Free up disk space to resume",
-    "savedUntil": "{size} saved until {date}",
     "statusPaused": "Paused · {progress}",
     "statusDownloaded": "Downloaded",
     "statusDownloadedSize": "Downloaded · {size}",
