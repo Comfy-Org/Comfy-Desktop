@@ -7,7 +7,7 @@ import type {
 import type { CatalogWorkflowLaunch } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
-import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
+import { isCloudHandoffUrl } from '../lib/trustedCloudUrl'
 import { isPlainCloudId, presetDeploymentPickInPartition } from '../cloud/deploymentPick'
 import { signInPartitionBeforeOpen } from '../cloud/deploymentSignIn'
 import { reconcileCloudViewSession } from '../auth/cloudViewSession'
@@ -551,7 +551,7 @@ function cloudDeploymentUrl(
   deploymentId: string
 ): string | null {
   const launchUrl = sourceMap[inst.sourceId]?.getLaunchCommand(inst)?.url
-  if (!launchUrl || !isTrustedCloudUrl(launchUrl)) return null
+  if (!launchUrl || !isCloudHandoffUrl(launchUrl)) return null
   return deploymentPageUrl(launchUrl, workspaceId, deploymentId)
 }
 

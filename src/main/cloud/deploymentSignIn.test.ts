@@ -184,6 +184,24 @@ describe('signInPartitionBeforeOpen', () => {
     expect(jar(HELD_WEB_SESSION_PARTITION).get('comfy_desktop_session_owner')?.value).toBe(OWNER)
   })
 
+  it('prepares sign-in only for the pinned preview among preview origins', async () => {
+    const preview = 'https://pr-42.testenvs.comfy.org'
+    vi.stubGlobal('__STAGING_CLOUD_PREVIEW_ORIGIN__', preview)
+    vi.resetModules()
+    try {
+      const { signInPartitionBeforeOpen: signInPreview } = await import('./deploymentSignIn')
+      await signInPreview('cloud-deployment-d1', 'https://pr-43.testenvs.comfy.org')
+      expect(h.loadURL).not.toHaveBeenCalled()
+
+      await signInPreview('cloud-deployment-d1', `${preview}/?workspace=ws-1&deployment=d1`)
+      expect(h.loadURL).toHaveBeenCalledExactlyOnceWith(`${preview}/api/auth/session`)
+      expect(h.reconcile).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.resetModules()
+    }
+  })
+
   it('gives a new window the session Desktop already holds, without signing in to Cloud again', async () => {
     holdSession('held-session')
 

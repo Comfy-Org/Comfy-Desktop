@@ -11,7 +11,7 @@ import {
   parseMarker
 } from '../auth/cloudViewSession/pageState'
 import { webSessionUidReaderSource } from '../auth/firebaseBridge/injectScript'
-import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
+import { isCloudHandoffUrl } from '../lib/trustedCloudUrl'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
 
 const SIGN_IN_PAGE_PATH = '/api/auth/session'
@@ -275,7 +275,7 @@ export async function signInPartitionBeforeOpen(
   pageUrl: string,
   timeoutMs: number = SIGN_IN_BEFORE_OPEN_TIMEOUT_MS
 ): Promise<PartitionSignIn> {
-  if (!isTrustedCloudUrl(pageUrl)) return { finished: Promise.resolve() }
+  if (!isCloudHandoffUrl(pageUrl)) return { finished: Promise.resolve() }
   const finished = signInPartition(partition, new URL(pageUrl).origin)
   await settledOrAfter(finished, timeoutMs)
   return { finished }

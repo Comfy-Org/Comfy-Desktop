@@ -316,14 +316,22 @@ export async function ensureExists(sourceId: string, data: Record<string, unknow
   if (added) installationEvents.emit('changed')
 }
 
-export async function enforceCloudName(): Promise<void> {
+export async function enforceCloudDefaults(previewUrl: string | null): Promise<void> {
   const updated = await enqueue(async () => {
     const all = await loadForWrite()
     const index = all.findIndex((i) => i.sourceId === CLOUD_SOURCE_ID)
     if (index === -1) return null
     const existing = all[index]!
-    if (existing.name === CLOUD_INSTALL_NAME) return null
-    all[index] = { ...existing, name: CLOUD_INSTALL_NAME } as InstallationRecord
+    if (
+      existing.name === CLOUD_INSTALL_NAME &&
+      (previewUrl === null || existing.remoteUrl === previewUrl)
+    )
+      return null
+    all[index] = {
+      ...existing,
+      name: CLOUD_INSTALL_NAME,
+      ...(previewUrl === null ? {} : { remoteUrl: previewUrl })
+    }
     await save(all)
     return all[index]!
   })

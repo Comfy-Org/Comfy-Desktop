@@ -5,7 +5,7 @@ import { holdsWebSessionScope } from '../../cloud/claims'
 import { CLOUD_CONFIG } from '../../cloud/config'
 import { getCloudSession } from '../../devplatform/session'
 import * as mainTelemetry from '../../lib/telemetry'
-import { isTrustedCloudUrl } from '../../lib/trustedCloudUrl'
+import { isCloudHandoffUrl } from '../../lib/trustedCloudUrl'
 import {
   buildPersistedUserFromCustomToken,
   type LookedUpAccount,
@@ -589,7 +589,7 @@ async function settleOnPartition(target: ViewTarget): Promise<SettledStep> {
 }
 
 function viewTargetFor(contents: WebContents): ViewTarget | null {
-  if (contents.isDestroyed() || !isTrustedCloudUrl(contents.getURL())) return null
+  if (contents.isDestroyed() || !isCloudHandoffUrl(contents.getURL())) return null
   const expected = issuerOrigin()
   const origin = currentOrigin(contents)
   if (!expected || origin !== expected) return null

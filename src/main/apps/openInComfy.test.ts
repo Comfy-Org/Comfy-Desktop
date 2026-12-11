@@ -47,6 +47,8 @@ const mocks = vi.hoisted(() => ({
   steps: [] as string[]
 }))
 
+vi.mock('../cloud/stagingPreviewProfileEntry', () => ({}))
+
 vi.mock('../host/titleOverride', async (importOriginal) => {
   const actual = await importOriginal<typeof TitleOverrideModule>()
   return {
@@ -1292,6 +1294,38 @@ describe('opening a Cloud deployment in its own window', () => {
     const window = mocks.deploymentWindows[0] as FakeWindow
     expect(window.shown).toBe(true)
     expect(window.titleBarText).toBe('Portrait studio')
+  })
+
+  it('opens a pinned Cloud preview deployment in its own signed-in window', async () => {
+    const preview = 'https://pr-42.testenvs.comfy.org'
+    vi.stubGlobal('__STAGING_CLOUD_PREVIEW_ORIGIN__', preview)
+    vi.resetModules()
+    try {
+      const {
+        openCloudDeployment: openPreviewDeployment,
+        setCloudDeploymentWindowOpener: setPreviewWindowOpener
+      } = await import('./openInComfy')
+      setPreviewWindowOpener(mocks.openDeploymentWindow)
+      mocks.launchUrl = preview
+      runCloud(CLOUD.id)
+      const cloud = windowFor(CLOUD.id, preview)
+      const partition = 'cloud-deployment-d1'
+      const pageUrl = `${preview}/?workspace=ws-1&deployment=d1`
+
+      expect(await openPreviewDeployment('ws-1', 'd1')).toBe(true)
+      expect(mocks.presetPick).toHaveBeenCalledExactlyOnceWith(partition, pageUrl, 'ws-1', 'd1')
+      expect(mocks.signInBeforeOpen).toHaveBeenCalledExactlyOnceWith(partition, pageUrl)
+      expect(mocks.openDeploymentWindow).toHaveBeenCalledExactlyOnceWith({
+        installation: CLOUD,
+        comfyUrl: pageUrl,
+        deploymentId: 'd1',
+        partition
+      })
+      expect(cloud.reloads).toEqual([])
+    } finally {
+      vi.unstubAllGlobals()
+      vi.resetModules()
+    }
   })
 
   it("signs the window in again once a sign-in that outlasted the wait finishes, so it isn't left signed out", async () => {

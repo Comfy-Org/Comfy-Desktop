@@ -714,7 +714,7 @@ describe('installations.hasNameConflict', () => {
   })
 })
 
-describe('installations.enforceCloudName', () => {
+describe('installations.enforceCloudDefaults', () => {
   it('resets a renamed Cloud entry back to the canonical name', async () => {
     const installations = await loadInstallations()
     const cloud = await installations.add({
@@ -723,7 +723,7 @@ describe('installations.enforceCloudName', () => {
       sourceId: installations.CLOUD_SOURCE_ID,
       status: 'installed'
     })
-    await installations.enforceCloudName()
+    await installations.enforceCloudDefaults(null)
     const rec = (await installations.list()).find((r) => r.id === cloud.id)!
     expect(rec.name).toBe(installations.CLOUD_INSTALL_NAME)
   })
@@ -736,9 +736,26 @@ describe('installations.enforceCloudName', () => {
       sourceId: installations.CLOUD_SOURCE_ID,
       status: 'installed'
     })
-    await installations.enforceCloudName()
+    await installations.enforceCloudDefaults(null)
     const rec = (await installations.list()).find((r) => r.id === cloud.id)!
     expect(rec.name).toBe(installations.CLOUD_INSTALL_NAME)
+  })
+
+  it('corrects a stored Cloud destination in a staging preview', async () => {
+    const installations = await loadInstallations()
+    const previewUrl = 'https://pr-42.testenvs.comfy.org/'
+    const cloud = await installations.add({
+      name: installations.CLOUD_INSTALL_NAME,
+      sourceId: installations.CLOUD_SOURCE_ID,
+      remoteUrl: 'https://cloud.comfy.org/',
+      status: 'installed'
+    })
+
+    await installations.enforceCloudDefaults(null)
+    expect((await installations.get(cloud.id))?.remoteUrl).toBe('https://cloud.comfy.org/')
+
+    await installations.enforceCloudDefaults(previewUrl)
+    expect((await installations.get(cloud.id))?.remoteUrl).toBe(previewUrl)
   })
 
   it('does not touch non-Cloud installs', async () => {
@@ -749,14 +766,14 @@ describe('installations.enforceCloudName', () => {
       sourceId: 'standalone',
       status: 'installed'
     })
-    await installations.enforceCloudName()
+    await installations.enforceCloudDefaults(null)
     const rec = (await installations.list()).find((r) => r.id === local.id)!
     expect(rec.name).toBe('My Local')
   })
 
   it('is a no-op when there is no Cloud entry', async () => {
     const installations = await loadInstallations()
-    await expect(installations.enforceCloudName()).resolves.toBeUndefined()
+    await expect(installations.enforceCloudDefaults(null)).resolves.toBeUndefined()
   })
 })
 
