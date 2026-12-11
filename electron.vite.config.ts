@@ -9,7 +9,8 @@ import { desktopFont } from './scripts/desktop-font.mjs'
 import tailwindcss from '@tailwindcss/vite'
 import {
   stagingCloudPreviewOrigin,
-  stagingPreviewPlatformApiOrigin
+  stagingPreviewPlatformApiOrigin,
+  stagingPreviewPlatformWebOrigin
 } from './src/main/cloud/previewOrigin'
 
 const require = createRequire(import.meta.url)
@@ -137,13 +138,18 @@ export default defineConfig(({ command, mode }) => {
     previewOrigin,
     process.env.COMFY_DESKTOP_STAGING_PREVIEW_PLATFORM_API_ORIGIN
   )
+  const platformWebOrigin = stagingPreviewPlatformWebOrigin(
+    platformApiOrigin,
+    process.env.COMFY_PLATFORM_WEB_BASE_URL
+  )
   return {
     ...config,
     main: {
       ...config.main,
       define: {
         __STAGING_CLOUD_PREVIEW_ORIGIN__: JSON.stringify(previewOrigin),
-        __STAGING_PREVIEW_PLATFORM_API_ORIGIN__: JSON.stringify(platformApiOrigin)
+        __STAGING_PREVIEW_PLATFORM_API_ORIGIN__: JSON.stringify(platformApiOrigin),
+        __STAGING_PREVIEW_PLATFORM_WEB_ORIGIN__: JSON.stringify(platformWebOrigin)
       }
     }
   }

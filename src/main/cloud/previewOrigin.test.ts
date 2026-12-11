@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { stagingCloudPreviewOrigin, stagingPreviewPlatformApiOrigin } from './previewOrigin'
+import {
+  stagingCloudPreviewOrigin,
+  stagingPreviewPlatformApiOrigin,
+  stagingPreviewPlatformWebOrigin
+} from './previewOrigin'
 
 const FRONTEND_PREVIEW = 'https://fe-pr-25330.testenvs.comfy.org'
 const STACK_PREVIEW = 'https://pr-42.testenvs.comfy.org'
@@ -76,6 +80,39 @@ describe('staging Cloud preview', () => {
       expect(DEPLOY_BASE_URL).toBe(`${origin}/deploy`)
     }
   )
+
+  it.each([
+    ['https://stagingplatformapi.comfy.org', undefined, 'https://stagingplatform.comfy.org'],
+    [STACK_PREVIEW, STACK_PREVIEW, STACK_PREVIEW]
+  ])('keeps Platform links with the pinned %s API', async (api, override, expected) => {
+    const website = stagingPreviewPlatformWebOrigin(api, override)
+    vi.stubGlobal('__STAGING_PREVIEW_PLATFORM_WEB_ORIGIN__', website)
+    vi.stubEnv('COMFY_PLATFORM_WEB_BASE_URL', 'https://platform.comfy.org')
+    const { PLATFORM_WEB_BASE_URL } = await import('../devplatform/config')
+
+    expect(PLATFORM_WEB_BASE_URL).toBe(expected)
+  })
+
+  it.each([
+    ['https://stagingplatformapi.comfy.org', 'https://platform.comfy.org'],
+    [STACK_PREVIEW, undefined],
+    [STACK_PREVIEW, 'https://stagingplatform.comfy.org'],
+    [STACK_PREVIEW, 'https://pr-99.testenvs.comfy.org']
+  ])('rejects %s paired with website %s', (api, website) => {
+    expect(() => stagingPreviewPlatformWebOrigin(api, website)).toThrow(
+      'COMFY_PLATFORM_WEB_BASE_URL'
+    )
+  })
+
+  it('continues to honor the runtime Platform website for a regular app', async () => {
+    vi.stubGlobal(
+      '__STAGING_PREVIEW_PLATFORM_WEB_ORIGIN__',
+      stagingPreviewPlatformWebOrigin(null, STACK_PREVIEW)
+    )
+    vi.stubEnv('COMFY_PLATFORM_WEB_BASE_URL', 'https://platform.comfy.org')
+    const { PLATFORM_WEB_BASE_URL } = await import('../devplatform/config')
+    expect(PLATFORM_WEB_BASE_URL).toBe('https://platform.comfy.org')
+  })
 
   it('omits the staging platform API origin when building a regular app', () => {
     expect(stagingPreviewPlatformApiOrigin(null, 'https://stagingplatformapi.comfy.org')).toBeNull()

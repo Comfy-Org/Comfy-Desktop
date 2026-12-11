@@ -213,7 +213,7 @@ pnpm exec electron-vite build --mode staging-preview
 pnpm exec electron .
 ```
 
-The Platform API must accept the preview's OAuth issuer and serve that workspace through `/builder` and `/deploy`. Use the staging gateway for compatible staging-backed workspaces. Use the pinned preview origin when that preview serves both routes itself. Desktop rejects a missing or production Platform API at build time.
+The Platform API must accept the preview's OAuth issuer and serve that workspace through `/builder` and `/deploy`. The staging gateway pairs with the staging Platform website for drafts and Builds links. If the pinned preview serves both API routes and the Platform website, set `COMFY_PLATFORM_WEB_BASE_URL` to that same preview origin at build time. Desktop rejects missing API configuration or a mismatched website.
 
 ## Data &amp; Troubleshooting
 

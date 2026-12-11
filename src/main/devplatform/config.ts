@@ -21,8 +21,14 @@ export const DEPLOY_BASE_URL = previewPlatformApiOrigin
 export const CLOUD_WEB_BASE_URL =
   STAGING_CLOUD_PREVIEW_ORIGIN ?? (process.env.COMFY_CLOUD_WEB_BASE_URL || PROD_CLOUD_WEB_BASE_URL)
 
+const previewPlatformWebOrigin =
+  typeof __STAGING_PREVIEW_PLATFORM_WEB_ORIGIN__ === 'undefined'
+    ? null
+    : __STAGING_PREVIEW_PLATFORM_WEB_ORIGIN__
+
 export const PLATFORM_WEB_BASE_URL =
-  process.env.COMFY_PLATFORM_WEB_BASE_URL || PROD_PLATFORM_WEB_BASE_URL
+  previewPlatformWebOrigin ??
+  (process.env.COMFY_PLATFORM_WEB_BASE_URL || PROD_PLATFORM_WEB_BASE_URL)
 
 export {
   PLATFORM_SETTINGS_PATHS,
