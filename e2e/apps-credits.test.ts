@@ -18,7 +18,7 @@ test('Video Generator retries the same inputs after adding credits @macos', asyn
   const submissions: string[] = []
   const users: unknown[] = []
   let funded = false
-  let accepted = false
+  const result = await readFile(path.join(root, '../e2e/assets/plain_video.mp4'))
   const cloud = new FakeCloud(async (req, res, { pathname }) => {
     if (pathname === '/v1/deployments') {
       reply(res, 200, { deployments: [] })
@@ -65,8 +65,17 @@ test('Video Generator retries the same inputs after adding credits @macos', asyn
       if (funded) reply(res, 200, { prompt_id: 'retry' })
       else reply(res, 402, { error: { reason: 'no_funds' } })
     } else if (pathname === '/api/jobs/retry') {
-      accepted = true
-      reply(res, 200, { status: 'in_progress' })
+      reply(res, 200, { status: 'completed', outputs_count: 1 })
+    } else if (pathname === '/api/history_v2/retry') {
+      reply(res, 200, {
+        retry: {
+          status: { completed: true },
+          outputs: { save: { videos: [{ filename: 'retry.mp4', type: 'output' }] } }
+        }
+      })
+    } else if (pathname === '/api/view') {
+      res.writeHead(200, { 'content-type': 'video/mp4' })
+      res.end(result)
     } else return false
     return true
   })
@@ -131,7 +140,7 @@ test('Video Generator retries the same inputs after adding credits @macos', asyn
       ).toEqual(['Balloon over bay', '4769'])
       expect(submissions).toHaveLength(1)
       await run()
-      await expect.poll(() => accepted, wait).toBe(true)
+      await expect.poll(() => app.exists('#feed video'), wait).toBe(true)
       expect(submissions).toHaveLength(2)
       const graphs = submissions.map((body) => JSON.parse(body).prompt)
       expect(graphs[1]).toEqual(graphs[0])
