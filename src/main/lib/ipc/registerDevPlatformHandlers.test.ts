@@ -54,11 +54,18 @@ const mocks = vi.hoisted(() => ({
   creditBalanceAuthChanged: vi.fn(),
   cloudAuthChanged: vi.fn(),
   reconcileCloudViewSession: vi.fn(async () => {}),
+  forgetHeldSignIn: vi.fn(),
+  forgetHeldWebSessions: vi.fn(async () => {}),
   emitTelemetry: vi.fn()
 }))
 
 vi.mock('../../auth/cloudViewSession', () => ({
-  reconcileCloudViewSession: mocks.reconcileCloudViewSession
+  reconcileCloudViewSession: mocks.reconcileCloudViewSession,
+  forgetHeldSignInNotForDesktopUser: mocks.forgetHeldSignIn
+}))
+
+vi.mock('../../cloud/deploymentSignIn', () => ({
+  forgetHeldWebSessionsNotForDesktopUser: mocks.forgetHeldWebSessions
 }))
 
 vi.mock('../cloudAuthEvents', () => ({
@@ -503,6 +510,13 @@ describe('registerDevPlatformHandlers', () => {
 
     await handler('comfybuilder:signOut')({})
     expect(mocks.cloudAuthChanged).toHaveBeenCalledTimes(2)
+  })
+
+  it("drops deployment windows' kept Cloud sign-in when the Desktop account changes", async () => {
+    await handler('comfybuilder:signOut')({})
+
+    expect(mocks.forgetHeldSignIn).toHaveBeenCalledTimes(1)
+    expect(mocks.forgetHeldWebSessions).toHaveBeenCalledTimes(1)
   })
 
   it('signOut clears the session and broadcasts signed-out', async () => {
