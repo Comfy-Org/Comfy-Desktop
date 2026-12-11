@@ -15,6 +15,7 @@ import {
   uninstallFromBuildsTileMenu
 } from './support/chooserHelpers'
 import { getIpcInvocations } from './support/devHooks'
+import { waitForAppExit } from './support/electronHarness'
 import { byTestId, TID } from './support/testIds'
 
 interface PostHogEvent {
@@ -434,8 +435,13 @@ test('first use sends nothing before consent, then the decision, the setup funne
         expect(await ctx.panel.click('[data-testid="config-discard-changes"]')).toBe(true)
         await ctx.panel.waitForVisible(SETUP_SCREEN, { timeout: 10_000 })
         await expect
-          .poll(() => capturedInMain(ctx, FIRST_USE_STEP_VIEWED), { timeout: 15_000 })
-          .toBeGreaterThan(0)
+          .poll(() => eventsNamed(collector.events, FIRST_USE_STEP_VIEWED), { timeout: 15_000 })
+          .toHaveLength(1)
+      })
+
+      await test.step('Quit Desktop and let the session drain before harness cleanup', async () => {
+        await ctx.app.evaluate(({ app }) => app.quit())
+        await waitForAppExit(ctx.app)
       })
     } finally {
       await ctx.cleanup()
