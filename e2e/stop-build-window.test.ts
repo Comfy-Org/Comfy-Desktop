@@ -36,7 +36,7 @@ async function revealStopMenuButton(selector: string): Promise<void> {
     return ctx.panel.evaluate<{ offset: number; direction: 'previous' | 'next' | null }>(`(() => {
       const button = document.querySelector(${JSON.stringify(selector)})
       const row = button?.closest('[data-testid="home-builds-row"]')
-      if (!row) return { offset: 0, direction: null }
+      if (!row) throw new Error('The Stop menu button is missing from the Builds carousel')
       const buttonBounds = button.getBoundingClientRect()
       const rowBounds = row.getBoundingClientRect()
       const center = buttonBounds.left + buttonBounds.width / 2
@@ -64,8 +64,15 @@ async function revealStopMenuButton(selector: string): Promise<void> {
 }
 
 async function openStopConfirmation(): Promise<void> {
-  const button = `${card(STOPPED_ID)} [data-testid="home-build-more"]`
-  await revealStopMenuButton(button)
+  const target = card(STOPPED_ID)
+  const button = `${target} [data-testid="home-build-more"]`
+  if (await ctx.panel.exists('[data-testid="home-builds-row"]')) {
+    await revealStopMenuButton(button)
+  } else {
+    await ctx.panel.evaluate(
+      `document.querySelector('${target}')?.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'instant' })`
+    )
+  }
   expect(await ctx.panel.click(button)).toBe(true)
   await ctx.panel.waitForVisible('[data-testid="build-menu-stop"]')
   expect(await ctx.panel.click('[data-testid="build-menu-stop"]')).toBe(true)
