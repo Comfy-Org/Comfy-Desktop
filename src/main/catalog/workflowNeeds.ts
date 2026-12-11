@@ -206,12 +206,6 @@ function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-export {
-  catalogWorkflow3dInputs,
-  catalogWorkflowInputs,
-  catalogWorkflowModels
-} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
-
 export async function knownDownloadBytes(files: readonly { url: string }[]): Promise<number> {
   const known = await Promise.all(files.slice(0, MAX_SIZE_LOOKUPS).map(({ url }) => sizeOf(url)))
   return known.reduce<number>((total, bytes) => total + (bytes ?? 0), 0)

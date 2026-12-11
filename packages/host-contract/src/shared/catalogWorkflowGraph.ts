@@ -22,10 +22,12 @@ interface RawModel {
 
 export const ALLOWED_EXTENSIONS = ['.safetensors', '.sft', '.ckpt', '.pth', '.pt']
 
-export const TEMPLATE_INPUT_BASE =
-  'https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main/input'
+export const RAW_TEMPLATES_REPO =
+  'https://raw.githubusercontent.com/Comfy-Org/workflow_templates/main'
 
-export const INACTIVE_NODE_MODES: ReadonlySet<unknown> = new Set([2, 4])
+export const TEMPLATE_INPUT_BASE = `${RAW_TEMPLATES_REPO}/input`
+
+const INACTIVE_NODE_MODES: ReadonlySet<unknown> = new Set([2, 4])
 
 const ALLOWED_HOSTS = ['huggingface.co', 'civitai.com', 'civitai.red']
 

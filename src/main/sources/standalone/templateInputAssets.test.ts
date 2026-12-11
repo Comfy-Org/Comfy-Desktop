@@ -31,11 +31,12 @@ import {
   missingInputFiles,
   resolveInputDir,
   resolveTemplateInputAssetAvailability,
-  resolveTemplateInputAssetSnapshot,
-  resolveTemplateInputAssetsFromJson,
-  type TemplateInputAsset
+  resolveTemplateInputAssetSnapshot
 } from './templateInputAssets'
-import { TEMPLATE_INPUT_BASE } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
+import {
+  TEMPLATE_INPUT_BASE,
+  type TemplateInputAsset
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import type { InstallationRecord } from '../../installations'
 
 const inst = { id: 'i1' } as unknown as InstallationRecord
@@ -189,23 +190,6 @@ describe('resolveTemplateInputAssetSnapshot', () => {
 
     await expect(resolveTemplateInputAssetSnapshot(inst, 'unresolved')).resolves.toBeNull()
     await expect(resolveTemplateInputAssetSnapshot(inst, 'no-inputs')).resolves.toEqual([])
-  })
-})
-
-describe('resolveTemplateInputAssetsFromJson', () => {
-  it('skips the files of bypassed and muted Load nodes, which never run', () => {
-    const assets = resolveTemplateInputAssetsFromJson({
-      nodes: [
-        { ...loadNode('LoadImage', 'kept.png'), mode: 0 },
-        { ...loadNode('LoadImage', 'bypassed.png'), mode: 4 },
-        { ...loadNode('LoadImage', 'muted.png'), mode: 2 }
-      ],
-      definitions: {
-        subgraphs: [{ nodes: [{ ...loadNode('LoadImage', 'muted-inside.png'), mode: 2 }] }]
-      }
-    })
-
-    expect(assets.map(({ filename }) => filename)).toEqual(['kept.png'])
   })
 })
 

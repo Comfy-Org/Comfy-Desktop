@@ -16,12 +16,6 @@ import {
   type TemplateInputAsset
 } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 
-export {
-  INACTIVE_NODE_MODES,
-  resolveTemplateInputAssetsFromJson,
-  type TemplateInputAsset
-} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
-
 const SNAPSHOT_TTL_MS = 30_000
 const snapshotCache = new Map<
   string,

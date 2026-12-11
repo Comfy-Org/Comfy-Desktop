@@ -6,12 +6,6 @@ import { fetchJSON } from '../../lib/fetch'
 import { RAW_TEMPLATES_BASE } from './curatedTemplates'
 import type { InstallationRecord } from '../../installations'
 
-export {
-  resolveTemplateModelsFromJson,
-  sanitizeModelPath,
-  type TemplateModelDownload
-} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
-
 const RAW_TEMPLATES_REMOTE_BASE = RAW_TEMPLATES_BASE
 
 const TEMPLATE_PACKAGE_DIRS = [
