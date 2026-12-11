@@ -13,6 +13,7 @@ vi.mock('../lib/openExternal', () => ({ openExternalUrl }))
 vi.mock('./loopback', () => ({ startLoopbackListener }))
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.clearAllMocks()
   vi.unstubAllGlobals()
   vi.resetModules()
@@ -72,6 +73,29 @@ describe('staging preview OAuth', () => {
       vi.stubGlobal('fetch', fetchDiscovery)
 
       await expect(signIn({ signal: controller.signal })).rejects.toBe(reason)
+      expect(startLoopbackListener).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(['timeout', 'network'] as const)(
+    'reports %s when the discovery body cannot be read',
+    async (reason) => {
+      vi.stubGlobal('__STAGING_CLOUD_PREVIEW_ORIGIN__', PREVIEW)
+      const timeout = new AbortController()
+      vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal)
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => {
+            if (reason === 'timeout') timeout.abort()
+            throw new TypeError('Discovery response was interrupted')
+          }
+        })
+      )
+      const { signIn } = await import('./oauth')
+
+      await expect(signIn()).rejects.toMatchObject({ reason })
       expect(startLoopbackListener).not.toHaveBeenCalled()
     }
   )

@@ -67,18 +67,29 @@ async function verifyStagingPreviewIssuer(
   }
 
   const timeout = AbortSignal.timeout(TOKEN_REQUEST_TIMEOUT_MS)
-  const response = await fetch(`${issuer}/.well-known/oauth-authorization-server`, {
-    redirect: 'error',
-    signal: signal ? AbortSignal.any([timeout, signal]) : timeout
-  }).catch((cause: unknown) => {
+  const reportDiscoveryFailure = (cause: unknown): never => {
     signal?.throwIfAborted()
     throw new SignInFailure(
       'Could not verify the staging preview OAuth issuer',
       timeout.aborted ? 'timeout' : 'network',
       { cause }
     )
+  }
+  const response = await fetch(`${issuer}/.well-known/oauth-authorization-server`, {
+    redirect: 'error',
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout
+  }).catch(reportDiscoveryFailure)
+  signal?.throwIfAborted()
+  if (!response.ok) {
+    throw new SignInFailure(
+      `Staging preview OAuth discovery returned HTTP ${response.status}`,
+      'server_error'
+    )
+  }
+  const metadata: unknown = await response.json().catch((cause: unknown) => {
+    if (cause instanceof SyntaxError && !timeout.aborted && !signal?.aborted) return null
+    return reportDiscoveryFailure(cause)
   })
-  const metadata: unknown = response.ok ? await response.json().catch(() => null) : null
   signal?.throwIfAborted()
   const expected = { issuer, authorization_endpoint: authorizeUrl, token_endpoint: tokenUrl }
   if (

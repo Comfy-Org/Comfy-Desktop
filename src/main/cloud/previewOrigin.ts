@@ -7,3 +7,16 @@ export function stagingCloudPreviewOrigin(mode: string, origin: string | undefin
   }
   return origin
 }
+
+export function stagingPreviewPlatformApiOrigin(
+  previewOrigin: string | null,
+  origin: string | undefined
+): string | null {
+  if (!previewOrigin) return null
+  if (origin !== 'https://stagingplatformapi.comfy.org' && origin !== previewOrigin) {
+    throw new Error(
+      'COMFY_DESKTOP_STAGING_PREVIEW_PLATFORM_API_ORIGIN must be the staging Platform API or the pinned Cloud preview HTTPS origin'
+    )
+  }
+  return origin
+}

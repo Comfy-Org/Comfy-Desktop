@@ -42,6 +42,8 @@ const mocks = vi.hoisted(() => ({
   steps: [] as string[]
 }))
 
+vi.mock('../cloud/stagingPreviewProfileEntry', () => ({}))
+
 vi.mock('../host/buildNavigator', () => ({
   navigatorFor: () => ({ open: mocks.navigatorOpen })
 }))
@@ -215,11 +217,11 @@ function runLocal(id: string, port: number, mode = 'console'): void {
   mocks.sessions.set(id, { port, proc: null, mode, startedAt: launchCount })
 }
 
-function runCloud(id: string): void {
+function runCloud(id: string, url = CLOUD_URL): void {
   launchCount += 1
   mocks.sessions.set(id, {
     port: 0,
-    url: CLOUD_URL,
+    url,
     proc: null,
     mode: 'window',
     startedAt: launchCount
@@ -1252,6 +1254,26 @@ describe('opening a Cloud deployment in the Comfy Cloud window', () => {
     expect(mocks.navigatorOpen).toHaveBeenCalledExactlyOnceWith(
       `${CLOUD_URL}?workspace=ws-2&deployment=d1`
     )
+  })
+
+  it('opens a deployment inside the already-running pinned Cloud preview', async () => {
+    const preview = 'https://pr-42.testenvs.comfy.org'
+    vi.stubGlobal('__STAGING_CLOUD_PREVIEW_ORIGIN__', preview)
+    vi.resetModules()
+    try {
+      const { openCloudDeployment: openPreviewDeployment } = await import('./openInComfy')
+      mocks.records.push(CLOUD)
+      runCloud(CLOUD.id, preview)
+      windowFor(CLOUD.id, preview)
+
+      expect(await openPreviewDeployment('ws-2', 'd1')).toBe(true)
+      expect(mocks.navigatorOpen).toHaveBeenCalledExactlyOnceWith(
+        `${preview}/?workspace=ws-2&deployment=d1`
+      )
+    } finally {
+      vi.unstubAllGlobals()
+      vi.resetModules()
+    }
   })
 
   it('remembers the pick it made in an open window, so a plain Cloud open can undo it', async () => {

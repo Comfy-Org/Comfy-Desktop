@@ -7,7 +7,10 @@ import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import { desktopFont } from './scripts/desktop-font.mjs'
 import tailwindcss from '@tailwindcss/vite'
-import { stagingCloudPreviewOrigin } from './src/main/cloud/previewOrigin'
+import {
+  stagingCloudPreviewOrigin,
+  stagingPreviewPlatformApiOrigin
+} from './src/main/cloud/previewOrigin'
 
 const require = createRequire(import.meta.url)
 const { resolveDatadogReleaseVersion } = require('./scripts/datadog-release-version.cjs') as {
@@ -125,16 +128,23 @@ const config = defineConfig({
   }
 })
 
-export default defineConfig(({ command, mode }) => ({
-  ...config,
-  main: {
-    ...config.main,
-    define: {
-      __STAGING_CLOUD_PREVIEW_ORIGIN__: JSON.stringify(
-        command === 'build'
-          ? stagingCloudPreviewOrigin(mode, process.env.COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN)
-          : null
-      )
+export default defineConfig(({ command, mode }) => {
+  const previewOrigin =
+    command === 'build'
+      ? stagingCloudPreviewOrigin(mode, process.env.COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN)
+      : null
+  const platformApiOrigin = stagingPreviewPlatformApiOrigin(
+    previewOrigin,
+    process.env.COMFY_DESKTOP_STAGING_PREVIEW_PLATFORM_API_ORIGIN
+  )
+  return {
+    ...config,
+    main: {
+      ...config.main,
+      define: {
+        __STAGING_CLOUD_PREVIEW_ORIGIN__: JSON.stringify(previewOrigin),
+        __STAGING_PREVIEW_PLATFORM_API_ORIGIN__: JSON.stringify(platformApiOrigin)
+      }
     }
   }
-}))
+})

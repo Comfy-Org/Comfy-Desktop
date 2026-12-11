@@ -8,7 +8,7 @@ import type { CatalogWorkflowLaunch } from '@comfyorg/desktop-host-contract/src/
 import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
 import { navigatorFor } from '../host/buildNavigator'
-import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
+import { isCloudHandoffUrl } from '../lib/trustedCloudUrl'
 import {
   presetCloudDeploymentPick,
   rememberDesktopDeploymentPick,
@@ -719,7 +719,7 @@ async function openCloudDeploymentNow(
     const session = _runningSessions.get(inst.id)
     const launchUrl = session?.url
     if (!launchUrl) return false
-    if (!isTrustedCloudUrl(launchUrl)) return launchedAtDeployment
+    if (!isCloudHandoffUrl(launchUrl)) return launchedAtDeployment
     if (!launchedAtDeployment)
       return await openDeploymentInCloudWindow(
         inst,

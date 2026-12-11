@@ -4,3 +4,4 @@ interface ImportMetaEnv {
 }
 
 declare const __STAGING_CLOUD_PREVIEW_ORIGIN__: string | null
+declare const __STAGING_PREVIEW_PLATFORM_API_ORIGIN__: string | null

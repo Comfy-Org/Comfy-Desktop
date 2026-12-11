@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { stagingCloudPreviewOrigin } from './previewOrigin'
+import { stagingCloudPreviewOrigin, stagingPreviewPlatformApiOrigin } from './previewOrigin'
 
 const FRONTEND_PREVIEW = 'https://fe-pr-25330.testenvs.comfy.org'
 const STACK_PREVIEW = 'https://pr-42.testenvs.comfy.org'
@@ -49,6 +49,37 @@ describe('staging Cloud preview', () => {
       expect(isTrustedCloudUrl(origin)).toBe(false)
     }
   )
+
+  it.each([
+    undefined,
+    'https://platformapi.comfy.org',
+    'https://stagingplatformapi.comfy.org/builder',
+    'https://pr-99.testenvs.comfy.org'
+  ])('rejects %s as the staging platform API origin', (origin) => {
+    expect(() => stagingPreviewPlatformApiOrigin(STACK_PREVIEW, origin)).toThrow(
+      'COMFY_DESKTOP_STAGING_PREVIEW_PLATFORM_API_ORIGIN'
+    )
+  })
+
+  it.each(['https://stagingplatformapi.comfy.org', STACK_PREVIEW])(
+    'binds both managed API clients to %s for a preview build',
+    async (origin) => {
+      vi.stubGlobal('__STAGING_CLOUD_PREVIEW_ORIGIN__', STACK_PREVIEW)
+      vi.stubGlobal(
+        '__STAGING_PREVIEW_PLATFORM_API_ORIGIN__',
+        stagingPreviewPlatformApiOrigin(STACK_PREVIEW, origin)
+      )
+      vi.stubEnv('COMFY_BUILDER_BASE_URL', 'https://platformapi.comfy.org/builder')
+      vi.stubEnv('COMFY_DEPLOY_BASE_URL', 'https://platformapi.comfy.org/deploy')
+      const { BUILDER_BASE_URL, DEPLOY_BASE_URL } = await import('../devplatform/config')
+      expect(BUILDER_BASE_URL).toBe(`${origin}/builder`)
+      expect(DEPLOY_BASE_URL).toBe(`${origin}/deploy`)
+    }
+  )
+
+  it('omits the staging platform API origin when building a regular app', () => {
+    expect(stagingPreviewPlatformApiOrigin(null, 'https://stagingplatformapi.comfy.org')).toBeNull()
+  })
 
   it('does not enable preview handoff from the runtime OAuth override alone', async () => {
     vi.stubEnv('COMFY_CLOUD_ISSUER', FRONTEND_PREVIEW)
