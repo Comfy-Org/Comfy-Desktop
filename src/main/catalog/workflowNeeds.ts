@@ -5,19 +5,21 @@ import type {
   CatalogWorkflowNeeds
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { usableLocalBuilds } from '../apps/localBuild'
-import { gatedRepoUrl, isTrustedHuggingFaceUrl } from '../lib/huggingFaceGate'
+import {
+  gatedRepoUrl,
+  huggingFaceFileListing,
+  isTrustedHuggingFaceUrl
+} from '../lib/huggingFaceGate'
 import { huggingFaceSession } from '../lib/huggingFaceSession'
 import { missingModelFiles } from '../lib/modelDownloadPaths'
+import { missingInputFiles } from '../sources/standalone/templateInputAssets'
 import {
-  resolveTemplateModelsFromJson,
+  catalogWorkflow3dInputs,
+  catalogWorkflowInputs,
+  catalogWorkflowModels,
+  type TemplateInputAsset,
   type TemplateModelDownload
-} from '../sources/standalone/templateModels'
-import {
-  INACTIVE_NODE_MODES,
-  missingInputFiles,
-  resolveTemplateInputAssetsFromJson,
-  type TemplateInputAsset
-} from '../sources/standalone/templateInputAssets'
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import { fetchEditorGraph } from './editorGraph'
 import { listedWorkflow } from './workflows'
 
@@ -64,7 +66,7 @@ function lookUpCredentials(
     : { credentials: 'omit' }
 }
 
-function lookUpFile(url: string): Promise<FileLookup> {
+function askAboutFile(url: string): Promise<FileLookup> {
   return new Promise((resolve) => {
     let request: Electron.ClientRequest | null = null
     let hopsLeft = MAX_SIZE_HOPS
@@ -104,6 +106,52 @@ function lookUpFile(url: string): Promise<FileLookup> {
   })
 }
 
+const MAX_LISTING_PAGES = 10
+
+function listedSize(entry: unknown): number | null {
+  const size = isRecord(entry) ? entry.size : undefined
+  return typeof size === 'number' && Number.isSafeInteger(size) && size > 0 ? size : null
+}
+
+function nextListingPage(link: string | null, page: string): string | null {
+  const next = link?.split(',').find((part) => /;\s*rel="?next"?/.test(part))
+  const target = next?.match(/<([^>]+)>/)?.[1]
+  if (target === undefined) return null
+  try {
+    const url = new URL(target, page).href
+    return isTrustedHuggingFaceUrl(url) ? url : null
+  } catch {
+    return null
+  }
+}
+
+async function gatedFileSize(url: string): Promise<number | null> {
+  const listing = huggingFaceFileListing(url)
+  if (!listing) return null
+  const signal = AbortSignal.timeout(SIZE_TIMEOUT_MS)
+  let page: string | null = listing.url
+  try {
+    for (let asked = 0; page !== null && asked < MAX_LISTING_PAGES; asked += 1) {
+      const response = await net.fetch(page, { credentials: 'omit', signal })
+      if (!response.ok) return null
+      const entries: unknown = await response.json()
+      if (!Array.isArray(entries)) return null
+      const entry: unknown = entries.find((item) => isRecord(item) && item.path === listing.path)
+      if (entry !== undefined) return listedSize(entry)
+      page = nextListingPage(response.headers.get('link'), page)
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+async function lookUpFile(url: string): Promise<FileLookup> {
+  const found = await askAboutFile(url)
+  if (found.gatedRepoUrl === null || found.sizeBytes !== null) return found
+  return { ...found, sizeBytes: await gatedFileSize(url) }
+}
+
 function lookUp(url: string): Promise<FileLookup> {
   const known = lookups.get(url)
   if (known) return known
@@ -113,7 +161,7 @@ function lookUp(url: string): Promise<FileLookup> {
     settledLookups.add(lookup)
     if (lookups.get(url) !== lookup) return
     if (gated !== null) gatedUrls.add(url)
-    if (sizeBytes !== null) return
+    if (sizeBytes !== null && gated === null) return
     const forget = setTimeout(() => {
       if (lookups.get(url) !== lookup) return
       lookups.delete(url)
@@ -156,60 +204,6 @@ type JsonRecord = Record<string, unknown>
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function selectedNames(node: JsonRecord): Set<string> {
-  const values = Array.isArray(node.widgets_values)
-    ? node.widgets_values
-    : isRecord(node.widgets_values)
-      ? Object.values(node.widgets_values)
-      : []
-  return new Set(
-    values.filter((value): value is string => typeof value === 'string' && value.trim() !== '')
-  )
-}
-
-function declaredModels(holder: unknown): (JsonRecord & { name: string })[] {
-  const models = isRecord(holder) ? holder.models : undefined
-  return Array.isArray(models)
-    ? models.filter(
-        (model): model is JsonRecord & { name: string } =>
-          isRecord(model) && typeof model.name === 'string'
-      )
-    : []
-}
-
-function activeNodes(graph: JsonRecord): JsonRecord[] {
-  const subgraphs = isRecord(graph.definitions) ? graph.definitions.subgraphs : undefined
-  return [graph, ...(Array.isArray(subgraphs) ? subgraphs : [])]
-    .flatMap((holder) => (isRecord(holder) && Array.isArray(holder.nodes) ? holder.nodes : []))
-    .filter((node): node is JsonRecord => isRecord(node))
-    .filter((node) => !INACTIVE_NODE_MODES.has(node.mode))
-}
-
-export function catalogWorkflowModels(graph: JsonRecord): TemplateModelDownload[] {
-  const nodes = activeNodes(graph)
-  const onNodes = nodes.flatMap((node) => {
-    const selected = selectedNames(node)
-    return declaredModels(node.properties).filter(({ name }) => selected.has(name))
-  })
-  const everySelected = new Set(nodes.flatMap((node) => [...selectedNames(node)]))
-  const onGraph = declaredModels(graph).filter(({ name }) => everySelected.has(name))
-  return resolveTemplateModelsFromJson({ models: [...onNodes, ...onGraph] })
-}
-
-export function catalogWorkflowInputs(graph: JsonRecord): TemplateInputAsset[] {
-  return resolveTemplateInputAssetsFromJson(graph)
-}
-
-const LOAD_3D_NODE_TYPES: ReadonlySet<unknown> = new Set(['Load3D', 'Load3DAdvanced'])
-
-export function catalogWorkflow3dInputs(graph: JsonRecord): number {
-  return new Set(
-    activeNodes(graph)
-      .filter((node) => LOAD_3D_NODE_TYPES.has(node.type))
-      .flatMap((node) => [...selectedNames(node)].slice(0, 1))
-  ).size
 }
 
 export async function knownDownloadBytes(files: readonly { url: string }[]): Promise<number> {

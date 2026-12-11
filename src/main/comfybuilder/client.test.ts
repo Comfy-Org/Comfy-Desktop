@@ -186,7 +186,8 @@ describe('ComfyBuilderClient', () => {
           archiveRef: 'archives/one',
           archiveSha256: 'a'.repeat(64)
         }
-      ]
+      ],
+      hasCloudImage: true
     })
     await expect(client.fetchModelManifest('release/one')).resolves.toEqual({
       models: [],
@@ -327,6 +328,26 @@ describe('ComfyBuilderClient', () => {
     expect(await client.resolveDownloadUrl('a1')).toBe('https://gcs/signed')
   })
 
+  it('reads which Build a release belongs to, and a Build by id', async () => {
+    const f = vi.fn(async (url: string) =>
+      url.endsWith('/v1/releases/r1')
+        ? new Response(JSON.stringify({ id: 'r1', buildId: 'b9', version: 4 }), { status: 200 })
+        : new Response(JSON.stringify({ id: 'b9', name: 'Teammate build' }), { status: 200 })
+    )
+    vi.stubGlobal('fetch', f)
+    const client = new ComfyBuilderClient({ auth: auth('t') })
+
+    await expect(client.getReleaseOwner('r1')).resolves.toEqual({ buildId: 'b9', version: 4 })
+    await expect(client.getBuild('b9')).resolves.toMatchObject({ name: 'Teammate build' })
+  })
+
+  it('refuses a release that names no Build', async () => {
+    vi.stubGlobal('fetch', mockFetch(200, { id: 'r1', version: 4 }))
+    const client = new ComfyBuilderClient({ auth: auth('t') })
+
+    await expect(client.getReleaseOwner('r1')).rejects.toMatchObject({ kind: 'server' })
+  })
+
   it('lists versions from the release path', async () => {
     const f = mockFetch(200, { releases: [{ id: 'v1', version: 1, status: 'complete' }] })
     vi.stubGlobal('fetch', f)
@@ -335,6 +356,36 @@ describe('ComfyBuilderClient', () => {
     await expect(client.listVersions('build/one')).resolves.toHaveLength(1)
     const call = (f as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!
     expect(call[0]).toBe('https://api.test/builder/v1/builds/build%2Fone/releases')
+  })
+
+  it('follows release cursors past the first page', async () => {
+    const pageOne = Array.from({ length: 20 }, (_, index) => ({
+      id: `v${22 - index}`,
+      version: 22 - index,
+      status: 'complete'
+    }))
+    const f = vi.fn(async (url: string) => {
+      const body = url.includes('cursor=next')
+        ? { releases: [{ id: 'v2', version: 2, status: 'complete', deployable: true }] }
+        : { releases: pageOne, nextCursor: 'next' }
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      })
+    })
+    vi.stubGlobal('fetch', f)
+    const client = new ComfyBuilderClient({ baseUrl: 'https://api.test/builder', auth: auth('t') })
+
+    const versions = await client.listVersions('b1')
+    expect(versions).toHaveLength(21)
+    expect(versions.at(-1)).toMatchObject({ id: 'v2', deployable: true })
+    expect(f.mock.calls[1]?.[0]).toBe('https://api.test/builder/v1/builds/b1/releases?cursor=next')
+  })
+
+  it('stops on a repeated release cursor', async () => {
+    vi.stubGlobal('fetch', mockFetch(200, { releases: [], nextCursor: 'same' }))
+    const client = new ComfyBuilderClient({ auth: auth('t') })
+    await expect(client.listVersions('b1')).rejects.toMatchObject({ kind: 'server' })
   })
 
   it('rejects a non-HTTPS artifact URL outside loopback', async () => {

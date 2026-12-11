@@ -4,6 +4,7 @@ import type * as WorkspaceTokenModule from '../cloud/workspaceToken'
 
 const mocks = vi.hoisted(() => ({
   generation: 0,
+  family: null as string | null,
   getGrantAccessToken: vi.fn<() => Promise<string | null>>(),
   mint: vi.fn(),
   partnerMint: vi.fn(),
@@ -28,7 +29,7 @@ vi.mock('../devplatform/session', () => ({
     getGrantAccessToken: mocks.getGrantAccessToken,
     currentWorkspaceId: () => mocks.current,
     currentSubject: () => (mocks.current ? 'user-1' : null),
-    currentGrantFamily: () => null,
+    currentGrantFamily: () => mocks.family,
     currentAuthGeneration: () => mocks.generation,
     isWorkspaceMintAllowed: async () => true,
     endGrantFamily: () => {}
@@ -52,14 +53,18 @@ vi.mock('../host/registry', () => ({
 }))
 
 import {
+  _resetForTest as resetEmbeddedSession,
   billingHandoffForSender,
   cloudOriginForSender,
+  cloudLaunchAccountForSender,
   EMBEDDED_SESSION_CHANNELS,
   partnerNodeTokenForSender,
+  signInForSender,
   workspaceTokenForSender,
   broadcastEmbeddedSessionChanged,
   stateForSender,
-  switchWorkspaceForSender
+  switchWorkspaceForSender,
+  VIEW_SIGN_IN_REQUIRED_EVENT
 } from './embeddedSession'
 import type { EmbeddedSessionSender } from './embeddedSession'
 import { CLOUD_CONFIG } from '../cloud/config'
@@ -125,6 +130,7 @@ function appsPage() {
 
 beforeEach(() => {
   mocks.generation = 0
+  mocks.family = null
   mocks.entries = []
   mocks.appsPages = []
   mocks.refusedAppsPages = []
@@ -142,8 +148,27 @@ beforeEach(() => {
   }))
   mocks.current = 'ws-1'
   resetViewGrants()
+  resetEmbeddedSession()
   vi.mocked(mainTelemetry.emit).mockClear()
   vi.mocked(rejectAccessToken).mockClear()
+})
+
+describe('Cloud launch account', () => {
+  const launch = new URL('/?desktop_open_cloud=1', CLOUD_CONFIG.issuer).href
+
+  it('identifies the Desktop account to an explicit Cloud launch', () => {
+    const { event } = view(launch, { sourceCategory: 'cloud' })
+    expect(cloudLaunchAccountForSender(event)).toBe('user-1')
+  })
+
+  it.each([
+    ['a passive Cloud load', new URL('/', CLOUD_CONFIG.issuer).href, {}],
+    ['a subframe', launch, { subframe: true }],
+    ['an untrusted page', 'https://example.com/?desktop_open_cloud=1', {}]
+  ] as const)('does not disclose the Desktop account to %s', (_name, url, options) => {
+    const { event } = view(url, { sourceCategory: 'cloud', ...options })
+    expect(cloudLaunchAccountForSender(event)).toBeNull()
+  })
 })
 
 describe('embeddedSession', () => {
@@ -310,14 +335,152 @@ describe('embeddedSession', () => {
     await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBeNull()
   })
 
-  it('hands out no workspace token when Cloud did not grant the mint scope', async () => {
-    const grant = jwt({ sub: 'user-1', workspace_id: 'ws-1', scope: 'comfy-cloud:user:read' })
+  describe('a stored grant Cloud issued without the workspace-mint scope', () => {
+    const UNMINTABLE = jwt({
+      sub: 'user-1',
+      email: 'a@example.com',
+      workspace_id: 'ws-1',
+      scope: 'comfy-cloud:user:read'
+    })
+
+    beforeEach(() => {
+      mocks.getGrantAccessToken.mockResolvedValue(UNMINTABLE)
+    })
+
+    it('reads signed_out, so the view offers sign-in instead of failing every Cloud read', async () => {
+      const { event } = view('http://127.0.0.1:8000')
+
+      await expect(stateForSender(event)).resolves.toEqual({ status: 'signed_out' })
+      await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBeNull()
+      expect(mocks.mint).not.toHaveBeenCalled()
+    })
+
+    it('reads signed_out on the hosted Apps page too', async () => {
+      const { event } = appsPage()
+
+      await expect(stateForSender(event)).resolves.toEqual({ status: 'signed_out' })
+    })
+
+    it('broadcasts signed_out to local views and Apps pages', async () => {
+      const local = view('http://127.0.0.1:8000')
+      const page = appsPage()
+
+      await broadcastEmbeddedSessionChanged()
+
+      expect(local.webContents.send).toHaveBeenCalledWith(EMBEDDED_SESSION_CHANNELS.changed, {
+        status: 'signed_out'
+      })
+      expect(page.webContents.send).toHaveBeenCalledWith(EMBEDDED_SESSION_CHANNELS.changed, {
+        status: 'signed_out'
+      })
+    })
+
+    it('reports once per process that a view needs a fresh sign-in', async () => {
+      const { event } = view('http://127.0.0.1:8000')
+
+      await stateForSender(event)
+      await stateForSender(event)
+      await broadcastEmbeddedSessionChanged()
+
+      expect(mainTelemetry.emit).toHaveBeenCalledOnce()
+      expect(mainTelemetry.emit).toHaveBeenCalledWith(VIEW_SIGN_IN_REQUIRED_EVENT, {
+        reason: 'mint_scope_missing'
+      })
+    })
+
+    it('reports nothing when a broadcast reaches no view', async () => {
+      const page = appsPage()
+      mocks.refusedAppsPages.push(page.webContents)
+
+      await broadcastEmbeddedSessionChanged()
+
+      expect(page.webContents.send).not.toHaveBeenCalled()
+      expect(mainTelemetry.emit).not.toHaveBeenCalled()
+    })
+
+    it('reports once a broadcast tells an Apps page', async () => {
+      const page = appsPage()
+
+      await broadcastEmbeddedSessionChanged()
+
+      expect(mainTelemetry.emit).toHaveBeenCalledExactlyOnceWith(VIEW_SIGN_IN_REQUIRED_EVENT, {
+        reason: 'mint_scope_missing'
+      })
+      expect(page.webContents.send).toHaveBeenCalledOnce()
+    })
+
+    it('gives no partner-node token to a local view or Apps page it reads as signed out', async () => {
+      const local = view('http://127.0.0.1:8000')
+      const page = appsPage()
+
+      await expect(partnerNodeTokenForSender(local.event, 'ws-1')).resolves.toBeNull()
+      await expect(partnerNodeTokenForSender(page.event, 'ws-1')).resolves.toBeNull()
+      expect(mocks.partnerMint).not.toHaveBeenCalled()
+    })
+
+    it('reads signed_in with the workspace once a fresh sign-in grants the scope', async () => {
+      const { event } = view('http://127.0.0.1:8000')
+      await expect(stateForSender(event)).resolves.toEqual({ status: 'signed_out' })
+
+      mocks.getGrantAccessToken.mockResolvedValue(ACCESS)
+
+      await expect(stateForSender(event)).resolves.toEqual({
+        status: 'signed_in',
+        userId: 'user-1',
+        email: 'a@example.com',
+        workspaceId: 'ws-1'
+      })
+      await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBe(MINTED)
+    })
+
+    it('blames the missing scope when the sign-in stored a new grant without it', async () => {
+      const { event } = view('http://127.0.0.1:8000')
+      mocks.family = 'fam-old'
+
+      await expect(
+        signInForSender(event, async () => {
+          mocks.family = 'fam-new'
+        })
+      ).resolves.toEqual({
+        state: { status: 'signed_out' },
+        notSignedInReason: 'mint_scope_missing'
+      })
+    })
+
+    it('calls a sign-in that stored no new grant superseded, not a missing scope', async () => {
+      const { event } = view('http://127.0.0.1:8000')
+      mocks.family = 'fam-old'
+
+      await expect(signInForSender(event, async () => undefined)).resolves.toEqual({
+        state: { status: 'signed_out' },
+        notSignedInReason: 'superseded'
+      })
+    })
+
+    it('does not switch the workspace for a view it reads as signed out', async () => {
+      const { event } = view('http://127.0.0.1:8000')
+      const switchWorkspace = vi.fn()
+
+      await expect(switchWorkspaceForSender(event, 'ws-2', switchWorkspace)).resolves.toEqual({
+        status: 'signed_out'
+      })
+      expect(switchWorkspace).not.toHaveBeenCalled()
+    })
+  })
+
+  it.each([
+    ['a grant with the workspace-mint scope', ACCESS],
+    ['no grant', null]
+  ])('reports no fresh sign-in needed for %s', async (_name, grant) => {
     mocks.getGrantAccessToken.mockResolvedValue(grant)
     const { event } = view('http://127.0.0.1:8000')
 
-    await expect(stateForSender(event)).resolves.toMatchObject({ status: 'signed_in' })
-    await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBeNull()
-    expect(mocks.mint).not.toHaveBeenCalled()
+    await stateForSender(event)
+
+    expect(mainTelemetry.emit).not.toHaveBeenCalledWith(
+      VIEW_SIGN_IN_REQUIRED_EVENT,
+      expect.anything()
+    )
   })
 
   it('reports the active workspace, not the workspace the grant is anchored on', async () => {

@@ -1,4 +1,5 @@
-const RETRY_PATTERN = /Execution context was destroyed|Resulting promise was garbage collected/i
+const RETRY_PATTERN =
+  /Execution context was destroyed|Resulting promise was garbage collected|Render frame was disposed/i
 
 export async function evalWithRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
   let lastErr: unknown

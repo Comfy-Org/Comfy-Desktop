@@ -1,6 +1,6 @@
 import type { WebContents, WebFrameMain } from 'electron'
 
-import { identityOf } from '../cloud/claims'
+import { canMintWorkspaceTokens, identityOf } from '../cloud/claims'
 import { CLOUD_CONFIG } from '../cloud/config'
 import { getCloudSession, rejectAccessToken } from '../devplatform/session'
 import { isLocalInstall } from '../host/localInstall'
@@ -15,10 +15,16 @@ import type {
   ComfyDesktop2BillingHandoffReceiver
 } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { appsPageAdmits, isAppsPageSender, liveAppsPages } from '../apps/appsPages'
+import type { HostSignInResult } from './hostSignInTelemetry'
+import * as mainTelemetry from './telemetry'
+import { isTrustedCloudUrl } from './trustedCloudUrl'
 import { getViewWorkspaceGrants } from './viewWorkspaceGrants'
+
+export const VIEW_SIGN_IN_REQUIRED_EVENT = 'comfy.desktop.auth.view_sign_in_required'
 
 export const EMBEDDED_SESSION_CHANNELS = {
   getState: 'desktop2-auth:get-state',
+  getCloudLaunchAccount: 'desktop2-auth:get-cloud-launch-account',
   getWorkspaceToken: 'desktop2-auth:get-workspace-token',
   getPartnerNodeToken: 'desktop2-auth:get-partner-node-token',
   getCloudOrigin: 'desktop2-auth:get-cloud-origin',
@@ -29,7 +35,6 @@ export const EMBEDDED_SESSION_CHANNELS = {
   changed: 'desktop2-auth:changed'
 } as const
 
-const DISABLED: ComfyDesktop2AuthState = { status: 'disabled' }
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
 export interface EmbeddedSessionSender {
@@ -72,26 +77,73 @@ export function isTrustedSender({ sender, senderFrame }: EmbeddedSessionSender):
   return servesEntry(entry, senderFrame.url)
 }
 
+export function cloudLaunchAccountForSender({
+  sender,
+  senderFrame
+}: EmbeddedSessionSender): string | null {
+  const entry = findEntryByComfySender(sender)
+  if (entry?.sourceCategory !== 'cloud' || !senderFrame) return null
+  const frame = sender.mainFrame
+  if (senderFrame.processId !== frame.processId || senderFrame.routingId !== frame.routingId)
+    return null
+
+  const url = URL.parse(senderFrame.url)
+  if (!url || !isTrustedCloudUrl(url.href) || url.origin !== originOf(CLOUD_CONFIG.issuer))
+    return null
+  if (url.searchParams.get('desktop_open_cloud') !== '1') return null
+
+  return getCloudSession().currentSubject()
+}
+
 type SessionGate = () => Promise<boolean>
 
 const ALWAYS_ENABLED: SessionGate = async () => true
 
-async function sessionState(
-  enabled: SessionGate = ALWAYS_ENABLED
-): Promise<ComfyDesktop2AuthState> {
-  if (!(await enabled())) return DISABLED
+type SignedInAuthState = Extract<ComfyDesktop2AuthState, { status: 'signed_in' }>
+
+type ViewSession =
+  | { status: 'disabled' }
+  | { status: 'signed_out'; reason: 'no_grant' | 'mint_scope_missing' }
+  | { status: 'signed_in'; state: SignedInAuthState }
+
+const DISABLED_SESSION: ViewSession = { status: 'disabled' }
+
+async function viewSession(enabled: SessionGate = ALWAYS_ENABLED): Promise<ViewSession> {
+  if (!(await enabled())) return DISABLED_SESSION
   const session = getCloudSession()
   const grant = await session.getGrantAccessToken()
   const identity = grant ? identityOf(grant) : null
-  if (!identity) return { status: 'signed_out' }
+  if (!grant || !identity) return { status: 'signed_out', reason: 'no_grant' }
+  if (!canMintWorkspaceTokens(grant)) return { status: 'signed_out', reason: 'mint_scope_missing' }
   const { userId, email } = identity
   const workspaceId = session.currentWorkspaceId()
   return {
     status: 'signed_in',
-    userId,
-    ...(email ? { email } : {}),
-    ...(workspaceId ? { workspaceId } : {})
+    state: {
+      status: 'signed_in',
+      userId,
+      ...(email ? { email } : {}),
+      ...(workspaceId ? { workspaceId } : {})
+    }
   }
+}
+
+function authStateOf(session: ViewSession): ComfyDesktop2AuthState {
+  return session.status === 'signed_in' ? session.state : { status: session.status }
+}
+
+let signInRequiredReported = false
+
+function toldToView(session: ViewSession): ComfyDesktop2AuthState {
+  if (
+    session.status === 'signed_out' &&
+    session.reason === 'mint_scope_missing' &&
+    !signInRequiredReported
+  ) {
+    signInRequiredReported = true
+    mainTelemetry.emit(VIEW_SIGN_IN_REQUIRED_EVENT, { reason: session.reason })
+  }
+  return authStateOf(session)
 }
 
 function appsPageGate(page: WebContents): SessionGate {
@@ -104,11 +156,37 @@ function gateForSender(event: EmbeddedSessionSender): SessionGate | null {
   return null
 }
 
+async function sessionForSender(event: EmbeddedSessionSender): Promise<ViewSession> {
+  const gate = gateForSender(event)
+  return gate ? viewSession(gate) : DISABLED_SESSION
+}
+
 export async function stateForSender(
   event: EmbeddedSessionSender
 ): Promise<ComfyDesktop2AuthState> {
-  const gate = gateForSender(event)
-  return gate ? sessionState(gate) : DISABLED
+  return toldToView(await sessionForSender(event))
+}
+
+export async function signInForSender(
+  event: EmbeddedSessionSender,
+  signIn: () => Promise<unknown>
+): Promise<HostSignInResult> {
+  const cloudSession = getCloudSession()
+  const familyBefore = cloudSession.currentGrantFamily()
+  await signIn()
+  const session = await sessionForSender(event)
+  const cloudIssuedGrantWithoutMintScope =
+    session.status === 'signed_out' &&
+    session.reason === 'mint_scope_missing' &&
+    cloudSession.currentGrantFamily() !== familyBefore
+  return {
+    state: toldToView(session),
+    notSignedInReason: cloudIssuedGrantWithoutMintScope ? 'mint_scope_missing' : 'superseded'
+  }
+}
+
+function signedInGate(gate: SessionGate): SessionGate {
+  return async () => (await viewSession(gate)).status === 'signed_in'
 }
 
 export async function cloudOriginForSender(event: EmbeddedSessionSender): Promise<string | null> {
@@ -134,7 +212,7 @@ export async function partnerNodeTokenForSender(
   if (typeof workspaceId !== 'string' || workspaceId === '') return null
   const gate = gateForSender(event)
   if (!gate) return null
-  return getViewWorkspaceGrants().partnerNodeTokenFor(event.sender, workspaceId, gate)
+  return getViewWorkspaceGrants().partnerNodeTokenFor(event.sender, workspaceId, signedInGate(gate))
 }
 
 export async function switchWorkspaceForSender(
@@ -233,23 +311,27 @@ let broadcastGeneration = 0
 export async function broadcastEmbeddedSessionChanged(): Promise<void> {
   const generation = ++broadcastGeneration
   if (!hasServedLocalEntry() && liveAppsPages().length === 0) return
-  const state = await sessionState()
+  const session = await viewSession()
   if (generation !== broadcastGeneration) return
   for (const entry of comfyWindows.values()) {
     if (!servesLiveEntry(entry)) continue
-    entry.comfyView.webContents.send(EMBEDDED_SESSION_CHANNELS.changed, state)
+    entry.comfyView.webContents.send(EMBEDDED_SESSION_CHANNELS.changed, toldToView(session))
   }
   await Promise.all(
-    liveAppsPages().map((contents) => sendWhenAdmitted(contents, state, generation))
+    liveAppsPages().map((contents) => sendWhenAdmitted(contents, session, generation))
   )
 }
 
 async function sendWhenAdmitted(
   contents: WebContents,
-  state: ComfyDesktop2AuthState,
+  session: ViewSession,
   generation: number
 ): Promise<void> {
   const admitted = await appsPageAdmits(contents)
   if (!admitted || generation !== broadcastGeneration || contents.isDestroyed()) return
-  contents.send(EMBEDDED_SESSION_CHANNELS.changed, state)
+  contents.send(EMBEDDED_SESSION_CHANNELS.changed, toldToView(session))
+}
+
+export function _resetForTest(): void {
+  signInRequiredReported = false
 }

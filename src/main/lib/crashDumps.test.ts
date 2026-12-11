@@ -7,7 +7,7 @@ vi.mock('electron', () => ({
   app: { getPath: () => os.tmpdir() }
 }))
 
-import { pruneCrashDumps } from './crashDumps'
+import { countCrashDumpsBetween, pruneCrashDumps } from './crashDumps'
 
 describe('pruneCrashDumps', () => {
   let tmpDir: string
@@ -68,5 +68,39 @@ describe('pruneCrashDumps', () => {
     makeDump(tmpDir, 'a.dmp', 0)
     expect(pruneCrashDumps({ dir: tmpDir, maxFiles: 10 })).toBe(0)
     expect(pruneCrashDumps({ dir: path.join(tmpDir, 'nope'), maxFiles: 1 })).toBe(0)
+  })
+})
+
+describe('countCrashDumpsBetween', () => {
+  let tmpDir: string
+
+  afterEach(() => {
+    if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true })
+  })
+
+  function makeDumpAt(dir: string, name: string, mtimeMs: number): void {
+    const file = path.join(dir, name)
+    fs.writeFileSync(file, 'dump')
+    fs.utimesSync(file, mtimeMs / 1000, mtimeMs / 1000)
+  }
+
+  it('counts .dmp files inside the window, including Crashpad subdirectories', () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crashdumps-'))
+    const reports = path.join(tmpDir, 'reports')
+    fs.mkdirSync(reports)
+    const from = Date.now() - 60_000
+    const to = from + 30_000
+    makeDumpAt(tmpDir, 'before.dmp', from - 1_000)
+    makeDumpAt(tmpDir, 'inside.dmp', from + 1_000)
+    makeDumpAt(reports, 'nested.dmp', from + 2_000)
+    makeDumpAt(tmpDir, 'not-a-dump.log', from + 2_000)
+    makeDumpAt(tmpDir, 'after.dmp', to + 1_000)
+
+    expect(countCrashDumpsBetween(from, to, { dir: tmpDir })).toBe(2)
+  })
+
+  it('is zero when the dir is missing', () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crashdumps-'))
+    expect(countCrashDumpsBetween(0, Date.now(), { dir: path.join(tmpDir, 'nope') })).toBe(0)
   })
 })

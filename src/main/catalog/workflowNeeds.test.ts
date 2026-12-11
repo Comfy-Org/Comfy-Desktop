@@ -27,8 +27,7 @@ vi.mock('../sources/standalone/envPaths', async (importOriginal) => ({
   findSitePackages: () => null
 }))
 vi.mock('../sources/standalone/curatedTemplates', () => ({
-  RAW_TEMPLATES_BASE: '',
-  TEMPLATE_INPUT_BASE: 'https://raw.example.test/input'
+  RAW_TEMPLATES_BASE: ''
 }))
 vi.mock('../lib/fetch', () => ({ fetchJSON: vi.fn() }))
 vi.mock('./workflows', () => ({ listedWorkflow: mocks.listed }))
@@ -39,6 +38,7 @@ vi.mock('../sources/standalone/templateInputAssets', async (importOriginal) => (
   missingInputFiles: mocks.missingInputs
 }))
 
+import { TEMPLATE_INPUT_BASE } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import { _forgetEditorGraphsForTest } from './editorGraph'
 import {
   _forgetModelSizesForTest,
@@ -53,8 +53,8 @@ const UNET = 'https://huggingface.co/Comfy-Org/repo/resolve/main/unet/ltx_fp8.sa
 const RENAMED = 'https://huggingface.co/Comfy-Org/renamed/resolve/main/unet/ltx_fp8.safetensors'
 const CDN = 'https://cdn.example.test/ltx_fp8.safetensors'
 const GATED = { status: 403, headers: { 'X-Error-Code': ['GatedRepo'] } }
-const SOFA = 'https://raw.example.test/input/leather_sofa.png'
-const FUR = 'https://raw.example.test/input/texture_fur.png'
+const SOFA = `${TEMPLATE_INPUT_BASE}/leather_sofa.png`
+const FUR = `${TEMPLATE_INPUT_BASE}/texture_fur.png`
 
 interface Answer {
   status: number
@@ -338,6 +338,94 @@ describe('what a catalog workflow needs', () => {
         gatedRepoUrl: 'https://huggingface.co/Comfy-Org/repo'
       }
     ])
+  })
+
+  it('gets a gated model’s size from Hugging Face’s public file list, without signing in', async () => {
+    const listing = 'https://huggingface.co/api/models/Comfy-Org/repo/tree/main/unet'
+    answers[UNET] = GATED
+    mocks.fetch.mockImplementation(async (url: string) =>
+      url === listing
+        ? Response.json([
+            { type: 'file', path: 'unet/other.safetensors', size: 5 },
+            { type: 'file', path: 'unet/ltx_fp8.safetensors', size: 33700000000 }
+          ])
+        : Response.json(GRAPH)
+    )
+
+    expect((await catalogWorkflowNeeds('ltx'))?.models[1]).toEqual({
+      filename: 'ltx_fp8.safetensors',
+      directory: 'diffusion_models',
+      sizeBytes: 33700000000,
+      gatedRepoUrl: 'https://huggingface.co/Comfy-Org/repo'
+    })
+    expect(mocks.fetch).toHaveBeenCalledWith(
+      listing,
+      expect.objectContaining({ credentials: 'omit' })
+    )
+  })
+
+  it('reads further pages of a long file list to find a gated model’s size', async () => {
+    const listing = 'https://huggingface.co/api/models/Comfy-Org/repo/tree/main/unet'
+    const second = `${listing}?cursor=abc`
+    answers[UNET] = GATED
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (url === listing) {
+        return Response.json([{ type: 'file', path: 'unet/first.safetensors', size: 5 }], {
+          headers: { Link: `<${second}>; rel="next"` }
+        })
+      }
+      if (url === second) {
+        return Response.json([
+          { type: 'file', path: 'unet/ltx_fp8.safetensors', size: 33700000000 }
+        ])
+      }
+      return Response.json(GRAPH)
+    })
+
+    expect((await catalogWorkflowNeeds('ltx'))?.models[1]?.sizeBytes).toBe(33700000000)
+  })
+
+  it('never follows a file list page off huggingface.co', async () => {
+    const listing = 'https://huggingface.co/api/models/Comfy-Org/repo/tree/main/unet'
+    const elsewhere = 'https://example.test/page-2'
+    answers[UNET] = GATED
+    mocks.fetch.mockImplementation(async (url: string) =>
+      url === listing
+        ? Response.json([], { headers: { Link: `<${elsewhere}>; rel="next"` } })
+        : Response.json(GRAPH)
+    )
+
+    expect((await catalogWorkflowNeeds('ltx'))?.models[1]?.sizeBytes).toBeNull()
+    expect(mocks.fetch).not.toHaveBeenCalledWith(elsewhere, expect.anything())
+  })
+
+  it('leaves a gated model’s size empty when the file list does not answer', async () => {
+    answers[UNET] = GATED
+    mocks.fetch.mockImplementation(async (url: string) =>
+      url.includes('/api/models/') ? new Response(null, { status: 401 }) : Response.json(GRAPH)
+    )
+
+    expect((await catalogWorkflowNeeds('ltx'))?.models[1]?.sizeBytes).toBeNull()
+  })
+
+  it('asks again about a gated model after a few minutes, even when its size is known', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      answers[UNET] = GATED
+      mocks.fetch.mockImplementation(async (url: string) =>
+        url.includes('/api/models/')
+          ? Response.json([{ type: 'file', path: 'unet/ltx_fp8.safetensors', size: 33700000000 }])
+          : Response.json(GRAPH)
+      )
+      await catalogWorkflowNeeds('ltx')
+
+      answers[UNET] = { status: 302, to: CDN, headers: { 'x-linked-size': ['33700000000'] } }
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+
+      expect((await catalogWorkflowNeeds('ltx'))?.models[1]).not.toHaveProperty('gatedRepoUrl')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it.each([401, 451])('reads HTTP %i with the gated error code as gated too', async (status) => {

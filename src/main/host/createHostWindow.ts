@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow, dialog, ipcMain } from 'electron'
 import type { WebContentsView } from 'electron'
 import path from 'path'
 import { titleBarApps, TITLE_BAR_APPS_CHANNEL } from '../apps/appPageView'
@@ -9,6 +9,8 @@ import type { InstallationRecord } from '../installations'
 import { getAppVersion } from '../lib/ipc'
 import { hasBuildsRunningForAppsOnly, stopEveryBuildRunningForAppsOnly } from '../apps/localComfy'
 import { attachContextMenu } from '../lib/contextMenu'
+import * as i18n from '../lib/i18n'
+import { LEAVE_PAGE_BUTTON, leavePagePrompt } from './leavePagePrompt'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import { guardPermissionRequests } from '../lib/sessionPermissions'
 import {
@@ -35,6 +37,7 @@ import {
 } from '../lib/titleBarOverlay'
 import {
   _hasActiveLocalLaunch,
+  _isRestartingLocalBuild,
   _registerExtraBroadcastTarget,
   _runningSessions,
   _unregisterExtraBroadcastTarget,
@@ -129,7 +132,11 @@ export function shouldShowInstallCloseConfirm(
 }
 
 function localComfyRunningOrStarting(): boolean {
-  return [..._runningSessions.values()].some((session) => !session.url) || _hasActiveLocalLaunch()
+  return (
+    [..._runningSessions.values()].some((session) => !session.url) ||
+    _hasActiveLocalLaunch() ||
+    _isRestartingLocalBuild()
+  )
 }
 
 export function desktopStaysWithoutWindows(): boolean {
@@ -170,6 +177,7 @@ export const CHOOSER_HOST_TITLE_TEXT = 'Comfy Desktop'
 export const CHOOSER_HOST_WINDOW_TITLE = `${CHOOSER_HOST_TITLE_TEXT} · v${APP_VERSION}`
 
 const CHOOSER_HOST_BOUNDS_KEY = 'chooser'
+export const CLOUD_DEPLOYMENT_BOUNDS_KEY = 'cloud-deployment'
 
 export interface HostWindowFactories {
   consultPanelRendererClose: (
@@ -296,6 +304,7 @@ function liveHostOrigins(): { x: number; y: number }[] {
 }
 
 function liveBoundsKeyFor(entry: ComfyWindowEntry): string {
+  if (entry.cloudDeploymentId != null) return CLOUD_DEPLOYMENT_BOUNDS_KEY
   return entry.installationId ?? CHOOSER_HOST_BOUNDS_KEY
 }
 
@@ -540,10 +549,10 @@ export function createHostWindow(opts: CreateHostWindowOpts): CreateHostWindowRe
 
   comfyWindow.on('focus', () => {
     const entry = comfyWindows.get(windowKey)
-    if (entry?.installationId) {
+    if (entry?.installationId && entry.cloudDeploymentId == null) {
       setLastFocusedInstallationId(entry.installationId)
     }
-    if (entry) {
+    if (entry && entry.cloudDeploymentId == null) {
       if (hasRunningSessionForEntry(entry)) recordInstanceSurface(entry.installationId)
       else recordDashboardSurface()
     }
@@ -754,11 +763,26 @@ export function buildComfyView(
     return { action: 'deny' }
   })
   comfyContents.on('will-prevent-unload', (e) => {
-    if (!comfyWindows.has(windowKey)) return
+    const entry = comfyWindows.get(windowKey)
+    if (!entry) return
+    if (entry.leaveConsent === 'ask' && !confirmsLeavingPage(entry)) {
+      entry.leaveConsent = 'refused'
+      return
+    }
     e.preventDefault()
   })
   attachContextMenu(comfyWindow, comfyContents)
   return comfyView
+}
+
+function confirmsLeavingPage(entry: ComfyWindowEntry): boolean {
+  if (entry.window.isDestroyed()) return true
+  return (
+    dialog.showMessageBoxSync(
+      entry.window,
+      leavePagePrompt((key, params) => i18n.t(key, params))
+    ) === LEAVE_PAGE_BUTTON
+  )
 }
 
 export function rebuildComfyViewIfNeeded(

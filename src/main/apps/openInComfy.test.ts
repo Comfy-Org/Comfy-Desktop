@@ -1,6 +1,7 @@
 // @vitest-environment node
 import type { WebContents } from 'electron'
 import { runInNewContext } from 'vm'
+import type * as TitleOverrideModule from '../host/titleOverride'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 interface FakeBuild {
@@ -13,6 +14,8 @@ interface FakeBuild {
 }
 
 const mocks = vi.hoisted(() => ({
+  titleFails: false,
+  captureException: vi.fn(),
   records: [] as Record<string, unknown>[],
   builds: [] as FakeBuild[],
   buildsInOtherWorkspaces: [] as FakeBuild[],
@@ -31,14 +34,53 @@ const mocks = vi.hoisted(() => ({
   lifecycleListeners: new Set<() => void>(),
   setActivePanel: vi.fn(),
   syncCloudWindowWorkspace: vi.fn(),
-  maximizeIfPendingReveal: vi.fn()
+  maximizeIfPendingReveal: vi.fn(),
+  presetPick: vi.fn(async () => true),
+  signInBeforeOpen: vi.fn(
+    async (_partition: string, _pageUrl: string) =>
+      ({ finished: Promise.resolve() }) as { finished: Promise<void> }
+  ),
+  reconcileView: vi.fn(async (_contents: unknown) => {}),
+  deploymentWindows: [] as unknown[],
+  openDeploymentWindow: vi.fn(),
+  launchUrl: 'https://cloud.comfy.org/' as string | null,
+  steps: [] as string[]
 }))
+
+vi.mock('../host/titleOverride', async (importOriginal) => {
+  const actual = await importOriginal<typeof TitleOverrideModule>()
+  return {
+    ...actual,
+    setTitleOverride: (...args: Parameters<typeof actual.setTitleOverride>) => {
+      if (mocks.titleFails) throw new Error('title bar gone')
+      return actual.setTitleOverride(...args)
+    }
+  }
+})
+
+vi.mock('../lib/telemetry', () => ({ captureException: mocks.captureException }))
 
 vi.mock('../lib/cloudWorkspace', () => ({
   syncCloudWindowWorkspace: mocks.syncCloudWindowWorkspace
 }))
+vi.mock('../cloud/deploymentPick', () => ({
+  isPlainCloudId: (id: string) => /^[A-Za-z0-9_-]{1,128}$/.test(id),
+  presetDeploymentPickInPartition: mocks.presetPick
+}))
+vi.mock('../auth/cloudViewSession', () => ({
+  reconcileCloudViewSession: mocks.reconcileView
+}))
+vi.mock('../cloud/deploymentSignIn', () => ({
+  signInPartitionBeforeOpen: mocks.signInBeforeOpen
+}))
 vi.mock('../host/panelView', () => ({ setActivePanel: mocks.setActivePanel }))
 vi.mock('../host/registry', () => ({
+  findCloudDeploymentWindow: (installationId: string, deploymentId: string) =>
+    mocks.deploymentWindows.find(
+      (window) =>
+        (window as { installationId: string }).installationId === installationId &&
+        (window as { cloudDeploymentId: string }).cloudDeploymentId === deploymentId
+    ) ?? null,
   getEntryByInstallationId: (id: string) => mocks.windows.get(id),
   maximizeIfPendingReveal: mocks.maximizeIfPendingReveal,
   unhostedLaunches: (ids: readonly string[]) =>
@@ -63,7 +105,12 @@ vi.mock('../lib/ipc/shared', () => ({
     off: (_event: string, listener: () => void) => mocks.lifecycleListeners.delete(listener)
   },
   _hasActiveLaunch: (id: string) => mocks.launchesUnderWay.has(id),
-  _runningSessions: mocks.sessions
+  _runningSessions: mocks.sessions,
+  sourceMap: {
+    cloud: {
+      getLaunchCommand: () => (mocks.launchUrl === null ? null : { url: mocks.launchUrl })
+    }
+  }
 }))
 vi.mock('./appsCatalog', () => ({
   titleForListedApp: (id: string) => (id === 'remove-background' ? 'Remove Background' : null)
@@ -92,10 +139,12 @@ import {
   localBuildsForEach,
   NO_WORKFLOW_GRACE_MS,
   openCatalogInComfy,
+  openCloudDeployment,
   openEmbeddedWorkflow,
   openInComfy,
   openSavedWorkflow,
   refreshModelListsIn,
+  setCloudDeploymentWindowOpener,
   WINDOW_TIMEOUT_MS
 } from './openInComfy'
 import { _resetForTest as forgetRuns, finishRun, runAccepted } from './localAppEvents'
@@ -131,6 +180,8 @@ class FakeWindow {
   windowKey = 7
   activePanel = 'comfy'
   page: Record<string, unknown> | null = null
+  titleBarText = 'Comfy Cloud'
+  titleBarView = { webContents: { isDestroyed: () => false, send: vi.fn() } }
 
   constructor(comfyUrl: string) {
     this.comfyUrl = comfyUrl
@@ -223,6 +274,10 @@ function openWindowsOnLaunch(): void {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.titleFails = false
+  mocks.steps = []
+  mocks.deploymentWindows = []
+  mocks.launchUrl = CLOUD_URL
   _resetForTest()
   forgetRuns()
   mocks.records = [
@@ -1174,5 +1229,188 @@ describe('opening the workflow saved in a file', () => {
         'x'
       )
     ).toEqual({ opened: false, error: 'apps.local.openUnknownBuild' })
+  })
+})
+
+describe('opening a Cloud deployment in its own window', () => {
+  interface DeploymentWindowRequest {
+    installation: { id: string }
+    comfyUrl: string
+    deploymentId: string
+    partition: string
+  }
+
+  function openDeploymentWindows(): void {
+    setCloudDeploymentWindowOpener((request) => mocks.openDeploymentWindow(request))
+    mocks.openDeploymentWindow.mockImplementation((request: DeploymentWindowRequest) => {
+      mocks.steps.push(`window ${request.deploymentId}`)
+      const window = Object.assign(new FakeWindow(request.comfyUrl), {
+        installationId: request.installation.id,
+        cloudDeploymentId: request.deploymentId
+      })
+      mocks.deploymentWindows.push(window)
+      return window
+    })
+  }
+
+  beforeEach(() => {
+    mocks.records.push(CLOUD)
+    openDeploymentWindows()
+  })
+
+  afterEach(() => {
+    setCloudDeploymentWindowOpener(null)
+  })
+
+  it('opens the deployment in a new window with its own browser session, after picking it and signing in there', async () => {
+    mocks.presetPick.mockImplementationOnce(async () => {
+      mocks.steps.push('pick')
+      return true
+    })
+    mocks.signInBeforeOpen.mockImplementationOnce(async () => {
+      mocks.steps.push('sign in')
+      return { finished: Promise.resolve() }
+    })
+
+    expect(await openCloudDeployment('ws-1', 'd1', 'Portrait studio')).toBe(true)
+
+    const pageUrl = `${CLOUD_URL}?workspace=ws-1&deployment=d1`
+    expect(mocks.presetPick).toHaveBeenCalledExactlyOnceWith(
+      'cloud-deployment-d1',
+      pageUrl,
+      'ws-1',
+      'd1'
+    )
+    expect(mocks.openDeploymentWindow).toHaveBeenCalledExactlyOnceWith({
+      installation: CLOUD,
+      comfyUrl: pageUrl,
+      deploymentId: 'd1',
+      partition: 'cloud-deployment-d1'
+    })
+    expect(mocks.signInBeforeOpen).toHaveBeenCalledExactlyOnceWith('cloud-deployment-d1', pageUrl)
+    expect(mocks.steps).toEqual(['pick', 'sign in', 'window d1'])
+    const window = mocks.deploymentWindows[0] as FakeWindow
+    expect(window.shown).toBe(true)
+    expect(window.titleBarText).toBe('Portrait studio')
+  })
+
+  it("signs the window in again once a sign-in that outlasted the wait finishes, so it isn't left signed out", async () => {
+    let finish: () => void = () => {}
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    mocks.signInBeforeOpen.mockImplementationOnce(async () => ({ finished }))
+
+    expect(await openCloudDeployment('ws-1', 'd1', 'Portrait studio')).toBe(true)
+    expect(mocks.reconcileView).not.toHaveBeenCalled()
+
+    finish()
+    await finished
+    await Promise.resolve()
+
+    const window = mocks.deploymentWindows[0] as FakeWindow
+    expect(mocks.reconcileView).toHaveBeenCalledExactlyOnceWith(window.comfyView.webContents)
+  })
+
+  it('leaves the Comfy Cloud window and its session alone', async () => {
+    runCloud(CLOUD.id)
+    const cloud = windowFor(CLOUD.id, CLOUD_URL)
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(true)
+
+    expect(mocks.launchQuietly).not.toHaveBeenCalled()
+    expect(mocks.onLaunch).not.toHaveBeenCalled()
+    expect(cloud.reloads).toEqual([])
+    expect(cloud.shown).toBe(false)
+  })
+
+  it('opens a second Cloud build in another window and keeps the first one open', async () => {
+    expect(await openCloudDeployment('ws-1', 'd1', 'Portrait studio')).toBe(true)
+    expect(await openCloudDeployment('ws-1', 'd2', 'Upscaler')).toBe(true)
+
+    expect(mocks.openDeploymentWindow).toHaveBeenCalledTimes(2)
+    const [first, second] = mocks.deploymentWindows as FakeWindow[]
+    expect(first?.comfyUrl).toBe(`${CLOUD_URL}?workspace=ws-1&deployment=d1`)
+    expect(first?.titleBarText).toBe('Portrait studio')
+    expect(second?.comfyUrl).toBe(`${CLOUD_URL}?workspace=ws-1&deployment=d2`)
+    expect(second?.titleBarText).toBe('Upscaler')
+    expect(mocks.presetPick).toHaveBeenNthCalledWith(
+      2,
+      'cloud-deployment-d2',
+      `${CLOUD_URL}?workspace=ws-1&deployment=d2`,
+      'ws-1',
+      'd2'
+    )
+  })
+
+  it('brings forward the window already showing that deployment instead of opening another', async () => {
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(true)
+    const window = mocks.deploymentWindows[0] as FakeWindow
+    window.shown = false
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(true)
+
+    expect(mocks.openDeploymentWindow).toHaveBeenCalledTimes(1)
+    expect(mocks.presetPick).toHaveBeenCalledTimes(1)
+    expect(window.shown).toBe(true)
+  })
+
+  it('opens one window when the same Cloud build is clicked twice quickly', async () => {
+    const opens = [openCloudDeployment('ws-1', 'd1'), openCloudDeployment('ws-1', 'd1')]
+
+    expect(await Promise.all(opens)).toEqual([true, true])
+    expect(mocks.openDeploymentWindow).toHaveBeenCalledTimes(1)
+  })
+
+  it('says it could not open, so the caller can use the browser, when there is no Comfy Cloud in the workspace', async () => {
+    mocks.records = mocks.records.filter((record) => record['id'] !== CLOUD.id)
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(false)
+    expect(mocks.openDeploymentWindow).not.toHaveBeenCalled()
+  })
+
+  it('says it could not open when Comfy Cloud does not point at a trusted Cloud address', async () => {
+    mocks.launchUrl = 'https://example.com/'
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(false)
+    expect(mocks.presetPick).not.toHaveBeenCalled()
+    expect(mocks.openDeploymentWindow).not.toHaveBeenCalled()
+  })
+
+  it('refuses a deployment id that is not a plain id, before it names a browser session after it', async () => {
+    expect(await openCloudDeployment('ws-1', '../d1')).toBe(false)
+    expect(mocks.presetPick).not.toHaveBeenCalled()
+    expect(mocks.openDeploymentWindow).not.toHaveBeenCalled()
+  })
+
+  it('opens no window when the deployment pick cannot be set in its browser session', async () => {
+    mocks.presetPick.mockResolvedValueOnce(false)
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(false)
+    expect(mocks.openDeploymentWindow).not.toHaveBeenCalled()
+  })
+
+  it('updates the title of an open deployment window it brings forward', async () => {
+    expect(await openCloudDeployment('ws-1', 'd1', 'Old name')).toBe(true)
+    expect(await openCloudDeployment('ws-1', 'd1', 'New name')).toBe(true)
+
+    expect((mocks.deploymentWindows[0] as FakeWindow).titleBarText).toBe('New name')
+  })
+
+  it('reports a failed title or focus step but still says the window opened, so the build is not opened twice', async () => {
+    mocks.titleFails = true
+
+    expect(await openCloudDeployment('ws-1', 'd1', 'Portrait studio')).toBe(true)
+
+    expect(mocks.deploymentWindows).toHaveLength(1)
+    expect(mocks.captureException).toHaveBeenCalledExactlyOnceWith(expect.any(Error), {
+      source: 'cloud_deployment_window_open'
+    })
+  })
+
+  it('says it could not open when the window does not open', async () => {
+    mocks.openDeploymentWindow.mockReturnValueOnce(null)
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(false)
   })
 })

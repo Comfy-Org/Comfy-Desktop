@@ -3,7 +3,7 @@ import os from 'os'
 import fs from 'fs'
 import path from 'path'
 import * as settings from '../settings'
-import { ALLOWED_EXTENSIONS } from './downloadFilename'
+import { ALLOWED_EXTENSIONS } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import { areModelsPresent, buildExistenceCandidates } from './modelDownloadPaths'
 import type * as ComfyDownloadManager from './comfyDownloadManager'
 

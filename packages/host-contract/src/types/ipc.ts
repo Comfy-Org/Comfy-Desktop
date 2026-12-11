@@ -73,10 +73,80 @@ export interface DevPlatformBuild {
   state: DevPlatformBuildState
   blockedReason?: string
   targetOs?: string[]
+  runsOnCloud?: boolean
   releaseTargets?: DevPlatformBuildTarget[]
   minDesktopVersion?: string
   installedVersion?: number
 }
+
+export type DevPlatformCloudBuildStatus =
+  'running' | 'deploying' | 'starting' | 'stopping' | 'stopped' | 'failed'
+
+export interface DevPlatformCloudBuild {
+  deploymentId: string
+  buildId: string
+  name: string
+  deploymentName?: string
+  version?: number
+  status: DevPlatformCloudBuildStatus
+  updatedAt: string
+}
+
+export interface DevPlatformCloudBuildNode {
+  name: string
+  version?: string
+}
+
+export interface DevPlatformCloudBuildModel {
+  type: string
+  filename: string
+}
+
+export interface DevPlatformCloudBuildContents {
+  customNodes: DevPlatformCloudBuildNode[]
+  models: DevPlatformCloudBuildModel[]
+}
+
+export interface DevPlatformCloudBuildDeploymentSettings {
+  gpu?: string
+  region?: string
+  minWorkers?: number
+  maxWorkers?: number
+  keepWarmSeconds?: number
+  startupArgs?: string[]
+  editor?: boolean
+}
+
+export interface DevPlatformCloudBuildUpdate {
+  releaseId: string
+  version: number
+}
+
+export interface DevPlatformCloudBuildPendingUpdate {
+  releaseId?: string
+  version?: number
+  failed?: boolean
+}
+
+export interface DevPlatformCloudBuildDetails {
+  releaseId: string
+  updateChecked: boolean
+  pendingUpdate?: DevPlatformCloudBuildPendingUpdate
+  comfyuiVersion?: string
+  torchVersion?: string
+  cudaVersion?: string
+  pythonVersion?: string
+  spendCredits7d?: number
+  deployment: DevPlatformCloudBuildDeploymentSettings
+  update?: DevPlatformCloudBuildUpdate
+}
+
+export type CloudBuildAction = 'start' | 'stop' | 'delete'
+
+export type CloudBuildActionResult = { ok: true } | { ok: false; message: string }
+
+export type PlatformPageTarget =
+  { kind: 'build'; buildId: string } | { kind: 'deployment'; deploymentId: string }
 
 export type AddFailureReason = 'location'
 
@@ -233,6 +303,17 @@ export type DraftAppRequest =
 
 export type DraftAppPasteAnswer =
   { kind: 'asked' } | { kind: 'refused'; title: string; message: string }
+
+export type AppRequestUsage = 'personal' | 'freelance' | 'inHouse' | 'building' | 'learning'
+
+export type AppRequestTeam = 'aiStudio' | 'brand' | 'agency' | 'film' | 'game' | 'design' | 'other'
+
+export interface AppRequest {
+  usage: AppRequestUsage
+  team: AppRequestTeam
+  teamOther: string
+  app: string
+}
 
 export interface AppRun {
   appId: string
@@ -1575,7 +1656,7 @@ export interface ElectronApi {
   acceptDraftApp(token: string): Promise<DraftAppRequest | null>
   onAppOutputs(callback: (appId: string, outputs: AppOutputs | null) => void): () => void
   sendAppOutputAction(action: AppOutputAction): void
-  sendAppRequest(text: string): Promise<boolean>
+  sendAppRequest(request: AppRequest | string): Promise<boolean>
   getBuildStorageSnapshot(): Promise<BuildStorageSnapshot>
   openGlobalSettings(
     tab?: 'general' | 'updates' | 'storage' | 'advanced' | 'logs',
@@ -1686,6 +1767,7 @@ export interface ElectronApi {
   refreshCreditBalance(): Promise<CreditBalanceState>
   onCreditBalanceChanged(callback: (state: CreditBalanceState) => void): Unsubscribe
   getCloudFreeRunsEnabled(): Promise<boolean>
+  getManagedBuildsEnabled?(): Promise<boolean>
   quitApp(): Promise<void>
   relaunchApp(): Promise<void>
   resetZoom(): Promise<void>
@@ -1712,6 +1794,18 @@ export interface ElectronApi {
     promoteLocalInstance(installationId: string): Promise<PromoteLocalInstanceResult>
     openAgentApp(app: AgentApp, prompt: string): Promise<boolean>
     prepareDeployHandoff(installationId: string): Promise<DeployHandoffResult>
+    listCloudBuilds?(): Promise<DevPlatformCloudBuild[]>
+    runCloudBuildAction?(
+      deploymentId: string,
+      action: CloudBuildAction
+    ): Promise<CloudBuildActionResult>
+    openOnPlatform?(target: PlatformPageTarget): Promise<void>
+    openCloudBuild?(deploymentId: string, title?: string): Promise<void>
+    cloudBuildLink?(deploymentId: string): Promise<string | null>
+    cloudBuildDetails?(deploymentId: string): Promise<DevPlatformCloudBuildDetails | null>
+    cloudBuildContents?(deploymentId: string): Promise<DevPlatformCloudBuildContents | null>
+    updateCloudBuild?(deploymentId: string, releaseId: string): Promise<CloudBuildActionResult>
+    hasWorkspaceBuilds?(): Promise<boolean>
   }
 
   checkForUpdate(): Promise<{ available: boolean; version?: string; error?: string }>
@@ -1789,6 +1883,7 @@ export interface ElectronApi {
     properties?: Record<string, unknown>
   }): void
   registerTelemetryProperties(properties: Record<string, unknown>): void
+  telemetryRelayReady?(): void
   telemetryGetExperimentFlag(key: string): Promise<string | boolean | null>
   telemetryRecordExposure(payload: {
     experimentKey: string

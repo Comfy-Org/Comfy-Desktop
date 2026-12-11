@@ -99,6 +99,37 @@ function failReads(...failing: string[]): void {
   }) as typeof fs.readFileSync)
 }
 
+describe('settings saved with a UTF-8 byte order mark', () => {
+  const withBom = (stored: Record<string, unknown>): void => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, '\uFEFF' + JSON.stringify(stored), 'utf-8')
+  }
+
+  it('reads the stored values instead of falling back to defaults', () => {
+    const dir = path.join(homePath, 'Pictures', 'renders')
+    withBom({ onAppClose: 'quit', lastSaveDialogDir: dir })
+
+    expect(settings.get('onAppClose')).toBe('quit')
+    expect(settings.get('lastSaveDialogDir')).toBe(dir)
+    expect(settings.has('lastSaveDialogDir')).toBe(true)
+  })
+
+  it('peeks the stored values before anything loads them', () => {
+    withBom({ agentEnabled: false })
+
+    expect(settings.peekAgentEnabled()).toBe(false)
+  })
+
+  it('keeps the stored values when another setting is saved', () => {
+    const dir = path.join(homePath, 'Pictures', 'renders')
+    withBom({ lastSaveDialogDir: dir })
+
+    settings.set('onAppClose', 'quit')
+
+    expect(readPersistedSettings()['lastSaveDialogDir']).toBe(dir)
+  })
+})
+
 describe('settings unset/default semantics', () => {
   it('treats undefined as unset and falls back to default', () => {
     settings.set('onAppClose', 'quit')

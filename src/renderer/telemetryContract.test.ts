@@ -20,13 +20,22 @@ function isRendererSource(file: string): boolean {
   return /\.(ts|vue)$/.test(file) && !/\.(test|d)\.ts$/.test(file)
 }
 
+function withoutStorageKeys(source: string): string {
+  const storageKeys = matches(source, /\buseLocalStorage(?:<[^>\n]*>)?\(\s*(\w+)\s*,/g)
+  return source
+    .replace(/\buseLocalStorage(?:<[^>\n]*>)?\(\s*(['"`]).*?\1/g, '')
+    .replace(/\bconst\s+(\w+)\s*=\s*(['"`]).*?\2/g, (declaration, name) =>
+      storageKeys.includes(name) ? '' : declaration
+    )
+}
+
 function rendererSource(): string {
   return rendererRoots
     .flatMap((root) =>
       fs
         .readdirSync(root, { recursive: true, encoding: 'utf-8' })
         .filter(isRendererSource)
-        .map((file) => fs.readFileSync(path.join(root, file), 'utf-8'))
+        .map((file) => withoutStorageKeys(fs.readFileSync(path.join(root, file), 'utf-8')))
     )
     .join('\n')
 }
@@ -48,13 +57,7 @@ describe('renderer telemetry contract', () => {
   })
 
   it('keeps every PostHog event name the renderer sends', async () => {
-    const rendererWithoutStorageKeys = source.replace(
-      /\buseLocalStorage(?:<[^>\n]*>)?\(\s*(['"`]).*?\1/g,
-      ''
-    )
-    const eventLiterals = rendererWithoutStorageKeys.matchAll(
-      /(['"`])(comfy\.desktop\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)\1/g
-    )
+    const eventLiterals = source.matchAll(/(['"`])(comfy\.desktop\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)\1/g)
     const eventNames = [...new Set(Array.from(eventLiterals, (match) => match[2]))].sort()
 
     await expect(`${JSON.stringify(eventNames, null, 2)}\n`).toMatchFileSnapshot(

@@ -21,6 +21,7 @@ import {
   sweepOrphanPartitions,
   UPDATE_CHECK_INTERVAL
 } from './shared'
+import { trackGitBackendSetup } from '../gitBackendReady'
 import { R2_BASE_URL } from '../r2Mirror'
 import * as releaseCache from '../release-cache'
 import type { RegisterCallbacks } from './shared'
@@ -44,6 +45,7 @@ import { registerAssetsHandlers } from '../assets'
 import { registerAssetWorkflowHandlers } from '../assetWorkflows'
 import { registerRecentWorkflowHandlers } from '../recentWorkflows'
 import { registerEmbeddedSessionHandlers } from './registerEmbeddedSessionHandlers'
+import { registerManagedBuildsHandlers } from './registerManagedBuildsHandlers'
 import { registerCatalogHandlers } from './registerCatalogHandlers'
 import { registerAppsHandlers } from './registerAppsHandlers'
 import { registerAppsLocalHandlers } from './registerAppsLocalHandlers'
@@ -59,7 +61,6 @@ import {
 export {
   getAppVersion,
   stopRunning,
-  cancelLaunching,
   hasRunningSessions,
   getSessionProcess,
   hasActiveOperations,
@@ -256,7 +257,9 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
       )
     }
 
-    await configureGitBackend()
+    const gitBackendSetup = configureGitBackend()
+    trackGitBackendSetup(gitBackendSetup)
+    await gitBackendSetup
 
     try {
       await Promise.all([getLatestStableTag(), getStableTags()])
@@ -301,6 +304,7 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
   registerCrashHandlers()
   registerTelemetryHandlers()
   registerDevPlatformHandlers()
+  registerManagedBuildsHandlers()
   registerCreditBalanceHandlers()
   registerAssetsHandlers()
   registerAssetWorkflowHandlers()

@@ -1,5 +1,13 @@
-import { ipcMain, type IpcMainEvent, type WebContents, type WebFrameMain } from 'electron'
+import {
+  app,
+  ipcMain,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent,
+  type WebContents,
+  type WebFrameMain
+} from 'electron'
 import { findEntryByComfySender } from '../../host/registry'
+import { getDeviceId } from '../deviceId'
 import * as mainTelemetry from '../telemetry'
 import {
   getFlagAsync as getExperimentFlagAsync,
@@ -26,7 +34,7 @@ function asString(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 
-function firebaseAuthReporterFrame(event: IpcMainEvent): WebFrameMain | null {
+function senderMainFrame(event: Pick<IpcMainEvent, 'sender' | 'senderFrame'>): WebFrameMain | null {
   const frame = event.senderFrame
   const mainFrame = event.sender.mainFrame
   if (!frame || frame.processId !== mainFrame.processId || frame.routingId !== mainFrame.routingId)
@@ -156,7 +164,103 @@ function withPlatformAxes(
   return properties
 }
 
+const RUN_IMAGE_OUTCOMES = new Set([
+  'visible',
+  'cache_only',
+  'freshness_unknown',
+  'submission_failed',
+  'execution_failed',
+  'cancelled',
+  'timed_out',
+  'queue_status_unknown'
+])
+const RUN_IMAGE_DEADLINE_MS = 120_000
+const LOCAL_RUN_IMAGE_FLAG = 'desktop_workflow_run_image_output_enabled'
+
+function localRunImageFlagInstallation(event: IpcMainInvokeEvent): string | null {
+  if (mainTelemetry.getConsentState() !== 'granted' || !senderMainFrame(event)) return null
+  const entry = findEntryByComfySender(event.sender)
+  return entry?.sourceCategory === 'local' ? (entry.installationId ?? null) : null
+}
+
+async function isLocalRunImageOutputEnabled(event: IpcMainInvokeEvent): Promise<boolean> {
+  try {
+    const installationId = localRunImageFlagInstallation(event)
+    if (!installationId) return false
+
+    const result = await mainTelemetry.getOpsFlagResult(LOCAL_RUN_IMAGE_FLAG, getDeviceId(), 2_000)
+    return (
+      result.kind === 'value' &&
+      result.value === true &&
+      localRunImageFlagInstallation(event) === installationId
+    )
+  } catch {
+    return false
+  }
+}
+
+function forwardRunImageOutput(event: IpcMainEvent, payload: unknown): void {
+  if (mainTelemetry.getConsentState() !== 'granted' || !senderMainFrame(event)) return
+  if (!payload || typeof payload !== 'object' || !('name' in payload) || !('properties' in payload))
+    return
+  const { name, properties } = payload
+  if (
+    name !== 'app:workflow_run_image_output_started' &&
+    name !== 'app:workflow_run_image_output_resolved'
+  )
+    return
+  if (!properties || typeof properties !== 'object') return
+  const {
+    started_at_unix_ms: start,
+    duration_ms: duration,
+    outcome
+  } = properties as Record<string, unknown>
+  const now = Date.now()
+  if (
+    typeof start !== 'number' ||
+    !Number.isFinite(start) ||
+    start < now - 300_000 ||
+    start > now + 1_000
+  )
+    return
+  if (
+    typeof duration !== 'number' ||
+    !Number.isFinite(duration) ||
+    duration < 0 ||
+    duration > RUN_IMAGE_DEADLINE_MS
+  )
+    return
+  if (name === 'app:workflow_run_image_output_started') {
+    if (duration !== 1 || outcome !== undefined) return
+  } else if (
+    typeof outcome !== 'string' ||
+    !RUN_IMAGE_OUTCOMES.has(outcome) ||
+    ((outcome === 'timed_out' || outcome === 'queue_status_unknown') &&
+      duration !== RUN_IMAGE_DEADLINE_MS)
+  )
+    return
+
+  const entry = findEntryByComfySender(event.sender)
+  if (
+    !entry?.installationId ||
+    (entry.sourceCategory !== 'local' && entry.sourceCategory !== 'cloud')
+  )
+    return
+  mainTelemetry.relayRunImageOutput(entry.titleBarView.webContents, name, {
+    surface: 'vue_graph',
+    output_kind: 'persisted_image',
+    workspace_target: 'desktop',
+    product_version: app.getVersion(),
+    execution_mode: entry.sourceCategory,
+    started_at_unix_ms: start,
+    duration_ms: duration,
+    ...(outcome === undefined ? {} : { outcome })
+  })
+}
+
 export function registerTelemetryHandlers(): void {
+  ipcMain.on('telemetry:runImageOutput', forwardRunImageOutput)
+  ipcMain.handle('telemetry:localRunImageOutputEnabled', isLocalRunImageOutputEnabled)
   ipcMain.on('telemetry:capture', (event, payload: CapturePayload) => {
     const eventName = asString(payload?.event)
     if (!eventName) return
@@ -172,6 +276,10 @@ export function registerTelemetryHandlers(): void {
     mainTelemetry.captureExceptionAndForward(err, properties)
   })
 
+  ipcMain.on('telemetry:relayReady', (event) => {
+    if (event?.sender) mainTelemetry.markTelemetryRelayTargetReady(event.sender)
+  })
+
   ipcMain.on('telemetry:registerProperties', (_event, properties: unknown) => {
     const props = asPersonProps(properties)
     if (Object.keys(props).length === 0) return
@@ -179,7 +287,7 @@ export function registerTelemetryHandlers(): void {
   })
 
   ipcMain.on('telemetry:firebaseAuthState', (event, payload: unknown) => {
-    const frame = firebaseAuthReporterFrame(event)
+    const frame = senderMainFrame(event)
     if (!frame) return
     const state = asFirebaseAuthState(payload)
     if (!state) return

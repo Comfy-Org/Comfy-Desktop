@@ -108,5 +108,11 @@
   "standalone": {
     "setupTorchForDriver": "Installing PyTorch {version} for your NVIDIA driver…",
     "setupTorchForDriverFailed": "Couldn't install a PyTorch your NVIDIA driver can run ({message}). Check your internet connection and try installing again, or update your NVIDIA driver."
+  },
+  "leavePage": {
+    "message": "Leave this workflow?",
+    "detail": "Opening this deployment reloads Comfy Cloud. Changes you haven't saved will be lost.",
+    "leave": "Leave",
+    "stay": "Stay"
   }
 }

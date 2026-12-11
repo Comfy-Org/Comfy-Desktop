@@ -3,13 +3,12 @@ import path from 'path'
 
 import { stillsOf } from '@comfyorg/desktop-host-contract/src/shared/appStills'
 import {
-  APP_ID_PATTERN,
-  isAppsListUrl,
-  isInAppsScope
-} from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
+  appCardEntry,
+  appPageUrl,
+  appsListEntries
+} from '@comfyorg/desktop-host-contract/src/shared/appCards'
 import type { AppsLocation } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
-import type { AppCard, AppCover } from '@comfyorg/desktop-host-contract/src/types/ipc'
-import { badgesFrom } from '../catalog/badges'
+import type { AppCard } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { savedInstallationId } from '../lib/deviceId'
 import { fetchJSON } from '../lib/fetch'
 import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
@@ -27,10 +26,6 @@ const SAVED_LIST_FILE = 'apps-catalog.json'
 const SAVED_STILL_TIMEOUT_MS = 2000
 const SAVED_STILLS_BUDGET_MS = 5000
 const KEEP_STILL_TIMEOUT_MS = 60_000
-const MAX_APPS = 200
-const MAX_TEXT_LENGTH = 4096
-const MAX_COVERS = 24
-const MAX_LISTED_COVERS = 200
 
 interface ListedApp {
   card: AppCard
@@ -44,53 +39,8 @@ function asRecord(value: unknown): JsonRecord | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonRecord) : null
 }
 
-function text(value: unknown): string | null {
-  if (typeof value !== 'string' || value.length > MAX_TEXT_LENGTH) return null
-  return value.trim() || null
-}
-
-function resolved(value: unknown, base: string): URL | null {
-  if (typeof value !== 'string' || value.length > MAX_TEXT_LENGTH) return null
-  try {
-    return new URL(value, base)
-  } catch {
-    return null
-  }
-}
-
 export function appsListUrl(location: AppsLocation): string {
   return new URL(LIST_FILE, location.url).toString()
-}
-
-function coverUrlFor(cover: unknown, location: AppsLocation): string | null {
-  if (typeof cover !== 'string' || !cover.trim()) return null
-  const url = resolved(cover, location.url)
-  return url && url.origin === location.origin ? url.href : null
-}
-
-function coverFor(entry: unknown, location: AppsLocation): AppCover | null {
-  const record = asRecord(entry)
-  const url = coverUrlFor(record?.cover, location)
-  return url ? { url, stillUrl: coverUrlFor(record?.still, location) } : null
-}
-
-function coversFor(record: JsonRecord, location: AppsLocation): AppCover[] {
-  const listed = Array.isArray(record.covers) ? record.covers.slice(0, MAX_LISTED_COVERS) : []
-  const covers: AppCover[] = []
-  for (const entry of listed) {
-    if (covers.length >= MAX_COVERS) break
-    const cover = coverFor(entry, location)
-    if (cover && !covers.some((kept) => kept.url === cover.url)) covers.push(cover)
-  }
-  if (covers.length > 0) return covers
-  const own = coverFor(record, location)
-  return own ? [own] : []
-}
-
-function pageUrlFor(id: string, page: unknown, location: AppsLocation): string | null {
-  const url = page === undefined ? resolved(`#/${id}`, location.url) : resolved(page, location.url)
-  if (!url || !isInAppsScope(location, url.href) || isAppsListUrl(location, url.href)) return null
-  return url.href
 }
 
 function isListFile(url: string, location: AppsLocation): boolean {
@@ -99,45 +49,23 @@ function isListFile(url: string, location: AppsLocation): boolean {
 }
 
 function variantPageUrlFor(id: string, page: string, location: AppsLocation): string | null {
-  const url = pageUrlFor(id, page, location)
+  const url = appPageUrl(id, page, location)
   return url && !isListFile(url, location) ? url : null
 }
 
 export function toListedApp(entry: unknown, location: AppsLocation): ListedApp | null {
-  const record = asRecord(entry)
-  const id = text(record?.id)
-  const title = text(record?.title)
-  if (!record || !id || !title || !APP_ID_PATTERN.test(id)) return null
-  const pageUrl = pageUrlFor(id, record.page, location)
-  if (!pageUrl) return null
-  const badges = badgesFrom(record.badges)
-  const coverPlayback = record.cover_playback === 'always' ? 'always' : null
-  const pageTest = parsePageTest(record.page_test, (page) => variantPageUrlFor(id, page, location))
-  return {
-    pageUrl,
-    ...(pageTest && { pageTest }),
-    card: {
-      id,
-      title,
-      description: text(record.blurb) ?? '',
-      covers: coversFor(record, location),
-      ...(badges && { badges }),
-      ...(coverPlayback && { coverPlayback })
-    }
-  }
+  const listed = appCardEntry(entry, location)
+  if (!listed) return null
+  const id = listed.card.id
+  const pageTest = parsePageTest(asRecord(entry)?.page_test, (page) =>
+    variantPageUrlFor(id, page, location)
+  )
+  return { ...listed, ...(pageTest && { pageTest }) }
 }
 
 export function parseAppsList(raw: unknown, location: AppsLocation): ListedApp[] {
   if (!Array.isArray(raw)) throw new Error('The apps list is not a list')
-  const seen = new Set<string>()
-  const apps: ListedApp[] = []
-  for (const entry of raw.slice(0, MAX_APPS)) {
-    const app = toListedApp(entry, location)
-    if (!app || seen.has(app.card.id)) continue
-    seen.add(app.card.id)
-    apps.push(app)
-  }
-  return apps
+  return appsListEntries(raw, (entry) => toListedApp(entry, location))
 }
 
 function fetchList(url: string): Promise<unknown> {

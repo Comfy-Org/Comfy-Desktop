@@ -11,7 +11,10 @@ import { expectedPartitionFor } from '../host/partition'
 import { downloadSessionByName, downloadSessionName } from './huggingFaceSession'
 import { TEMP_DIR_NAME } from './models'
 import { _broadcastToRenderer } from './ipc/shared'
-import { ALLOWED_EXTENSIONS, stripQueryParams } from './downloadFilename'
+import {
+  ALLOWED_EXTENSIONS,
+  stripQueryParams
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import type { ComfyTemplateInputReference } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import {
   buildExistenceCandidates,
@@ -986,6 +989,9 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
       pending.transferBytes = { receivedBytes, totalBytes }
       if (now - (pending.lastReportAt ?? 0) < MODEL_PROGRESS_REPORT_MS) return
       reportModelTransferProgress(pending, now)
+    },
+    onStagingSparse: (sparse) => {
+      if (gen === pending.attemptGen) pending.telemetry?.noteSparseStaging(sparse)
     }
   })
   pending.transport = transport
