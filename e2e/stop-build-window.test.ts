@@ -31,11 +31,49 @@ function card(id: string): string {
   return `[data-testid="home-build"][data-build-id="${id}"]`
 }
 
+async function revealStopMenuButton(selector: string): Promise<void> {
+  function placement() {
+    return ctx.panel.evaluate<{ offset: number; direction: 'previous' | 'next' | null }>(`(() => {
+      const button = document.querySelector(${JSON.stringify(selector)})
+      const row = button?.closest('[data-testid="home-builds-row"]')
+      if (!row) throw new Error('The Stop menu button is missing from the Builds carousel')
+      const buttonBounds = button.getBoundingClientRect()
+      const rowBounds = row.getBoundingClientRect()
+      const center = buttonBounds.left + buttonBounds.width / 2
+      const direction = center < rowBounds.left ? 'previous' : center > rowBounds.right ? 'next' : null
+      return { offset: row.scrollLeft, direction }
+    })()`)
+  }
+
+  let current = await placement()
+  while (current.direction) {
+    const { offset, direction } = current
+    const arrow = `[data-testid="home-builds-${direction}"]:not(:disabled)`
+    expect(await ctx.panel.click(arrow)).toBe(true)
+    let lastOffset = offset
+    await ctx.panel.waitFor(
+      async () => {
+        current = await placement()
+        const settled = current.offset !== offset && current.offset === lastOffset
+        lastOffset = current.offset
+        return !current.direction || settled
+      },
+      { message: 'The Builds carousel did not reveal the Stop build or move to another page' }
+    )
+  }
+}
+
 async function openStopConfirmation(): Promise<void> {
-  await ctx.panel.evaluate(
-    `document.querySelector('${card(STOPPED_ID)}')?.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'instant' })`
-  )
-  expect(await ctx.panel.click(`${card(STOPPED_ID)} [data-testid="home-build-more"]`)).toBe(true)
+  const target = card(STOPPED_ID)
+  const button = `${target} [data-testid="home-build-more"]`
+  if (await ctx.panel.exists('[data-testid="home-builds-row"]')) {
+    await revealStopMenuButton(button)
+  } else {
+    await ctx.panel.evaluate(
+      `document.querySelector('${target}')?.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'instant' })`
+    )
+  }
+  expect(await ctx.panel.click(button)).toBe(true)
   await ctx.panel.waitForVisible('[data-testid="build-menu-stop"]')
   expect(await ctx.panel.click('[data-testid="build-menu-stop"]')).toBe(true)
   await ctx.panel.waitForVisible(byTestId(TID.baseAlertAction))
