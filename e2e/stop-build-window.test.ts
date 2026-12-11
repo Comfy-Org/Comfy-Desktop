@@ -5,18 +5,27 @@ import { test, expect } from '@playwright/test'
 import { launchApp, type AppContext } from './launchApp'
 import { reserveFreePort, writeFakeComfyInstall } from './support/fakeComfyInstall'
 import { evalWithRetry } from './support/evalRetry'
-import { titlePopupPage, waitForWebContents } from './support/cdpPages'
+import { titlePopupPage, waitForWebContents, WebContentsPage } from './support/cdpPages'
 import { openPickerInWindow } from './support/chooserHelpers'
 import { byTestId, TID } from './support/testIds'
+import { ensureInstallPanelView, getRunningSessionSnapshot } from './support/devHooks'
 
 const STOPPED_ID = 'inst-stop-window'
 const RUNNING_ID = 'inst-keep-window'
+const RESTARTED_ID = 'inst-restart-window'
 const HOME = '[data-testid="home-view"]'
+const DASHBOARD_PANEL = 'panel=chooser'
 
 let ctx: AppContext
 let fixturePath: string
 let stoppedPort: number
 let runningPort: number
+let restartedPort: number
+
+interface RestartCloseObservation {
+  sessionRunning: boolean
+  startingMarked: boolean
+}
 
 function card(id: string): string {
   return `[data-testid="home-build"][data-build-id="${id}"]`
@@ -51,13 +60,89 @@ function windowState() {
   )
 }
 
+function windowsHostingRestartedBuild() {
+  return evalWithRetry(() =>
+    ctx.app.evaluate(({ BrowserWindow, WebContentsView }, port) => {
+      const windows = BrowserWindow.getAllWindows().filter((win) => !win.isDestroyed())
+      return {
+        total: windows.length,
+        restartedBuild: windows
+          .filter((win) =>
+            win.contentView.children.some(
+              (view) =>
+                view instanceof WebContentsView &&
+                view.webContents.getURL().startsWith(`http://127.0.0.1:${port}/`)
+            )
+          )
+          .map((win) => win.id)
+      }
+    }, restartedPort)
+  )
+}
+
+function closeWindowOnceRestartStartsStopping(windowId: number): Promise<void> {
+  return evalWithRetry(() =>
+    ctx.app.evaluate(
+      ({ BrowserWindow }, target) => {
+        const win = BrowserWindow.fromId(target.windowId)
+        if (!win || win.isDestroyed()) throw new Error(`window ${target.windowId} is gone`)
+        const state = globalThis as unknown as {
+          __e2e: {
+            getRunningSessionSnapshot: (id: string) => unknown
+            isLaunching: (id: string) => boolean
+          }
+          restartCloseObservation?: RestartCloseObservation
+        }
+        delete state.restartCloseObservation
+        const contents = win.webContents
+        const send = contents.send.bind(contents)
+        contents.send = (channel: string, ...args: unknown[]): void => {
+          send(channel, ...args)
+          const payload = args[0] as { installationId?: string } | undefined
+          if (channel !== 'instance-stopping') return
+          if (payload?.installationId !== target.installationId) return
+          contents.send = send
+          win.once('closed', () => {
+            state.restartCloseObservation = {
+              sessionRunning: state.__e2e.getRunningSessionSnapshot(target.installationId) !== null,
+              startingMarked: state.__e2e.isLaunching(target.installationId)
+            }
+          })
+          win.close()
+        }
+      },
+      { windowId, installationId: RESTARTED_ID }
+    )
+  )
+}
+
+function restartCloseObservation(): Promise<RestartCloseObservation | null> {
+  return evalWithRetry(() =>
+    ctx.app.evaluate(
+      () =>
+        (globalThis as unknown as { restartCloseObservation?: RestartCloseObservation })
+          .restartCloseObservation ?? null
+    )
+  )
+}
+
+async function restartedBuildAnswers(): Promise<boolean> {
+  try {
+    return (await fetch(`http://127.0.0.1:${restartedPort}/queue`)).ok
+  } catch {
+    return false
+  }
+}
+
 test.beforeAll(async () => {
   fixturePath = await mkdtemp(path.join(os.tmpdir(), 'comfyui-stop-window-'))
   stoppedPort = await reserveFreePort()
   runningPort = await reserveFreePort()
+  restartedPort = await reserveFreePort()
   const builds = [
     { id: STOPPED_ID, name: 'Stop this build', port: stoppedPort },
-    { id: RUNNING_ID, name: 'Keep this build', port: runningPort }
+    { id: RUNNING_ID, name: 'Keep this build', port: runningPort },
+    { id: RESTARTED_ID, name: 'Restart this build', port: restartedPort }
   ]
   for (const build of builds) {
     await writeFakeComfyInstall({ installPath: path.join(fixturePath, build.id), port: build.port })
@@ -213,9 +298,10 @@ test('Stop in the only Desktop window shows the dashboard there and keeps Deskto
     await expect
       .poll(windowState, { timeout: 30_000 })
       .toEqual({ total: 1, stoppedBuild: [], runningBuild: [] })
-    await waitForWebContents(ctx.app, 'panel.html')
-    await ctx.panel.waitFor(
-      async () => (await ctx.panel.isVisible(HOME)) || (await ctx.panel.isVisible('.chooser-view'))
+    await waitForWebContents(ctx.app, DASHBOARD_PANEL)
+    const dashboard = new WebContentsPage(ctx.app, DASHBOARD_PANEL)
+    await dashboard.waitFor(
+      async () => (await dashboard.isVisible(HOME)) || (await dashboard.isVisible('.chooser-view'))
     )
     const openWindowIds = await evalWithRetry(() =>
       ctx.app.evaluate(({ BrowserWindow }) =>
@@ -235,5 +321,58 @@ test('Stop in the only Desktop window shows the dashboard there and keeps Deskto
         }
       })
       .toBe(false)
+  })
+})
+
+test('Closing the last build window while its build restarts keeps Desktop and the build running in the background @macos', async () => {
+  test.setTimeout(180_000)
+  await ctx.panel.evaluate(
+    `(window.api.runAction(${JSON.stringify(RESTARTED_ID)}, 'launch'), true)`
+  )
+  await expect
+    .poll(windowsHostingRestartedBuild, { timeout: 90_000 })
+    .toMatchObject({ restartedBuild: [expect.any(Number)] })
+  const [buildWindowId] = (await windowsHostingRestartedBuild()).restartedBuild
+  if (buildWindowId === undefined) throw new Error('The restarted build opened no window')
+
+  await test.step('Closing every other window leaves the build window as the only Desktop window', async () => {
+    await evalWithRetry(() =>
+      ctx.app.evaluate(({ BrowserWindow }, keepId) => {
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed() && win.id !== keepId) win.close()
+        }
+      }, buildWindowId)
+    )
+    await expect
+      .poll(windowsHostingRestartedBuild, { timeout: 30_000 })
+      .toEqual({ total: 1, restartedBuild: [buildWindowId] })
+  })
+
+  const before = await getRunningSessionSnapshot(ctx.app, RESTARTED_ID)
+  expect(before, 'the build runs before the restart').not.toBeNull()
+
+  await test.step('Restarting the build closes its window natively while the old ComfyUI stops', async () => {
+    expect(await ensureInstallPanelView(ctx.app, RESTARTED_ID)).toBe(true)
+    await closeWindowOnceRestartStartsStopping(buildWindowId)
+    await ctx.panel.evaluate(
+      `(window.api.runAction(${JSON.stringify(RESTARTED_ID)}, 'restart'), true)`
+    )
+    await expect
+      .poll(restartCloseObservation, { timeout: 30_000 })
+      .toEqual({ sessionRunning: false, startingMarked: true })
+    expect(await windowsHostingRestartedBuild()).toEqual({ total: 0, restartedBuild: [] })
+  })
+
+  await test.step('Desktop stays open and the restart starts a new ComfyUI in the background', async () => {
+    await expect
+      .poll(async () => (await getRunningSessionSnapshot(ctx.app, RESTARTED_ID))?.startedAt ?? 0, {
+        timeout: 90_000
+      })
+      .toBeGreaterThan(before?.startedAt ?? 0)
+    await expect.poll(restartedBuildAnswers, { timeout: 30_000 }).toBe(true)
+    expect(
+      await windowsHostingRestartedBuild(),
+      'the restarted build does not reopen a window'
+    ).toEqual({ total: 0, restartedBuild: [] })
   })
 })

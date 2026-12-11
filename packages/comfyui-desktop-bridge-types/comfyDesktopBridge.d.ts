@@ -570,15 +570,25 @@ export interface ComfyDesktopHostedRunsBridge {
  * on); it refuses `error` too. One exception: a page reports how a run it
  * sent to Comfy Cloud ended, which Desktop cannot see, as `run_finished` with
  * `where: 'cloud'` and an `outcome` from the same list. Desktop keeps only
- * those two properties, sends at most 20 such events a minute from all pages,
- * and refuses any other `run_finished` from a page. Older Desktop builds drop
- * it without telling the page. Desktop sends one `run_finished` for each
- * prompt a page sends to this computer. When one request of the person takes
+ * those two properties, takes at most 20 page `run_finished` a minute from all
+ * pages, Cloud and This computer together, and refuses any other
+ * `run_finished` from a page but the one below. Older Desktop builds drop it
+ * without telling the page. Desktop sends one `run_finished` for each prompt a
+ * page sends to this computer. When one request of the person takes
  * several prompts, the page puts `continues: true` in `extra_data.comfy_app`
  * of each prompt the request goes on from when it succeeds; Desktop then sends
- * that prompt's `run_finished` only when it does not succeed. A request that
- * stops after such a prompt succeeds, because the page rejects its result or
- * ComfyUI refuses the next prompt, gets no `run_finished` for how it ended.
+ * that prompt's `run_finished` only when it does not succeed. When the
+ * request ends with no later prompt, the page sends `run_finished` with
+ * `where: 'local'`, an `outcome` and the `prompt_id` of the last such prompt.
+ * Desktop sends that `outcome` once, with only `where` and `outcome`, when
+ * that prompt of this app succeeds or has already succeeded. It drops it when
+ * that prompt fails or is cancelled, since Desktop reports that end itself.
+ * Desktop keeps the 50 most recent such prompts that succeeded with no report
+ * yet, and drops the page's report for an older one, which then gets no
+ * `run_finished`. It counts the report against the page limits when it takes
+ * it, so one that waits for its prompt is sent later than it is counted.
+ * Older Desktop builds drop it, and the request gets no `run_finished` for
+ * how it ended.
  * Desktop sends at most 60 events a minute for one app and 1,000 page events
  * a session, and drops the rest. Desktop keeps at most 16
  * properties, each named `^[a-z][a-z0-9_]{0,31}$` with a boolean, a finite
@@ -780,6 +790,34 @@ export interface ComfyDesktop2LogsBridge {
   onOutput(callback: (msg: LogsOutputMsg) => void): () => void
 }
 export interface ComfyDesktop2TelemetryBridge {
+  isLocalRunImageOutputEnabled?(): Promise<boolean>
+  captureRunImageOutput?(
+    ...args:
+      | [
+          name: 'app:workflow_run_image_output_started',
+          properties: {
+            started_at_unix_ms: number
+            duration_ms: 1
+            outcome?: never
+          }
+        ]
+      | [
+          name: 'app:workflow_run_image_output_resolved',
+          properties: {
+            started_at_unix_ms: number
+            duration_ms: number
+            outcome:
+              | 'visible'
+              | 'cache_only'
+              | 'freshness_unknown'
+              | 'submission_failed'
+              | 'execution_failed'
+              | 'cancelled'
+              | 'timed_out'
+              | 'queue_status_unknown'
+          }
+        ]
+  ): void
   capture(event: string, properties?: ComfyDesktop2TelemetryProperties): void
   /** Capture a hosted-frontend exception through Desktop's privacy and release-context boundary. */
   captureException?(error: ComfyDesktop2Error, properties?: ComfyDesktop2TelemetryProperties): void

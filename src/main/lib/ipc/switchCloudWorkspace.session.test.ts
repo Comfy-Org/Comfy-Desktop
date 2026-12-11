@@ -60,7 +60,6 @@ vi.mock('./shared', () => ({
 }))
 vi.mock('../telemetry', () => ({ emit: vi.fn() }))
 vi.mock('./registerCreditBalanceHandlers', () => ({ creditBalanceAuthChanged: vi.fn() }))
-vi.mock('../embeddedSessionFlag', () => ({ isEmbeddedSessionEnabled: async () => false }))
 vi.mock('../workspaceMintSwitchFlag', () => ({ isWorkspaceMintSwitchEnabled: async () => true }))
 
 import { CLOUD_CONFIG } from '../../cloud/config'

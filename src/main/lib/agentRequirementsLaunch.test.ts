@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import { EventEmitter } from 'events'
 import fs from 'fs'
 import os from 'os'
@@ -15,6 +16,7 @@ import type * as pip from './pip'
 vi.mock('./pip', async (importOriginal) => ({
   VALID_PIP_NAME: (await importOriginal<typeof pip>()).VALID_PIP_NAME,
   PYPI_INDEX_URL: (await importOriginal<typeof pip>()).PYPI_INDEX_URL,
+  getPipIndexArgs: (await importOriginal<typeof pip>()).getPipIndexArgs,
   installFilteredRequirementsDetailed: vi.fn(async () => ({ code: 0, output: '' })),
   runUvPipDetailed: vi.fn(async () => ({ code: 0, output: '[]' }))
 }))
@@ -48,6 +50,7 @@ vi.mock('child_process', async (importOriginal) => {
 
 import {
   installAgentRequirements,
+  invalidCachedWheel,
   planAgentRequirementsInstall,
   prefetchAgentRequirements,
   prepareAgentPrefetch,
@@ -59,6 +62,8 @@ import {
 } from './agentRequirementsLaunch'
 import type { PrefetchRequest } from './agentRequirementsLaunch'
 import type { PrefetchReport } from './agentRequirementsOverride'
+import * as telemetry from './telemetry'
+import { _setStageDepsForTest } from './agentWheelhouse'
 import { installFilteredRequirementsDetailed, runUvPipDetailed, PYPI_INDEX_URL } from './pip'
 import { spawn } from 'child_process'
 import { getUvPath, getVenvDir, getVenvPythonPath, getLegacyVenvUvPath } from './pythonEnv'
@@ -210,6 +215,8 @@ describe('installAgentRequirements', () => {
   afterEach(() => {
     mockInstall.mockReset()
     mockInstall.mockResolvedValue({ code: 0, output: '' })
+    mockUvPip.mockReset()
+    mockUvPip.mockResolvedValue({ code: 0, output: '[]' })
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
@@ -362,6 +369,72 @@ describe('installAgentRequirements', () => {
     resolving[1]!.finish()
     await second
     expect(own(secondTag)).toEqual([])
+  })
+
+  const INVALID_WHEEL_OUTPUT =
+    'error: Failed to install: comfy_agent-0.2.0-py3-none-win_amd64.whl (comfy-agent==0.2.0)\n' +
+    '  Caused by: comfy_agent-0.2.0-py3-none-win_amd64.whl: The wheel is invalid: Metadata field Name not found\n'
+
+  const cacheCleans = (): string[][] =>
+    mockUvPip.mock.calls.map((args) => args[1]).filter((args) => args[0] === 'cache')
+
+  it("removes a damaged cached wheel from uv's cache once and installs again", async () => {
+    let damaged = true
+    mockInstall.mockImplementation(async () => {
+      if (damaged) return { code: 1, output: INVALID_WHEEL_OUTPUT }
+      return { code: 0, output: '' }
+    })
+    mockUvPip.mockImplementation(async (_uv, args) => {
+      if (args[0] === 'cache') damaged = false
+      return { code: 0, output: '' }
+    })
+    const emit = vi.spyOn(telemetry, 'emit')
+    const sendOutput = vi.fn()
+
+    await installAgentRequirements(plan, sendOutput)
+
+    expect(cacheCleans()).toEqual([['cache', 'clean', 'comfy-agent']])
+    expect(mockUvPip.mock.calls.find((args) => args[1][0] === 'cache')![2]).toBe(plan.installPath)
+    expect(mockInstall.mock.calls.at(-1)![8], 'installs from the fresh cache').toEqual([
+      '--offline'
+    ])
+    expect(emit).toHaveBeenCalledWith('comfy.desktop.agent_requirements_cache_purged', {
+      package: 'comfy-agent',
+      cleaned: true
+    })
+    expect(sendOutput.mock.calls.join('')).toContain("uv's cached copy of comfy-agent is damaged")
+    emit.mockRestore()
+  })
+
+  it('removes a damaged cached wheel at most once per launch, so a bad download cannot loop', async () => {
+    mockInstall.mockResolvedValue({ code: 1, output: INVALID_WHEEL_OUTPUT })
+    mockUvPip.mockResolvedValue({ code: 0, output: '' })
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(cacheCleans()).toHaveLength(1)
+  })
+
+  it("gives up on a cache clean that waits on uv's lock, so the launch is not held", async () => {
+    mockInstall.mockResolvedValue({ code: 1, output: INVALID_WHEEL_OUTPUT })
+    let cleanSignal: AbortSignal | undefined
+    mockUvPip.mockImplementation(async (_uv, args, _cwd, _out, uvSignal) => {
+      if (args[0] === 'cache') cleanSignal = uvSignal
+      return { code: 0, output: '' }
+    })
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(cleanSignal, 'the clean runs under a deadline').toBeInstanceOf(AbortSignal)
+    expect(cleanSignal!.aborted).toBe(false)
+  })
+
+  it('leaves the cache alone when an install fails for any other reason', async () => {
+    online(async () => ({ code: 2, output: 'error: Failed to download comfy-agent\n' }))
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(cacheCleans()).toEqual([])
   })
 
   it('reports a failed install and resolves so the launch continues', async () => {
@@ -574,6 +647,40 @@ describe('installAgentRequirements', () => {
     await installAgentRequirements(plan, sendOutput, abort.signal)
 
     expect(sendOutput.mock.calls.join('')).not.toContain('exited with code')
+  })
+})
+
+describe('invalidCachedWheel', () => {
+  it('names the package of the wheel uv calls invalid', () => {
+    expect(
+      invalidCachedWheel(
+        'comfy_agent-0.2.0-py3-none-win_amd64.whl: The wheel is invalid: Metadata field Name not found'
+      )
+    ).toBe('comfy-agent')
+  })
+
+  it('reads the wheel name out of a full Windows cache path', () => {
+    expect(
+      invalidCachedWheel(
+        '  Caused by: C:\\Users\\x\\AppData\\Local\\uv\\cache\\comfy_agent_go-0.2.0-py3-none-win_amd64.whl: The wheel is invalid: Metadata field Name not found'
+      )
+    ).toBe('comfy-agent-go')
+  })
+
+  it('reads the wheel name from the line above when uv puts the cause on its own line', () => {
+    expect(
+      invalidCachedWheel(
+        'error: Failed to install: comfy_agent-0.2.0-py3-none-win_amd64.whl (comfy-agent==0.2.0)\n' +
+          '  Caused by: The wheel is invalid: Metadata field Name not found\n'
+      )
+    ).toBe('comfy-agent')
+  })
+
+  it('names nothing for any other uv error', () => {
+    expect(invalidCachedWheel('error: No solution found when resolving dependencies')).toBeNull()
+    expect(
+      invalidCachedWheel('error: Failed to download comfy_agent-0.2.0-py3-none-any.whl')
+    ).toBeNull()
   })
 })
 
@@ -2965,6 +3072,22 @@ describe('installAgentRequirements with a version override', () => {
       expect(calls[0]).toEqual({ content: withExtras, constraints: FLOOR })
     })
 
+    it('moves an installed pre-release up to its release when no campaign answers', async () => {
+      installedAgent('0.1.0rc3')
+      const sendOutput = vi.fn()
+
+      const decision = await installAgentRequirements(plan, sendOutput, undefined, undefined)
+
+      expect(decision).toBeUndefined()
+      expect(calls[0]).toEqual({
+        content: UNPINNED_WITH_GO,
+        constraints: 'comfy-agent>=0.1.0\n'
+      })
+      expect(sendOutput.mock.calls.join('')).toContain(
+        'Replacing the pre-release comfy-agent==0.1.0rc3 with a released agent'
+      )
+    })
+
     it('leaves a released agent where it is', async () => {
       installedAgent('0.1.0')
 
@@ -3517,6 +3640,8 @@ describe('prefetchAgentRequirements', () => {
   let cacheCheckAnswer: { code: number; output: string } = { code: 0, output: '' }
   let fetchAnswer: { code: number; output: string } = { code: 0, output: '' }
   let installedAnswer: { code: number; output: string }
+  let stagePlans: Call[] = []
+  let stagePlanAnswer: { code: number; output: string } = { code: 0, output: '' }
 
   const INSTALLED = JSON.stringify([
     { name: 'comfy-agent', version: '0.0.0.dev0' },
@@ -3533,6 +3658,8 @@ describe('prefetchAgentRequirements', () => {
     vi.clearAllMocks()
     calls = []
     probes = []
+    stagePlans = []
+    stagePlanAnswer = { code: 0, output: '' }
     probeAnswer = { code: 0, output: '' }
     unserved = new Set()
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-prefetch-'))
@@ -3584,6 +3711,10 @@ describe('prefetchAgentRequirements', () => {
               output: `error: No solution found when resolving dependencies\n  cause: Because there is no version of ${asked}\n`
             }
           : probeAnswer
+      }
+      if (extraArgs.includes('--dry-run') && extraArgs.includes('-v')) {
+        stagePlans.push(call)
+        return stagePlanAnswer
       }
       calls.push(call)
       if (call.subcommand === 'compile') {
@@ -3651,6 +3782,96 @@ describe('prefetchAgentRequirements', () => {
       downloadedBytes: Math.round(98.7 * 1024 ** 2),
       errorTail: null,
       uvVersion: '0.13.4'
+    })
+  })
+
+  describe('wheels Desktop downloads itself', () => {
+    const WHEEL = 'comfy_agent-0.1.0rc3-py3-none-any.whl'
+    const BODY = Buffer.from('agent-wheel')
+    const SHA = crypto.createHash('sha256').update(BODY).digest('hex')
+    const selecting = `DEBUG Selecting: comfy-agent==0.1.0rc3 [compatible] (${WHEEL})\n`
+    let fetchedPages: string[] = []
+    let downloads: string[] = []
+
+    beforeEach(() => {
+      fetchedPages = []
+      downloads = []
+      _setStageDepsForTest({
+        fetchText: async (url) => {
+          fetchedPages.push(url)
+          return url === 'https://mirror.example/simple/comfy-agent/'
+            ? `<a href="../../packages/${WHEEL}#sha256=${SHA}">${WHEEL}</a>`
+            : null
+        },
+        downloadFile: async (url, dest) => {
+          downloads.push(url)
+          fs.writeFileSync(dest, BODY)
+        },
+        sleep: async () => {}
+      })
+    })
+
+    afterEach(() => {
+      _setStageDepsForTest(null)
+    })
+
+    it('asks uv which wheels it would fetch, downloads them resumably, then has uv read them', async () => {
+      stagePlanAnswer = { code: 0, output: selecting }
+
+      const report = await finish(request())
+
+      expect(stagePlans).toHaveLength(1)
+      expect(stagePlans[0]!.content).toBe('comfy-agent==0.1.0rc3\ncomfy-agent-go==0.1.0rc3\n')
+      expect(stagePlans[0]!.extraArgs.slice(0, 4)).toEqual([
+        '--no-deps',
+        '--dry-run',
+        '-v',
+        '--target'
+      ])
+      expect(fetchedPages[0], 'the index uv is pointed at first').toBe(
+        'https://mirror.example/simple/comfy-agent/'
+      )
+      expect(downloads).toEqual([`https://mirror.example/packages/${WHEEL}`])
+      expect(fs.readFileSync(path.join(dir, '.agent-wheels', WHEEL))).toEqual(BODY)
+      const fetched = calls.at(-1)!
+      expect(fetched.extraArgs.slice(0, 2)).toEqual(['--no-deps', '--target'])
+      expect(fetched.extraArgs.slice(-2)).toEqual(['--find-links', '.agent-wheels'])
+      expect(report).toMatchObject({ outcome: 'completed', wheelsStaged: 1, wheelsNotStaged: 0 })
+    })
+
+    it('leaves the download to uv when uv cannot plan it', async () => {
+      stagePlanAnswer = { code: 1, output: 'error: Failed to fetch\n' }
+
+      await finish(request())
+
+      expect(downloads).toEqual([])
+      expect(calls.at(-1)!.extraArgs).not.toContain('--find-links')
+    })
+
+    it('points every uv run at wheels staged by an earlier run', async () => {
+      fs.mkdirSync(path.join(dir, '.agent-wheels'))
+      fs.writeFileSync(path.join(dir, '.agent-wheels', WHEEL), BODY)
+
+      await finish(request())
+
+      expect(calls.map((c) => c.extraArgs.slice(-2))).toEqual([
+        ['--find-links', '.agent-wheels'],
+        ['--find-links', '.agent-wheels']
+      ])
+    })
+
+    it('removes the staged wheels once everything is installed', async () => {
+      fs.mkdirSync(path.join(dir, '.agent-wheels'))
+      fs.writeFileSync(path.join(dir, '.agent-wheels', WHEEL), BODY)
+      compileAnswer = {
+        code: 0,
+        output: '',
+        compiled: 'comfy-agent==0.0.0.dev0\nrequests==2.32.0\n'
+      }
+
+      await finish(request())
+
+      expect(fs.existsSync(path.join(dir, '.agent-wheels'))).toBe(false)
     })
   })
 
@@ -4347,6 +4568,38 @@ describe('prefetchAgentRequirements', () => {
       ).not.toContain(false)
     })
 
+    it('counts wheels staged on disk as cached even though uv would still unpack them', async () => {
+      fs.mkdirSync(path.join(dir, '.agent-wheels'))
+      fs.writeFileSync(path.join(dir, '.agent-wheels', 'comfy_agent-0.1.0rc3-py3-none-any.whl'), '')
+      fs.writeFileSync(
+        path.join(dir, '.agent-wheels', 'comfy_agent_go-0.1.0rc3-py3-none-any.whl'),
+        ''
+      )
+      cacheCheckAnswer = {
+        code: 0,
+        output:
+          'Would download 2 packages\nWould install 2 packages\n + comfy-agent==0.1.0rc3\n + comfy-agent-go==0.1.0rc3\n'
+      }
+
+      expect(await finish(eager())).toBeNull()
+      expect(calls.filter((call) => !call.extraArgs.includes('--offline'))).toHaveLength(1)
+    })
+
+    it('still fetches when a wheel that is not staged would be downloaded', async () => {
+      fs.mkdirSync(path.join(dir, '.agent-wheels'))
+      fs.writeFileSync(path.join(dir, '.agent-wheels', 'comfy_agent-0.1.0rc3-py3-none-any.whl'), '')
+      cacheCheckAnswer = {
+        code: 0,
+        output:
+          'Would download 2 packages\nWould install 2 packages\n + comfy-agent==0.1.0rc3\n + comfy-agent-go==0.1.0rc3\n'
+      }
+
+      expect(await finish(eager())).toMatchObject({ outcome: 'completed' })
+      const unstaged = calls.find((call) => call.content === 'comfy-agent-go==0.1.0rc3\n')
+      expect(unstaged?.extraArgs).toEqual(expect.arrayContaining(['--offline', '--dry-run']))
+      expect(unstaged?.extraArgs.filter((arg) => arg === '--no-deps')).toHaveLength(1)
+    })
+
     it('fetches when the check of the cached wheels fails', async () => {
       cacheCheckAnswer = { code: 2, output: 'error: Failed to read the cache\n' }
 
@@ -4390,6 +4643,7 @@ describe('prefetchAgentRequirements', () => {
         mockInstall.mockImplementation(async (_file, ...rest) => {
           const extraArgs = rest[7] as string[]
           const signal = rest[5] as AbortSignal
+          if (extraArgs.includes('-v')) return { code: 0, output: '' }
           if (extraArgs.includes('--target')) {
             return new Promise((resolve) =>
               setTimeout(() => resolve({ code: 0, output: '' }), 10 * 60_000)

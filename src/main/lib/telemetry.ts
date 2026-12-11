@@ -44,19 +44,184 @@ import {
 export type TelemetryValue = boolean | number | string | null | undefined
 export type TelemetryContext = Record<string, TelemetryValue | TelemetryValue[]>
 
+type RelayChannel = 'telemetry-action-from-main' | 'dd-error'
+
+interface RelayMessage {
+  channel: RelayChannel
+  data: unknown
+}
+
+export const RELAY_BUFFER_CAP = 200
+export const RELAY_READY_FALLBACK_MS = 2_000
+const RELAY_DROPPED_EVENT = 'comfy.desktop.telemetry.relay_dropped'
+
 const _telemetryRelayTargets = new Set<Electron.WebContents>()
+const _readyTelemetryRelayTargets = new Set<Electron.WebContents>()
+const _relayReadyFallbackTimers = new Map<Electron.WebContents, ReturnType<typeof setTimeout>>()
+const targetedRelayBuffers = new Map<Electron.WebContents, RelayMessage[]>()
+let _relayBuffer: RelayMessage[] = []
+let _relayDroppedCount = 0
+let _reportingRelayDrops = false
+
+function cancelRelayReadyFallback(wc: Electron.WebContents): void {
+  const timer = _relayReadyFallbackTimers.get(wc)
+  if (timer === undefined) return
+  clearTimeout(timer)
+  _relayReadyFallbackTimers.delete(wc)
+}
+
+function armRelayReadyFallback(wc: Electron.WebContents): void {
+  if (!_telemetryRelayTargets.has(wc) || _readyTelemetryRelayTargets.has(wc)) return
+  cancelRelayReadyFallback(wc)
+  _relayReadyFallbackTimers.set(
+    wc,
+    setTimeout(() => {
+      _relayReadyFallbackTimers.delete(wc)
+      markTelemetryRelayTargetReady(wc)
+    }, RELAY_READY_FALLBACK_MS)
+  )
+}
+
+function withdrawRelayReadiness(wc: Electron.WebContents): void {
+  cancelRelayReadyFallback(wc)
+  _readyTelemetryRelayTargets.delete(wc)
+}
+
+function removeRelayTarget(wc: Electron.WebContents): void {
+  withdrawRelayReadiness(wc)
+  _telemetryRelayTargets.delete(wc)
+  targetedRelayBuffers.delete(wc)
+}
 
 export function registerTelemetryRelayTarget(wc: Electron.WebContents): void {
   _telemetryRelayTargets.add(wc)
-  wc.once('destroyed', () => _telemetryRelayTargets.delete(wc))
+  wc.once('destroyed', () => removeRelayTarget(wc))
+  wc.on('did-start-loading', () => withdrawRelayReadiness(wc))
+  wc.on('render-process-gone', () => withdrawRelayReadiness(wc))
+  wc.on('did-finish-load', () => armRelayReadyFallback(wc))
 }
 
 export function unregisterTelemetryRelayTarget(wc: Electron.WebContents): void {
-  _telemetryRelayTargets.delete(wc)
+  removeRelayTarget(wc)
+}
+
+export function markTelemetryRelayTargetReady(wc: Electron.WebContents): boolean {
+  if (!_telemetryRelayTargets.has(wc) || wc.isDestroyed()) return false
+  cancelRelayReadyFallback(wc)
+  _readyTelemetryRelayTargets.add(wc)
+  flushTargetedRelayBuffer(wc)
+  flushRelayBuffer()
+  return true
 }
 
 export function _resetTelemetryRelayTargets(): void {
+  for (const timer of _relayReadyFallbackTimers.values()) clearTimeout(timer)
+  _relayReadyFallbackTimers.clear()
   _telemetryRelayTargets.clear()
+  _readyTelemetryRelayTargets.clear()
+  _relayBuffer = []
+  targetedRelayBuffers.clear()
+  _relayDroppedCount = 0
+  _reportingRelayDrops = false
+}
+
+export function _relayBufferLength(): number {
+  return _relayBuffer.length
+}
+
+function activeRelayTarget(): Electron.WebContents | null {
+  for (const wc of _readyTelemetryRelayTargets) {
+    if (!wc.isDestroyed()) return wc
+  }
+  return null
+}
+
+function bufferRelayMessage(message: RelayMessage, buffer = _relayBuffer): void {
+  buffer.push(message)
+  if (buffer.length > RELAY_BUFFER_CAP) {
+    buffer.shift()
+    _relayDroppedCount++
+  }
+}
+
+function sendRelayMessage(message: RelayMessage, target = activeRelayTarget()): boolean {
+  if (!target || target.isDestroyed()) return false
+  try {
+    target.send(message.channel, message.data)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function relayToDatadog(message: RelayMessage): void {
+  bufferRelayMessage(message)
+  flushRelayBuffer()
+}
+
+export function relayRunImageOutput(
+  target: Electron.WebContents,
+  event: string,
+  context: TelemetryContext
+): void {
+  if (
+    getConsentState() !== 'granted' ||
+    !_telemetryRelayTargets.has(target) ||
+    target.isDestroyed()
+  )
+    return
+  const buffer = targetedRelayBuffers.get(target) ?? []
+  targetedRelayBuffers.set(target, buffer)
+  bufferRelayMessage(
+    {
+      channel: 'telemetry-action-from-main',
+      data: { event, context, mainAlreadyCaptured: true }
+    },
+    buffer
+  )
+  flushTargetedRelayBuffer(target)
+}
+
+function flushTargetedRelayBuffer(target: Electron.WebContents): void {
+  if (!_readyTelemetryRelayTargets.has(target)) return
+  const buffer = targetedRelayBuffers.get(target)
+  if (!buffer) return
+  if (getConsentState() === 'granted' && !drainRelayBuffer(buffer, target)) return
+  targetedRelayBuffers.delete(target)
+  reportRelayDrops()
+}
+
+function drainRelayBuffer(buffer = _relayBuffer, target?: Electron.WebContents): boolean {
+  while (buffer.length > 0) {
+    if (!sendRelayMessage(buffer[0]!, target)) return false
+    buffer.shift()
+  }
+  return true
+}
+
+function flushRelayBuffer(): void {
+  if (drainRelayBuffer()) reportRelayDrops()
+}
+
+function reportRelayDrops(): void {
+  if (_relayDroppedCount === 0 || _reportingRelayDrops) return
+  _reportingRelayDrops = true
+  try {
+    const dropped = _relayDroppedCount
+    if (
+      _emitWarning(RELAY_DROPPED_EVENT, { dropped_count: dropped, buffer_cap: RELAY_BUFFER_CAP })
+    ) {
+      _relayDroppedCount -= dropped
+    }
+  } finally {
+    _reportingRelayDrops = false
+  }
+}
+
+function discardRelayBuffer(): void {
+  _relayBuffer = []
+  targetedRelayBuffers.clear()
+  _relayDroppedCount = 0
 }
 
 export function _resetForTest(): void {
@@ -74,6 +239,7 @@ export function _resetForTest(): void {
   flagEvaluationAppVersion = null
   flagEvaluationBetaFeatures = null
   pendingSessionStart = null
+  pendingStartupEvents = []
   pendingFirstLaunch = null
   pendingPersonSet = null
   pendingPersonSetOnce = null
@@ -272,8 +438,9 @@ function enforcePersonProcessingPolicy(properties: TelemetryContext): TelemetryC
   return { ...properties, $process_person_profile: false }
 }
 
-function _emitWarning(event: string, properties: TelemetryContext): void {
-  if (!canEmit() || !distinctId || !isAllowedToFire(event) || firebaseWritesQuarantined()) return
+function _emitWarning(event: string, properties: TelemetryContext): boolean {
+  if (!canEmit() || !distinctId || !isAllowedToFire(event) || firebaseWritesQuarantined())
+    return false
   try {
     client!.capture({
       distinctId,
@@ -281,7 +448,10 @@ function _emitWarning(event: string, properties: TelemetryContext): void {
       properties: enforcePersonProcessingPolicy({ ...defaultEventProperties, ...properties })
     })
     forwardToRenderer(event, properties)
-  } catch {}
+    return true
+  } catch {
+    return false
+  }
 }
 
 function _checkRateLimit(event: string): boolean {
@@ -340,6 +510,7 @@ export function setConsentState(state: ConsentState): void {
   if (state !== 'granted') {
     void client?.flush().catch(() => {})
     if (state === 'denied') discardDeferredTelemetry()
+    else targetedRelayBuffers.clear()
     return
   }
   if (previous !== 'granted') {
@@ -415,6 +586,14 @@ export function initTelemetry(opts: InitOptions): void {
 }
 
 let pendingSessionStart: Record<string, TelemetryValue> | null = null
+let pendingStartupEvents: { event: string; properties: TelemetryContext }[] = []
+
+export function stageStartupEvent(event: string, properties: TelemetryContext = {}): void {
+  if (consentState === 'denied') return
+  pendingStartupEvents.push({ event, properties })
+  tryFlushDeferred()
+}
+
 let pendingFirstLaunch: TelemetryContext | null = null
 let pendingPersonSet: Record<string, TelemetryValue> | null = null
 let pendingPersonSetOnce: Record<string, TelemetryValue> | null = null
@@ -488,6 +667,8 @@ let pendingIdentityMergeFileDirty = true
 const queuedPendingIdentityMergeIds = new Set<string>()
 
 function discardDeferredTelemetry(): void {
+  discardRelayBuffer()
+  pendingStartupEvents = []
   pendingSessionStart = null
   pendingFirstLaunch = null
   pendingPersonSet = null
@@ -580,8 +761,17 @@ function tryFlushDeferred(): void {
       pendingPersonSetOnce = null
     }
   }
-  if (pendingSessionStart && capture('comfy.desktop.session.started', pendingSessionStart)) {
+  if (
+    pendingSessionStart &&
+    captureEvent('comfy.desktop.session.started', pendingSessionStart, true)
+  ) {
     pendingSessionStart = null
+  }
+  if (pendingStartupEvents.length > 0) {
+    const staged = pendingStartupEvents
+    pendingStartupEvents = staged.filter(
+      ({ event, properties }) => !captureEvent(event, properties, true)
+    )
   }
   if (pendingFirstLaunch && capture('comfy.desktop.app.first_launch', pendingFirstLaunch)) {
     pendingFirstLaunch = null
@@ -903,7 +1093,6 @@ function deliverEvent(
 }
 
 const SURVEY_SENT_EVENT = 'survey sent'
-const SURVEY_RESPONSE_MAX_LENGTH = 2048
 
 function getSurveyClient(): PostHog | null {
   if (surveyClient) return surveyClient
@@ -950,15 +1139,7 @@ async function shutdownSurveyClient(): Promise<void> {
   if (sender) await sender.shutdown()
 }
 
-export async function sendSurveyResponse(
-  surveyId: string,
-  questionId: string,
-  response: string
-): Promise<boolean> {
-  const properties: TelemetryContext = {
-    $survey_id: surveyId,
-    [`$survey_response_${questionId}`]: response.slice(0, SURVEY_RESPONSE_MAX_LENGTH)
-  }
+export async function sendSurveyResponse(properties: TelemetryContext): Promise<boolean> {
   recordIpcInvocation(`telemetry:${SURVEY_SENT_EVENT}`, properties)
   const surveyDistinctId = distinctId
   if (!canEmit() || !surveyDistinctId) return false
@@ -1013,7 +1194,7 @@ export function captureInstallCompleted(opts: {
   method: InstallMethod
   express: boolean
 }): void {
-  capture('comfy.desktop.install.completed', {
+  emit('comfy.desktop.install.completed', {
     installation_id: opts.installationId,
     method: opts.method,
     express: opts.express
@@ -1246,18 +1427,31 @@ export const bucketError = sharedBucketError
 export function forwardToRenderer(event: string, context: TelemetryContext = {}): void {
   if (!isAllowedToFire(event)) return
   if (!isDatadogMirroredEvent(event)) return
-  const payload = { event, context, mainAlreadyCaptured: true }
-  for (const wc of _telemetryRelayTargets) {
-    if (!wc.isDestroyed()) {
-      try {
-        wc.send('telemetry-action-from-main', payload)
-      } catch {}
-    }
-  }
+  relayToDatadog({
+    channel: 'telemetry-action-from-main',
+    data: { event, context, mainAlreadyCaptured: true }
+  })
 }
 
-const FORWARDED_TOKEN_KEYS = ['code', 'outcome'] as const
+const FORWARDED_TOKEN_KEYS = [
+  'code',
+  'outcome',
+  'credential_rail',
+  'failure_code',
+  'mismatch_kind',
+  'surface',
+  'upload_failure_cause'
+] as const
 const FORWARDED_TOKEN = /^[a-z0-9_]{1,64}$/
+const FORWARDED_VERSION_KEYS = ['frontend_version'] as const
+const FORWARDED_VERSION = /^[0-9A-Za-z.+-]{1,64}$/
+const FORWARDED_MIME_TYPE_KEYS = ['file_type'] as const
+const FORWARDED_MIME_TYPE = /^[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,63}$/
+const FORWARDED_BYTE_COUNT_KEYS = ['file_size_bytes'] as const
+
+function isForwardedByteCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= -1
+}
 
 export function forwardExceptionToRenderer(context: TelemetryContext = {}, error?: Error): void {
   const allowedKeys = [
@@ -1280,6 +1474,18 @@ export function forwardExceptionToRenderer(context: TelemetryContext = {}, error
     const value = context[key]
     if (typeof value === 'string' && FORWARDED_TOKEN.test(value)) safeContext[key] = value
   }
+  for (const key of FORWARDED_VERSION_KEYS) {
+    const value = context[key]
+    if (typeof value === 'string' && FORWARDED_VERSION.test(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_MIME_TYPE_KEYS) {
+    const value = context[key]
+    if (typeof value === 'string' && FORWARDED_MIME_TYPE.test(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_BYTE_COUNT_KEYS) {
+    const value = context[key]
+    if (isForwardedByteCount(value)) safeContext[key] = value
+  }
   const payload = {
     source: String(
       safeContext['source'] ?? safeContext['forwarded_source'] ?? 'captured-exception'
@@ -1289,13 +1495,7 @@ export function forwardExceptionToRenderer(context: TelemetryContext = {}, error
     context: safeContext,
     skipPostHog: true
   }
-  for (const wc of _telemetryRelayTargets) {
-    if (!wc.isDestroyed()) {
-      try {
-        wc.send('dd-error', payload)
-      } catch {}
-    }
-  }
+  relayToDatadog({ channel: 'dd-error', data: payload })
 }
 
 export function emit(event: string, context: TelemetryContext = {}): void {

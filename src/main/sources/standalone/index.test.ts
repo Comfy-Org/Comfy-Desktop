@@ -17,7 +17,7 @@ vi.mock('../../lib/comfyui-releases', () => ({
 
 vi.mock('./gpuFallback', () => ({ detectGpuFallback: vi.fn(async () => null) }))
 
-import en from '../../../../locales/en.json'
+import en from '@comfyorg/shell-ui/locales/en.json'
 import { standalone, buildPinnedVariant } from './index'
 import { fetchJSON } from '../../lib/fetch'
 import { getLatestStableTag } from '../../lib/comfyui-releases'

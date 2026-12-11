@@ -65,6 +65,7 @@ export default defineConfig({
     ...platformProjects('windows', '@windows'),
     { name: 'linux', grep: /@linux/ },
     { name: 'real-comfy', grep: /@real-comfy/, timeout: 180_000 },
+    { name: 'dev-server', grep: /@dev-server/, timeout: 120_000 },
     { name: 'real-apps', grep: REAL_APPS_TAG, timeout: REAL_APPS_TIMEOUT },
     {
       name: 'real-apps-free',

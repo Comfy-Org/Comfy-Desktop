@@ -23,6 +23,12 @@ interface FakeRequest extends EventEmitter {
 
 const requests: FakeRequest[] = []
 const settingsState: Record<string, unknown> = {}
+const sparseFlag = { needed: false, mark: vi.fn<(filePath: string) => Promise<boolean>>() }
+
+vi.mock('./modelDownloadSparse', () => ({
+  stagingNeedsSparseFlag: () => sparseFlag.needed,
+  markSparse: (filePath: string) => sparseFlag.mark(filePath)
+}))
 
 vi.mock('../settings', () => ({
   get: (key: string) => settingsState[key],
@@ -52,6 +58,7 @@ vi.mock('electron', () => ({
 }))
 
 import { startModelTransfer, type ModelTransferOptions } from './modelDownloadTransport'
+import { isGatedDownloadError } from './huggingFaceGate'
 import { DEFAULT_SEGMENT_TUNING, planSegments, type SegmentTuning } from './modelDownloadSegments'
 import { DISK_SPACE_RESERVE_BYTES } from './modelDownloadSpace'
 import { isSecurePublicDownloadUrl } from './downloadUrlPolicy'
@@ -119,6 +126,8 @@ function headerCalls(req: FakeRequest): Record<string, string> {
 beforeEach(() => {
   requests.length = 0
   for (const k of Object.keys(settingsState)) delete settingsState[k]
+  sparseFlag.needed = false
+  sparseFlag.mark.mockReset()
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'model-transport-test-'))
   finalPath = path.join(tmpDir, 'checkpoints', 'model.safetensors')
 })
@@ -280,6 +289,18 @@ describe('network failure', () => {
     expect(readStagedMeta(stagingMetaPathFor(finalPath))).not.toBeNull()
   })
 
+  it('keeps the Hugging Face session name in the staged metadata so a restart resumes in it', async () => {
+    const handle = startModelTransfer(baseOpts({ sessionName: 'huggingface' }))
+    expect(readStagedMeta(stagingMetaPathFor(finalPath))?.sessionName).toBe('huggingface')
+    const req = requests[0]!
+    const res = makeResponse(200, { 'content-length': '10', etag: '"v1"' })
+    req.emit('response', res)
+    res.emit('data', Buffer.from('0123456'))
+    res.emit('error', new Error('ECONNRESET'))
+    await handle.done
+    expect(readStagedMeta(stagingMetaPathFor(finalPath))?.sessionName).toBe('huggingface')
+  })
+
   it('fails on a pre-response connection error', async () => {
     const handle = startModelTransfer(baseOpts())
     requests[0]!.emit('error', new Error('ENOTFOUND'))
@@ -292,6 +313,52 @@ describe('network failure', () => {
     requests[0]!.emit('response', makeResponse(503))
     const outcome = await handle.done
     expect(outcome).toEqual({ outcome: 'error', error: 'Download failed: HTTP 503' })
+  })
+
+  it.each([401, 403])(
+    'says a Hugging Face model is gated, and how to get it, when Hugging Face answers HTTP %i',
+    async (status) => {
+      const gatedUrl =
+        'https://huggingface.co/black-forest-labs/flux-gated/resolve/main/model.safetensors'
+      const handle = startModelTransfer(baseOpts({ url: gatedUrl }))
+      requests[0]!.emit('response', makeResponse(status, { 'x-error-code': 'GatedRepo' }))
+      const outcome = await handle.done
+      expect(outcome).toEqual({
+        outcome: 'error',
+        error: `Download failed: this model is gated on Hugging Face (HTTP ${status}). Sign in to Hugging Face and accept its license, then try again.`
+      })
+      expect(
+        outcome.outcome === 'error' && isGatedDownloadError(outcome.error),
+        'the gated failure can be told apart from other failures'
+      ).toBe(true)
+    }
+  )
+
+  it.each([
+    [401, 'RepoNotFound'],
+    [403, 'RepoNotFound'],
+    [401, undefined]
+  ])(
+    'keeps the plain HTTP failure when Hugging Face refuses with HTTP %i and error code %s',
+    async (status, errorCode) => {
+      const refusedUrl =
+        'https://huggingface.co/black-forest-labs/flux-missing/resolve/main/model.safetensors'
+      const handle = startModelTransfer(baseOpts({ url: refusedUrl }))
+      requests[0]!.emit(
+        'response',
+        makeResponse(status, errorCode ? { 'x-error-code': errorCode } : {})
+      )
+      const outcome = await handle.done
+      expect(outcome).toEqual({ outcome: 'error', error: `Download failed: HTTP ${status}` })
+    }
+  )
+
+  it('keeps the plain HTTP failure for a refusal from a host that is not Hugging Face', async () => {
+    const handle = startModelTransfer(baseOpts())
+    requests[0]!.emit('response', makeResponse(401))
+    const outcome = await handle.done
+    expect(outcome).toEqual({ outcome: 'error', error: 'Download failed: HTTP 401' })
+    expect(isGatedDownloadError('Download failed: HTTP 401')).toBe(false)
   })
 
   it('aborts a stalled transfer and keeps staged bytes', async () => {
@@ -2038,5 +2105,126 @@ describe('disk space', () => {
     res.emit('end')
     await handle.done
     expect(statfs).not.toHaveBeenCalled()
+  })
+})
+
+describe('sparse staging file', () => {
+  const tuning: Partial<SegmentTuning> = {
+    minBytes: 8,
+    maxSegments: 2,
+    minSegmentBytes: 4,
+    persistEveryBytes: 1_000_000,
+    maxAttempts: 3
+  }
+
+  const probeHeaders = {
+    'content-length': '10',
+    'accept-ranges': 'bytes',
+    etag: '"v1"'
+  }
+
+  function rangeResponse(from: number, to: number): FakeResponse {
+    return makeResponse(206, {
+      'content-range': `bytes ${from}-${to}/10`,
+      'content-length': String(to - from + 1),
+      etag: '"v1"'
+    })
+  }
+
+  function holdSparseFlag(): (sparse: boolean) => void {
+    let release!: (sparse: boolean) => void
+    sparseFlag.needed = true
+    sparseFlag.mark.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        release = resolve
+      })
+    )
+    return (sparse) => release(sparse)
+  }
+
+  function startParallel(overrides: Partial<ModelTransferOptions> = {}) {
+    const handle = startModelTransfer(baseOpts({ segmentTuning: tuning, ...overrides }))
+    requests[0]!.emit('response', makeResponse(200, probeHeaders))
+    return handle
+  }
+
+  it('marks the staging file sparse before sizing it, then asks for the ranges', async () => {
+    const release = holdSparseFlag()
+    const onStagingSparse = vi.fn()
+    const handle = startParallel({ onStagingSparse })
+
+    expect(sparseFlag.mark).toHaveBeenCalledWith(stagingPathFor(finalPath))
+    expect(fs.statSync(stagingPathFor(finalPath)).size).toBe(0)
+    expect(requests).toHaveLength(1)
+
+    release(true)
+    await flush()
+    expect(onStagingSparse).toHaveBeenCalledWith(true)
+    expect(fs.statSync(stagingPathFor(finalPath)).size).toBe(10)
+    expect(requests).toHaveLength(3)
+
+    const head = rangeResponse(0, 4)
+    requests[1]!.emit('response', head)
+    head.emit('data', Buffer.from('01234'))
+    head.emit('end')
+    const tail = rangeResponse(5, 9)
+    requests[2]!.emit('response', tail)
+    tail.emit('data', Buffer.from('56789'))
+    tail.emit('end')
+    expect(await handle.done).toEqual({ outcome: 'completed', savePath: finalPath, finalBytes: 10 })
+    expect(fs.readFileSync(finalPath, 'utf-8')).toBe('0123456789')
+  })
+
+  it('downloads as before when the sparse flag cannot be set', async () => {
+    const release = holdSparseFlag()
+    const onStagingSparse = vi.fn()
+    const handle = startParallel({ onStagingSparse })
+
+    release(false)
+    await flush()
+    expect(onStagingSparse).toHaveBeenCalledWith(false)
+    expect(fs.statSync(stagingPathFor(finalPath)).size).toBe(10)
+    expect(requests).toHaveLength(3)
+
+    expect(handle.cancel()).toBe(true)
+    expect(await handle.done).toEqual({ outcome: 'cancelled' })
+  })
+
+  it('cancel while the flag is being set waits for it, then deletes the staged files', async () => {
+    const release = holdSparseFlag()
+    const handle = startParallel()
+    let settled = false
+    void handle.done.then(() => {
+      settled = true
+    })
+
+    expect(handle.cancel()).toBe(true)
+    await flush()
+    expect(settled).toBe(false)
+
+    release(true)
+    expect(await handle.done).toEqual({ outcome: 'cancelled' })
+    expect(requests).toHaveLength(1)
+    expect(fs.existsSync(stagingPathFor(finalPath))).toBe(false)
+    expect(fs.existsSync(stagingMetaPathFor(finalPath))).toBe(false)
+  })
+
+  it('pause while the flag is being set asks for no range and leaves the file unsized', async () => {
+    const release = holdSparseFlag()
+    const handle = startParallel()
+
+    expect(handle.pause()).toBe(true)
+    release(true)
+    expect(await handle.done).toEqual({ outcome: 'paused' })
+    expect(requests).toHaveLength(1)
+    expect(fs.statSync(stagingPathFor(finalPath)).size).toBe(0)
+  })
+
+  it('does not run the sparse step when the system does not need it', async () => {
+    const handle = startParallel()
+    expect(sparseFlag.mark).not.toHaveBeenCalled()
+    expect(requests).toHaveLength(3)
+    expect(handle.cancel()).toBe(true)
+    expect(await handle.done).toEqual({ outcome: 'cancelled' })
   })
 })

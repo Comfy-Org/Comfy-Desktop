@@ -28,7 +28,11 @@ import type { BetaActivationNotice } from './betaActivationNotice'
 export type { BetaActivationNotice }
 
 import type { KnownSettingKey, KnownSettings } from './settings'
-import type { ComfyDesktopOpenInComfy, ComfyDesktopRun } from './comfyDesktopBridge'
+import type {
+  ComfyDesktopMachine,
+  ComfyDesktopOpenInComfy,
+  ComfyDesktopRun
+} from './comfyDesktopBridge'
 
 export interface CoachmarkBeakPayload {
   beakFraction: number
@@ -69,10 +73,80 @@ export interface DevPlatformBuild {
   state: DevPlatformBuildState
   blockedReason?: string
   targetOs?: string[]
+  runsOnCloud?: boolean
   releaseTargets?: DevPlatformBuildTarget[]
   minDesktopVersion?: string
   installedVersion?: number
 }
+
+export type DevPlatformCloudBuildStatus =
+  'running' | 'deploying' | 'starting' | 'stopping' | 'stopped' | 'failed'
+
+export interface DevPlatformCloudBuild {
+  deploymentId: string
+  buildId: string
+  name: string
+  deploymentName?: string
+  version?: number
+  status: DevPlatformCloudBuildStatus
+  updatedAt: string
+}
+
+export interface DevPlatformCloudBuildNode {
+  name: string
+  version?: string
+}
+
+export interface DevPlatformCloudBuildModel {
+  type: string
+  filename: string
+}
+
+export interface DevPlatformCloudBuildContents {
+  customNodes: DevPlatformCloudBuildNode[]
+  models: DevPlatformCloudBuildModel[]
+}
+
+export interface DevPlatformCloudBuildDeploymentSettings {
+  gpu?: string
+  region?: string
+  minWorkers?: number
+  maxWorkers?: number
+  keepWarmSeconds?: number
+  startupArgs?: string[]
+  editor?: boolean
+}
+
+export interface DevPlatformCloudBuildUpdate {
+  releaseId: string
+  version: number
+}
+
+export interface DevPlatformCloudBuildPendingUpdate {
+  releaseId?: string
+  version?: number
+  failed?: boolean
+}
+
+export interface DevPlatformCloudBuildDetails {
+  releaseId: string
+  updateChecked: boolean
+  pendingUpdate?: DevPlatformCloudBuildPendingUpdate
+  comfyuiVersion?: string
+  torchVersion?: string
+  cudaVersion?: string
+  pythonVersion?: string
+  spendCredits7d?: number
+  deployment: DevPlatformCloudBuildDeploymentSettings
+  update?: DevPlatformCloudBuildUpdate
+}
+
+export type CloudBuildAction = 'start' | 'stop' | 'delete'
+
+export type CloudBuildActionResult = { ok: true } | { ok: false; message: string }
+
+export type PlatformPageTarget =
+  { kind: 'build'; buildId: string } | { kind: 'deployment'; deploymentId: string }
 
 export type AddFailureReason = 'location'
 
@@ -230,6 +304,17 @@ export type DraftAppRequest =
 export type DraftAppPasteAnswer =
   { kind: 'asked' } | { kind: 'refused'; title: string; message: string }
 
+export type AppRequestUsage = 'personal' | 'freelance' | 'inHouse' | 'building' | 'learning'
+
+export type AppRequestTeam = 'aiStudio' | 'brand' | 'agency' | 'film' | 'game' | 'design' | 'other'
+
+export interface AppRequest {
+  usage: AppRequestUsage
+  team: AppRequestTeam
+  teamOther: string
+  app: string
+}
+
 export interface AppRun {
   appId: string
   running: boolean
@@ -330,16 +415,35 @@ export interface CatalogWorkflow {
   collection?: CatalogWorkflowCollection
 }
 
+export interface RecentWorkflow {
+  id: string
+  title: string
+  path: string
+  installationId: string
+  buildName: string
+  where: 'local' | 'cloud'
+  modifiedAt: number
+  workspaceId: string
+  account: string
+}
+
+export type RecentWorkflowOpen = Pick<
+  RecentWorkflow,
+  'installationId' | 'path' | 'workspaceId' | 'account'
+>
+
 export interface CatalogWorkflowModel {
   filename: string
   directory: string
   sizeBytes: number | null
+  gatedRepoUrl?: string
 }
 
 export interface CatalogWorkflowInput {
   filename: string
   mediaType: 'image' | 'video' | 'audio'
   sizeBytes: number | null
+  previewUrl: string
 }
 
 export interface CatalogWorkflowNeeds {
@@ -355,6 +459,22 @@ export type CatalogWorkflowTarget = { where: 'cloud' } | { where: 'local'; build
 
 export type CatalogWorkflowLaunch =
   ComfyDesktopOpenInComfy | { opened: false; error: ''; dismissed: true }
+
+export interface CatalogWorkflowFile {
+  directory: string
+  filename: string
+}
+
+export type CatalogWorkflowFileDownload =
+  | { downloaded: true }
+  | { downloaded: false; error: string }
+  | { downloaded: false; cancelled: true }
+
+export interface CatalogWorkflowFileProgress extends CatalogWorkflowFile {
+  id: string
+  build: string
+  percent: number
+}
 
 export type AssetKind = 'image' | 'video' | 'audio' | '3d'
 
@@ -1492,14 +1612,28 @@ export interface ElectronApi {
   savedCatalogWorkflows(): Promise<CatalogWorkflow[] | null>
   onCatalogWorkflowsArriving(callback: (cards: CatalogWorkflow[]) => void): () => void
   openCatalogWorkflow(id: string): Promise<boolean>
+  listRecentWorkflows(buildIds: string[], workspaceId: string): Promise<RecentWorkflow[]>
+  openRecentWorkflow(workflow: RecentWorkflowOpen): Promise<CatalogWorkflowLaunch>
   catalogLocalBuildVersions(): Promise<Record<string, string | null>>
   catalogWorkflowNeeds(id: string): Promise<CatalogWorkflowNeeds | null>
+  catalogMachine(): Promise<ComfyDesktopMachine>
   launchCatalogWorkflow(
     id: string,
     target: CatalogWorkflowTarget,
     workspaceId: string,
     options?: { downloadMissing?: boolean }
   ): Promise<CatalogWorkflowLaunch>
+  downloadCatalogWorkflowFile(
+    id: string,
+    build: string,
+    workspaceId: string,
+    file: CatalogWorkflowFile
+  ): Promise<CatalogWorkflowFileDownload>
+  cancelCatalogWorkflowFile(id: string, build: string, file: CatalogWorkflowFile): Promise<void>
+  openCatalogModelAccess(url: string): Promise<boolean>
+  onCatalogWorkflowFileProgress(
+    callback: (progress: CatalogWorkflowFileProgress) => void
+  ): () => void
   listApps(): Promise<AppCard[]>
   listHiddenApps(): Promise<HiddenAppsList>
   openHiddenAppDraft(appId: string): Promise<DraftAppRequest | null>
@@ -1522,7 +1656,7 @@ export interface ElectronApi {
   acceptDraftApp(token: string): Promise<DraftAppRequest | null>
   onAppOutputs(callback: (appId: string, outputs: AppOutputs | null) => void): () => void
   sendAppOutputAction(action: AppOutputAction): void
-  sendAppRequest(text: string): Promise<boolean>
+  sendAppRequest(request: AppRequest | string): Promise<boolean>
   getBuildStorageSnapshot(): Promise<BuildStorageSnapshot>
   openGlobalSettings(
     tab?: 'general' | 'updates' | 'storage' | 'advanced' | 'logs',
@@ -1551,6 +1685,7 @@ export interface ElectronApi {
   getLaunchingInstances(): Promise<{ installationId: string; installationName: string }[]>
   getStoppingInstances(): Promise<string[]>
   getActiveOperations(): Promise<{ installationId: string; actionId: string; sessionId?: string }[]>
+  isInstallRunning(): Promise<boolean>
   getLastCrashError(installationId: string): Promise<ComfyExitedData | null>
   getCrashInstances(): Promise<ComfyExitedData[]>
   cancelLaunch(): Promise<void>
@@ -1632,6 +1767,7 @@ export interface ElectronApi {
   refreshCreditBalance(): Promise<CreditBalanceState>
   onCreditBalanceChanged(callback: (state: CreditBalanceState) => void): Unsubscribe
   getCloudFreeRunsEnabled(): Promise<boolean>
+  getManagedBuildsEnabled?(): Promise<boolean>
   quitApp(): Promise<void>
   relaunchApp(): Promise<void>
   resetZoom(): Promise<void>
@@ -1658,6 +1794,18 @@ export interface ElectronApi {
     promoteLocalInstance(installationId: string): Promise<PromoteLocalInstanceResult>
     openAgentApp(app: AgentApp, prompt: string): Promise<boolean>
     prepareDeployHandoff(installationId: string): Promise<DeployHandoffResult>
+    listCloudBuilds?(): Promise<DevPlatformCloudBuild[]>
+    runCloudBuildAction?(
+      deploymentId: string,
+      action: CloudBuildAction
+    ): Promise<CloudBuildActionResult>
+    openOnPlatform?(target: PlatformPageTarget): Promise<void>
+    openCloudBuild?(deploymentId: string, title?: string): Promise<void>
+    cloudBuildLink?(deploymentId: string): Promise<string | null>
+    cloudBuildDetails?(deploymentId: string): Promise<DevPlatformCloudBuildDetails | null>
+    cloudBuildContents?(deploymentId: string): Promise<DevPlatformCloudBuildContents | null>
+    updateCloudBuild?(deploymentId: string, releaseId: string): Promise<CloudBuildActionResult>
+    hasWorkspaceBuilds?(): Promise<boolean>
   }
 
   checkForUpdate(): Promise<{ available: boolean; version?: string; error?: string }>
@@ -1735,6 +1883,7 @@ export interface ElectronApi {
     properties?: Record<string, unknown>
   }): void
   registerTelemetryProperties(properties: Record<string, unknown>): void
+  telemetryRelayReady?(): void
   telemetryGetExperimentFlag(key: string): Promise<string | boolean | null>
   telemetryRecordExposure(payload: {
     experimentKey: string
