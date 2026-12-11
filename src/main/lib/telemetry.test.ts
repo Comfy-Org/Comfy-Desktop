@@ -10,11 +10,17 @@ import {
 } from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
 import { installationSampleBucket } from './telemetryVolumePolicy'
 
+const electronAppMock = vi.hoisted(() => ({
+  on: vi.fn<(event: string, listener: (event: Electron.Event) => void) => void>(),
+  quit: vi.fn()
+}))
+
 vi.mock('electron', () => ({
   app: {
     getPath: () => path.join(os.tmpdir(), 'launcher-test'),
     isPackaged: true,
-    on: () => {}
+    on: electronAppMock.on,
+    quit: electronAppMock.quit
   },
   BrowserWindow: { getAllWindows: () => [] }
 }))
@@ -93,6 +99,7 @@ const posthogConstructorCalls: Array<{ apiKey: string; options: Record<string, u
 
 interface MockPostHogClient {
   shutdownCalls: number
+  shutdown(): Promise<void>
   emitError(error: Error): void
 }
 const posthogInstances: MockPostHogClient[] = []
@@ -2328,6 +2335,35 @@ describe('telemetry.sendSurveyResponse', () => {
     expect(posthogInstances.map((instance) => instance.shutdownCalls)).toEqual([1, 1])
     expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(false)
   })
+})
+
+it('holds repeated quit requests until telemetry finishes draining', async () => {
+  setupTelemetry({ consent: 'granted', bind: 'test-distinct-id' })
+  const drain = Promise.withResolvers<void>()
+  const shutdown = vi.spyOn(posthogInstances[0]!, 'shutdown').mockReturnValueOnce(drain.promise)
+  telemetry.installAppHooks()
+  const beforeQuit = electronAppMock.on.mock.calls.find(([event]) => event === 'before-quit')?.[1]
+  if (!beforeQuit) throw new Error('Telemetry did not register a before-quit listener')
+
+  const quit = { preventDefault: vi.fn() } as unknown as Electron.Event
+  const repeatedQuit = { preventDefault: vi.fn() } as unknown as Electron.Event
+  const resumedQuit = { preventDefault: vi.fn() } as unknown as Electron.Event
+  try {
+    beforeQuit(quit)
+    await vi.waitFor(() => expect(shutdown).toHaveBeenCalledOnce())
+    beforeQuit(repeatedQuit)
+
+    expect(quit.preventDefault).toHaveBeenCalledOnce()
+    expect(repeatedQuit.preventDefault).toHaveBeenCalledOnce()
+    expect(electronAppMock.quit).not.toHaveBeenCalled()
+  } finally {
+    drain.resolve()
+    await vi.waitFor(() => expect(electronAppMock.quit).toHaveBeenCalledOnce())
+  }
+
+  beforeQuit(resumedQuit)
+  expect(resumedQuit.preventDefault).not.toHaveBeenCalled()
+  expect(captured.filter(({ event }) => event === 'comfy.desktop.session.ended')).toHaveLength(1)
 })
 
 describe('telemetry pre-consent person properties', () => {

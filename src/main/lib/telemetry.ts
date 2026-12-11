@@ -248,7 +248,7 @@ export function _resetForTest(): void {
   defaultEventProperties = {}
   initialized = false
   suppressEmit = false
-  drainingForQuit = false
+  quitDrainState = 'idle'
   pendingIdentityMergeFlush = null
   pendingIdentityMergeFileDirty = true
   queuedPendingIdentityMergeIds.clear()
@@ -1534,7 +1534,7 @@ export async function shutdown(reason: string): Promise<void> {
 }
 
 let beforeQuitHooked = false
-let drainingForQuit = false
+let quitDrainState: 'idle' | 'draining' | 'finished' = 'idle'
 
 const SHUTDOWN_DRAIN_TIMEOUT_MS = 1500
 
@@ -1543,14 +1543,22 @@ export function installAppHooks(): void {
   beforeQuitHooked = true
 
   app.on('before-quit', (event) => {
-    if (drainingForQuit || !client) return
-    drainingForQuit = true
+    if (quitDrainState === 'draining') {
+      event.preventDefault()
+      return
+    }
+    if (quitDrainState === 'finished' || !client) return
+
+    quitDrainState = 'draining'
     event.preventDefault()
     const drainPromise = shutdown('quit').catch(() => {})
-    const timeoutPromise = new Promise<void>((resolve) =>
-      setTimeout(resolve, SHUTDOWN_DRAIN_TIMEOUT_MS)
-    )
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    const timeoutPromise = new Promise<void>((resolve) => {
+      timeout = setTimeout(resolve, SHUTDOWN_DRAIN_TIMEOUT_MS)
+    })
     void Promise.race([drainPromise, timeoutPromise]).finally(() => {
+      clearTimeout(timeout)
+      quitDrainState = 'finished'
       app.quit()
     })
   })
