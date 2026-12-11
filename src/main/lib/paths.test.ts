@@ -6,15 +6,20 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 const HOME = path.join('/mock', 'home')
 
 let exePath = ''
+let userData = HOME
 
 beforeEach(() => {
+  userData = HOME
   vi.resetModules()
   vi.doMock('electron', () => ({
     app: {
       getPath: (name: string) => {
         if (name === 'home') return HOME
         if (name === 'exe') return exePath
-        return HOME
+        return userData
+      },
+      setPath: (name: string, value: string) => {
+        if (name === 'userData') userData = value
       }
     }
   }))
@@ -37,17 +42,21 @@ describe('staging preview paths', () => {
   it('keeps Linux configuration and default install data inside the preview profile', async () => {
     stubPlatform('linux')
     vi.stubGlobal('__STAGING_CLOUD_PREVIEW_ORIGIN__', 'https://pr-42.testenvs.comfy.org')
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-preview-paths-'))
+    userData = path.join(root, 'desktop')
+    const profile = path.join(root, 'desktop-cloud-previews', 'pr-42.testenvs.comfy.org')
     vi.stubEnv('XDG_CONFIG_HOME', '/production-config')
     vi.stubEnv('XDG_DATA_HOME', '/production-data')
     try {
       const paths = await loadPaths()
-      expect(paths.configDir()).toBe(HOME)
-      expect(paths.dataDir()).toBe(HOME)
-      expect(paths.cacheDir()).toBe(HOME)
-      expect(paths.stateDir()).toBe(HOME)
-      expect(paths.builtinDefaultInstallDir()).toBe(path.join(HOME, 'ComfyUI-Installs'))
+      expect(paths.configDir()).toBe(profile)
+      expect(paths.dataDir()).toBe(profile)
+      expect(paths.cacheDir()).toBe(profile)
+      expect(paths.stateDir()).toBe(profile)
+      expect(paths.builtinDefaultInstallDir()).toBe(path.join(profile, 'ComfyUI-Installs'))
     } finally {
       vi.unstubAllEnvs()
+      fs.rmSync(root, { recursive: true, force: true })
     }
   })
 })
