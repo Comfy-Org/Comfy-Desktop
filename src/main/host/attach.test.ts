@@ -220,32 +220,32 @@ describe('closing the window of a build while its ComfyUI starts again', () => {
   })
 })
 
-describe('a build page waiting on the user', () => {
-  function openWindowWithIpc(): {
-    entry: ComfyWindowEntry
-    sendFromPage: (channel: string, ...args: unknown[]) => void
-    emitContents: (event: string, ...args: unknown[]) => void
-    flashFrame: ReturnType<typeof vi.fn>
-  } {
-    const entry = openWindow()
-    const contentsListeners: Array<[string, (...args: unknown[]) => void]> = []
-    const contents = entry.comfyView.webContents as unknown as Record<string, unknown>
-    contents.on = (event: string, listener: (...args: unknown[]) => void) => {
-      contentsListeners.push([event, listener])
-    }
-    const emitContents = (event: string, ...args: unknown[]): void => {
-      for (const [name, listener] of contentsListeners) if (name === event) listener(...args)
-    }
-    const flashFrame = vi.fn()
-    Object.assign(entry.window, { flashFrame, on: () => {}, removeListener: () => {} })
-    return {
-      entry,
-      flashFrame,
-      emitContents,
-      sendFromPage: (channel, ...args) => emitContents('ipc-message', {}, channel, ...args)
-    }
+function openWindowWithIpc(): {
+  entry: ComfyWindowEntry
+  sendFromPage: (channel: string, ...args: unknown[]) => void
+  emitContents: (event: string, ...args: unknown[]) => void
+  flashFrame: ReturnType<typeof vi.fn>
+} {
+  const entry = openWindow()
+  const contentsListeners: Array<[string, (...args: unknown[]) => void]> = []
+  const contents = entry.comfyView.webContents as unknown as Record<string, unknown>
+  contents.on = (event: string, listener: (...args: unknown[]) => void) => {
+    contentsListeners.push([event, listener])
   }
+  const emitContents = (event: string, ...args: unknown[]): void => {
+    for (const [name, listener] of contentsListeners) if (name === event) listener(...args)
+  }
+  const flashFrame = vi.fn()
+  Object.assign(entry.window, { flashFrame, on: () => {}, removeListener: () => {} })
+  return {
+    entry,
+    flashFrame,
+    emitContents,
+    sendFromPage: (channel, ...args) => emitContents('ipc-message', {}, channel, ...args)
+  }
+}
 
+describe('a build page waiting on the user', () => {
   it('flashes the unfocused window when the page reports it needs the user, and stops on detach', () => {
     const { entry, sendFromPage, flashFrame } = openWindowWithIpc()
     showBuild(entry, true)
@@ -282,30 +282,22 @@ describe('a build page asking for Home', () => {
     sendFromPage: (channel: string) => void
   } {
     mocks.openOrFocusHome.mockClear()
-    const entry = openWindow()
+    const { entry, sendFromPage } = openWindowWithIpc()
     entry.firstUseMode = firstUseMode
-    const listeners: Array<(...args: unknown[]) => void> = []
-    Object.assign(entry.comfyView.webContents, {
-      on: (event: string, listener: (...args: unknown[]) => void) => {
-        if (event === 'ipc-message') listeners.push(listener)
-      }
-    })
-    Object.assign(entry.window, { on: () => {}, removeListener: () => {} })
     showBuild(entry, true)
-    return {
-      sendFromPage: (channel) => {
-        for (const listener of listeners) listener({}, channel)
-      }
-    }
+    return { sendFromPage }
   }
 
-  it('opens or focuses the Home window, as the title bar Home button does', () => {
-    const { sendFromPage } = openBuildPage('none')
+  it.each(['none', 'loading-lockdown'] as const)(
+    'opens or focuses the Home window, as the title bar Home button does, in first-use mode %s',
+    (mode) => {
+      const { sendFromPage } = openBuildPage(mode)
 
-    sendFromPage('desktop2-show-home')
+      sendFromPage('desktop2-show-home')
 
-    expect(mocks.openOrFocusHome.mock.calls).toEqual([['home']])
-  })
+      expect(mocks.openOrFocusHome.mock.calls).toEqual([['home']])
+    }
+  )
 
   it.each(['consent-lockdown', 'post-consent'] as const)(
     'does nothing during first-use %s, while the title bar hides Home',
