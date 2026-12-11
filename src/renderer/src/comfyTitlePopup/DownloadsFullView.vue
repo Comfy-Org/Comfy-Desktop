@@ -19,7 +19,7 @@ import {
 } from '@lucide/vue'
 import DownloadThumbnail from './DownloadThumbnail.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
-import { fileLabel, modalSubtitle, statusKindClass } from './downloadFormatters'
+import { fileLabel, modalSubtitle, savedUntil, statusKindClass } from './downloadFormatters'
 import { revealInFolderKey } from '@renderer/composables/usePlatform'
 import type {
   PopupDownloadAction,
@@ -27,7 +27,7 @@ import type {
   PopupDownloadsState as DownloadsState
 } from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 type StatusFilter = 'all' | 'active' | 'completed' | 'error'
 
@@ -312,10 +312,14 @@ const footerStats = computed<string[]>(() =>
                   >{{ fileLabel(d) }}</span
                 >
                 <span
-                  class="dlm-sub truncate text-xs text-text-muted tabular-nums"
+                  class="dlm-sub text-xs text-text-muted tabular-nums"
+                  :class="{ truncate: !d.spacePauseExpiresAt }"
                   :title="d.savePath"
                   >{{ modalSubtitle(d, t, now) }}</span
                 >
+                <span v-if="d.spacePauseExpiresAt" class="text-xs text-text-muted tabular-nums">{{
+                  savedUntil(d, t, locale)
+                }}</span>
               </div>
 
               <div class="dlm-primary flex items-center justify-end">

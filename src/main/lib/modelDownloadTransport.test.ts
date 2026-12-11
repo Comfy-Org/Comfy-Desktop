@@ -60,7 +60,7 @@ vi.mock('electron', () => ({
 import { startModelTransfer, type ModelTransferOptions } from './modelDownloadTransport'
 import { isGatedDownloadError } from './huggingFaceGate'
 import { DEFAULT_SEGMENT_TUNING, planSegments, type SegmentTuning } from './modelDownloadSegments'
-import { DISK_SPACE_RESERVE_BYTES } from './modelDownloadSpace'
+import { DISK_SPACE_RESERVE_BYTES, SPACE_PAUSE_RETENTION_MS } from './modelDownloadSpace'
 import { isSecurePublicDownloadUrl } from './downloadUrlPolicy'
 
 interface FakeResponse extends EventEmitter {
@@ -1401,6 +1401,54 @@ describe('segmented download', () => {
     expect(fs.existsSync(finalPath)).toBe(false)
   })
 
+  it('resumes only the missing ranges after a disk-full write', async () => {
+    const { handle } = startSegmented()
+    const head = rangeResponse(0, 4)
+    requests[1]!.emit('response', head)
+    head.emit('data', Buffer.from('01234'))
+    await vi.waitFor(() =>
+      expect(fs.readFileSync(stagingPathFor(finalPath), 'utf8').slice(0, 5)).toBe('01234')
+    )
+    const tail = rangeResponse(5, 9)
+    requests[2]!.emit('response', tail)
+    failNextWrite(diskFullError())
+    tail.emit('data', Buffer.from('56789'))
+    await expect(handle.done).resolves.toMatchObject({
+      outcome: 'paused',
+      spacePause: { receivedBytes: 5, totalBytes: 10 }
+    })
+    const retry = startModelTransfer(baseOpts())
+    expect(requests).toHaveLength(4)
+    expect(headerCalls(requests[3]!).Range).toBe('bytes=5-9')
+    const rest = rangeResponse(5, 9)
+    requests[3]!.emit('response', rest)
+    rest.emit('data', Buffer.from('56789'))
+    rest.emit('end')
+    await expect(retry.done).resolves.toMatchObject({ outcome: 'completed' })
+    expect(fs.readFileSync(finalPath, 'utf8')).toBe('0123456789')
+    expectStagingRemoved()
+  })
+
+  it('keeps the last synced ranges if the next sync reports a full drive', async () => {
+    preStageSegments(Buffer.from('01234.....'), [
+      { start: 0, end: 4, done: 5 },
+      { start: 5, end: 9, done: 0 }
+    ])
+    const { done } = startModelTransfer(baseOpts())
+    const tail = rangeResponse(5, 9)
+    requests[0]!.emit('response', tail)
+    vi.spyOn(fs, 'fdatasync').mockImplementationOnce((_fd, callback) => {
+      setImmediate(callback, diskFullError())
+    })
+    tail.emit('data', Buffer.from('56789'))
+
+    await expect(done).resolves.toMatchObject({
+      outcome: 'paused',
+      spacePause: { receivedBytes: 5, totalBytes: 10 }
+    })
+    expect(fs.existsSync(finalPath)).toBe(false)
+  })
+
   it('does not install a model if the final disk sync reports a full drive', async () => {
     const { handle } = startSegmented()
     vi.spyOn(fs, 'fdatasync').mockImplementationOnce((_fd, callback) => {
@@ -2086,7 +2134,7 @@ describe('disk space', () => {
 
   const shortfall = 'Free up 0.6 GB of space, then try again'
 
-  it('clears an unknown-size download when the disk fills and leaves a completed file alone', async () => {
+  it('clears unresumable bytes without a validator and leaves a completed file alone', async () => {
     const { done } = startModelTransfer(baseOpts())
     const response = makeResponse(200)
     requests[0]!.emit('response', response)
@@ -2102,7 +2150,19 @@ describe('disk space', () => {
     expect(fs.readFileSync(finalPath, 'utf8')).toBe('existing model')
   })
 
-  it('retries from zero when the last write of a resume runs out of space after the response ends', async () => {
+  it('honors Cancel when a pending write reports a full drive', async () => {
+    const handle = startModelTransfer(baseOpts())
+    const response = makeResponse(200, { etag: '"v1"' })
+    requests[0]!.emit('response', response)
+    failNextWrite(diskFullError())
+    response.emit('data', Buffer.from('012'))
+    expect(handle.cancel()).toBe(true)
+
+    await expect(handle.done).resolves.toEqual({ outcome: 'cancelled' })
+    expectStagingRemoved()
+  })
+
+  it('keeps the saved prefix when the last write runs out of space after the response ends', async () => {
     fs.mkdirSync(path.dirname(finalPath), { recursive: true })
     fs.writeFileSync(stagingPathFor(finalPath), '01234')
     writeStagedMeta(stagingMetaPathFor(finalPath), stagedMeta())
@@ -2114,16 +2174,54 @@ describe('disk space', () => {
     response.emit('data', Buffer.from('56789'))
     response.emit('end')
 
-    await expect(done).resolves.toEqual({ outcome: 'error', error: diskFullMessage })
-    expectStagingRemoved()
+    await expect(done).resolves.toMatchObject({
+      outcome: 'paused',
+      spacePause: { receivedBytes: 5, totalBytes: 10 }
+    })
+    const expiresAt = readStagedMeta(stagingMetaPathFor(finalPath))?.spacePauseExpiresAt
+    expect(expiresAt).toBeGreaterThan(Date.now() + SPACE_PAUSE_RETENTION_MS - 10_000)
+    expect(fs.readFileSync(stagingPathFor(finalPath), 'utf8')).toBe('01234')
+
     const retry = startModelTransfer(baseOpts())
-    expect(headerCalls(requests[1]!).Range).toBeUndefined()
-    const fresh = makeResponse(200, { 'content-length': '10' })
+    expect(headerCalls(requests[1]!)).toMatchObject({ Range: 'bytes=5-', 'If-Range': '"v1"' })
+    const fresh = makeResponse(206, { 'content-range': 'bytes 5-9/10' })
     requests[1]!.emit('response', fresh)
-    fresh.emit('data', Buffer.from('0123456789'))
+    expect(readStagedMeta(stagingMetaPathFor(finalPath))?.spacePauseExpiresAt).toBeUndefined()
+    fresh.emit('data', Buffer.from('56789'))
     fresh.emit('end')
     await expect(retry.done).resolves.toMatchObject({ outcome: 'completed' })
     expect(fs.readFileSync(finalPath, 'utf8')).toBe('0123456789')
+  })
+
+  it('pauses an unknown-size download before it consumes the disk reserve', async () => {
+    vi.spyOn(fs.promises, 'statfs').mockResolvedValue({ bavail: 1, bsize: 1 } as never)
+    const { done } = startModelTransfer(baseOpts())
+    const response = makeResponse(200, { etag: '"v1"' })
+    requests[0]!.emit('response', response)
+    const chunk = Buffer.alloc(64 * 1024 * 1024)
+    response.emit('data', chunk)
+
+    await expect(done).resolves.toMatchObject({
+      outcome: 'paused',
+      spacePause: { receivedBytes: chunk.length, totalBytes: 0 }
+    })
+    expect(requests[0]!.abort).toHaveBeenCalled()
+    expect(fs.statSync(stagingPathFor(finalPath)).size).toBe(chunk.length)
+  })
+
+  it('stays paused with the same expiry if Resume still needs space', async () => {
+    const expiresAt = Date.now() + 10_000
+    fs.mkdirSync(path.dirname(finalPath), { recursive: true })
+    fs.writeFileSync(stagingPathFor(finalPath), '01234')
+    writeStagedMeta(stagingMetaPathFor(finalPath), stagedMeta({ spacePauseExpiresAt: expiresAt }))
+    freeBytes(1)
+    const { done } = startModelTransfer(baseOpts())
+    await expect(done).resolves.toEqual({
+      outcome: 'paused',
+      spacePause: { receivedBytes: 5, totalBytes: 10, expiresAt }
+    })
+    expect(requests).toHaveLength(0)
+    expect(fs.readFileSync(stagingPathFor(finalPath), 'utf8')).toBe('01234')
   })
 
   it('preserves progress on other write errors', async () => {

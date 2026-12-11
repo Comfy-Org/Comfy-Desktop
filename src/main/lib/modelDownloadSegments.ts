@@ -194,6 +194,7 @@ export function startSegmentedRun(opts: SegmentedRunOptions): SegmentedRun {
   let stopped = false
   let reported = false
   let writeFailed = false
+  let syncFailed = false
   let bytesSincePersist = 0
   let persistTail: Promise<void> = Promise.resolve()
   let haltPromise: Promise<void> | null = null
@@ -209,12 +210,16 @@ export function startSegmentedRun(opts: SegmentedRunOptions): SegmentedRun {
   const snapshot = (): StagedSegment[] => states.map((state) => ({ ...state.segment }))
 
   const persistNow = async (): Promise<void> => {
+    if (syncFailed) return
     const segments = snapshot()
     try {
       await syncData(fd)
       opts.persist(segments)
     } catch (err) {
-      if (isDiskFull(err)) opts.onDiskFull()
+      if (isDiskFull(err)) {
+        syncFailed = true
+        opts.onDiskFull()
+      }
     }
   }
 

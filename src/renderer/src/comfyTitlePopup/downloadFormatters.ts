@@ -11,6 +11,7 @@ export interface DownloadFormatInput {
   etaSeconds?: number
   status: 'pending' | 'downloading' | 'paused' | 'completed' | 'error' | 'cancelled'
   error?: string
+  spacePauseExpiresAt?: number
 }
 
 export function fileLabel(d: Pick<DownloadFormatInput, 'filename' | 'directory'>): string {
@@ -50,6 +51,15 @@ function bytesSoFar(d: DownloadFormatInput, t: Translator): string | null {
   })
 }
 
+export function savedUntil(d: DownloadFormatInput, t: Translator, locale: string): string {
+  if (!d.spacePauseExpiresAt || !d.receivedBytes) return ''
+  const date = new Date(d.spacePauseExpiresAt).toLocaleDateString(locale, {
+    month: 'short',
+    day: 'numeric'
+  })
+  return t('downloadsPopup.savedUntil', { size: formatBytes(d.receivedBytes), date })
+}
+
 export function statusLine(
   d: DownloadFormatInput,
   t: Translator,
@@ -68,6 +78,7 @@ export function statusLine(
       return parts.join(' · ')
     }
     case 'paused':
+      if (d.spacePauseExpiresAt) return t('downloadsPopup.freeSpaceToResume')
       return t('downloadsPopup.statusPaused', { progress: bytesSoFar(d, t) ?? `${pct}%` })
     case 'completed':
       return opts.completedShowsSize && d.totalBytes
@@ -121,6 +132,7 @@ export function modalSubtitle(d: ModalFormatInput, t: Translator, now = Date.now
       return parts.join(' · ')
     }
     case 'paused': {
+      if (d.spacePauseExpiresAt) return t('downloadsPopup.freeSpaceToResume')
       const parts = [t('downloadsPopup.statusPaused', { progress: `${pct}%` })]
       if (d.totalBytes && d.totalBytes > 0 && d.receivedBytes != null) {
         parts.push(`${formatBytes(d.receivedBytes)} / ${formatBytes(d.totalBytes)}`)

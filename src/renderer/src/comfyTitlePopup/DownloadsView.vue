@@ -15,34 +15,15 @@ import {
   RotateCcw,
   X
 } from '@lucide/vue'
-import { fileLabel, statusKindClass, statusLine } from './downloadFormatters'
+import { fileLabel, savedUntil, statusKindClass, statusLine } from './downloadFormatters'
 import { revealInFolderKey } from '@renderer/composables/usePlatform'
 import DownloadThumbnail from './DownloadThumbnail.vue'
+import type {
+  PopupDownloadEntry as DownloadEntry,
+  PopupDownloadsState as DownloadsState
+} from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 
-const { t } = useI18n()
-
-interface DownloadEntry {
-  id?: string
-  url: string
-  filename: string
-  directory?: string
-  savePath?: string
-  progress: number
-  receivedBytes?: number
-  totalBytes?: number
-  speedBytesPerSec?: number
-  etaSeconds?: number
-  status: 'pending' | 'downloading' | 'paused' | 'completed' | 'error' | 'cancelled'
-  error?: string
-  createdAt?: number
-  isImage?: boolean
-  canPause?: boolean
-}
-
-interface DownloadsState {
-  active: DownloadEntry[]
-  recent: DownloadEntry[]
-}
+const { t, locale } = useI18n()
 
 type DownloadAction =
   | { action: 'pause'; ref?: string; url: string }
@@ -264,8 +245,13 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
             :title="fileLabel(d)"
             >{{ fileLabel(d) }}</span
           >
-          <span class="downloads-item-sub truncate text-xs leading-3.5 text-text-muted">{{
-            subtitle(d)
+          <span
+            class="downloads-item-sub text-xs leading-3.5 text-text-muted"
+            :class="{ truncate: !d.spacePauseExpiresAt }"
+            >{{ subtitle(d) }}</span
+          >
+          <span v-if="d.spacePauseExpiresAt" class="text-xs leading-3.5 text-text-muted">{{
+            savedUntil(d, t, locale)
           }}</span>
         </div>
         <div

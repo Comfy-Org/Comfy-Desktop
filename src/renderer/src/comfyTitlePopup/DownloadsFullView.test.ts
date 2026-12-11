@@ -153,6 +153,22 @@ describe('DownloadsFullView reveal action', () => {
 describe('DownloadsFullView status lines', () => {
   afterEach(() => setChromeTestLocale('en'))
 
+  it('resumes or cancels a low-space pause with the saved size and expiry visible', async () => {
+    const entry = {
+      ...state.active[0]!,
+      status: 'paused' as const,
+      receivedBytes: 2 * 1024 ** 3,
+      spacePauseExpiresAt: new Date(2026, 11, 18).getTime()
+    }
+    const view = await mountView({ active: [entry], recent: [] })
+    const row = view.get('.is-paused')
+    expect(row.text()).toContain('Free up disk space to resume')
+    expect(row.text()).toContain('2.00 GB saved until Dec 18')
+    await row.get('.dlm-btn').trigger('click')
+    await row.get('.dlm-x').trigger('click')
+    expect(actions.map(({ action }) => action)).toEqual(['resume', 'cancel'])
+  })
+
   it('writes a paused download in the app language', async () => {
     setChromeTestLocale('zh')
     const view = await mountView({

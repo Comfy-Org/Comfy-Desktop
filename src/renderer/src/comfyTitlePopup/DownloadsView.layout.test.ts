@@ -216,6 +216,31 @@ describe('Downloads popup layout', () => {
     expect(rect(line).right).toBeLessThanOrEqual(rect(pause).left)
   })
 
+  it('shows saved progress and the cleanup date beside Resume and Cancel on a disk pause', async () => {
+    const wrapper = await mountPopup({
+      active: [
+        {
+          id: 'paused',
+          url: 'https://example.com/model',
+          filename: 'wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors',
+          status: 'paused',
+          receivedBytes: 3 * 1024 ** 3,
+          progress: 0.5,
+          spacePauseExpiresAt: new Date(2026, 11, 18).getTime()
+        }
+      ],
+      recent: []
+    })
+    const row = wrapper.get('.is-paused')
+    expect(row.text()).toContain('Free up disk space to resume')
+    expect(row.text()).toContain('3.00 GB saved until Dec 18')
+    expect(row.get('.downloads-item-resume').attributes('aria-label')).toBe('Resume')
+    expect(row.get('.downloads-item-close').attributes('aria-label')).toBe('Cancel')
+    for (const line of row.findAll('.downloads-item-text > span:not(.downloads-item-name)')) {
+      expect(line.element.scrollWidth).toBeLessThanOrEqual(line.element.clientWidth)
+    }
+  })
+
   it('puts the remove glyph 18px from the card edge', async () => {
     const wrapper = await mountPopup()
     const list = wrapper.get('.downloads-list').element

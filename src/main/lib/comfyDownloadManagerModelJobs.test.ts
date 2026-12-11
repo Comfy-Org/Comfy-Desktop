@@ -214,6 +214,97 @@ function activeRows(): ComfyDownloadManager.DownloadProgress[] {
   return mod.getDownloadsTrayState().active
 }
 
+describe('disk space pauses', () => {
+  it('keeps the job open at the saved byte count and disarms expiry on resume', async () => {
+    const filename = uniqueName()
+    const job = await mod.startManagedModelJob({
+      url: `https://models.example/${filename}`,
+      filename,
+      directory: 'checkpoints'
+    })
+    await flush()
+    const first = transfers.at(-1)!
+    first.opts.onProgress?.({ receivedBytes: 90, totalBytes: 100 })
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      const expiresAt = Date.now() + 1_000
+      first.resolve({
+        outcome: 'paused',
+        spacePause: { expiresAt, receivedBytes: 75, totalBytes: 100 }
+      })
+      await flush()
+      const row = () => activeRows().find((entry) => entry.id === job.id)
+      expect(row()).toMatchObject({
+        status: 'paused',
+        spacePauseExpiresAt: expiresAt,
+        receivedBytes: 75,
+        progress: 0.75
+      })
+      expect(mod.resumeModelDownload(job.id)).toBe(true)
+      await flush()
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(row()?.status).toBe('downloading')
+      expect(row()?.spacePauseExpiresAt).toBeUndefined()
+      expect(removeStagedArtifacts).not.toHaveBeenCalledWith(job.savePath)
+      const resumed = transfers.at(-1)!
+      expect(resumed).not.toBe(first)
+      resumed.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 100 })
+      await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+    } finally {
+      vi.useRealTimers()
+      mod.cancelModelDownload(job.id)
+    }
+  })
+
+  it('cleans up expired disk pauses on restart and while open, leaving manual pauses alone', async () => {
+    mod._test_resetModelDownloadsInit()
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    const paused = (spacePauseExpiresAt?: number) => {
+      const filename = uniqueName()
+      return {
+        finalPath: path.join(getModelsBaseDir(), 'checkpoints', filename),
+        stagedBytes: 300,
+        meta: {
+          version: 2,
+          jobId: filename,
+          filename,
+          directory: 'checkpoints',
+          expectedSize: 500,
+          url: `https://models.example/${filename}`,
+          spacePauseExpiresAt
+        }
+      }
+    }
+    const expired = paused(Date.now() - 1)
+    const recent = paused(Date.now() + 1000)
+    const manual = paused()
+    const cancelled = paused(Date.now() + 1000)
+    const replaced = paused(Date.now() + 1000)
+    const downloads = [expired, recent, manual, cancelled, replaced]
+    scanForStagedDownloads.mockResolvedValueOnce({ unsafeFinalPaths: [], downloads })
+    try {
+      await mod.initializeModelDownloads()
+      const row = (job: typeof recent) => activeRows().find((entry) => entry.id === job.meta.jobId)
+      expect(row(expired)).toBeUndefined()
+      expect(removeStagedArtifacts).toHaveBeenCalledWith(expired.finalPath)
+      expect(row(recent)?.spacePauseExpiresAt).toBe(recent.meta.spacePauseExpiresAt)
+      expect(mod.cancelModelDownload(cancelled.meta.jobId)).toBe(true)
+      expect(removeStagedArtifacts).toHaveBeenCalledWith(cancelled.finalPath)
+      replaced.meta.spacePauseExpiresAt = undefined
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(row(recent)).toBeUndefined()
+      expect(removeStagedArtifacts).toHaveBeenCalledWith(recent.finalPath)
+      expect(row(manual)?.status).toBe('paused')
+      expect(removeStagedArtifacts).not.toHaveBeenCalledWith(manual.finalPath)
+      expect(removeStagedArtifacts).not.toHaveBeenCalledWith(replaced.finalPath)
+    } finally {
+      vi.useRealTimers()
+      for (const job of downloads) mod.cancelModelDownload(job.meta.jobId)
+      mod._test_resetModelDownloadsInit()
+    }
+  })
+})
+
 describe('managed model root locks', () => {
   it('blocks admission inside a locked root until it is released', async () => {
     const root = getModelsBaseDir()
