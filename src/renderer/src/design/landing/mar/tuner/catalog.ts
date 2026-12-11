@@ -47,6 +47,7 @@ import { EXPLORE_ROWS } from '../home/exploreRows'
 import { HOME_SECTIONS } from '../home/homeSections'
 import { HOME_USERS } from '../home/homeUser'
 import { HOME_WF_ROWS } from '../home/homeWfRow'
+import { HOME_LAYOUTS } from '../home/homeLayout'
 import { CATALOG_NAME } from '../shell/catalogNames'
 import { TPL_DETAILS } from '../templateModal/tplDetails'
 import { TPL_FEEDS } from '../templateModal/tplFeed'
@@ -231,6 +232,15 @@ export const ENTRIES: TunerEntry[] = [
     applies: () => when.homeSections.value,
     available: () => when.homeSections.value,
     ...tweak('homeSections')
+  },
+  {
+    key: 'homeLayout',
+    label: 'Home layout',
+    group: 'home',
+    options: HOME_LAYOUTS,
+    applies: () => when.homeLayout.value,
+    available: () => can.value.library,
+    ...tweak('homeLayout')
   },
   {
     key: 'homeUser',

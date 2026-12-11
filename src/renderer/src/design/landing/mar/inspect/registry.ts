@@ -61,7 +61,7 @@ export const PARTS: readonly InspectPart[] = [
     id: 'home-header',
     label: 'Home header',
     target: '.mar-home .mar-greeting',
-    design: ['homeUser', 'homeSections', 'ccc', 'homeTour', 'homeArcMix'],
+    design: ['homeLayout', 'homeUser', 'homeSections', 'ccc', 'homeTour', 'homeArcMix'],
     cases: edge('e12')
   },
   {

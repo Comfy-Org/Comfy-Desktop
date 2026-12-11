@@ -243,7 +243,7 @@ The milestone picker leads with V1, V2, V3 and Future vision; the remaining mile
 V3 only. Playground › Home sections (on V3's Home) lists what V3's Home shows under the greeting, in order: Search, Recently used, Workflows, Apps, Builds. Drag a row by its grip (or focus it and press Alt+↑/↓) to move a section; its switch shows or hides it. The greeting stays on top. Recently used only shows when there is something in it, Builds never on Cloud. In V3 this is the only way to change the order or what shows, Builds included.
 
 - Link: `homeSections=search,recents,workflows,apps,builds`, a hidden section prefixed with `-` (`homeSections=-search,recents,apps,workflows,builds`). Left out at the default; old links without it open the default; unknown names are dropped and missing ones added at the end.
-- Deleted for good: Home layout (`homeLayout=`; every version keeps Recents first, its default), Builds position (`buildsAt=`; Builds stays last) and Agent input (`agentInput=`, now Home sections › Search; M13 keeps the search shown). Old links still open.
+- Deleted for good: the old Home layout (`homeLayout=` with Recents first or not; the key is reused by the Home layout tweak of 2026-12-11), Builds position (`buildsAt=`; Builds stays last) and Agent input (`agentInput=`, now Home sections › Search; M13 keeps the search shown). Old links still open.
 - A tweak only shows in the Playground where it changes the version and page on screen. On Home: Home sections and Recents cover in V3 only; Home tour in V1, V2, V3; Explore (`exploreRows`) only in M13, default the switch; Apps and templates (`arcMix`) only in M13 and Milestones 6 to 12. V3's Workflows and Apps are always two sliders.
 
 - **Default version (2026-12-01):** V3 · Next, now M3 · Next (Dec 7) (`m=8.6`), is the default when a link has no version.
@@ -333,3 +333,11 @@ https://comfy-organization.slack.com/archives/C09A24D4692/p1796261120949479
 | Home tab: production writes "Home", the prototype draws an icon      | Noted; the prototype is not changed.                    |
 | Type scale in Desktop production: the design system's scale, no 13px | Prototype moved; production pending DrJKL (Type scale). |
 | Key hints (`kbd`)                                                    | About ten local styles; not one design-system part yet. |
+
+## Home layout tweak (2026-12-11)
+
+Playground › Home layout, on Home in the versions with Home sections. It tries 10 ways to fit Templates, Apps, Recently used and Builds on a laptop window (1280×720 and up) without scrolling. Order and section switches still come from Home sections. Template and App tiles are square, titles stay on one line, and tile size follows the window.
+
+- Link: `homeLayout=` one of `current` (default, left out), `compact`, `fold`, `tabs`, `rail`, `pairs`, `shelves`, `hero`, `list`, `welcome`, `grid`.
+- Compact rows: greeting and search on one line, 2 square rows, recents as small cards, builds as slim rows. Fits the window: the tile size is worked out from the window so Builds ends at the bottom edge. Templates | Apps tabs: one big row with a switch. Your work on the right: Templates and Apps left, Recently used and Builds in a side column. Side by side: Templates and Apps in one band, recents and builds in the next. Titles on the left: each row has its title in a left column. Big Templates, slim rest: Templates large, Apps small, Builds as chips. Recently used as a list: a 3-column list. Keeps the welcome: centered greeting kept, smaller tiles. One grid: every row shares one column grid.
+- First run and the install card keep the current Home. On Cloud, Builds is left out.

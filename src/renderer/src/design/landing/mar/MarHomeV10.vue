@@ -73,6 +73,8 @@ import { search } from './search/search'
 import { hasHomeSections, shownHomeSections, type HomeSectionId } from './home/homeSections'
 import { lastOutput } from './create/smartSearch'
 import { homeHidesPersonal } from './home/homeUser'
+import HomeFit from './home/HomeFit.vue'
+import { homeLayout } from './home/homeLayout'
 
 /**
  * Home: which version of each section shows is picked in marParts.ts. What
@@ -214,18 +216,16 @@ const recent = computed<Recent[]>(() =>
         }),
         // With the own workflows (Recents & Assets), the apps used lately mix in.
         ...(can.value.workflows && !can.value.onboarding && !firstTime.value
-          ? USED_APPS.map(
-              ({ x, age, when }): Recent => ({
-                id: `app-${x.app}`,
-                src: x.after,
-                title: x.label,
-                meta: 'App',
-                when,
-                age,
-                app: true,
-                open: () => runExample(x)
-              })
-            )
+          ? USED_APPS.map(({ x, age, when }): Recent => ({
+              id: `app-${x.app}`,
+              src: x.after,
+              title: x.label,
+              meta: 'App',
+              when,
+              age,
+              app: true,
+              open: () => runExample(x)
+            }))
           : [])
       ]
         .sort((a, b) => a.age - b.age)
@@ -258,6 +258,21 @@ const allWorkflowsTip = computed(() =>
   can.value.library ? ownWorkflowsName.value : 'All workflows'
 )
 const recentsHidden = computed(() => can.value.catalogPages)
+const fitMode = computed(() => {
+  const id = homeLayout.id
+  if (id === 'current' || !sectioned.value || gated.value || firstRun.value) return null
+  if ((installPending.value || flow.ready) && !cardInBuilds.value) return null
+  return id
+})
+const fitSections = computed(() =>
+  shownHomeSections.value.filter((id: HomeSectionId) => {
+    if (id === 'search') return smartOnHome.value
+    if (id === 'recents') return recent.value.length > 0 && !homeHidesPersonal.value
+    if (id === 'builds') return !onCloud.value
+    return true
+  })
+)
+const fitRecent = computed(() => recent.value.map((r) => ({ ...r, when: recentWhen(r.when) })))
 const flowSections = computed(() =>
   shownHomeSections.value.filter((id: HomeSectionId) => {
     if (id === 'search') return smartOnHome.value && !searchLeads.value
@@ -283,12 +298,12 @@ const flowSections = computed(() =>
   <div
     ref="homeEl"
     class="mar-home mx-auto min-h-full w-full max-w-300 px-10 pb-16"
-    :class="recentsFirst && 'is-recents-first'"
+    :class="[recentsFirst && 'is-recents-first', fitMode && 'is-fit']"
     :style="homeStyle"
   >
     <!-- First run or not, the top is the same: the greeting and the prompt
          sit where a returning user finds them. -->
-    <section :class="['flex flex-col', tight ? 'pt-14 pb-4' : 'pt-12 pb-4']">
+    <section v-if="!fitMode" :class="['flex flex-col', tight ? 'pt-14 pb-4' : 'pt-12 pb-4']">
       <div :class="['flex flex-1 flex-col', !tight ? 'justify-center pt-10' : '']">
         <Greeting :text="greeting" :class="['mar-greeting', tight ? 'mb-4! pt-0!' : '']" />
         <!-- One line tall; while you type it grows over what's below. -->
@@ -327,6 +342,26 @@ const flowSections = computed(() =>
     <HomeInstall v-if="(installPending || flow.ready) && !cardInBuilds" />
     <template v-if="gated"></template>
     <MarStartOriginal v-else-if="firstRun && !cardInBuilds" />
+    <HomeFit
+      v-else-if="fitMode"
+      :mode="fitMode"
+      :greeting
+      :sections="fitSections"
+      :recent="fitRecent"
+      :cover-kind="recentsCoverKind"
+    >
+      <template #search>
+        <SmartSearch
+          :ref="setHomeSearch"
+          v-model="homeQuery"
+          list-id="home-smart-list"
+          compact
+          @key="homeSearchKey"
+          @ask="homeAsk"
+          @workflow="openWorkflow"
+        />
+      </template>
+    </HomeFit>
     <div v-else-if="sectioned" class="mar-home-flow">
       <template v-for="id in flowSections" :key="id">
         <div v-if="id === 'search'" class="mar-smart-slot" data-home-section="search">
@@ -521,6 +556,7 @@ const flowSections = computed(() =>
     </template>
   </div>
   <div
+    v-if="!fitMode"
     aria-hidden="true"
     class="pointer-events-none sticky bottom-0 -mt-32 h-32 bg-[linear-gradient(to_top,var(--color-content-background)_15%,transparent)]"
   />
@@ -542,6 +578,15 @@ const flowSections = computed(() =>
 :root .proto-ui.proto-ui.proto-ui .mar-home .mar-smart-slot [role='group'] {
   background: none;
   backdrop-filter: none;
+}
+:root .proto-ui.proto-ui.proto-ui .mar-home.is-fit {
+  max-width: 1760px;
+  padding-top: 0;
+  padding-inline: clamp(24px, 2.6vw, 56px);
+  padding-bottom: 0;
+}
+:root[data-mar-ui='on'] .proto-ui .proto-main.proto-main.proto-main:has(> .mar-home.is-fit) {
+  padding-top: 0;
 }
 .mar-home-flow {
   display: flex;

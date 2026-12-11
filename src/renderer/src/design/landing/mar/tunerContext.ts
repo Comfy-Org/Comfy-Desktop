@@ -62,6 +62,7 @@ import {
 } from './home/homeSections'
 import { homeUser } from './home/homeUser'
 import { homeWfRow } from './home/homeWfRow'
+import { homeLayout } from './home/homeLayout'
 import { tplDetails } from './templateModal/tplDetails'
 import { tplFeed } from './templateModal/tplFeed'
 import { comfyTplLook } from './graph/comfyTplLook'
@@ -149,6 +150,7 @@ export const when = {
   homeSections: computed(() => onHome.value && hasHomeSections() && !onFirstRun.value),
   homeUser: computed(() => onHome.value && can.value.library && !onFirstRun.value),
   homeWfRow: computed(() => onHome.value && can.value.library && !onFirstRun.value),
+  homeLayout: computed(() => onHome.value && hasHomeSections() && !onFirstRun.value),
   // Rows or photos on the Builds page (milestone 1 shows only rows).
   buildCard: computed(
     () => onPage.value && proto.milestone >= 3 && ['environments', 'instances'].includes(proto.page)
@@ -417,6 +419,7 @@ export const TWEAKS = {
   },
   homeUser: one(homeUser, 'new'),
   homeWfRow: one(homeWfRow, 'one'),
+  homeLayout: one(homeLayout, 'current'),
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
   tplM3Look: one(tplM3Look, 'new'),

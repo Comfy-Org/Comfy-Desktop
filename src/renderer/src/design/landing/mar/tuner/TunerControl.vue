@@ -62,6 +62,7 @@ import { EXPLORE_ROWS, exploreRows } from '../home/exploreRows'
 import HomeSectionsTuner from '../home/HomeSectionsTuner.vue'
 import { HOME_USERS, homeUser } from '../home/homeUser'
 import { HOME_WF_ROWS, homeWfRow } from '../home/homeWfRow'
+import { HOME_LAYOUTS, homeLayout } from '../home/homeLayout'
 import { NEW_TAB_OPENS, newTabOpens } from '../create/newTabOpens'
 import { openCcc } from '../ccc/ccc'
 import { TPL_DETAILS, tplDetails } from '../templateModal/tplDetails'
@@ -207,6 +208,12 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
     class="w-full"
   />
   <HomeSectionsTuner v-else-if="k === 'homeSections'" />
+  <Select
+    v-else-if="k === 'homeLayout'"
+    v-model="homeLayout.id"
+    :options="HOME_LAYOUTS"
+    class="w-full"
+  />
   <Seg v-else-if="k === 'homeUser'" v-model="homeUser.id" label="Home user" :options="HOME_USERS" />
   <Button v-else-if="k === 'ccc'" size="sm" data-testid="open-ccc" @click="openCcc"
     >Open CCC › Workflows</Button

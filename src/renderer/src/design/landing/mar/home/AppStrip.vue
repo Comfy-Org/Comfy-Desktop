@@ -20,7 +20,8 @@ const {
   seeAll = '',
   addCard,
   slideId,
-  enterKey = false
+  enterKey = false,
+  noSize = false
 } = defineProps<{
   items: ArcItem[]
   allLabel?: string
@@ -34,10 +35,12 @@ const {
   addCard?: { id: string; label: string; does?: string }
   slideId?: (id: string) => string
   enterKey?: boolean
+  noSize?: boolean
 }>()
 const emit = defineEmits<{ all: []; heading: []; hover: [id: string]; add: [] }>()
 const tab = defineModel<string>('tab', { default: '' })
-const sizeOf = (x: ArcItem): string | undefined => (can.value.library ? x.size : undefined)
+const sizeOf = (x: ArcItem): string | undefined =>
+  can.value.library && !noSize ? x.size : undefined
 
 const DRAG_THRESHOLD = 6
 const isClip = (src: string): boolean => /^data:video|\.(mp4|webm|mov)(\?|#|$)/i.test(src)
@@ -330,8 +333,8 @@ watch(ids, async () => {
 
 <style scoped>
 .mar-strip {
-  --strip-h: clamp(220px, 28vh, 260px);
-  --strip-gap: 10px;
+  --strip-h: var(--home-strip-h, clamp(220px, 28vh, 260px));
+  --strip-gap: var(--home-strip-gap, 10px);
   position: relative;
 }
 .mar-strip-track {
@@ -584,7 +587,7 @@ watch(ids, async () => {
 :root .proto-ui.proto-ui.proto-ui .mar-strip-slide {
   position: relative;
   flex: 0 0 auto;
-  width: calc(var(--strip-h) * 0.8);
+  width: calc(var(--strip-h) * var(--home-strip-ratio, 0.8));
   height: var(--strip-h);
   overflow: hidden;
   padding: 0;

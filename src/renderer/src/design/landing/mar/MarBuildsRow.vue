@@ -26,6 +26,8 @@ import type { ProtoInstance } from '../mock'
 import { START_COPY, startFailures } from './build/comfyStart'
 import './setup/setup.css'
 
+const { look = 'tiles' } = defineProps<{ look?: 'tiles' | 'slim' | 'chips' | 'stack' }>()
+
 /** Home's builds in Mar's proposal (UI Playground › Build on Home): what
  *  Pablo's Home shows (three recent builds, their state, click to launch
  *  ComfyUI on one), as one row of cards like Spaces. */
@@ -119,7 +121,7 @@ const count = computed(() => Math.min(ROW_SLOTS, filled.value + (newTile.value ?
 </script>
 
 <template>
-  <section class="mbr-row mt-10" data-home-tour="home-builds">
+  <section class="mbr-row mt-10" :class="`is-${look}`" data-home-tour="home-builds">
     <HomeSectionHeader
       title="Builds"
       :link-tip="ownBuildsName"
@@ -188,6 +190,102 @@ const count = computed(() => Math.min(ROW_SLOTS, filled.value + (newTile.value ?
 </template>
 
 <style>
+:root .proto-ui.proto-ui.proto-ui .mbr-row:is(.is-slim, .is-stack, .is-chips) .mbr-card {
+  gap: 12px;
+  padding: 0 14px 0 12px;
+  border-radius: 12px;
+}
+:root .proto-ui.proto-ui.proto-ui .mbr-row:is(.is-slim, .is-stack) :is(.mbr-tile, .mbr-new) {
+  height: 60px;
+}
+.mbr-row:is(.is-slim, .is-stack, .is-chips) .mbr-device svg {
+  width: 40px;
+  height: auto;
+}
+.mbr-row:is(.is-slim, .is-stack) .mbr-text {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 5px;
+}
+.mbr-row:is(.is-slim, .is-stack) .mbr-name {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  margin-top: 0;
+  font-size: var(--text-sm);
+  line-height: 18px;
+}
+.mbr-row:is(.is-slim, .is-stack) .mss-machine-kicker {
+  grid-row: 2;
+  grid-column: 1;
+}
+.mbr-row:is(.is-slim, .is-stack) .mbr-meta {
+  grid-row: 2;
+  grid-column: 2;
+  margin-top: 0;
+  line-height: 16px;
+}
+.mbr-row:is(.is-slim, .is-stack) .mbr-meta:not(:empty)::before {
+  margin-right: 5px;
+  content: '·';
+}
+.mbr-row:is(.is-slim, .is-stack, .is-chips) .mbr-new-plus {
+  width: 32px;
+  height: 32px;
+}
+.mbr-row:is(.is-slim, .is-stack) .mbr-new {
+  gap: 16px;
+  padding-left: 16px;
+}
+:root .proto-ui.proto-ui.proto-ui .mbr-row.is-stack .mbr-grid.mbr-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+:root .proto-ui.proto-ui.proto-ui .mbr-row.is-chips .mbr-grid.mbr-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+:root .proto-ui.proto-ui.proto-ui .mbr-row.is-chips :is(.mbr-tile, .mbr-new) {
+  height: 44px;
+  flex: 0 1 auto;
+  max-width: 320px;
+  padding-right: 16px;
+  border-radius: 999px;
+}
+.mbr-row.is-chips .mbr-device svg {
+  width: 30px;
+}
+.mbr-row.is-chips .mbr-text {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mbr-row.is-chips .mbr-name {
+  order: -1;
+  min-width: 0;
+  margin-top: 0;
+  font-size: var(--text-sm);
+  line-height: 18px;
+}
+.mbr-row.is-chips .mbr-meta {
+  display: none;
+}
+.mbr-row.is-chips .mss-machine-kicker {
+  flex-shrink: 0;
+}
+.mbr-row.is-chips .mbr-tile.has-menu .mbr-text {
+  padding-right: 22px;
+}
+.mbr-row.is-chips .mbr-new .mbr-text {
+  display: grid;
+}
+.mbr-row.is-chips .mbr-new-plus {
+  width: 26px;
+  height: 26px;
+}
+.mbr-row.is-chips .mbr-new-meta {
+  display: none;
+}
 @container mbr-row (max-width: 56rem) {
   :root .proto-ui.proto-ui.proto-ui .mbr-new.is-wide-only {
     display: none;
