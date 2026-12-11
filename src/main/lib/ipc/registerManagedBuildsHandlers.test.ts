@@ -131,26 +131,89 @@ describe('registerManagedBuildsHandlers', () => {
     expect(mocks[method]).toHaveBeenCalledWith('d1')
   })
 
-  it.each(['member', undefined])(
-    'refuses to start, stop or delete a deployment for a %s',
+  it.each(['owner', 'admin', 'member', undefined])(
+    'leaves Comfy Cloud to decide whether a %s may start, stop or delete a deployment',
     async (role) => {
       mocks.role = role
       for (const action of ['start', 'stop', 'delete']) {
         await expect(
           call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', action)
-        ).resolves.toMatchObject({ ok: false })
+        ).resolves.toEqual({ ok: true })
       }
-      expect(mocks.startDeployment).not.toHaveBeenCalled()
-      expect(mocks.stopDeployment).not.toHaveBeenCalled()
-      expect(mocks.deleteDeployment).not.toHaveBeenCalled()
+      expect(mocks.startDeployment).toHaveBeenCalledWith('d1')
+      expect(mocks.stopDeployment).toHaveBeenCalledWith('d1')
+      expect(mocks.deleteDeployment).toHaveBeenCalledWith('d1')
     }
   )
 
-  it('starts a deployment for an admin', async () => {
-    mocks.role = 'admin'
-    await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'start')).resolves.toEqual(
-      { ok: true }
+  it('says the person lacks permission when Comfy Cloud refuses a change', async () => {
+    mocks.startDeployment.mockRejectedValueOnce(
+      new ComfyBuilderApiError(
+        'forbidden',
+        'changing a deployment in a project needs project.deployments write there',
+        403,
+        'permission_denied'
+      )
     )
+    await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'start')).resolves.toEqual(
+      {
+        ok: false,
+        message:
+          'You don’t have permission to change this deployment. Ask a workspace admin or the project’s admin.'
+      }
+    )
+  })
+
+  it('says a frozen project can still be stopped when Comfy Cloud refuses a start', async () => {
+    mocks.startDeployment.mockRejectedValueOnce(
+      new ComfyBuilderApiError('forbidden', 'project is frozen', 403, 'project_frozen')
+    )
+    await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'start')).resolves.toEqual(
+      {
+        ok: false,
+        message:
+          'This deployment’s project is frozen, so it can’t start or change. You can still stop or delete it.'
+      }
+    )
+  })
+
+  it('shows Comfy Cloud’s own words for any other refusal it gives a reason for', async () => {
+    mocks.startDeployment.mockRejectedValueOnce(
+      new ComfyBuilderApiError(
+        'forbidden',
+        'Projects aren’t available in this workspace.',
+        403,
+        'projects_not_available'
+      )
+    )
+    await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'start')).resolves.toEqual(
+      { ok: false, message: 'Projects aren’t available in this workspace.' }
+    )
+  })
+
+  it('asks to sign in again when Comfy Cloud refuses the sign-in, even though the session ended', async () => {
+    mocks.stopDeployment.mockImplementationOnce(async () => {
+      mocks.workspaceId = ''
+      throw new ComfyBuilderApiError(
+        'unauthorized',
+        'Sign in to Comfy Cloud again to change this deployment.',
+        401
+      )
+    })
+    await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')).resolves.toEqual({
+      ok: false,
+      message: 'Sign in to Comfy Cloud again to change this deployment.'
+    })
+  })
+
+  it('says the workspace changed when it changes while a deployment action runs', async () => {
+    mocks.stopDeployment.mockImplementationOnce(async () => {
+      mocks.workspaceId = 'ws-2'
+    })
+    await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')).resolves.toEqual({
+      ok: false,
+      message: 'Your workspace changed. Try again.'
+    })
   })
 
   it('refuses unknown actions, other senders and a disabled flag', async () => {
@@ -323,7 +386,7 @@ describe('registerManagedBuildsHandlers', () => {
     await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildDetails, 'd1')).resolves.toBeNull()
   })
 
-  it('updates a Cloud build for owners only', async () => {
+  it('updates a Cloud build for any workspace member and lets Comfy Cloud decide', async () => {
     await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r2')).resolves.toEqual({
       ok: true
     })
@@ -336,10 +399,33 @@ describe('registerManagedBuildsHandlers', () => {
     )
     mocks.role = 'member'
     await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r2')).resolves.toEqual({
-      ok: false,
-      message: 'Only workspace owners and admins can update.'
+      ok: true
     })
-    expect(mocks.updateCloudBuild).toHaveBeenCalledTimes(1)
+    mocks.updateCloudBuild.mockRejectedValueOnce(
+      new ComfyBuilderApiError(
+        'forbidden',
+        'needs project.deployments write',
+        403,
+        'permission_denied'
+      )
+    )
+    await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r2')).resolves.toEqual({
+      ok: false,
+      message:
+        'You don’t have permission to change this deployment. Ask a workspace admin or the project’s admin.'
+    })
+    expect(mocks.updateCloudBuild).toHaveBeenCalledTimes(3)
+  })
+
+  it('says the workspace changed when it changes while an update runs', async () => {
+    mocks.updateCloudBuild.mockImplementationOnce(async () => {
+      mocks.workspaceId = 'ws-2'
+      return 'updated'
+    })
+    await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r2')).resolves.toEqual({
+      ok: false,
+      message: 'Your workspace changed. Try again.'
+    })
   })
 
   it('says why an update was refused', async () => {

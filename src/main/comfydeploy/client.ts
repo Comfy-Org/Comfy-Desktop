@@ -79,21 +79,37 @@ type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
 const ERROR_BODY_LIMIT = 16_384
 const REASON_LIMIT = 300
+const ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/
 
-async function serverReason(res: Response): Promise<string | undefined> {
+interface ServerRefusal {
+  reason?: string
+  code?: string
+}
+
+async function serverRefusal(res: Response): Promise<ServerRefusal> {
   try {
     const text = await res.text()
-    if (!text || Buffer.byteLength(text, 'utf8') > ERROR_BODY_LIMIT) return undefined
-    const body = JSON.parse(text) as { message?: unknown; error?: unknown }
+    if (!text || Buffer.byteLength(text, 'utf8') > ERROR_BODY_LIMIT) return {}
+    const parsed: unknown = JSON.parse(text)
+    if (!parsed || typeof parsed !== 'object') return {}
+    const body = parsed as { message?: unknown; error?: unknown; code?: unknown }
+    const rawCode =
+      typeof body.code === 'string' ? body.code : typeof body.error === 'string' ? body.error : ''
+    const normalisedCode = rawCode.trim().toLowerCase()
+    const code = ERROR_CODE.test(normalisedCode) ? normalisedCode : undefined
+    const errorText = typeof body.error === 'string' ? body.error : ''
     const reason =
       typeof body.message === 'string'
         ? body.message
-        : typeof body.error === 'string'
-          ? body.error
-          : ''
-    return reason.trim() ? reason.trim().slice(0, REASON_LIMIT) : undefined
+        : errorText.trim().toLowerCase() === code
+          ? ''
+          : errorText
+    return {
+      ...(reason.trim() ? { reason: reason.trim().slice(0, REASON_LIMIT) } : {}),
+      ...(code ? { code } : {})
+    }
   } catch {
-    return undefined
+    return {}
   }
 }
 
@@ -222,7 +238,7 @@ export class ComfyDeployClient {
       throw new ComfyBuilderApiError('network', `Comfy Cloud request failed: ${detail}`)
     }
     if (!res.ok) {
-      const reason = await serverReason(res)
+      const { reason, code } = await serverRefusal(res)
       if (res.status === 401) {
         try {
           this.auth.onUnauthorized?.(token)
@@ -237,7 +253,8 @@ export class ComfyDeployClient {
         throw new ComfyBuilderApiError(
           'forbidden',
           reason ?? 'You don’t have access to this deployment.',
-          403
+          403,
+          code
         )
       }
       if (res.status === 404) {

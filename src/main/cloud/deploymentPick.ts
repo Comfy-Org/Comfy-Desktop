@@ -10,6 +10,10 @@ const PICK_COOKIE_MAX_AGE_SECONDS = 400 * 24 * 60 * 60
 const PLAIN_ID = /^[A-Za-z0-9_-]{1,128}$/
 const DESKTOP_PICKS_KEY = 'desktopDeploymentPicks'
 
+export function isPlainCloudId(id: string): boolean {
+  return PLAIN_ID.test(id)
+}
+
 export function deploymentPickCookieName(workspaceId: string): string {
   return `${PICK_COOKIE_PREFIX}${workspaceId}`
 }
@@ -44,8 +48,22 @@ function freshExpiry(): number {
   return Math.floor(Date.now() / 1000) + PICK_COOKIE_MAX_AGE_SECONDS
 }
 
-export async function presetCloudDeploymentPick(
+export function presetCloudDeploymentPick(
   installation: InstallationRecord,
+  pageUrl: string,
+  workspaceId: string,
+  deploymentId: string
+): Promise<boolean> {
+  return presetDeploymentPickInPartition(
+    expectedPartitionFor(installation),
+    pageUrl,
+    workspaceId,
+    deploymentId
+  )
+}
+
+export async function presetDeploymentPickInPartition(
+  partition: string,
   pageUrl: string,
   workspaceId: string,
   deploymentId: string
@@ -54,7 +72,7 @@ export async function presetCloudDeploymentPick(
   if (!isCloudHandoffUrl(pageUrl)) return false
   try {
     await session
-      .fromPartition(expectedPartitionFor(installation))
+      .fromPartition(partition)
       .cookies.set(
         pickCookie(pageUrl, workspaceId, pickValue(workspaceId, deploymentId), freshExpiry())
       )

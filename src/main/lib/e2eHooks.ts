@@ -22,6 +22,7 @@ import { runModelStagingTask } from '../sources/comfybuilder/modelStagingTask'
 import type { InstallationRecord } from '../installations'
 import { getBuilderClient } from '../devplatform/session'
 import { returnToDashboard } from '../host/detach'
+import { openCloudDeployment } from '../apps/openInComfy'
 import { comfyWindows, getEntryByInstallationId, isInstallHost } from '../host/registry'
 import { ensurePanelView } from '../host/panelView'
 import {
@@ -68,6 +69,7 @@ interface SetInstallUpdateOpts {
 }
 
 export interface E2EHelpers {
+  openCloudDeployment(workspaceId: string, deploymentId: string, title: string): Promise<boolean>
   seedDownloads(snapshot: DownloadsTrayState): void
   getDownloadsTrayState(): DownloadsTrayState
   setInstallUpdate(opts: SetInstallUpdateOpts): void
@@ -133,6 +135,7 @@ export interface E2EHelpers {
 
 export function registerE2EHooks(): void {
   const helpers: E2EHelpers = {
+    openCloudDeployment,
     seedDownloads: _test_setSeededTrayState,
     getDownloadsTrayState,
     setInstallUpdate(opts) {
