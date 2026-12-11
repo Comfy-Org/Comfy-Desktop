@@ -1823,7 +1823,7 @@ test('picker primary CTA Restart drives in-drawer confirm + re-launch @sec-picke
     })
     .toBe(false)
 
-  await waitForRunAction(_updateInstallId, 'launch', {
+  await waitForRunAction(_updateInstallId, 'restart', {
     timeout: 180_000,
     intervals: [1_000, 2_000]
   })
@@ -1842,13 +1842,10 @@ test('picker primary CTA Restart drives in-drawer confirm + re-launch @sec-picke
   const stopCalls = await getStopsFor(_updateInstallId)
   expect(stopCalls.length, 'picker Restart should bypass the stop-comfyui renderer IPC').toBe(0)
 
-  const launchCalls = (await getRunActionsFor(_updateInstallId)).filter(
-    (c) => c.actionId === 'launch'
+  const restartCalls = (await getRunActionsFor(_updateInstallId)).filter(
+    (c) => c.actionId === 'restart'
   )
-  expect(
-    launchCalls.length,
-    'exactly one launch run-action for the restart'
-  ).toBeGreaterThanOrEqual(1)
+  expect(restartCalls.length, 'one restart run-action keeps the running session').toBe(1)
 })
 
 test('picker Stop closes the build window and Home launches a new one @sec-picker @real-comfy', async () => {
