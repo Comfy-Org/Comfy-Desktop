@@ -34,11 +34,13 @@ import {
   dropInstallationIndex,
   indexInstallationId,
   isInstallHost,
+  openOrFocusHomeHostWindow,
   setLastFocusedInstallationId
 } from './registry'
 import type { ComfyWindowEntry } from './registry'
 import { navigatorFor } from './buildNavigator'
 import { createUserAttention } from './userAttention'
+import { isFirstUseLockdownMode } from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
 import { reconcileCloudViewSession } from '../auth/cloudViewSession'
 
 const APP_VERSION = getAppVersion()
@@ -192,6 +194,8 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
       if (bg) applyComfyTheme(bg)
     } else if (channel === 'desktop2-attention-needed') {
       userAttention.setNeeded(args[0] === true)
+    } else if (channel === 'desktop2-show-home') {
+      if (!isFirstUseLockdownMode(entry.firstUseMode)) openOrFocusHomeHostWindow('home')
     }
   }
   comfyContents.on('ipc-message', onIpcMessage)
