@@ -13,21 +13,22 @@ jobs:
     uses: ./.github/workflows/real-comfy.yml
 
   alert-on-failure:
-    name: Alert Slack on failure
+    name: Alert Slack on unsuccessful run
     needs: real-comfy
-    if: failure()
+    if: always() && needs.real-comfy.result != 'success'
     runs-on: ubuntu-latest
     permissions: {}
 
     steps:
-      - name: Post the failed run to epd-desktop
+      - name: Post the suite result to epd-desktop
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
           SLACK_CHANNEL_ID: C07H3GLKDPF
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REF_NAME: ${{ github.ref_name }}
+          SUITE_RESULT: ${{ needs.real-comfy.result }}
         run: |
-          text=":red_circle: Real ComfyUI nightly failed on \`$REF_NAME\` at \`${GITHUB_SHA:0:7}\`. <$RUN_URL|Open the run>"
+          text=":red_circle: Real ComfyUI nightly result: $SUITE_RESULT on \`$REF_NAME\` at \`${GITHUB_SHA:0:7}\`. <$RUN_URL|Open the run>"
           payload=$(jq -n --arg channel "$SLACK_CHANNEL_ID" --arg text "$text" '{channel: $channel, text: $text}')
           response=$(curl --silent --show-error --fail-with-body \
             --request POST https://slack.com/api/chat.postMessage \
