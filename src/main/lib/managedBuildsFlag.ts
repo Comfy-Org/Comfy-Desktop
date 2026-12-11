@@ -17,8 +17,22 @@ const flag = makeOpsFlag<boolean>({
   persist: true
 })
 
-export const initManagedBuildsFlag = flag.init
+let booted = false
+let sessionAnswer: Promise<boolean> | undefined
 
-export const isManagedBuildsEnabled = flag.getLive
+export function initManagedBuildsFlag(opts: { distinctId: string; timeoutMs?: number }) {
+  booted = true
+  return flag.init(opts)
+}
 
-export const _resetForTest = flag._resetForTest
+export function isManagedBuildsEnabled(): Promise<boolean> {
+  if (!booted) return flag.getLive()
+  sessionAnswer ??= flag.getLive()
+  return sessionAnswer
+}
+
+export function _resetForTest(): void {
+  booted = false
+  sessionAnswer = undefined
+  flag._resetForTest()
+}

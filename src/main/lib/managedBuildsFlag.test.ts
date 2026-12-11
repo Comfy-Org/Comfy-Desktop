@@ -77,6 +77,29 @@ describe('managed builds flag', () => {
     await expect(enabled).resolves.toBe(false)
   })
 
+  it('keeps one answer for the whole launch when a late reply turns it off, and uses the late reply next launch', async () => {
+    await bootAnswering({ kind: 'value', value: true })
+    _resetForTest()
+
+    let lateReply: (result: unknown) => void = () => {}
+    getOpsFlagResult.mockImplementationOnce(
+      async (_key: unknown, _id: unknown, _timeout: unknown, onLate: (r: unknown) => void) => {
+        lateReply = onLate
+        return { kind: 'unreachable' }
+      }
+    )
+    await initManagedBuildsFlag(BOOT)
+    await expect(isManagedBuildsEnabled()).resolves.toBe(true)
+
+    lateReply({ kind: 'value', value: false })
+
+    await expect(isManagedBuildsEnabled()).resolves.toBe(true)
+
+    _resetForTest()
+    await bootAnswering({ kind: 'unreachable' })
+    await expect(isManagedBuildsEnabled()).resolves.toBe(false)
+  })
+
   it('stops trusting a saved on after a week offline', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
