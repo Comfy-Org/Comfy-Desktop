@@ -1,4 +1,5 @@
 import fs from 'fs'
+import { isDiskFull } from './modelDownloadSpace'
 import type { StagedSegment } from './modelDownloadStaging'
 
 const MIB = 1024 * 1024
@@ -95,6 +96,7 @@ export interface SegmentedRunOptions {
   onProgress(receivedBytes: number): void
   onComplete(): void
   onFailure(failure: SegmentFailure): void
+  onDiskFull(): void
 }
 
 export interface SegmentedRun {
@@ -211,7 +213,9 @@ export function startSegmentedRun(opts: SegmentedRunOptions): SegmentedRun {
     try {
       await syncData(fd)
       opts.persist(segments)
-    } catch {}
+    } catch (err) {
+      if (isDiskFull(err)) opts.onDiskFull()
+    }
   }
 
   const maybePersist = (): void => {
@@ -384,7 +388,8 @@ export function startSegmentedRun(opts: SegmentedRunOptions): SegmentedRun {
       })
       .catch((err: Error) => {
         writeFailed = true
-        report({ kind: 'retain', message: `Write failed: ${err.message}` })
+        if (isDiskFull(err)) opts.onDiskFull()
+        else report({ kind: 'retain', message: `Write failed: ${err.message}` })
       })
   }
 
@@ -549,7 +554,9 @@ export function startSegmentedRun(opts: SegmentedRunOptions): SegmentedRun {
         if (persist) await persistNow()
         try {
           fs.closeSync(fd)
-        } catch {}
+        } catch (err) {
+          if (isDiskFull(err)) opts.onDiskFull()
+        }
       })()
       return haltPromise
     }

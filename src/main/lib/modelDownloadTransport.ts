@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import * as settings from '../settings'
 import { r2MirrorUrl } from './r2Mirror'
-import { diskSpaceShortfall } from './modelDownloadSpace'
+import { diskSpaceShortfall, isDiskFull } from './modelDownloadSpace'
 import { markSparse, stagingNeedsSparseFlag } from './modelDownloadSparse'
 import { refusedDownloadMessage } from './huggingFaceGate'
 import type { DownloadSessionName } from './huggingFaceSession'
@@ -185,19 +185,33 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     }
   }
 
-  const closeStream = (cb: () => void): void => {
+  const settleDiscarding = (error: string): void => {
+    removeStagedArtifacts(finalPath)
+    settle({ outcome: 'error', error })
+  }
+
+  const settleDiskFull = (): void => settleDiscarding('Disk full. Free up space and try again.')
+
+  const closeStream = (cb: (error: Error | null) => void): void => {
     const stream = fileStream
     fileStream = null
-    if (stream && !stream.closed) {
-      stream.close(() => cb())
-    } else {
-      cb()
+    if (!stream) {
+      cb(null)
+      return
     }
+    const finish = (): void => {
+      if (isDiskFull(stream.errored)) settleDiskFull()
+      else cb(stream.errored)
+    }
+    if (stream.closed) return finish()
+    stream.once('close', finish)
+    stream.end()
   }
 
   let segmentedRun: SegmentedRun | null = null
   let segmentsHalting: Promise<void> | null = null
   let stagingMarking: Promise<void> | null = null
+  let diskFullDuringFlush = false
 
   const shutdown = (cb: () => void, persistSegments = true): void => {
     clearIdle()
@@ -211,7 +225,15 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       closeStream(cb)
       return
     }
-    void halting.then(() => closeStream(cb))
+    void halting.then(() => {
+      if (diskFullDuringFlush) settleDiskFull()
+      else closeStream(cb)
+    })
+  }
+
+  const onDiskFull = (): void => {
+    if (claim()) shutdown(settleDiskFull, false)
+    else diskFullDuringFlush = true
   }
 
   const failRetaining = (message: string): void => {
@@ -221,10 +243,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
 
   const failDiscarding = (message: string): void => {
     if (!claim()) return
-    shutdown(() => {
-      removeStagedArtifacts(finalPath)
-      settle({ outcome: 'error', error: message })
-    }, false)
+    shutdown(() => settleDiscarding(message), false)
   }
 
   const finalize = (finalBytes: number): void => {
@@ -382,6 +401,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       validator,
       idleTimeoutMs,
       tuning,
+      onDiskFull,
       openRange: openRangeRequest(sourceUrl),
       persist: (segments) => {
         writeStagedMeta(metaPath, { ...meta, segments })
@@ -421,7 +441,8 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     try {
       return fs.openSync(stagingPath, flags)
     } catch (err) {
-      failRetaining(`Download failed: cannot open staging file: ${(err as Error).message}`)
+      if (isDiskFull(err)) onDiskFull()
+      else failRetaining(`Download failed: cannot open staging file: ${(err as Error).message}`)
       return null
     }
   }
@@ -434,7 +455,8 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       try {
         fs.closeSync(fd)
       } catch {}
-      failRetaining(`Download failed: cannot size staging file: ${(err as Error).message}`)
+      if (isDiskFull(err)) onDiskFull()
+      else failRetaining(`Download failed: cannot size staging file: ${(err as Error).message}`)
       return false
     }
   }
@@ -892,9 +914,11 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
           if (stale()) return
           if (!claim()) return
           clearIdle()
-          const stream = fileStream
-          fileStream = null
-          const verify = (): void => {
+          closeStream((error) => {
+            if (error) {
+              settle({ outcome: 'error', error: `Write failed: ${error.message}` })
+              return
+            }
             let actualSize = -1
             try {
               actualSize = fs.statSync(stagingPath).size
@@ -926,12 +950,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
               return
             }
             finalizeClaimed(actualSize)
-          }
-          if (stream && !stream.closed) {
-            stream.end(() => stream.close(() => verify()))
-          } else {
-            verify()
-          }
+          })
         })
 
         response.on('error', (err: Error) => {

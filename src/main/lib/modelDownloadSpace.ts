@@ -3,6 +3,10 @@ import path from 'path'
 
 export const DISK_SPACE_RESERVE_BYTES = 512 * 1024 * 1024
 
+export function isDiskFull(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | null)?.code === 'ENOSPC'
+}
+
 function freeBytesAt(dir: string): number | null {
   try {
     const stats = fs.statfsSync(dir)

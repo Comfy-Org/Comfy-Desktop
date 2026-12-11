@@ -123,6 +123,25 @@ function headerCalls(req: FakeRequest): Record<string, string> {
   return out
 }
 
+const diskFullMessage = 'Disk full. Free up space and try again.'
+
+function diskFullError(): NodeJS.ErrnoException {
+  return Object.assign(new Error('no space left on device'), { code: 'ENOSPC' })
+}
+
+function failNextWrite(error: NodeJS.ErrnoException): void {
+  vi.spyOn(fs, 'write').mockImplementationOnce((...args) => {
+    const callback = args.at(-1) as (error: Error, written: number) => void
+    setImmediate(callback, error, 0)
+  })
+}
+
+function expectStagingRemoved(): void {
+  expect(fs.existsSync(stagingPathFor(finalPath))).toBe(false)
+  expect(fs.existsSync(stagingMetaPathFor(finalPath))).toBe(false)
+  expect(fs.existsSync(stagingMetaPathFor(finalPath) + '.tmp')).toBe(false)
+}
+
 beforeEach(() => {
   requests.length = 0
   for (const k of Object.keys(settingsState)) delete settingsState[k]
@@ -133,6 +152,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   fs.rmSync(tmpDir, { recursive: true, force: true })
 })
 
@@ -1356,6 +1376,48 @@ describe('segmented download', () => {
     )
   }
 
+  it('clears staging if the drive fills while sizing the file for parallel writes', async () => {
+    vi.spyOn(fs, 'ftruncateSync').mockImplementationOnce(() => {
+      throw diskFullError()
+    })
+    const { handle } = startSegmented()
+
+    await expect(handle.done).resolves.toEqual({ outcome: 'error', error: diskFullMessage })
+    expect(requests).toHaveLength(1)
+    expectStagingRemoved()
+  })
+
+  it('stops every range and removes the partial model when a write runs out of space', async () => {
+    const { handle } = startSegmented()
+    const head = rangeResponse(0, 4)
+    requests[1]!.emit('response', head)
+    failNextWrite(diskFullError())
+    head.emit('data', Buffer.from('012'))
+
+    await expect(handle.done).resolves.toEqual({ outcome: 'error', error: diskFullMessage })
+    expect(requests[1]!.abort).toHaveBeenCalled()
+    expect(requests[2]!.abort).toHaveBeenCalled()
+    expectStagingRemoved()
+    expect(fs.existsSync(finalPath)).toBe(false)
+  })
+
+  it('does not install a model if the final disk sync reports a full drive', async () => {
+    const { handle } = startSegmented()
+    vi.spyOn(fs, 'fdatasync').mockImplementationOnce((_fd, callback) => {
+      setImmediate(callback, diskFullError())
+    })
+    const head = rangeResponse(0, 4)
+    const tail = rangeResponse(5, 9)
+    requests[1]!.emit('response', head)
+    requests[2]!.emit('response', tail)
+    head.emit('data', Buffer.from('01234'))
+    tail.emit('data', Buffer.from('56789'))
+
+    await expect(handle.done).resolves.toEqual({ outcome: 'error', error: diskFullMessage })
+    expectStagingRemoved()
+    expect(fs.existsSync(finalPath)).toBe(false)
+  })
+
   it('drops the probe, fetches each range from the original URL and assembles them in order', async () => {
     const progress: number[] = []
     const { handle, probe } = startSegmented({ onProgress: (p) => progress.push(p.receivedBytes) })
@@ -2018,15 +2080,65 @@ describe('disk space', () => {
     maxAttempts: 3
   }
 
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
-
   function freeBytes(bytes: number): void {
     vi.spyOn(fs, 'statfsSync').mockReturnValue({ bavail: bytes, bsize: 1 } as never)
   }
 
   const shortfall = 'Free up 0.6 GB of space, then try again'
+
+  it('clears an unknown-size download when the disk fills and leaves a completed file alone', async () => {
+    const { done } = startModelTransfer(baseOpts())
+    const response = makeResponse(200)
+    requests[0]!.emit('response', response)
+    response.emit('data', Buffer.from('012'))
+    await vi.waitFor(() => expect(fs.statSync(stagingPathFor(finalPath)).size).toBe(3))
+    fs.writeFileSync(finalPath, 'existing model')
+    failNextWrite(diskFullError())
+    response.emit('data', Buffer.from('345'))
+
+    await expect(done).resolves.toEqual({ outcome: 'error', error: diskFullMessage })
+    expect(requests[0]!.abort).toHaveBeenCalled()
+    expectStagingRemoved()
+    expect(fs.readFileSync(finalPath, 'utf8')).toBe('existing model')
+  })
+
+  it('retries from zero when the last write of a resume runs out of space after the response ends', async () => {
+    fs.mkdirSync(path.dirname(finalPath), { recursive: true })
+    fs.writeFileSync(stagingPathFor(finalPath), '01234')
+    writeStagedMeta(stagingMetaPathFor(finalPath), stagedMeta())
+    const { done } = startModelTransfer(baseOpts())
+    expect(headerCalls(requests[0]!).Range).toBe('bytes=5-')
+    const response = makeResponse(206, { 'content-range': 'bytes 5-9/10' })
+    requests[0]!.emit('response', response)
+    failNextWrite(diskFullError())
+    response.emit('data', Buffer.from('56789'))
+    response.emit('end')
+
+    await expect(done).resolves.toEqual({ outcome: 'error', error: diskFullMessage })
+    expectStagingRemoved()
+    const retry = startModelTransfer(baseOpts())
+    expect(headerCalls(requests[1]!).Range).toBeUndefined()
+    const fresh = makeResponse(200, { 'content-length': '10' })
+    requests[1]!.emit('response', fresh)
+    fresh.emit('data', Buffer.from('0123456789'))
+    fresh.emit('end')
+    await expect(retry.done).resolves.toMatchObject({ outcome: 'completed' })
+    expect(fs.readFileSync(finalPath, 'utf8')).toBe('0123456789')
+  })
+
+  it('preserves progress on other write errors', async () => {
+    const { done } = startModelTransfer(baseOpts())
+    const response = makeResponse(200, { 'content-length': '10', etag: '"v1"' })
+    requests[0]!.emit('response', response)
+    response.emit('data', Buffer.from('012'))
+    await vi.waitFor(() => expect(fs.statSync(stagingPathFor(finalPath)).size).toBe(3))
+    failNextWrite(Object.assign(new Error('I/O error'), { code: 'EIO' }))
+    response.emit('data', Buffer.from('345'))
+
+    await expect(done).resolves.toEqual({ outcome: 'error', error: 'Write failed: I/O error' })
+    expect(fs.readFileSync(stagingPathFor(finalPath), 'utf8')).toBe('012')
+    expect(readStagedMeta(stagingMetaPathFor(finalPath))?.etag).toBe('"v1"')
+  })
 
   it('stops before writing when the drive cannot hold the file', async () => {
     freeBytes(100)
