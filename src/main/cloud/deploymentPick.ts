@@ -3,7 +3,7 @@ import { session } from 'electron'
 import { expectedPartitionFor } from '../host/partition'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
-import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
+import { isCloudHandoffUrl } from '../lib/trustedCloudUrl'
 
 const PICK_COOKIE_PREFIX = 'comfy_deployment_'
 const PICK_COOKIE_MAX_AGE_SECONDS = 400 * 24 * 60 * 60
@@ -40,15 +40,6 @@ function pickCookie(pageUrl: string, workspaceId: string, value: string, expirat
   }
 }
 
-function isPickPage(pageUrl: string): boolean {
-  if (!isTrustedCloudUrl(pageUrl)) return false
-  try {
-    return new URL(pageUrl).protocol === 'https:'
-  } catch {
-    return false
-  }
-}
-
 function freshExpiry(): number {
   return Math.floor(Date.now() / 1000) + PICK_COOKIE_MAX_AGE_SECONDS
 }
@@ -60,7 +51,7 @@ export async function presetCloudDeploymentPick(
   deploymentId: string
 ): Promise<boolean> {
   if (!PLAIN_ID.test(workspaceId) || !PLAIN_ID.test(deploymentId)) return false
-  if (!isPickPage(pageUrl)) return false
+  if (!isCloudHandoffUrl(pageUrl)) return false
   try {
     await session
       .fromPartition(expectedPartitionFor(installation))
@@ -78,7 +69,7 @@ export async function savedCloudDeploymentPick(
   pageUrl: string,
   workspaceId: string
 ): Promise<EarlierDeploymentPick> {
-  if (!PLAIN_ID.test(workspaceId) || !isPickPage(pageUrl)) return null
+  if (!PLAIN_ID.test(workspaceId) || !isCloudHandoffUrl(pageUrl)) return null
   try {
     const [cookie] = await session.fromPartition(expectedPartitionFor(installation)).cookies.get({
       url: new URL(pageUrl).origin,
@@ -100,7 +91,7 @@ export async function restoreCloudDeploymentPick(
   saved: EarlierDeploymentPick
 ): Promise<boolean> {
   if (saved === UNREADABLE_PICK) return false
-  if (!PLAIN_ID.test(workspaceId) || !isPickPage(pageUrl)) return false
+  if (!PLAIN_ID.test(workspaceId) || !isCloudHandoffUrl(pageUrl)) return false
   try {
     const cookies = session.fromPartition(expectedPartitionFor(installation)).cookies
     if (saved) {
@@ -243,7 +234,7 @@ function recordDesktopPick(
   deploymentId: string,
   earlier: EarlierDeploymentPick
 ): Promise<DesktopPickChange | null> {
-  if (earlier === UNREADABLE_PICK || !PLAIN_ID.test(workspaceId) || !isPickPage(pageUrl)) {
+  if (earlier === UNREADABLE_PICK || !PLAIN_ID.test(workspaceId) || !isCloudHandoffUrl(pageUrl)) {
     return Promise.resolve(null)
   }
   const earlierPick: SavedDeploymentPick | null = earlier
