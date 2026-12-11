@@ -132,6 +132,7 @@ export type ComfyDesktop2BillingHandoff =
   | { status: 'disabled' }
 
 export interface ComfyDesktop2AuthBridge {
+  getCloudLaunchAccount?(): Promise<string | null>
   getState(): Promise<ComfyDesktop2AuthState>
   /** The workspace credential, only for an exact workspace Desktop's session
    *  is scoped to; null when signed out, disabled, or the scope is missing,

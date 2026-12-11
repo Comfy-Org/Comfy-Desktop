@@ -7,7 +7,7 @@ import type * as Https from 'node:https'
 import { expect, test } from '@playwright/test'
 import en from '@comfyorg/shell-ui/locales/en.json'
 import { launchApp, type AppContext } from './launchApp'
-import { FakeCloud, type FakeReply } from './support/fakeCloud'
+import { FAKE_CLOUD_SUBJECT, FakeCloud, type FakeReply } from './support/fakeCloud'
 import { captureHostWindow } from './support/windowCapture'
 import { openPicker } from './support/navMatrixHelpers'
 import { findWebContentsId, titlePopupPage, WebContentsPage } from './support/cdpPages'
@@ -254,7 +254,8 @@ test('Comfy Cloud stays available and reopens in the selected team or Personal w
       launchMode: 'window'
     }
   ])
-  await ctx!.app.evaluate(async ({ session, net }, baseUrl) => {
+  const cloudSession = { baseUrl: cloud.url, subject: FAKE_CLOUD_SUBJECT }
+  await ctx!.app.evaluate(async ({ session, net }, { baseUrl, subject }) => {
     const mainProcess = globalThis.process
     const https = mainProcess.getBuiltinModule('node:https') as typeof Https
     const http = mainProcess.getBuiltinModule('node:http') as typeof Http
@@ -273,6 +274,12 @@ test('Comfy Cloud stays available and reopens in the selected team or Personal w
       if (url.hostname !== 'cloud.comfy.org') {
         return net.fetch(request, { bypassCustomProtocolHandlers: true })
       }
+      if (url.pathname === '/api/auth/session') {
+        if (request.headers.get('origin') !== url.origin) {
+          return Response.json({ code: 'origin_not_allowed' }, { status: 403 })
+        }
+        return Response.json({ user: { id: subject } })
+      }
       return new Response(
         `<html><body><script>
           const url = new URL(location.href)
@@ -290,7 +297,7 @@ test('Comfy Cloud stays available and reopens in the selected team or Personal w
         { headers: { 'content-type': 'text/html' } }
       )
     })
-  }, cloud.url)
+  }, cloudSession)
 
   expect(await panel().click('[data-testid="app-sidebar-home"]')).toBe(true)
   const cloudInstallId = await panel().evaluate<string>(

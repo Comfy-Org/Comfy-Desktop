@@ -274,6 +274,7 @@ const onTemplateInputDownloadProgress: NonNullable<
 }
 
 const Auth: ComfyDesktop2AuthBridge = {
+  getCloudLaunchAccount: () => ipcRenderer.invoke('desktop2-auth:get-cloud-launch-account'),
   getState: () => ipcRenderer.invoke('desktop2-auth:get-state'),
   getWorkspaceToken: (workspaceId) =>
     ipcRenderer.invoke('desktop2-auth:get-workspace-token', workspaceId),

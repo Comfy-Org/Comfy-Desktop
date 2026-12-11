@@ -22,13 +22,15 @@ import { isTrustedCloudUrl } from './trustedCloudUrl'
 const pendingWorkspaceSyncs = new WeakMap<ComfyWindowEntry, Promise<boolean>>()
 const failedWorkspaceLoads = new WeakSet<WebContents>()
 const undonePicksOnPage = new WeakMap<WebContents, DesktopDeploymentPicks>()
+const DESKTOP_CLOUD_LAUNCH = 'desktop_open_cloud'
 const CLOUD_TAB_WORKSPACE_KEY = 'Comfy.Workspace.Current'
 const CLOUD_TAB_SWITCH_TARGET_KEY = 'Comfy.Workspace.SwitchTargetId'
 
 export async function cloudWorkspaceUrl(
   installation: InstallationRecord,
   rawUrl: string,
-  pickerWorkspaceId?: string
+  pickerWorkspaceId?: string,
+  confirmAccount = false
 ): Promise<string> {
   if (installation.sourceId !== 'cloud' || !isTrustedCloudUrl(rawUrl)) return rawUrl
 
@@ -59,32 +61,82 @@ export async function cloudWorkspaceUrl(
 
   const url = new URL(rawUrl)
   url.searchParams.set('workspace', workspaceId)
+  if (confirmAccount) url.searchParams.set(DESKTOP_CLOUD_LAUNCH, '1')
   return url.href
+}
+
+function returnsToWorkspace(page: URL, workspaceId: string): boolean {
+  const previousFullPath = page.searchParams.get('previousFullPath')
+  if (!previousFullPath) return false
+
+  try {
+    const destination = URL.parse(decodeURIComponent(previousFullPath), page.origin)
+    return (
+      destination?.origin === page.origin &&
+      destination.searchParams.get('workspace') === workspaceId
+    )
+  } catch {
+    return false
+  }
 }
 
 export function cloudReloadUrl(launchUrl: string, pageUrl: string): string {
   if (!isTrustedCloudUrl(launchUrl) || !isTrustedCloudUrl(pageUrl)) return launchUrl
   const launch = new URL(launchUrl)
   const page = new URL(pageUrl)
-  const tabConsumedWorkspaceLink =
-    page.origin === launch.origin && !page.searchParams.has('workspace')
-  if (!tabConsumedWorkspaceLink) return launchUrl
+  if (page.origin !== launch.origin || page.searchParams.has('workspace')) return launchUrl
+
+  const workspaceId = launch.searchParams.get('workspace')
+  if (workspaceId && returnsToWorkspace(page, workspaceId)) return launchUrl
+
   launch.searchParams.delete('workspace')
+  launch.searchParams.delete(DESKTOP_CLOUD_LAUNCH)
   return launch.href
+}
+
+async function cloudAccountMatches(
+  contents: WebContents,
+  origin: string,
+  subject: string
+): Promise<boolean> {
+  try {
+    const response = await contents.session.fetch(new URL('/api/auth/session', origin).href, {
+      credentials: 'include',
+      headers: { Origin: origin },
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(5_000)
+    })
+    if (!response.ok) return false
+    const result: unknown = await response.json()
+    const { user } = (result ?? {}) as { user?: { id?: unknown } }
+    return user?.id === subject
+  } catch {
+    return false
+  }
 }
 
 async function canKeepCloudPage(
   contents: WebContents,
   launchUrl: string,
-  sameLaunchUrl: boolean
+  sameLaunchUrl: boolean,
+  confirmAccount: boolean
 ): Promise<boolean> {
-  if (!isTrustedCloudUrl(launchUrl) || !getCloudSession().status().signedIn) return sameLaunchUrl
+  const session = getCloudSession()
+  if (!isTrustedCloudUrl(launchUrl) || !session.status().signedIn) return sameLaunchUrl
   const target = new URL(launchUrl)
   const workspaceId = target.searchParams.get('workspace')
   if (!workspaceId) return sameLaunchUrl
 
   const pageUrl = contents.getURL()
-  if (!isTrustedCloudUrl(pageUrl) || new URL(pageUrl).origin !== target.origin) return sameLaunchUrl
+  if (!isTrustedCloudUrl(pageUrl) || new URL(pageUrl).origin !== target.origin)
+    return sameLaunchUrl && !confirmAccount
+  const subject = confirmAccount ? session.currentSubject() : null
+  if (
+    confirmAccount &&
+    (!subject || !(await cloudAccountMatches(contents, target.origin, subject)))
+  )
+    return false
 
   const currentWorkspaceId: unknown = await contents
     .executeJavaScript(
@@ -97,6 +149,7 @@ async function canKeepCloudPage(
     })()`
     )
     .catch(() => null)
+  if (confirmAccount && session.currentSubject() !== subject) return false
   if (typeof currentWorkspaceId === 'string') return currentWorkspaceId === workspaceId
 
   return new URL(pageUrl).searchParams.get('workspace') === workspaceId
@@ -126,13 +179,14 @@ async function openPage(
 
 interface CloudWindowOpenOptions {
   pickerWorkspaceId?: string
+  confirmAccount?: boolean
 }
 
 async function navigateToSelectedWorkspace(
   entry: ComfyWindowEntry,
   installationId: string,
   isLatest: () => boolean,
-  { pickerWorkspaceId }: CloudWindowOpenOptions
+  { pickerWorkspaceId, confirmAccount = false }: CloudWindowOpenOptions
 ): Promise<boolean> {
   const installation = await getInstallation(installationId)
   if (!installation || !isLatest() || entry.window.isDestroyed()) return false
@@ -147,7 +201,12 @@ async function navigateToSelectedWorkspace(
     entry.comfyUrl === previousUrl
 
   noteUndonePicks(contents, await undoDesktopDeploymentPicks(installation))
-  const nextUrl = await cloudWorkspaceUrl(installation, previousUrl, pickerWorkspaceId)
+  const nextUrl = await cloudWorkspaceUrl(
+    installation,
+    previousUrl,
+    pickerWorkspaceId,
+    confirmAccount
+  )
   if (!isLatest() || !stillAttached()) return false
   const sameLaunchUrl = nextUrl === previousUrl
   const undonePicks = undonePicksOnPage.get(contents)
@@ -155,7 +214,7 @@ async function navigateToSelectedWorkspace(
   const keepPage =
     !leavesUndonePick &&
     !failedWorkspaceLoads.has(contents) &&
-    (await canKeepCloudPage(contents, nextUrl, sameLaunchUrl))
+    (await canKeepCloudPage(contents, nextUrl, sameLaunchUrl, confirmAccount))
   if (!isLatest() || !stillAttached()) return false
   if (keepPage && sameLaunchUrl) return true
 
@@ -165,7 +224,7 @@ async function navigateToSelectedWorkspace(
   } else {
     let navigation: NavigationResult | 'stayed'
     try {
-      navigation = await openPage(entry, navigator, nextUrl, leavesUndonePick)
+      navigation = await openPage(entry, navigator, nextUrl, leavesUndonePick || confirmAccount)
     } catch (error) {
       if (stillAttached()) failedWorkspaceLoads.add(contents)
       throw error
