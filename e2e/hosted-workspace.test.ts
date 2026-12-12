@@ -83,6 +83,28 @@ function visiblePanel(app: ElectronApplication, hostedUrl: string): Promise<stri
   )
 }
 
+async function expectCachedHome(app: ElectronApplication, url: string): Promise<void> {
+  try {
+    await expect.poll(() => visiblePanel(app, url)).toBe(url)
+  } catch (error) {
+    const state = await app.evaluate(async ({ session }, scope) => {
+      const workers = session.fromPartition('persist:pre-comfyui').serviceWorkers
+      const running = Object.values(workers.getAllRunning()).some(
+        (worker) => worker.scope === scope
+      )
+      if (running) return 'running'
+      try {
+        await workers.startWorkerForScope(scope)
+        return 'registered but stopped'
+      } catch {
+        return 'no worker could be started for the Home scope'
+      }
+    }, url)
+    console.error('Hosted Home worker after failed offline launch:', state)
+    throw error
+  }
+}
+
 test('Home stays bundled and makes no Workspace request when disabled @macos @windows', async () => {
   let requests = 0
   const server = await serve((_req, res) => {
@@ -531,7 +553,7 @@ test('signed-in Home restores its worker cache across launches and resets to bun
 
     running = await launchHostedWorkspace(url, true, profile)
     const cached = new WebContentsPage(running.application, url)
-    await expect.poll(() => visiblePanel(running!.application, url)).toBe(url)
+    await expectCachedHome(running.application, url)
     expect(await cached.textOf('main')).toBe('Cached Home')
     expect(await cached.evaluate('!!navigator.serviceWorker.controller')).toBe(true)
     await quit()
@@ -635,7 +657,7 @@ test('deploy restores hosted Home through a hanging proxy @macos @windows', asyn
     running = undefined
     const start = Date.now()
     running = await launchHostedWorkspace(url, true, profile, false, '127.0.0.1:' + address.port)
-    await expect.poll(() => visiblePanel(running!.application, url)).toBe(url)
+    await expectCachedHome(running.application, url)
     expect(
       await running.application.evaluate(
         ({ session }, url) => session.fromPartition('persist:pre-comfyui').resolveProxy(url),

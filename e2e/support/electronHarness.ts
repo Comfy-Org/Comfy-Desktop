@@ -326,6 +326,11 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     env,
     ...(recordVideo ? { recordVideo } : {})
   })
+  application.on('console', (message) => {
+    if (message.text().startsWith('[hosted-workspace] Falling back to bundled Home:')) {
+      console.warn(message.text())
+    }
+  })
   const rendererGuard = guardRendererErrors(application.context(), {
     devServerOrigin: options?.rendererUrl ? new URL(options.rendererUrl).origin : undefined,
     exemptions: options?.rendererErrorExemptions
