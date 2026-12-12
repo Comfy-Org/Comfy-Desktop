@@ -34,7 +34,7 @@ export function buildSettingsSections(): SettingsSection[] {
       ? { description: i18n.t('settings.chineseMirrorsDescription') }
       : {})
   }
-  const isChinese = i18n.getLocale().startsWith('zh')
+  const showMirrorsInGeneral = i18n.getLocale() === 'zh'
   const appSections: SettingsSection[] = [
     {
       title: i18n.t('settings.general'),
@@ -106,7 +106,7 @@ export function buildSettingsSections(): SettingsSection[] {
           type: 'boolean',
           value: s.autoInstallUpdates !== false
         },
-        ...(isChinese ? [chineseMirrorsField] : [])
+        ...(showMirrorsInGeneral ? [chineseMirrorsField] : [])
       ]
     },
     {
@@ -148,7 +148,7 @@ export function buildSettingsSections(): SettingsSection[] {
           value: s.pypiMirror || '',
           placeholder: i18n.t('settings.pypiMirrorPlaceholder')
         },
-        ...(!isChinese ? [chineseMirrorsField] : []),
+        ...(!showMirrorsInGeneral ? [chineseMirrorsField] : []),
         {
           id: 'hardwareAcceleration',
           label: i18n.t('settings.hardwareAcceleration'),

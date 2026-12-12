@@ -55,6 +55,27 @@ function deepMerge(base: Messages, override: Messages): Messages {
   return result
 }
 
+function resolveSystemLocale(
+  locale: string,
+  availableLocales: Iterable<string> = locales.keys()
+): string {
+  try {
+    const requested = new Intl.Locale(locale.replaceAll('_', '-'))
+    const available = new Set(availableLocales)
+    if (available.has(requested.baseName)) return requested.baseName
+    if (
+      requested.language === 'zh' &&
+      requested.maximize().script === 'Hant' &&
+      available.has('zh-TW')
+    ) {
+      return 'zh-TW'
+    }
+    return available.has(requested.language) ? requested.language : 'en'
+  } catch {
+    return 'en'
+  }
+}
+
 function init(locale?: string): void {
   currentLocale = locale || 'en'
   fallback = locales.get('en') || {}
@@ -97,5 +118,5 @@ function getAvailableLocales(): LocaleInfo[] {
   }))
 }
 
-export { init, t, getMessages, getLocale, getAvailableLocales }
+export { init, t, getMessages, getLocale, getAvailableLocales, resolveSystemLocale }
 export type { Messages, LocaleInfo }
