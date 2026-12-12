@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as IpcModule from '../lib/ipc'
 import type * as SettingsModule from '../settings'
+import type * as RegistryModule from './registry'
 
 const mocks = vi.hoisted(() => ({
   stopRunning: vi.fn(async (_id?: string) => {}),
-  keepComfyRunning: undefined as boolean | undefined
+  keepComfyRunning: undefined as boolean | undefined,
+  openOrFocusHome: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -34,6 +36,10 @@ vi.mock('../settings', async (importOriginal) => {
       key === 'keepComfyRunningWhenWindowCloses' ? mocks.keepComfyRunning : actual.get(key)
   }
 })
+vi.mock('./registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof RegistryModule>()),
+  openOrFocusHomeHostWindow: (page?: string) => mocks.openOrFocusHome(page)
+}))
 vi.mock('../lib/firebaseAuthIdentity', () => ({
   activateFirebaseAuthReporter: () => {},
   deactivateFirebaseAuthReporter: () => {}
@@ -274,32 +280,32 @@ describe('closing the window of a build while its ComfyUI starts again', () => {
   })
 })
 
-describe('a build page waiting on the user', () => {
-  function openWindowWithIpc(): {
-    entry: ComfyWindowEntry
-    sendFromPage: (channel: string, ...args: unknown[]) => void
-    emitContents: (event: string, ...args: unknown[]) => void
-    flashFrame: ReturnType<typeof vi.fn>
-  } {
-    const entry = openWindow()
-    const contentsListeners: Array<[string, (...args: unknown[]) => void]> = []
-    const contents = entry.comfyView.webContents as unknown as Record<string, unknown>
-    contents.on = (event: string, listener: (...args: unknown[]) => void) => {
-      contentsListeners.push([event, listener])
-    }
-    const emitContents = (event: string, ...args: unknown[]): void => {
-      for (const [name, listener] of contentsListeners) if (name === event) listener(...args)
-    }
-    const flashFrame = vi.fn()
-    Object.assign(entry.window, { flashFrame, on: () => {}, removeListener: () => {} })
-    return {
-      entry,
-      flashFrame,
-      emitContents,
-      sendFromPage: (channel, ...args) => emitContents('ipc-message', {}, channel, ...args)
-    }
+function openWindowWithIpc(): {
+  entry: ComfyWindowEntry
+  sendFromPage: (channel: string, ...args: unknown[]) => void
+  emitContents: (event: string, ...args: unknown[]) => void
+  flashFrame: ReturnType<typeof vi.fn>
+} {
+  const entry = openWindow()
+  const contentsListeners: Array<[string, (...args: unknown[]) => void]> = []
+  const contents = entry.comfyView.webContents as unknown as Record<string, unknown>
+  contents.on = (event: string, listener: (...args: unknown[]) => void) => {
+    contentsListeners.push([event, listener])
   }
+  const emitContents = (event: string, ...args: unknown[]): void => {
+    for (const [name, listener] of contentsListeners) if (name === event) listener(...args)
+  }
+  const flashFrame = vi.fn()
+  Object.assign(entry.window, { flashFrame, on: () => {}, removeListener: () => {} })
+  return {
+    entry,
+    flashFrame,
+    emitContents,
+    sendFromPage: (channel, ...args) => emitContents('ipc-message', {}, channel, ...args)
+  }
+}
 
+describe('a build page waiting on the user', () => {
   it('flashes the unfocused window when the page reports it needs the user, and stops on detach', () => {
     const { entry, sendFromPage, flashFrame } = openWindowWithIpc()
     showBuild(entry, true)
@@ -329,6 +335,40 @@ describe('a build page waiting on the user', () => {
 
     expect(flashFrame.mock.calls).toEqual([[true], [false], [true]])
   })
+})
+
+describe('a build page asking for Home', () => {
+  function openBuildPage(firstUseMode: ComfyWindowEntry['firstUseMode']): {
+    sendFromPage: (channel: string) => void
+  } {
+    mocks.openOrFocusHome.mockClear()
+    const { entry, sendFromPage } = openWindowWithIpc()
+    entry.firstUseMode = firstUseMode
+    showBuild(entry, true)
+    return { sendFromPage }
+  }
+
+  it.each(['none', 'loading-lockdown'] as const)(
+    'opens or focuses the Home window, as the title bar Home button does, in first-use mode %s',
+    (mode) => {
+      const { sendFromPage } = openBuildPage(mode)
+
+      sendFromPage('desktop2-show-home')
+
+      expect(mocks.openOrFocusHome.mock.calls).toEqual([['home']])
+    }
+  )
+
+  it.each(['consent-lockdown', 'post-consent'] as const)(
+    'does nothing during first-use %s, while the title bar hides Home',
+    (mode) => {
+      const { sendFromPage } = openBuildPage(mode)
+
+      sendFromPage('desktop2-show-home')
+
+      expect(mocks.openOrFocusHome).not.toHaveBeenCalled()
+    }
+  )
 })
 
 describe('a window opened while its build is still starting', () => {

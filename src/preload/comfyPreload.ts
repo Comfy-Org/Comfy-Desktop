@@ -345,6 +345,9 @@ const bridge = {
   setAttentionNeeded: (needed: boolean): void => {
     ipcRenderer.send('desktop2-attention-needed', needed === true)
   },
+  showHome: (): void => {
+    ipcRenderer.send('desktop2-show-home')
+  },
   openTerminal,
   Terminal,
   Logs,

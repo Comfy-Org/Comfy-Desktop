@@ -867,6 +867,9 @@ export interface ComfyDesktop2Bridge {
    *  taskbar entry (Windows, Linux) or bounces the dock icon once (macOS); focusing the
    *  window or sending `false` stops it. Absent on Desktop builds predating it. */
   setAttentionNeeded?: (needed: boolean) => void
+  /** Does what the title bar Home button does: focuses the window showing Home, or opens one.
+   *  Ignored while first-use setup hides that button. Absent on Desktop builds predating it. */
+  showHome?: () => void
   Terminal?: ComfyDesktop2TerminalBridge
   Logs?: ComfyDesktop2LogsBridge
   Telemetry?: ComfyDesktop2TelemetryBridge
