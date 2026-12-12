@@ -1569,7 +1569,16 @@ export function registerTitlePopupIpc(bindings: TitlePopupHostBindings): void {
       entry.pendingConfig ??
       (entry.lastConfigJson ? (JSON.parse(entry.lastConfigJson) as TitlePopupConfig) : null)
     if (queuedConfig && !entry.view.popup.webContents.isDestroyed()) {
-      const flushed = queuedConfig
+      const flushed =
+        queuedConfig.kind === POPUP_KIND.globalSettings
+          ? {
+              ...queuedConfig,
+              snapshot: buildGlobalSettingsSnapshot(
+                queuedConfig.snapshot.initialTab,
+                queuedConfig.snapshot.highlightFieldId
+              )
+            }
+          : queuedConfig
       entry.lastConfigJson = JSON.stringify(flushed)
       entry.view.popup.webContents.send('comfy-titlepopup:set-config', flushed)
       entry.pendingConfig = null

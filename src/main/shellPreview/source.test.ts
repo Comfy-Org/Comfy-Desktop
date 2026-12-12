@@ -181,6 +181,18 @@ describe('installed shell UI source selection', () => {
     expect(fixtures.setSetting).toHaveBeenCalledWith('desktopShellUiPreviewOwner', undefined)
   })
 
+  it('restores the bundled renderer even when clearing the saved choice fails', async () => {
+    fixtures.fetch.mockResolvedValueOnce(new Response('signed-bundle'))
+    const { selectShellPreview, shellPreviewStatus } = await module()
+    expect(await selectShellPreview('main')).toBe('ready')
+    fixtures.setSetting.mockImplementationOnce(() => {
+      throw new Error('disk full')
+    })
+    expect(await selectShellPreview('bundled')).toBe('ready')
+    expect(fixtures.refreshViews).toHaveBeenLastCalledWith(undefined)
+    expect(await shellPreviewStatus()).toEqual({ source: 'bundled' })
+  })
+
   it('returns to bundled when the employee signs out', async () => {
     fixtures.fetch.mockResolvedValueOnce(new Response('signed-bundle'))
     const { initializeShellPreview, selectShellPreview, shellPreviewStatus } = await module()

@@ -792,6 +792,26 @@ describe('title popup renderer readiness', () => {
     _test_deleteTitlePopupEntry(404)
   })
 
+  it('reads current telemetry consent when Settings reloads', () => {
+    vi.spyOn(settings, 'telemetryConsent').mockReturnValue(false)
+    vi.spyOn(settings, 'resolveBetaFeaturesEnabled').mockReturnValue(false)
+    const send = vi.fn()
+    const config = {
+      kind: 'global-settings',
+      snapshot: { telemetryGranted: true, initialTab: 'storage', highlightFieldId: null }
+    }
+    _test_setTitlePopupEntry(404, {
+      view: { rendererReady: true, popup: { webContents: { isDestroyed: () => false, send } } },
+      pendingConfig: null,
+      lastConfigJson: JSON.stringify(config)
+    } as unknown as TitlePopupEntry)
+    ready({ sender: { id: 404 } } as Electron.IpcMainEvent)
+    expect(send.mock.calls[0]?.[1].snapshot).toMatchObject({
+      telemetryGranted: false,
+      initialTab: 'storage'
+    })
+  })
+
   it('replays the last config when the cached popup renderer reloads', () => {
     const config = {
       kind: 'menu' as const,

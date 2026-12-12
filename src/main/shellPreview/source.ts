@@ -31,6 +31,14 @@ function discard(preview: ShellPreview | undefined): void {
   }
 }
 
+function savePreference(subject: string | undefined): void {
+  try {
+    settings.set(preference, subject)
+  } catch {
+    console.warn('[shell-ui-preview] Could not save the shell UI preference')
+  }
+}
+
 function cancelPending(): void {
   sourceGeneration += 1
   pending?.controller.abort()
@@ -41,7 +49,7 @@ async function restoreBundled(): Promise<void> {
   const previous = active
   active = undefined
   owner = undefined
-  settings.set(preference, undefined)
+  savePreference(undefined)
   if (previous) {
     await changeShellRenderer(undefined)
     discard(previous)
@@ -166,7 +174,7 @@ export async function selectShellPreview(
     active = staged
     staged = undefined
     owner = { subject, generation: accountGeneration }
-    settings.set(preference, subject)
+    savePreference(subject)
     await changeShellRenderer(active.directory, () => {
       cancelPending()
       return restoreBundled()
@@ -196,7 +204,7 @@ export function initializeShellPreview(): void {
       void restoreBundled().catch(() => {})
     } else if (!owner && !pending) {
       const saved = settings.get(preference)
-      if (saved && saved !== subject) settings.set(preference, undefined)
+      if (saved && saved !== subject) savePreference(undefined)
     }
   }
   cloudAuthEvents.on('grant-changed', reconcilePreview)
