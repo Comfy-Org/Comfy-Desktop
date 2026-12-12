@@ -1,11 +1,34 @@
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
-import { discardSetAsideFailedInstalls } from './failedInstallFolder'
+import { discardSetAsideFailedInstalls, ownsInstallFolder } from './failedInstallFolder'
 import { clearInstallFailure, hasInstallFailure } from './installFailureRecord'
 import { isInstallRunning } from './ipc/installationVisibility'
+import { isSameOrInside } from './pathComparison'
 
 export function canTryInstallAgain(inst: InstallationRecord): boolean {
   return inst.status === 'failed' && !inst.installedOnce && hasInstallFailure(inst.id)
+}
+
+export function containsAnotherBuild(inst: InstallationRecord, all: InstallationRecord[]): boolean {
+  return all.some(
+    (other) =>
+      other.id !== inst.id &&
+      other.installPath &&
+      isSameOrInside(other.installPath, inst.installPath)
+  )
+}
+
+export function canDeleteFailedInstall(
+  inst: InstallationRecord,
+  all: InstallationRecord[]
+): boolean {
+  return (
+    !inst.adopted &&
+    !isInstallRunning(inst.id) &&
+    canTryInstallAgain(inst) &&
+    ownsInstallFolder(inst.installPath, inst.id) &&
+    !containsAnotherBuild(inst, all)
+  )
 }
 
 export function forgetFailureOfWorkingBuild(inst: InstallationRecord): void {

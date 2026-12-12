@@ -81,7 +81,12 @@ export async function setAsideFailedInstall(
 ): Promise<string | null> {
   if (!fs.existsSync(installPath) || isEmptyFolder(installPath)) return null
   if (!ownsInstallFolder(installPath, installationId)) throw new FolderNotOwnedError(installPath)
-  const setAside = setAsidePathFor(installPath, now())
+  let timestamp = now()
+  let setAside = setAsidePathFor(installPath, timestamp)
+  while (fs.existsSync(setAside)) {
+    timestamp += 1
+    setAside = setAsidePathFor(installPath, timestamp)
+  }
   await renameWithRetries(installPath, setAside)
   return setAside
 }

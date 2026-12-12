@@ -74,6 +74,15 @@ describe('setAsideFailedInstall', () => {
     expect(mainPy(setAside!)).toBe('first attempt\n')
   })
 
+  it('keeps both attempts when two retries start within the same millisecond', async () => {
+    ownedFolder(installPath)
+    const first = await setAsideFailedInstall(installPath, 'build-1', () => 42)
+    ownedFolder(installPath, 'build-1', 'second attempt')
+    const second = await setAsideFailedInstall(installPath, 'build-1', () => 42)
+    expect(mainPy(first!)).toBe('first attempt\n')
+    expect(mainPy(second!)).toBe('second attempt')
+  })
+
   it('has nothing to move when the failed install never created its folder', async () => {
     expect(await setAsideFailedInstall(installPath, 'build-1')).toBeNull()
   })

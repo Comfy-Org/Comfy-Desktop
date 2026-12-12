@@ -544,6 +544,57 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
       fs.writeFileSync(firstAttempt(), 'left by the first attempt\n')
     }
 
+    async function offersDelete(): Promise<boolean> {
+      const handler = h.handle.mock.calls.find(
+        ([channel]) => channel === 'get-list-actions'
+      )![1] as (event: unknown, id: string) => Promise<Array<{ id: string }>>
+      return (await handler({}, installId)).some((action) => action.id === 'delete')
+    }
+
+    it('preserves a previous build added inside a failed install', async () => {
+      await failFirstInstall()
+      const previous = path.join(installPath, 'previous')
+      fs.mkdirSync(previous)
+      fs.writeFileSync(path.join(previous, INSTALL_MARKER_FILE), 'tracked')
+      h.records.set('previous', {
+        ...record(),
+        id: 'previous',
+        status: 'installed',
+        installPath: previous
+      })
+
+      expect(await offersDelete()).toBe(false)
+      expect(await tryAgain()).toMatchObject({ ok: false })
+      expect(fs.existsSync(path.join(previous, INSTALL_MARKER_FILE))).toBe(true)
+      expect(fs.existsSync(firstAttempt())).toBe(true)
+    })
+
+    it('offers deletion only while Desktop owns the failed fresh install', async () => {
+      await failFirstInstall()
+      expect(await offersDelete()).toBe(true)
+      const failed = record()
+      h.records.set(installId, { ...failed, installedOnce: true })
+      expect(await offersDelete()).toBe(false)
+      h.records.set(installId, { ...failed, adopted: true })
+      expect(await offersDelete()).toBe(false)
+      h.records.set(installId, { ...failed })
+      fs.writeFileSync(path.join(installPath, INSTALL_MARKER_FILE), 'tracked')
+      expect(await offersDelete()).toBe(false)
+      fs.rmSync(path.join(installPath, INSTALL_MARKER_FILE))
+      expect(await offersDelete()).toBe(false)
+    })
+
+    it('keeps the old settings menu from offering an unverified uninstall', async () => {
+      await failFirstInstall()
+      const getDetails = h.handle.mock.calls.find(
+        ([channel]) => channel === 'get-detail-sections'
+      )![1] as (event: unknown, id: string) => Promise<Array<{ actions?: Array<{ id: string }> }>>
+      const sections = await getDetails({}, installId)
+      const ids = sections.flatMap((section) => section.actions?.map((action) => action.id) ?? [])
+      expect(ids).toContain('remove')
+      expect(ids).not.toContain('delete')
+    })
+
     it('saves why a fresh install failed, with the step and the log', async () => {
       await failFirstInstall()
 

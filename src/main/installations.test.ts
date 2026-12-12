@@ -188,6 +188,35 @@ describe('installations.remove', () => {
     fs.writeFileSync(path.join(folder, 'ComfyUI', 'main.py'), 'print("hi")\n')
   }
 
+  it('forgets the saved log while retaining the current folder and any files the user added', async () => {
+    const installations = await loadInstallations()
+    const { saveInstallFailure, hasInstallFailure } = await import('./lib/installFailureRecord')
+    const installPath = path.join(tmpRoot, 'failed')
+    const entry = await installations.add({
+      name: 'Failed',
+      sourceId: 'standalone',
+      status: 'failed',
+      installPath
+    })
+    folderOwnedBy(installPath, entry.id)
+    const userFile = path.join(installPath, 'workflow.json')
+    fs.writeFileSync(userFile, '{}')
+    saveInstallFailure(entry.id, {
+      message: 'failed',
+      steps: [],
+      failedPhase: null,
+      log: 'failed',
+      at: 1
+    })
+    expect(hasInstallFailure(entry.id)).toBe(true)
+
+    await installations.remove(entry.id)
+
+    expect(await installations.get(entry.id)).toBeNull()
+    expect(hasInstallFailure(entry.id)).toBe(false)
+    expect(fs.readFileSync(userFile, 'utf8')).toBe('{}')
+  })
+
   it('deletes the attempts Try again set aside for the build, and nothing of another build', async () => {
     const installations = await loadInstallations()
     const installPath = path.join(tmpRoot, 'ComfyUI Build')
