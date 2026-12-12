@@ -19,6 +19,7 @@ describe('executionTap', () => {
 
   beforeEach(() => {
     captured = []
+    vi.spyOn(telemetry, 'getConsentState').mockReturnValue('granted')
     vi.spyOn(telemetry, 'emit').mockImplementation((event, ctx) => {
       captured.push({ event, ctx: ctx as Record<string, unknown> })
     })
@@ -98,6 +99,40 @@ describe('executionTap', () => {
     expect(summary!.ctx).toMatchObject({ started_count: 1, completed_count: 1, error_count: 1 })
     const err = captured.find((c) => c.event === 'comfy.desktop.execution.error')
     expect(err!.ctx).toMatchObject({ error_class: 'validation_failed', node_id: '9' })
+  })
+
+  it('stops reporting a repeating error after 10, but still counts it and reports new ones', () => {
+    const tap = createExecutionTap({ installationId: 'inst-1' })
+    const raise = (line: string) =>
+      tap.ingest(`Traceback (most recent call last):\n${line}\n\n`, 'stderr')
+    for (let i = 0; i < 25; i++) raise('RuntimeError: boom')
+    raise('KeyError: other')
+    tap.flushSummary()
+
+    const errors = captured.filter((c) => c.event === 'comfy.desktop.execution.error')
+    expect(errors.map((c) => c.ctx.error_class)).toEqual([
+      ...Array<string>(10).fill('RuntimeError'),
+      'KeyError'
+    ])
+    expect(errors.at(-1)!.ctx.error_count).toBe(26)
+    const summary = captured.find((c) => c.event === 'comfy.desktop.execution.session_summary')
+    expect(summary!.ctx).toMatchObject({ error_count: 26, suppressed_error_count: 15 })
+  })
+
+  it('keeps the full repeat cap for errors raised before consent is granted', () => {
+    const tap = createExecutionTap({ installationId: 'inst-1' })
+    const raise = (times: number) => {
+      for (let i = 0; i < times; i++) {
+        tap.ingest('Traceback (most recent call last):\nRuntimeError: boom\n\n', 'stderr')
+      }
+    }
+    vi.mocked(telemetry.getConsentState).mockReturnValue('denied')
+    raise(20)
+    captured.length = 0
+    vi.mocked(telemetry.getConsentState).mockReturnValue('granted')
+    raise(20)
+
+    expect(captured).toHaveLength(10)
   })
 
   it('captures Python tracebacks from stderr and emits a single error', () => {
