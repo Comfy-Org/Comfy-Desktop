@@ -1382,7 +1382,11 @@ describe('segmented download', () => {
     })
     const { handle } = startSegmented()
 
-    await expect(handle.done).resolves.toEqual({ outcome: 'error', error: diskFullMessage })
+    await expect(handle.done).resolves.toEqual({
+      outcome: 'error',
+      error: diskFullMessage,
+      code: 'disk-space'
+    })
     expect(requests).toHaveLength(1)
     expectStagingRemoved()
   })
@@ -1394,7 +1398,11 @@ describe('segmented download', () => {
     failNextWrite(diskFullError())
     head.emit('data', Buffer.from('012'))
 
-    await expect(handle.done).resolves.toEqual({ outcome: 'error', error: diskFullMessage })
+    await expect(handle.done).resolves.toEqual({
+      outcome: 'error',
+      error: diskFullMessage,
+      code: 'disk-space'
+    })
     expect(requests[1]!.abort).toHaveBeenCalled()
     expect(requests[2]!.abort).toHaveBeenCalled()
     expectStagingRemoved()
@@ -1461,7 +1469,11 @@ describe('segmented download', () => {
     head.emit('data', Buffer.from('01234'))
     tail.emit('data', Buffer.from('56789'))
 
-    await expect(handle.done).resolves.toEqual({ outcome: 'error', error: diskFullMessage })
+    await expect(handle.done).resolves.toEqual({
+      outcome: 'error',
+      error: diskFullMessage,
+      code: 'disk-space'
+    })
     expectStagingRemoved()
     expect(fs.existsSync(finalPath)).toBe(false)
   })
@@ -2144,7 +2156,11 @@ describe('disk space', () => {
     failNextWrite(diskFullError())
     response.emit('data', Buffer.from('345'))
 
-    await expect(done).resolves.toEqual({ outcome: 'error', error: diskFullMessage })
+    await expect(done).resolves.toEqual({
+      outcome: 'error',
+      error: diskFullMessage,
+      code: 'disk-space'
+    })
     expect(requests[0]!.abort).toHaveBeenCalled()
     expectStagingRemoved()
     expect(fs.readFileSync(finalPath, 'utf8')).toBe('existing model')
@@ -2265,7 +2281,7 @@ describe('disk space', () => {
     const handle = startModelTransfer(baseOpts())
     const req = requests[0]!
     req.emit('response', makeResponse(200, { 'content-length': '10' }))
-    expect(await handle.done).toEqual({ outcome: 'error', error: shortfall })
+    expect(await handle.done).toEqual({ outcome: 'error', error: shortfall, code: 'disk-space' })
     expect(req.abort).toHaveBeenCalled()
     expect(fs.existsSync(finalPath)).toBe(false)
   })
@@ -2277,7 +2293,7 @@ describe('disk space', () => {
       'response',
       makeResponse(200, { 'content-length': '10', 'accept-ranges': 'bytes', etag: '"v1"' })
     )
-    expect(await handle.done).toEqual({ outcome: 'error', error: shortfall })
+    expect(await handle.done).toEqual({ outcome: 'error', error: shortfall, code: 'disk-space' })
     expect(requests).toHaveLength(1)
   })
 

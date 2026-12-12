@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { SECTION_TITLE_CLASS } from '@renderer/lib/sectionTitle'
 import Button from '@comfyorg/design-system/button/Button'
-import { computed, useTemplateRef } from 'vue'
+import { computed, useTemplateRef, watchPostEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Ban,
@@ -13,6 +13,7 @@ import {
   PauseCircle,
   Play,
   RotateCcw,
+  TriangleAlert,
   X
 } from '@lucide/vue'
 import { fileLabel, statusKindClass, statusLine } from './downloadFormatters'
@@ -139,6 +140,14 @@ function isRowClickable(d: DownloadEntry): boolean {
 
 const list = useTemplateRef<HTMLElement>('list')
 
+let previousWarnings = new Set<string>()
+watchPostEffect(() => {
+  const rows = orderedEntries.value
+  const index = rows.findIndex((d) => d.needsDiskSpace && !previousWarnings.has(d.id ?? d.url))
+  previousWarnings = new Set(rows.filter((d) => d.needsDiskSpace).map((d) => d.id ?? d.url))
+  if (index >= 0) list.value?.children[index]?.scrollIntoView({ block: 'nearest' })
+})
+
 function onRowKeydown(d: DownloadEntry, event: KeyboardEvent): void {
   const row = event.currentTarget as HTMLElement
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -222,7 +231,7 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
           :class="
             isCompletedImage(d)
               ? 'is-image size-9 basis-9 self-center overflow-hidden rounded-md bg-[color-mix(in_srgb,var(--downloads-bar-rest)_60%,transparent)]'
-              : 'mt-0.5 size-4 basis-4 self-start'
+              : 'size-4 basis-4 self-center'
           "
         >
           <DownloadThumbnail :entry="d" :fetcher="fetchThumbnail">
@@ -230,6 +239,12 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
               <CircleCheck v-if="d.status === 'completed'" :size="16" class="ok text-neutral-100" />
               <CircleAlert v-else-if="d.status === 'error'" :size="16" class="bad text-[#ff5454]" />
               <Ban v-else-if="d.status === 'cancelled'" :size="16" class="muted text-text-muted" />
+              <TriangleAlert
+                v-else-if="d.needsDiskSpace"
+                :size="16"
+                class="text-warning"
+                aria-hidden="true"
+              />
               <PauseCircle v-else-if="d.status === 'paused'" :size="16" />
               <LoaderCircle
                 v-else
@@ -247,7 +262,7 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
           >
           <span
             class="downloads-item-sub text-xs leading-3.5 text-text-muted"
-            :class="{ truncate: d.pauseReason !== 'disk-space' }"
+            :class="{ truncate: !d.needsDiskSpace }"
             >{{ subtitle(d) }}</span
           >
         </div>

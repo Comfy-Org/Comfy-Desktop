@@ -54,7 +54,7 @@ export type ModelTransferOutcome =
   | { outcome: 'completed'; savePath: string; finalBytes: number }
   | { outcome: 'paused'; spacePause?: ModelTransferProgress & { expiresAt: number } }
   | { outcome: 'cancelled' }
-  | { outcome: 'error'; error: string; code?: 'checksum-mismatch' }
+  | { outcome: 'error'; error: string; code?: 'checksum-mismatch' | 'disk-space' }
 
 export interface ModelTransferOptions {
   url: string
@@ -195,9 +195,9 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     }
   }
 
-  const settleDiscarding = (error: string): void => {
+  const settleDiscarding = (error: string, code?: 'disk-space'): void => {
     removeStagedArtifacts(finalPath)
-    settle({ outcome: 'error', error })
+    settle({ outcome: 'error', error, code })
   }
 
   const settleDiskFull = (): void => {
@@ -209,7 +209,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       staged.stagedBytes <= 0 ||
       (staged.meta.expectedSize > 0 && staged.stagedBytes >= staged.meta.expectedSize)
     ) {
-      settleDiscarding('Disk full. Free up space and try again.')
+      settleDiscarding('Disk full. Free up space and try again.', 'disk-space')
       return
     }
     const { meta, stagedBytes } = staged
@@ -218,7 +218,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       !meta.spacePauseExpiresAt &&
       !writeStagedMeta(metaPath, { ...meta, spacePauseExpiresAt: expiresAt })
     ) {
-      settleDiscarding('Disk full. Free up space and try again.')
+      settleDiscarding('Disk full. Free up space and try again.', 'disk-space')
       return
     }
     settle({
@@ -274,9 +274,9 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     if (phase === 'active') onDiskFull()
   })
 
-  const failRetaining = (message: string): void => {
+  const failRetaining = (message: string, code?: 'disk-space'): void => {
     if (!claim()) return
-    shutdown(() => settle({ outcome: 'error', error: message }))
+    shutdown(() => settle({ outcome: 'error', error: message, code }))
   }
 
   const failDiscarding = (message: string): void => {
@@ -584,7 +584,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     }
     const shortfall = diskSpaceShortfall(stagingPath, meta.expectedSize)
     if (shortfall) {
-      failRetaining(shortfall)
+      failRetaining(shortfall, 'disk-space')
       return true
     }
     const sourceUrl = meta.segmentsFromMirror && mirror ? mirror : url
@@ -898,7 +898,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
               writeStagedMeta(metaPath, { ...existingMeta, expectedSize: effectiveSize })
             }
             onDiskFull()
-          } else failRetaining(shortfall)
+          } else failRetaining(shortfall, 'disk-space')
           return
         }
 

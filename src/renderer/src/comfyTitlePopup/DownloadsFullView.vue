@@ -14,6 +14,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  TriangleAlert,
   Trash2,
   X
 } from '@lucide/vue'
@@ -298,7 +299,13 @@ const footerStats = computed<string[]>(() =>
                           :stroke-dashoffset="100 - ringValue(d)"
                         />
                       </svg>
-                      <Pause v-if="d.status === 'paused'" :size="14" class="dlm-ring-icon" />
+                      <TriangleAlert
+                        v-if="d.needsDiskSpace"
+                        :size="16"
+                        class="dlm-ring-icon text-warning"
+                        aria-hidden="true"
+                      />
+                      <Pause v-else-if="d.status === 'paused'" :size="14" class="dlm-ring-icon" />
                       <Download v-else :size="14" class="dlm-ring-icon" />
                     </span>
                   </template>
@@ -313,7 +320,7 @@ const footerStats = computed<string[]>(() =>
                 >
                 <span
                   class="dlm-sub text-xs text-text-muted tabular-nums"
-                  :class="{ truncate: d.pauseReason !== 'disk-space' }"
+                  :class="{ truncate: !d.needsDiskSpace }"
                   :title="d.savePath"
                   >{{ modalSubtitle(d, t, now) }}</span
                 >

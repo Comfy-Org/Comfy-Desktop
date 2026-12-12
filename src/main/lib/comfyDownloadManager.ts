@@ -88,7 +88,7 @@ export interface DownloadProgress {
   totalBytes?: number
   speedBytesPerSec?: number
   etaSeconds?: number
-  pauseReason?: 'disk-space'
+  needsDiskSpace?: boolean
   status: 'pending' | 'downloading' | 'paused' | 'completed' | 'error' | 'cancelled'
   error?: string
   createdAt?: number
@@ -186,7 +186,7 @@ function findActiveByRef(ref: string): PendingDownload | undefined {
   return byUrl.length === 1 ? byUrl[0] : undefined
 }
 
-export type ModelJobErrorCode = 'checksum-mismatch' | 'existing-file-mismatch'
+export type ModelJobErrorCode = 'checksum-mismatch' | 'existing-file-mismatch' | 'disk-space'
 
 export type ModelJobOutcome =
   | { status: 'completed'; savePath: string; alreadyPresent?: boolean }
@@ -1053,10 +1053,12 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
         receivedBytes: pending.lastProgress.receivedBytes,
         totalBytes: pending.lastProgress.totalBytes,
         status: 'error',
-        error: outcome.error
+        error: outcome.error,
+        needsDiskSpace: outcome.code === 'disk-space'
       })
       unregisterModelJob(pending)
       pending.settleJob?.({ status: 'error', error: outcome.error, code: outcome.code })
+      if (outcome.code === 'disk-space') downloadEvents.emit('disk-space-required', pending.id)
       break
     case 'paused':
       if (pending.cancelRequested) {
@@ -1074,9 +1076,10 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
           progress: totalBytes > 0 ? receivedBytes / totalBytes : 0,
           receivedBytes,
           totalBytes: totalBytes || undefined,
-          pauseReason: 'disk-space'
+          needsDiskSpace: true
         })
         scheduleSpacePauseExpiry(pending, expiresAt)
+        downloadEvents.emit('disk-space-required', pending.id)
       }
       break
   }
@@ -2027,7 +2030,7 @@ export function resumeModelDownload(ref: string): boolean {
       clearTimeout(pending.spacePauseTimer)
       reportProgress({
         ...withoutSpeed(pending.lastProgress),
-        pauseReason: undefined,
+        needsDiskSpace: undefined,
         status: 'downloading'
       })
       if (!pending.starting) void runModelTransport(pending)
@@ -2519,7 +2522,7 @@ async function doInitializeModelDownloads(): Promise<ModelDownloadStartupSafety>
       progress: meta.expectedSize > 0 ? Math.min(1, stagedBytes / meta.expectedSize) : 0,
       receivedBytes: stagedBytes,
       totalBytes: meta.expectedSize > 0 ? meta.expectedSize : undefined,
-      pauseReason: meta.spacePauseExpiresAt ? 'disk-space' : undefined,
+      needsDiskSpace: meta.spacePauseExpiresAt ? true : undefined,
       status: 'paused'
     }
     let settleJob!: (outcome: ModelJobOutcome) => void

@@ -16,6 +16,8 @@ import type {
   TitlePopupMenuItem
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { TITLEBAR_HEIGHT } from '../lib/titleBarOverlay'
+import { isChromeLockedMode } from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
+import { hasSystemModal } from './systemModal'
 import { blurContentsBehindBackdrop, type BlurrableContents } from './backdropBlur'
 import {
   cancelModelDownload,
@@ -585,6 +587,39 @@ function broadcastDownloadsToTitlePopups(): void {
   }
 }
 
+let pendingDiskSpaceWarning: string | undefined
+
+function requestDiskSpaceWarning(id: string): void {
+  pendingDiskSpaceWarning = id
+  const focused = BrowserWindow.getFocusedWindow()
+  const host = focused && findEntryByHostWindow(focused)
+  if (host) showPendingDiskSpaceWarning(host)
+}
+
+export function showPendingDiskSpaceWarning(host: ComfyWindowEntry): void {
+  if (!pendingDiskSpaceWarning || host.window.isDestroyed() || !host.window.isFocused()) return
+  if (isChromeLockedMode(host.firstUseMode) || hasSystemModal(host.window)) return
+  const popup = titlePopupsByParent.get(host.window.id)
+  if (popup && (popup.view.isOpen || popup.view.pendingShowTimer !== null)) {
+    if (popup.kind === POPUP_KIND.downloads || popup.kind === POPUP_KIND.downloadsFull) {
+      pendingDiskSpaceWarning = undefined
+    }
+    return
+  }
+  const id = pendingDiskSpaceWarning
+  pendingDiskSpaceWarning = undefined
+  const { active, recent } = getDownloadsTrayState()
+  if (![...active, ...recent].some((row) => row.id === id && row.needsDiskSpace)) return
+  openTitlePopup({
+    parent: host.window,
+    parentEntryId: host.windowKey,
+    kind: POPUP_KIND.downloads,
+    anchor: { x: host.window.getContentBounds().width, y: TITLEBAR_HEIGHT + POPUP_EDGE_GUTTER },
+    theme: host.lastTheme,
+    titleBarSender: host.titleBarView.webContents
+  })
+}
+
 let pickerSnapshotBroadcastSeq = 0
 
 async function broadcastInstancePickerSnapshotToTitlePopups(
@@ -706,6 +741,10 @@ function ensureTitlePopup(parent: BrowserWindow): TitlePopupEntry {
         downloadsHiddenAtByParent.set(view.parentWindow.id, Date.now())
       }
       if (!view.parentWindow.isDestroyed()) hidePopupBackdrop(view.parentWindow)
+      if (pendingDiskSpaceWarning) {
+        const host = comfyWindows.get(entry.parentEntryId)
+        if (host) setImmediate(() => showPendingDiskSpaceWarning(host))
+      }
     }
   })
   const entry: TitlePopupEntry = {
@@ -2234,6 +2273,7 @@ export function registerTitlePopupIpc(bindings: TitlePopupHostBindings): void {
   )
 
   downloadEvents.on('tray-state-changed', broadcastDownloadsToTitlePopups)
+  downloadEvents.on('disk-space-required', requestDiskSpaceWarning)
   installationEvents.on('changed', () => {
     void refreshCachedInstallsForPicker()
     void broadcastInstancePickerSnapshotToTitlePopups(bindings)

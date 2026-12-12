@@ -225,6 +225,8 @@ describe('disk space pauses', () => {
     await flush()
     const first = transfers.at(-1)!
     first.opts.onProgress?.({ receivedBytes: 90, totalBytes: 100 })
+    const warn = vi.fn()
+    mod.downloadEvents.on('disk-space-required', warn)
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     try {
       const expiresAt = Date.now() + 1_000
@@ -236,23 +238,53 @@ describe('disk space pauses', () => {
       const row = () => activeRows().find((entry) => entry.id === job.id)
       expect(row()).toMatchObject({
         status: 'paused',
-        pauseReason: 'disk-space',
+        needsDiskSpace: true,
         receivedBytes: 75,
         progress: 0.75
       })
+      expect(warn).toHaveBeenCalledExactlyOnceWith(job.id)
       expect(mod.resumeModelDownload(job.id)).toBe(true)
       await flush()
       await vi.advanceTimersByTimeAsync(2_000)
       expect(row()?.status).toBe('downloading')
-      expect(row()?.pauseReason).toBeUndefined()
+      expect(row()?.needsDiskSpace).toBeUndefined()
       expect(removeStagedArtifacts).not.toHaveBeenCalledWith(job.savePath)
       const resumed = transfers.at(-1)!
       expect(resumed).not.toBe(first)
       resumed.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 100 })
       await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
     } finally {
+      mod.downloadEvents.off('disk-space-required', warn)
       vi.useRealTimers()
       mod.cancelModelDownload(job.id)
+    }
+  })
+
+  it('requests the tray for an unrecoverable disk error but not for a manual pause', async () => {
+    const filename = uniqueName()
+    const job = await mod.startManagedModelJob({
+      url: `https://models.example/${filename}`,
+      filename,
+      directory: 'checkpoints'
+    })
+    const warn = vi.fn()
+    mod.downloadEvents.on('disk-space-required', warn)
+    try {
+      await flush()
+      expect(mod.pauseModelDownload(job.id)).toBe(true)
+      await flush()
+      expect(warn).not.toHaveBeenCalled()
+      expect(mod.resumeModelDownload(job.id)).toBe(true)
+      await flush()
+      transfers.at(-1)!.resolve({ outcome: 'error', error: 'Disk full', code: 'disk-space' })
+      await expect(job.completion).resolves.toMatchObject({ status: 'error' })
+      expect(warn).toHaveBeenCalledExactlyOnceWith(job.id)
+      expect(mod.getDownloadsTrayState().recent.find((d) => d.id === job.id)?.needsDiskSpace).toBe(
+        true
+      )
+    } finally {
+      mod.downloadEvents.off('disk-space-required', warn)
+      mod.dismissRecentDownload(job.id)
     }
   })
 
@@ -282,12 +314,15 @@ describe('disk space pauses', () => {
     const replaced = paused(Date.now() + 1000)
     const downloads = [expired, recent, manual, cancelled, replaced]
     scanForStagedDownloads.mockResolvedValueOnce({ unsafeFinalPaths: [], downloads })
+    const warn = vi.fn()
+    mod.downloadEvents.on('disk-space-required', warn)
     try {
       await mod.initializeModelDownloads()
+      expect(warn).not.toHaveBeenCalled()
       const row = (job: typeof recent) => activeRows().find((entry) => entry.id === job.meta.jobId)
       expect(row(expired)).toBeUndefined()
       expect(removeStagedArtifacts).toHaveBeenCalledWith(expired.finalPath)
-      expect(row(recent)?.pauseReason).toBe('disk-space')
+      expect(row(recent)?.needsDiskSpace).toBe(true)
       expect(mod.cancelModelDownload(cancelled.meta.jobId)).toBe(true)
       expect(removeStagedArtifacts).toHaveBeenCalledWith(cancelled.finalPath)
       replaced.meta.spacePauseExpiresAt = undefined
@@ -295,10 +330,11 @@ describe('disk space pauses', () => {
       expect(row(recent)).toBeUndefined()
       expect(removeStagedArtifacts).toHaveBeenCalledWith(recent.finalPath)
       expect(row(manual)?.status).toBe('paused')
-      expect(row(manual)?.pauseReason).toBeUndefined()
+      expect(row(manual)?.needsDiskSpace).toBeUndefined()
       expect(removeStagedArtifacts).not.toHaveBeenCalledWith(manual.finalPath)
       expect(removeStagedArtifacts).not.toHaveBeenCalledWith(replaced.finalPath)
     } finally {
+      mod.downloadEvents.off('disk-space-required', warn)
       vi.useRealTimers()
       for (const job of downloads) mod.cancelModelDownload(job.meta.jobId)
       mod._test_resetModelDownloadsInit()

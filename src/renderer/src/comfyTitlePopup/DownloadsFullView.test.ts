@@ -158,10 +158,11 @@ describe('DownloadsFullView status lines', () => {
       ...state.active[0]!,
       status: 'paused' as const,
       receivedBytes: 2 * 1024 ** 3,
-      pauseReason: 'disk-space' as const
+      needsDiskSpace: true
     }
     const view = await mountView({ active: [entry], recent: [] })
     const row = view.get('.is-paused')
+    expect(row.find('.dlm-ring .lucide-triangle-alert').exists()).toBe(true)
     expect(row.get('.dlm-sub').text()).toBe('Free up disk space to resume')
     expect(row.text()).not.toContain('GB')
     await row.get('.dlm-btn').trigger('click')
