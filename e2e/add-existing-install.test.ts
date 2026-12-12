@@ -19,7 +19,7 @@ function gitIn(cwd: string, args: string[]): string {
     env: {
       ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
       GIT_CONFIG_NOSYSTEM: '1',
-      GIT_CONFIG_GLOBAL: path.join(cwd, '..', 'empty.gitconfig'),
+      GIT_CONFIG_GLOBAL: path.join(cwd, '.gitconfig'),
       GIT_AUTHOR_NAME: 'E2E Test',
       GIT_AUTHOR_EMAIL: 'e2e@example.com',
       GIT_COMMITTER_NAME: 'E2E Test',
@@ -44,7 +44,6 @@ async function stageStandaloneInstall(installPath: string): Promise<string> {
     })
   )
 
-  await writeFile(path.join(installPath, 'empty.gitconfig'), '')
   gitIn(comfyuiDir, ['init', '--quiet', '--initial-branch=main'])
   gitIn(comfyuiDir, ['add', 'main.py'])
   gitIn(comfyuiDir, ['commit', '--quiet', '-m', 'staged commit'])
