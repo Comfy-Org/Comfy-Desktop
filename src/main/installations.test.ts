@@ -4,6 +4,7 @@ import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { InstallationRecord } from './installations'
+import { INSTALL_MARKER_FILE } from './lib/installMarker'
 
 let tmpRoot = ''
 let userDataPath = ''
@@ -177,6 +178,35 @@ describe('installations.add (id uniqueness)', () => {
     }
     const ids = records.map((r) => r.id)
     expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
+describe('installations.remove', () => {
+  function folderOwnedBy(folder: string, owner: string): void {
+    fs.mkdirSync(path.join(folder, 'ComfyUI'), { recursive: true })
+    fs.writeFileSync(path.join(folder, INSTALL_MARKER_FILE), owner)
+    fs.writeFileSync(path.join(folder, 'ComfyUI', 'main.py'), 'print("hi")\n')
+  }
+
+  it('deletes the attempts Try again set aside for the build, and nothing of another build', async () => {
+    const installations = await loadInstallations()
+    const installPath = path.join(tmpRoot, 'ComfyUI Build')
+    const entry = await installations.add({
+      name: 'Failed build',
+      installPath,
+      sourceId: 'standalone',
+      status: 'failed'
+    })
+    folderOwnedBy(installPath, entry.id)
+    folderOwnedBy(`${installPath}.failed-1`, entry.id)
+    folderOwnedBy(`${installPath}.failed-2`, 'another-build')
+
+    await installations.remove(entry.id)
+
+    await vi.waitFor(() => expect(fs.existsSync(`${installPath}.failed-1`)).toBe(false))
+    expect(fs.existsSync(`${installPath}.failed-2`)).toBe(true)
+    expect(fs.existsSync(installPath)).toBe(true)
+    expect(await installations.get(entry.id)).toBeNull()
   })
 })
 

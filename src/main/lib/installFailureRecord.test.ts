@@ -99,6 +99,23 @@ describe('saved install failures', () => {
     fs.mkdirSync(path.join(dir, 'install-failures'), { recursive: true })
     fs.writeFileSync(path.join(dir, 'install-failures', 'broken.json'), '{not json')
     expect(readInstallFailure('broken', dir)).toBeNull()
+    expect(hasInstallFailure('broken', dir)).toBe(false)
+  })
+
+  it('still offers a retry when the failure file is briefly locked at startup', () => {
+    saveInstallFailure(
+      'locked',
+      { message: 'failed', steps: [], failedPhase: null, log: '', at: 1 },
+      dir
+    )
+    const read = vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+    })
+    try {
+      expect(hasInstallFailure('locked', dir)).toBe(true)
+    } finally {
+      read.mockRestore()
+    }
   })
 
   it('cannot be pointed outside its folder by the build id', () => {
