@@ -225,7 +225,7 @@ export class CloudSession {
     this.mintBlockedUntil = 0
     this.reportedRefreshFailures.clear()
     const saved = saveGrant(tokens)
-    if (saved) this.grantGeneration += 1
+    this.grantGeneration += 1
     const sessionSaved = saved && !isSecureStorageUnavailable()
     if (saved && replaced !== tokens.refreshToken) this.retireGrant(replaced, origin)
     const mintScope = canMintWorkspaceTokens(tokens.accessToken)

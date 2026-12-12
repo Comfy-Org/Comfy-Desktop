@@ -31,14 +31,17 @@ function discard(preview: ShellPreview | undefined): void {
   }
 }
 
-async function useBundled(clearPreference: boolean): Promise<void> {
+function cancelPending(): void {
   sourceGeneration += 1
   pending?.controller.abort()
   pending = undefined
+}
+
+async function restoreBundled(): Promise<void> {
   const previous = active
   active = undefined
   owner = undefined
-  if (clearPreference) settings.set(preference, undefined)
+  settings.set(preference, undefined)
   if (previous) {
     await changeShellRenderer(undefined)
     discard(previous)
@@ -117,8 +120,8 @@ export async function selectShellPreview(
   source: unknown
 ): Promise<'ready' | 'no-build' | 'unavailable'> {
   if (source !== 'bundled' && source !== 'main') return 'unavailable'
-  const requestGeneration = ++sourceGeneration
-  pending?.controller.abort()
+  cancelPending()
+  const requestGeneration = sourceGeneration
   const session = getCloudSession()
   const accountGeneration = session.currentGrantGeneration()
   const subject = session.currentSubject()
@@ -131,7 +134,7 @@ export async function selectShellPreview(
   try {
     if (!subject || !(await shellPreviewStatus()) || !stillCurrent()) return 'unavailable'
     if (source === 'bundled') {
-      await useBundled(true)
+      await restoreBundled()
       return 'ready'
     }
     const token = await session.getGrantAccessToken()
@@ -164,7 +167,10 @@ export async function selectShellPreview(
     staged = undefined
     owner = { subject, generation: accountGeneration }
     settings.set(preference, subject)
-    await changeShellRenderer(active.directory, () => useBundled(true))
+    await changeShellRenderer(active.directory, () => {
+      cancelPending()
+      return restoreBundled()
+    })
     discard(previous)
     return active && stillCurrent() ? 'ready' : 'unavailable'
   } catch (error) {
@@ -180,13 +186,13 @@ export async function selectShellPreview(
 export function initializeShellPreview(): void {
   cloudAuthEvents.on('changed', () => {
     const session = getCloudSession()
-    const selected = pending ?? owner
-    const unchanged =
-      selected?.subject === session.currentSubject() &&
-      selected.generation === session.currentGrantGeneration()
-    if (selected && !unchanged) {
-      void useBundled(true).catch(() => {})
-    }
+    const subject = session.currentSubject()
+    const generation = session.currentGrantGeneration()
+    const stale = (selection: { subject: string; generation: number }) =>
+      selection.subject !== subject || selection.generation !== generation
+    const cancel = pending && stale(pending)
+    if (cancel) cancelPending()
+    if (owner ? stale(owner) : cancel) void restoreBundled().catch(() => {})
   })
   app.once('will-quit', () => discard(active))
   const rememberedOwner = settings.get(preference)

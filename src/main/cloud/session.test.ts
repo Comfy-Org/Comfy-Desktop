@@ -3040,7 +3040,8 @@ describe('CloudSession logout revokes this device on Cloud (T-V8, T-V18)', () =>
   it('keeps the replaced grant when the new one could not be saved, since a relaunch reads it back', async () => {
     const replaced = grantOn('w1')
     saveGrant(replaced)
-    browserSignInReturns(signedInResult(grantOn('w1', { revision: '-again' })))
+    const replacement = grantOn('w1', { revision: '-again' })
+    browserSignInReturns(signedInResult(replacement))
     const encrypt = mocked(safeStorage.encryptString).getMockImplementation()
     onTestFinished(() => {
       mocked(safeStorage.encryptString).mockImplementation(encrypt!)
@@ -3049,7 +3050,12 @@ describe('CloudSession logout revokes this device on Cloud (T-V8, T-V18)', () =>
       throw new Error('disk full')
     })
 
-    await new CloudSession().login()
+    const session = new CloudSession()
+    const generation = session.currentGrantGeneration()
+    await session.login()
+
+    expect(await session.getGrantAccessToken()).toBe(replacement.accessToken)
+    expect(session.currentGrantGeneration()).toBeGreaterThan(generation)
 
     expect(pendingRevocations()).toEqual([])
     expect(revokedTokens).toEqual([])

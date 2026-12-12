@@ -58,6 +58,7 @@ beforeEach(() => {
   fixtures.fetch.mockReset()
   fixtures.state.subject = 'staff'
   fixtures.state.generation = 1
+  fixtures.state.grantGeneration = 1
   fixtures.state.packaged = true
 })
 
@@ -110,6 +111,44 @@ describe('installed shell UI source selection', () => {
     fixtures.state.grantGeneration += 1
     cloudAuthEvents.emit('changed')
     expect(await shellPreviewStatus()).toEqual({ source: 'bundled' })
+  })
+
+  it.each([200, 404])(
+    'drops the previous grant’s preview during a new refresh (%i)',
+    async (status) => {
+      const { initializeShellPreview, selectShellPreview, shellPreviewStatus } = await module()
+      const { cloudAuthEvents } = await import('../lib/cloudAuthEvents')
+      initializeShellPreview()
+      fixtures.fetch.mockResolvedValueOnce(new Response('old-bundle'))
+      expect(await selectShellPreview('main')).toBe('ready')
+      fixtures.state.grantGeneration += 1
+      let duringRefresh
+      fixtures.fetch.mockImplementationOnce(async () => {
+        cloudAuthEvents.emit('changed')
+        duringRefresh = await shellPreviewStatus()
+        return new Response('new-bundle', { status })
+      })
+      const result = await selectShellPreview('main')
+      expect(duringRefresh).toEqual({ source: 'bundled' })
+      expect(result).toBe(status === 200 ? 'ready' : 'no-build')
+      expect(await shellPreviewStatus()).toMatchObject({
+        source: status === 200 ? 'main' : 'bundled'
+      })
+    }
+  )
+
+  it('clears the remembered choice when sign-out cancels a startup download', async () => {
+    const { initializeShellPreview, selectShellPreview } = await module()
+    const { cloudAuthEvents } = await import('../lib/cloudAuthEvents')
+    initializeShellPreview()
+    fixtures.fetch.mockImplementationOnce(async () => {
+      fixtures.state.subject = null
+      cloudAuthEvents.emit('changed')
+      return new Response('old-bundle')
+    })
+    expect(await selectShellPreview('main')).toBe('unavailable')
+    expect(fixtures.setSetting).toHaveBeenCalledWith('desktopShellUiPreviewOwner', undefined)
+    expect(fixtures.refreshViews).not.toHaveBeenCalled()
   })
 
   it('continues downloading when only the workspace changes', async () => {
