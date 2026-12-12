@@ -20,6 +20,7 @@ import {
   readInstallAttempt,
   readMacBundleId,
   readShipItReport,
+  rememberUpdateQuit,
   shipItLogPath,
   writeInstallAttempt,
   type InstallAttemptSource
@@ -774,6 +775,7 @@ function reportPreviousInstallAttempt(): void {
     : running === record.fromVersion
       ? 'not_installed'
       : 'other_version'
+  rememberUpdateQuit(record, installed)
   if (!clearInstallAttempt() && !writeInstallAttempt({ ...record, reportedOutcome: outcome })) {
     logUpdate(
       'warn',

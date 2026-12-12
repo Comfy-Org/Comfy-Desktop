@@ -8,12 +8,15 @@ import {
   clearInstallAttempt,
   describeAppLocation,
   markInstallAttemptExit,
+  previousUpdateQuitAt,
   readInstallAttempt,
   readMacBundleId,
   readShipItReport,
+  rememberUpdateQuit,
   shipItErrorTail,
   shipItLogPath,
   writeInstallAttempt,
+  _resetUpdateQuitForTest,
   type InstallAttemptRecord
 } from './update-install-attempt'
 
@@ -226,5 +229,30 @@ describe('ShipIt report', () => {
       ranAfterTrigger: false,
       errorTail: null
     })
+  })
+})
+
+describe('rememberUpdateQuit', () => {
+  afterEach(() => _resetUpdateQuitForTest())
+
+  const exited = {
+    ...record,
+    exitedAt: '2026-12-08T10:00:00.000Z',
+    exitQuitReason: 'update-install'
+  }
+
+  it('remembers when the previous Desktop quit to install the update', () => {
+    rememberUpdateQuit(exited, true)
+    expect(previousUpdateQuitAt()).toBe(Date.parse('2026-12-08T10:00:00.000Z'))
+  })
+
+  it.each([
+    ['the update did not install', exited, false],
+    ['a user quit', { ...exited, exitQuitReason: 'user-quit' }, true],
+    ['no recorded exit', { ...record, exitQuitReason: 'update-install' }, true],
+    ['an unreadable exit time', { ...exited, exitedAt: 'not a date' }, true]
+  ])('ignores %s', (_label, r, installed) => {
+    rememberUpdateQuit(r, installed)
+    expect(previousUpdateQuitAt()).toBeNull()
   })
 })

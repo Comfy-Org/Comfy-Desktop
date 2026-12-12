@@ -274,6 +274,31 @@ vi.mock('../../comfyProcessRecord', () => ({
   listRecords: () => []
 }))
 
+const dbLockLeftover = vi.hoisted(() => ({
+  cleared: false,
+  calls: 0
+}))
+vi.mock('../../comfyDbLock', async (importOriginal) => ({
+  ...(await importOriginal<typeof ComfyDbLockModule>()),
+  clearUpdateLeftover: async () => {
+    dbLockLeftover.calls += 1
+    return {
+      holder: dbLockLeftover.cleared
+        ? {
+            pid: 5151,
+            source: 'restart_manager',
+            sameInstall: true,
+            name: 'python.exe',
+            runsMainPy: true,
+            ageS: 900,
+            startToken: 'start-5151'
+          }
+        : null,
+      cleared: dbLockLeftover.cleared
+    }
+  }
+}))
+
 const vcRuntime = vi.hoisted(() => ({
   missing: [] as string[],
   auditThrows: false,
@@ -420,6 +445,7 @@ import { previewCoreBetaArgs } from '../../coreBetaPreview'
 import type { ActionContext } from './types'
 import type { BlockingSession } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type * as ComfyDownloadManagerModule from '../../comfyDownloadManager'
+import type * as ComfyDbLockModule from '../../comfyDbLock'
 import type { createExecutionTap } from '../../executionTap'
 import type { createHardwareTap } from '../../hardwareTap'
 import type { LaunchProgressTracker } from '@comfyorg/desktop-host-contract/src/shared/launchProgress'
@@ -5741,6 +5767,8 @@ describe('prior ComfyUI process handling at launch', () => {
     ownership.onResolve = null
     ownership.holderIsInstall = false
     ownership.tracked = []
+    dbLockLeftover.cleared = false
+    dbLockLeftover.calls = 0
     setArgs('--enable-assets')
     const record = ((event: string, properties?: Record<string, unknown>) => {
       events.push({ event, properties })
@@ -6248,6 +6276,84 @@ describe('prior ComfyUI process handling at launch', () => {
     )
   })
 
+  const lockedOnFirstBoot = (): void => {
+    launchHarness.waitForPort = async () => {
+      if (children.length > 1) return
+      const first = children[0]!
+      first.stderr.emit(
+        'data',
+        Buffer.from('Database is locked. Another ComfyUI process is already using this database.\n')
+      )
+      first.emit('close', 1, null)
+      return new Promise<void>(() => {})
+    }
+  }
+
+  it('stops a ComfyUI the Desktop update left holding the database and launches again', async () => {
+    dbLockLeftover.cleared = true
+    lockedOnFirstBoot()
+
+    const res = await handleLaunch(ctxFor('update-leftover-cleared'))
+
+    expect(res.ok).toBe(true)
+    expect(children).toHaveLength(2)
+    expect(dbLockLeftover.calls).toBe(1)
+    expect(eventsNamed('comfy.desktop.comfyui.boot_failed')).toEqual([])
+    expect(eventsNamed('comfy.desktop.comfyui.boot_started').at(-1)).toMatchObject({
+      db_lock_retry_count: 1
+    })
+    expect(eventsNamed('comfy.desktop.comfyui.boot_completed')).toEqual([
+      expect.objectContaining({ db_lock_retry_count: 1 })
+    ])
+  })
+
+  it('keeps the database-lock failure when the holder is not an update leftover', async () => {
+    lockedOnFirstBoot()
+
+    const res = await handleLaunch(ctxFor('update-leftover-not-ours'))
+
+    expect(res.ok).toBe(false)
+    expect(res.message).toBe('errors.comfyDbLocked')
+    expect(children).toHaveLength(1)
+    expect(dbLockLeftover.calls).toBe(1)
+    await vi.waitFor(() =>
+      expect(eventsNamed('comfy.desktop.comfyui.boot_failed')).toEqual([
+        expect.objectContaining({ error_class: 'comfyui_db_locked', db_lock_retry_count: 0 })
+      ])
+    )
+  })
+
+  it('retries a database lock at most once', async () => {
+    dbLockLeftover.cleared = true
+    launchHarness.waitForPort = async () => {
+      const child = children.at(-1)!
+      child.stderr.emit(
+        'data',
+        Buffer.from('Database is locked. Another ComfyUI process is already using this database.\n')
+      )
+      child.emit('close', 1, null)
+      return new Promise<void>(() => {})
+    }
+
+    const res = await handleLaunch(ctxFor('update-leftover-once'))
+
+    expect(res.ok).toBe(false)
+    expect(res.message).toBe('errors.comfyDbLocked')
+    expect(children).toHaveLength(2)
+    expect(dbLockLeftover.calls).toBe(1)
+  })
+
+  it('does not look for an update leftover when assets are off', async () => {
+    setArgs()
+    dbLockLeftover.cleared = true
+    lockedOnFirstBoot()
+
+    await handleLaunch(ctxFor('update-leftover-assets-off'))
+
+    expect(dbLockLeftover.calls).toBe(0)
+    expect(children).toHaveLength(1)
+  })
+
   const failBootWith = (stderr: string, exitCode = 1): void => {
     launchHarness.waitForPort = async () => {
       const first = children[0]!
@@ -6744,7 +6850,8 @@ describe('describeLockHolder', () => {
         sameInstall: true,
         name: 'python',
         runsMainPy: true,
-        ageS: 192
+        ageS: 192,
+        startToken: 'tok-13708'
       })
     ).toBe(
       'holder pid 13708, source restart_manager, same install true, name python, runs main.py true, running 192s'
