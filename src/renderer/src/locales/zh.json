@@ -112,6 +112,7 @@
   "leavePage": {
     "message": "要离开此工作流吗？",
     "detail": "打开此部署会重新加载 Comfy Cloud。未保存的更改将会丢失。",
+    "returnDetail": "部分工作流有尚未保存的更改，这些更改将会丢失。",
     "leave": "离开",
     "stay": "留下"
   }

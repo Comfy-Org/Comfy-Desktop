@@ -443,6 +443,29 @@ describe('emptying a window whose build left', () => {
   })
 })
 
+describe('blanking a window for a check that waits on it', () => {
+  it('settles when the blank page loads', async () => {
+    const { navigator, finish } = openBuildWindow()
+
+    let settled = false
+    const blanking = navigator.blank().then(() => (settled = true))
+    await Promise.resolve()
+    expect(settled, 'blank() settled before its load finished').toBe(false)
+    finish('about:blank')
+
+    await expect(blanking).resolves.toBe(true)
+  })
+
+  it('settles without failing when the blank load is aborted', async () => {
+    const { navigator, fail } = openBuildWindow()
+
+    const blanking = navigator.blank()
+    fail('about:blank', ABORTED)
+
+    await expect(blanking).resolves.toBeUndefined()
+  })
+})
+
 describe('one navigator per window', () => {
   it('hands every caller the same navigator for a window and a different one for another window', () => {
     const first = openBuildWindow()

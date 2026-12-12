@@ -112,6 +112,7 @@
   "leavePage": {
     "message": "Leave this workflow?",
     "detail": "Opening this deployment reloads Comfy Cloud. Changes you haven't saved will be lost.",
+    "returnDetail": "Some workflows have changes that haven't been saved. They will be lost.",
     "leave": "Leave",
     "stay": "Stay"
   }

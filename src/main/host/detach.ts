@@ -132,9 +132,38 @@ export async function returnToDashboard(parentEntryId: number): Promise<void> {
   const cleared = panelAlive
     ? await consultPanelRendererReturnToDashboard(entry.panelView)
     : await confirmReturnToDashboardViaSystemModal(entry)
-  if (!cleared) return
-  if (entry.window.isDestroyed()) return
+  if (cleared) await returnPanelHostToDashboard(entry)
+}
+
+export async function returnPanelHostToDashboard(entry: ComfyWindowEntry): Promise<boolean> {
+  if (!(await askToLeave(entry)) || entry.window.isDestroyed()) return false
   entry.detachInstall()
+  return true
+}
+
+export const PAGE_ANSWER_TIMEOUT_MS = 5_000
+
+function pageAnswerDeadline(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, PAGE_ANSWER_TIMEOUT_MS))
+}
+
+function leaveAnswer(entry: ComfyWindowEntry): ComfyWindowEntry['leaveConsent'] {
+  return entry.leaveConsent
+}
+
+async function askToLeave(entry: ComfyWindowEntry): Promise<boolean> {
+  if (entry.comfyView.webContents.isDestroyed()) return true
+  if (entry.leaveConsent) return false
+  entry.leaveConsent = 'ask-before-dashboard'
+  try {
+    await Promise.race([navigatorFor(entry).blank(), pageAnswerDeadline()])
+    return leaveAnswer(entry) === 'ask-before-dashboard'
+  } finally {
+    const answer = leaveAnswer(entry)
+    if (answer === 'ask-before-dashboard' || answer === 'stayed-before-dashboard') {
+      entry.leaveConsent = null
+    }
+  }
 }
 
 async function confirmReturnToDashboardViaSystemModal(entry: ComfyWindowEntry): Promise<boolean> {
@@ -287,7 +316,7 @@ export function _detachInstallImpl(entry: ComfyWindowEntry): void {
   entry._installCleanup?.()
 
   if (!entry.comfyView.webContents.isDestroyed()) {
-    navigatorFor(entry).blank()
+    void navigatorFor(entry).blank()
     entry.comfyView.setBackgroundColor(COMFY_BG)
   }
 
