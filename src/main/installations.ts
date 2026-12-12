@@ -7,6 +7,7 @@ import { readFileSafeAsync, writeFileSafe, writeFileSafeAsync } from './lib/safe
 import type { ComfyVersion } from './lib/version'
 import { lastUsedAt } from '@comfyorg/desktop-host-contract/src/shared/lastUsed'
 import { clearInstallFailure } from './lib/installFailureRecord'
+import { discardSetAsideFailedInstalls } from './lib/failedInstallFolder'
 
 export const installationEvents = new EventEmitter()
 
@@ -21,6 +22,7 @@ export interface InstallationRecord {
   sourceId: string
   workspaceId?: string
   status?: string
+  installedOnce?: boolean
   seen?: boolean
   comfyVersion?: ComfyVersion
   lastLaunchedAt?: number
@@ -190,11 +192,13 @@ export async function add(installation: Record<string, unknown>): Promise<Instal
 }
 
 export async function remove(id: string): Promise<void> {
-  await enqueue(async () => {
-    const installations = (await loadForWrite()).filter((i) => i.id !== id)
-    await save(installations)
+  const removed = await enqueue(async () => {
+    const installations = await loadForWrite()
+    await save(installations.filter((i) => i.id !== id))
+    return installations.find((i) => i.id === id)
   })
   clearInstallFailure(id)
+  if (removed) void discardSetAsideFailedInstalls(removed.installPath, id)
   installationEvents.emit('changed')
 }
 

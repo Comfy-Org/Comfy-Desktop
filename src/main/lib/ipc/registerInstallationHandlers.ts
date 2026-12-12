@@ -58,17 +58,17 @@ import { startFirstBuildWithDesktop } from '../firstBuildAutoStart'
 import { seedNewInstallComfySettings } from '../newInstallSettings'
 import {
   clearInstallFailure,
-  hasInstallFailure,
   readInstallFailure,
   saveInstallFailure,
   trackInstallFailure
 } from '../installFailureRecord'
+import { FolderNotOwnedError, setAsideFailedInstall } from '../failedInstallFolder'
 import {
-  FolderNotOwnedError,
-  discardFailedInstall,
-  restoreFailedInstall,
-  setAsideFailedInstall
-} from '../failedInstallFolder'
+  canDeleteFailedInstall,
+  canTryInstallAgain,
+  containsAnotherBuild,
+  discardSetAsideInstalls
+} from '../installRetryRecovery'
 
 type InstallResult = { ok: boolean; message?: string; navigate?: string; cancelled?: boolean }
 
@@ -115,7 +115,7 @@ export function enrichInstallationsForRenderer(allInstalls: InstallationRecord[]
             style: 'danger',
             detail: withInstallPath(i18n.t('errors.installDirNotFound'))
           }
-    const installFailureSaved = inst.status === 'failed' && hasInstallFailure(inst.id)
+    const installFailureSaved = canTryInstallAgain(inst)
     const statusTag =
       inst.status === 'partial-delete'
         ? {
@@ -243,7 +243,12 @@ export function registerInstallationHandlers(): void {
         reason: 'location'
       }
     }
-    const entry = await installations.add({ ...data, status: 'installed', seen: false })
+    const entry = await installations.add({
+      ...data,
+      status: 'installed',
+      installedOnce: true,
+      seen: false
+    })
     await syncOemSeedBestEffort()
     return { ok: true, entry }
   })
@@ -270,7 +275,7 @@ export function registerInstallationHandlers(): void {
 
   ipcMain.handle('get-install-failure', async (_event, installationId: string) => {
     const inst = await installations.get(installationId)
-    if (inst?.status !== 'failed') return null
+    if (!inst || !canTryInstallAgain(inst)) return null
     return readInstallFailure(installationId)
   })
 
@@ -284,25 +289,41 @@ export function registerInstallationHandlers(): void {
   ): Promise<InstallResult> {
     const inst = await installations.get(installationId)
     if (!inst) return { ok: false, message: 'Installation not found.' }
-    if (inst.status !== 'failed' || !hasInstallFailure(installationId)) {
+    if (!canTryInstallAgain(inst)) {
       return { ok: false, message: i18n.t('errors.retryInstallUnavailable') }
     }
     if (_operationAborts.has(installationId)) {
       return { ok: false, message: 'Another operation is already running for this installation.' }
     }
-    const sendOutput = makeSendOutput(event.sender, installationId)
-
-    let setAside: string | null
+    const retry = new AbortController()
+    _operationAborts.set(installationId, retry)
     try {
-      setAside = await setAsideFailedInstall(inst.installPath, installationId)
+      return await retryWhileHoldingTheBuild(event, inst, retry)
+    } finally {
+      if (_operationAborts.get(installationId) === retry) _operationAborts.delete(installationId)
+    }
+  }
+
+  async function retryWhileHoldingTheBuild(
+    event: Electron.IpcMainInvokeEvent,
+    inst: InstallationRecord,
+    retry: AbortController
+  ): Promise<InstallResult> {
+    const installationId = inst.id
+    try {
+      if (inst.adopted || containsAnotherBuild(inst, await installations.list())) {
+        throw new FolderNotOwnedError(inst.installPath)
+      }
+      await setAsideFailedInstall(inst.installPath, installationId)
     } catch (err) {
       const message =
         err instanceof FolderNotOwnedError
           ? i18n.t('errors.retryInstallFolderNotOwned', { path: inst.installPath })
           : i18n.t('errors.retryInstallMoveFailed', { message: (err as Error).message })
-      sendOutput(`${message}\n`)
+      makeSendOutput(event.sender, installationId)(`${message}\n`)
       return { ok: false, message }
     }
+    void discardSetAsideInstalls(inst)
 
     await installations.update(installationId, {
       status: 'installing',
@@ -310,46 +331,24 @@ export function registerInstallationHandlers(): void {
       lastSnapshot: undefined,
       snapshotCount: undefined
     })
-    const result = await installInstance(event, installationId, { retry: true })
+    const result = await installInstance(event, installationId, { retry })
     const after = await installations.get(installationId)
-    if (after?.status === 'installed') {
-      if (setAside) discardSetAsideInBackground(setAside)
-      return result
-    }
-    if (after && after.status !== 'failed') {
+    if (after?.status === 'installing') {
       await installations.update(installationId, { status: 'failed' })
     }
-    if (setAside) {
-      try {
-        await restoreFailedInstall(inst.installPath, setAside)
-      } catch (err) {
-        console.warn('[install] could not put the earlier failed install back', err)
-        const message = i18n.t('errors.retryInstallRestoreFailed', {
-          path: setAside,
-          message: (err as Error).message
-        })
-        sendOutput(`${message}\n`)
-      }
-    }
     return result
-  }
-
-  function discardSetAsideInBackground(setAside: string): void {
-    discardFailedInstall(setAside).catch((err) => {
-      console.warn('[install] could not remove the earlier failed install', setAside, err)
-    })
   }
 
   async function installInstance(
     _event: Electron.IpcMainInvokeEvent,
     installationId: string,
-    { express, retry }: { express?: boolean; retry?: boolean } = {}
+    { express, retry }: { express?: boolean; retry?: AbortController } = {}
   ): Promise<InstallResult> {
     const inst = await installations.get(installationId)
     if (!inst) return { ok: false, message: 'Installation not found.' }
     const source = sourceMap[inst.sourceId]
     if (!source) return { ok: false, message: i18n.t('errors.unknownSource') }
-    if (_operationAborts.has(installationId)) {
+    if (!retry && _operationAborts.has(installationId)) {
       return { ok: false, message: 'Another operation is already running for this installation.' }
     }
     const sender = _event.sender
@@ -383,7 +382,7 @@ export function registerInstallationHandlers(): void {
         }
         sendProgress('steps', { steps })
       }
-      const abort = new AbortController()
+      const abort = retry ?? new AbortController()
       _operationAborts.set(installationId, abort)
 
       invalidateModelDownloadStartupPass()
@@ -444,7 +443,7 @@ export function registerInstallationHandlers(): void {
           sendProgress('done', { percent: 100, status: 'Complete' })
         }
       } catch (err) {
-        _operationAborts.delete(installationId)
+        if (!retry) _operationAborts.delete(installationId)
         abortModelStaging(installationId)
         if (abort.signal.aborted) {
           if (retry) return { ok: false, cancelled: true }
@@ -519,7 +518,7 @@ export function registerInstallationHandlers(): void {
         return { ok: false, message: (err as Error).message }
       }
       _operationAborts.delete(installationId)
-      await installations.update(installationId, { status: 'installed' })
+      await installations.update(installationId, { status: 'installed', installedOnce: true })
       clearInstallFailure(installationId)
       await syncOemSeedBestEffort()
       if (isComfyUpdate) {
@@ -549,11 +548,13 @@ export function registerInstallationHandlers(): void {
   }
 
   ipcMain.handle('get-list-actions', async (_event, installationId: string) => {
-    const inst = await installations.get(installationId)
+    const all = await installations.list()
+    const inst = all.find((build) => build.id === installationId)
     if (!inst) return []
     const source = sourceMap[inst.sourceId]
     if (!source) return []
-    return source.getListActions ? source.getListActions(inst) : []
+    const actions = source.getListActions?.(inst) ?? []
+    return canDeleteFailedInstall(inst, all) ? [...actions, deleteAction(inst)] : actions
   })
 
   ipcMain.handle(
@@ -608,9 +609,10 @@ export function registerInstallationHandlers(): void {
     if (!inst) return []
     _kickReleaseCachePrewarm([inst])
     const source = sourceMap[inst.sourceId]
+    const failedInstall = canTryInstallAgain(inst)
     if (!source) {
       const actions = [untrackAction()]
-      if (inst.installPath && fs.existsSync(inst.installPath)) {
+      if (!failedInstall && inst.installPath && fs.existsSync(inst.installPath)) {
         actions.unshift(deleteAction(inst))
       }
       return [
@@ -633,6 +635,13 @@ export function registerInstallationHandlers(): void {
       }
     }
     const sections = source.getDetailSections(inst)
+    if (failedInstall) {
+      for (const section of sections) {
+        if (Array.isArray(section.actions)) {
+          section.actions = section.actions.filter((action) => action.id !== 'delete')
+        }
+      }
+    }
     const running = _runningSessions.get(installationId)
     if (running?.port) {
       sections.push({
