@@ -4,6 +4,7 @@ import type { ComfyDesktopHost } from '@comfyorg/desktop-host-contract/src/types
 
 if (process.isMainFrame) {
   const host: ComfyDesktopHost = {
+    sessionToken: () => ipcRenderer.invoke(channels.sessionToken),
     version: () => ipcRenderer.invoke(channels.version),
     builds: { list: () => ipcRenderer.invoke(channels.listBuilds) },
     panelReady: () => ipcRenderer.invoke(channels.panelReady)

@@ -221,6 +221,8 @@ On Linux the app follows the [XDG Base Directory Specification](https://specific
 <details>
 <summary><b>Reset / clean install</b></summary>
 
+To reset only hosted Home, quit Desktop and launch it once with `--reset-hosted-workspace-cache`. Desktop removes the hosted service worker, Cache Storage, and HTTP cache before opening a window. The next online visit can install a fresh worker.
+
 If a manual update leaves the app broken (no styling, dead dropdowns — usually a stale Chromium profile), the [`scripts/reset-*`](scripts/) helpers wipe every known data location. They **prompt before deleting** and **do not touch** your `~/ComfyUI-Installs`.
 
 Quit the app first, then:

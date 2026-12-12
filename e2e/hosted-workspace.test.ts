@@ -1,6 +1,9 @@
-import { stat } from 'node:fs/promises'
+import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { RequestListener } from 'node:http'
+import { createServer as createProxy, type Socket } from 'node:net'
+import os from 'node:os'
+import { FakeCloud, reply } from './support/fakeCloud'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication } from '@playwright/test'
@@ -10,12 +13,13 @@ import { launchLauncherApp } from './support/electronHarness'
 import { evalWithRetry } from './support/evalRetry'
 
 async function serve(
-  listener: RequestListener
+  listener: RequestListener,
+  port = 0
 ): Promise<{ origin: string; close: () => Promise<void> }> {
   const server = createServer(listener)
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
-    server.listen(0, '127.0.0.1', resolve)
+    server.listen(port, '127.0.0.1', resolve)
   })
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('Fixture server did not bind a port')
@@ -29,13 +33,23 @@ async function serve(
   }
 }
 
-async function launchHostedWorkspace(url: string, enabled = true) {
+async function launchHostedWorkspace(
+  url: string,
+  enabled = true,
+  profileDir?: string,
+  resetHostedWorkspaceCache = false,
+  proxyServer?: string
+) {
   const previous = process.env['COMFY_WORKSPACE_URL']
   const previousOptIn = process.env['COMFY_HOSTED_WORKSPACE']
   process.env['COMFY_HOSTED_WORKSPACE'] = enabled ? '1' : '0'
   process.env['COMFY_WORKSPACE_URL'] = url
   try {
     return await launchLauncherApp({
+      userDataDir: profileDir && path.join(profileDir, 'user-data'),
+      profileDir,
+      resetHostedWorkspaceCache,
+      proxyServer,
       settings: { firstUseCompleted: true, startPage: 'home' },
       installations: [
         { id: 'local-build', name: 'Local build', sourceId: 'standalone' },
@@ -136,6 +150,7 @@ test('the hosted workspace admits only its configured origin and reveals on read
       expect(await page.evaluate('Object.keys(window.comfyDesktopHost).sort()')).toEqual([
         'builds',
         'panelReady',
+        'sessionToken',
         'version'
       ])
       expect(await page.evaluate('[typeof window.api, typeof require, typeof process]')).toEqual([
@@ -255,7 +270,7 @@ test('the hosted workspace admits only its configured origin and reveals on read
         { id, externalUrl }
       )
       const untrusted = new WebContentsPage(application, externalUrl)
-      for (const invocation of ['version()', 'builds.list()', 'panelReady()']) {
+      for (const invocation of ['version()', 'builds.list()', 'panelReady()', 'sessionToken()']) {
         expect(
           await untrusted.evaluate(
             'window.comfyDesktopHost.' +
@@ -429,3 +444,239 @@ test('losing the hosted network before reload returns to the native panel @macos
     await allowed.close()
   }
 })
+
+function serveOfflineHome() {
+  return serve((req, res) => {
+    res.setHeader('cache-control', 'no-store')
+    if (req.url === '/worker.js') {
+      res.setHeader('content-type', 'text/javascript')
+      res.end(`
+        self.oninstall = e => e.waitUntil(caches.open('home').then(c => c.add('/')));
+        self.onactivate = e => e.waitUntil(self.clients.claim());
+        self.onfetch = e => { if (e.request.mode === 'navigate') e.respondWith(caches.match('/')); };
+      `)
+      return
+    }
+    res.setHeader('content-type', 'text/html')
+    res.end(
+      '<main>Cached Home</main><script>comfyDesktopHost.panelReady(); navigator.serviceWorker.register("/worker.js")</script>'
+    )
+  })
+}
+
+test('signed-in Home restores its worker cache across launches and resets to bundled Home @macos @windows', async () => {
+  test.setTimeout(120_000)
+  const profile = await mkdtemp(path.join(os.tmpdir(), 'desktop-hosted-profile-'))
+  const cloud = new FakeCloud((req, res, url) => {
+    if (url.pathname === '/different-origin') {
+      res.end('<main>Other origin</main>')
+      return true
+    }
+    if (url.pathname !== '/api/auth/desktop-web-session') return false
+    expect(req.headers.authorization).toMatch(/^Bearer /)
+    mintCalls++
+    reply(res, 200, { custom_token: customToken })
+    return true
+  })
+  const issued = Math.floor(Date.now() / 1000)
+  const payload = Buffer.from(JSON.stringify({ iat: issued, exp: issued + 3600 })).toString(
+    'base64url'
+  )
+  const customToken = 'fixture.' + payload + '.signature'
+  let mintCalls = 0
+  const server = await serveOfflineHome()
+  const url = server.origin + '/'
+  await cloud.start()
+  const previous = process.env['COMFY_CLOUD_ISSUER']
+  const previousBuilder = process.env['COMFY_BUILDER_BASE_URL']
+  process.env['COMFY_BUILDER_BASE_URL'] = cloud.url
+  process.env['COMFY_CLOUD_ISSUER'] = cloud.url
+  let running: Awaited<ReturnType<typeof launchHostedWorkspace>> | undefined
+  let stopBrowser: (() => Promise<void>) | undefined
+  async function quit() {
+    await stopBrowser?.()
+    stopBrowser = undefined
+    await running?.cleanup()
+    running = undefined
+  }
+  try {
+    running = await launchHostedWorkspace(url, true, profile)
+    const app = running.application
+    const page = new WebContentsPage(app, url)
+    const native = new WebContentsPage(app, 'panel.html')
+    await expect.poll(() => visiblePanel(app, url)).toBe(url)
+    await expect.poll(() => page.evaluate('!!navigator.serviceWorker.controller')).toBe(true)
+    stopBrowser = cloud.completeSignInsLikeABrowser(app)
+    expect(await page.evaluate('comfyDesktopHost.sessionToken()')).toBeNull()
+    expect(await native.evaluate('window.api.comfybuilder.signIn().then(s => s.signedIn)')).toBe(
+      true
+    )
+    expect(await page.evaluate('comfyDesktopHost.sessionToken()')).toBe(customToken)
+    expect(mintCalls).toBe(1)
+    const refusedUrl = cloud.url + '/different-origin'
+    const id = await waitForWebContents(app, url)
+    await app.evaluate(
+      async ({ webContents }, { id, refusedUrl }) => {
+        await webContents.fromId(id)!.loadURL(refusedUrl)
+      },
+      { id, refusedUrl }
+    )
+    const refused = new WebContentsPage(app, refusedUrl)
+    expect(
+      await refused.evaluate('comfyDesktopHost.sessionToken().catch(e => e.message)')
+    ).toContain('Refused hosted workspace sender')
+    expect(mintCalls).toBe(1)
+    await quit()
+    await server.close()
+
+    running = await launchHostedWorkspace(url, true, profile)
+    const cached = new WebContentsPage(running.application, url)
+    await expect.poll(() => visiblePanel(running!.application, url)).toBe(url)
+    expect(await cached.textOf('main')).toBe('Cached Home')
+    expect(await cached.evaluate('!!navigator.serviceWorker.controller')).toBe(true)
+    await quit()
+
+    running = await launchHostedWorkspace(url, true, profile, true)
+    const fallback = new WebContentsPage(running.application, 'panel.html')
+    await fallback.waitForVisible('[data-testid="home-view"]')
+    expect(
+      await fallback.evaluate('window.api.comfybuilder.getAuthStatus().then(s => s.signedIn)')
+    ).toBe(true)
+    expect(await fallback.evaluate('typeof window.comfyDesktopHost')).toBe('undefined')
+    await expect
+      .poll(() =>
+        running!.application.evaluate(({ session, webContents }) =>
+          webContents
+            .getAllWebContents()
+            .some((c) => c.session === session.fromPartition('persist:pre-comfyui'))
+        )
+      )
+      .toBe(false)
+    expect(mintCalls).toBe(1)
+    await quit()
+    const inspect = await serve(
+      (_req, res) => {
+        res.setHeader('content-type', 'text/html')
+        res.end('<main>Fresh Home</main><script>comfyDesktopHost.panelReady()</script>')
+      },
+      Number(new URL(url).port)
+    )
+    try {
+      running = await launchHostedWorkspace(url, true, profile)
+      const fresh = new WebContentsPage(running.application, url)
+      await expect.poll(() => visiblePanel(running!.application, url)).toBe(url)
+      expect(await fresh.textOf('main')).toBe('Fresh Home')
+      expect(
+        await fresh.evaluate('navigator.serviceWorker.getRegistrations().then(r => r.length)')
+      ).toBe(0)
+      expect(await fresh.evaluate('caches.keys()')).toEqual([])
+    } finally {
+      await inspect.close()
+    }
+  } finally {
+    if (previousBuilder === undefined) delete process.env['COMFY_BUILDER_BASE_URL']
+    else process.env['COMFY_BUILDER_BASE_URL'] = previousBuilder
+    if (previous === undefined) delete process.env['COMFY_CLOUD_ISSUER']
+    else process.env['COMFY_CLOUD_ISSUER'] = previous
+    await quit()
+    await server.close().catch(() => {})
+    await cloud.stop()
+    await rm(profile, { recursive: true, force: true })
+  }
+})
+
+test('deploy restores hosted Home through a hanging proxy @macos @windows', async () => {
+  const deploy = process.env['E2E_HOSTED_DEPLOY_URL']
+  const fixture = deploy ? undefined : await serveOfflineHome()
+  const url = new URL(deploy ?? fixture!.origin).href
+  const profile = await mkdtemp(path.join(os.tmpdir(), 'desktop-deploy-profile-'))
+  const sockets = new Set<Socket>()
+  const proxy = createProxy((socket) => {
+    sockets.add(socket)
+    socket.once('close', () => sockets.delete(socket))
+  })
+  let running: Awaited<ReturnType<typeof launchHostedWorkspace>> | undefined
+  try {
+    await new Promise<void>((resolve, reject) => {
+      proxy.once('error', reject)
+      proxy.listen(0, '127.0.0.1', resolve)
+    })
+    const address = proxy.address()
+    if (!address || typeof address === 'string') throw new Error('Proxy failed to bind')
+    running = await launchHostedWorkspace(url, true, profile)
+    await expect
+      .poll(() => visiblePanel(running!.application, url), {
+        message: 'Hosted page signals readiness online'
+      })
+      .toBe(url)
+    const online = new WebContentsPage(running.application, url)
+    await expect
+      .poll(
+        () =>
+          online.evaluate(
+            'navigator.serviceWorker.getRegistration(location.href).then(r => r?.active?.state === "activated")'
+          ),
+        {
+          message: 'Deploy activates a worker covering the hosted root',
+          timeout: 20000
+        }
+      )
+      .toBe(true)
+    await running.cleanup()
+    running = undefined
+    const start = Date.now()
+    running = await launchHostedWorkspace(url, true, profile, false, '127.0.0.1:' + address.port)
+    await expect.poll(() => visiblePanel(running!.application, url)).toBe(url)
+    expect(
+      await running.application.evaluate(
+        ({ session }, url) => session.fromPartition('persist:pre-comfyui').resolveProxy(url),
+        url
+      )
+    ).toBe('PROXY 127.0.0.1:' + address.port)
+    const offline = new WebContentsPage(running.application, url)
+    expect(
+      await offline.evaluate(
+        '!!navigator.serviceWorker.controller && document.body.innerText.trim().length > 0'
+      )
+    ).toBe(true)
+    console.log('Offline deploy ready after %d ms', Date.now() - start)
+  } finally {
+    await running?.cleanup()
+    for (const socket of sockets) socket.destroy()
+    proxy.close()
+    await fixture?.close()
+    await rm(profile, { recursive: true, force: true })
+  }
+})
+
+for (const failure of ['readiness timeout', 'crashed'] as const) {
+  test(`hosted Home recovers from ${failure} @macos @windows`, async () => {
+    const server = await serve((_req, res) => {
+      res.setHeader('content-type', 'text/html')
+      res.end('<main>Workspace</main>')
+    })
+    const url = server.origin + '/'
+    try {
+      const { application, cleanup } = await launchHostedWorkspace(url)
+      try {
+        const id = await waitForWebContents(application, url)
+        if (failure === 'crashed') {
+          await new WebContentsPage(application, url).evaluate('comfyDesktopHost.panelReady()')
+          await expect.poll(() => visiblePanel(application, url)).toBe(url)
+          await application.evaluate(
+            ({ webContents }, id) => webContents.fromId(id)!.forcefullyCrashRenderer(),
+            id
+          )
+        }
+        await expect
+          .poll(() => application.evaluate(({ webContents }, id) => !webContents.fromId(id), id))
+          .toBe(true)
+        expect(await visiblePanel(application, url)).toContain('panel.html')
+      } finally {
+        await cleanup()
+      }
+    } finally {
+      await server.close()
+    }
+  })
+}

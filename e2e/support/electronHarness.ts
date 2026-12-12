@@ -36,6 +36,8 @@ export interface SeedOptions {
   settings?: Record<string, unknown>
   onSetup?: (paths: { homeDir: string; appDataDir: string }) => Promise<void>
   opsFlags?: Record<string, unknown>
+  proxyServer?: string
+  resetHostedWorkspaceCache?: boolean
   profileDir?: string
   userDataDir?: string
   rendererUrl?: string
@@ -271,6 +273,9 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
       '--disable-backgrounding-occluded-windows'
     )
   }
+  if (options?.proxyServer)
+    args.push('--proxy-server=' + options.proxyServer, '--proxy-bypass-list=<-loopback>')
+  if (options?.resetHostedWorkspaceCache) args.push('--reset-hosted-workspace-cache')
   if (options?.userDataDir) {
     args.push(`--user-data-dir=${options.userDataDir}`)
   }

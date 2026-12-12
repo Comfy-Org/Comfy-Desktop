@@ -1,4 +1,5 @@
 export const HOSTED_WORKSPACE_CHANNELS = {
+  sessionToken: 'pre-comfyui:session-token',
   version: 'pre-comfyui:version',
   listBuilds: 'pre-comfyui:list-builds',
   panelReady: 'pre-comfyui:panel-ready'
@@ -10,6 +11,7 @@ export interface HostedWorkspaceBuild {
 }
 
 export interface ComfyDesktopHost {
+  sessionToken(): Promise<string | null>
   version(): Promise<string>
   builds: { list(): Promise<HostedWorkspaceBuild[]> }
   panelReady(): Promise<void>

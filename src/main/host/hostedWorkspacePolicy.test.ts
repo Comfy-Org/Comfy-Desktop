@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { hostedWorkspaceUrl, isHostedWorkspaceOrigin } from './hostedWorkspacePolicy'
+import {
+  allowsHostedSessionToken,
+  hostedWorkspaceUrl,
+  isHostedWorkspaceOrigin
+} from './hostedWorkspacePolicy'
 
 describe('hosted workspace URL', () => {
   it('uses the canonical workspace URL when enabled', () => {
@@ -71,5 +75,18 @@ describe('hosted workspace navigation', () => {
     expect(isHostedWorkspaceOrigin('https://app.comfy.org/', origin)).toBe(false)
     expect(isHostedWorkspaceOrigin('blob:' + origin + '/id', origin)).toBe(false)
     expect(isHostedWorkspaceOrigin('about:blank', origin)).toBe(false)
+  })
+})
+
+describe('hosted session token destinations', () => {
+  it.each([
+    ['https://app.comfy.org', 'https://cloud.comfy.org', true],
+    ['https://stagingplatform.comfy.org', 'https://stagingcloud.comfy.org', true],
+    ['https://testplatform.comfy.org', 'https://testcloud.comfy.org', true],
+    ['https://stagingplatform.comfy.org', 'https://cloud.comfy.org', false],
+    ['https://platform-feature-comfyui.vercel.app', 'https://cloud.comfy.org', false],
+    ['http://127.0.0.1:1234', 'https://cloud.comfy.org', false]
+  ] as const)('checks %s against %s', (origin, issuer, allowed) => {
+    expect(allowsHostedSessionToken(origin, issuer, false)).toBe(allowed)
   })
 })

@@ -51,3 +51,19 @@ export function isHostedWorkspaceOrigin(target: string, allowedOrigin: string): 
     url.origin === allowedOrigin
   )
 }
+
+export function allowsHostedSessionToken(
+  origin: string,
+  issuer: string,
+  localTest: boolean
+): boolean {
+  if (issuer === 'https://cloud.comfy.org') return origin === 'https://app.comfy.org'
+  if (issuer === 'https://stagingcloud.comfy.org')
+    return origin === 'https://stagingplatform.comfy.org'
+  if (issuer === 'https://testcloud.comfy.org') return origin === 'https://testplatform.comfy.org'
+  return (
+    localTest &&
+    URL.parse(issuer)?.hostname === '127.0.0.1' &&
+    URL.parse(origin)?.hostname === '127.0.0.1'
+  )
+}
