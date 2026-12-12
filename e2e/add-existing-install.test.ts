@@ -54,7 +54,7 @@ for (const { selection, subdir } of [
   { selection: 'the install root', subdir: '' },
   { selection: 'the nested ComfyUI folder', subdir: 'ComfyUI' }
 ]) {
-  test(`Add Existing registers the standalone build from ${selection} @windows @macos @linux @real-comfy`, async () => {
+  test(`Add Existing registers the standalone build from ${selection} @windows @macos @linux`, async () => {
     await using root = await mkdtempDisposable(path.join(os.tmpdir(), 'comfy-add-existing-'))
     const installPath = path.join(root.path, 'standalone')
     const pickedPath = path.join(installPath, subdir)
