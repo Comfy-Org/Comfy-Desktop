@@ -493,11 +493,13 @@ async function foldOverrideOutcome(
   try {
     const current = await installations.get(installationId)
     if (!current) return
+    const desktopVersion = getAppVersion()
     const next = nextOverrideState(
-      readOverrideState(current),
+      readOverrideState(current, desktopVersion),
       pins,
       outcome,
-      failedBy === 'start_failed'
+      failedBy === 'start_failed',
+      desktopVersion
     )
     if (!next) return
     await installations.update(installationId, { agentRequirementsOverride: next.state })
@@ -1465,7 +1467,9 @@ async function runLaunch(
   let kept: string | null = null
   if (agentUnanswered && launchCmd.args) {
     const plan = planAgentRequirementsInstall(inst, [...launchCmd.args, '--enable-agent'])
-    kept = plan && (await installedWorkingAgent(plan, readOverrideState(inst), abort.signal))
+    kept =
+      plan &&
+      (await installedWorkingAgent(plan, readOverrideState(inst, getAppVersion()), abort.signal))
     if (abort.signal.aborted) return { ok: false, cancelled: true }
     if (kept) {
       launchCmd.args.push('--enable-agent')
@@ -1495,7 +1499,7 @@ async function runLaunch(
       makeSendOutput(sender, installationId),
       abort.signal,
       appliedPassThrough(coreBeta.campaign.applied, '--enable-agent'),
-      readOverrideState(inst),
+      readOverrideState(inst, getAppVersion()),
       (request, deferral) => {
         sendProgress('agentRequirements', {
           percent: -1,
