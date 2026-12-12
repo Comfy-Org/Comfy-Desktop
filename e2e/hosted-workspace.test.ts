@@ -1,4 +1,6 @@
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { RequestListener } from 'node:http'
 import { createServer as createProxy, type Socket } from 'node:net'
@@ -9,7 +11,7 @@ import { expect, test } from '@playwright/test'
 import type { ElectronApplication } from '@playwright/test'
 import { WebContentsPage, waitForWebContents } from './support/cdpPages'
 import { getShellOpenExternalCalls } from './support/devHooks'
-import { launchLauncherApp } from './support/electronHarness'
+import { buildIsolatedEnv, launchLauncherApp } from './support/electronHarness'
 import { evalWithRetry } from './support/evalRetry'
 
 async function serve(
@@ -37,8 +39,7 @@ async function launchHostedWorkspace(
   url: string,
   enabled = true,
   profileDir?: string,
-  resetHostedWorkspaceCache = false,
-  proxyServer?: string
+  resetHostedWorkspaceCache = false
 ) {
   const previous = process.env['COMFY_WORKSPACE_URL']
   const previousOptIn = process.env['COMFY_HOSTED_WORKSPACE']
@@ -49,7 +50,6 @@ async function launchHostedWorkspace(
       userDataDir: profileDir && path.join(profileDir, 'user-data'),
       profileDir,
       resetHostedWorkspaceCache,
-      proxyServer,
       settings: { firstUseCompleted: true, startPage: 'home' },
       installations: [
         { id: 'local-build', name: 'Local build', sourceId: 'standalone' },
@@ -83,26 +83,29 @@ function visiblePanel(app: ElectronApplication, hostedUrl: string): Promise<stri
   )
 }
 
-async function expectCachedHome(app: ElectronApplication, url: string): Promise<void> {
-  try {
-    await expect.poll(() => visiblePanel(app, url)).toBe(url)
-  } catch (error) {
-    const state = await app.evaluate(async ({ session }, scope) => {
-      const workers = session.fromPartition('persist:pre-comfyui').serviceWorkers
-      const running = Object.values(workers.getAllRunning()).some(
-        (worker) => worker.scope === scope
-      )
-      if (running) return 'running'
-      try {
-        await workers.startWorkerForScope(scope)
-        return 'registered but stopped'
-      } catch {
-        return 'no worker could be started for the Home scope'
-      }
-    }, url)
-    console.error('Hosted Home worker after failed offline launch:', state)
-    throw error
-  }
+async function relaunchWithoutDebugger(
+  executable: string,
+  profile: string,
+  url: string,
+  proxy?: string
+) {
+  const result = path.join(profile, 'offline-home.json')
+  const args = [
+    '-r',
+    path.resolve('e2e/support/observeOfflineHome.cjs'),
+    '.',
+    '--user-data-dir=' + path.join(profile, 'user-data')
+  ]
+  if (proxy) args.push('--proxy-server=' + proxy, '--proxy-bypass-list=<-loopback>')
+  if (process.platform === 'darwin') args.push('--use-mock-keychain')
+  const env = buildIsolatedEnv(profile, { firstUseCompleted: true, startPage: 'home' })
+  await promisify(execFile)(executable, args, {
+    env: { ...env, COMFY_HOSTED_WORKSPACE: '1', COMFY_WORKSPACE_URL: url, E2E_HOME_RESULT: result },
+    timeout: 15000
+  })
+  const observed: unknown = JSON.parse(await readFile(result, 'utf8'))
+  expect(observed).toMatchObject({ controlled: true, hasContent: true })
+  return observed
 }
 
 test('Home stays bundled and makes no Workspace request when disabled @macos @windows', async () => {
@@ -548,15 +551,12 @@ test('signed-in Home restores its worker cache across launches and resets to bun
       await refused.evaluate('comfyDesktopHost.sessionToken().catch(e => e.message)')
     ).toContain('Refused hosted workspace sender')
     expect(mintCalls).toBe(1)
+    const executable = app.process().spawnfile
     await quit()
     await server.close()
 
-    running = await launchHostedWorkspace(url, true, profile)
-    const cached = new WebContentsPage(running.application, url)
-    await expectCachedHome(running.application, url)
-    expect(await cached.textOf('main')).toBe('Cached Home')
-    expect(await cached.evaluate('!!navigator.serviceWorker.controller')).toBe(true)
-    await quit()
+    const cached = await relaunchWithoutDebugger(executable, profile, url)
+    expect(cached).toMatchObject({ cachedHome: true })
 
     running = await launchHostedWorkspace(url, true, profile, true)
     const fallback = new WebContentsPage(running.application, 'panel.html')
@@ -653,24 +653,12 @@ test('deploy restores hosted Home through a hanging proxy @macos @windows', asyn
     )
     await expect.poll(() => visiblePanel(running!.application, url)).toBe(url)
     expect(await online.evaluate('!!navigator.serviceWorker.controller')).toBe(true)
+    const executable = running.application.process().spawnfile
     await running.cleanup()
     running = undefined
-    const start = Date.now()
-    running = await launchHostedWorkspace(url, true, profile, false, '127.0.0.1:' + address.port)
-    await expectCachedHome(running.application, url)
-    expect(
-      await running.application.evaluate(
-        ({ session }, url) => session.fromPartition('persist:pre-comfyui').resolveProxy(url),
-        url
-      )
-    ).toBe('PROXY 127.0.0.1:' + address.port)
-    const offline = new WebContentsPage(running.application, url)
-    expect(
-      await offline.evaluate(
-        '!!navigator.serviceWorker.controller && document.body.innerText.trim().length > 0'
-      )
-    ).toBe(true)
-    console.log('Offline deploy ready after %d ms', Date.now() - start)
+    const proxyAddress = '127.0.0.1:' + address.port
+    const offline = await relaunchWithoutDebugger(executable, profile, url, proxyAddress)
+    expect(offline).toMatchObject({ proxy: 'PROXY ' + proxyAddress })
   } finally {
     await running?.cleanup()
     for (const socket of sockets) socket.destroy()

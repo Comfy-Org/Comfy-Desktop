@@ -37,7 +37,6 @@ export interface SeedOptions {
   usePersistedSettings?: boolean
   onSetup?: (paths: { homeDir: string; appDataDir: string }) => Promise<void>
   opsFlags?: Record<string, unknown>
-  proxyServer?: string
   resetHostedWorkspaceCache?: boolean
   profileDir?: string
   userDataDir?: string
@@ -84,7 +83,7 @@ function formatSeedTimestamp(date: Date): string {
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}_${pad(date.getMilliseconds(), 3)}`
 }
 
-function buildIsolatedEnv(
+export function buildIsolatedEnv(
   homeDir: string,
   settingsSeed?: Record<string, unknown>,
   opsFlagsSeed?: Record<string, unknown>
@@ -279,8 +278,6 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
       '--disable-backgrounding-occluded-windows'
     )
   }
-  if (options?.proxyServer)
-    args.push('--proxy-server=' + options.proxyServer, '--proxy-bypass-list=<-loopback>')
   if (options?.resetHostedWorkspaceCache) args.push('--reset-hosted-workspace-cache')
   if (options?.userDataDir) {
     args.push(`--user-data-dir=${options.userDataDir}`)
@@ -325,11 +322,6 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     args,
     env,
     ...(recordVideo ? { recordVideo } : {})
-  })
-  application.on('console', (message) => {
-    if (message.text().startsWith('[hosted-workspace] Falling back to bundled Home:')) {
-      console.warn(message.text())
-    }
   })
   const rendererGuard = guardRendererErrors(application.context(), {
     devServerOrigin: options?.rendererUrl ? new URL(options.rendererUrl).origin : undefined,
