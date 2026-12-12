@@ -1,3 +1,4 @@
+import { cloudAuthEvents } from '../lib/cloudAuthEvents'
 import * as storeFs from 'fs'
 import type * as FsModule from 'fs'
 import * as fs from 'node:fs'
@@ -1243,11 +1244,18 @@ describe('CloudSession.switchWorkspace reauthorize', () => {
 
   it('T-V9: 401 with refresh refused runs one reauthorize, then switching works', async () => {
     saveGrant(grantOn('w1'))
-    let replies = 0
-    mintReply = ({ workspaceId }) =>
-      replies++ === 0
+    const grantChanged = vi.fn()
+    cloudAuthEvents.on('grant-changed', grantChanged)
+    onTestFinished(() => {
+      cloudAuthEvents.off('grant-changed', grantChanged)
+    })
+    const notificationsAtMint: number[] = []
+    mintReply = ({ workspaceId }) => {
+      notificationsAtMint.push(grantChanged.mock.calls.length)
+      return notificationsAtMint.length === 1
         ? json(401, { message: 'workspace membership not found' })
         : minted(workspaceId)
+    }
     mocked(refresh).mockRejectedValue(refreshRefused('invalid_client'))
     browserSignInReturns(signedInResult(grantOn('w3')))
     const session = new CloudSession()
@@ -1255,6 +1263,8 @@ describe('CloudSession.switchWorkspace reauthorize', () => {
     await expect(session.switchWorkspace('w2')).resolves.toMatchObject({ workspaceId: 'w2' })
     await expect(session.switchWorkspace('w4')).resolves.toMatchObject({ workspaceId: 'w4' })
 
+    expect(notificationsAtMint).toEqual([0, 1, 1])
+    expect(grantChanged).toHaveBeenCalledOnce()
     expect(refresh).toHaveBeenCalledOnce()
     expect(signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ workspaceId: 'w2' }))
     expect(browserEvents()).toEqual([{ reauthorize_reason: 'grant_ended' }])

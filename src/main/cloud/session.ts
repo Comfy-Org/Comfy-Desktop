@@ -1,3 +1,4 @@
+import { cloudAuthEvents } from '../lib/cloudAuthEvents'
 import type { TokenProvider } from '../comfybuilder'
 import * as mainTelemetry from '../lib/telemetry'
 import { isWorkspaceMintSwitchEnabled } from '../lib/workspaceMintSwitchFlag'
@@ -226,6 +227,7 @@ export class CloudSession {
     this.reportedRefreshFailures.clear()
     const saved = saveGrant(tokens)
     this.grantGeneration += 1
+    cloudAuthEvents.emit('grant-changed')
     const sessionSaved = saved && !isSecureStorageUnavailable()
     if (saved && replaced !== tokens.refreshToken) this.retireGrant(replaced, origin)
     const mintScope = canMintWorkspaceTokens(tokens.accessToken)
@@ -254,6 +256,7 @@ export class CloudSession {
     this.clearPendingLogin()
     this.retireGrant(grant?.refreshToken, origin)
     const removed = clearTokens()
+    cloudAuthEvents.emit('grant-changed')
     if (grant) mainTelemetry.emit(SIGNED_OUT_EVENT, { reason, stored_session_removed: removed })
   }
 

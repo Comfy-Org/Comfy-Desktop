@@ -184,7 +184,7 @@ export async function selectShellPreview(
 }
 
 export function initializeShellPreview(): void {
-  cloudAuthEvents.on('changed', () => {
+  const reconcilePreview = (): void => {
     const session = getCloudSession()
     const subject = session.currentSubject()
     const generation = session.currentGrantGeneration()
@@ -192,8 +192,15 @@ export function initializeShellPreview(): void {
       selection.subject !== subject || selection.generation !== generation
     const cancel = pending && stale(pending)
     if (cancel) cancelPending()
-    if (owner ? stale(owner) : cancel) void restoreBundled().catch(() => {})
-  })
+    if (owner ? stale(owner) : cancel) {
+      void restoreBundled().catch(() => {})
+    } else if (!owner && !pending) {
+      const saved = settings.get(preference)
+      if (saved && saved !== subject) settings.set(preference, undefined)
+    }
+  }
+  cloudAuthEvents.on('grant-changed', reconcilePreview)
+  cloudAuthEvents.on('changed', reconcilePreview)
   app.once('will-quit', () => discard(active))
   const rememberedOwner = settings.get(preference)
   if (publicKey && rememberedOwner && rememberedOwner === getCloudSession().currentSubject()) {

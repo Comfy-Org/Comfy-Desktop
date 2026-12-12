@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 const fixtures = vi.hoisted(() => {
   const state = {
@@ -109,7 +109,7 @@ describe('installed shell UI source selection', () => {
     expect(fixtures.refreshViews).toHaveBeenCalledOnce()
     expect(fixtures.setSetting).toHaveBeenCalledOnce()
     fixtures.state.grantGeneration += 1
-    cloudAuthEvents.emit('changed')
+    cloudAuthEvents.emit('grant-changed')
     expect(await shellPreviewStatus()).toEqual({ source: 'bundled' })
   })
 
@@ -161,6 +161,24 @@ describe('installed shell UI source selection', () => {
       return new Response('signed-bundle')
     })
     expect(await selectShellPreview('main')).toBe('ready')
+  })
+
+  it('forgets a saved choice on sign-out after startup finds no build', async () => {
+    fixtures.getSetting.mockReturnValue('staff')
+    onTestFinished(() => {
+      fixtures.getSetting.mockReset()
+    })
+    fixtures.fetch.mockResolvedValueOnce(new Response(null, { status: 404 }))
+    const { initializeShellPreview } = await module()
+    const { cloudAuthEvents } = await import('../lib/cloudAuthEvents')
+    initializeShellPreview()
+    await vi.waitFor(() => expect(fixtures.fetch).toHaveBeenCalledOnce())
+    fixtures.state.generation += 1
+    cloudAuthEvents.emit('changed')
+    expect(fixtures.setSetting).not.toHaveBeenCalled()
+    fixtures.state.subject = null
+    cloudAuthEvents.emit('changed')
+    expect(fixtures.setSetting).toHaveBeenCalledWith('desktopShellUiPreviewOwner', undefined)
   })
 
   it('returns to bundled when the employee signs out', async () => {
