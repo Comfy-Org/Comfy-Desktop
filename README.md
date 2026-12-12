@@ -150,9 +150,7 @@ pnpm run preview:shots --scenario first-use --platform win32 --size 800x563
 
 The preview mounts the real `PanelApp` in a browser against a fake of the preload bridge, so a screen can be opened by URL (`?scenario=home&platform=win32`) and edits hot-reload. `--platform` takes `darwin`, `win32` or `linux` and can be repeated, as can `--scenario`.
 
-- [`src/renderer/src/preview/fakeBridge.ts`](src/renderer/src/preview/fakeBridge.ts) is the fake. It is typed as `ElectronApi`, so a bridge method added in `packages/host-contract/src/types/ipc.ts` fails the type-check until the fake answers it.
-- [`src/renderer/src/preview/scenarios.ts`](src/renderer/src/preview/scenarios.ts) lists the screens. A scenario seeds the bridge (builds, settings, replies), optionally clicks its way to a state, and names the element that shows the screen is drawn.
-- [`src/renderer/src/preview/fixtures.ts`](src/renderer/src/preview/fixtures.ts) holds the builds, machines and install steps the scenarios share.
+The preview uses the shared panel and locales from the exact `@comfyorg/shell-ui` version in `package.json`. Desktop owns the title bar, popup and tooltip entries in `src/renderer` and supplies the host contract from `packages/host-contract`. For shared UI development, install each sibling checkout with its own pnpm, run `pnpm link ../platform/packages/shell-ui` from Desktop, and start the native dev app. Keep the published pin and lockfile in the adoption PR.
 
 `pnpm test` loads every scenario on all three platforms and fails on a screen that does not draw or logs an error.
 
@@ -204,6 +202,19 @@ gh workflow run version-bump.yml -f channel=stable -f bump=patch
 
 </details>
 
+## Cloud PR previews
+
+Build a staging copy of Desktop with the preview's HTTPS origin and the non-production Platform API that serves its test workspace:
+
+```sh
+COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN=https://fe-pr-1234.testenvs.comfy.org \
+COMFY_DESKTOP_STAGING_PREVIEW_PLATFORM_API_ORIGIN=https://stagingplatformapi.comfy.org \
+pnpm exec electron-vite build --mode staging-preview
+pnpm exec electron .
+```
+
+The Platform API must accept the preview's OAuth issuer and serve that workspace through `/builder` and `/deploy`. The staging gateway pairs with the staging Platform website for drafts and Builds links. If the pinned preview serves both API routes and the Platform website, set `COMFY_PLATFORM_WEB_BASE_URL` to that same preview origin at build time. Desktop rejects missing API configuration or a mismatched website.
+
 ## Data &amp; Troubleshooting
 
 <details>
@@ -223,7 +234,9 @@ On Linux the app follows the [XDG Base Directory Specification](https://specific
 <details>
 <summary><b>Reset / clean install</b></summary>
 
-If a manual update leaves the app broken (no styling, dead dropdowns — usually a stale Chromium profile), the [`scripts/reset-*`](scripts/) helpers wipe every known data location. They **prompt before deleting** and **do not touch** your `~/ComfyUI-Installs`.
+If a manual update leaves the app broken (no styling, dead dropdowns — usually a stale Chromium profile), the [`scripts/reset-*`](scripts/) helpers clear the regular Desktop profile. They **prompt before deleting** and **do not touch** your `~/ComfyUI-Installs`.
+
+For a staging preview, quit Desktop and rename just the affected host folder to keep a backup. Find it under `<Electron userData>-cloud-previews/<preview-host>`, using the Dev or Production path above for `<Electron userData>` as appropriate. Launch again to create a clean profile. On Linux this sibling of Electron's config directory also holds the preview's data, cache, and state instead of the regular XDG paths. It can contain local installations, so keep the backup if you need those files. The reset scripts target the regular Desktop data directories.
 
 Quit the app first, then:
 

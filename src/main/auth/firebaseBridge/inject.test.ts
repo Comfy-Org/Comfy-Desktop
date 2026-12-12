@@ -7,11 +7,14 @@ import {
   injectFirebaseSession,
   isFirebaseSessionInjectionRecordOwnedBy,
   releaseFirebaseSessionInjection,
-  WEB_SESSION_CREATE_TIMEOUT_MS
+  WEB_SESSION_CREATE_TIMEOUT_MS,
+  whenNoFirebaseSessionInjection
 } from './inject'
+import { INJECTION_OWNER_KEY } from './injectScript'
 import { runOnPartition, trackPartitionCleanup } from './partitionCoordinator'
 
 const ORIGIN = 'https://cloud.comfy.org'
+const LOCAL_ORIGIN = 'http://127.0.0.1:8188'
 const OWNER = 'owner-token'
 const SAMPLE_USER = {
   uid: 'abc123',
@@ -105,6 +108,291 @@ describe('buildIndexedDbInjectScript', () => {
   })
 })
 
+interface PageRun {
+  result: unknown
+  reloads: number
+  idbRecords: Map<string, Record<string, unknown>>
+  localStorage: Map<string, string>
+  storageEvents: Array<{ key: string | null; newValue: string | null; storageArea: unknown }>
+}
+
+function fakeStorage(entries: Map<string, string>, { full = false } = {}) {
+  return {
+    getItem: (key: string) => entries.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      if (full) throw new Error('QuotaExceededError')
+      entries.set(key, String(value))
+    },
+    removeItem: (key: string) => void entries.delete(key)
+  }
+}
+
+function fakeIndexedDb(records: Map<string, Record<string, unknown>>) {
+  const later = (fn: () => void) => queueMicrotask(fn)
+  const db = {
+    objectStoreNames: { contains: () => true },
+    close: () => {},
+    transaction: () => {
+      const tx: Record<string, (() => void) | unknown> & {
+        oncomplete?: () => void
+        onabort?: () => void
+      } = {}
+      tx.abort = () => later(() => tx.onabort?.())
+      tx.objectStore = () => ({
+        put: (record: Record<string, unknown>) => {
+          records.set(record.fbase_key as string, record)
+          later(() => tx.oncomplete?.())
+        },
+        get: (key: string) => {
+          const request: { result?: unknown; onsuccess?: () => void } = {}
+          later(() => {
+            request.result = records.get(key)
+            request.onsuccess?.()
+          })
+          return request
+        },
+        delete: (key: string) => void records.delete(key)
+      })
+      return tx
+    }
+  }
+  return {
+    open: () => {
+      const request: { result?: unknown; onsuccess?: () => void } = {}
+      later(() => {
+        request.result = db
+        request.onsuccess?.()
+      })
+      return request
+    }
+  }
+}
+
+interface PageHooks {
+  duringSessionCreate?: (pageGlobal: Record<string, unknown>) => void
+  localStorageFull?: boolean
+  sessionUid?: string | null
+  storedUser?: Record<string, unknown>
+}
+
+async function runInPage(
+  script: string,
+  origin = ORIGIN,
+  { duringSessionCreate, localStorageFull = false, sessionUid, storedUser }: PageHooks = {}
+): Promise<PageRun> {
+  const storageKey = 'firebase:authUser:AIzaTEST:[DEFAULT]'
+  const run: PageRun = {
+    result: undefined,
+    reloads: 0,
+    idbRecords: new Map(
+      storedUser ? [[storageKey, { fbase_key: storageKey, value: storedUser }]] : []
+    ),
+    localStorage: new Map(),
+    storageEvents: []
+  }
+  const pageGlobal: Record<string, unknown> = { [INJECTION_OWNER_KEY]: OWNER }
+  const localStorage = fakeStorage(run.localStorage, { full: localStorageFull })
+  const window = {
+    dispatchEvent: (event: PageRun['storageEvents'][number]) => {
+      run.storageEvents.push(event)
+      return true
+    }
+  }
+  class StorageEvent {
+    readonly key: string | null
+    readonly newValue: string | null
+    readonly storageArea: unknown
+    constructor(
+      readonly type: string,
+      init: { key?: string | null; newValue?: string | null; storageArea?: unknown }
+    ) {
+      this.key = init.key ?? null
+      this.newValue = init.newValue ?? null
+      this.storageArea = init.storageArea ?? null
+    }
+  }
+  const page = new Function(
+    'indexedDB',
+    'localStorage',
+    'sessionStorage',
+    'location',
+    'fetch',
+    'globalThis',
+    'window',
+    'StorageEvent',
+    `return ${script}`
+  ) as (...args: unknown[]) => Promise<unknown>
+  run.result = await page(
+    fakeIndexedDb(run.idbRecords),
+    localStorage,
+    fakeStorage(new Map()),
+    { origin, href: `${origin}/`, reload: () => void run.reloads++ },
+    (_url: string, init: { method?: string }) => {
+      if (init.method === 'GET') {
+        return Promise.resolve({
+          ok: sessionUid != null,
+          status: sessionUid != null ? 200 : 401,
+          json: () => Promise.resolve({ user: sessionUid != null ? { id: sessionUid } : null })
+        })
+      }
+      duringSessionCreate?.(pageGlobal)
+      return Promise.resolve({ ok: true })
+    },
+    pageGlobal,
+    window,
+    StorageEvent
+  )
+  return run
+}
+
+describe('signing a page in', () => {
+  const storageKey = 'firebase:authUser:AIzaTEST:[DEFAULT]'
+
+  it('reloads a page that is not signed in live', async () => {
+    const run = await runInPage(buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', ORIGIN, OWNER))
+
+    expect(run.result).toBe(true)
+    expect(run.reloads).toBe(1)
+    expect(run.idbRecords.get(storageKey)).toMatchObject({ value: SAMPLE_USER })
+  })
+
+  it('signs a live page in without reloading it, so in-memory state such as previews stays', async () => {
+    const run = await runInPage(
+      buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', LOCAL_ORIGIN, OWNER, {
+        signInWithoutReload: true
+      }),
+      LOCAL_ORIGIN
+    )
+
+    expect(run.result).toBe(true)
+    expect(run.reloads).toBe(0)
+    expect(JSON.parse(run.localStorage.get(storageKey) ?? 'null')).toEqual(SAMPLE_USER)
+    expect(run.storageEvents).toHaveLength(1)
+    expect(run.storageEvents[0]).toMatchObject({
+      type: 'storage',
+      key: storageKey,
+      newValue: JSON.stringify(SAMPLE_USER)
+    })
+  })
+
+  it('leaves no user to restore on reload after the person signs out of a live page', async () => {
+    const run = await runInPage(
+      buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', LOCAL_ORIGIN, OWNER, {
+        signInWithoutReload: true
+      }),
+      LOCAL_ORIGIN
+    )
+    expect(run.result).toBe(true)
+
+    run.localStorage.delete(storageKey)
+
+    expect(
+      run.idbRecords.has(storageKey),
+      'a user left in IndexedDB signs the person back in on the next reload'
+    ).toBe(false)
+  })
+
+  it('keeps the web session the page already has instead of creating one', async () => {
+    let sessionsCreated = 0
+    const run = await runInPage(
+      buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', ORIGIN, OWNER, { keepWebSession: true }),
+      ORIGIN,
+      {
+        duringSessionCreate: () => {
+          sessionsCreated += 1
+        }
+      }
+    )
+
+    expect(run.result).toBe(true)
+    expect(sessionsCreated).toBe(0)
+    expect(run.idbRecords.get(storageKey)).toMatchObject({ value: SAMPLE_USER })
+  })
+
+  it("restores Desktop's account on a page whose web session is still that account", async () => {
+    const run = await runInPage(
+      buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', ORIGIN, OWNER, {
+        keepWebSession: true,
+        expectSessionUid: 'abc123'
+      }),
+      ORIGIN,
+      { sessionUid: 'abc123', storedUser: SAMPLE_USER }
+    )
+
+    expect(run.result).toBe(true)
+    expect(run.idbRecords.get(storageKey)).toMatchObject({ value: SAMPLE_USER })
+  })
+
+  it('leaves a page alone when the person signed in to another account before the restore wrote', async () => {
+    const theirs = { ...SAMPLE_USER, uid: 'someone-else' }
+    const signedInElsewhere = await runInPage(
+      buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', ORIGIN, OWNER, {
+        keepWebSession: true,
+        expectSessionUid: 'abc123'
+      }),
+      ORIGIN,
+      { sessionUid: 'someone-else' }
+    )
+    const storedElsewhere = await runInPage(
+      buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', ORIGIN, OWNER, {
+        keepWebSession: true,
+        expectSessionUid: 'abc123'
+      }),
+      ORIGIN,
+      { sessionUid: 'abc123', storedUser: theirs }
+    )
+
+    expect(signedInElsewhere.result).toBe(false)
+    expect(signedInElsewhere.idbRecords.has(storageKey)).toBe(false)
+    expect(storedElsewhere.result).toBe(false)
+    expect(storedElsewhere.idbRecords.get(storageKey)).toMatchObject({ value: theirs })
+  })
+
+  it('does not sign a live page in when a newer flow takes over while the web session is created', async () => {
+    const run = await runInPage(
+      buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', LOCAL_ORIGIN, OWNER, {
+        signInWithoutReload: true
+      }),
+      LOCAL_ORIGIN,
+      {
+        duringSessionCreate: (pageGlobal) => {
+          pageGlobal[INJECTION_OWNER_KEY] = 'newer-flow'
+        }
+      }
+    )
+
+    expect(run.result).toBe(false)
+    expect(run.localStorage.has(storageKey)).toBe(false)
+    expect(run.storageEvents).toHaveLength(0)
+    expect(run.reloads).toBe(0)
+  })
+
+  it('reports a live sign-in that could not be saved in the page instead of counting it', async () => {
+    const run = await runInPage(
+      buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', LOCAL_ORIGIN, OWNER, {
+        signInWithoutReload: true
+      }),
+      LOCAL_ORIGIN,
+      { localStorageFull: true }
+    )
+
+    expect(run.result).toBe('session_unsaved')
+    expect(run.storageEvents).toHaveLength(0)
+    expect(run.reloads).toBe(0)
+  })
+
+  it('does not touch a live page that a newer flow owns', async () => {
+    const script = buildIndexedDbInjectScript(SAMPLE_USER, 'AIzaTEST', LOCAL_ORIGIN, 'stale', {
+      signInWithoutReload: true
+    })
+    const run = await runInPage(script, LOCAL_ORIGIN)
+
+    expect(run.result).toBe(false)
+    expect(run.localStorage.size).toBe(0)
+    expect(run.storageEvents).toHaveLength(0)
+  })
+})
+
 function fakeContents() {
   const frame = {
     executeJavaScript: vi.fn((script: string): Promise<unknown> =>
@@ -131,6 +419,22 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 }
 
 describe('injectFirebaseSession', () => {
+  it('tells a waiting sign-in when the running one ends, not when it is replaced', async () => {
+    const { electron } = fakeContents()
+    const ended = vi.fn()
+
+    const first = beginFirebaseSessionInjection(electron)
+    void whenNoFirebaseSessionInjection().then(ended)
+    const second = beginFirebaseSessionInjection(electron)
+    releaseFirebaseSessionInjection(first)
+    await Promise.resolve()
+    expect(ended).not.toHaveBeenCalled()
+
+    releaseFirebaseSessionInjection(second)
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce())
+    await expect(whenNoFirebaseSessionInjection()).resolves.toBeUndefined()
+  })
+
   it('executes on the captured main frame and invalidates it when superseded', async () => {
     const { frame, electron } = fakeContents()
 
@@ -155,6 +459,22 @@ describe('injectFirebaseSession', () => {
     await expect(
       injectFirebaseSession(injection, ORIGIN, SAMPLE_USER, 'AIzaTEST', { onlyIfSignedOut: true })
     ).resolves.toBe('marker_unsaved')
+
+    releaseFirebaseSessionInjection(injection)
+  })
+
+  it('reports a session the page could not save', async () => {
+    const { frame, electron } = fakeContents()
+    frame.executeJavaScript.mockImplementation((script: string) =>
+      Promise.resolve(script.includes('firebaseLocalStorageDb') ? 'session_unsaved' : undefined)
+    )
+    const injection = beginFirebaseSessionInjection(electron)
+
+    await expect(
+      injectFirebaseSession(injection, ORIGIN, SAMPLE_USER, 'AIzaTEST', {
+        signInWithoutReload: true
+      })
+    ).resolves.toBe('session_unsaved')
 
     releaseFirebaseSessionInjection(injection)
   })

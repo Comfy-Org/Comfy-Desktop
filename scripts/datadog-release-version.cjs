@@ -91,9 +91,16 @@ function resolveDatadogReleaseVersion(env = process.env) {
   return normalizeDatadogVersion(`${packageVersion}+${commitSha}`)
 }
 
+const DEFAULT_DATADOG_SERVICE = 'comfyui-desktop-2'
+
+function resolveDatadogService(env = process.env) {
+  return String(env.VITE_DATADOG_RUM_SERVICE || '').trim() || DEFAULT_DATADOG_SERVICE
+}
+
 module.exports = {
   normalizeDatadogVersion,
-  resolveDatadogReleaseVersion
+  resolveDatadogReleaseVersion,
+  resolveDatadogService
 }
 
 if (require.main === module) {

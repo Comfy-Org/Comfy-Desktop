@@ -9,6 +9,7 @@ import {
   revParseRef
 } from './git'
 import { configDir } from './paths'
+import { awaitGitBackendSetup } from './gitBackendReady'
 import { readFileSafe, writeFileSafe } from './safe-file'
 import { NO_CORE_COMMITS } from './coreBetaGrants'
 import type { CoreCommitState } from './coreBetaGrants'
@@ -19,6 +20,8 @@ const FULL_SHA_RE = /^[0-9a-f]{40}$/
 export const MAX_RESOLVED_SHAS = 16
 
 const RESOLVE_BUDGET_MS = 10_000
+
+const GIT_BACKEND_WAIT_MS = 5_000
 
 const MAX_FETCHES = 2
 
@@ -197,6 +200,13 @@ export async function resolveCoreCommitState(
   if (!FULL_SHA_RE.test(head)) return NO_CORE_COMMITS
   const ancestry = new Map<string, boolean>()
   const deadline = Date.now() + RESOLVE_BUDGET_MS
+  const backend = await awaitGitBackendSetup(GIT_BACKEND_WAIT_MS, signal)
+  if (backend === 'aborted') return { head, ancestry }
+  if (backend === 'timed_out') {
+    console.log(
+      `[core-beta] ancestry: git backend still starting after ${GIT_BACKEND_WAIT_MS}ms; resolving with what is available`
+    )
+  }
   const budget = { fetches: 0, stopped: false }
   const work = (async () => {
     for (const [index, raw] of shas.entries()) {

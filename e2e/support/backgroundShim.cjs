@@ -5,6 +5,15 @@ const { app, BrowserWindow: RealBrowserWindow } = electron
 
 if (process.platform === 'darwin') app.setActivationPolicy('accessory')
 
+if (process.env.E2E_INVISIBLE_WINDOWS === '1') {
+  const showInactive = RealBrowserWindow.prototype.showInactive
+  RealBrowserWindow.prototype.showInactive = function invisibleShowInactive() {
+    this.setOpacity(0)
+    this.setIgnoreMouseEvents(true)
+    showInactive.call(this)
+  }
+}
+
 RealBrowserWindow.prototype.show = function show() {
   this.showInactive()
 }

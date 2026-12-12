@@ -1144,7 +1144,7 @@ export interface TitlePopupHostBindings {
   setActivePanel: (windowKey: number, panel: ComfyPanelKey) => void
   triggerOpenFeedback: (entryId: number, source: 'titlebar' | 'menu') => void
   startHomeTour: (fromWindowKey: number) => void
-  resetComfyZoom: (installationId: string) => void
+  resetComfyZoom: (entry: ComfyWindowEntry) => void
   sendToPanelDeferred: (panelView: WebContentsView, channel: string, payload: unknown) => void
   ensurePanelViewForEntry: (entry: ComfyWindowEntry) => WebContentsView
   getInstancePickerInstalls: () => Promise<InstancePickerInstall[]>
@@ -1403,7 +1403,7 @@ export function activateTitlePopupMenuItem(
     bindings.startHomeTour(entry.parentEntryId)
   } else if (id === 'reset-zoom') {
     if (parentEntry != null && parentEntry.installationId !== null) {
-      bindings.resetComfyZoom(parentEntry.installationId)
+      bindings.resetComfyZoom(parentEntry)
     }
   }
   hideTitlePopup(entry, { releaseFocusToParent })
@@ -2174,6 +2174,11 @@ export function registerTitlePopupIpc(bindings: TitlePopupHostBindings): void {
       void tryOpenExternalUrl(payload?.url)
     }
   )
+
+  ipcMain.handle('comfy-titlepopup:runtime-version', (event) => {
+    if (!isGlobalSettingsSender(event.sender)) throw new Error('Settings popup required')
+    return `Electron ${process.versions.electron} · ${process.platform} ${process.arch}`
+  })
 
   ipcMain.handle('comfy-titlepopup:global-settings-check-for-update', async (event) => {
     const popupEntry = titlePopupsByWebContents.get(event.sender.id)

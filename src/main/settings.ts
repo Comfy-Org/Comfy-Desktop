@@ -289,6 +289,10 @@ function sanitizeModelsDirs(value: unknown, currentDefault: string): string[] {
   return result
 }
 
+function parseStored(text: string): unknown {
+  return JSON.parse(text.replace(/^\uFEFF/, ''))
+}
+
 let e2eSeedApplied = false
 function maybeSeedFromEnv(): void {
   if (e2eSeedApplied) return
@@ -312,7 +316,7 @@ function load(): Settings {
 }
 
 function parseSettingsObject(data: string): Record<string, unknown> | null {
-  const obj: unknown = JSON.parse(data)
+  const obj: unknown = parseStored(data)
   return obj && typeof obj === 'object' && !Array.isArray(obj)
     ? (obj as Record<string, unknown>)
     : null
@@ -670,7 +674,7 @@ export function has(key: string): boolean {
   const read = readFileSafe(dataPath)
   if (read.kind !== 'data') return false
   try {
-    const parsed: unknown = JSON.parse(read.data)
+    const parsed: unknown = parseStored(read.data)
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false
     const value = (parsed as Record<string, unknown>)[key]
     if (value === undefined || value === null) return false

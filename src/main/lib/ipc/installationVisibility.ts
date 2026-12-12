@@ -19,3 +19,7 @@ export function isInstallationVisibleToRenderer(installation: InstallationRecord
 export function isInstallRunning(installationId: string): boolean {
   return runningInstalls.has(installationId)
 }
+
+export function hasRunningInstall(): boolean {
+  return runningInstalls.size > 0
+}

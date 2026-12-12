@@ -15,6 +15,7 @@ import { getCloudSession } from '../devplatform/session'
 import * as installations from '../installations'
 import { t } from '../lib/i18n'
 import { getDiskSpace } from '../lib/disk'
+import { huggingFaceSession } from '../lib/huggingFaceSession'
 import {
   getModelsBaseDir,
   missingModelFiles,
@@ -32,20 +33,16 @@ import {
   startTemplateDownloadTask,
   subscribeTemplateDownload
 } from '../sources/standalone/templateDownloadTask'
-import {
-  downloadInputAssets,
-  missingInputFiles,
-  type TemplateInputAsset
-} from '../sources/standalone/templateInputAssets'
-import type { TemplateModelDownload } from '../sources/standalone/templateModels'
+import { downloadInputAssets, missingInputFiles } from '../sources/standalone/templateInputAssets'
 import type { InstallationRecord } from '../installations'
 import { fetchEditorGraph } from './editorGraph'
 import {
   catalogWorkflowInputs,
   catalogWorkflowModels,
-  knownDownloadBytes,
-  modelKey
-} from './workflowNeeds'
+  type TemplateInputAsset,
+  type TemplateModelDownload
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
+import { gatedModels, knownDownloadBytes, modelKey } from './workflowNeeds'
 import { endGateDownload, noteGateDownload, type GateOutcome } from './runGate'
 import { listedWorkflow } from './workflows'
 
@@ -92,7 +89,12 @@ function failureOf(
   summary: TemplateDownloadSummary,
   otherwise = t('workflowLaunch.downloadFailed')
 ): string {
-  return summary.error === DISK_SPACE_ERROR ? t('workflowLaunch.noDiskSpace') : otherwise
+  if (summary.error === DISK_SPACE_ERROR) return t('workflowLaunch.noDiskSpace')
+  return summary.gated ? t('workflowLaunch.gatedDownloadFailed') : otherwise
+}
+
+function gatedRefusal(count: number): string {
+  return count === 1 ? t('workflowLaunch.gatedModel') : t('workflowLaunch.gatedModels', { count })
 }
 
 type InputsPlaced = { failure: string } | { downloaded: boolean }
@@ -135,7 +137,12 @@ async function startMissingModels(
     installation,
     id,
     totalBytes,
-    { sendOutput: () => {}, models, skipInputAssets: true },
+    {
+      sendOutput: () => {},
+      models,
+      skipInputAssets: true,
+      huggingFaceSession: huggingFaceSession()
+    },
     graph
   )
   const files = models.map(({ directory, filename }) => ({ directory, filename }))
@@ -201,6 +208,9 @@ async function fetchMissingFiles(
     missingModelFiles(build, catalogWorkflowModels(graph)),
     missingInputFiles(build, wantedInputs)
   ])
+  const gated = await gatedModels(models)
+  if (gated.length > 0) return { failure: gatedRefusal(gated.length) }
+  if (!isCurrent()) return { failure: t('workflowLaunch.openFailed') }
   const placed = await downloadInputs(installation, inputs ?? wantedInputs)
   if ('failure' in placed) return placed
   if (!isCurrent()) return { failure: t('workflowLaunch.openFailed') }
@@ -468,6 +478,9 @@ async function downloadOneFile(
   const [missing] = await missingModelFiles(task.build, wanted)
   if (task.signal.aborted) return CANCELLED
   if (!missing) return { downloaded: true }
+  const gated = await gatedModels([missing])
+  if (task.signal.aborted) return CANCELLED
+  if (gated.length > 0) return { downloaded: false, error: t('workflowLaunch.gatedFile') }
   const fits = await reserveDiskFor(installation, task.taskId, missing)
   if (task.signal.aborted) return CANCELLED
   if (!fits) return { downloaded: false, error: t('workflowLaunch.noDiskSpace') }

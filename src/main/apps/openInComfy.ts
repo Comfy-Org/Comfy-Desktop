@@ -7,8 +7,15 @@ import type {
 import type { CatalogWorkflowLaunch } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { isInstallationInWorkspace } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { syncCloudWindowWorkspace } from '../lib/cloudWorkspace'
+import { isCloudHandoffUrl } from '../lib/trustedCloudUrl'
+import { isPlainCloudId, presetDeploymentPickInPartition } from '../cloud/deploymentPick'
+import { signInPartitionBeforeOpen } from '../cloud/deploymentSignIn'
+import { reconcileCloudViewSession } from '../auth/cloudViewSession'
+import { setTitleOverride } from '../host/titleOverride'
+import { captureException } from '../lib/telemetry'
 import { setActivePanel } from '../host/panelView'
 import {
+  findCloudDeploymentWindow,
   getEntryByInstallationId,
   maximizeIfPendingReveal,
   unhostedLaunches
@@ -26,7 +33,8 @@ import {
   noteStartHadWindow,
   _onLaunch,
   _runningSessions,
-  sessionLifecycleEvents
+  sessionLifecycleEvents,
+  sourceMap
 } from '../lib/ipc/shared'
 import type { SessionInfo } from '../lib/ipc/shared'
 import { titleForListedApp } from './appsCatalog'
@@ -47,6 +55,7 @@ import {
   isComfyPage,
   MARK_PAGE_STALE_SCRIPT,
   openGraphScript,
+  openPersistedWorkflowScript,
   openWorkflowScript,
   readOpenRequest,
   REFRESH_MODEL_LISTS_SCRIPT,
@@ -172,7 +181,7 @@ async function missingBuildText(build: string | undefined): Promise<string> {
 
 async function localTarget(page: WebContents | null, build?: string): Promise<Target>
 async function localTarget(
-  page: WebContents,
+  page: WebContents | null,
   build: string | undefined,
   scope: CatalogWorkflowScope
 ): Promise<Target | StartWindowClosed>
@@ -301,7 +310,7 @@ async function markPageStale(entry: ComfyWindowEntry): Promise<void> {
   )
 }
 
-async function showWindow(installationId: string): Promise<boolean> {
+async function showWindow(installationId: string, openAt?: string): Promise<boolean> {
   const session = _runningSessions.get(installationId)
   if (!session) return false
   const open = liveEntry(installationId)
@@ -311,7 +320,7 @@ async function showWindow(installationId: string): Promise<boolean> {
   if (open?.comfyUrl) await markPageStale(open)
   _onLaunch({
     port: session.port,
-    url: session.url,
+    url: openAt ?? session.url,
     process: session.proc,
     installation,
     mode: 'window'
@@ -320,8 +329,11 @@ async function showWindow(installationId: string): Promise<boolean> {
   return true
 }
 
-async function windowFor(installationId: string): Promise<ComfyWindowEntry | null> {
-  if (!(await showWindow(installationId))) return null
+async function windowFor(
+  installationId: string,
+  openAt?: string
+): Promise<ComfyWindowEntry | null> {
+  if (!(await showWindow(installationId, openAt))) return null
   const giveUpAt = Date.now() + WINDOW_TIMEOUT_MS
   for (;;) {
     const entry = liveEntry(installationId)
@@ -440,6 +452,26 @@ async function openGraphIn(
   return openScriptIn(target, openGraphScript(graph, workflowName(name)))
 }
 
+export async function openSavedWorkflow(
+  place: WorkflowPlace,
+  savedPath: string,
+  scope: CatalogWorkflowScope
+): Promise<CatalogWorkflowLaunch> {
+  try {
+    const target =
+      place.where === 'local'
+        ? await localTarget(null, place.build, scope)
+        : await cloudTarget(scope)
+    if ('startWindowClosed' in target) return { opened: false, error: '', dismissed: true }
+    return await openScriptIn(target, openPersistedWorkflowScript(savedPath), {
+      scope,
+      where: place.where
+    })
+  } catch {
+    return { opened: false, error: i18n.t('apps.local.openNotTaken') }
+  }
+}
+
 export async function openEmbeddedWorkflow(
   place: WorkflowPlace,
   workflow: EmbeddedWorkflow,
@@ -475,6 +507,109 @@ export async function openCatalogInComfy(
     return await openScriptIn(target, catalogScript(request), { scope, where: request.where })
   } catch {
     return { opened: false, error: i18n.t('workflowLaunch.openFailed') }
+  }
+}
+
+function deploymentPageUrl(comfyUrl: string, workspaceId: string, deploymentId: string): string {
+  const url = new URL(comfyUrl)
+  url.searchParams.set('workspace', workspaceId)
+  url.searchParams.set('deployment', deploymentId)
+  return url.href
+}
+
+async function cloudInstallation(workspaceId: string): Promise<InstallationRecord | undefined> {
+  return (await installations.list()).find(
+    (installation) =>
+      isUsableCloud(installation) && isInstallationInWorkspace(installation, workspaceId)
+  )
+}
+
+function cloudDeploymentPartition(deploymentId: string): string {
+  return `cloud-deployment-${deploymentId}`
+}
+
+export interface CloudDeploymentWindowRequest {
+  installation: InstallationRecord
+  comfyUrl: string
+  deploymentId: string
+  partition: string
+}
+
+type CloudDeploymentWindowOpener = (
+  request: CloudDeploymentWindowRequest
+) => ComfyWindowEntry | null
+
+let openDeploymentWindow: CloudDeploymentWindowOpener | null = null
+
+export function setCloudDeploymentWindowOpener(opener: CloudDeploymentWindowOpener | null): void {
+  openDeploymentWindow = opener
+}
+
+function cloudDeploymentUrl(
+  inst: InstallationRecord,
+  workspaceId: string,
+  deploymentId: string
+): string | null {
+  const launchUrl = sourceMap[inst.sourceId]?.getLaunchCommand(inst)?.url
+  if (!launchUrl || !isCloudHandoffUrl(launchUrl)) return null
+  return deploymentPageUrl(launchUrl, workspaceId, deploymentId)
+}
+
+let deploymentOpenQueue: Promise<unknown> = Promise.resolve()
+
+function oneOpenAtATime<T>(task: () => Promise<T>): Promise<T> {
+  const next = deploymentOpenQueue.then(task, task)
+  deploymentOpenQueue = next.catch(() => undefined)
+  return next
+}
+
+export function openCloudDeployment(
+  workspaceId: string,
+  deploymentId: string,
+  deploymentTitle: string | null = null
+): Promise<boolean> {
+  return oneOpenAtATime(() => openCloudDeploymentNow(workspaceId, deploymentId, deploymentTitle))
+}
+
+function signInWindowAgain(entry: ComfyWindowEntry): void {
+  const contents = entry.comfyView.webContents
+  if (!contents.isDestroyed()) void reconcileCloudViewSession(contents)
+}
+
+async function openCloudDeploymentNow(
+  workspaceId: string,
+  deploymentId: string,
+  deploymentTitle: string | null
+): Promise<boolean> {
+  try {
+    if (!isPlainCloudId(workspaceId) || !isPlainCloudId(deploymentId)) return false
+    const opener = openDeploymentWindow
+    const inst = await cloudInstallation(workspaceId)
+    if (!inst || !opener) return false
+    const open = findCloudDeploymentWindow(inst.id, deploymentId)
+    if (open) {
+      if (deploymentTitle !== null) setTitleOverride(open, deploymentTitle, inst.name)
+      bringForward(open)
+      return true
+    }
+    const comfyUrl = cloudDeploymentUrl(inst, workspaceId, deploymentId)
+    if (!comfyUrl) return false
+    const partition = cloudDeploymentPartition(deploymentId)
+    if (!(await presetDeploymentPickInPartition(partition, comfyUrl, workspaceId, deploymentId)))
+      return false
+    const { finished } = await signInPartitionBeforeOpen(partition, comfyUrl)
+    const entry = opener({ installation: inst, comfyUrl, deploymentId, partition })
+    if (!entry) return false
+    void finished.then(() => signInWindowAgain(entry))
+    try {
+      setTitleOverride(entry, deploymentTitle, inst.name)
+      bringForward(entry)
+    } catch (error) {
+      captureException(error, { source: 'cloud_deployment_window_open' })
+    }
+    return true
+  } catch {
+    return false
   }
 }
 
@@ -515,5 +650,6 @@ export async function openInComfy(
 export function _resetForTest(): void {
   sessionShownInWindow.clear()
   cloudLaunches.clear()
+  deploymentOpenQueue = Promise.resolve()
   _resetWorkspaceClaimsForTest()
 }

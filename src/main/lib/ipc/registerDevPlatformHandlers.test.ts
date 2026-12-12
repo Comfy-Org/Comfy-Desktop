@@ -54,11 +54,18 @@ const mocks = vi.hoisted(() => ({
   creditBalanceAuthChanged: vi.fn(),
   cloudAuthChanged: vi.fn(),
   reconcileCloudViewSession: vi.fn(async () => {}),
+  forgetHeldSignIn: vi.fn(),
+  forgetHeldWebSessions: vi.fn(async () => {}),
   emitTelemetry: vi.fn()
 }))
 
 vi.mock('../../auth/cloudViewSession', () => ({
-  reconcileCloudViewSession: mocks.reconcileCloudViewSession
+  reconcileCloudViewSession: mocks.reconcileCloudViewSession,
+  forgetHeldSignInNotForDesktopUser: mocks.forgetHeldSignIn
+}))
+
+vi.mock('../../cloud/deploymentSignIn', () => ({
+  forgetHeldWebSessionsNotForDesktopUser: mocks.forgetHeldWebSessions
 }))
 
 vi.mock('../cloudAuthEvents', () => ({
@@ -185,7 +192,7 @@ function handler(channel: string): IpcHandler {
 }
 
 function hostedView(destroyed = false) {
-  return { webContents: { isDestroyed: () => destroyed } }
+  return { webContents: { isDestroyed: () => destroyed, getURL: () => '' } }
 }
 
 function registerHostWithPanel(key: number, opts: { destroyed?: boolean; none?: boolean } = {}) {
@@ -503,6 +510,13 @@ describe('registerDevPlatformHandlers', () => {
 
     await handler('comfybuilder:signOut')({})
     expect(mocks.cloudAuthChanged).toHaveBeenCalledTimes(2)
+  })
+
+  it("drops deployment windows' kept Cloud sign-in when the Desktop account changes", async () => {
+    await handler('comfybuilder:signOut')({})
+
+    expect(mocks.forgetHeldSignIn).toHaveBeenCalledTimes(1)
+    expect(mocks.forgetHeldWebSessions).toHaveBeenCalledTimes(1)
   })
 
   it('signOut clears the session and broadcasts signed-out', async () => {
@@ -904,7 +918,6 @@ describe('registerDevPlatformHandlers', () => {
           getGrantAccessToken: async () =>
             jwt({ sub: 'user-1', workspace_id: 'w1', scope: CLOUD_CONFIG.scope }),
           isWorkspaceMintAllowed: async () => true,
-          heldWorkspaceToken: () => null,
           endGrantFamily: () => {}
         },
         async (_grant, workspaceId) => ({
@@ -1004,7 +1017,6 @@ describe('registerDevPlatformHandlers', () => {
               ? jwt({ sub: auth.subject, workspace_id: 'home', scope: CLOUD_CONFIG.scope })
               : null,
           isWorkspaceMintAllowed: async () => true,
-          heldWorkspaceToken: () => null,
           endGrantFamily: () => {}
         },
         async (_grant, workspaceId) => ({
@@ -1188,7 +1200,6 @@ describe('registerDevPlatformHandlers', () => {
         getGrantAccessToken: async () =>
           jwt({ sub: subject, workspace_id: 'home', scope: CLOUD_CONFIG.scope }),
         isWorkspaceMintAllowed: async () => true,
-        heldWorkspaceToken: () => null,
         endGrantFamily: () => {}
       },
       async (_grant, workspaceId) => ({

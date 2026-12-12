@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
+import { SECTION_TITLE_CLASS } from '@renderer/lib/sectionTitle'
 import Button from '@comfyorg/design-system/button/Button'
 import { computed, useTemplateRef } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -15,9 +15,9 @@ import {
   RotateCcw,
   X
 } from '@lucide/vue'
-import { fileLabel, statusKindClass, statusLine } from '../lib/downloadFormatters'
-import { revealInFolderKey } from '../composables/usePlatform'
-import DownloadThumbnail from '../components/DownloadThumbnail.vue'
+import { fileLabel, statusKindClass, statusLine } from './downloadFormatters'
+import { revealInFolderKey } from '@renderer/composables/usePlatform'
+import DownloadThumbnail from './DownloadThumbnail.vue'
 
 const { t } = useI18n()
 
@@ -198,7 +198,7 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
         type="button"
         variant="link"
         size="unset"
-        class="downloads-link rounded-sm text-[12px] font-normal"
+        class="downloads-link rounded-sm text-xs font-normal"
         :aria-label="t('downloadsPopup.viewAllLabel')"
         @click="viewAllDownloads"
       >
@@ -208,7 +208,7 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
 
     <div
       v-if="orderedEntries.length === 0"
-      class="downloads-empty px-4 pt-4 pb-6 text-center text-[12px] text-text-muted"
+      class="downloads-empty px-4 pt-4 pb-6 text-center text-xs text-text-muted"
     >
       {{ t('downloadsPopup.empty') }}
     </div>
@@ -260,11 +260,11 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
         </span>
         <div class="downloads-item-text flex min-w-0 flex-auto flex-col gap-0">
           <span
-            class="downloads-item-name truncate text-[14px] leading-5 text-neutral-100"
+            class="downloads-item-name truncate text-sm leading-5 text-neutral-100"
             :title="fileLabel(d)"
             >{{ fileLabel(d) }}</span
           >
-          <span class="downloads-item-sub truncate text-[12px] leading-[1.2] text-text-muted">{{
+          <span class="downloads-item-sub truncate text-xs leading-3.5 text-text-muted">{{
             subtitle(d)
           }}</span>
         </div>

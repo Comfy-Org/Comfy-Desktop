@@ -18,6 +18,7 @@ const repoRoot = process.cwd()
 const DEPENDABOT_CONFIG = path.join('.github', 'dependabot.yml')
 
 const HELD_FOR_A_KNOWN_REASON = [
+  '@comfyorg/shell-ui',
   '@types/node',
   '@vueuse/core',
   '@xterm/addon-fit',
