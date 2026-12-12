@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import type { WebContentsView } from 'electron'
-import path from 'path'
+import path from 'node:path'
+import { loadShellRenderer } from '../shellPreview/renderer'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
 import { attachContextMenu } from '../lib/contextMenu'
 import { resolveTheme } from '../lib/ipc/shared'
@@ -71,7 +72,7 @@ export function ensurePanelView(
   panelView.setBounds({ x: 0, y: TITLEBAR_HEIGHT + 1, width: 0, height: 0 })
   panelView.setVisible(false)
 
-  panelView.webContents.once('did-finish-load', () => {
+  panelView.webContents.on('did-finish-load', () => {
     const latest = comfyWindows.get(windowKey)
     if (!latest || latest.window.isDestroyed() || panelView.webContents.isDestroyed()) return
     revealColdStartHostIfPending(windowKey)
@@ -101,9 +102,7 @@ export function ensurePanelView(
     ? panelView.webContents.loadURL(
         `${(process.env['ELECTRON_RENDERER_URL'] as string).replace(/\/$/, '')}/panel.html?${new URLSearchParams(panelQuery).toString()}`
       )
-    : panelView.webContents.loadFile(path.join(__dirname, '../renderer/panel.html'), {
-        query: panelQuery
-      })
+    : loadShellRenderer(panelView.webContents, 'panel', panelQuery)
   void loadPromise.catch(() => {})
 
   _registerExtraBroadcastTarget(panelView.webContents)

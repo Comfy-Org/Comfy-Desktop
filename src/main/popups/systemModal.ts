@@ -236,9 +236,9 @@ export function registerSystemModalIpc(): void {
       entry.pendingSpec = null
       entry.currentSpec = spec
       entry.currentCallback = callback
-      if (!entry.view.popup.webContents.isDestroyed()) {
-        entry.view.popup.webContents.send('comfy-systemmodal:set-modal', spec)
-      }
+    }
+    if (entry.currentSpec && !entry.view.popup.webContents.isDestroyed()) {
+      entry.view.popup.webContents.send('comfy-systemmodal:set-modal', entry.currentSpec)
       entry.view.scheduleShowFallback(200, () => showSystemModalNow(entry))
     }
   })
