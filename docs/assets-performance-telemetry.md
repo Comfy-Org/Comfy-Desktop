@@ -73,10 +73,9 @@ convention:
 
 **Accepted risk: the field name is free text.** The value can only be a number or a boolean,
 but the name is chosen by whoever writes the line. A convention-shaped name becomes a PostHog
-property key, and a Datadog action-context key on the failure events mirrored to Datadog. So
-anything that can print to Core's stdout, such as a custom node, can put up to 48 lowercase
-characters into a key, at most 64 distinct names per launch session. This is accepted: such code can
-already send arbitrary data over the network directly. Core's own emitter only sends names from
+property key. So anything that can print to Core's stdout, such as a custom node, can put up to 48
+lowercase characters into a key, at most 64 distinct names per launch session. This is accepted:
+such code can already send arbitrary data over the network directly. Core's own emitter only sends names from
 its reviewed allowlist.
 
 The shared line fixture (`src/main/lib/__fixtures__/assets-event-lines.txt`, a byte-identical copy
