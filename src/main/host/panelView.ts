@@ -215,7 +215,7 @@ export function sendToPanelDeferred(
     panelView.webContents.send(channel, payload)
   }
   if (panelView.webContents.isLoadingMainFrame()) {
-    panelView.webContents.on('did-finish-load', send)
+    panelView.webContents.once('did-finish-load', send)
   } else {
     send()
   }

@@ -52,7 +52,7 @@ onUnmounted(() => stop?.())
         :key="source"
         type="button"
         class="rounded border border-border px-2 py-1 disabled:opacity-50"
-        :class="{ 'bg-neutral-700': status.source === source }"
+        :class="{ 'bg-accent': status.source === source }"
         :aria-pressed="status.source === source"
         :disabled="pending || status.source === source"
         @click="select(source)"
