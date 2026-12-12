@@ -1,6 +1,8 @@
 import fs from 'fs'
 import path from 'path'
 import { findLockingProcesses } from './file-lock-info'
+import { killPidTree } from './process'
+import { previousUpdateQuitAt } from './update-install-attempt'
 import { holderIsInstall, listRecords } from './comfyProcessRecord'
 import {
   commandLinesOf,
@@ -59,6 +61,33 @@ export interface DbLockHolder {
   name: string | null
   runsMainPy: boolean | null
   ageS: number | null
+  startedMs: number | null
+  startToken: string | null
+}
+
+export const UPDATE_LEFTOVER_WINDOW_MS = 15 * 60_000
+
+function withinUpdateWindow(
+  updateQuitAtMs: number | null,
+  nowMs: number
+): updateQuitAtMs is number {
+  return (
+    updateQuitAtMs !== null &&
+    nowMs >= updateQuitAtMs &&
+    nowMs - updateQuitAtMs <= UPDATE_LEFTOVER_WINDOW_MS
+  )
+}
+
+export function isLeftoverFromUpdate(
+  holder: DbLockHolder | null,
+  updateQuitAtMs: number | null,
+  nowMs: number
+): holder is DbLockHolder & { startedMs: number; startToken: string } {
+  if (!holder || !withinUpdateWindow(updateQuitAtMs, nowMs)) return false
+  if (holder.source === 'desktop_record') return false
+  if (!holder.sameInstall || holder.runsMainPy !== true) return false
+  if (holder.startedMs === null || holder.startToken === null) return false
+  return holder.startedMs <= updateQuitAtMs
 }
 
 export { runsMainPy }
@@ -84,7 +113,9 @@ export async function identifyDbLockHolder(input: {
       sameInstall: true,
       name: null,
       runsMainPy: true,
-      ageS: Math.max(0, Math.round((Date.now() - recorded.spawnedAt) / 1000))
+      ageS: Math.max(0, Math.round((Date.now() - recorded.spawnedAt) / 1000)),
+      startedMs: recorded.spawnedAt,
+      startToken: recorded.childStartTime
     }
   }
 
@@ -104,8 +135,42 @@ export async function identifyDbLockHolder(input: {
       sameInstall: await holderIsInstall(holder.pid, input.installPath).catch(() => false),
       name: path.basename(holder.name.replace(/\\/g, '/')) || null,
       runsMainPy: ownLine === undefined ? null : runsMainPy(ownLine),
-      ageS: startedMs === null ? null : Math.max(0, Math.round((Date.now() - startedMs) / 1000))
+      ageS: startedMs === null ? null : Math.max(0, Math.round((Date.now() - startedMs) / 1000)),
+      startedMs,
+      startToken: started ?? null
     }
   }
   return null
+}
+
+export interface UpdateLeftoverOutcome {
+  holder: DbLockHolder | null
+  cleared: boolean
+}
+
+export interface UpdateLeftoverDeps {
+  identify: typeof identifyDbLockHolder
+  kill: typeof killPidTree
+  updateQuitAt: () => number | null
+  now: () => number
+}
+
+const updateLeftoverDeps: UpdateLeftoverDeps = {
+  identify: identifyDbLockHolder,
+  kill: killPidTree,
+  updateQuitAt: previousUpdateQuitAt,
+  now: () => Date.now()
+}
+
+export async function clearUpdateLeftover(
+  input: Parameters<typeof identifyDbLockHolder>[0],
+  deps: UpdateLeftoverDeps = updateLeftoverDeps
+): Promise<UpdateLeftoverOutcome> {
+  if (!withinUpdateWindow(deps.updateQuitAt(), deps.now())) return { holder: null, cleared: false }
+  const holder = await deps.identify(input).catch(() => null)
+  if (!isLeftoverFromUpdate(holder, deps.updateQuitAt(), deps.now())) {
+    return { holder, cleared: false }
+  }
+  const kill = await deps.kill(holder.pid, holder.startToken).catch(() => null)
+  return { holder, cleared: kill?.killed === true && kill.exited }
 }

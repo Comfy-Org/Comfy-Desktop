@@ -83,6 +83,22 @@ export function clearInstallAttempt(): boolean {
   }
 }
 
+let updateQuitAtMs: number | null = null
+
+export function rememberUpdateQuit(record: InstallAttemptRecord, installed: boolean): void {
+  if (!installed || record.exitQuitReason !== 'update-install' || !record.exitedAt) return
+  const ms = Date.parse(record.exitedAt)
+  updateQuitAtMs = Number.isFinite(ms) ? ms : null
+}
+
+export function previousUpdateQuitAt(): number | null {
+  return updateQuitAtMs
+}
+
+export function _resetUpdateQuitForTest(): void {
+  updateQuitAtMs = null
+}
+
 export function markInstallAttemptExit(quitReason: string, now: Date = new Date()): void {
   const record = readInstallAttempt()
   if (!record || record.exitedAt || record.reportedOutcome) return

@@ -140,7 +140,12 @@ import {
   trackSpawn,
   type PriorProcessOutcome
 } from '../../comfyProcessRecord'
-import { identifyDbLockHolder, isDbLockFailure, type DbLockHolder } from '../../comfyDbLock'
+import {
+  clearUpdateLeftover,
+  identifyDbLockHolder,
+  isDbLockFailure,
+  type DbLockHolder
+} from '../../comfyDbLock'
 import { isNewerAssetDbFailure, parseAssetsStartupFailure } from '../../assetsStartupFailure'
 import {
   installationIdOf,
@@ -2044,6 +2049,7 @@ async function runLaunch(
   let portRetries = 0
   let rebootRetries = 0
   let assetsRetries = 0
+  let dbLockRetries = 0
 
   const tryLaunch = async (): Promise<
     | { ok: true; proc: ChildProcess; getStderr: () => string }
@@ -2081,6 +2087,7 @@ async function runLaunch(
       port_retry_count: portRetries,
       reboot_retry_count: rebootRetries,
       assets_retry_count: assetsRetries,
+      db_lock_retry_count: dbLockRetries,
       port: launchCmd.port ?? null,
       port_bumped_from: portBumpedFrom
     })
@@ -2166,6 +2173,30 @@ async function runLaunch(
       const failureStderr = spawned.getStderr()
       if (
         stopped.exited &&
+        exitedDuringStartup &&
+        dbLockRetries === 0 &&
+        (parseAssetsStartupFailure(failureStderr)?.kind === 'in_use' ||
+          (launchCmd.args!.includes('--enable-assets') && isDbLockFailure(failureStderr)))
+      ) {
+        const leftover = await clearUpdateLeftover({
+          sessionKey: sessionId,
+          installationId,
+          installPath: inst.installPath,
+          cwd: launchCmd.cwd!,
+          args: launchCmd.args!
+        })
+        if (leftover.cleared && !abort.signal.aborted) {
+          dbLockRetries++
+          const record =
+            `[launch] stopped ComfyUI pid ${leftover.holder?.pid} left running by the Desktop ` +
+            `update; it still held this installation's database\n`
+          writeLog(logStream, record)
+          sendOutput(`\n${record}\n`)
+          return tryLaunch()
+        }
+      }
+      if (
+        stopped.exited &&
         mentionsBusyPort(failureStderr) &&
         portConflictMode === 'auto' &&
         !portIsExplicit &&
@@ -2232,10 +2263,11 @@ async function runLaunch(
       error_tail: tail,
       exit_code: launchResult.exitCode ?? null,
       signal: launchResult.signal ?? null,
-      retry_count: portRetries + rebootRetries + assetsRetries,
+      retry_count: portRetries + rebootRetries + assetsRetries + dbLockRetries,
       port_retry_count: portRetries,
       reboot_retry_count: rebootRetries,
       assets_retry_count: assetsRetries,
+      db_lock_retry_count: dbLockRetries,
       assets_startup_failure: assetsFailure?.kind ?? null
     }
     if (dbLocked) {
@@ -2327,7 +2359,8 @@ async function runLaunch(
     boot_time_ms: bootTimeMs,
     port_retry_count: portRetries,
     reboot_retry_count: rebootRetries,
-    assets_retry_count: assetsRetries
+    assets_retry_count: assetsRetries,
+    db_lock_retry_count: dbLockRetries
   })
   writePortLock(launchCmd.port!, { pid: proc.pid!, installationName: inst.name })
 

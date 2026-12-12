@@ -8,10 +8,15 @@ const dirs = vi.hoisted(() => ({ state: '' }))
 vi.mock('./paths', () => ({ stateDir: () => dirs.state }))
 
 import {
+  clearUpdateLeftover,
   databaseCandidates,
   identifyDbLockHolder,
   isDbLockFailure,
-  runsMainPy
+  isLeftoverFromUpdate,
+  runsMainPy,
+  UPDATE_LEFTOVER_WINDOW_MS,
+  type DbLockHolder,
+  type UpdateLeftoverDeps
 } from './comfyDbLock'
 
 describe('isDbLockFailure', () => {
@@ -121,4 +126,128 @@ describe.runIf(
       fs.rmSync(root, { recursive: true, force: true })
     }
   }, 60_000)
+})
+
+describe('isLeftoverFromUpdate', () => {
+  const quitAt = 1_000_000_000
+  const now = quitAt + 90_000
+  const holder = (over: Partial<DbLockHolder> = {}): DbLockHolder => ({
+    pid: 77,
+    source: 'restart_manager',
+    sameInstall: true,
+    name: 'python.exe',
+    runsMainPy: true,
+    ageS: 3_000,
+    startedMs: quitAt - 3_000_000,
+    startToken: 'tok-77',
+    ...over
+  })
+
+  it('accepts a same-install ComfyUI started before the update quit', () => {
+    expect(isLeftoverFromUpdate(holder(), quitAt, now)).toBe(true)
+    expect(isLeftoverFromUpdate(holder({ source: 'lsof' }), quitAt, now)).toBe(true)
+  })
+
+  it.each([
+    ['no update quit', holder(), null, now],
+    ['no holder', null, quitAt, now],
+    ['a live Desktop session', holder({ source: 'desktop_record' }), quitAt, now],
+    ['another installation', holder({ sameInstall: false }), quitAt, now],
+    ['not main.py', holder({ runsMainPy: false }), quitAt, now],
+    ['unknown command line', holder({ runsMainPy: null }), quitAt, now],
+    ['unknown start time', holder({ startedMs: null }), quitAt, now],
+    ['no start token', holder({ startToken: null }), quitAt, now],
+    ['started after the update quit', holder({ startedMs: quitAt + 60_000 }), quitAt, now],
+    [
+      'started just after the update quit',
+      holder({ startedMs: quitAt + 100, ageS: 90 }),
+      quitAt,
+      now
+    ],
+    [
+      'update quit too long ago',
+      holder({ startedMs: quitAt - 99_999_000 }),
+      quitAt,
+      quitAt + UPDATE_LEFTOVER_WINDOW_MS + 1
+    ],
+    ['update quit in the future', holder(), now + 1, now]
+  ])('rejects %s', (_label, h, q, n) => {
+    expect(isLeftoverFromUpdate(h, q, n)).toBe(false)
+  })
+})
+
+describe('clearUpdateLeftover', () => {
+  const input = {
+    sessionKey: 's',
+    installationId: 'i',
+    installPath: '/x',
+    cwd: '/x',
+    args: [] as string[]
+  }
+  const leftover: DbLockHolder = {
+    pid: 88,
+    source: 'restart_manager',
+    sameInstall: true,
+    name: 'python.exe',
+    runsMainPy: true,
+    ageS: 600,
+    startedMs: 1_000_000 - 540_000,
+    startToken: 'tok-88'
+  }
+  const deps = (over: Partial<UpdateLeftoverDeps> = {}): UpdateLeftoverDeps => ({
+    identify: vi.fn(async () => leftover),
+    kill: vi.fn(async () => ({ killed: true as const, exited: true, waitMs: 5 })),
+    updateQuitAt: () => 1_000_000,
+    now: () => 1_000_000 + 60_000,
+    ...over
+  })
+
+  it('kills the leftover by its start token and reports it cleared', async () => {
+    const d = deps()
+    await expect(clearUpdateLeftover(input, d)).resolves.toEqual({
+      holder: leftover,
+      cleared: true
+    })
+    expect(d.kill).toHaveBeenCalledWith(88, 'tok-88')
+  })
+
+  it.each([
+    ['no update quit', () => null],
+    ['an update quit outside the window', () => 1_000_000 - UPDATE_LEFTOVER_WINDOW_MS]
+  ])('does not probe the holder with %s', async (_label, updateQuitAt) => {
+    const d = deps({ updateQuitAt })
+    await expect(clearUpdateLeftover(input, d)).resolves.toEqual({
+      holder: null,
+      cleared: false
+    })
+    expect(d.identify).not.toHaveBeenCalled()
+    expect(d.kill).not.toHaveBeenCalled()
+  })
+
+  it('leaves a holder alone that started after the update quit', async () => {
+    const d = deps({ identify: vi.fn(async () => ({ ...leftover, startedMs: 1_000_000 + 1 })) })
+    await expect(clearUpdateLeftover(input, d)).resolves.toMatchObject({ cleared: false })
+    expect(d.kill).not.toHaveBeenCalled()
+  })
+
+  it('is not cleared when the kill is refused or the process outlives it', async () => {
+    const refused = deps({
+      kill: vi.fn(async () => ({
+        killed: false as const,
+        reason: 'mismatch' as const,
+        exited: false,
+        waitMs: 0
+      }))
+    })
+    await expect(clearUpdateLeftover(input, refused)).resolves.toMatchObject({ cleared: false })
+    const stuck = deps({
+      kill: vi.fn(async () => ({ killed: true as const, exited: false, waitMs: 5 }))
+    })
+    await expect(clearUpdateLeftover(input, stuck)).resolves.toMatchObject({ cleared: false })
+  })
+
+  it('treats a failed holder lookup as nothing to clear', async () => {
+    const d = deps({ identify: vi.fn(async () => Promise.reject(new Error('probe failed'))) })
+    await expect(clearUpdateLeftover(input, d)).resolves.toEqual({ holder: null, cleared: false })
+  })
 })
