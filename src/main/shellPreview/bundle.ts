@@ -36,6 +36,7 @@ export async function unpackShellPreview(
   try {
     const archivePath = path.join(directory, 'bundle.tar.gz')
     await writeFile(archivePath, archive, { mode: 0o600 })
+    const missing = new Set(PREVIEW_ENTRIES.map((entry) => `${entry}.html`))
     const seen = new Set<string>()
     let bytes = 0
     let invalid = false
@@ -44,6 +45,7 @@ export async function unpackShellPreview(
       strict: true,
       onReadEntry(entry) {
         const name = entry.path.replace(/^\.\//, '').replace(/\/$/, '')
+        if (entry.type === 'File') missing.delete(name)
         bytes += entry.size
         if (
           (entry.type !== 'File' && entry.type !== 'Directory') ||
@@ -61,7 +63,7 @@ export async function unpackShellPreview(
         seen.add(name.toLowerCase())
       }
     })
-    if (invalid || !PREVIEW_ENTRIES.every((entry) => seen.has(`${entry.toLowerCase()}.html`))) {
+    if (invalid || missing.size > 0) {
       throw new Error('Invalid Shell UI preview files')
     }
     await x({ file: archivePath, cwd: directory, strict: true, noChmod: true })

@@ -163,6 +163,7 @@ export class CloudSession {
   private readonly reportedRefreshFailures = new Set<string>()
 
   private authGeneration = 0
+  private grantGeneration = 0
 
   async isWorkspaceMintAllowed(workspaceId: string): Promise<boolean> {
     const grant = loadGrant()
@@ -224,6 +225,7 @@ export class CloudSession {
     this.mintBlockedUntil = 0
     this.reportedRefreshFailures.clear()
     const saved = saveGrant(tokens)
+    if (saved) this.grantGeneration += 1
     const sessionSaved = saved && !isSecureStorageUnavailable()
     if (saved && replaced !== tokens.refreshToken) this.retireGrant(replaced, origin)
     const mintScope = canMintWorkspaceTokens(tokens.accessToken)
@@ -245,6 +247,7 @@ export class CloudSession {
     const grant = loadGrant()
     const origin = loadGrantOrigin()
     this.authGeneration += 1
+    this.grantGeneration += 1
     this.switching = null
     this.mintBlockedUntil = 0
     this.loginAbort?.abort(new SignInFailure('Signed out while signing in', 'superseded'))
@@ -279,6 +282,10 @@ export class CloudSession {
 
   isSignedIn(): boolean {
     return getAuthStatus().signedIn
+  }
+
+  currentGrantGeneration(): number {
+    return this.grantGeneration
   }
 
   currentAuthGeneration(): number {

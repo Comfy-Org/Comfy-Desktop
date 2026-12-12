@@ -21,7 +21,7 @@ const publicKey =
 const preference = 'desktopShellUiPreviewOwner'
 
 let active: ShellPreview | undefined
-let pending: AbortController | undefined
+let pending: { controller: AbortController; subject: string; generation: number } | undefined
 let owner: { subject: string; generation: number } | undefined
 let sourceGeneration = 0
 
@@ -33,7 +33,7 @@ function discard(preview: ShellPreview | undefined): void {
 
 async function useBundled(clearPreference: boolean): Promise<void> {
   sourceGeneration += 1
-  pending?.abort()
+  pending?.controller.abort()
   pending = undefined
   const previous = active
   active = undefined
@@ -118,13 +118,13 @@ export async function selectShellPreview(
 ): Promise<'ready' | 'no-build' | 'unavailable'> {
   if (source !== 'bundled' && source !== 'main') return 'unavailable'
   const requestGeneration = ++sourceGeneration
-  pending?.abort()
+  pending?.controller.abort()
   const session = getCloudSession()
-  const accountGeneration = session.currentAuthGeneration()
+  const accountGeneration = session.currentGrantGeneration()
   const subject = session.currentSubject()
   const stillCurrent = () =>
     requestGeneration === sourceGeneration &&
-    session.currentAuthGeneration() === accountGeneration &&
+    session.currentGrantGeneration() === accountGeneration &&
     session.currentSubject() === subject
 
   let staged: ShellPreview | undefined
@@ -137,7 +137,7 @@ export async function selectShellPreview(
     const token = await session.getGrantAccessToken()
     if (!token || !stillCurrent()) return 'unavailable'
     const controller = new AbortController()
-    pending = controller
+    pending = { controller, subject, generation: accountGeneration }
     const version = app.getVersion()
     const url = platformEndpoint()
     url.searchParams.set('desktopVersion', version)
@@ -180,10 +180,11 @@ export async function selectShellPreview(
 export function initializeShellPreview(): void {
   cloudAuthEvents.on('changed', () => {
     const session = getCloudSession()
+    const selected = pending ?? owner
     const unchanged =
-      owner?.subject === session.currentSubject() &&
-      owner.generation === session.currentAuthGeneration()
-    if ((pending || owner) && !unchanged) {
+      selected?.subject === session.currentSubject() &&
+      selected.generation === session.currentGrantGeneration()
+    if (selected && !unchanged) {
       void useBundled(true).catch(() => {})
     }
   })

@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fixtures = vi.hoisted(() => {
-  const state = { subject: 'staff' as string | null, generation: 1, packaged: true }
+  const state = {
+    subject: 'staff' as string | null,
+    generation: 1,
+    grantGeneration: 1,
+    packaged: true
+  }
   return {
     state,
     grant: vi.fn(async () => state.subject),
@@ -33,6 +38,7 @@ vi.mock('../devplatform/session', () => ({
   getCloudSession: () => ({
     currentSubject: () => fixtures.state.subject,
     currentAuthGeneration: () => fixtures.state.generation,
+    currentGrantGeneration: () => fixtures.state.grantGeneration,
     getGrantAccessToken: fixtures.grant
   })
 }))
@@ -88,6 +94,34 @@ describe('installed shell UI source selection', () => {
     expect(await selectShellPreview('bundled')).toBe('ready')
     expect(await shellPreviewStatus()).toEqual({ source: 'bundled' })
     expect(fixtures.refreshViews).toHaveBeenLastCalledWith(undefined)
+  })
+
+  it('keeps the preview across workspace changes but drops it on a new grant', async () => {
+    fixtures.fetch.mockResolvedValueOnce(new Response('signed-bundle'))
+    const { initializeShellPreview, selectShellPreview, shellPreviewStatus } = await module()
+    initializeShellPreview()
+    expect(await selectShellPreview('main')).toBe('ready')
+    const { cloudAuthEvents } = await import('../lib/cloudAuthEvents')
+    fixtures.state.generation += 1
+    cloudAuthEvents.emit('changed')
+    expect(await shellPreviewStatus()).toMatchObject({ source: 'main' })
+    expect(fixtures.refreshViews).toHaveBeenCalledOnce()
+    expect(fixtures.setSetting).toHaveBeenCalledOnce()
+    fixtures.state.grantGeneration += 1
+    cloudAuthEvents.emit('changed')
+    expect(await shellPreviewStatus()).toEqual({ source: 'bundled' })
+  })
+
+  it('continues downloading when only the workspace changes', async () => {
+    const { initializeShellPreview, selectShellPreview } = await module()
+    const { cloudAuthEvents } = await import('../lib/cloudAuthEvents')
+    initializeShellPreview()
+    fixtures.fetch.mockImplementationOnce(async () => {
+      fixtures.state.generation += 1
+      cloudAuthEvents.emit('changed')
+      return new Response('signed-bundle')
+    })
+    expect(await selectShellPreview('main')).toBe('ready')
   })
 
   it('returns to bundled when the employee signs out', async () => {

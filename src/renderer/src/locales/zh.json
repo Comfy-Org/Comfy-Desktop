@@ -1,12 +1,12 @@
 {
   "shellPreview": {
-    "label": "Shell UI 來源",
-    "bundled": "內建",
+    "label": "Shell UI 来源",
+    "bundled": "内置",
     "main": "Platform main",
-    "refresh": "重新整理",
-    "loading": "正在切換 Shell UI…",
-    "noBuild": "此 Desktop 版本尚無預覽。",
-    "unavailable": "無法載入 Shell UI 預覽。",
+    "refresh": "刷新",
+    "loading": "正在切换 Shell UI…",
+    "noBuild": "此 Desktop 版本暂无预览。",
+    "unavailable": "无法加载 Shell UI 预览。",
     "commit": "Platform 提交版本 {commit}"
   },
   "titleBar": {

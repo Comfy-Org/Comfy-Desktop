@@ -1,5 +1,5 @@
 import { generateKeyPairSync, sign } from 'node:crypto'
-import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { c } from 'tar'
@@ -20,9 +20,15 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-async function signedPreview(extra: string[] = []): Promise<Buffer> {
-  const files = ['panel.html', 'comfyTitlePopup.html', 'comfySystemModal.html']
-  for (const file of files) await writeFile(path.join(root, file), '<main>Preview</main>')
+async function signedPreview(
+  extra: string[] = [],
+  panel = 'panel.html',
+  directory = false
+): Promise<Buffer> {
+  const files = [panel, 'comfyTitlePopup.html', 'comfySystemModal.html']
+  for (const file of files)
+    if (directory && file === panel) await mkdir(path.join(root, file))
+    else await writeFile(path.join(root, file), '<main>Preview</main>')
   await writeFile(
     path.join(root, 'preview.json'),
     JSON.stringify({ schema: 1, desktopVersion: version, platformCommit: commit })
@@ -38,6 +44,15 @@ describe('installed Desktop Shell UI preview', () => {
     const preview = await unpackShellPreview(await signedPreview(), publicPem, version, root)
     expect(preview.commit).toBe(commit)
     expect(await readFile(path.join(preview.directory, 'panel.html'), 'utf8')).toContain('Preview')
+  })
+
+  it.each([
+    ['Panel.html', false],
+    ['panel.html', true]
+  ] as const)('rejects invalid entry %s (directory %s)', async (name, directory) => {
+    await expect(
+      unpackShellPreview(await signedPreview([], name, directory), publicPem, version, root)
+    ).rejects.toThrow('Invalid Shell UI preview files')
   })
 
   it('rejects modified bundle bytes before extraction', async () => {

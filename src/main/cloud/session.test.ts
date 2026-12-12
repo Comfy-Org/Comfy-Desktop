@@ -626,12 +626,14 @@ describe('CloudSession.switchWorkspace with no browser', () => {
     browserSignInReturns(signedInResult(grantOn('wA')))
     const session = new CloudSession()
     await session.login()
+    const grantGeneration = session.currentGrantGeneration()
 
     await expect(session.switchWorkspace('wB')).resolves.toMatchObject({ workspaceId: 'wB' })
     await expect(session.switchWorkspace('wC')).resolves.toMatchObject({ workspaceId: 'wC' })
     await expect(session.switchWorkspace('wA')).resolves.toMatchObject({ workspaceId: 'wA' })
     await expect(session.switchWorkspace('wB')).resolves.toMatchObject({ workspaceId: 'wB' })
 
+    expect(session.currentGrantGeneration()).toBe(grantGeneration)
     expect(signIn).toHaveBeenCalledOnce()
     expect(mintRequests.map(({ workspaceId }) => workspaceId)).toEqual(['wB', 'wC'])
     expect(switchEvents()).toEqual([
