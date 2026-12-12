@@ -33,6 +33,7 @@ import {
   type DiscoveredStagedDownload
 } from './modelDownloadStaging'
 import { startModelTransfer, type ModelTransferHandle } from './modelDownloadTransport'
+import { SPACE_PAUSE_RETENTION_MS } from './modelDownloadSpace'
 import { ModelDownloadTelemetry, type ModelDownloadSource } from './modelDownloadTelemetry'
 import { isQuitInProgress } from './quit-state'
 import { createSpeedMeter, type SpeedMeter } from './downloadSpeed'
@@ -87,6 +88,7 @@ export interface DownloadProgress {
   totalBytes?: number
   speedBytesPerSec?: number
   etaSeconds?: number
+  needsDiskSpace?: boolean
   status: 'pending' | 'downloading' | 'paused' | 'completed' | 'error' | 'cancelled'
   error?: string
   createdAt?: number
@@ -117,6 +119,7 @@ interface PendingDownload {
   canPause?: boolean
   transport?: ModelTransferHandle | null
   suspended?: boolean
+  spacePauseTimer?: ReturnType<typeof setTimeout>
   resumeOnWake?: boolean
   attemptGen?: number
   starting?: boolean
@@ -156,6 +159,7 @@ function registerPending(pending: PendingDownload): void {
 }
 
 function unregisterPending(pending: PendingDownload): void {
+  clearTimeout(pending.spacePauseTimer)
   pendingDownloads.delete(pending.id)
   const ids = activeIdsByUrl.get(pending.url)
   if (ids) {
@@ -182,7 +186,7 @@ function findActiveByRef(ref: string): PendingDownload | undefined {
   return byUrl.length === 1 ? byUrl[0] : undefined
 }
 
-export type ModelJobErrorCode = 'checksum-mismatch' | 'existing-file-mismatch'
+export type ModelJobErrorCode = 'checksum-mismatch' | 'existing-file-mismatch' | 'disk-space'
 
 export type ModelJobOutcome =
   | { status: 'completed'; savePath: string; alreadyPresent?: boolean }
@@ -941,6 +945,24 @@ function withoutSpeed(
   return { ...progress, speedBytesPerSec: undefined, etaSeconds: undefined }
 }
 
+function scheduleSpacePauseExpiry(pending: PendingDownload, expiresAt: number): void {
+  clearTimeout(pending.spacePauseTimer)
+  const expire = (): void => {
+    if (pendingDownloads.get(pending.id) !== pending || !pending.suspended || pending.transport)
+      return
+    const remaining = expiresAt - Date.now()
+    if (remaining > 0) {
+      pending.spacePauseTimer = setTimeout(expire, Math.min(remaining, SPACE_PAUSE_RETENTION_MS))
+      pending.spacePauseTimer.unref()
+      return
+    }
+    const staged = revalidateStagedPair(pending.savePath)
+    if (staged?.meta.spacePauseExpiresAt !== expiresAt) return
+    cancelModelDownload(pending.id)
+  }
+  expire()
+}
+
 async function runModelTransport(pending: PendingDownload): Promise<void> {
   const gen = (pending.attemptGen = (pending.attemptGen ?? 0) + 1)
   pending.cancelRequested = false
@@ -1031,10 +1053,12 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
         receivedBytes: pending.lastProgress.receivedBytes,
         totalBytes: pending.lastProgress.totalBytes,
         status: 'error',
-        error: outcome.error
+        error: outcome.error,
+        needsDiskSpace: outcome.code === 'disk-space'
       })
       unregisterModelJob(pending)
       pending.settleJob?.({ status: 'error', error: outcome.error, code: outcome.code })
+      if (outcome.code === 'disk-space') downloadEvents.emit('disk-space-required', pending.id)
       break
     case 'paused':
       if (pending.cancelRequested) {
@@ -1043,6 +1067,20 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
         break
       }
       pending.suspended = true
+      if (outcome.spacePause) {
+        pending.resumeOnWake = false
+        const { receivedBytes, totalBytes, expiresAt } = outcome.spacePause
+        reportProgress({
+          ...base,
+          status: 'paused',
+          progress: totalBytes > 0 ? receivedBytes / totalBytes : 0,
+          receivedBytes,
+          totalBytes: totalBytes || undefined,
+          needsDiskSpace: true
+        })
+        scheduleSpacePauseExpiry(pending, expiresAt)
+        downloadEvents.emit('disk-space-required', pending.id)
+      }
       break
   }
 }
@@ -1989,7 +2027,12 @@ export function resumeModelDownload(ref: string): boolean {
     if (quittingModelDownloads || isQuitInProgress()) return false
     if (pending.suspended) {
       pending.suspended = false
-      reportProgress({ ...withoutSpeed(pending.lastProgress), status: 'downloading' })
+      clearTimeout(pending.spacePauseTimer)
+      reportProgress({
+        ...withoutSpeed(pending.lastProgress),
+        needsDiskSpace: undefined,
+        status: 'downloading'
+      })
       if (!pending.starting) void runModelTransport(pending)
     }
     return true
@@ -2461,6 +2504,13 @@ async function doInitializeModelDownloads(): Promise<ModelDownloadStartupSafety>
     const fresh = revalidateStagedPair(finalPath)
     if (fresh === null) continue
     const { meta, stagedBytes } = fresh
+    if (
+      meta.spacePauseExpiresAt &&
+      meta.spacePauseExpiresAt <= Date.now() &&
+      removeStagedArtifacts(finalPath)
+    ) {
+      continue
+    }
     const restoredSession = downloadSessionByName(meta.sessionName)
 
     const id = meta.jobId && !pendingDownloads.has(meta.jobId) ? meta.jobId : randomUUID()
@@ -2472,6 +2522,7 @@ async function doInitializeModelDownloads(): Promise<ModelDownloadStartupSafety>
       progress: meta.expectedSize > 0 ? Math.min(1, stagedBytes / meta.expectedSize) : 0,
       receivedBytes: stagedBytes,
       totalBytes: meta.expectedSize > 0 ? meta.expectedSize : undefined,
+      needsDiskSpace: meta.spacePauseExpiresAt ? true : undefined,
       status: 'paused'
     }
     let settleJob!: (outcome: ModelJobOutcome) => void
@@ -2514,6 +2565,7 @@ async function doInitializeModelDownloads(): Promise<ModelDownloadStartupSafety>
       destinationBaseDir: deriveDestinationBaseDir(finalPath, meta.directory)
     })
     reportProgress(progress)
+    if (meta.spacePauseExpiresAt) scheduleSpacePauseExpiry(pending, meta.spacePauseExpiresAt)
   }
   return safety
 }

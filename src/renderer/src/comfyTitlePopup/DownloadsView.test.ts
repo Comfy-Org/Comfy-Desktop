@@ -119,6 +119,7 @@ describe('comfyTitlePopup/DownloadsView', () => {
     await flushPromises()
     const item = wrapper.find('.downloads-item.is-paused')
     expect(item.exists()).toBe(true)
+    expect(item.find('.downloads-item-icon .lucide-triangle-alert').exists()).toBe(false)
     const sub = item.find('.downloads-item-sub').text()
     expect(sub).toContain('Pause')
     expect(sub).toContain('10%')

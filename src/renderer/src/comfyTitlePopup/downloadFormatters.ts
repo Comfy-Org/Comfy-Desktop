@@ -11,6 +11,7 @@ export interface DownloadFormatInput {
   etaSeconds?: number
   status: 'pending' | 'downloading' | 'paused' | 'completed' | 'error' | 'cancelled'
   error?: string
+  needsDiskSpace?: boolean
 }
 
 export function fileLabel(d: Pick<DownloadFormatInput, 'filename' | 'directory'>): string {
@@ -68,6 +69,7 @@ export function statusLine(
       return parts.join(' · ')
     }
     case 'paused':
+      if (d.needsDiskSpace) return t('downloadsPopup.freeSpaceToResume')
       return t('downloadsPopup.statusPaused', { progress: bytesSoFar(d, t) ?? `${pct}%` })
     case 'completed':
       return opts.completedShowsSize && d.totalBytes
@@ -121,6 +123,7 @@ export function modalSubtitle(d: ModalFormatInput, t: Translator, now = Date.now
       return parts.join(' · ')
     }
     case 'paused': {
+      if (d.needsDiskSpace) return t('downloadsPopup.freeSpaceToResume')
       const parts = [t('downloadsPopup.statusPaused', { progress: `${pct}%` })]
       if (d.totalBytes && d.totalBytes > 0 && d.receivedBytes != null) {
         parts.push(`${formatBytes(d.receivedBytes)} / ${formatBytes(d.totalBytes)}`)

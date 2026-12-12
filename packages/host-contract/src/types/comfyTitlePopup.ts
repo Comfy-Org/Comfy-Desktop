@@ -121,6 +121,7 @@ export interface PopupDownloadEntry {
   totalBytes?: number
   speedBytesPerSec?: number
   etaSeconds?: number
+  needsDiskSpace?: boolean
   status: 'pending' | 'downloading' | 'paused' | 'completed' | 'error' | 'cancelled'
   error?: string
   createdAt?: number
