@@ -19,7 +19,7 @@ function gitIn(cwd: string, args: string[]): string {
     env: {
       ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
       GIT_CONFIG_NOSYSTEM: '1',
-      GIT_CONFIG_GLOBAL: os.devNull,
+      GIT_CONFIG_GLOBAL: path.join(cwd, '.gitconfig'),
       GIT_AUTHOR_NAME: 'E2E Test',
       GIT_AUTHOR_EMAIL: 'e2e@example.com',
       GIT_COMMITTER_NAME: 'E2E Test',
