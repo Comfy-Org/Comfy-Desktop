@@ -9,13 +9,10 @@ interface LocaleInfo {
   label: string
 }
 
-const localeFiles = import.meta.glob<Messages>(
-  '../../../node_modules/@comfyorg/shell-ui/locales/*.json',
-  {
-    eager: true,
-    import: 'default'
-  }
-)
+const localeFiles = import.meta.glob<Messages>('@locales/*.json', {
+  eager: true,
+  import: 'default'
+})
 const desktopLocales = import.meta.glob<Messages>('../../renderer/src/locales/*.json', {
   eager: true,
   import: 'default'

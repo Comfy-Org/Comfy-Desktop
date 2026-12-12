@@ -43,6 +43,7 @@ export default defineConfig([
       'node_modules/*',
       '.claude/**',
       '.worktrees/**',
+      '.shell-ui-preview/**',
       'packages/comfyui-desktop-bridge-types/*.d.ts'
     ]
   },

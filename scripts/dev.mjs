@@ -17,10 +17,18 @@ import {
   ensureLinuxDevEntry,
   removeLinuxDevEntry
 } from './dev-app/linuxEntry.mjs'
+import { selectShellUi, SHELL_UI_ROOT_ENV } from './dev-app/shellUi.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const ELECTRON_VITE_ARGS = process.argv.slice(2)
-const SANDBOX_OFF = await devSandboxOff(process.env, ELECTRON_VITE_ARGS, ROOT)
+let selection
+try {
+  selection = selectShellUi(process.argv.slice(2), ROOT)
+} catch (error) {
+  console.error(error.message)
+  process.exit(1)
+}
+const { viteArgs, shellUiRoot } = selection
+const SANDBOX_OFF = await devSandboxOff(process.env, viteArgs, ROOT)
 
 function warn(message) {
   console.warn(`\n\x1b[33m⚠ ${message}\x1b[0m\n`)
@@ -76,10 +84,15 @@ function electronViteCli() {
   return path.join(path.dirname(packageJson), bin['electron-vite'])
 }
 
-const child = spawn(process.execPath, [electronViteCli(), 'dev', ...ELECTRON_VITE_ARGS], {
+const child = spawn(process.execPath, [electronViteCli(), 'dev', ...viteArgs], {
   cwd: ROOT,
   stdio: 'inherit',
-  env: { ...process.env, ...(SANDBOX_OFF ? { NO_SANDBOX: '1' } : {}), ...devAppEnv() }
+  env: {
+    ...process.env,
+    [SHELL_UI_ROOT_ENV]: shellUiRoot,
+    ...(SANDBOX_OFF ? { NO_SANDBOX: '1' } : {}),
+    ...devAppEnv()
+  }
 })
 const FORWARDED_SIGNALS =
   process.platform === 'win32' ? ['SIGINT', 'SIGTERM'] : ['SIGINT', 'SIGTERM', 'SIGHUP']

@@ -2,7 +2,7 @@ import { createRequire } from 'module'
 import { dirname, resolve } from 'path'
 import { readFileSync } from 'node:fs'
 import { normalizePath } from 'vite'
-import type { Plugin } from 'vite'
+import type { Plugin, UserConfig } from 'vite'
 import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import { desktopFont } from './scripts/desktop-font.mjs'
@@ -20,18 +20,16 @@ const { resolveDatadogReleaseVersion, resolveDatadogService } =
     resolveDatadogService: (env?: NodeJS.ProcessEnv) => string
   }
 
-const rendererRoot = dirname(require.resolve('@comfyorg/shell-ui/renderer/panel.html'))
-const localesRoot = dirname(require.resolve('@comfyorg/shell-ui/locales/en.json'))
 const desktopRendererRoot = resolve(__dirname, 'src/renderer')
-const sharedEntries = new Map(
-  ['panel.html', 'comfySystemModal.html'].map((name) => [
-    normalizePath(resolve(desktopRendererRoot, name)),
-    resolve(rendererRoot, name)
-  ])
-)
 const HOST_CONTRACT = '@comfyorg/desktop-host-contract'
 
-function sharedRendererHtml(): Plugin {
+function sharedRendererHtml(rendererRoot: string): Plugin {
+  const sharedEntries = new Map(
+    ['panel.html', 'comfySystemModal.html'].map((name) => [
+      normalizePath(resolve(desktopRendererRoot, name)),
+      resolve(rendererRoot, name)
+    ])
+  )
   const readEntry = (file: string) =>
     readFileSync(file, 'utf8').replace('src="/src/', 'src="/@shell-src/')
 
@@ -100,8 +98,15 @@ const config = defineConfig({
         }
       }
     }
-  },
-  renderer: {
+  }
+})
+
+function rendererConfig(
+  rendererRoot: string,
+  localesRoot: string,
+  platformPreview: boolean
+): UserConfig {
+  return {
     root: desktopRendererRoot,
     publicDir: resolve(rendererRoot, 'public'),
     server: { fs: { allow: [rendererRoot, resolve(rendererRoot, '..'), __dirname] } },
@@ -122,17 +127,25 @@ const config = defineConfig({
       }
     },
     resolve: {
+      dedupe: platformPreview ? ['vue', 'pinia', 'vue-i18n'] : [],
       alias: {
         '@renderer': resolve(rendererRoot, 'src'),
         '/@shell-src': resolve(rendererRoot, 'src'),
         '@locales': localesRoot
       }
     },
-    plugins: [sharedRendererHtml(), vue(), tailwindcss(), desktopFont()]
+    plugins: [sharedRendererHtml(rendererRoot), vue(), tailwindcss(), desktopFont()]
   }
-})
+}
 
 export default defineConfig(({ command, mode }) => {
+  const shellUiRoot = command === 'serve' && process.env.COMFY_DESKTOP_DEV_SHELL_UI_ROOT
+  const rendererRoot = shellUiRoot
+    ? resolve(shellUiRoot, 'renderer')
+    : dirname(require.resolve('@comfyorg/shell-ui/renderer/panel.html'))
+  const localesRoot = shellUiRoot
+    ? resolve(shellUiRoot, 'locales')
+    : dirname(require.resolve('@comfyorg/shell-ui/locales/en.json'))
   const previewOrigin =
     command === 'build'
       ? stagingCloudPreviewOrigin(mode, process.env.COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN)
@@ -147,8 +160,10 @@ export default defineConfig(({ command, mode }) => {
   )
   return {
     ...config,
+    renderer: rendererConfig(rendererRoot, localesRoot, Boolean(shellUiRoot)),
     main: {
       ...config.main,
+      resolve: { alias: { '@locales': localesRoot } },
       define: {
         __STAGING_CLOUD_PREVIEW_ORIGIN__: JSON.stringify(previewOrigin),
         __STAGING_PREVIEW_PLATFORM_API_ORIGIN__: JSON.stringify(platformApiOrigin),

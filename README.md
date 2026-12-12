@@ -140,6 +140,22 @@ At runtime the main process picks a git backend in priority order ([`src/main/li
 
 </details>
 
+### Switch shell UI sources in Desktop Dev
+
+Configure GitHub SSH access to the Platform repository with your company account. From an
+initialized Desktop checkout, close Desktop Dev before switching sources.
+
+```sh
+pnpm run dev --shell-ui=main       # fetch Platform main and launch it in Desktop
+pnpm run dev --shell-ui=published  # launch with Desktop's published package pin
+```
+
+The first command creates a dedicated checkout in `.shell-ui-preview/`, installs the shell UI
+dependencies with Platform's Node and pnpm versions, and prints the Platform commit. Run it again
+to fetch the latest `main`. The regular `pnpm run dev` command and Desktop release builds use the
+published package installation. If you previously used `pnpm link`, restore the checked-in package
+manifest and lockfile and run `pnpm install --frozen-lockfile` before selecting `published`.
+
 ### Preview a screen without Electron
 
 ```bash
