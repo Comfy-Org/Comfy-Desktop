@@ -439,6 +439,17 @@ describe('telemetry.bucketError', () => {
       'source_missing'
     ],
     ['source_missing', 'source_missing'],
+    ['Access is denied', 'permissions'],
+    [
+      'macOS denied access to "/Users/example/ComfyUI". Please grant access, then retry.',
+      'permissions'
+    ],
+    ['PollingTimeoutError: Polling aborted due to error: Polling timed out', 'timeout'],
+    ['requests.exceptions.ReadTimeout: read timed out', 'timeout'],
+    ['workspace not found', 'other'],
+    ['Access token expired', 'other'],
+    ['prefetch skipped for filepath', 'other'],
+    ['Aborted (core dumped)', 'other'],
     ['something blew up', 'other'],
     ['this is just a sentence', 'other'],
     ['', 'unknown']
@@ -448,6 +459,28 @@ describe('telemetry.bucketError', () => {
 
   it('accepts Error instances', () => {
     expect(telemetry.bucketError(new Error('connection timeout'))).toBe('timeout')
+  })
+
+  it('buckets aborted operations as cancelled', () => {
+    const controller = new AbortController()
+    controller.abort()
+    const named = Object.assign(new Error('Flow stopped'), { name: 'AbortError' })
+    expect(telemetry.bucketError(controller.signal.reason)).toBe('cancelled')
+    expect(telemetry.bucketError(named)).toBe('cancelled')
+  })
+
+  it('buckets denied access as permissions', () => {
+    expect(
+      telemetry.bucketError(
+        "UnauthorizedAccessException: Access to the path 'C:\\ComfyUI' is denied."
+      )
+    ).toBe('permissions')
+    expect(telemetry.bucketError('Access\nis denied')).toBe('permissions')
+    expect(telemetry.bucketError("Denied\naccess to '/models'")).toBe('permissions')
+    expect(telemetry.bucketError('Denied: access to the model folder')).toBe('permissions')
+    expect(telemetry.bucketError({ code: 'ERR_ACCESS_DENIED', message: 'blocked' })).toBe(
+      'permissions'
+    )
   })
 
   it('uses messages from serialized error objects', () => {
