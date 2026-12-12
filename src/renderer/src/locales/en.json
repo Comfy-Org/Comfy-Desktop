@@ -1,4 +1,14 @@
 {
+  "shellPreview": {
+    "label": "Shell UI source",
+    "bundled": "Bundled",
+    "main": "Platform main",
+    "refresh": "Refresh",
+    "loading": "Switching shell UI…",
+    "noBuild": "No preview is available for this Desktop version.",
+    "unavailable": "Could not load the shell UI preview.",
+    "commit": "Platform commit {commit}"
+  },
   "titleBar": {
     "panelComfy": "ComfyUI",
     "panelInstallSettings": "Build settings",

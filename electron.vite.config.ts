@@ -150,6 +150,9 @@ export default defineConfig(({ command, mode }) => {
     main: {
       ...config.main,
       define: {
+        __DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY__: JSON.stringify(
+          process.env.COMFY_DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY || ''
+        ),
         __STAGING_CLOUD_PREVIEW_ORIGIN__: JSON.stringify(previewOrigin),
         __STAGING_PREVIEW_PLATFORM_API_ORIGIN__: JSON.stringify(platformApiOrigin),
         __STAGING_PREVIEW_PLATFORM_WEB_ORIGIN__: JSON.stringify(platformWebOrigin)

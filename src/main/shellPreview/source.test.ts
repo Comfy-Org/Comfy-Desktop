@@ -1,0 +1,113 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const fixtures = vi.hoisted(() => {
+  const state = { subject: 'staff' as string | null, generation: 1, packaged: true }
+  return {
+    state,
+    grant: vi.fn(async () => state.subject),
+    refreshViews: vi.fn(async () => {}),
+    unpack: vi.fn(async () => ({ directory: '/fixture/shell/renderer', commit: 'd'.repeat(40) })),
+    getSetting: vi.fn(),
+    setSetting: vi.fn(),
+    fetch: vi.fn<typeof fetch>()
+  }
+})
+
+vi.mock('electron', () => ({
+  app: {
+    get isPackaged() {
+      return fixtures.state.packaged
+    },
+    getVersion: () => '1.2.6',
+    once: vi.fn()
+  }
+}))
+vi.mock('../cloud/claims', () => ({
+  identityOf: (token: string) => ({
+    email: token === 'staff' ? 'employee@comfy.org' : 'guest@example.com'
+  }),
+  signInProviderOf: () => 'google.com'
+}))
+vi.mock('../devplatform/config', () => ({ PLATFORM_WEB_BASE_URL: 'https://platform.comfy.org' }))
+vi.mock('../devplatform/session', () => ({
+  getCloudSession: () => ({
+    currentSubject: () => fixtures.state.subject,
+    currentAuthGeneration: () => fixtures.state.generation,
+    getGrantAccessToken: fixtures.grant
+  })
+}))
+vi.mock('../lib/paths', () => ({ cacheDir: () => '/fixture/cache' }))
+vi.mock('../settings', () => ({ get: fixtures.getSetting, set: fixtures.setSetting }))
+vi.mock('node:fs/promises', () => ({ rm: vi.fn(async () => {}) }))
+vi.mock('./bundle', () => ({ MAX_PREVIEW_BYTES: 1024, unpackShellPreview: fixtures.unpack }))
+vi.mock('./renderer', () => ({ changeShellRenderer: fixtures.refreshViews }))
+
+const module = () => import('./source')
+
+beforeEach(() => {
+  vi.resetModules()
+  vi.clearAllMocks()
+  vi.stubGlobal('__DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY__', 'fixture-key')
+  vi.stubGlobal('fetch', fixtures.fetch)
+  fixtures.fetch.mockReset()
+  fixtures.state.subject = 'staff'
+  fixtures.state.generation = 1
+  fixtures.state.packaged = true
+})
+
+describe('installed shell UI source selection', () => {
+  it.each(['guest', null])('blocks changing source for account %s', async (account) => {
+    fixtures.state.subject = account
+    const { selectShellPreview, shellPreviewStatus } = await module()
+    expect(await shellPreviewStatus()).toBeNull()
+    expect(await selectShellPreview('main')).toBe('unavailable')
+    expect(fixtures.fetch).not.toHaveBeenCalled()
+  })
+
+  it('downloads the exact version via the Platform API and switches back to bundled', async () => {
+    const asset = 'https://release-assets.githubusercontent.com/preview.bundle'
+    fixtures.fetch
+      .mockResolvedValueOnce(Response.redirect(asset))
+      .mockResolvedValueOnce(new Response('signed-bundle'))
+    const { selectShellPreview, shellPreviewStatus } = await module()
+
+    expect(await selectShellPreview('main')).toBe('ready')
+    expect(await shellPreviewStatus()).toEqual({ source: 'main', commit: 'd'.repeat(40) })
+    expect(fixtures.fetch.mock.calls[0]?.[0].toString()).toBe(
+      'https://platform.comfy.org/api/desktop/shell-ui?desktopVersion=1.2.6'
+    )
+    expect(fixtures.fetch.mock.calls[0]?.[1]?.headers).toEqual({ Authorization: 'Bearer staff' })
+    expect(fixtures.fetch.mock.calls[1]?.[0].toString()).toBe(asset)
+    expect(fixtures.fetch.mock.calls[1]?.[1]?.headers).toBeUndefined()
+    expect(fixtures.unpack).toHaveBeenCalledWith(
+      Buffer.from('signed-bundle'),
+      'fixture-key',
+      '1.2.6',
+      '/fixture/cache/shell-ui-preview'
+    )
+    expect(await selectShellPreview('bundled')).toBe('ready')
+    expect(await shellPreviewStatus()).toEqual({ source: 'bundled' })
+    expect(fixtures.refreshViews).toHaveBeenLastCalledWith(undefined)
+  })
+
+  it('returns to bundled when the employee signs out', async () => {
+    fixtures.fetch.mockResolvedValueOnce(new Response('signed-bundle'))
+    const { initializeShellPreview, selectShellPreview, shellPreviewStatus } = await module()
+    initializeShellPreview()
+    expect(await selectShellPreview('main')).toBe('ready')
+    fixtures.state.subject = null
+    fixtures.state.generation += 1
+    const { cloudAuthEvents } = await import('../lib/cloudAuthEvents')
+    cloudAuthEvents.emit('changed')
+    expect(await shellPreviewStatus()).toBeNull()
+    expect(fixtures.refreshViews).toHaveBeenLastCalledWith(undefined)
+  })
+
+  it('keeps the bundled UI when no compatible build is available', async () => {
+    fixtures.fetch.mockResolvedValueOnce(new Response(null, { status: 404 }))
+    const { selectShellPreview, shellPreviewStatus } = await module()
+    expect(await selectShellPreview('main')).toBe('no-build')
+    expect(await shellPreviewStatus()).toEqual({ source: 'bundled' })
+    expect(fixtures.refreshViews).not.toHaveBeenCalled()
+  })
+})
