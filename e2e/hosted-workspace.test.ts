@@ -674,7 +674,8 @@ for (const failure of ['readiness timeout', 'crashed'] as const) {
   test(`hosted Home recovers from ${failure} @macos @windows`, async () => {
     const server = await serve((_req, res) => {
       res.setHeader('content-type', 'text/html')
-      res.end('<main>Workspace</main>')
+      const ready = failure === 'crashed' ? '<script>comfyDesktopHost.panelReady()</script>' : ''
+      res.end(`<main>Workspace</main>${ready}`)
     })
     const url = server.origin + '/'
     try {
@@ -682,7 +683,6 @@ for (const failure of ['readiness timeout', 'crashed'] as const) {
       try {
         const id = await waitForWebContents(application, url)
         if (failure === 'crashed') {
-          await new WebContentsPage(application, url).evaluate('comfyDesktopHost.panelReady()')
           await expect.poll(() => visiblePanel(application, url)).toBe(url)
           await application.evaluate(
             ({ webContents }, id) => webContents.fromId(id)!.forcefullyCrashRenderer(),
