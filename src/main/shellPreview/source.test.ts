@@ -50,6 +50,10 @@ vi.mock('./renderer', () => ({ changeShellRenderer: fixtures.refreshViews }))
 
 const module = () => import('./source')
 
+function failWrite(): never {
+  throw new Error('disk full')
+}
+
 beforeEach(() => {
   vi.resetModules()
   vi.clearAllMocks()
@@ -163,32 +167,43 @@ describe('installed shell UI source selection', () => {
     expect(await selectShellPreview('main')).toBe('ready')
   })
 
-  it('forgets a saved choice on sign-out after startup finds no build', async () => {
-    fixtures.getSetting.mockReturnValue('staff')
-    onTestFinished(() => {
-      fixtures.getSetting.mockReset()
-    })
-    fixtures.fetch.mockResolvedValueOnce(new Response(null, { status: 404 }))
-    const { initializeShellPreview } = await module()
-    const { cloudAuthEvents } = await import('../lib/cloudAuthEvents')
-    initializeShellPreview()
-    await vi.waitFor(() => expect(fixtures.fetch).toHaveBeenCalledOnce())
-    fixtures.state.generation += 1
-    cloudAuthEvents.emit('changed')
-    expect(fixtures.setSetting).not.toHaveBeenCalled()
-    fixtures.state.subject = null
-    cloudAuthEvents.emit('changed')
-    expect(fixtures.setSetting).toHaveBeenCalledWith('desktopShellUiPreviewOwner', undefined)
-  })
+  it.each([true, false])(
+    'signs out after no build when preference writes succeed = %s',
+    async (writable) => {
+      fixtures.getSetting.mockReturnValue('staff')
+      onTestFinished(() => {
+        fixtures.getSetting.mockReset()
+      })
+      fixtures.fetch.mockResolvedValueOnce(new Response(null, { status: 404 }))
+      const { initializeShellPreview } = await module()
+      const { cloudAuthEvents } = await import('../lib/cloudAuthEvents')
+      initializeShellPreview()
+      await vi.waitFor(() => expect(fixtures.fetch).toHaveBeenCalledOnce())
+      fixtures.state.generation += 1
+      cloudAuthEvents.emit('changed')
+      expect(fixtures.setSetting).not.toHaveBeenCalled()
+      if (!writable) fixtures.setSetting.mockImplementationOnce(failWrite)
+      fixtures.state.subject = null
+      const signedOut = vi.fn()
+      cloudAuthEvents.once('changed', signedOut)
+      cloudAuthEvents.emit('changed')
+      expect(signedOut).toHaveBeenCalledOnce()
+      expect(fixtures.setSetting).toHaveBeenCalledWith('desktopShellUiPreviewOwner', undefined)
+    }
+  )
 
-  it('restores the bundled renderer even when clearing the saved choice fails', async () => {
+  it('switches to main and back to bundled even when both preference writes fail', async () => {
     fixtures.fetch.mockResolvedValueOnce(new Response('signed-bundle'))
     const { selectShellPreview, shellPreviewStatus } = await module()
+    fixtures.setSetting.mockImplementationOnce(failWrite).mockImplementationOnce(failWrite)
     expect(await selectShellPreview('main')).toBe('ready')
-    fixtures.setSetting.mockImplementationOnce(() => {
-      throw new Error('disk full')
-    })
+    expect(fixtures.refreshViews).toHaveBeenLastCalledWith(
+      '/fixture/shell/renderer',
+      expect.any(Function)
+    )
+    expect(await shellPreviewStatus()).toEqual({ source: 'main', commit: 'd'.repeat(40) })
     expect(await selectShellPreview('bundled')).toBe('ready')
+    expect(fixtures.setSetting).toHaveBeenCalledTimes(2)
     expect(fixtures.refreshViews).toHaveBeenLastCalledWith(undefined)
     expect(await shellPreviewStatus()).toEqual({ source: 'bundled' })
   })
