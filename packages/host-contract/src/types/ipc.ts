@@ -209,6 +209,7 @@ export type CreditBalanceState =
   | { status: 'signed_out' }
   | { status: 'loading' }
   | { status: 'ready'; cents: number }
+  | { status: 'restricted' }
   | { status: 'error' }
 
 export interface Installation {
