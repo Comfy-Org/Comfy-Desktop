@@ -33,3 +33,7 @@ export function refreshCreditBalanceAfterRun(): void {
 export function registerCreditBalanceHandlers(): void {
   ipcMain.handle('credit-balance:refresh', () => creditBalance.refresh())
 }
+
+export function refreshCreditBalanceOnRunFinished(): void {
+  void creditBalance.refresh(true)
+}

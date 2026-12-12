@@ -55,7 +55,8 @@ vi.mock('../host/registry', () => ({
   }
 }))
 vi.mock('../lib/ipc/registerCreditBalanceHandlers', () => ({
-  refreshCreditBalanceAfterRun: vi.fn()
+  refreshCreditBalanceAfterRun: vi.fn(),
+  refreshCreditBalanceOnRunFinished: vi.fn()
 }))
 vi.mock('../lib/comfyDownloadManager', () => ({
   attachSessionDownloadHandler: mocks.attachDownloads

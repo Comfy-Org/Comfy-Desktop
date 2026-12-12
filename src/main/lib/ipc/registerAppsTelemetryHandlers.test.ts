@@ -13,11 +13,13 @@ const mocks = vi.hoisted(() => ({
   page: { appId: 'remove-background', document: 1 } as LoadedPage | null,
   whileAuthorizing: () => {},
   capture: vi.fn<(event: string, properties: unknown) => boolean>(() => true),
-  refreshCreditBalanceAfterRun: vi.fn()
+  refreshCreditBalanceAfterRun: vi.fn(),
+  refreshCreditBalanceOnRunFinished: vi.fn()
 }))
 
 vi.mock('./registerCreditBalanceHandlers', () => ({
-  refreshCreditBalanceAfterRun: mocks.refreshCreditBalanceAfterRun
+  refreshCreditBalanceAfterRun: mocks.refreshCreditBalanceAfterRun,
+  refreshCreditBalanceOnRunFinished: mocks.refreshCreditBalanceOnRunFinished
 }))
 
 vi.mock('electron', () => ({
@@ -53,6 +55,7 @@ import {
 
 const EVENT = { sender: {}, senderFrame: {} } as unknown as Electron.IpcMainEvent
 const RUN = { name: 'run_started', props: { where: 'cloud' } }
+const CLOUD_RUN_FINISHED = { name: 'run_finished', props: { where: 'cloud', outcome: 'success' } }
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -201,6 +204,48 @@ describe('the credit balance after a run', () => {
     await trackFromAppsPage(EVENT, RUN)
 
     expect(mocks.refreshCreditBalanceAfterRun).not.toHaveBeenCalled()
+  })
+
+  it.each(['success', 'failed', 'cancelled'])(
+    'asks for an immediate balance refetch when a Comfy Cloud run finishes with %s',
+    async (outcome) => {
+      await trackFromAppsPage(EVENT, { name: 'run_finished', props: { where: 'cloud', outcome } })
+
+      expect(mocks.refreshCreditBalanceOnRunFinished).toHaveBeenCalledOnce()
+      expect(mocks.refreshCreditBalanceAfterRun).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    [
+      'a local run_finished event',
+      { name: 'run_finished', props: { where: 'local', outcome: 'success' } }
+    ],
+    [
+      'a run_finished event without where cloud',
+      { name: 'run_finished', props: { outcome: 'success' } }
+    ],
+    ['another event', { name: 'click', props: { where: 'cloud' } }]
+  ])('asks for no immediate refetch for %s', async (_what, payload) => {
+    await trackFromAppsPage(EVENT, payload)
+
+    expect(mocks.refreshCreditBalanceOnRunFinished).not.toHaveBeenCalled()
+  })
+
+  it('asks for the run-finished refetch even when telemetry does not send the event', async () => {
+    mocks.capture.mockReturnValue(false)
+
+    expect(await trackFromAppsPage(EVENT, CLOUD_RUN_FINISHED)).toBe(false)
+
+    expect(mocks.refreshCreditBalanceOnRunFinished).toHaveBeenCalledOnce()
+  })
+
+  it('asks for no run-finished refetch for an event Desktop refused', async () => {
+    mocks.isAppsPage = false
+
+    await trackFromAppsPage(EVENT, CLOUD_RUN_FINISHED)
+
+    expect(mocks.refreshCreditBalanceOnRunFinished).not.toHaveBeenCalled()
   })
 })
 
