@@ -60,6 +60,18 @@ export function holdsWebSessionScope(accessToken: string): boolean {
   return holdsScope(accessToken, WEB_SESSION_SCOPE)
 }
 
+export function isCurrentWebSessionToken(token: string): boolean {
+  const { iat, exp } = decodeJwtPayload(token) ?? {}
+  const now = Date.now() / 1000
+  return (
+    typeof iat === 'number' &&
+    typeof exp === 'number' &&
+    iat <= now &&
+    now < exp &&
+    exp - iat <= 3600
+  )
+}
+
 export function lifetimeSecondsOf(accessToken: string): number | null {
   const { iat, exp } = decodeJwtPayload(accessToken) ?? {}
   if (typeof iat !== 'number' || typeof exp !== 'number') return null

@@ -234,6 +234,8 @@ On Linux the app follows the [XDG Base Directory Specification](https://specific
 <details>
 <summary><b>Reset / clean install</b></summary>
 
+To reset only hosted Home, quit Desktop and launch it once with `--reset-hosted-workspace-cache`. Desktop removes the hosted service worker, Cache Storage, and HTTP cache before opening a window. The next online visit can install a fresh worker.
+
 If a manual update leaves the app broken (no styling, dead dropdowns — usually a stale Chromium profile), the [`scripts/reset-*`](scripts/) helpers clear the regular Desktop profile. They **prompt before deleting** and **do not touch** your `~/ComfyUI-Installs`.
 
 For a staging preview, quit Desktop and rename just the affected host folder to keep a backup. Find it under `<Electron userData>-cloud-previews/<preview-host>`, using the Dev or Production path above for `<Electron userData>` as appropriate. Launch again to create a clean profile. On Linux this sibling of Electron's config directory also holds the preview's data, cache, and state instead of the regular XDG paths. It can contain local installations, so keep the backup if you need those files. The reset scripts target the regular Desktop data directories.

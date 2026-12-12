@@ -69,6 +69,7 @@ import {
 import { ensureSystemModal } from '../popups/systemModal'
 import { hideTitlePopupForParent, prewarmTitlePopup } from '../popups/titlePopup'
 import { destroyPanelView, ensurePanelView } from './panelView'
+import { layoutHostedWorkspace } from './hostedWorkspace'
 import { expectedPartitionFor } from './partition'
 import {
   comfyWindows,
@@ -483,9 +484,15 @@ export function createHostWindow(opts: CreateHostWindowOpts): CreateHostWindowRe
     const mode = entry ? computeBodyMode(entry) : 'comfy'
     const isOverlayMode = mode === 'feedback'
     const showPanel = mode !== 'comfy' && !(isOverlayMode && entry?.pendingOverlayReveal)
+    const showHosted = entry
+      ? layoutHostedWorkspace(
+          entry,
+          mode === 'chooser' && entry.installationId === null ? bodyRect : null
+        )
+      : false
     if (showPanel && entry?.panelView) {
       entry.panelView.setBounds(bodyRect)
-      entry.panelView.setVisible(true)
+      entry.panelView.setVisible(!showHosted)
       if (isOverlayMode) {
         activeComfyView.setBounds(bodyRect)
         activeComfyView.setVisible(true)
