@@ -622,6 +622,15 @@ test('deploy restores hosted Home through a hanging proxy @macos @windows', asyn
         }
       )
       .toBe(true)
+    const id = await waitForWebContents(running.application, url)
+    await running.application.evaluate(
+      async ({ webContents }, { id, url }) => {
+        await webContents.fromId(id)!.loadURL(url)
+      },
+      { id, url }
+    )
+    await expect.poll(() => visiblePanel(running!.application, url)).toBe(url)
+    expect(await online.evaluate('!!navigator.serviceWorker.controller')).toBe(true)
     await running.cleanup()
     running = undefined
     const start = Date.now()
