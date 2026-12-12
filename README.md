@@ -140,23 +140,19 @@ At runtime the main process picks a git backend in priority order ([`src/main/li
 
 </details>
 
-### Preview a local Platform build in installed Desktop
+### Use a local Platform checkout in Desktop Dev
 
-In a separate Desktop checkout, check out the release tag for the installed app and
-install its dependencies. In your sibling Platform checkout, pull `main` using your
-GitHub account and install its dependencies using Platform's Node and pnpm versions.
-
-From the Desktop checkout:
+Check out `platform` next to Comfy-Desktop and install each repo's dependencies
+with its own Node and pnpm versions. Run these commands from the Desktop checkout.
 
 ```sh
-pnpm link ../platform/packages/shell-ui
-pnpm run build
+pnpm run dev --platform-shell-ui   # Load shell-ui from the sibling Platform checkout
+pnpm run dev                       # Load Desktop's published package pin
 ```
 
-In the installed app, sign in with your `@comfy.org` account. Open **Settings**,
-choose **Local Platform** under **Shell UI source**, and select the Desktop checkout
-you built. Choose **Bundled** before rebuilding the local checkout. Desktop also
-returns to Bundled on sign-out, a preview load failure, or the next launch.
+If the Platform checkout lives elsewhere, set `COMFY_PLATFORM_REPO` to its path
+before running the opt-in command. Desktop Dev loads the current checkout, including
+local edits. Release builds use the pinned package.
 
 ### Preview a screen without Electron
 
@@ -168,7 +164,7 @@ pnpm run preview:shots --scenario first-use --platform win32 --size 800x563
 
 The preview mounts the real `PanelApp` in a browser against a fake of the preload bridge, so a screen can be opened by URL (`?scenario=home&platform=win32`) and edits hot-reload. `--platform` takes `darwin`, `win32` or `linux` and can be repeated, as can `--scenario`.
 
-The preview uses the shared panel and locales from the exact `@comfyorg/shell-ui` version in `package.json`. Desktop owns the title bar, popup and tooltip entries in `src/renderer` and supplies the host contract from `packages/host-contract`. For shared UI development, install each sibling checkout with its own pnpm, run `pnpm link ../platform/packages/shell-ui` from Desktop, and start the native dev app. Keep the published pin and lockfile in the adoption PR.
+The preview uses the shared panel and locales from the exact `@comfyorg/shell-ui` version in `package.json`. Desktop owns the title bar, popup and tooltip entries in `src/renderer` and supplies the host contract from `packages/host-contract`. For shared UI development, install each sibling checkout with its own pnpm, run `pnpm link ../platform/packages/shell-ui` from Desktop, and run the browser preview. Keep the published pin and lockfile in the adoption PR.
 
 `pnpm test` loads every scenario on all three platforms and fails on a screen that does not draw or logs an error.
 

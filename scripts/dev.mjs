@@ -19,7 +19,21 @@ import {
 } from './dev-app/linuxEntry.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const ELECTRON_VITE_ARGS = process.argv.slice(2)
+const PLATFORM_SHELL_UI_ARG = '--platform-shell-ui'
+const args = process.argv.slice(2)
+const separator = args.indexOf('--')
+const viteOptions = separator === -1 ? args : args.slice(0, separator)
+const ELECTRON_VITE_ARGS = [
+  ...viteOptions.filter((arg) => arg !== PLATFORM_SHELL_UI_ARG),
+  ...args.slice(viteOptions.length)
+]
+const localShellUi = viteOptions.includes(PLATFORM_SHELL_UI_ARG)
+  ? path.resolve(
+      ROOT,
+      process.env.COMFY_PLATFORM_REPO?.trim() || '../platform',
+      'packages/shell-ui'
+    )
+  : ''
 const SANDBOX_OFF = await devSandboxOff(process.env, ELECTRON_VITE_ARGS, ROOT)
 
 function warn(message) {
@@ -79,7 +93,12 @@ function electronViteCli() {
 const child = spawn(process.execPath, [electronViteCli(), 'dev', ...ELECTRON_VITE_ARGS], {
   cwd: ROOT,
   stdio: 'inherit',
-  env: { ...process.env, ...(SANDBOX_OFF ? { NO_SANDBOX: '1' } : {}), ...devAppEnv() }
+  env: {
+    ...process.env,
+    COMFY_DESKTOP_DEV_SHELL_UI_ROOT: localShellUi,
+    ...(SANDBOX_OFF ? { NO_SANDBOX: '1' } : {}),
+    ...devAppEnv()
+  }
 })
 const FORWARDED_SIGNALS =
   process.platform === 'win32' ? ['SIGINT', 'SIGTERM'] : ['SIGINT', 'SIGTERM', 'SIGHUP']

@@ -6,7 +6,6 @@ import DownloadsFullView from './DownloadsFullView.vue'
 import InstancePickerView from '@renderer/comfyTitlePopup/InstancePickerView.vue'
 import GlobalSettingsView from '@renderer/comfyTitlePopup/GlobalSettingsView.vue'
 import RunOverviewView from './RunOverviewView.vue'
-import ShellPreviewSettings from './ShellPreviewSettings.vue'
 import ModalDialog from '@renderer/components/ModalDialog.vue'
 import DialogHost from '@renderer/components/DialogHost.vue'
 import { useModal } from '@renderer/composables/useModal'
@@ -381,12 +380,7 @@ onUnmounted(() => {
       @stop="stopRun"
       @resize="requestRunOverviewSize"
     />
-    <div v-else class="flex h-full flex-col">
-      <ShellPreviewSettings />
-      <div class="min-h-0 flex-1">
-        <GlobalSettingsView :snapshot="globalSettingsSnapshot" />
-      </div>
-    </div>
+    <GlobalSettingsView v-else :snapshot="globalSettingsSnapshot" />
     <ModalDialog />
     <DialogHost />
   </div>

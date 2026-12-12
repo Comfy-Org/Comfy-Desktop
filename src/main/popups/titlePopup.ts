@@ -53,7 +53,6 @@ import {
 } from '../lib/ipc/registerSettingsHandlers'
 import { globalSettingsEvents } from '../lib/globalSettingsEvents'
 import { cloudAuthEvents } from '../lib/cloudAuthEvents'
-import { selectShellPreview, shellPreviewStatus } from '../shellPreview/source'
 import { getCachedGithubStarCount, getGithubStarCount } from '../lib/githubStars'
 import {
   comfyWindows,
@@ -2176,12 +2175,6 @@ export function registerTitlePopupIpc(bindings: TitlePopupHostBindings): void {
     }
   )
 
-  ipcMain.handle('comfy-titlepopup:shell-ui-source', (event) =>
-    isGlobalSettingsSender(event.sender) ? shellPreviewStatus() : null
-  )
-  ipcMain.handle('comfy-titlepopup:set-shell-ui-source', (event, source: unknown) =>
-    isGlobalSettingsSender(event.sender) ? selectShellPreview(source) : 'unavailable'
-  )
   ipcMain.handle('comfy-titlepopup:runtime-version', (event) => {
     if (!isGlobalSettingsSender(event.sender)) throw new Error('Settings popup required')
     return `Electron ${process.versions.electron} · ${process.platform} ${process.arch}`
