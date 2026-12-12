@@ -551,7 +551,7 @@ test('signed-in Home restores its worker cache across launches and resets to bun
       await refused.evaluate('comfyDesktopHost.sessionToken().catch(e => e.message)')
     ).toContain('Refused hosted workspace sender')
     expect(mintCalls).toBe(1)
-    const executable = app.process().spawnfile
+    const executable = await app.evaluate(({ app: electronApp }) => electronApp.getPath('exe'))
     await quit()
     await server.close()
 
@@ -653,7 +653,9 @@ test('deploy restores hosted Home through a hanging proxy @macos @windows', asyn
     )
     await expect.poll(() => visiblePanel(running!.application, url)).toBe(url)
     expect(await online.evaluate('!!navigator.serviceWorker.controller')).toBe(true)
-    const executable = running.application.process().spawnfile
+    const executable = await running.application.evaluate(({ app: electronApp }) =>
+      electronApp.getPath('exe')
+    )
     await running.cleanup()
     running = undefined
     const proxyAddress = '127.0.0.1:' + address.port
