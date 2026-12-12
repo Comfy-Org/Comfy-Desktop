@@ -17,12 +17,14 @@ import type {
 import { appsPageAdmits, isAppsPageSender, liveAppsPages } from '../apps/appsPages'
 import type { HostSignInResult } from './hostSignInTelemetry'
 import * as mainTelemetry from './telemetry'
+import { isCloudHandoffUrl } from './trustedCloudUrl'
 import { getViewWorkspaceGrants } from './viewWorkspaceGrants'
 
 export const VIEW_SIGN_IN_REQUIRED_EVENT = 'comfy.desktop.auth.view_sign_in_required'
 
 export const EMBEDDED_SESSION_CHANNELS = {
   getState: 'desktop2-auth:get-state',
+  getCloudLaunchAccount: 'desktop2-auth:get-cloud-launch-account',
   getWorkspaceToken: 'desktop2-auth:get-workspace-token',
   getPartnerNodeToken: 'desktop2-auth:get-partner-node-token',
   getCloudOrigin: 'desktop2-auth:get-cloud-origin',
@@ -73,6 +75,24 @@ export function isTrustedSender({ sender, senderFrame }: EmbeddedSessionSender):
   )
     return false
   return servesEntry(entry, senderFrame.url)
+}
+
+export function cloudLaunchAccountForSender({
+  sender,
+  senderFrame
+}: EmbeddedSessionSender): string | null {
+  const entry = findEntryByComfySender(sender)
+  if (entry?.sourceCategory !== 'cloud' || !senderFrame) return null
+  const frame = sender.mainFrame
+  if (senderFrame.processId !== frame.processId || senderFrame.routingId !== frame.routingId)
+    return null
+
+  const url = URL.parse(senderFrame.url)
+  if (!url || !isCloudHandoffUrl(url.href) || url.origin !== originOf(CLOUD_CONFIG.issuer))
+    return null
+  if (url.searchParams.get('desktop_open_cloud') !== '1') return null
+
+  return getCloudSession().currentSubject()
 }
 
 type SessionGate = () => Promise<boolean>

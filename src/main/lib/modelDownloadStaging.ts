@@ -1,7 +1,7 @@
 import { createHash } from 'crypto'
 import fs from 'fs'
 import path from 'path'
-import { ALLOWED_EXTENSIONS } from './downloadFilename'
+import { ALLOWED_EXTENSIONS } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import type { DownloadUrlPolicyName } from './downloadUrlPolicy'
 import type { DownloadSessionName } from './huggingFaceSession'
 

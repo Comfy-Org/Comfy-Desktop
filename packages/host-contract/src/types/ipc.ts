@@ -92,6 +92,55 @@ export interface DevPlatformCloudBuild {
   updatedAt: string
 }
 
+export interface DevPlatformCloudBuildNode {
+  name: string
+  version?: string
+}
+
+export interface DevPlatformCloudBuildModel {
+  type: string
+  filename: string
+}
+
+export interface DevPlatformCloudBuildContents {
+  customNodes: DevPlatformCloudBuildNode[]
+  models: DevPlatformCloudBuildModel[]
+}
+
+export interface DevPlatformCloudBuildDeploymentSettings {
+  gpu?: string
+  region?: string
+  minWorkers?: number
+  maxWorkers?: number
+  keepWarmSeconds?: number
+  startupArgs?: string[]
+  editor?: boolean
+}
+
+export interface DevPlatformCloudBuildUpdate {
+  releaseId: string
+  version: number
+}
+
+export interface DevPlatformCloudBuildPendingUpdate {
+  releaseId?: string
+  version?: number
+  failed?: boolean
+}
+
+export interface DevPlatformCloudBuildDetails {
+  releaseId: string
+  updateChecked: boolean
+  pendingUpdate?: DevPlatformCloudBuildPendingUpdate
+  comfyuiVersion?: string
+  torchVersion?: string
+  cudaVersion?: string
+  pythonVersion?: string
+  spendCredits7d?: number
+  deployment: DevPlatformCloudBuildDeploymentSettings
+  update?: DevPlatformCloudBuildUpdate
+}
+
 export type CloudBuildAction = 'start' | 'stop' | 'delete'
 
 export type CloudBuildActionResult = { ok: true } | { ok: false; message: string }
@@ -254,6 +303,17 @@ export type DraftAppRequest =
 
 export type DraftAppPasteAnswer =
   { kind: 'asked' } | { kind: 'refused'; title: string; message: string }
+
+export type AppRequestUsage = 'personal' | 'freelance' | 'inHouse' | 'building' | 'learning'
+
+export type AppRequestTeam = 'aiStudio' | 'brand' | 'agency' | 'film' | 'game' | 'design' | 'other'
+
+export interface AppRequest {
+  usage: AppRequestUsage
+  team: AppRequestTeam
+  teamOther: string
+  app: string
+}
 
 export interface AppRun {
   appId: string
@@ -1597,7 +1657,7 @@ export interface ElectronApi {
   acceptDraftApp(token: string): Promise<DraftAppRequest | null>
   onAppOutputs(callback: (appId: string, outputs: AppOutputs | null) => void): () => void
   sendAppOutputAction(action: AppOutputAction): void
-  sendAppRequest(text: string): Promise<boolean>
+  sendAppRequest(request: AppRequest | string): Promise<boolean>
   getBuildStorageSnapshot(): Promise<BuildStorageSnapshot>
   openGlobalSettings(
     tab?: 'general' | 'updates' | 'storage' | 'advanced' | 'logs',
@@ -1743,6 +1803,9 @@ export interface ElectronApi {
     openOnPlatform?(target: PlatformPageTarget): Promise<void>
     openCloudBuild?(deploymentId: string, title?: string): Promise<void>
     cloudBuildLink?(deploymentId: string): Promise<string | null>
+    cloudBuildDetails?(deploymentId: string): Promise<DevPlatformCloudBuildDetails | null>
+    cloudBuildContents?(deploymentId: string): Promise<DevPlatformCloudBuildContents | null>
+    updateCloudBuild?(deploymentId: string, releaseId: string): Promise<CloudBuildActionResult>
     hasWorkspaceBuilds?(): Promise<boolean>
   }
 
@@ -1821,6 +1884,7 @@ export interface ElectronApi {
     properties?: Record<string, unknown>
   }): void
   registerTelemetryProperties(properties: Record<string, unknown>): void
+  telemetryRelayReady?(): void
   telemetryGetExperimentFlag(key: string): Promise<string | boolean | null>
   telemetryRecordExposure(payload: {
     experimentKey: string

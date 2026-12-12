@@ -33,21 +33,16 @@ import {
   startTemplateDownloadTask,
   subscribeTemplateDownload
 } from '../sources/standalone/templateDownloadTask'
-import {
-  downloadInputAssets,
-  missingInputFiles,
-  type TemplateInputAsset
-} from '../sources/standalone/templateInputAssets'
-import type { TemplateModelDownload } from '../sources/standalone/templateModels'
+import { downloadInputAssets, missingInputFiles } from '../sources/standalone/templateInputAssets'
 import type { InstallationRecord } from '../installations'
 import { fetchEditorGraph } from './editorGraph'
 import {
   catalogWorkflowInputs,
   catalogWorkflowModels,
-  gatedModels,
-  knownDownloadBytes,
-  modelKey
-} from './workflowNeeds'
+  type TemplateInputAsset,
+  type TemplateModelDownload
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
+import { gatedModels, knownDownloadBytes, modelKey } from './workflowNeeds'
 import { endGateDownload, noteGateDownload, type GateOutcome } from './runGate'
 import { listedWorkflow } from './workflows'
 

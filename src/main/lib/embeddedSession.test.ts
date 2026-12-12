@@ -56,6 +56,7 @@ import {
   _resetForTest as resetEmbeddedSession,
   billingHandoffForSender,
   cloudOriginForSender,
+  cloudLaunchAccountForSender,
   EMBEDDED_SESSION_CHANNELS,
   partnerNodeTokenForSender,
   signInForSender,
@@ -150,6 +151,24 @@ beforeEach(() => {
   resetEmbeddedSession()
   vi.mocked(mainTelemetry.emit).mockClear()
   vi.mocked(rejectAccessToken).mockClear()
+})
+
+describe('Cloud launch account', () => {
+  const launch = new URL('/?desktop_open_cloud=1', CLOUD_CONFIG.issuer).href
+
+  it('identifies the Desktop account to an explicit Cloud launch', () => {
+    const { event } = view(launch, { sourceCategory: 'cloud' })
+    expect(cloudLaunchAccountForSender(event)).toBe('user-1')
+  })
+
+  it.each([
+    ['a passive Cloud load', new URL('/', CLOUD_CONFIG.issuer).href, {}],
+    ['a subframe', launch, { subframe: true }],
+    ['an untrusted page', 'https://example.com/?desktop_open_cloud=1', {}]
+  ] as const)('does not disclose the Desktop account to %s', (_name, url, options) => {
+    const { event } = view(url, { sourceCategory: 'cloud', ...options })
+    expect(cloudLaunchAccountForSender(event)).toBeNull()
+  })
 })
 
 describe('embeddedSession', () => {

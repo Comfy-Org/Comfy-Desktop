@@ -67,7 +67,7 @@ import type { LaunchCommand } from '../../../types/sources'
 import { randomUUID } from 'node:crypto'
 import { displayLaunchUrl } from '../../cloudUrl'
 import { cloudWorkspaceUrl } from '../../cloudWorkspace'
-import { pickDeploymentForLaunch } from '../../../cloud/deploymentPick'
+import { pickDeploymentForLaunch, undoDesktopDeploymentPicks } from '../../../cloud/deploymentPick'
 import type { ModelPathsOptions } from '../../models'
 import type { ActionContext, ActionResult } from './types'
 import { lastNLines, stripAnsi } from '../../stderrTail'
@@ -945,7 +945,7 @@ export function _cleanupFailedLaunchSetup(
   clearBetaActivationClaim(installationId)
 }
 
-const isLocalSource = (sourceId: string): boolean =>
+export const isLocalSource = (sourceId: string): boolean =>
   (sourceMap[sourceId]?.category ?? 'local') === 'local'
 
 export function otherLocalComfyUIs(
@@ -1609,7 +1609,7 @@ async function runLaunch(
         if (abort.signal.aborted) return
         pickerWorkspaceId = getPickerWorkspaceId()
         try {
-          launchCmd.url = await cloudWorkspaceUrl(inst, rawUrl, pickerWorkspaceId)
+          launchCmd.url = await cloudWorkspaceUrl(inst, rawUrl, pickerWorkspaceId, true)
         } catch (error) {
           if (abort.signal.aborted) return
           if (getPickerWorkspaceId() === pickerWorkspaceId) throw error
@@ -1649,6 +1649,10 @@ async function runLaunch(
         )
       if (pick !== 'abandoned' && stillPicked()) launchDeploymentId = requestedDeploymentId
       else await resolvePickerUrl()
+    }
+    if (!launchDeploymentId && !abort.signal.aborted) {
+      await undoDesktopDeploymentPicks(inst)
+      if (getPickerWorkspaceId() !== pickerWorkspaceId) await resolvePickerUrl()
     }
     if (_operationAborts.get(sessionId) === abort) _operationAborts.delete(sessionId)
     if (abort.signal.aborted) return { ok: false, cancelled: true }
@@ -2315,7 +2319,7 @@ async function runLaunch(
     { portRetries, rebootRetries },
     installationId
   )
-  telemetry.capture('comfy.desktop.comfyui.boot_completed', {
+  telemetry.emit('comfy.desktop.comfyui.boot_completed', {
     installation_id: installationId,
     boot_id: bootId,
     variant: (inst.variant as string | undefined) ?? null,

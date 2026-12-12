@@ -41,9 +41,27 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-          cache: pnpm
+          cache: ${{ matrix.name != 'Format' && 'pnpm' || '' }}
+
+      - name: Check for a shell-ui pin
+        if: matrix.name == 'Format'
+        id: shell-ui
+        run: |
+          version=$(node .github/scripts/shell-ui-public.mjs pin)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Verify a clean public npm install of shell-ui
+        if: matrix.name == 'Format' && steps.shell-ui.outputs.version != ''
+        run: |
+          clean_home=$(mktemp -d)
+          clean_store=$(mktemp -d)
+          env -i PATH="$PATH" HOME="$clean_home" CI=true \
+            npm_config_userconfig=/dev/null npm_config_globalconfig=/dev/null npm_config_ignore_pnpmfile=true \
+            pnpm --registry=https://registry.npmjs.org install --frozen-lockfile --store-dir "$clean_store"
+          env -i PATH="$PATH" HOME="$clean_home" CI=true node .github/scripts/shell-ui-public.mjs verify-install
 
       - name: Install dependencies
+        if: matrix.name != 'Format' || steps.shell-ui.outputs.version == ''
         run: pnpm install --frozen-lockfile
 
       - name: Exercise release branch shell-ui pin against a fixture registry
@@ -185,9 +203,9 @@ jobs:
       - name: Bundle app
         run: pnpm exec electron-vite build
 
-      - name: Verify the Windows hardware UUID lookup
+      - name: Verify the Windows hardware UUID lookup and sparse staging files
         if: matrix.platform == 'windows' && matrix.shard == 1
-        run: pnpm exec vitest run --project node src/main/lib/deviceId.dependency.test.ts
+        run: pnpm exec vitest run --project node src/main/lib/deviceId.dependency.test.ts src/main/lib/modelDownloadSparse.dependency.test.ts
 
       - name: Run E2E (${{ matrix.platform }} ${{ matrix.shard }}/3)
         run: ${{ format('{0}pnpm run test:e2e:{1} --shard={2}/3', matrix.platform == 'linux' && 'xvfb-run --auto-servernum ' || '', matrix.platform, matrix.shard) }}

@@ -7,11 +7,18 @@ import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import { desktopFont } from './scripts/desktop-font.mjs'
 import tailwindcss from '@tailwindcss/vite'
+import {
+  stagingCloudPreviewOrigin,
+  stagingPreviewPlatformApiOrigin,
+  stagingPreviewPlatformWebOrigin
+} from './src/main/cloud/previewOrigin'
 
 const require = createRequire(import.meta.url)
-const { resolveDatadogReleaseVersion } = require('./scripts/datadog-release-version.cjs') as {
-  resolveDatadogReleaseVersion: (env?: NodeJS.ProcessEnv) => string
-}
+const { resolveDatadogReleaseVersion, resolveDatadogService } =
+  require('./scripts/datadog-release-version.cjs') as {
+    resolveDatadogReleaseVersion: (env?: NodeJS.ProcessEnv) => string
+    resolveDatadogService: (env?: NodeJS.ProcessEnv) => string
+  }
 
 const rendererRoot = dirname(require.resolve('@comfyorg/shell-ui/renderer/panel.html'))
 const localesRoot = dirname(require.resolve('@comfyorg/shell-ui/locales/en.json'))
@@ -63,8 +70,9 @@ function sharedRendererHtml(): Plugin {
 }
 
 process.env.VITE_DATADOG_RUM_VERSION = resolveDatadogReleaseVersion(process.env)
+process.env.VITE_DATADOG_RUM_SERVICE = resolveDatadogService(process.env)
 
-export default defineConfig({
+const config = defineConfig({
   main: {
     plugins: [tailwindcss()],
     build: {
@@ -122,5 +130,31 @@ export default defineConfig({
       }
     },
     plugins: [sharedRendererHtml(), vue(), tailwindcss(), desktopFont()]
+  }
+})
+
+export default defineConfig(({ command, mode }) => {
+  const previewOrigin =
+    command === 'build'
+      ? stagingCloudPreviewOrigin(mode, process.env.COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN)
+      : null
+  const platformApiOrigin = stagingPreviewPlatformApiOrigin(
+    previewOrigin,
+    process.env.COMFY_DESKTOP_STAGING_PREVIEW_PLATFORM_API_ORIGIN
+  )
+  const platformWebOrigin = stagingPreviewPlatformWebOrigin(
+    platformApiOrigin,
+    process.env.COMFY_PLATFORM_WEB_BASE_URL
+  )
+  return {
+    ...config,
+    main: {
+      ...config.main,
+      define: {
+        __STAGING_CLOUD_PREVIEW_ORIGIN__: JSON.stringify(previewOrigin),
+        __STAGING_PREVIEW_PLATFORM_API_ORIGIN__: JSON.stringify(platformApiOrigin),
+        __STAGING_PREVIEW_PLATFORM_WEB_ORIGIN__: JSON.stringify(platformWebOrigin)
+      }
+    }
   }
 })

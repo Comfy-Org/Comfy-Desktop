@@ -28,6 +28,7 @@ vi.mock('../../host/registry', () => ({ findEntryByComfySender: vi.fn() }))
 vi.mock('../embeddedSession', () => ({
   EMBEDDED_SESSION_CHANNELS: {
     getState: 'desktop2-auth:get-state',
+    getCloudLaunchAccount: 'desktop2-auth:get-cloud-launch-account',
     getWorkspaceToken: 'desktop2-auth:get-workspace-token',
     getPartnerNodeToken: 'desktop2-auth:get-partner-node-token',
     getCloudOrigin: 'desktop2-auth:get-cloud-origin',
@@ -38,6 +39,7 @@ vi.mock('../embeddedSession', () => ({
   },
   billingHandoffForSender: vi.fn(),
   cloudOriginForSender: vi.fn(),
+  cloudLaunchAccountForSender: vi.fn(),
   isTrustedSender: mocks.isTrustedSender,
   partnerNodeTokenForSender: vi.fn(),
   signInForSender: async (_event: unknown, signIn: () => Promise<unknown>) => {

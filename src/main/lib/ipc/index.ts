@@ -21,6 +21,8 @@ import {
   sweepOrphanPartitions,
   UPDATE_CHECK_INTERVAL
 } from './shared'
+import { CLOUD_LAUNCH_URL, STAGING_CLOUD_PREVIEW_URL } from '../../cloud/config'
+import { trackGitBackendSetup } from '../gitBackendReady'
 import { R2_BASE_URL } from '../r2Mirror'
 import * as releaseCache from '../release-cache'
 import type { RegisterCallbacks } from './shared'
@@ -60,7 +62,6 @@ import {
 export {
   getAppVersion,
   stopRunning,
-  cancelLaunching,
   hasRunningSessions,
   getSessionProcess,
   hasActiveOperations,
@@ -92,7 +93,7 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
       {
         name: installations.CLOUD_INSTALL_NAME,
         sourceId: installations.CLOUD_SOURCE_ID,
-        remoteUrl: 'https://cloud.comfy.org/',
+        remoteUrl: CLOUD_LAUNCH_URL,
         launchMode: 'window',
         browserPartition: 'shared'
       }
@@ -102,13 +103,15 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
     .ensureExists(installations.CLOUD_SOURCE_ID, {
       name: installations.CLOUD_INSTALL_NAME,
       sourceId: installations.CLOUD_SOURCE_ID,
-      remoteUrl: 'https://cloud.comfy.org/',
+      remoteUrl: CLOUD_LAUNCH_URL,
       launchMode: 'window',
       browserPartition: 'shared',
       status: 'installed'
     })
     .catch(warnStartupWrite('ensureExists(cloud)'))
-  installations.enforceCloudName().catch(warnStartupWrite('enforceCloudName'))
+  installations
+    .enforceCloudDefaults(STAGING_CLOUD_PREVIEW_URL)
+    .catch(warnStartupWrite('enforceCloudDefaults'))
 
   {
     let desktopInfo: ReturnType<typeof detectDesktopInstall> = null
@@ -257,7 +260,9 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
       )
     }
 
-    await configureGitBackend()
+    const gitBackendSetup = configureGitBackend()
+    trackGitBackendSetup(gitBackendSetup)
+    await gitBackendSetup
 
     try {
       await Promise.all([getLatestStableTag(), getStableTags()])

@@ -56,8 +56,7 @@ vi.mock('../sources/standalone/envPaths', async (importOriginal) => ({
   findSitePackages: () => null
 }))
 vi.mock('../sources/standalone/curatedTemplates', () => ({
-  RAW_TEMPLATES_BASE: '',
-  TEMPLATE_INPUT_BASE: ''
+  RAW_TEMPLATES_BASE: ''
 }))
 vi.mock('../lib/fetch', () => ({ fetchJSON: vi.fn() }))
 vi.mock('../lib/download', async (importOriginal) => ({

@@ -90,7 +90,9 @@ const REPORT = {
   downloadedBytes: 51_800_474,
   fetchMs: 3,
   errorTail: 'error: Failed to download',
-  uvVersion: '0.13.4'
+  uvVersion: '0.13.4',
+  wheelsStaged: 1,
+  wheelsNotStaged: 1
 }
 
 const request = (signature: string): PrefetchRequest => ({
@@ -158,7 +160,9 @@ describe('startAgentPrefetch', () => {
         fetch_ms: 3,
         error_tail: 'error: Failed to download',
         index: 'pypi',
-        uv_version: '0.13.4'
+        uv_version: '0.13.4',
+        wheels_staged: 1,
+        wheels_not_staged: 1
       }
     ])
   })

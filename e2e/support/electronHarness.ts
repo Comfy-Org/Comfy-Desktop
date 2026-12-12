@@ -34,6 +34,7 @@ export interface SeedOptions {
   posthogPort?: number
   installations?: SeedInstallation[]
   settings?: Record<string, unknown>
+  usePersistedSettings?: boolean
   onSetup?: (paths: { homeDir: string; appDataDir: string }) => Promise<void>
   opsFlags?: Record<string, unknown>
   proxyServer?: string
@@ -42,6 +43,10 @@ export interface SeedOptions {
   userDataDir?: string
   rendererUrl?: string
   rendererErrorExemptions?: RendererErrorExemption[]
+  extraArgs?: string[]
+  extraEnv?: Record<string, string>
+  requires?: string[]
+  invisibleWindows?: boolean
 }
 
 export interface SeedInstallation {
@@ -262,6 +267,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
 
   const args = ['.']
+  for (const required of options?.requires ?? []) args.unshift('-r', required)
   if (options?.posthogPort !== undefined) {
     args.unshift('-r', path.resolve('e2e/support/blockExternalTelemetry.cjs'))
   }
@@ -279,6 +285,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   if (options?.userDataDir) {
     args.push(`--user-data-dir=${options.userDataDir}`)
   }
+  if (options?.extraArgs) args.push(...options.extraArgs)
   if (process.platform === 'darwin') args.push('--use-mock-keychain')
   if (process.platform === 'linux') {
     args.push('--no-sandbox')
@@ -287,7 +294,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
 
   let persistedSettings: Record<string, unknown> = {}
-  if (reuseDir) {
+  if (reuseDir && !options?.usePersistedSettings) {
     try {
       const parsed: unknown = JSON.parse(
         await readFile(path.join(appDataDir, 'settings.json'), 'utf-8')
@@ -303,16 +310,15 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     { ...persistedSettings, ...(options?.settings ?? {}) },
     options?.opsFlags
   )
-  if (options?.posthogPort) {
-    env['COMFY_DESKTOP_POSTHOG_HOST'] = `http://127.0.0.1:${options.posthogPort}`
-    env['COMFY_DESKTOP_POSTHOG_API_KEY'] = 'phc_desktop_e2e'
-    env['COMFY_DESKTOP_POSTHOG_ENABLED'] = '1'
-    env['POSTHOG_ENABLED'] = '1'
-  }
+  delete env['E2E_POSTHOG_PORT']
+  if (options?.usePersistedSettings) delete env['E2E_SETTINGS_SEED']
+  if (options?.posthogPort !== undefined) env['E2E_POSTHOG_PORT'] = String(options.posthogPort)
   if (seedRecords.length > 0) {
     env['E2E_INSTALLATIONS_SEED'] = JSON.stringify(seedRecords)
   }
   if (options?.rendererUrl) env['ELECTRON_RENDERER_URL'] = options.rendererUrl
+  if (options?.invisibleWindows) env['E2E_INVISIBLE_WINDOWS'] = '1'
+  Object.assign(env, options?.extraEnv ?? {})
 
   const recordVideo = recordVideoOptions()
   const application = await electron.launch({
