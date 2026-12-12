@@ -5544,7 +5544,7 @@ describe('agent requirements at launch', () => {
       expect(pipHarness.calls).toHaveLength(1)
     })
 
-    it('leaves the agent off when the installed version is one that failed to start', async () => {
+    it('leaves the agent off when the installed version is one that failed to start, even after a Desktop upgrade', async () => {
       const ctx = ctxFor('agent-no-answer-start-failed')
       ctx.inst = {
         ...ctx.inst,
@@ -5552,7 +5552,7 @@ describe('agent requirements at launch', () => {
           signature: 'comfy-agent==0.1.0rc5',
           failures: 2,
           startFailures: 2,
-          desktopVersion: getAppVersion()
+          desktopVersion: `${getAppVersion()}-before-the-upgrade`
         }
       } as InstallationRecord
 

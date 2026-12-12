@@ -1467,9 +1467,7 @@ async function runLaunch(
   let kept: string | null = null
   if (agentUnanswered && launchCmd.args) {
     const plan = planAgentRequirementsInstall(inst, [...launchCmd.args, '--enable-agent'])
-    kept =
-      plan &&
-      (await installedWorkingAgent(plan, readOverrideState(inst, getAppVersion()), abort.signal))
+    kept = plan && (await installedWorkingAgent(plan, readOverrideState(inst), abort.signal))
     if (abort.signal.aborted) return { ok: false, cancelled: true }
     if (kept) {
       launchCmd.args.push('--enable-agent')
