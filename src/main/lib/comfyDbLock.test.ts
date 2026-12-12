@@ -138,6 +138,7 @@ describe('isLeftoverFromUpdate', () => {
     name: 'python.exe',
     runsMainPy: true,
     ageS: 3_000,
+    startedMs: quitAt - 3_000_000,
     startToken: 'tok-77',
     ...over
   })
@@ -154,12 +155,18 @@ describe('isLeftoverFromUpdate', () => {
     ['another installation', holder({ sameInstall: false }), quitAt, now],
     ['not main.py', holder({ runsMainPy: false }), quitAt, now],
     ['unknown command line', holder({ runsMainPy: null }), quitAt, now],
-    ['unknown age', holder({ ageS: null }), quitAt, now],
+    ['unknown start time', holder({ startedMs: null }), quitAt, now],
     ['no start token', holder({ startToken: null }), quitAt, now],
-    ['started after the update quit', holder({ ageS: 30 }), quitAt, now],
+    ['started after the update quit', holder({ startedMs: quitAt + 60_000 }), quitAt, now],
+    [
+      'started just after the update quit',
+      holder({ startedMs: quitAt + 100, ageS: 90 }),
+      quitAt,
+      now
+    ],
     [
       'update quit too long ago',
-      holder({ ageS: 99_999 }),
+      holder({ startedMs: quitAt - 99_999_000 }),
       quitAt,
       quitAt + UPDATE_LEFTOVER_WINDOW_MS + 1
     ],
@@ -184,6 +191,7 @@ describe('clearUpdateLeftover', () => {
     name: 'python.exe',
     runsMainPy: true,
     ageS: 600,
+    startedMs: 1_000_000 - 540_000,
     startToken: 'tok-88'
   }
   const deps = (over: Partial<UpdateLeftoverDeps> = {}): UpdateLeftoverDeps => ({
@@ -203,12 +211,22 @@ describe('clearUpdateLeftover', () => {
     expect(d.kill).toHaveBeenCalledWith(88, 'tok-88')
   })
 
-  it('leaves a holder alone without a recent update quit', async () => {
-    const d = deps({ updateQuitAt: () => null })
+  it.each([
+    ['no update quit', () => null],
+    ['an update quit outside the window', () => 1_000_000 - UPDATE_LEFTOVER_WINDOW_MS]
+  ])('does not probe the holder with %s', async (_label, updateQuitAt) => {
+    const d = deps({ updateQuitAt })
     await expect(clearUpdateLeftover(input, d)).resolves.toEqual({
-      holder: leftover,
+      holder: null,
       cleared: false
     })
+    expect(d.identify).not.toHaveBeenCalled()
+    expect(d.kill).not.toHaveBeenCalled()
+  })
+
+  it('leaves a holder alone that started after the update quit', async () => {
+    const d = deps({ identify: vi.fn(async () => ({ ...leftover, startedMs: 1_000_000 + 1 })) })
+    await expect(clearUpdateLeftover(input, d)).resolves.toMatchObject({ cleared: false })
     expect(d.kill).not.toHaveBeenCalled()
   })
 

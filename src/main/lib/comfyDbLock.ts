@@ -61,22 +61,33 @@ export interface DbLockHolder {
   name: string | null
   runsMainPy: boolean | null
   ageS: number | null
+  startedMs: number | null
   startToken: string | null
 }
 
 export const UPDATE_LEFTOVER_WINDOW_MS = 15 * 60_000
 
+function withinUpdateWindow(
+  updateQuitAtMs: number | null,
+  nowMs: number
+): updateQuitAtMs is number {
+  return (
+    updateQuitAtMs !== null &&
+    nowMs >= updateQuitAtMs &&
+    nowMs - updateQuitAtMs <= UPDATE_LEFTOVER_WINDOW_MS
+  )
+}
+
 export function isLeftoverFromUpdate(
   holder: DbLockHolder | null,
   updateQuitAtMs: number | null,
   nowMs: number
-): holder is DbLockHolder & { ageS: number; startToken: string } {
-  if (!holder || updateQuitAtMs === null) return false
+): holder is DbLockHolder & { startedMs: number; startToken: string } {
+  if (!holder || !withinUpdateWindow(updateQuitAtMs, nowMs)) return false
   if (holder.source === 'desktop_record') return false
   if (!holder.sameInstall || holder.runsMainPy !== true) return false
-  if (holder.ageS === null || holder.startToken === null) return false
-  if (nowMs < updateQuitAtMs || nowMs - updateQuitAtMs > UPDATE_LEFTOVER_WINDOW_MS) return false
-  return nowMs - holder.ageS * 1000 <= updateQuitAtMs
+  if (holder.startedMs === null || holder.startToken === null) return false
+  return holder.startedMs <= updateQuitAtMs
 }
 
 export { runsMainPy }
@@ -103,6 +114,7 @@ export async function identifyDbLockHolder(input: {
       name: null,
       runsMainPy: true,
       ageS: Math.max(0, Math.round((Date.now() - recorded.spawnedAt) / 1000)),
+      startedMs: recorded.spawnedAt,
       startToken: recorded.childStartTime
     }
   }
@@ -124,6 +136,7 @@ export async function identifyDbLockHolder(input: {
       name: path.basename(holder.name.replace(/\\/g, '/')) || null,
       runsMainPy: ownLine === undefined ? null : runsMainPy(ownLine),
       ageS: startedMs === null ? null : Math.max(0, Math.round((Date.now() - startedMs) / 1000)),
+      startedMs,
       startToken: started ?? null
     }
   }
@@ -153,6 +166,7 @@ export async function clearUpdateLeftover(
   input: Parameters<typeof identifyDbLockHolder>[0],
   deps: UpdateLeftoverDeps = updateLeftoverDeps
 ): Promise<UpdateLeftoverOutcome> {
+  if (!withinUpdateWindow(deps.updateQuitAt(), deps.now())) return { holder: null, cleared: false }
   const holder = await deps.identify(input).catch(() => null)
   if (!isLeftoverFromUpdate(holder, deps.updateQuitAt(), deps.now())) {
     return { holder, cleared: false }

@@ -291,6 +291,7 @@ vi.mock('../../comfyDbLock', async (importOriginal) => ({
             name: 'python.exe',
             runsMainPy: true,
             ageS: 900,
+            startedMs: null,
             startToken: 'start-5151'
           }
         : null,
@@ -6851,6 +6852,7 @@ describe('describeLockHolder', () => {
         name: 'python',
         runsMainPy: true,
         ageS: 192,
+        startedMs: null,
         startToken: 'tok-13708'
       })
     ).toBe(
