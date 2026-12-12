@@ -140,6 +140,24 @@ At runtime the main process picks a git backend in priority order ([`src/main/li
 
 </details>
 
+### Preview a local Platform build in installed Desktop
+
+In a separate Desktop checkout, check out the release tag for the installed app and
+install its dependencies. In your sibling Platform checkout, pull `main` using your
+GitHub account and install its dependencies using Platform's Node and pnpm versions.
+
+From the Desktop checkout:
+
+```sh
+pnpm link ../platform/packages/shell-ui
+pnpm run build
+```
+
+In the installed app, sign in with your `@comfy.org` account. Open **Settings**,
+choose **Local Platform** under **Shell UI source**, and select the Desktop checkout
+you built. Choose **Bundled** before rebuilding the local checkout. Desktop also
+returns to Bundled on sign-out, a preview load failure, or the next launch.
+
 ### Preview a screen without Electron
 
 ```bash

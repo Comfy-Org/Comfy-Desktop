@@ -57,6 +57,7 @@ import {
   triggerPickerSnapshotBroadcast,
   type InstancePickerInstall
 } from './popups/titlePopup'
+import { initializeShellPreview } from './shellPreview/source'
 import { registerPickerSettingsIpc } from './popups/pickerSettingsHandlers'
 import { waitForPort, COMFY_BOOT_TIMEOUT_MS } from './lib/process'
 import {
@@ -1754,6 +1755,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       }
     })
     registerPickerSettingsIpc({ quitForRelaunch: quitApp })
+    initializeShellPreview()
     registerDownloadHandlers()
     registerAssetDownloadHandlers({ findInstallationIdForWindow })
     registerTemplateInputAssetHandlers({

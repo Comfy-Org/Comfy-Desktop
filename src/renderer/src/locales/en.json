@@ -1,4 +1,13 @@
 {
+  "shellPreview": {
+    "label": "Shell UI source",
+    "bundled": "Bundled",
+    "local": "Local Platform",
+    "chooseCheckout": "Choose a built Comfy Desktop checkout",
+    "loading": "Switching shell UI…",
+    "noBuild": "Choose a Desktop checkout built for this installed version.",
+    "unavailable": "Could not switch the shell UI."
+  },
   "titleBar": {
     "panelComfy": "ComfyUI",
     "panelInstallSettings": "Build settings",

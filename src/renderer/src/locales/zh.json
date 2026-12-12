@@ -1,4 +1,13 @@
 {
+  "shellPreview": {
+    "label": "Shell UI 來源",
+    "bundled": "內建",
+    "local": "本機 Platform",
+    "chooseCheckout": "選擇已建置的 Comfy Desktop 專案",
+    "loading": "正在切換 Shell UI…",
+    "noBuild": "請選擇與目前安裝版本相符且已建置的 Desktop 專案。",
+    "unavailable": "無法切換 Shell UI。"
+  },
   "titleBar": {
     "panelComfy": "ComfyUI",
     "panelInstallSettings": "构建设置",
