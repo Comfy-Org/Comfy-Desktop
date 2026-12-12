@@ -143,9 +143,14 @@ test('Video Generator retries the same inputs after adding credits @macos', asyn
       await expect.poll(() => app.exists('#feed video'), wait).toBe(true)
       expect(submissions).toHaveLength(2)
       const graphs = submissions.map((body) => JSON.parse(body).prompt)
+      expect(graphs[0]).toBeInstanceOf(Object)
+      expect(Array.isArray(graphs[0])).toBe(false)
       expect(graphs[1]).toEqual(graphs[0])
-      expect(submissions[1]).toContain('Balloon over bay')
-      expect(submissions[1]).toContain('4769')
+      const inputs = Object.values<{ inputs: object }>(graphs[0]).flatMap((node) =>
+        Object.values(node.inputs)
+      )
+      expect(inputs).toContainEqual(expect.stringContaining('Balloon over bay'))
+      expect(inputs).toContain(4769)
       for (const claims of users)
         expect(claims).toMatchObject({ workspace_id: 'A', sub: FAKE_CLOUD_SUBJECT })
       expect(
