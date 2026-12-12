@@ -1444,7 +1444,8 @@ const FORWARDED_TOKEN_KEYS = [
   'failure_code',
   'mismatch_kind',
   'surface',
-  'upload_failure_cause'
+  'upload_failure_cause',
+  'widget_cause'
 ] as const
 const FORWARDED_TOKEN = /^[a-z0-9_]{1,64}$/
 const FORWARDED_VERSION_KEYS = ['frontend_version'] as const
