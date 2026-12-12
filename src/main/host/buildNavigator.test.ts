@@ -7,7 +7,12 @@ const splash = vi.hoisted(() => ({
 
 vi.mock('../lib/relaunchPage', () => ({ showSplashPage: splash.show }))
 
-import { LOAD_RETRY_DELAY_MS, navigatorFor } from './buildNavigator'
+import {
+  CRASH_RELOAD_DELAYS_MS,
+  CRASH_RELOAD_WINDOW_MS,
+  LOAD_RETRY_DELAY_MS,
+  navigatorFor
+} from './buildNavigator'
 import { SPLASH_DARK } from '../lib/theme'
 
 const BUILD_URL = 'http://127.0.0.1:8188'
@@ -187,6 +192,106 @@ describe('refreshing a build window', () => {
 
     navigator.refresh()
 
+    expect(loadURL).not.toHaveBeenCalled()
+  })
+})
+
+describe('reloading after the page crashes', () => {
+  const [, SECOND_DELAY_MS, THIRD_DELAY_MS] = CRASH_RELOAD_DELAYS_MS as [number, number, number]
+
+  it('reloads the build address right away after the first crash', () => {
+    const { navigator, stop, loadURL } = openBuildWindow()
+
+    expect(navigator.reloadAfterCrash()).toBe('reloading')
+
+    expect(stop).toHaveBeenCalledBefore(loadURL)
+    expect(loadURL).toHaveBeenCalledExactlyOnceWith(BUILD_URL)
+  })
+
+  it('waits longer before each reload while crashes keep coming', () => {
+    const { navigator, loadURL } = openBuildWindow()
+    navigator.reloadAfterCrash()
+
+    expect(navigator.reloadAfterCrash()).toBe('reloading')
+    expect(navigator.retryPending, 'the second reload waits').toBe(true)
+    vi.advanceTimersByTime(SECOND_DELAY_MS - 1)
+    expect(loadURL).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1)
+    expect(loadURL).toHaveBeenCalledTimes(2)
+
+    navigator.reloadAfterCrash()
+    vi.advanceTimersByTime(THIRD_DELAY_MS - 1)
+    expect(loadURL).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(1)
+    expect(loadURL).toHaveBeenCalledTimes(3)
+  })
+
+  it('gives up once the page has crashed more times than it may reload within the window', () => {
+    const { navigator, loadURL } = openBuildWindow()
+    for (let i = 0; i < CRASH_RELOAD_DELAYS_MS.length; i++) {
+      navigator.reloadAfterCrash()
+      vi.advanceTimersByTime(CRASH_RELOAD_DELAYS_MS[i]!)
+    }
+    const loadsBeforeGivingUp = loadURL.mock.calls.length
+
+    expect(navigator.reloadAfterCrash()).toBe('gave-up')
+    vi.advanceTimersByTime(CRASH_RELOAD_WINDOW_MS)
+
+    expect(loadsBeforeGivingUp).toBe(CRASH_RELOAD_DELAYS_MS.length)
+    expect(loadURL).toHaveBeenCalledTimes(CRASH_RELOAD_DELAYS_MS.length)
+  })
+
+  it('reloads right away again once the crash window has passed without a crash', () => {
+    const { navigator, loadURL } = openBuildWindow()
+    navigator.reloadAfterCrash()
+    navigator.reloadAfterCrash()
+    vi.advanceTimersByTime(CRASH_RELOAD_WINDOW_MS)
+    const loadsSoFar = loadURL.mock.calls.length
+
+    navigator.reloadAfterCrash()
+
+    expect(loadURL).toHaveBeenCalledTimes(loadsSoFar + 1)
+  })
+
+  it('starts a new build with a fresh crash budget', () => {
+    const { navigator, state } = openBuildWindow()
+    for (let i = 0; i <= CRASH_RELOAD_DELAYS_MS.length; i++) navigator.reloadAfterCrash()
+
+    navigator.attach({ reloadUrl: () => state.reloadUrl, mayReload: () => true })
+
+    expect(navigator.reloadAfterCrash()).toBe('reloading')
+  })
+
+  it('drops a waiting crash reload when a newer page is opened', () => {
+    const { navigator, loaded } = openBuildWindow()
+    navigator.reloadAfterCrash()
+    navigator.reloadAfterCrash()
+
+    navigator.startOpening(TEAM_A_URL)
+    vi.advanceTimersByTime(SECOND_DELAY_MS)
+
+    expect(loaded()).toEqual([BUILD_URL, TEAM_A_URL])
+  })
+
+  it('drops a waiting crash reload when the build leaves before it runs', () => {
+    const { navigator, loadURL } = openBuildWindow()
+    navigator.reloadAfterCrash()
+    navigator.reloadAfterCrash()
+
+    navigator.detach()
+    vi.advanceTimersByTime(SECOND_DELAY_MS)
+
+    expect(loadURL).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['the build is restarting', { held: true }],
+    ['the window has closed', { windowDestroyed: true }]
+  ])('does not reload while %s', (_reason, change) => {
+    const { navigator, state, loadURL } = openBuildWindow()
+    Object.assign(state, change)
+
+    expect(navigator.reloadAfterCrash()).toBe('not-reloadable')
     expect(loadURL).not.toHaveBeenCalled()
   })
 })

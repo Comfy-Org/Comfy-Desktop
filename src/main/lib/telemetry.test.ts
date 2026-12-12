@@ -3812,4 +3812,63 @@ describe('telemetry SDK-level volume guards', () => {
       captured.filter((c) => c.event === 'comfy.desktop.telemetry.session_cap_hit')
     ).toHaveLength(1)
   })
+
+  it('caps an identical exception at the repeat cap and warns once with its source', () => {
+    exceptions.length = 0
+    const accepted = Array.from({ length: 50 }, () =>
+      telemetry.captureException(new Error('Renderer process gone: launch-failed (exit 18)'), {
+        source: 'main-render-process-gone'
+      })
+    )
+
+    expect(accepted.filter(Boolean)).toHaveLength(telemetry.EXCEPTION_REPEAT_CAP)
+    expect(exceptions).toHaveLength(telemetry.EXCEPTION_REPEAT_CAP)
+    const warnings = captured.filter(
+      (c) => c.event === 'comfy.desktop.telemetry.exception_repeats_capped'
+    )
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]?.properties).toMatchObject({
+      cap: telemetry.EXCEPTION_REPEAT_CAP,
+      source: 'main-render-process-gone'
+    })
+  })
+
+  it('stops forwarding a capped exception to Datadog relay targets', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    for (let i = 0; i < 20; i++) {
+      telemetry.captureExceptionAndForward(new Error('Comfy window renderer process exited'), {
+        source: 'comfy-window-render-process-gone'
+      })
+    }
+
+    const errorSends = target.sends.filter((s) => s.channel === 'dd-error')
+    expect(errorSends).toHaveLength(telemetry.EXCEPTION_REPEAT_CAP)
+  })
+
+  it('keeps a separate repeat budget for each distinct exception message', () => {
+    exceptions.length = 0
+    for (let i = 0; i < 20; i++) {
+      telemetry.captureException(new Error('first failure'))
+      telemetry.captureException(new Error('second failure'))
+    }
+
+    const messages = exceptions.map((e) => (e.error as Error).message)
+    expect(messages.filter((m) => m === 'first failure')).toHaveLength(
+      telemetry.EXCEPTION_REPEAT_CAP
+    )
+    expect(messages.filter((m) => m === 'second failure')).toHaveLength(
+      telemetry.EXCEPTION_REPEAT_CAP
+    )
+  })
+
+  it('treats messages that differ only in scrubbed personal data as the same exception', () => {
+    exceptions.length = 0
+    for (let i = 0; i < 20; i++) {
+      telemetry.captureException(new Error(`failed to open /Users/user${i}/ComfyUI/models`))
+    }
+
+    expect(exceptions).toHaveLength(telemetry.EXCEPTION_REPEAT_CAP)
+  })
 })
