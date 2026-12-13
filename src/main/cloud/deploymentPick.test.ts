@@ -96,6 +96,30 @@ describe('picking a deployment for the Comfy Cloud page', () => {
     )
   })
 
+  it('keeps the deployment pick in the pinned preview session for a retry', async () => {
+    const preview = 'https://pr-42.testenvs.comfy.org'
+    vi.stubGlobal('__STAGING_CLOUD_PREVIEW_ORIGIN__', preview)
+    vi.resetModules()
+    try {
+      const { pickDeploymentForLaunch, savedCloudDeploymentPick, presetCloudDeploymentPick } =
+        await import('./deploymentPick')
+      await pickDeploymentForLaunch(CLOUD, preview + '/?workspace=w-1', 'w-1', 'd-2', () => true)
+
+      expect(await savedCloudDeploymentPick(CLOUD, preview, 'w-1')).toMatchObject({
+        value: 'w-1|d-2'
+      })
+      expect(mocks.setCookie).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ url: preview, secure: true, httpOnly: true })
+      )
+      expect(
+        await presetCloudDeploymentPick(CLOUD, 'https://pr-43.testenvs.comfy.org', 'w-1', 'd-2')
+      ).toBe(false)
+    } finally {
+      vi.unstubAllGlobals()
+      vi.resetModules()
+    }
+  })
+
   it('leaves the pick alone for ids that are not plain', async () => {
     expect(await presetCloudDeploymentPick(CLOUD, 'https://cloud.comfy.org/', 'w-1', 'd;2')).toBe(
       false

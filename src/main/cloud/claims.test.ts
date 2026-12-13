@@ -67,13 +67,21 @@ describe('claims', () => {
   })
 
   it('reads the identity the hosted view needs, or null without a subject', () => {
-    expect(identityOf(jwt({ sub: 'u-1', email: 'a@b.co', workspace_id: 'w-9' }))).toEqual({
-      userId: 'u-1',
-      email: 'a@b.co',
-      workspaceId: 'w-9'
-    })
+    expect(
+      identityOf(jwt({ sub: 'u-1', email: 'a@b.co', name: '  Zoë Li  ', workspace_id: 'w-9' }))
+    ).toEqual({ userId: 'u-1', email: 'a@b.co', name: 'Zoë Li', workspaceId: 'w-9' })
     expect(identityOf(jwt({ sub: 'u-1' }))).toEqual({ userId: 'u-1' })
     expect(identityOf(jwt({ email: 'a@b.co' }))).toBeNull()
     expect(identityOf('not-a-jwt')).toBeNull()
   })
+
+  it.each([undefined, null, '', '   ', 42, 'a@b.co'])(
+    'keeps the email without a display name for %j',
+    (name) => {
+      expect(identityOf(jwt({ sub: 'u-1', email: 'a@b.co', name }))).toStrictEqual({
+        userId: 'u-1',
+        email: 'a@b.co'
+      })
+    }
+  )
 })

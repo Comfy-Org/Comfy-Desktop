@@ -7,7 +7,6 @@ import { openCloudDeployment } from '../../apps/openInComfy'
 import { isManagedBuildsEnabled } from '../managedBuildsFlag'
 import { CLOUD_WEB_BASE_URL, PLATFORM_WEB_BASE_URL } from '../../devplatform/config'
 import { getBuilderClient, getCloudSession, getDeployClient } from '../../devplatform/session'
-import { canStartDeployments } from '@comfyorg/desktop-host-contract/src/shared/workspaceRoles'
 import { listCloudBuilds } from '../../devplatform/cloudBuilds'
 import {
   loadCloudBuildContents,
@@ -95,19 +94,35 @@ function parsePlatformTarget(value: unknown): PlatformPageTarget | null {
 const NETWORK_FAILURE_MESSAGE = 'Couldn’t reach Comfy Cloud. Check your connection and try again.'
 const NOT_NEWER_MESSAGE = 'This deployment already runs that version or a newer one.'
 const UNKNOWN_FAILURE_MESSAGE = 'Comfy Cloud couldn’t complete this. Try again.'
+const NO_PERMISSION_MESSAGE =
+  'You don’t have permission to change this deployment. Ask a workspace admin or the project’s admin.'
+const PROJECT_FROZEN_MESSAGE =
+  'This deployment’s project is frozen, so it can’t start or change. You can still stop or delete it.'
+const WORKSPACE_CHANGED_MESSAGE = 'Your workspace changed. Try again.'
 
 const UPDATE_OUTCOME_MESSAGES: Record<Exclude<CloudBuildUpdateOutcome, 'updated'>, string> = {
   'not-newer': NOT_NEWER_MESSAGE,
   'other-build': 'Unknown Cloud build.',
   'not-deployable': 'That version isn’t ready to deploy yet.',
   'unknown-state': UNKNOWN_FAILURE_MESSAGE,
-  'stale-session': 'Your workspace changed. Try again.'
+  'stale-session': WORKSPACE_CHANGED_MESSAGE
 }
 
 function actionFailureMessage(err: unknown): string {
   if (!(err instanceof ComfyBuilderApiError)) return UNKNOWN_FAILURE_MESSAGE
   if (err.kind === 'network') return NETWORK_FAILURE_MESSAGE
+  if (err.kind === 'forbidden') {
+    if (err.code === 'project_frozen') return PROJECT_FROZEN_MESSAGE
+    if (err.code === 'permission_denied' || !err.code) return NO_PERMISSION_MESSAGE
+    return err.message || NO_PERMISSION_MESSAGE
+  }
   return err.message || UNKNOWN_FAILURE_MESSAGE
+}
+
+function refusalAfterAction(err: unknown, stillCurrent: () => boolean): string {
+  const signInRefused = err instanceof ComfyBuilderApiError && err.kind === 'unauthorized'
+  if (!signInRefused && !stillCurrent()) return WORKSPACE_CHANGED_MESSAGE
+  return actionFailureMessage(err)
 }
 
 async function runAction(deploymentId: string, action: CloudBuildAction): Promise<void> {
@@ -171,15 +186,13 @@ export function registerManagedBuildsHandlers(): void {
       if (!isOpaqueId(deploymentId) || !CLOUD_BUILD_ACTIONS.has(action as CloudBuildAction)) {
         return { ok: false, message: 'Unknown Cloud build.' }
       }
-      if (!signedInWorkspaceId()) return { ok: false, message: 'Not signed in.' }
-      if (!canStartDeployments(getCloudSession().status().role)) {
-        return { ok: false, message: 'Only workspace owners and admins can manage deployments.' }
-      }
+      const stillCurrent = currentWorkspaceSession()
+      if (!stillCurrent) return { ok: false, message: 'Not signed in.' }
       try {
         await runAction(deploymentId, action as CloudBuildAction)
-        return { ok: true }
+        return stillCurrent() ? { ok: true } : { ok: false, message: WORKSPACE_CHANGED_MESSAGE }
       } catch (err) {
-        return { ok: false, message: actionFailureMessage(err) }
+        return { ok: false, message: refusalAfterAction(err, stillCurrent) }
       }
     }
   )
@@ -267,9 +280,6 @@ export function registerManagedBuildsHandlers(): void {
       }
       const stillCurrent = currentWorkspaceSession()
       if (!stillCurrent) return { ok: false, message: 'Not signed in.' }
-      if (!canStartDeployments(getCloudSession().status().role)) {
-        return { ok: false, message: 'Only workspace owners and admins can update.' }
-      }
       try {
         const outcome = await updateCloudBuild(
           getBuilderClient(),
@@ -278,10 +288,11 @@ export function registerManagedBuildsHandlers(): void {
           releaseId,
           stillCurrent
         )
+        if (!stillCurrent()) return { ok: false, message: WORKSPACE_CHANGED_MESSAGE }
         if (outcome === 'updated') return { ok: true }
         return { ok: false, message: UPDATE_OUTCOME_MESSAGES[outcome] }
       } catch (err) {
-        return { ok: false, message: actionFailureMessage(err) }
+        return { ok: false, message: refusalAfterAction(err, stillCurrent) }
       }
     }
   )

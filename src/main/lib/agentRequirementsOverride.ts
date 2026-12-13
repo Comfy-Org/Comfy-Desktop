@@ -316,14 +316,29 @@ export interface AgentOverrideState {
   signature: string
   failures: number
   startFailures?: number
+  desktopVersion?: string
 }
 
-export function readOverrideState(installation: InstallationRecord): AgentOverrideState | null {
+export function readOverrideState(
+  installation: InstallationRecord,
+  desktopVersion?: string
+): AgentOverrideState | null {
   const state = installation.agentRequirementsOverride
   if (!state || typeof state !== 'object') return null
-  const { signature, failures, startFailures } = state as Record<string, unknown>
+  const {
+    signature,
+    failures,
+    startFailures,
+    desktopVersion: savedBy
+  } = state as Record<string, unknown>
   if (typeof signature !== 'string' || typeof failures !== 'number') return null
-  return { signature, failures, ...(typeof startFailures === 'number' && { startFailures }) }
+  if (desktopVersion !== undefined && savedBy !== desktopVersion) return null
+  return {
+    signature,
+    failures,
+    ...(typeof startFailures === 'number' && { startFailures }),
+    ...(typeof savedBy === 'string' && { desktopVersion: savedBy })
+  }
 }
 
 export function isRevertedFor(state: AgentOverrideState | null, pins: OverridePins): boolean {
@@ -589,7 +604,8 @@ export function nextOverrideState(
   previous: AgentOverrideState | null,
   pins: OverridePins,
   outcome: AgentStartOutcome,
-  agentStart = true
+  agentStart = true,
+  desktopVersion?: string
 ): { state: AgentOverrideState; reverted: boolean } | null {
   if (outcome === 'inconclusive') return null
   const signature = overrideSignature(pins)
@@ -599,7 +615,7 @@ export function nextOverrideState(
   const startBase = same ? (previous.startFailures ?? previous.failures) : 0
   const startFailures = outcome === 'started' ? 0 : startBase + (agentStart ? 1 : 0)
   return {
-    state: { signature, failures, startFailures },
+    state: { signature, failures, startFailures, ...(desktopVersion && { desktopVersion }) },
     reverted: failures === START_FAILURES_TO_REVERT
   }
 }

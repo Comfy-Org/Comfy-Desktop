@@ -54,6 +54,18 @@ export function buildCancelCleanupScript(token: string): string {
 })()`
 }
 
+function sameAccountGuardSource(): string {
+  return `${webSessionUidReaderSource()}
+  ${storedFirebaseUidReaderSource()}
+  const keepsOtherAccount = () => {
+    const stored = readStoredUid();
+    return stored === undefined || (stored !== null && stored !== expectedUid);
+  };
+  if (keepsOtherAccount()) return false;
+  if ((await readSessionUid()) !== expectedUid) return false;
+  if (!isCurrent() || keepsOtherAccount()) return false;`
+}
+
 function signedInSessionGuardSource(): string {
   return `${webSessionUidReaderSource()}
   ${storedFirebaseUidReaderSource()}
@@ -66,6 +78,8 @@ export interface InjectWriteOptions {
   onlyIfSignedOut?: boolean
   marker?: { key: string; value: string }
   signInWithoutReload?: boolean
+  keepWebSession?: boolean
+  expectSessionUid?: string
 }
 
 function signInLiveSource(): string {
@@ -102,6 +116,7 @@ export function buildIndexedDbInjectScript(
   const onlyIfSignedOutJson = JSON.stringify(options.onlyIfSignedOut === true)
   const markerJson = JSON.stringify(options.marker ?? null)
   const writesIndexedDbJson = JSON.stringify(options.signInWithoutReload !== true)
+  const expectedUidJson = JSON.stringify(options.expectSessionUid ?? null)
   const userJson = JSON.stringify(user)
   const apiKeyJson = JSON.stringify(apiKey)
   const expectedOriginJson = JSON.stringify(expectedOrigin)
@@ -117,12 +132,19 @@ export function buildIndexedDbInjectScript(
   const onlyIfSignedOut = ${onlyIfSignedOutJson};
   const marker = ${markerJson};
   const writesIndexedDb = ${writesIndexedDbJson};
+  const expectedUid = ${expectedUidJson};
   const isCurrent = () =>
     location.origin === expectedOrigin && globalThis[ownerKey] === ownerToken;
   if (!isCurrent()) return false;
   const apiKey = ${apiKeyJson};
   const storageKey = 'firebase:authUser:' + apiKey + ':[DEFAULT]';
-  ${options.onlyIfSignedOut === true ? signedInSessionGuardSource() : ''}
+  ${
+    options.onlyIfSignedOut === true
+      ? signedInSessionGuardSource()
+      : options.expectSessionUid !== undefined
+        ? sameAccountGuardSource()
+        : ''
+  }
   const userValue = ${userJson};
   let markerWritten = false;
   let markerUnsaved = false;
@@ -189,10 +211,16 @@ export function buildIndexedDbInjectScript(
           [recordOwnerKey]: ownerToken
         });
       };
-      if (!onlyIfSignedOut) { write(); return; }
+      if (!onlyIfSignedOut && expectedUid === null) { write(); return; }
       const existing = store.get(storageKey);
       existing.onsuccess = () => {
-        if (existing.result || readStoredUid() !== null) { tx.abort(); return; }
+        if (onlyIfSignedOut) {
+          if (existing.result || readStoredUid() !== null) { tx.abort(); return; }
+        } else {
+          const existingUid = existing.result && existing.result.value && existing.result.value.uid;
+          if (existing.result && existingUid !== expectedUid) { tx.abort(); return; }
+          if (keepsOtherAccount()) { tx.abort(); return; }
+        }
         write();
       };
     };
@@ -209,7 +237,7 @@ export function buildIndexedDbInjectScript(
     } catch (_) {}
   }
   const idToken = userValue && userValue.stsTokenManager && userValue.stsTokenManager.accessToken;
-  if (idToken) {
+  if (idToken && ${JSON.stringify(options.keepWebSession !== true)}) {
     try {
       await fetch('/api/auth/session', {
         method: 'POST',

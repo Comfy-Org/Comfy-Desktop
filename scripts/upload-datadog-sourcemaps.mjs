@@ -5,7 +5,10 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
-const { resolveDatadogReleaseVersion } = require('./datadog-release-version.cjs')
+const {
+  resolveDatadogReleaseVersion,
+  resolveDatadogService
+} = require('./datadog-release-version.cjs')
 const scriptPath = fileURLToPath(import.meta.url)
 const scriptDir = path.dirname(scriptPath)
 const repoRoot = path.resolve(scriptDir, '..')
@@ -14,7 +17,7 @@ const extraArgs = process.argv[2] === '--' ? process.argv.slice(3) : process.arg
 
 const basePath = path.resolve(repoRoot, String(process.env.DATADOG_SOURCEMAP_BASE_PATH || 'out'))
 const releaseVersion = resolveDatadogReleaseVersion()
-const service = String(process.env.VITE_DATADOG_RUM_SERVICE || 'comfyui-launcher').trim()
+const service = resolveDatadogService()
 const minifiedPathPrefix = String(process.env.DATADOG_SOURCEMAP_PREFIX || 'app://app').trim()
 const datadogSite = String(
   process.env.DATADOG_SITE || process.env.VITE_DATADOG_RUM_SITE || 'us5.datadoghq.com'

@@ -69,6 +69,7 @@ vi.mock('./embeddedPopupView', () => {
 import { openSystemModalAsync, registerSystemModalIpc } from './systemModal'
 
 interface FakeView {
+  sent: Array<{ channel: string; payload: unknown }>
   popupWebContentsId: number
   isOpen: boolean
   crashed: boolean
@@ -118,6 +119,21 @@ beforeEach(() => {
 })
 
 describe('system modal when its page cannot show the dialog', () => {
+  it('replays a displayed close confirmation after the renderer reloads', async () => {
+    const answer = askToCloseWindow(makeParent())
+    const view = latestView()
+    sendFromModalPage(view, 'comfy-systemmodal:ready')
+    sendFromModalPage(view, 'comfy-systemmodal:rendered')
+    const original = view.sent[0]!
+    sendFromModalPage(view, 'comfy-systemmodal:ready')
+    expect(view.sent).toEqual([original, original])
+    ipcListeners.get('comfy-systemmodal:action')!(
+      { sender: { id: view.popupWebContentsId } },
+      { modalId: (original.payload as { id: string }).id, action: 'confirm' }
+    )
+    await expect(answer).resolves.toBe(true)
+  })
+
   it('asks with a native dialog, closes on Close window, and leaves the window undimmed', async () => {
     showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false })
     const parent = makeParent()

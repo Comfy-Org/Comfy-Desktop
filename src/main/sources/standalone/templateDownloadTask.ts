@@ -14,7 +14,10 @@ import {
 } from '../../lib/modelDownloadPaths'
 import { STAGING_META_SUFFIX, STAGING_META_TMP_SUFFIX } from '../../lib/modelDownloadStaging'
 import { getDiskSpace } from '../../lib/disk'
-import { resolveTemplateModelsFromJson, type TemplateModelDownload } from './templateModels'
+import {
+  resolveTemplateModelsFromJson,
+  type TemplateModelDownload
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import { downloadTemplateInputAssets } from './templateInputAssets'
 import {
   isTerminal,

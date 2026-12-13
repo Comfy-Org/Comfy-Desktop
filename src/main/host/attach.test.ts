@@ -170,6 +170,66 @@ describe('closing the window of a build', () => {
   })
 })
 
+describe('a window for one Cloud deployment', () => {
+  const CLOUD = { id: 'cloud', name: 'Comfy Cloud', sourceId: 'cloud' } as InstallationRecord
+
+  function showDeployment(entry: ComfyWindowEntry, deploymentId: string): void {
+    attachInstall(entry, {
+      installation: CLOUD,
+      comfyUrl: `https://cloud.comfy.org/?workspace=ws-1&deployment=${deploymentId}`,
+      isLocal: false,
+      cloudDeploymentId: deploymentId
+    })
+  }
+
+  it('sits beside the Comfy Cloud window instead of taking its place', () => {
+    const cloud = openWindow()
+    attachInstall(cloud, {
+      installation: CLOUD,
+      comfyUrl: 'https://cloud.comfy.org',
+      isLocal: false
+    })
+    const deployment = openWindow()
+    showDeployment(deployment, 'd1')
+
+    expect(deployment.cloudDeploymentId).toBe('d1')
+    expect(getEntryByInstallationId(CLOUD.id)).toBe(cloud)
+  })
+
+  it('closes without ending the Comfy Cloud session or the Comfy Cloud window', () => {
+    _runningSessions.set(CLOUD.id, { port: 0, mode: 'window', proc: null } as SessionInfo)
+    const cloud = openWindow()
+    attachInstall(cloud, {
+      installation: CLOUD,
+      comfyUrl: 'https://cloud.comfy.org',
+      isLocal: false
+    })
+    const deployment = openWindow()
+    showDeployment(deployment, 'd1')
+
+    deployment._installCleanup?.()
+
+    expect(mocks.stopRunning).not.toHaveBeenCalled()
+    expect(deployment.installationId).toBeNull()
+    expect(deployment.cloudDeploymentId).toBeNull()
+    expect(getEntryByInstallationId(CLOUD.id)).toBe(cloud)
+  })
+
+  it('resets the zoom of its own page only', () => {
+    const zooms = new Map<string, unknown>()
+    setAttachFactories({
+      comfyZoomResets: zooms as never,
+      relaunchStates: new Map(),
+      computeInstallUpdateAvailable: async () => ({ available: false })
+    })
+    const deployment = openWindow()
+    showDeployment(deployment, 'd1')
+
+    expect(deployment.resetZoom).toBeTypeOf('function')
+    expect(zooms.has(CLOUD.id)).toBe(false)
+  })
+})
+
 describe('closing the window of a build while its ComfyUI starts again', () => {
   it('leaves the start running and remembers its window closed, so the start opens none', () => {
     const entry = openWindow()
