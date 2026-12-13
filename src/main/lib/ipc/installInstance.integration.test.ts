@@ -14,6 +14,7 @@ import type * as MigrationModule from '../standaloneMigration'
 import type * as AppLogModule from '../appLog'
 import type * as CnrModule from '../cnr'
 import type { DownloadProgress } from '../download'
+import { translateMessage } from '../localeTestHelper'
 import { FAILED_THEN_INSTALLED_CUSTOM_NODES } from '../../sources/standalone/__fixtures__/failedThenInstalledCustomNodes'
 import type { ExtractProgress } from '../extract'
 import type { InstallationRecord } from '../../installations'
@@ -748,7 +749,10 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
       const result = await tryAgain()
 
       expect(result.ok).toBe(false)
-      expect(result.message).toContain("didn't create the folder")
+      expect(result.message).toBe(
+        translateMessage('en', 'errors.retryInstallFolderNotOwned', { path: installPath })
+      )
+      expect(result.message).toContain(installPath)
       expect(fs.existsSync(firstAttempt())).toBe(true)
       expect(record().status).toBe('failed')
     })
