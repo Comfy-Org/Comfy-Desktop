@@ -2,8 +2,10 @@ import { app, ipcMain } from 'electron'
 
 import { findEntryByComfySender } from '../../host/registry'
 import type { ComfyDesktop2AuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import { cloudAuthEvents } from '../cloudAuthEvents'
 import {
   billingHandoffForSender,
+  broadcastEmbeddedSessionChanged,
   cloudLaunchAccountForSender,
   cloudOriginForSender,
   EMBEDDED_SESSION_CHANNELS,
@@ -18,6 +20,8 @@ import { reportHostSignIn } from '../hostSignInTelemetry'
 import { signInToCloud, signOutOfCloud, switchCloudWorkspace } from './registerDevPlatformHandlers'
 
 export function registerEmbeddedSessionHandlers(): void {
+  cloudAuthEvents.on('profile-changed', broadcastEmbeddedSessionChanged)
+
   ipcMain.handle(EMBEDDED_SESSION_CHANNELS.getState, (event) => stateForSender(event))
   ipcMain.handle(EMBEDDED_SESSION_CHANNELS.getCloudLaunchAccount, (event) =>
     cloudLaunchAccountForSender(event)

@@ -122,6 +122,7 @@ export type ComfyDesktop2AuthState =
       /** Comfy user id (the access token's `sub`), not a Firebase uid. */
       userId: string
       email?: string
+      name?: string
       workspaceId?: string
     }
 export type ComfyDesktop2BillingHandoffReceiver = 'billing_web' | 'platform'
@@ -169,7 +170,8 @@ export interface ComfyDesktop2AuthBridge {
    *  unless the grant has ended, and a request for a workspace Desktop is already
    *  switching to shares that switch's result. */
   switchWorkspace(workspaceId: string): Promise<ComfyDesktop2AuthState>
-  /** Fires when Desktop signs in, signs out or switches workspace. */
+  /** Fires when Desktop signs in, signs out, switches workspace or receives an
+   *  updated account name or email on refresh. */
   onChanged(callback: (state: ComfyDesktop2AuthState) => void): () => void
   /** Issues a billing handoff with Desktop's credential and resolves with only its https entry URL; `intent` picks the landing page and `amountCents` the top-up amount. Absent on older Desktop builds. */
   issueBillingHandoff?(

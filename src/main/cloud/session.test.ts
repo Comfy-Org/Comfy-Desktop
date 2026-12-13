@@ -90,6 +90,8 @@ interface GrantOptions {
   scope?: string
   revision?: string
   subject?: string
+  name?: string
+  email?: string
 }
 
 function grantOn(workspaceId: string, options: GrantOptions = {}): AuthTokens {
@@ -102,7 +104,8 @@ function grantOn(workspaceId: string, options: GrantOptions = {}): AuthTokens {
   return {
     accessToken: jwt({
       sub: subject,
-      email: `${subject}@example.com`,
+      email: options.email ?? `${subject}@example.com`,
+      name: options.name,
       workspace_id: workspaceId,
       workspace_type: 'team',
       role: 'owner',
@@ -299,6 +302,31 @@ describe('CloudSession access tokens', () => {
     expect(refresh).toHaveBeenCalledExactlyOnceWith(stale.refreshToken)
     expect(vaultOnDisk().grant).toEqual(fresh)
   })
+
+  it.each([
+    ['adds a name', {}, { name: 'Ada' }, 1],
+    ['changes a name', { name: 'Ada' }, { name: 'Grace' }, 1],
+    ['removes a name', { name: 'Ada' }, {}, 1],
+    ['changes an email', {}, { email: 'new@example.com' }, 1],
+    ['keeps the same display name', { name: 'Ada' }, { name: ' Ada ' }, 0],
+    ['only rotates tokens', {}, {}, 0],
+    ['belongs to a different account', {}, { subject: 'user-2', name: 'Grace' }, 0]
+  ] as const)(
+    'checks for a profile change when a refresh %s',
+    async (_case, before, after, count) => {
+      saveGrant(grantOn('w1', { ...before, expiresAt: PAST }))
+      mocked(refresh).mockResolvedValue(grantOn('w1', { ...after, revision: '-fresh' }))
+      const changed = vi.fn()
+      cloudAuthEvents.on('profile-changed', changed)
+      onTestFinished(() => {
+        cloudAuthEvents.off('profile-changed', changed)
+      })
+
+      await new CloudSession().getAccessToken()
+
+      expect(changed).toHaveBeenCalledTimes(count)
+    }
+  )
 
   it('does not let a refresh completion restore credentials after logout', async () => {
     saveGrant(grantOn('w1', { expiresAt: PAST }))

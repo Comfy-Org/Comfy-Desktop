@@ -6,6 +6,7 @@ import {
   canMintWorkspaceTokens,
   grantFamilyOf,
   holdsPartnerNodeScope,
+  identityOf,
   subjectOf,
   workspaceIdOf
 } from './claims'
@@ -377,8 +378,14 @@ export class CloudSession {
       const rotated = await refresh(refreshToken)
       this.reportedRefreshFailures.clear()
       const stored = replaceGrant(grant.accessToken, refreshToken, rotated)
-      if (stored) this.rotatedTo.set(grant.accessToken, rotated.accessToken)
-      if (!stored && this.retiredRefreshTokens.has(refreshToken)) {
+      if (stored) {
+        this.rotatedTo.set(grant.accessToken, rotated.accessToken)
+        const previous = identityOf(grant.accessToken)
+        const current = identityOf(rotated.accessToken)
+        if (previous?.name !== current?.name || previous?.email !== current?.email) {
+          cloudAuthEvents.emit('profile-changed')
+        }
+      } else if (this.retiredRefreshTokens.has(refreshToken)) {
         this.revokeUnstored(rotated.refreshToken)
       }
       return 'refreshed'
