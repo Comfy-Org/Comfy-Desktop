@@ -143,9 +143,24 @@ describe('isLeftoverFromUpdate', () => {
     ...over
   })
 
-  it('accepts a same-install ComfyUI started before the update quit', () => {
-    expect(isLeftoverFromUpdate(holder(), quitAt, now)).toBe(true)
-    expect(isLeftoverFromUpdate(holder({ source: 'lsof' }), quitAt, now)).toBe(true)
+  const started = [{ pid: 77, startTime: 'tok-77' }]
+
+  it('accepts a same-install ComfyUI the previous Desktop started, from before the update quit', () => {
+    expect(isLeftoverFromUpdate(holder(), quitAt, now, started)).toBe(true)
+    expect(isLeftoverFromUpdate(holder({ source: 'lsof' }), quitAt, now, started)).toBe(true)
+  })
+
+  it.each([
+    ['nothing was recorded at the update quit', []],
+    ['the pid is not one Desktop started', [{ pid: 78, startTime: 'tok-77' }]],
+    ['the pid was reused by another process', [{ pid: 77, startTime: 'tok-other' }]]
+  ])('rejects a ComfyUI the user started themselves: %s', (_label, recorded) => {
+    expect(isLeftoverFromUpdate(holder(), quitAt, now, recorded)).toBe(false)
+  })
+
+  it('rejects a whole-second macOS start time that rounds down to before the quit', () => {
+    const sameSecond = holder({ startedMs: quitAt - 400, startToken: 'Tue Dec  8 10:02:03 2026' })
+    expect(isLeftoverFromUpdate(sameSecond, quitAt, now, started)).toBe(false)
   })
 
   it.each([
@@ -172,7 +187,7 @@ describe('isLeftoverFromUpdate', () => {
     ],
     ['update quit in the future', holder(), now + 1, now]
   ])('rejects %s', (_label, h, q, n) => {
-    expect(isLeftoverFromUpdate(h, q, n)).toBe(false)
+    expect(isLeftoverFromUpdate(h, q, n, started)).toBe(false)
   })
 })
 
@@ -198,6 +213,7 @@ describe('clearUpdateLeftover', () => {
     identify: vi.fn(async () => leftover),
     kill: vi.fn(async () => ({ killed: true as const, exited: true, waitMs: 5 })),
     updateQuitAt: () => 1_000_000,
+    updateQuitProcesses: () => [{ pid: 88, startTime: 'tok-88' }],
     now: () => 1_000_000 + 60_000,
     ...over
   })
@@ -221,6 +237,22 @@ describe('clearUpdateLeftover', () => {
       cleared: false
     })
     expect(d.identify).not.toHaveBeenCalled()
+    expect(d.kill).not.toHaveBeenCalled()
+  })
+
+  it('does not probe when the previous Desktop recorded no ComfyUI it started', async () => {
+    const d = deps({ updateQuitProcesses: () => [] })
+    await expect(clearUpdateLeftover(input, d)).resolves.toEqual({ holder: null, cleared: false })
+    expect(d.identify).not.toHaveBeenCalled()
+    expect(d.kill).not.toHaveBeenCalled()
+  })
+
+  it('leaves a same-install ComfyUI alone that Desktop did not start', async () => {
+    const d = deps({ updateQuitProcesses: () => [{ pid: 99, startTime: 'tok-99' }] })
+    await expect(clearUpdateLeftover(input, d)).resolves.toEqual({
+      holder: leftover,
+      cleared: false
+    })
     expect(d.kill).not.toHaveBeenCalled()
   })
 

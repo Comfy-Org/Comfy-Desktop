@@ -35,6 +35,7 @@ import {
 import { _broadcastToRenderer, cancelAll, keepsComfyRunningWhenWindowCloses } from './ipc/shared'
 import { deriveAppChannel, emit as emitTelemetry } from './telemetry'
 import { endRunCleanly, resumeRun } from './runMarker'
+import { knownComfyProcesses } from './comfyProcessRecord'
 import { buildErrorFields, errorTail } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import { scrubAll } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 
@@ -655,7 +656,12 @@ export function recordStartupInstallBackstopRecovered(): void {
 let _processExitRecorded = false
 
 export function recordProcessExit(): void {
-  markInstallAttemptExit(getQuitReason())
+  const quitReason = getQuitReason()
+  markInstallAttemptExit(
+    quitReason,
+    new Date(),
+    quitReason === 'update-install' ? knownComfyProcesses() : []
+  )
   if (_processExitRecorded) return
   const targetVersion = _appUpdateState.version ?? _autoDownloadTriggeredFor
   if (!targetVersion && !_activeUpdateOperation) return

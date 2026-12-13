@@ -9,6 +9,7 @@ import {
   describeAppLocation,
   markInstallAttemptExit,
   previousUpdateQuitAt,
+  previousUpdateQuitProcesses,
   readInstallAttempt,
   readMacBundleId,
   readShipItReport,
@@ -97,6 +98,18 @@ describe('install attempt record', () => {
       ...record,
       exitedAt: '2026-11-22T10:00:05.000Z',
       exitQuitReason: 'update-install'
+    })
+  })
+
+  it('keeps the ComfyUI processes Desktop started when it quits', () => {
+    writeInstallAttempt(record)
+    const processes = [{ pid: 41, startTime: 'tok-41' }]
+    markInstallAttemptExit('update-install', new Date('2026-11-22T10:00:05.000Z'), processes)
+    expect(readInstallAttempt()).toEqual({
+      ...record,
+      exitedAt: '2026-11-22T10:00:05.000Z',
+      exitQuitReason: 'update-install',
+      exitProcesses: processes
     })
   })
 
@@ -244,6 +257,23 @@ describe('rememberUpdateQuit', () => {
   it('remembers when the previous Desktop quit to install the update', () => {
     rememberUpdateQuit(exited, true)
     expect(previousUpdateQuitAt()).toBe(Date.parse('2026-12-08T10:00:00.000Z'))
+    expect(previousUpdateQuitProcesses()).toEqual([])
+  })
+
+  it('remembers the well-formed ComfyUI processes it had started', () => {
+    rememberUpdateQuit(
+      {
+        ...exited,
+        exitProcesses: [
+          { pid: 41, startTime: 'tok-41' },
+          { pid: 0, startTime: 'tok-0' },
+          { pid: 42, startTime: '' },
+          { pid: 43 } as unknown as { pid: number; startTime: string }
+        ]
+      },
+      true
+    )
+    expect(previousUpdateQuitProcesses()).toEqual([{ pid: 41, startTime: 'tok-41' }])
   })
 
   it.each([
@@ -252,7 +282,8 @@ describe('rememberUpdateQuit', () => {
     ['no recorded exit', { ...record, exitQuitReason: 'update-install' }, true],
     ['an unreadable exit time', { ...exited, exitedAt: 'not a date' }, true]
   ])('ignores %s', (_label, r, installed) => {
-    rememberUpdateQuit(r, installed)
+    rememberUpdateQuit({ ...r, exitProcesses: [{ pid: 41, startTime: 'tok-41' }] }, installed)
     expect(previousUpdateQuitAt()).toBeNull()
+    expect(previousUpdateQuitProcesses()).toEqual([])
   })
 })
