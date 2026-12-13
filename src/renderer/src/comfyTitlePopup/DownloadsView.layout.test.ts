@@ -216,6 +216,55 @@ describe('Downloads popup layout', () => {
     expect(rect(line).right).toBeLessThanOrEqual(rect(pause).left)
   })
 
+  it('shows only the low-space instruction beside Resume and Cancel', async () => {
+    const wrapper = await mountPopup({
+      active: [
+        {
+          id: 'paused',
+          url: 'https://example.com/model',
+          filename: 'wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors',
+          status: 'paused',
+          receivedBytes: 3 * 1024 ** 3,
+          progress: 0.5,
+          needsDiskSpace: true
+        }
+      ],
+      recent: []
+    })
+    const row = wrapper.get('.is-paused')
+    const icon = rect(row.get('.downloads-item-icon .lucide-triangle-alert').element)
+    const bounds = rect(row.element)
+    expect(Math.abs(icon.top + icon.height / 2 - (bounds.top + bounds.height / 2))).toBeLessThan(1)
+    expect(row.get('.downloads-item-sub').text()).toBe('Free up disk space to resume')
+    expect(row.findAll('.downloads-item-text > span')).toHaveLength(2)
+    expect(row.get('.downloads-item-resume').attributes('aria-label')).toBe('Resume')
+    expect(row.get('.downloads-item-close').attributes('aria-label')).toBe('Cancel')
+    for (const line of row.findAll('.downloads-item-text > span:not(.downloads-item-name)')) {
+      expect(line.element.scrollWidth).toBeLessThanOrEqual(line.element.clientWidth)
+    }
+  })
+
+  it('reveals an older download that needs space without undoing subsequent user scrolling', async () => {
+    const active = Array.from({ length: 12 }, (_, i) => ({
+      id: String(i),
+      url: 'https://example.com/' + i,
+      filename: i + '.safetensors',
+      status: 'downloading' as const,
+      createdAt: 12 - i,
+      progress: 0.5
+    }))
+    const wrapper = await mountPopup({ active, recent: [] })
+    const list = wrapper.get('.downloads-list').element
+    const paused = { ...active.pop()!, status: 'paused' as const, needsDiskSpace: true }
+    await wrapper.setProps({ state: { active: [...active, paused], recent: [] } })
+    expect(rect(wrapper.get('.is-paused').element).bottom).toBeLessThanOrEqual(
+      rect(list).bottom + 1
+    )
+    list.scrollTop = 0
+    await wrapper.setProps({ state: { active: [...active, { ...paused }], recent: [] } })
+    expect(list.scrollTop).toBe(0)
+  })
+
   it('puts the remove glyph 18px from the card edge', async () => {
     const wrapper = await mountPopup()
     const list = wrapper.get('.downloads-list').element
