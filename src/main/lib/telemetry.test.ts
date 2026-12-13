@@ -3392,6 +3392,41 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(rejected).not.toHaveProperty('mismatch_kind')
   })
 
+  it('forwards the refused agent widget cause token and drops a non-token one', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'error_applying_agent_widget_edit',
+        code: 'unknown_widget',
+        widget_cause: 'undeclared_widget'
+      },
+      new Error('error_applying_agent_widget_edit')
+    )
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      widget_cause: 'KSampler seed'
+    })
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'error_applying_agent_widget_edit',
+          code: 'unknown_widget',
+          widget_cause: 'undeclared_widget'
+        }
+      }
+    })
+    const rejected = (target.sends[1]!.data as Record<string, unknown>)['context'] as Record<
+      string,
+      unknown
+    >
+    expect(rejected).not.toHaveProperty('widget_cause')
+  })
+
   it('forwards the agent attachment upload failure cause, file type and size', () => {
     const target = makeStubWebContents()
     registerReadyRelayTarget(target.wc)
