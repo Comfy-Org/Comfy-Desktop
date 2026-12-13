@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ComfyDesktop2AuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { SignInFailure } from '../../cloud/signInFailure'
@@ -38,6 +38,7 @@ vi.mock('../embeddedSession', () => ({
     issueBillingHandoff: 'desktop2-auth:issue-billing-handoff'
   },
   billingHandoffForSender: vi.fn(),
+  broadcastEmbeddedSessionChanged: vi.fn(),
   cloudOriginForSender: vi.fn(),
   cloudLaunchAccountForSender: vi.fn(),
   isTrustedSender: mocks.isTrustedSender,
@@ -57,7 +58,8 @@ vi.mock('./registerDevPlatformHandlers', () => ({
   switchCloudWorkspace: mocks.switchCloudWorkspace
 }))
 
-import { billingHandoffForSender } from '../embeddedSession'
+import { cloudAuthEvents } from '../cloudAuthEvents'
+import { billingHandoffForSender, broadcastEmbeddedSessionChanged } from '../embeddedSession'
 import { registerEmbeddedSessionHandlers } from './registerEmbeddedSessionHandlers'
 
 const SIGNED_IN: ComfyDesktop2AuthState = {
@@ -96,6 +98,15 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.handle.mockReset()
   registerEmbeddedSessionHandlers()
+})
+
+afterEach(() => {
+  cloudAuthEvents.off('profile-changed', broadcastEmbeddedSessionChanged)
+})
+
+it('updates open views when a grant refresh changes the account profile', () => {
+  cloudAuthEvents.emit('profile-changed')
+  expect(broadcastEmbeddedSessionChanged).toHaveBeenCalledOnce()
 })
 
 describe('desktop2-auth:request-sign-in telemetry', () => {
