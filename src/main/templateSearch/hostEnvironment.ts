@@ -1,0 +1,222 @@
+import os from 'os'
+import type {
+  CatalogWorkflowHardware,
+  TemplateSearchHardwareBadge
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { getAuthStatus } from '../cloud/tokenStore'
+import { hardwareWithin } from '../lib/agentClientContext'
+import { isVirtualGpu, isVirtualMachineGpu } from '../lib/gpu'
+import { huggingFaceSession } from '../lib/huggingFaceSession'
+
+export const APPLE_SILICON_UNIFIED_MEMORY_RATIO = 0.75
+
+const HARDWARE_PROBE_WAIT_MS = 1500
+const WINDOWS_32_BIT_FIELD_MB = 4096
+const HUGGING_FACE_COOKIE_URL = 'https://huggingface.co'
+const HF_AUTH_COOKIE_NAMES: ReadonlySet<string> = new Set(['token', 'hf-chat', 'logged_in'])
+
+export interface SidecarHardwareWire {
+  backend: string | null
+  vram_gb: number | null
+  ram_gb: number | null
+  unified_ram_gb: number | null
+  unified_memory: boolean
+}
+
+export interface SearchHostEnvironment {
+  hfAuthenticated: boolean
+  cloudSignedIn: boolean
+  hardware: SidecarHardwareWire
+}
+
+function roundGb(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
+function totalSystemRamGb(): number {
+  const bytes = os.totalmem()
+  return bytes > 0 ? roundGb(bytes / 1024 ** 3) : 0
+}
+
+function fillsWindows32BitField(mb: number): boolean {
+  return mb >= WINDOWS_32_BIT_FIELD_MB - 1 && mb < WINDOWS_32_BIT_FIELD_MB
+}
+
+interface ProbedSystemHardware {
+  gpu_vendor?: unknown
+  gpu_model?: unknown
+  gpu_vram_mb?: unknown
+  gpu_vram_gb?: unknown
+  gpus?: unknown
+}
+
+function backendFromVendor(
+  vendor: unknown,
+  platform: NodeJS.Platform,
+  arch: string,
+  noGpu: boolean
+): string | null {
+  if (platform === 'darwin' && arch === 'arm64') return 'mps'
+  if (noGpu) return 'cpu'
+  const norm = typeof vendor === 'string' ? vendor.trim().toLowerCase() : ''
+  if (norm.includes('nvidia')) return 'cuda'
+  if (norm.includes('apple') || norm === 'mps') return 'mps'
+  if (norm.includes('amd') || norm.includes('advanced micro devices')) {
+    return platform === 'win32' ? 'directml' : 'rocm'
+  }
+  if (norm.includes('intel')) return 'xpu'
+  return null
+}
+
+export function buildHardwareProfile(
+  probed: ProbedSystemHardware | null | undefined,
+  options?: {
+    platform?: NodeJS.Platform
+    arch?: string
+    systemRamGb?: number
+  }
+): SidecarHardwareWire {
+  const platform = options?.platform ?? process.platform
+  const arch = options?.arch ?? process.arch
+  const ramGb = options?.systemRamGb ?? totalSystemRamGb()
+
+  if (platform === 'darwin' && arch === 'arm64') {
+    return {
+      backend: 'mps',
+      vram_gb: null,
+      ram_gb: ramGb > 0 ? ramGb : null,
+      unified_ram_gb: ramGb > 0 ? ramGb : null,
+      unified_memory: true
+    }
+  }
+
+  const gpus = Array.isArray(probed?.gpus) ? probed.gpus : []
+  const noGpu =
+    probed?.gpu_vendor === null &&
+    gpus.length > 0 &&
+    gpus.every((gpu) => {
+      const model = gpu && typeof gpu === 'object' ? (gpu as { model?: unknown }).model : undefined
+      return typeof model === 'string' && isVirtualMachineGpu(model)
+    })
+
+  const model = typeof probed?.gpu_model === 'string' ? probed.gpu_model : null
+  const mb = typeof probed?.gpu_vram_mb === 'number' ? probed.gpu_vram_mb : null
+  const gb = typeof probed?.gpu_vram_gb === 'number' ? probed.gpu_vram_gb : null
+
+  let vramGb: number | null = null
+  if (model && !isVirtualGpu(model) && mb && mb > 0 && gb && gb > 0) {
+    if (!(platform === 'win32' && fillsWindows32BitField(mb))) {
+      vramGb = roundGb(gb)
+    }
+  }
+
+  return {
+    backend: backendFromVendor(probed?.gpu_vendor, platform, arch, noGpu),
+    vram_gb: vramGb,
+    ram_gb: ramGb > 0 ? ramGb : null,
+    unified_ram_gb: null,
+    unified_memory: false
+  }
+}
+
+export function effectiveMemoryBudgets(
+  hardware: SidecarHardwareWire,
+  mpsRatio = APPLE_SILICON_UNIFIED_MEMORY_RATIO
+): { effectiveVramGb: number | null; effectiveRamGb: number | null } {
+  const unified =
+    hardware.unified_memory ||
+    hardware.backend === 'mps' ||
+    (hardware.unified_ram_gb !== null && hardware.vram_gb === null)
+  if (unified) {
+    const pool = hardware.unified_ram_gb ?? hardware.ram_gb
+    if (pool !== null && pool > 0) {
+      return {
+        effectiveVramGb: roundGb(pool * mpsRatio),
+        effectiveRamGb: pool
+      }
+    }
+  }
+  return {
+    effectiveVramGb: hardware.vram_gb,
+    effectiveRamGb: hardware.ram_gb ?? hardware.unified_ram_gb
+  }
+}
+
+export function evaluateHardwareFit(
+  spec: CatalogWorkflowHardware | null | undefined,
+  hardware: SidecarHardwareWire | null | undefined
+): TemplateSearchHardwareBadge {
+  if (!spec || !hardware) return 'ok'
+  const backend = hardware.backend?.trim().toLowerCase() ?? ''
+  if (
+    backend &&
+    spec.supportedBackends &&
+    spec.supportedBackends.length > 0 &&
+    !spec.supportedBackends.includes(backend)
+  ) {
+    return 'unsupported_backend'
+  }
+  const { effectiveVramGb, effectiveRamGb } = effectiveMemoryBudgets(hardware)
+  if (
+    effectiveVramGb !== null &&
+    spec.minVramGb !== null &&
+    spec.minVramGb > 0 &&
+    effectiveVramGb < spec.minVramGb
+  ) {
+    return 'below_min_vram'
+  }
+  if (
+    effectiveRamGb !== null &&
+    spec.minRamGb !== undefined &&
+    spec.minRamGb !== null &&
+    spec.minRamGb > 0 &&
+    effectiveRamGb < spec.minRamGb
+  ) {
+    return 'below_min_ram'
+  }
+  if (
+    effectiveVramGb !== null &&
+    spec.recVramGb !== null &&
+    spec.recVramGb > 0 &&
+    effectiveVramGb < spec.recVramGb
+  ) {
+    return 'below_rec_vram'
+  }
+  return 'ok'
+}
+
+export async function isHuggingFaceAuthenticated(nowSeconds = Date.now() / 1000): Promise<boolean> {
+  try {
+    const cookies = await huggingFaceSession().cookies.get({ url: HUGGING_FACE_COOKIE_URL })
+    return cookies.some((cookie) => {
+      if (!HF_AUTH_COOKIE_NAMES.has(cookie.name) || !cookie.value) return false
+      if (cookie.name === 'logged_in' && cookie.value === 'false') return false
+      if (typeof cookie.expirationDate === 'number' && cookie.expirationDate <= nowSeconds) {
+        return false
+      }
+      return true
+    })
+  } catch {
+    return false
+  }
+}
+
+export function isCloudSignedIn(): boolean {
+  try {
+    return getAuthStatus().signedIn === true
+  } catch {
+    return false
+  }
+}
+
+export async function readSearchHostEnvironment(): Promise<SearchHostEnvironment> {
+  const [hfAuthenticated, probed] = await Promise.all([
+    isHuggingFaceAuthenticated(),
+    hardwareWithin(HARDWARE_PROBE_WAIT_MS)
+  ])
+  return {
+    hfAuthenticated,
+    cloudSignedIn: isCloudSignedIn(),
+    hardware: buildHardwareProfile(probed as ProbedSystemHardware | null | undefined)
+  }
+}

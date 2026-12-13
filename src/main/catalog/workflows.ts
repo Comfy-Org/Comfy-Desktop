@@ -1,41 +1,55 @@
+import { app, net } from 'electron'
 import path from 'path'
 import { setTimeout as delay } from 'node:timers/promises'
 import semver from 'semver'
 import { readOpenRequest } from '../apps/openRequest'
-import { CLOUD_CONFIG } from '../cloud/config'
 import { fetchJSON, forgetCachedResponses } from '../lib/fetch'
 import { getAvailableLocales } from '../lib/i18n'
 import { cacheDir } from '../lib/paths'
 import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
 import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
 import type {
+  CatalogSearchVisibility,
+  CatalogTemplateKind,
   CatalogWorkflow,
   CatalogWorkflowCollection,
+  CatalogWorkflowHardware,
   CatalogWorkflowInputKind,
   CatalogWorkflowLicense,
   CatalogWorkflowMakes,
   CatalogWorkflowMedia
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { badgesFrom } from '@comfyorg/desktop-host-contract/src/shared/catalogBadges'
+import { parseCatalogHardware } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
+import {
+  HUB_ORIGIN,
+  currentCatalogMediaOrigin,
+  currentCatalogUrl,
+  isDevCatalogMediaOverrideActive,
+  isDevCatalogUrlOverrideActive
+} from './catalogConfig'
 
-// eslint-disable-next-line desktop/product-link-utm
-export const HUB_ORIGIN = 'https://comfy.org'
+export { HUB_ORIGIN }
 export const HOME_ROW_SIZE = 12
 export const HOME_WORKFLOW_LIMIT = 48
+export const SAVED_CATALOG_VERSION = 4
+export const MIN_MIGRATED_LOCAL_TEMPLATES = 500
 
 const HUB_WORKFLOW_PATH_PREFIX = '/hub/workflows/'
 const CATALOG_PAGE_SIZE = 100
 const MAX_CATALOG_PAGES = 100
 const MAX_HOME_CATALOG_PAGES = 3
 const TEMPLATE_INDEX_PATH = '/templates/index.json'
+const CATALOG_TEMPLATES_FULL_PATH = '/api/v1/catalog/templates?surface=local_templates&view=full'
 const WORKFLOW_FILE_KEYS = ['$.workflow_files[0].file', '$.workflow_versions[0].download'] as const
 const CATALOG_MEDIA_PATH_PREFIX = '/catalog-media/'
+const CATALOG_MEDIA_API_PATH_PREFIX = '/api/v1/catalog/media/'
 const CATALOG_ITEMS_PATH = '/api/v1/catalog/items'
 const DESKTOP_SURFACE = 'desktop_starters'
 const FETCH_TIMEOUT_MS = 8000
+const OVERLAY_TTL_MS = 60 * 1000
 const CACHE_TTL_MS = 10 * 60 * 1000
 const SAVED_CATALOG_FILE = 'catalog-workflows.json'
-const SAVED_CATALOG_VERSION = 3
 const SAVED_ITEM_FIELDS = ['uid', 'slug', 'deleted', 'enabled'] as const
 const SAVED_DATA_FIELDS = [
   'title',
@@ -56,7 +70,18 @@ const SAVED_DATA_FIELDS = [
   'works_on_cloud',
   'cloud_share_url',
   'size',
-  'template_index'
+  'template_index',
+  'template_name',
+  'template_kind',
+  'is_app',
+  'search_visibility',
+  'task_category',
+  'aliases',
+  'sample_searches',
+  'requires_hf_auth',
+  'reliability_demoted',
+  'hardware',
+  'include_on_distributions'
 ] as const
 const SAVED_TRANSLATION_FIELDS = ['title', 'description', 'long_description'] as const
 const MAX_TEXT_LENGTH = 4096
@@ -83,11 +108,19 @@ const RICHEST_MAKES_FIRST: readonly CatalogWorkflowMakes[] = [
 ]
 const TEMPLATE_FACT_KEYS = ['usage', 'date', 'size', 'openSource', 'searchRank', 'models'] as const
 
-interface ResolvedWorkflow {
+export interface ResolvedWorkflow {
   card: CatalogWorkflow
   hubUrl: string
   editorGraphUrl: string | null
   cloudPrompt: Record<string, unknown> | null
+  templateName: string | null
+  templateKind: CatalogTemplateKind | null
+  searchVisibility: CatalogSearchVisibility | null
+  taskCategory: string | null
+  aliases: string[]
+  sampleSearches: string[]
+  requiresHfAuth: boolean | null
+  hardware: CatalogWorkflowHardware | null
 }
 
 type JsonRecord = Record<string, unknown>
@@ -106,7 +139,7 @@ export function catalogWorkflowsUrl(
   limit = HOME_WORKFLOW_LIMIT,
   cursor?: string
 ): string {
-  const url = new URL(CATALOG_ITEMS_PATH, CLOUD_CONFIG.issuer)
+  const url = new URL(CATALOG_ITEMS_PATH, currentCatalogUrl())
   url.searchParams.set('type', 'workflow')
   if (surface) url.searchParams.set('surface', surface)
   url.searchParams.set('limit', String(limit))
@@ -115,7 +148,34 @@ export function catalogWorkflowsUrl(
 }
 
 function templateIndexUrl(): string {
-  return new URL(TEMPLATE_INDEX_PATH, CLOUD_CONFIG.issuer).toString()
+  return new URL(TEMPLATE_INDEX_PATH, currentCatalogUrl()).toString()
+}
+
+export function localTemplatesOverlayUrl(): string {
+  return new URL(CATALOG_TEMPLATES_FULL_PATH, currentCatalogUrl()).toString()
+}
+
+const DESKTOP_CUSTOM_NODE_PACKAGES: ReadonlySet<string> = new Set([
+  'comfy-org/desktop-nodes',
+  'desktop-nodes',
+  'comfyui-desktop-nodes',
+  'comfy_desktop_nodes'
+])
+
+function isDesktopAllowedNodeEntry(entry: unknown): boolean {
+  if (typeof entry === 'string') {
+    const normalized = entry.trim().toLowerCase()
+    return DESKTOP_CUSTOM_NODE_PACKAGES.has(normalized) || /^desktop[a-z0-9_]+$/i.test(entry.trim())
+  }
+  const record = asRecord(entry)
+  const pkg = text(record?.package ?? record?.id ?? record?.name)?.toLowerCase()
+  return pkg ? DESKTOP_CUSTOM_NODE_PACKAGES.has(pkg) : false
+}
+
+function listsCustomNodes(value: unknown): boolean {
+  if (value === undefined || value === null || value === false) return false
+  if (!Array.isArray(value)) return true
+  return value.some((entry) => !isDesktopAllowedNodeEntry(entry))
 }
 
 interface TemplateIndex {
@@ -123,11 +183,6 @@ interface TemplateIndex {
   nativeByTitle: Map<string, boolean>
   factsByName: Map<string, JsonRecord>
   factsByTitle: Map<string, JsonRecord>
-}
-
-function listsCustomNodes(value: unknown): boolean {
-  if (value === undefined || value === null || value === false) return false
-  return !Array.isArray(value) || value.length > 0
 }
 
 function titleKey(title: string): string {
@@ -198,14 +253,15 @@ function noteFacts(byKey: Map<string, JsonRecord>, key: string, facts: JsonRecor
 }
 
 function parseTemplateIndex(raw: unknown): TemplateIndex {
-  if (!Array.isArray(raw)) throw new Error('Template index is not a list of categories')
+  const categories = Array.isArray(raw) ? raw : asRecord(raw)?.categories
+  if (!Array.isArray(categories)) throw new Error('Template index is not a list of categories')
   const index: TemplateIndex = {
     nativeByName: new Map(),
     nativeByTitle: new Map(),
     factsByName: new Map(),
     factsByTitle: new Map()
   }
-  for (const entry of raw) {
+  for (const entry of categories) {
     const category = asRecord(entry)
     const templates = category?.templates
     if (!Array.isArray(templates)) continue
@@ -293,16 +349,34 @@ function thumbnailUrlFor(data: JsonRecord): string | null {
     if (typeof mediaPath !== 'string' || !mediaPath.startsWith(CATALOG_MEDIA_PATH_PREFIX)) continue
     const mediaType = mediaTypes?.[key]
     if (typeof mediaType !== 'string' || !mediaType.startsWith(IMAGE_TYPE_PREFIX)) continue
-    const url = new URL(mediaPath, HUB_ORIGIN)
-    if (url.origin === HUB_ORIGIN) return url.toString()
+    const url = catalogMediaUrl(mediaPath)
+    if (url) return url
   }
   return null
 }
 
 function catalogMediaUrl(mediaPath: unknown): string | null {
   if (typeof mediaPath !== 'string' || !mediaPath.startsWith(CATALOG_MEDIA_PATH_PREFIX)) return null
-  const url = new URL(mediaPath, HUB_ORIGIN)
-  return url.origin === HUB_ORIGIN ? url.toString() : null
+  const mediaOrigin = currentCatalogMediaOrigin()
+  const devOverride = isDevCatalogMediaOverrideActive()
+  const expectedPrefix = devOverride ? CATALOG_MEDIA_API_PATH_PREFIX : CATALOG_MEDIA_PATH_PREFIX
+  const resolvedPath = devOverride
+    ? `${CATALOG_MEDIA_API_PATH_PREFIX}${mediaPath.slice(CATALOG_MEDIA_PATH_PREFIX.length)}`
+    : mediaPath
+  let url: URL
+  try {
+    url = new URL(resolvedPath, mediaOrigin)
+  } catch {
+    return null
+  }
+  if (
+    url.origin !== mediaOrigin ||
+    !url.pathname.startsWith(expectedPrefix) ||
+    url.pathname.length <= expectedPrefix.length
+  ) {
+    return null
+  }
+  return url.toString()
 }
 
 function mediaSize(value: unknown): [number | null, number | null] {
@@ -434,9 +508,41 @@ function editorGraphUrlFor(data: JsonRecord): string | null {
     const mediaPath = media?.[key]
     if (typeof mediaPath !== 'string' || mediaTypes?.[key] !== 'application/json') continue
     const match = /^\/catalog-media\/([a-z0-9_-]+\/[a-z0-9_-]+)$/i.exec(mediaPath)
-    if (match) return new URL(`/api/v1/catalog/media/${match[1]}`, CLOUD_CONFIG.issuer).href
+    if (match) return new URL(`/api/v1/catalog/media/${match[1]}`, currentCatalogUrl()).href
   }
   return null
+}
+
+const TEMPLATE_KINDS: ReadonlySet<string> = new Set<CatalogTemplateKind>([
+  'workflow',
+  'app',
+  'tutorial',
+  'node_demo'
+])
+
+const SEARCH_VISIBILITIES: ReadonlySet<string> = new Set<CatalogSearchVisibility>([
+  'generic',
+  'name_only',
+  'hidden'
+])
+
+function templateKindFor(value: unknown): CatalogTemplateKind | null {
+  const kind = text(value)
+  return kind && TEMPLATE_KINDS.has(kind) ? (kind as CatalogTemplateKind) : null
+}
+
+function searchVisibilityFor(value: unknown): CatalogSearchVisibility | null {
+  const vis = text(value)
+  return vis && SEARCH_VISIBILITIES.has(vis) ? (vis as CatalogSearchVisibility) : null
+}
+
+function boundedStrings(value: unknown, maxItems: number, maxLength: number): string[] {
+  if (!Array.isArray(value)) return []
+  const items = value.flatMap((entry) => {
+    const item = text(entry)
+    return item && item.length <= maxLength ? [item] : []
+  })
+  return [...new Set(items)].slice(0, maxItems)
 }
 
 function hasCloudShare(value: unknown): boolean {
@@ -469,10 +575,30 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
   const downloadBytes = bytesFor(facts?.size) ?? bytesFor(data.size)
   const curatorRank = rankFor(facts?.searchRank)
   const collection = collectionFor(facts?.collection)
+  const templateName = text(data.template_name)
+  const templateKind = templateKindFor(data.template_kind)
+  const isApp = typeof data.is_app === 'boolean' ? data.is_app : undefined
+  const searchVisibility = searchVisibilityFor(data.search_visibility)
+  const taskCategory = text(data.task_category)
+  const aliases = boundedStrings(data.aliases, 20, 80)
+  const sampleSearches = boundedStrings(data.sample_searches, 5, 120)
+  const requiresHfAuth = typeof data.requires_hf_auth === 'boolean' ? data.requires_hf_auth : null
+  const reliabilityDemoted =
+    typeof data.reliability_demoted === 'boolean' ? data.reliability_demoted : undefined
+  const hardware = parseCatalogHardware(data.hardware)
+  if (searchVisibility === 'hidden') return null
   return {
     hubUrl,
     editorGraphUrl,
     cloudPrompt,
+    templateName,
+    templateKind,
+    searchVisibility,
+    taskCategory,
+    aliases,
+    sampleSearches,
+    requiresHfAuth,
+    hardware,
     card: {
       id,
       title,
@@ -503,7 +629,17 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
       ...(inputKinds && { inputKinds }),
       ...(downloadBytes !== null && { downloadBytes }),
       ...(curatorRank !== null && { curatorRank }),
-      ...(collection && { collection })
+      ...(collection && { collection }),
+      ...(templateName !== null && { templateName }),
+      ...(templateKind !== null && { templateKind }),
+      ...(isApp !== undefined && { isApp }),
+      ...(searchVisibility !== null && { searchVisibility }),
+      ...(taskCategory !== null && { taskCategory }),
+      ...(aliases.length > 0 && { aliases }),
+      ...(sampleSearches.length > 0 && { sampleSearches }),
+      ...(requiresHfAuth !== null && { requiresHfAuth }),
+      ...(reliabilityDemoted !== undefined && { reliabilityDemoted }),
+      ...(hardware !== null && { hardware })
     }
   }
 }
@@ -650,9 +786,19 @@ function fetchPage(url: string): Promise<unknown> {
 }
 
 async function fetchTemplateIndex(): Promise<TemplateIndex> {
-  return parseTemplateIndex(
-    await withinTimeout((signal) => fetchJSON(templateIndexUrl(), { signal }), 'Template index')
-  )
+  try {
+    return parseTemplateIndex(
+      await withinTimeout((signal) => fetchJSON(templateIndexUrl(), { signal }), 'Template index')
+    )
+  } catch (err) {
+    if (!isDevCatalogUrlOverrideActive()) throw err
+    return parseTemplateIndex(
+      await withinTimeout(
+        (signal) => fetchJSON(localTemplatesOverlayUrl(), { signal }),
+        'Template index'
+      )
+    )
+  }
 }
 
 async function homeTemplates(
@@ -767,7 +913,7 @@ async function writeSavedCatalog(contents: string): Promise<void> {
 function saveCatalog(fetched: unknown[], loadedAt = 0): Promise<void> {
   const languages = shownLanguages()
   const items = fetched.flatMap((item) => savedFieldsOf(item, languages) ?? [])
-  const saved = { issuer: CLOUD_CONFIG.issuer, loadedAt, items }
+  const saved = { issuer: currentCatalogUrl(), loadedAt, items }
   catalogSaves++
   savedCatalog = Promise.resolve(saved)
   const contents = JSON.stringify({ version: SAVED_CATALOG_VERSION, ...saved })
@@ -781,7 +927,7 @@ async function savedCatalogFor(
 ): Promise<CacheEntry | null> {
   savedCatalog ??= readSavedCatalogFile()
   const saved = await savedCatalog
-  if (saved?.issuer !== CLOUD_CONFIG.issuer) return null
+  if (saved?.issuer !== currentCatalogUrl()) return null
   if (options?.freshOnly && !cacheIsFresh(saved.loadedAt)) return null
   const workflows = uniqueWorkflows(workflowsFrom(saved.items, locale))
   return workflows.length > 0 ? { locale, loadedAt: saved.loadedAt, workflows } : null
@@ -952,11 +1098,457 @@ export function savedCatalogWorkflows(locale: string): Promise<CatalogWorkflow[]
 }
 
 export function listedWorkflow(id: string): ResolvedWorkflow | undefined {
-  return listedById.get(id)
+  const overlay = cachedOverlay?.issuer === currentCatalogUrl() ? cachedOverlay : null
+  const overlayById = overlay ? (overlay.byUid.get(id) ?? overlay.byName.get(id)) : undefined
+  if (overlayById?.searchVisibility === 'hidden') return undefined
+  const direct = listedById.get(id)
+  if (direct) {
+    if (
+      direct.templateName &&
+      overlay?.byName.get(direct.templateName)?.searchVisibility === 'hidden'
+    ) {
+      return undefined
+    }
+    return direct
+  }
+  if (!overlayById || !isEligibleOverlayWorkflow(overlayById)) return undefined
+  const resolved = overlayItemToResolvedWorkflow(overlayById)
+  listedById.set(resolved.card.id, resolved)
+  return resolved
 }
 
 export function hubUrlForListedWorkflow(id: string): string | null {
   return listedWorkflow(id)?.hubUrl ?? null
+}
+
+export interface LocalTemplateOverlayItem {
+  uid: string | null
+  templateName: string
+  title: string | null
+  description: string | null
+  thumbnailUrl: string | null
+  mediaType: string | null
+  makes: CatalogWorkflowMakes | null
+  inputKinds: CatalogWorkflow['inputKinds'] | null
+  tags: string[]
+  models: string[]
+  publishedAt: string | null
+  curatorRank: number | null
+  downloadBytes: number | null
+  uses: number | null
+  openSource: boolean | null
+  tutorialUrl: string | null
+  minComfyUIVersion: string | null
+  collection: CatalogWorkflowCollection | null
+  requiresCustomNodes: boolean
+  templateKind: CatalogTemplateKind | null
+  searchVisibility: CatalogSearchVisibility | null
+  taskCategory: string | null
+  aliases: string[]
+  sampleSearches: string[]
+  requiresHfAuth: boolean | null
+  reliabilityDemoted: boolean | null
+  hardware: CatalogWorkflowHardware | null
+  workflowUrl: string | null
+  workflowSha256: string | null
+  includeOnDistributions: string[] | null
+}
+
+export interface LocalTemplatesOverlay {
+  issuer: string
+  snapshotId: string | null
+  etag: string | null
+  loadedAt: number
+  migrated: boolean
+  totalCount: number
+  byUid: ReadonlyMap<string, LocalTemplateOverlayItem>
+  byName: ReadonlyMap<string, LocalTemplateOverlayItem>
+}
+
+export type OverlayFetchFn = (
+  url: string,
+  init: { headers: Record<string, string>; signal: AbortSignal }
+) => Promise<{
+  status: number
+  etag: string | null
+  snapshotId: string | null
+  body: string
+}>
+
+let cachedOverlay: LocalTemplatesOverlay | null = null
+let inFlightOverlay: { issuer: string; request: Promise<LocalTemplatesOverlay | null> } | null =
+  null
+
+function defaultOverlayFetch(
+  url: string,
+  init: { headers: Record<string, string>; signal: AbortSignal }
+): Promise<{ status: number; etag: string | null; snapshotId: string | null; body: string }> {
+  const fetcher = Boolean(app) && typeof net?.fetch === 'function' ? net.fetch : globalThis.fetch
+  return fetcher(url, { headers: init.headers, signal: init.signal }).then(async (response) => ({
+    status: response.status,
+    etag: response.headers.get('etag'),
+    snapshotId: response.headers.get('x-catalog-snapshot'),
+    body: response.status === 304 ? '' : await response.text()
+  }))
+}
+
+function overlayMediaUrl(mediaPath: unknown): string | null {
+  if (typeof mediaPath !== 'string') return null
+  if (mediaPath.startsWith(CATALOG_MEDIA_PATH_PREFIX)) {
+    return catalogMediaUrl(mediaPath)
+  }
+  if (mediaPath.startsWith(CATALOG_MEDIA_API_PATH_PREFIX)) {
+    return catalogMediaUrl(
+      `${CATALOG_MEDIA_PATH_PREFIX}${mediaPath.slice(CATALOG_MEDIA_API_PATH_PREFIX.length)}`
+    )
+  }
+  return null
+}
+
+function overlayInputKinds(template: JsonRecord): CatalogWorkflow['inputKinds'] | null {
+  const fromIo = inputKindsFor(inputKindsOf(template))
+  if (fromIo && Object.keys(fromIo).length > 0) return fromIo
+  if (!Array.isArray(template.inputModalities)) return null
+  const counts: Record<string, number> = {}
+  for (const mod of template.inputModalities) {
+    const kind = text(mod)?.toLowerCase()
+    if (kind && INPUT_KINDS.has(kind)) {
+      counts[kind] = (counts[kind] ?? 0) + 1
+    }
+  }
+  return Object.keys(counts).length > 0 ? counts : null
+}
+
+export function parseLocalTemplatesOverlay(
+  raw: unknown,
+  meta: { issuer: string; snapshotId?: string | null; etag?: string | null; loadedAt?: number }
+): LocalTemplatesOverlay | null {
+  const categories = Array.isArray(raw) ? raw : asRecord(raw)?.categories
+  if (!Array.isArray(categories)) return null
+  const byUid = new Map<string, LocalTemplateOverlayItem>()
+  const byName = new Map<string, LocalTemplateOverlayItem>()
+  for (const entry of categories) {
+    const category = asRecord(entry)
+    const templates = category?.templates
+    if (!Array.isArray(templates)) continue
+    const categoryCollection = collectionFor(collectionOf(category))
+    for (const listed of templates) {
+      const template = asRecord(listed)
+      const templateName = text(template?.name)
+      if (!template || !templateName) continue
+      const uid = text(template.uid)
+      const distributions = Array.isArray(template.includeOnDistributions)
+        ? boundedStrings(template.includeOnDistributions, 8, 32)
+        : Array.isArray(template.include_on_distributions)
+          ? boundedStrings(template.include_on_distributions, 8, 32)
+          : null
+      const thumbs = Array.isArray(template.thumbnailUrls) ? template.thumbnailUrls : []
+      const mediaType = text(template.outputType ?? template.mediaType)
+      const makes =
+        makesOf(template, category?.type ?? mediaType) ??
+        (mediaType ? (MAKES_BY_MEDIA_TYPE.get(mediaType) ?? null) : null)
+      const minVer = text(template.minComfyUIVersion ?? template.min_comfyui_version)
+      const openSource =
+        typeof template.openSource === 'boolean'
+          ? template.openSource
+          : typeof template.open_source === 'boolean'
+            ? template.open_source
+            : null
+      const item: LocalTemplateOverlayItem = {
+        uid,
+        templateName,
+        title: text(template.title),
+        description: text(template.description),
+        thumbnailUrl: overlayMediaUrl(thumbs[0]),
+        mediaType,
+        makes: makes ?? null,
+        inputKinds: overlayInputKinds(template),
+        tags: textList(template.tags),
+        models: textList(template.models),
+        publishedAt: dateFor(template.date),
+        curatorRank: rankFor(template.searchRank),
+        downloadBytes: bytesFor(template.size),
+        uses: countFor(template.usage),
+        openSource,
+        tutorialUrl: tutorialUrlFor(template.tutorialUrl ?? template.documentation_url),
+        minComfyUIVersion: minVer ? semver.valid(minVer) : null,
+        collection: categoryCollection,
+        requiresCustomNodes: listsCustomNodes(
+          template.requiresCustomNodes ?? template.requires_custom_nodes
+        ),
+        templateKind: templateKindFor(template.templateKind ?? template.template_kind),
+        searchVisibility: searchVisibilityFor(
+          template.searchVisibility ?? template.search_visibility
+        ),
+        taskCategory: text(template.taskCategory ?? template.task_category),
+        aliases: boundedStrings(template.aliases, 20, 80),
+        sampleSearches: boundedStrings(template.sampleSearches ?? template.sample_searches, 5, 120),
+        requiresHfAuth:
+          typeof template.requiresHfAuth === 'boolean'
+            ? template.requiresHfAuth
+            : typeof template.requires_hf_auth === 'boolean'
+              ? template.requires_hf_auth
+              : null,
+        reliabilityDemoted:
+          typeof template.reliabilityDemoted === 'boolean'
+            ? template.reliabilityDemoted
+            : typeof template.reliability_demoted === 'boolean'
+              ? template.reliability_demoted
+              : null,
+        hardware: parseCatalogHardware(template.hardware),
+        workflowUrl: text(template.workflowUrl),
+        workflowSha256: text(template.workflowSha256),
+        includeOnDistributions: distributions && distributions.length > 0 ? distributions : null
+      }
+      if (!byName.has(templateName)) byName.set(templateName, item)
+      if (uid && !byUid.has(uid)) byUid.set(uid, item)
+    }
+  }
+  const totalCount = byName.size
+  return {
+    issuer: meta.issuer,
+    snapshotId: meta.snapshotId ?? null,
+    etag: meta.etag ?? null,
+    loadedAt: meta.loadedAt ?? Date.now(),
+    migrated: totalCount >= MIN_MIGRATED_LOCAL_TEMPLATES,
+    totalCount,
+    byUid,
+    byName
+  }
+}
+
+export async function readLocalTemplatesOverlay(options?: {
+  force?: boolean
+  fetchOverlay?: OverlayFetchFn
+  now?: number
+}): Promise<LocalTemplatesOverlay | null> {
+  const issuer = currentCatalogUrl()
+  const now = options?.now ?? Date.now()
+  const previous = cachedOverlay?.issuer === issuer ? cachedOverlay : null
+  if (!options?.force && previous && now - previous.loadedAt < OVERLAY_TTL_MS) {
+    return previous
+  }
+  if (!options?.force && inFlightOverlay?.issuer === issuer) {
+    return inFlightOverlay.request
+  }
+  const fetchOverlay = options?.fetchOverlay ?? defaultOverlayFetch
+  const url = localTemplatesOverlayUrl()
+  const headers: Record<string, string> = {}
+  if (previous?.etag) headers['if-none-match'] = previous.etag
+  const request = withinTimeout(async (signal) => {
+    const response = await fetchOverlay(url, { headers, signal })
+    if (response.status === 304 && previous) {
+      const refreshed: LocalTemplatesOverlay = {
+        ...previous,
+        snapshotId: response.snapshotId ?? previous.snapshotId,
+        etag: response.etag ?? previous.etag,
+        loadedAt: now
+      }
+      cachedOverlay = refreshed
+      return refreshed
+    }
+    if (response.status !== 200) return previous
+    const parsed = parseLocalTemplatesOverlay(JSON.parse(response.body), {
+      issuer,
+      snapshotId: response.snapshotId,
+      etag: response.etag,
+      loadedAt: now
+    })
+    if (parsed) {
+      cachedOverlay = parsed
+      rememberOverlayWorkflows(parsed)
+    }
+    return parsed ?? previous
+  }, 'Catalog templates overlay')
+    .catch(() => previous)
+    .finally(() => {
+      if (inFlightOverlay?.request === request) inFlightOverlay = null
+    })
+  inFlightOverlay = { issuer, request }
+  return request
+}
+
+function allowsDesktopDistribution(distributions: readonly string[] | null): boolean {
+  if (!distributions || distributions.length === 0) return true
+  return distributions.some((dist) => {
+    const norm = dist.toLowerCase()
+    return norm === 'desktop' || norm === 'local'
+  })
+}
+
+export function applyLocalTemplatesOverlay(
+  cards: readonly CatalogWorkflow[],
+  overlay: LocalTemplatesOverlay | null
+): CatalogWorkflow[] {
+  if (!overlay) return [...cards]
+  const out: CatalogWorkflow[] = []
+  for (const card of cards) {
+    const entry =
+      overlay.byUid.get(card.id) ??
+      (card.templateName ? overlay.byName.get(card.templateName) : undefined)
+    if (!entry) {
+      if (!overlay.migrated || !card.templateName || card.canOpenCloud) {
+        out.push(card)
+      }
+      continue
+    }
+    if (entry.searchVisibility === 'hidden') continue
+    if (!allowsDesktopDistribution(entry.includeOnDistributions)) continue
+    out.push({
+      ...card,
+      ...(entry.templateName && !card.templateName && { templateName: entry.templateName }),
+      ...(entry.templateKind !== null && { templateKind: entry.templateKind }),
+      ...(entry.searchVisibility !== null && { searchVisibility: entry.searchVisibility }),
+      ...(entry.taskCategory !== null && { taskCategory: entry.taskCategory }),
+      ...(entry.aliases.length > 0 && { aliases: entry.aliases }),
+      ...(entry.sampleSearches.length > 0 && { sampleSearches: entry.sampleSearches }),
+      ...(entry.requiresHfAuth !== null && { requiresHfAuth: entry.requiresHfAuth }),
+      ...(entry.reliabilityDemoted !== null && { reliabilityDemoted: entry.reliabilityDemoted }),
+      ...(entry.hardware !== null && { hardware: entry.hardware })
+    })
+  }
+  return out
+}
+
+function overlayEditorGraphUrl(workflowUrl: unknown): string | null {
+  if (typeof workflowUrl !== 'string') return null
+  const apiMatch = /^\/api\/v1\/catalog\/media\/([a-z0-9_-]+\/[a-z0-9_-]+)$/i.exec(workflowUrl)
+  if (apiMatch) return new URL(`/api/v1/catalog/media/${apiMatch[1]}`, currentCatalogUrl()).href
+  const mediaMatch = /^\/catalog-media\/([a-z0-9_-]+\/[a-z0-9_-]+)$/i.exec(workflowUrl)
+  if (mediaMatch) {
+    return new URL(`/api/v1/catalog/media/${mediaMatch[1]}`, currentCatalogUrl()).href
+  }
+  return null
+}
+
+function isEligibleOverlayWorkflow(entry: LocalTemplateOverlayItem): boolean {
+  return (
+    entry.searchVisibility !== 'hidden' &&
+    !entry.requiresCustomNodes &&
+    allowsDesktopDistribution(entry.includeOnDistributions)
+  )
+}
+
+function overlayItemToResolvedWorkflow(entry: LocalTemplateOverlayItem): ResolvedWorkflow {
+  const id = entry.uid ?? entry.templateName
+  const hubUrl =
+    hubUrlFor(`${HUB_WORKFLOW_PATH_PREFIX}${encodeURIComponent(entry.templateName)}`) ??
+    `${HUB_ORIGIN}${HUB_WORKFLOW_PATH_PREFIX}${encodeURIComponent(entry.templateName)}`
+  const editorGraphUrl = overlayEditorGraphUrl(entry.workflowUrl)
+  const license: CatalogWorkflowLicense | null =
+    entry.openSource === true
+      ? 'open-source'
+      : entry.openSource === false || entry.tags.includes('API')
+        ? 'partner'
+        : null
+  const canOpenLocal = editorGraphUrl !== null
+  const card: CatalogWorkflow = {
+    id,
+    templateName: entry.templateName,
+    title: entry.title ?? entry.templateName,
+    description: entry.description ?? '',
+    thumbnailUrl: entry.thumbnailUrl,
+    minComfyUIVersion: entry.minComfyUIVersion,
+    hubUrl,
+    longDescription: null,
+    author: null,
+    generationType: entry.mediaType,
+    useCases: entry.tags,
+    models: entry.models,
+    uses: entry.uses,
+    license,
+    publishedAt: entry.publishedAt,
+    media: [],
+    tutorialUrl: entry.tutorialUrl,
+    canOpenLocal,
+    canOpenCloud: license === 'partner' && editorGraphUrl !== null,
+    ...(entry.makes !== null && { makes: entry.makes }),
+    ...(entry.inputKinds !== null && { inputKinds: entry.inputKinds }),
+    ...(entry.downloadBytes !== null && { downloadBytes: entry.downloadBytes }),
+    ...(entry.curatorRank !== null && { curatorRank: entry.curatorRank }),
+    ...(entry.collection !== null && { collection: entry.collection }),
+    ...(entry.templateKind !== null && { templateKind: entry.templateKind }),
+    ...(entry.searchVisibility !== null && { searchVisibility: entry.searchVisibility }),
+    ...(entry.taskCategory !== null && { taskCategory: entry.taskCategory }),
+    ...(entry.aliases.length > 0 && { aliases: entry.aliases }),
+    ...(entry.sampleSearches.length > 0 && { sampleSearches: entry.sampleSearches }),
+    ...(entry.requiresHfAuth !== null && { requiresHfAuth: entry.requiresHfAuth }),
+    ...(entry.reliabilityDemoted !== null && { reliabilityDemoted: entry.reliabilityDemoted }),
+    ...(entry.hardware !== null && { hardware: entry.hardware })
+  }
+  return {
+    card,
+    hubUrl,
+    editorGraphUrl,
+    cloudPrompt: null,
+    templateName: entry.templateName,
+    templateKind: entry.templateKind,
+    searchVisibility: entry.searchVisibility,
+    taskCategory: entry.taskCategory,
+    aliases: entry.aliases,
+    sampleSearches: entry.sampleSearches,
+    requiresHfAuth: entry.requiresHfAuth,
+    hardware: entry.hardware
+  }
+}
+
+function rememberOverlayWorkflows(overlay: LocalTemplatesOverlay): void {
+  for (const entry of overlay.byName.values()) {
+    if (entry.searchVisibility === 'hidden') {
+      if (entry.uid) listedById.delete(entry.uid)
+      listedById.delete(entry.templateName)
+      continue
+    }
+    if (!isEligibleOverlayWorkflow(entry)) continue
+    const resolved = overlayItemToResolvedWorkflow(entry)
+    const existing = listedById.get(resolved.card.id)
+    if (!existing) {
+      listedById.set(resolved.card.id, resolved)
+      continue
+    }
+    if (!existing.templateName || (!existing.editorGraphUrl && resolved.editorGraphUrl)) {
+      listedById.set(resolved.card.id, {
+        ...existing,
+        templateName: existing.templateName ?? resolved.templateName,
+        editorGraphUrl: existing.editorGraphUrl ?? resolved.editorGraphUrl,
+        card: {
+          ...existing.card,
+          ...(resolved.templateName &&
+            !existing.card.templateName && { templateName: resolved.templateName }),
+          canOpenLocal:
+            existing.card.canOpenLocal ||
+            (existing.editorGraphUrl ?? resolved.editorGraphUrl) !== null
+        }
+      })
+    }
+  }
+}
+
+export function mergeSearchableCatalogWorkflows(
+  cards: readonly CatalogWorkflow[],
+  overlay: LocalTemplatesOverlay | null
+): CatalogWorkflow[] {
+  const merged = applyLocalTemplatesOverlay(cards, overlay)
+  if (!overlay) return merged
+  rememberOverlayWorkflows(overlay)
+  const seenIds = new Set(merged.map((card) => card.id))
+  const seenNames = new Set(
+    merged.flatMap((card) => (card.templateName ? [card.templateName] : []))
+  )
+  for (const entry of overlay.byName.values()) {
+    if (!isEligibleOverlayWorkflow(entry)) continue
+    if ((entry.uid && seenIds.has(entry.uid)) || seenNames.has(entry.templateName)) continue
+    const { card } = overlayItemToResolvedWorkflow(entry)
+    seenIds.add(card.id)
+    seenNames.add(entry.templateName)
+    merged.push(card)
+  }
+  return merged
+}
+
+export function currentCatalogSnapshotId(): string | null {
+  const issuer = currentCatalogUrl()
+  return cachedOverlay?.issuer === issuer ? cachedOverlay.snapshotId : null
 }
 
 export function _resetCatalogWorkflowsForTest(): void {
@@ -968,4 +1560,6 @@ export function _resetCatalogWorkflowsForTest(): void {
   catalogPagesForgotten = false
   catalogWarmed = false
   arrivingListeners.clear()
+  cachedOverlay = null
+  inFlightOverlay = null
 }

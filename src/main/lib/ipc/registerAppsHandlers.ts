@@ -211,8 +211,8 @@ export function registerAppsHandlers(): void {
     isPanelSender(event.sender) ? openHiddenAppHubPage(appId) : false
   )
 
-  ipcMain.handle('apps:show-page', (event, appId: unknown, placement: unknown) =>
-    showAppPage(event.sender, appId, placement)
+  ipcMain.handle('apps:show-page', (event, appId: unknown, placement: unknown, options?: unknown) =>
+    showAppPage(event.sender, appId, placement, options)
   )
 
   ipcMain.handle('apps:capture-page', (event) => captureAppPage(event.sender))

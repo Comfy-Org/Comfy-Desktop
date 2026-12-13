@@ -8,6 +8,74 @@ import type { DeployFailureReason } from '../shared/deployFailureReason'
 export type { FirstUseMode }
 import type { PlatformSettingsPage } from '../shared/platformSettings'
 export type { PlatformSettingsPage }
+import type {
+  CatalogSearchVisibility,
+  CatalogTemplateKind,
+  CatalogWorkflowHardware,
+  OpenTemplateOptions,
+  OpenTemplateOutcome,
+  TemplateSearchAgentCreateHit,
+  TemplateSearchAnswer,
+  TemplateSearchAppHit,
+  TemplateSearchArm,
+  TemplateSearchAvailability,
+  TemplateSearchBadgeId,
+  TemplateSearchCandidate,
+  TemplateSearchEngine,
+  TemplateSearchEventName,
+  TemplateSearchFallbackReason,
+  TemplateSearchFilterMode,
+  TemplateSearchHardwareBadge,
+  TemplateSearchHardwareProvenance,
+  TemplateSearchHit,
+  TemplateSearchInput,
+  TemplateSearchItemHit,
+  TemplateSearchLaunchKind,
+  TemplateSearchLegalAction,
+  TemplateSearchMetrics,
+  TemplateSearchOfferReason,
+  TemplateSearchQueryOptions,
+  TemplateSearchResponse,
+  TemplateSearchResult,
+  TemplateSearchSessionOutcome,
+  TemplateSearchSurface,
+  TemplateSearchUnavailableReason,
+  TemplateSearchWorkflowHit
+} from '../shared/templateSearch'
+export type {
+  CatalogSearchVisibility,
+  CatalogTemplateKind,
+  CatalogWorkflowHardware,
+  OpenTemplateOptions,
+  OpenTemplateOutcome,
+  TemplateSearchAgentCreateHit,
+  TemplateSearchAnswer,
+  TemplateSearchAppHit,
+  TemplateSearchArm,
+  TemplateSearchAvailability,
+  TemplateSearchBadgeId,
+  TemplateSearchCandidate,
+  TemplateSearchEngine,
+  TemplateSearchEventName,
+  TemplateSearchFallbackReason,
+  TemplateSearchFilterMode,
+  TemplateSearchHardwareBadge,
+  TemplateSearchHardwareProvenance,
+  TemplateSearchHit,
+  TemplateSearchInput,
+  TemplateSearchItemHit,
+  TemplateSearchLaunchKind,
+  TemplateSearchLegalAction,
+  TemplateSearchMetrics,
+  TemplateSearchOfferReason,
+  TemplateSearchQueryOptions,
+  TemplateSearchResponse,
+  TemplateSearchResult,
+  TemplateSearchSessionOutcome,
+  TemplateSearchSurface,
+  TemplateSearchUnavailableReason,
+  TemplateSearchWorkflowHit
+}
 
 import type {
   AuthStatus,
@@ -271,6 +339,16 @@ export interface AppCard {
   covers: AppCover[]
   badges?: AppBadge[]
   coverPlayback?: 'always'
+  resourceUid?: string | null
+  workflowUid?: string | null
+  openSource?: boolean
+  outputType?: string | null
+  inputModalities?: string[]
+  taskCategory?: string | null
+  aliases?: string[]
+  sampleSearches?: string[]
+  requiresHfAuth?: boolean
+  hardware?: CatalogWorkflowHardware | null
 }
 
 export type HiddenAppReason = 'off' | 'draft' | 'hub_only' | 'unpublished'
@@ -338,6 +416,19 @@ export interface DraftClosingStop {
 
 export type AppSwitchStop = { appTitle: string; otherRuns: number } | DraftClosingStop
 
+export interface AppOpenSearchAttribution {
+  searchId?: string
+  searchSessionId?: string
+  searchArm?: 'control' | 'treatment'
+  searchEngine?: string
+  openSource?: string
+  rank?: number
+}
+
+export interface ShowAppPageOptions {
+  searchAttribution?: AppOpenSearchAttribution
+}
+
 export interface AppPagePlacement {
   x: number
   y: number
@@ -348,6 +439,7 @@ export interface AppPagePlacement {
   retry?: boolean
   focus?: boolean
   hidden?: boolean
+  searchAttribution?: AppOpenSearchAttribution
 }
 
 export interface AppOutput {
@@ -413,6 +505,16 @@ export interface CatalogWorkflow {
   downloadBytes?: number
   curatorRank?: number
   collection?: CatalogWorkflowCollection
+  templateName?: string | null
+  templateKind?: CatalogTemplateKind | null
+  isApp?: boolean
+  searchVisibility?: CatalogSearchVisibility | null
+  taskCategory?: string | null
+  aliases?: string[]
+  sampleSearches?: string[]
+  requiresHfAuth?: boolean
+  reliabilityDemoted?: boolean
+  hardware?: CatalogWorkflowHardware | null
 }
 
 export interface RecentWorkflow {
@@ -456,6 +558,31 @@ export interface CatalogWorkflowNeeds {
 }
 
 export type CatalogWorkflowTarget = { where: 'cloud' } | { where: 'local'; build: string }
+
+export interface CatalogWorkflowLaunchOptions {
+  downloadMissing?: boolean
+  searchId?: string | null
+  searchSessionId?: string | null
+  openSource?: string | null
+}
+
+export interface TemplateSearchElectronApi {
+  getTemplateSearchAvailability(): Promise<TemplateSearchAvailability>
+  prepareTemplateSearch(): Promise<TemplateSearchAvailability>
+  downloadTemplateSearch(): Promise<TemplateSearchAvailability>
+  onTemplateSearchAvailability(
+    callback: (availability: TemplateSearchAvailability) => void
+  ): Unsubscribe
+  searchTemplates(
+    query: string,
+    options?: TemplateSearchQueryOptions | string | null
+  ): Promise<TemplateSearchResponse>
+  openTemplateInBuild(
+    installationId: string,
+    templateId: string,
+    options?: OpenTemplateOptions
+  ): Promise<OpenTemplateOutcome>
+}
 
 export type CatalogWorkflowLaunch =
   ComfyDesktopOpenInComfy | { opened: false; error: ''; dismissed: true }
@@ -1621,8 +1748,23 @@ export interface ElectronApi {
     id: string,
     target: CatalogWorkflowTarget,
     workspaceId: string,
-    options?: { downloadMissing?: boolean }
+    options?: CatalogWorkflowLaunchOptions
   ): Promise<CatalogWorkflowLaunch>
+  getTemplateSearchAvailability?(): Promise<TemplateSearchAvailability>
+  prepareTemplateSearch?(): Promise<TemplateSearchAvailability>
+  downloadTemplateSearch?(): Promise<TemplateSearchAvailability>
+  onTemplateSearchAvailability?(
+    callback: (availability: TemplateSearchAvailability) => void
+  ): Unsubscribe
+  searchTemplates?(
+    query: string,
+    options?: TemplateSearchQueryOptions | string | null
+  ): Promise<TemplateSearchResponse>
+  openTemplateInBuild?(
+    installationId: string,
+    templateId: string,
+    options?: OpenTemplateOptions
+  ): Promise<OpenTemplateOutcome>
   downloadCatalogWorkflowFile(
     id: string,
     build: string,
@@ -1638,7 +1780,11 @@ export interface ElectronApi {
   listHiddenApps(): Promise<HiddenAppsList>
   openHiddenAppDraft(appId: string): Promise<DraftAppRequest | null>
   openHiddenAppHubPage(appId: string): Promise<boolean>
-  showAppPage(appId: string, placement: AppPagePlacement): Promise<AppPageStatus>
+  showAppPage(
+    appId: string,
+    placement: AppPagePlacement,
+    options?: ShowAppPageOptions
+  ): Promise<AppPageStatus>
   captureAppPage(): Promise<string | null>
   getAppRuns(): Promise<AppRun[]>
   appSwitchStopsRun(appId: string): Promise<AppSwitchStop | null>

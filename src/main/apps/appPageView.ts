@@ -361,10 +361,77 @@ function pageTestOfPage(hosted: HostedPage): PageTestGroup | null {
   return hosted.loadStarted ? hosted.loadingPageTest : (hosted.loaded?.pageTest ?? null)
 }
 
-function noteAppOpened(appId: string, hosted: HostedPage): void {
+const SEARCH_ID_TOKEN = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/
+const SEARCH_ENUM_TOKEN = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}$/
+
+interface SanitizedSearchOpenProps {
+  search_id?: string
+  search_session_id?: string
+  search_arm?: 'control' | 'treatment'
+  search_engine?: string
+  open_source?: string
+  rank?: number
+}
+
+function parseSearchAttribution(
+  rawOptions: unknown,
+  rawPlacement: unknown
+): SanitizedSearchOpenProps {
+  const fromOptions =
+    rawOptions && typeof rawOptions === 'object' && !Array.isArray(rawOptions)
+      ? (rawOptions as Record<string, unknown>).searchAttribution
+      : undefined
+  const fromPlacement =
+    rawPlacement && typeof rawPlacement === 'object' && !Array.isArray(rawPlacement)
+      ? (rawPlacement as Record<string, unknown>).searchAttribution
+      : undefined
+  const candidate = fromOptions ?? fromPlacement
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return {}
+  const rec = candidate as Record<string, unknown>
+  const searchId =
+    typeof rec.searchId === 'string' && SEARCH_ID_TOKEN.test(rec.searchId)
+      ? rec.searchId
+      : undefined
+  const searchSessionId =
+    searchId && typeof rec.searchSessionId === 'string' && SEARCH_ID_TOKEN.test(rec.searchSessionId)
+      ? rec.searchSessionId
+      : undefined
+  const searchArm =
+    rec.searchArm === 'control' || rec.searchArm === 'treatment' ? rec.searchArm : undefined
+  const searchEngine =
+    typeof rec.searchEngine === 'string' && SEARCH_ENUM_TOKEN.test(rec.searchEngine)
+      ? rec.searchEngine
+      : undefined
+  const openSource =
+    typeof rec.openSource === 'string' && SEARCH_ENUM_TOKEN.test(rec.openSource)
+      ? rec.openSource
+      : undefined
+  const rank =
+    typeof rec.rank === 'number' &&
+    Number.isInteger(rec.rank) &&
+    rec.rank >= 0 &&
+    rec.rank <= 10_000
+      ? rec.rank
+      : undefined
+  return {
+    ...(searchId && { search_id: searchId }),
+    ...(searchSessionId && { search_session_id: searchSessionId }),
+    ...(searchArm && { search_arm: searchArm }),
+    ...(searchEngine && { search_engine: searchEngine }),
+    ...(openSource && { open_source: openSource }),
+    ...(rank !== undefined && { rank })
+  }
+}
+
+function noteAppOpened(
+  appId: string,
+  hosted: HostedPage,
+  searchProps: SanitizedSearchOpenProps = {}
+): void {
   mainTelemetry.capture(APP_OPENED_EVENT, {
     app_id: appId,
-    ...pageTestPropertiesOf(pageTestOfPage(hosted))
+    ...pageTestPropertiesOf(pageTestOfPage(hosted)),
+    ...searchProps
   })
 }
 
@@ -843,7 +910,8 @@ export function loadedAppPage(contents: WebContents): LoadedAppPage | null {
 export async function showAppPage(
   panel: WebContents,
   appId: unknown,
-  rawPlacement: unknown
+  rawPlacement: unknown,
+  rawOptions?: unknown
 ): Promise<AppPageStatus> {
   const placement = parsePlacement(rawPlacement)
   if (typeof appId !== 'string' || !placement) return 'failed'
@@ -866,7 +934,9 @@ export async function showAppPage(
     hosted.openedBy = cloudIdentity()
     load(host.windowKey, hosted, pageUrl, pageTest)
   }
-  if (placement.justOpened) noteAppOpened(appId, hosted)
+  if (placement.justOpened) {
+    noteAppOpened(appId, hosted, parseSearchAttribution(rawOptions, rawPlacement))
+  }
   hosted.wanted = !placement.hidden
   hosted.focusWhenReady = hosted.focusWhenReady || askedFresh || placement.focus === true
   place(host.entry, hosted.view, placement)

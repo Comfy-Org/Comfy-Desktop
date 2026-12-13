@@ -47,6 +47,7 @@ export interface KnownSettings {
   pendingDesktopUpdateAttemptVersion?: string
   installUpdatesOnStartup?: boolean
   showInstallerUI?: boolean
+  templateSearchPartners?: boolean
 }
 
 export type KnownSettingKey = keyof KnownSettings

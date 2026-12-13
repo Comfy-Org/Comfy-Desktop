@@ -64,4 +64,38 @@ describe('the Apps cards built from the comfy.org apps list', () => {
   it('give no cards when the list is not a list', () => {
     expect(appCardEntries({ apps: [listedApp()] }, location)).toEqual([])
   })
+
+  it('projects additive CCC search and hardware metadata when present on an app entry', () => {
+    const [entry] = appCardEntries(
+      [
+        listedApp({
+          uid: 'bc34aa12-781e-41d1-8c21-5505e78f046e',
+          workflow_uid: '03c30594-582e-5231-a26a-8dee1e43d57c',
+          open_source: true,
+          output_type: 'image',
+          input_modalities: ['image'],
+          task_category: 'image_remove_background',
+          aliases: ['rmbg app', '去掉背景'],
+          sample_searches: ['remove background', '抠图'],
+          requires_hf_auth: false,
+          hardware: { min_vram_gb: 6, rec_vram_gb: 8, provenance: 'measured' }
+        })
+      ],
+      location
+    )
+
+    expect(entry?.card).toMatchObject({
+      id: 'remove-background',
+      resourceUid: 'bc34aa12-781e-41d1-8c21-5505e78f046e',
+      workflowUid: '03c30594-582e-5231-a26a-8dee1e43d57c',
+      openSource: true,
+      outputType: 'image',
+      inputModalities: ['image'],
+      taskCategory: 'image_remove_background',
+      aliases: ['rmbg app', '去掉背景'],
+      sampleSearches: ['remove background', '抠图'],
+      requiresHfAuth: false,
+      hardware: { minVramGb: 6, recVramGb: 8, provenance: 'measured' }
+    })
+  })
 })

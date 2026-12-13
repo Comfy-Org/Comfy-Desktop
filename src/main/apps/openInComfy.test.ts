@@ -1448,3 +1448,69 @@ describe('opening a Cloud deployment in its own window', () => {
     expect(await openCloudDeployment('ws-1', 'd1')).toBe(false)
   })
 })
+
+describe('stamping search attribution onto loaded catalog workflows', () => {
+  it('passes search attribution options to loadGraphData and stamps activeWorkflow', async () => {
+    const graph = { nodes: [{ id: 1, type: 'SaveImage' }], links: [] }
+    const build = { ...STUDIO, version: '0.3.66', workspaceId: 'team' }
+    mocks.builds = [build]
+    mocks.records = [build]
+    const entry = new FakeWindow('http://127.0.0.1:8188')
+    mocks.windows.set(build.id, entry)
+    runLocal(build.id, 8188, 'window')
+
+    expect(
+      await openCatalogInComfy(
+        PAGE,
+        {
+          graph,
+          where: 'local',
+          build: build.id,
+          name: 'Wan 2.2 14B',
+          attribution: {
+            searchId: 'srch_101',
+            searchSessionId: 'sess_202',
+            openSource: 'launcher_search',
+            templateName: 'video_wan2_2_14B_t2v'
+          }
+        },
+        { workspaceId: 'team', minComfyUIVersion: '0.3.66', isCurrent: () => true }
+      )
+    ).toEqual({ opened: true })
+
+    const scripts = entry.loadedGraphs()
+    expect(scripts).toHaveLength(1)
+
+    const activeWorkflow: Record<string, unknown> = {}
+    const loadGraphData = vi.fn().mockResolvedValue(true)
+    const fakeWindow = {
+      app: {
+        graph: {},
+        canvas: {},
+        loadApiJson: vi.fn(),
+        loadGraphData,
+        extensionManager: {
+          workflow: {
+            activeWorkflow,
+            getWorkflowByPath: () => null
+          }
+        }
+      }
+    }
+    const runner = new Function('window', `return ${scripts[0]}`) as (
+      w: unknown
+    ) => Promise<boolean>
+    expect(await runner(fakeWindow)).toBe(true)
+    expect(loadGraphData).toHaveBeenCalledWith(graph, true, true, 'Wan 2.2 14B', {
+      searchId: 'srch_101',
+      searchSessionId: 'sess_202',
+      openSource: 'launcher_search',
+      templateName: 'video_wan2_2_14B_t2v'
+    })
+    expect(activeWorkflow).toEqual({
+      searchId: 'srch_101',
+      searchSessionId: 'sess_202',
+      templateName: 'video_wan2_2_14B_t2v'
+    })
+  })
+})

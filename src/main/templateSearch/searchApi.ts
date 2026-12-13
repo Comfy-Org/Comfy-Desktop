@@ -1,0 +1,585 @@
+import {
+  buildShownIds,
+  type TemplateSearchAgentCreateHit,
+  type TemplateSearchAnswer,
+  type TemplateSearchAppHit,
+  type TemplateSearchAvailability,
+  type TemplateSearchBadgeId,
+  type TemplateSearchFilterMode,
+  type TemplateSearchHardwareBadge,
+  type TemplateSearchHardwareProvenance,
+  type TemplateSearchInput,
+  type TemplateSearchItemHit,
+  type TemplateSearchOfferReason,
+  type TemplateSearchResult,
+  type TemplateSearchSurface,
+  type TemplateSearchWorkflowHit
+} from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
+import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type { BuildTemplates } from './buildTemplates'
+import { evaluateHardwareFit, type SearchHostEnvironment } from './hostEnvironment'
+import { asRecord } from './json'
+
+export const RESULT_LIMIT = 24
+export const ALSO_TRY_LIMIT = 4
+const LOOKUP_FIT_CEILING = 0.6
+
+const ANSWERS = new Set<TemplateSearchAnswer>([
+  'templates',
+  'agent',
+  'not_a_request',
+  'nothing_fits'
+])
+
+const HARDWARE_BADGES = new Set<TemplateSearchHardwareBadge>([
+  'ok',
+  'below_rec_vram',
+  'below_min_vram',
+  'below_min_ram',
+  'unsupported_backend'
+])
+
+const HARDWARE_PROVENANCES = new Set<TemplateSearchHardwareProvenance>([
+  'measured',
+  'estimated',
+  'unknown'
+])
+
+const INPUT_TAGS: readonly [string, TemplateSearchInput][] = [
+  ['needs_image', 'image'],
+  ['needs_video', 'video'],
+  ['needs_audio', 'audio']
+]
+
+export interface CatalogResolutionContext {
+  workflowsByUid: ReadonlyMap<string, CatalogWorkflow>
+  workflowsByTemplateName: ReadonlyMap<string, CatalogWorkflow>
+  appsById: ReadonlyMap<string, AppCard>
+  appsByUid: ReadonlyMap<string, AppCard>
+  buildTemplates?: BuildTemplates | null
+  hostEnv: SearchHostEnvironment
+  cccSnapshotId: string | null
+}
+
+export interface SearchRequestParams {
+  query: string
+  hostEnv: SearchHostEnvironment
+  buildTemplates?: BuildTemplates | null
+  filterMode?: TemplateSearchFilterMode
+  surface?: TemplateSearchSurface
+  files?: readonly TemplateSearchInput[]
+  partnersOff?: boolean
+}
+
+function wireSurfaceFor(surface: TemplateSearchSurface | undefined): string {
+  return surface === 'desktop_explore' ? 'local_templates' : 'local_templates'
+}
+
+export function searchRequest({
+  query,
+  hostEnv,
+  buildTemplates,
+  filterMode = 'all',
+  surface = 'desktop_home',
+  files = [],
+  partnersOff = false
+}: SearchRequestParams): object {
+  return {
+    query,
+    top_k: RESULT_LIMIT,
+    limit: RESULT_LIMIT,
+    surface: wireSurfaceFor(surface),
+    filter_mode: filterMode,
+    hf_authenticated: hostEnv.hfAuthenticated,
+    cloud_signed_in: hostEnv.cloudSignedIn,
+    hardware: hostEnv.hardware,
+    ...(files.length > 0 ? { files: [...files] } : {}),
+    ...(buildTemplates?.templatesDir ? { templates: { dir: buildTemplates.templatesDir } } : {}),
+    ...(buildTemplates?.models ? { models: buildTemplates.models } : {}),
+    ...(partnersOff ? { exclude: ['partner'] } : {})
+  }
+}
+
+function texts(value: unknown): Set<string> {
+  return new Set(
+    Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+  )
+}
+
+function optString(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed ? trimmed : null
+}
+
+function fitOf(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  if (value < 0) return 0
+  if (value > 1) return 1
+  return Math.round(value * 10_000) / 10_000
+}
+
+function numOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+function bytesOf(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+}
+
+function hardwareBadgeOf(value: unknown): TemplateSearchHardwareBadge {
+  return typeof value === 'string' && HARDWARE_BADGES.has(value as TemplateSearchHardwareBadge)
+    ? (value as TemplateSearchHardwareBadge)
+    : 'ok'
+}
+
+function hardwareProvenanceOf(value: unknown): TemplateSearchHardwareProvenance {
+  return typeof value === 'string' &&
+    HARDWARE_PROVENANCES.has(value as TemplateSearchHardwareProvenance)
+    ? (value as TemplateSearchHardwareProvenance)
+    : 'unknown'
+}
+
+function inputsFromHit(
+  rawInputs: unknown,
+  tags: ReadonlySet<string>,
+  workflowInputs?: CatalogWorkflow['inputKinds'],
+  appModalities?: readonly string[]
+): TemplateSearchInput[] {
+  const found = new Set<TemplateSearchInput>()
+  for (const [tag, kind] of INPUT_TAGS) {
+    if (tags.has(tag)) found.add(kind)
+  }
+  if (typeof rawInputs === 'string') {
+    const lower = rawInputs.toLowerCase()
+    for (const kind of ['image', 'video', 'audio', '3d'] as const) {
+      if (lower.includes(kind)) found.add(kind)
+    }
+  }
+  if (workflowInputs) {
+    for (const kind of ['image', 'video', 'audio', '3d'] as const) {
+      if ((workflowInputs[kind] ?? 0) > 0) found.add(kind)
+    }
+  }
+  if (appModalities) {
+    for (const mod of appModalities) {
+      const lower = mod.toLowerCase()
+      if (lower === 'image' || lower === 'video' || lower === 'audio' || lower === '3d') {
+        found.add(lower)
+      }
+    }
+  }
+  return [...found]
+}
+
+function collectBadges(params: {
+  partner: boolean
+  needsHfLogin: boolean
+  cloudAccountRequired: boolean
+  reliabilityDemoted: boolean
+  hardwareBadge: TemplateSearchHardwareBadge
+}): TemplateSearchBadgeId[] {
+  const out: TemplateSearchBadgeId[] = []
+  if (params.partner) out.push('partner')
+  if (params.needsHfLogin) out.push('needs_hf_login')
+  if (params.cloudAccountRequired) out.push('cloud_account_required')
+  if (params.reliabilityDemoted) out.push('reliability_demoted')
+  if (params.hardwareBadge !== 'ok') out.push(params.hardwareBadge)
+  return out
+}
+
+interface RankedHit {
+  hit: TemplateSearchItemHit
+  why: ReadonlySet<string>
+}
+
+function isHostedAppWireHit(raw: Record<string, unknown>, rawId: string): boolean {
+  return (
+    raw.launch_kind === 'hosted_app' ||
+    raw.template_kind === 'hosted_app' ||
+    raw.template_kind === 'app' ||
+    rawId.startsWith('app:')
+  )
+}
+
+function resolveAppHit(
+  raw: Record<string, unknown>,
+  rawId: string,
+  why: ReadonlySet<string>,
+  tags: ReadonlySet<string>,
+  rawBadges: ReadonlySet<string>,
+  ctx: CatalogResolutionContext
+): RankedHit | null {
+  const rawUid = optString(raw.resource_uid)
+  const slugCandidate = rawId.startsWith('app:') ? rawId.slice(4).trim() : rawId.trim()
+  const app =
+    (slugCandidate ? ctx.appsById.get(slugCandidate) : undefined) ??
+    (rawUid ? ctx.appsByUid.get(rawUid) : undefined)
+  if (!app) return null
+
+  const openSource = app.openSource ?? raw.open_source !== false
+  const partner = !openSource || tags.has('partner') || rawBadges.has('partner')
+  const requiresHfAuth = app.requiresHfAuth ?? raw.requires_hf_auth === true
+  const needsHfLogin =
+    (requiresHfAuth && !ctx.hostEnv.hfAuthenticated) || rawBadges.has('needs_hf_login')
+  const cloudAccountRequired =
+    (partner && !ctx.hostEnv.cloudSignedIn) || rawBadges.has('cloud_account_required')
+  const reliabilityDemoted = rawBadges.has('reliability_demoted')
+  const hardwareSpec = app.hardware ?? null
+  const hardwareProvenance =
+    hardwareSpec?.provenance ?? hardwareProvenanceOf(raw.hardware_provenance)
+  const hardwareBadge = partner
+    ? 'ok'
+    : hardwareSpec
+      ? evaluateHardwareFit(hardwareSpec, ctx.hostEnv.hardware)
+      : hardwareBadgeOf(raw.hardware_badge)
+
+  const coverThumb = app.covers[0]?.stillUrl ?? app.covers[0]?.url ?? null
+  const pinSlot =
+    typeof raw.editorial_pin_slot === 'number' && Number.isInteger(raw.editorial_pin_slot)
+      ? raw.editorial_pin_slot
+      : null
+
+  const hit: TemplateSearchAppHit = {
+    kind: 'app',
+    legalAction: 'open_app',
+    id: `app:${app.id}`,
+    appId: app.id,
+    resourceUid: app.resourceUid ?? rawUid,
+    linkedWorkflowUid: app.workflowUid ?? optString(raw.workflow_uid),
+    launchKind: 'hosted_app',
+    title: app.title,
+    description: app.description,
+    thumbnailUrl: coverThumb,
+    category: 'Apps',
+    supportedSurfaces: ['desktop_starters'],
+    partner,
+    openSource,
+    needsDownload: false,
+    needsAgreement: needsHfLogin,
+    needsHfLogin,
+    cloudAccountRequired,
+    requiresHfAuth,
+    reliabilityDemoted,
+    hardwareBadge,
+    hardwareProvenance,
+    minVramGb: hardwareSpec?.minVramGb ?? numOrNull(raw.min_vram_gb),
+    recVramGb: hardwareSpec?.recVramGb ?? numOrNull(raw.rec_vram_gb),
+    minRamGb: hardwareSpec?.minRamGb ?? numOrNull(raw.min_ram_gb),
+    downloadBytes: null,
+    needs: inputsFromHit(raw.inputs, tags, undefined, app.inputModalities),
+    badges: collectBadges({
+      partner,
+      needsHfLogin,
+      cloudAccountRequired,
+      reliabilityDemoted,
+      hardwareBadge
+    }),
+    fit: fitOf(raw.fit ?? raw.score),
+    best: why.has('best_match'),
+    nearMatch: why.has('near_match'),
+    editorialPinSlot: pinSlot
+  }
+  return { hit, why }
+}
+
+function resolveWorkflowHit(
+  raw: Record<string, unknown>,
+  rawId: string,
+  why: ReadonlySet<string>,
+  tags: ReadonlySet<string>,
+  rawBadges: ReadonlySet<string>,
+  nameOverride: boolean,
+  ctx: CatalogResolutionContext
+): RankedHit | null {
+  const rawUid =
+    optString(raw.resource_uid) ?? (rawId.startsWith('wf:') ? optString(rawId.slice(3)) : null)
+  const rawTname =
+    optString(raw.template_name) ?? (!rawId.startsWith('wf:') ? optString(rawId) : null)
+
+  const workflow =
+    (rawUid ? ctx.workflowsByUid.get(rawUid) : undefined) ??
+    (rawTname ? ctx.workflowsByTemplateName.get(rawTname) : undefined)
+  if (!workflow) return null
+  if (workflow.searchVisibility === 'hidden') return null
+  if (workflow.searchVisibility === 'name_only' && !why.has('named_model') && !nameOverride) {
+    return null
+  }
+
+  const templateName = workflow.templateName ?? rawTname
+  const partner =
+    workflow.license === 'partner' ||
+    raw.open_source === false ||
+    tags.has('partner') ||
+    rawBadges.has('partner')
+  const openSource = !partner
+  const requiresHfAuth = workflow.requiresHfAuth ?? raw.requires_hf_auth === true
+  const needsHfLogin =
+    (requiresHfAuth && !ctx.hostEnv.hfAuthenticated) || rawBadges.has('needs_hf_login')
+  const cloudAccountRequired =
+    (partner && !ctx.hostEnv.cloudSignedIn) || rawBadges.has('cloud_account_required')
+  const reliabilityDemoted =
+    workflow.reliabilityDemoted === true || rawBadges.has('reliability_demoted')
+
+  const hardwareSpec = workflow.hardware ?? null
+  const hardwareProvenance =
+    hardwareSpec?.provenance ?? hardwareProvenanceOf(raw.hardware_provenance)
+  const hardwareBadge = partner
+    ? 'ok'
+    : hardwareSpec
+      ? evaluateHardwareFit(hardwareSpec, ctx.hostEnv.hardware)
+      : hardwareBadgeOf(raw.hardware_badge)
+
+  const missingCount = templateName
+    ? ctx.buildTemplates?.missingModelsByTemplate.get(templateName)
+    : undefined
+  const needsDownload =
+    !partner && (missingCount !== undefined ? missingCount > 0 : tags.has('needs_download'))
+  const diskGb = numOrNull(raw.disk_gb)
+  const downloadBytes = needsDownload
+    ? (bytesOf(raw.download_bytes) ??
+      workflow.downloadBytes ??
+      (diskGb !== null && diskGb > 0 ? Math.round(diskGb * 1024 ** 3) : null))
+    : null
+
+  const buildLabel = templateName ? ctx.buildTemplates?.labels.get(templateName) : undefined
+  const isAppMode =
+    raw.launch_kind === 'app_workflow' ||
+    raw.template_kind === 'app_workflow' ||
+    workflow.isApp === true
+  const canonicalId = templateName ?? `wf:${workflow.id}`
+  const pinSlot =
+    typeof raw.editorial_pin_slot === 'number' && Number.isInteger(raw.editorial_pin_slot)
+      ? raw.editorial_pin_slot
+      : null
+
+  const supportedSurfaces = ['desktop_starters']
+  if (workflow.canOpenLocal) supportedSurfaces.push('local_templates')
+  if (workflow.canOpenCloud) supportedSurfaces.push('cloud_templates')
+
+  const hit: TemplateSearchWorkflowHit = {
+    kind: 'workflow',
+    legalAction: 'open_workflow',
+    id: canonicalId,
+    resourceUid: workflow.id,
+    templateName,
+    templateId: templateName ?? workflow.id,
+    isAppModeTemplate: isAppMode,
+    launchKind: isAppMode ? 'app_workflow' : 'graph_workflow',
+    title: workflow.title || buildLabel?.title || canonicalId,
+    description: workflow.description,
+    thumbnailUrl: workflow.thumbnailUrl ?? buildLabel?.thumbnailUrl ?? null,
+    category: workflow.collection?.title ?? workflow.generationType ?? buildLabel?.category ?? null,
+    supportedSurfaces,
+    partner,
+    openSource,
+    needsDownload,
+    needsAgreement: (needsDownload && tags.has('needs_agreement')) || needsHfLogin,
+    needsHfLogin,
+    cloudAccountRequired,
+    requiresHfAuth,
+    reliabilityDemoted,
+    hardwareBadge,
+    hardwareProvenance,
+    minVramGb: hardwareSpec?.minVramGb ?? numOrNull(raw.min_vram_gb),
+    recVramGb: hardwareSpec?.recVramGb ?? numOrNull(raw.rec_vram_gb),
+    minRamGb: hardwareSpec?.minRamGb ?? numOrNull(raw.min_ram_gb),
+    downloadBytes,
+    needs: inputsFromHit(raw.inputs, tags, workflow.inputKinds),
+    badges: collectBadges({
+      partner,
+      needsHfLogin,
+      cloudAccountRequired,
+      reliabilityDemoted,
+      hardwareBadge
+    }),
+    fit: fitOf(raw.fit ?? raw.score),
+    best: why.has('best_match'),
+    nearMatch: why.has('near_match'),
+    editorialPinSlot: pinSlot
+  }
+  return { hit, why }
+}
+
+function rankedFromWire(
+  value: unknown,
+  nameOverride: boolean,
+  filterMode: TemplateSearchFilterMode,
+  partnersOff: boolean,
+  ctx: CatalogResolutionContext
+): RankedHit | null {
+  const raw = asRecord(value)
+  const rawId = optString(raw?.id)
+  if (!raw || !rawId) return null
+  const tags = texts(raw.tags)
+  const rawBadges = texts(raw.badges)
+  const why = texts(raw.why)
+
+  const resolved = isHostedAppWireHit(raw, rawId)
+    ? resolveAppHit(raw, rawId, why, tags, rawBadges, ctx)
+    : resolveWorkflowHit(raw, rawId, why, tags, rawBadges, nameOverride, ctx)
+  if (!resolved) return null
+  if (partnersOff && resolved.hit.partner) return null
+  if (filterMode === 'apps' && resolved.hit.kind !== 'app') return null
+  if (filterMode === 'workflows' && resolved.hit.kind !== 'workflow') return null
+  return resolved
+}
+
+function answerOf(value: unknown): TemplateSearchAnswer {
+  return typeof value === 'string' && ANSWERS.has(value as TemplateSearchAnswer)
+    ? (value as TemplateSearchAnswer)
+    : 'nothing_fits'
+}
+
+function isModelLookup(answer: TemplateSearchAnswer, ranked: RankedHit[]): boolean {
+  const scored = ranked.filter(({ why }) => !why.has('name_match'))
+  if (answer !== 'templates' || scored.length === 0) return false
+  if (scored.some(({ why }) => why.has('near_match'))) return false
+  const lead = scored[0]!.hit.fit
+  return (
+    (lead !== null && lead < LOOKUP_FIT_CEILING) ||
+    scored.every(({ why }) => why.has('named_model'))
+  )
+}
+
+function asLookupCard<T extends TemplateSearchItemHit>(hit: T): T {
+  return { ...hit, fit: null, best: false }
+}
+
+function isStronger({ why }: RankedHit): boolean {
+  return !why.has('near_match') && !why.has('name_match')
+}
+
+function splitAlsoTry(ranked: RankedHit[]): {
+  results: TemplateSearchItemHit[]
+  alsoTry: TemplateSearchItemHit[]
+} {
+  const results: TemplateSearchItemHit[] = []
+  const alsoTry: TemplateSearchItemHit[] = []
+  let strongerSeen = false
+  for (const item of ranked) {
+    if (strongerSeen && item.why.has('near_match')) {
+      if (alsoTry.length < ALSO_TRY_LIMIT) alsoTry.push(item.hit)
+      continue
+    }
+    strongerSeen ||= isStronger(item)
+    results.push(item.hit)
+  }
+  return { results, alsoTry }
+}
+
+export function buildAgentCreateHit(
+  offerReason: TemplateSearchOfferReason
+): TemplateSearchAgentCreateHit {
+  return {
+    kind: 'agent_create',
+    legalAction: 'handoff_to_agent',
+    id: 'agent_create',
+    offerReason,
+    title: 'Ask the agent',
+    description: 'No template fits that exactly — ask Comfy Agent to help build one.'
+  }
+}
+
+export function parseSearchReply(
+  body: unknown,
+  ctx: CatalogResolutionContext,
+  options?: {
+    surface?: TemplateSearchSurface
+    filterMode?: TemplateSearchFilterMode
+    partnersShown?: boolean
+    partnerSwitch?: boolean
+    availability?: TemplateSearchAvailability
+    bundleVersion?: string | null
+  }
+): TemplateSearchResult | null {
+  const reply = asRecord(body)
+  if (!reply || !Array.isArray(reply.results)) return null
+  const surface = options?.surface ?? 'desktop_home'
+  const filterMode = options?.filterMode ?? 'all'
+  const partnersShown = options?.partnersShown ?? true
+  const partnersOff = !partnersShown
+  const nameOverride = reply.name_override === true
+
+  const dedupeKey = (hit: TemplateSearchItemHit): string =>
+    hit.kind === 'app' ? `app:${hit.appId}` : `wf:${hit.resourceUid}`
+
+  const seen = new Set<string>()
+  const ranked = reply.results.flatMap((value) => {
+    const item = rankedFromWire(value, nameOverride, filterMode, partnersOff, ctx)
+    if (!item) return []
+    const key = dedupeKey(item.hit)
+    if (seen.has(key)) return []
+    seen.add(key)
+    return [item]
+  })
+
+  const fallbackRanked = Array.isArray(reply.fallback_templates)
+    ? reply.fallback_templates.flatMap((value) => {
+        const item = rankedFromWire(value, false, filterMode, partnersOff, ctx)
+        if (!item) return []
+        const key = dedupeKey(item.hit)
+        if (seen.has(key)) return []
+        seen.add(key)
+        return [item]
+      })
+    : []
+
+  const rawAnswer = answerOf(reply.answer)
+  const answer: TemplateSearchAnswer =
+    rawAnswer === 'templates' && ranked.length === 0 ? 'nothing_fits' : rawAnswer
+
+  const lookup = isModelLookup(answer, ranked)
+  const split = lookup
+    ? { results: ranked.map(({ hit }) => asLookupCard(hit)), alsoTry: [] }
+    : splitAlsoTry(ranked)
+
+  const alsoTry =
+    split.alsoTry.length > 0
+      ? split.alsoTry
+      : fallbackRanked.slice(0, ALSO_TRY_LIMIT).map(({ hit }) => hit)
+
+  const offerAgent =
+    reply.offer_agent === true ||
+    answer === 'agent' ||
+    (answer === 'nothing_fits' && split.results.length === 0)
+  const offerReason: TemplateSearchOfferReason | null = offerAgent
+    ? split.results.length === 0
+      ? 'zero_results'
+      : 'results_no_pick'
+    : null
+  const agentCreate = offerReason ? buildAgentCreateHit(offerReason) : null
+
+  const dataObj = asRecord(reply.data)
+  const dataVersion = optString(dataObj?.version) ?? options?.bundleVersion ?? null
+  const replyCatalog = optString(dataObj?.catalog)
+  const cccSnapshotId = replyCatalog ?? ctx.cccSnapshotId
+  const matchedRegion = optString(reply.matched_region)
+
+  return {
+    answer,
+    results: split.results,
+    alsoTry,
+    agentCreate,
+    handoffToAgent: agentCreate !== null,
+    offerReason,
+    lookup,
+    dataVersion,
+    cccSnapshotId,
+    searchBankRevision: dataVersion,
+    surface,
+    filterMode,
+    searchArm: 'treatment',
+    searchEngine: 'semantic_v1',
+    degradedReason: null,
+    availability: options?.availability ?? {
+      kind: 'ready',
+      snapshotId: cccSnapshotId,
+      modelVersion: dataVersion
+    },
+    matchedRegion,
+    shownIds: buildShownIds([...split.results, ...alsoTry]),
+    partnerSwitch: options?.partnerSwitch ?? false,
+    partnersShown
+  }
+}

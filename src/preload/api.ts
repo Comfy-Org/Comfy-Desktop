@@ -11,10 +11,12 @@ import type {
   ElectronApi,
   HomeTourReplayState,
   ResolvedTheme,
-  AdoptPromptRequest
+  AdoptPromptRequest,
+  TemplateSearchAvailability,
+  TemplateSearchElectronApi
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
-export function buildElectronApi(): ElectronApi {
+export function buildElectronApi(): ElectronApi & TemplateSearchElectronApi {
   return {
     platform: process.platform,
 
@@ -150,6 +152,19 @@ export function buildElectronApi(): ElectronApi {
     catalogMachine: () => ipcRenderer.invoke('catalog:machine'),
     launchCatalogWorkflow: (id, target, workspaceId, options) =>
       ipcRenderer.invoke('catalog:launch-workflow', id, target, workspaceId, options),
+    getTemplateSearchAvailability: () => ipcRenderer.invoke('template-search:availability'),
+    prepareTemplateSearch: () => ipcRenderer.invoke('template-search:prepare'),
+    downloadTemplateSearch: () => ipcRenderer.invoke('template-search:download'),
+    onTemplateSearchAvailability: (callback) => {
+      const handler = (_event: IpcRendererEvent, availability: TemplateSearchAvailability): void =>
+        callback(availability)
+      ipcRenderer.on('template-search:availability', handler)
+      return () => ipcRenderer.removeListener('template-search:availability', handler)
+    },
+    searchTemplates: (query, options) =>
+      ipcRenderer.invoke('template-search:search', query, options),
+    openTemplateInBuild: (installationId, templateId, options) =>
+      ipcRenderer.invoke('template-search:open', installationId, templateId, options),
     downloadCatalogWorkflowFile: (id, build, workspaceId, file) =>
       ipcRenderer.invoke('catalog:download-workflow-file', id, build, workspaceId, file),
     cancelCatalogWorkflowFile: (id, build, file) =>
@@ -165,7 +180,10 @@ export function buildElectronApi(): ElectronApi {
     listHiddenApps: () => ipcRenderer.invoke('apps:list-hidden'),
     openHiddenAppDraft: (appId) => ipcRenderer.invoke('apps:open-hidden-draft', appId),
     openHiddenAppHubPage: (appId) => ipcRenderer.invoke('apps:open-hidden-hub-page', appId),
-    showAppPage: (appId, placement) => ipcRenderer.invoke('apps:show-page', appId, placement),
+    showAppPage: (appId, placement, options) =>
+      options === undefined
+        ? ipcRenderer.invoke('apps:show-page', appId, placement)
+        : ipcRenderer.invoke('apps:show-page', appId, placement, options),
     captureAppPage: () => ipcRenderer.invoke('apps:capture-page'),
     getAppRuns: () => ipcRenderer.invoke('apps:get-runs'),
     appSwitchStopsRun: (appId) => ipcRenderer.invoke('apps:switch-stops-run', appId),

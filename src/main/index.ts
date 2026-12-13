@@ -24,6 +24,8 @@ import { recordHomeTourAudience } from './lib/homeTourAudience'
 import { prepareRestartFromPicker } from './lib/ipc/pickerRestart'
 import { requestHomeTourReplay } from './lib/ipc/registerHomeTourHandlers'
 import type { ExitCallbackInfo } from './lib/ipc'
+import { takeLaunchUrl } from './templateSearch/openTemplate'
+import { initTemplateSearchFlag } from './templateSearch/templateSearchFlag'
 import { closeAllPopouts } from './lib/popoutWindows'
 import { disposeAllTerminals } from './lib/terminal'
 import * as updater from './lib/updater'
@@ -507,12 +509,14 @@ function onLaunch({
       dropRelaunchState(existing, installationId)
       revealReusedComfy()
       if (!existing.comfyView.webContents.isDestroyed()) {
-        navigatorFor(existing).startOpening(comfyUrl)
+        navigatorFor(existing).startOpening(
+          url ? comfyUrl : takeLaunchUrl(installationId, comfyUrl)
+        )
       }
     } else if (!existing.comfyView.webContents.isDestroyed()) {
       existing.comfyView.setBackgroundColor(SPLASH_DARK.bg)
       void navigatorFor(existing).reopenBehindSplash({
-        url: comfyUrl,
+        url: url ? comfyUrl : takeLaunchUrl(installationId, comfyUrl),
         theme: SPLASH_DARK,
         copy: {
           title: i18n.t('launch.launchSplashTitle'),
@@ -1277,6 +1281,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
 
     void initManagedBuildsFlag({ distinctId: installationId })
 
+    void initTemplateSearchFlag({ distinctId: installationId })
+
     getCloudSession().resumeRevocations()
 
     mainTelemetry.capture('comfy.desktop.app.language_resolved', {
@@ -1917,6 +1923,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     flushOperationOutput()
     cleanupTempDownloads()
     stopAgentPrefetches()
+    void ipc.stopTemplateSearch()
   })
 
   app.on(

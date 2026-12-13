@@ -10,7 +10,12 @@ import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/share
 import { catalogBuildRefusal, type CatalogBuildRules } from '../apps/catalogBuild'
 import { usableLocalBuilds } from '../apps/localBuild'
 import { openCatalogInComfy, refreshModelListsIn, updateRunGateIn } from '../apps/openInComfy'
-import { isBuildId, workflowNameFromTitle } from '../apps/openRequest'
+import {
+  isBuildId,
+  sanitizeWorkflowLoadAttribution,
+  workflowNameFromTitle,
+  type WorkflowLoadAttribution
+} from '../apps/openRequest'
 import { getCloudSession } from '../devplatform/session'
 import * as installations from '../installations'
 import { t } from '../lib/i18n'
@@ -69,9 +74,26 @@ async function canOpenCloudWorkspace(
   return (await session.listWorkspaces()).some(({ id }) => id === workspaceId)
 }
 
-function readOptions(value: unknown): { downloadMissing: boolean } {
-  const options = typeof value === 'object' && value !== null ? value : {}
-  return { downloadMissing: (options as { downloadMissing?: unknown }).downloadMissing === true }
+function readOptions(value: unknown): {
+  downloadMissing: boolean
+  searchId?: string
+  searchSessionId?: string
+  openSource?: string
+} {
+  const options =
+    typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+  const sanitized = sanitizeWorkflowLoadAttribution({
+    searchId: typeof options.searchId === 'string' ? options.searchId : undefined,
+    searchSessionId:
+      typeof options.searchSessionId === 'string' ? options.searchSessionId : undefined,
+    openSource: typeof options.openSource === 'string' ? options.openSource : undefined
+  })
+  return {
+    downloadMissing: options.downloadMissing === true,
+    ...(sanitized?.searchId && { searchId: sanitized.searchId }),
+    ...(sanitized?.searchSessionId && { searchSessionId: sanitized.searchSessionId }),
+    ...(sanitized?.openSource && { openSource: sanitized.openSource })
+  }
 }
 
 type DownloadStart = { failure: string } | { started: true }
@@ -224,6 +246,7 @@ interface CatalogLaunch {
   target: CatalogWorkflowTarget
   workspaceId: string
   downloadMissing: boolean
+  attribution: WorkflowLoadAttribution | null
 }
 
 const launchesUnderWay = new WeakMap<WebContents, Map<string, Promise<CatalogWorkflowLaunch>>>()
@@ -245,7 +268,7 @@ export async function launchCatalogWorkflow(
   rawOptions?: unknown
 ): Promise<CatalogWorkflowLaunch> {
   const target = readTarget(rawTarget)
-  const { downloadMissing } = readOptions(rawOptions)
+  const { downloadMissing, searchId, searchSessionId, openSource } = readOptions(rawOptions)
   const workspaceId = readWorkspaceId(rawWorkspaceId)
   const workflow = typeof id === 'string' ? listedWorkflow(id) : undefined
   if (
@@ -257,7 +280,20 @@ export async function launchCatalogWorkflow(
     return { opened: false, error: t('workflowLaunch.unavailable') }
   }
 
-  const launch = { workflow, target, workspaceId, downloadMissing }
+  const resolvedTemplateName = workflow.templateName ?? workflow.card.templateName ?? undefined
+  const attribution = sanitizeWorkflowLoadAttribution({
+    searchId,
+    searchSessionId,
+    openSource,
+    templateName: resolvedTemplateName
+  })
+  const launch: CatalogLaunch = {
+    workflow,
+    target,
+    workspaceId,
+    downloadMissing,
+    attribution
+  }
   const key = launchKey(launch)
   const underWay = launchesUnderWay.get(page) ?? new Map<string, Promise<CatalogWorkflowLaunch>>()
   launchesUnderWay.set(page, underWay)
@@ -272,7 +308,7 @@ export async function launchCatalogWorkflow(
 
 async function openListedWorkflow(
   page: WebContents,
-  { workflow, target, workspaceId, downloadMissing }: CatalogLaunch
+  { workflow, target, workspaceId, downloadMissing, attribution }: CatalogLaunch
 ): Promise<CatalogWorkflowLaunch> {
   const session = getCloudSession()
   const subject = session.currentSubject()
@@ -282,6 +318,7 @@ async function openListedWorkflow(
     isCurrent: () => !page.isDestroyed() && subject === session.currentSubject()
   }
   const name = workflowNameFromTitle(workflow.card.title, 'Catalog workflow')
+  const attributionField = attribution ? { attribution } : {}
   try {
     if (
       (target.where === 'cloud' && !(await canOpenCloudWorkspace(workspaceId, session))) ||
@@ -300,13 +337,15 @@ async function openListedWorkflow(
       if ('failure' in files) return { opened: false, error: files.failure }
       if (!scope.isCurrent()) return { opened: false, error: t('workflowLaunch.openFailed') }
       if (files.inputsDownloaded) await refreshModelListsIn(target.build)
-      return await openCatalogInComfy(page, { ...target, graph, name }, scope)
+      return await openCatalogInComfy(page, { ...target, graph, name, ...attributionField }, scope)
     }
-    if (graph) return await openCatalogInComfy(page, { ...target, graph, name }, scope)
+    if (graph) {
+      return await openCatalogInComfy(page, { ...target, graph, name, ...attributionField }, scope)
+    }
     if (target.where === 'cloud' && workflow.cloudPrompt) {
       return await openCatalogInComfy(
         page,
-        { ...target, prompt: workflow.cloudPrompt, name },
+        { ...target, prompt: workflow.cloudPrompt, name, ...attributionField },
         scope
       )
     }

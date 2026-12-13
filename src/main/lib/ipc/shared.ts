@@ -421,6 +421,7 @@ export function _endLaunch(installationId: string, launch: { abort: AbortControl
   if (current && current.abort === launch.abort) {
     _activeLaunches.delete(installationId)
     current._resolveSettled()
+    sessionLifecycleEvents.emit('launch-ended', installationId)
   }
 }
 
@@ -1678,7 +1679,19 @@ export function _test_clearRunningSessions(): void {
   }
 }
 
+const _cancelAllHooks = new Set<() => void>()
+
+export function registerCancelAllHook(hook: () => void): () => void {
+  _cancelAllHooks.add(hook)
+  return () => _cancelAllHooks.delete(hook)
+}
+
 export function cancelAll(): void {
+  for (const hook of _cancelAllHooks) {
+    try {
+      hook()
+    } catch {}
+  }
   for (const [id, abort] of _operationAborts) {
     markStopRequested(id)
     abort.abort()
