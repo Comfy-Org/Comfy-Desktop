@@ -196,14 +196,23 @@ export async function cloudOriginForSender(event: EmbeddedSessionSender): Promis
   return new URL(CLOUD_CONFIG.issuer).origin
 }
 
+function rejectedTokenOf(options: unknown): string | undefined {
+  if (typeof options !== 'object' || options === null) return undefined
+  const { rejectedToken } = options as { rejectedToken?: unknown }
+  return typeof rejectedToken === 'string' && rejectedToken !== '' ? rejectedToken : undefined
+}
+
 export async function workspaceTokenForSender(
   event: EmbeddedSessionSender,
-  workspaceId: unknown
+  workspaceId: unknown,
+  options?: unknown
 ): Promise<string | null> {
   if (typeof workspaceId !== 'string' || workspaceId === '') return null
   const gate = gateForSender(event)
   if (!gate) return null
-  return getViewWorkspaceGrants().tokenFor(event.sender, workspaceId, gate)
+  return getViewWorkspaceGrants().tokenFor(event.sender, workspaceId, gate, {
+    rejectedToken: rejectedTokenOf(options)
+  })
 }
 
 export async function partnerNodeTokenForSender(

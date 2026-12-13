@@ -174,8 +174,15 @@ export class ViewWorkspaceGrants {
     this.minting = new Map()
   }
 
-  tokenFor(view: WebContents, workspaceId: string, gate: Gate = OPEN): Promise<string | null> {
-    return this.handOut(view, workspaceId, gate, (fence) => this.workspaceToken(workspaceId, fence))
+  tokenFor(
+    view: WebContents,
+    workspaceId: string,
+    gate: Gate = OPEN,
+    { rejectedToken }: { rejectedToken?: string } = {}
+  ): Promise<string | null> {
+    return this.handOut(view, workspaceId, gate, (fence) =>
+      this.workspaceToken(workspaceId, fence, rejectedToken)
+    )
   }
 
   partnerNodeTokenFor(
@@ -244,7 +251,11 @@ export class ViewWorkspaceGrants {
     )
   }
 
-  private async workspaceToken(workspaceId: string, fence: MintFence): Promise<HeldToken | null> {
+  private async workspaceToken(
+    workspaceId: string,
+    fence: MintFence,
+    rejectedToken?: string
+  ): Promise<HeldToken | null> {
     const accessToken = await this.session.getGrantAccessToken()
     if (!this.isCurrent(fence) || !accessToken) return null
     const subject = subjectOf(accessToken)
@@ -252,7 +263,8 @@ export class ViewWorkspaceGrants {
     if (!canMintWorkspaceTokens(accessToken)) return null
     const key = mintKey(subject, workspaceId)
     const cached = this.minted.get(key)
-    if (cached && cached.expiresAt - MINT_REFRESH_SKEW_MS > Date.now())
+    if (cached && cached.token === rejectedToken) this.minted.delete(key)
+    else if (cached && cached.expiresAt - MINT_REFRESH_SKEW_MS > Date.now())
       return { token: cached.token, subject }
 
     const allowed = await this.session.isWorkspaceMintAllowed(workspaceId)

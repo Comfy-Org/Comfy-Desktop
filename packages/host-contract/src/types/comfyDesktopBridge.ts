@@ -132,13 +132,22 @@ export type ComfyDesktop2BillingHandoff =
   | { status: 'refused'; code?: string; message?: string }
   | { status: 'disabled' }
 
+export interface ComfyDesktop2WorkspaceTokenOptions {
+  rejectedToken?: string
+}
+
 export interface ComfyDesktop2AuthBridge {
   getCloudLaunchAccount?(): Promise<string | null>
   getState(): Promise<ComfyDesktop2AuthState>
   /** The workspace credential, only for an exact workspace Desktop's session
    *  is scoped to; null when signed out, disabled, or the scope is missing,
-   *  malformed or different. The refresh token never leaves Desktop. */
-  getWorkspaceToken(workspaceId: string): Promise<string | null>
+   *  malformed or different. The refresh token never leaves Desktop. Pass the
+   *  token Cloud just refused as `rejectedToken` to get a newly minted one
+   *  instead of that same held token; older builds ignore it. */
+  getWorkspaceToken(
+    workspaceId: string,
+    options?: ComfyDesktop2WorkspaceTokenOptions
+  ): Promise<string | null>
   /** The partner-node token for prompts in `workspaceId`, under the same rules
    *  as `getWorkspaceToken`. Desktop mints and renews it; null means use the
    *  workspace token. Absent on Desktop builds before it. */

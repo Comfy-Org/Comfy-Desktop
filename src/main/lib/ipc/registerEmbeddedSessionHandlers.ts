@@ -27,8 +27,10 @@ export function registerEmbeddedSessionHandlers(): void {
     cloudLaunchAccountForSender(event)
   )
 
-  ipcMain.handle(EMBEDDED_SESSION_CHANNELS.getWorkspaceToken, (event, workspaceId: unknown) =>
-    workspaceTokenForSender(event, workspaceId)
+  ipcMain.handle(
+    EMBEDDED_SESSION_CHANNELS.getWorkspaceToken,
+    (event, workspaceId: unknown, options: unknown) =>
+      workspaceTokenForSender(event, workspaceId, options)
   )
 
   ipcMain.handle(EMBEDDED_SESSION_CHANNELS.getPartnerNodeToken, (event, workspaceId: unknown) =>
