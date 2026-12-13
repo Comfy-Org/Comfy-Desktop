@@ -115,7 +115,7 @@ async function viewSession(enabled: SessionGate = ALWAYS_ENABLED): Promise<ViewS
   const identity = grant ? identityOf(grant) : null
   if (!grant || !identity) return { status: 'signed_out', reason: 'no_grant' }
   if (!canMintWorkspaceTokens(grant)) return { status: 'signed_out', reason: 'mint_scope_missing' }
-  const { userId, email } = identity
+  const { userId, email, name } = identity
   const workspaceId = session.currentWorkspaceId()
   return {
     status: 'signed_in',
@@ -123,6 +123,7 @@ async function viewSession(enabled: SessionGate = ALWAYS_ENABLED): Promise<ViewS
       status: 'signed_in',
       userId,
       ...(email ? { email } : {}),
+      ...(name ? { name } : {}),
       ...(workspaceId ? { workspaceId } : {})
     }
   }

@@ -172,6 +172,24 @@ describe('Cloud launch account', () => {
 })
 
 describe('embeddedSession', () => {
+  it('shares the account name with local ComfyUI on load and on session changes', async () => {
+    const { event, webContents } = view('http://127.0.0.1:8000')
+    mocks.getGrantAccessToken.mockResolvedValue(
+      jwt({ sub: 'user-1', email: 'a@example.com', name: 'Ada Lovelace', workspace_id: 'ws-1' })
+    )
+    const state = {
+      status: 'signed_in',
+      userId: 'user-1',
+      email: 'a@example.com',
+      name: 'Ada Lovelace',
+      workspaceId: 'ws-1'
+    }
+
+    await expect(stateForSender(event)).resolves.toEqual(state)
+    await broadcastEmbeddedSessionChanged()
+    expect(webContents.send).toHaveBeenCalledWith(EMBEDDED_SESSION_CHANNELS.changed, state)
+  })
+
   it.each([
     ['local ComfyUI on 127.0.0.1', 'http://127.0.0.1:8000', {}],
     ['local ComfyUI on localhost', 'http://localhost:8188', {}],

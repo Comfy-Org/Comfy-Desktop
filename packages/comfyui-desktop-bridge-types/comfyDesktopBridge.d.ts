@@ -122,6 +122,7 @@ export type ComfyDesktop2AuthState =
       /** Comfy user id (the access token's `sub`), not a Firebase uid. */
       userId: string
       email?: string
+      name?: string
       workspaceId?: string
     }
 export type ComfyDesktop2BillingHandoffReceiver = 'billing_web' | 'platform'

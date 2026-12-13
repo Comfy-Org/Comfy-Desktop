@@ -6,6 +6,7 @@ import type { AuthStatus } from './types'
 interface AccessTokenClaims {
   sub?: string
   email?: string
+  name?: unknown
   workspace_id?: string
   workspace_type?: string
   role?: string
@@ -84,15 +85,18 @@ export function signInProviderOf(accessToken: string): string | null {
 export interface TokenIdentity {
   userId: string
   email?: string
+  name?: string
   workspaceId?: string
 }
 
 export function identityOf(accessToken: string): TokenIdentity | null {
   const claims = decodeJwtPayload(accessToken)
   if (!claims?.sub) return null
+  const name = typeof claims.name === 'string' ? claims.name.trim() : undefined
   return {
     userId: claims.sub,
     ...(claims.email ? { email: claims.email } : {}),
+    ...(name && name !== claims.email ? { name } : {}),
     ...(claims.workspace_id ? { workspaceId: claims.workspace_id } : {})
   }
 }
