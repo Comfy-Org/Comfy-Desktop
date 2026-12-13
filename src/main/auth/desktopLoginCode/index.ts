@@ -145,6 +145,7 @@ export async function signInViaDesktopLoginCode(
           { code: grant.code, code_verifier: codeVerifier },
           { signal: controller.signal }
         )
+        if (exchange.status === 'cancelled') return 'handled'
         if (exchange.status === 'complete') customToken = exchange.custom_token
       } catch (err) {
         if (Date.now() < retryDeadlineMs && err instanceof DesktopLoginCodeError && err.retryable) {

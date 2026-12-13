@@ -402,6 +402,43 @@ describe('signInViaDesktopLoginCode', () => {
     }
   })
 
+  it('stops waiting quietly after browser cancellation and accepts an immediate retry', async () => {
+    h.createDesktopLoginCode
+      .mockResolvedValueOnce(GRANT)
+      .mockResolvedValueOnce({ ...GRANT, code: 'dlc_retry' })
+    h.exchangeDesktopLoginCode
+      .mockResolvedValueOnce({ status: 'pending' })
+      .mockResolvedValueOnce({ status: 'cancelled' })
+      .mockResolvedValueOnce({ status: 'complete', custom_token: 'retry-token' })
+    const mod = await loadOrchestrator()
+    const contents = fakeContents()
+    const onError = vi.fn()
+
+    const first = mod.signInViaDesktopLoginCode(AUTH_URL, contents, { onError })
+    await vi.runAllTimersAsync()
+
+    expect(await first).toBe('handled')
+    expect(h.exchangeDesktopLoginCode).toHaveBeenCalledTimes(2)
+    expect(h.runBannerCleanup).toHaveBeenCalledTimes(2)
+    expect(h.signInWithCustomToken).not.toHaveBeenCalled()
+    expect(h.bindSignedInUser).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    expect(h.emit).not.toHaveBeenCalled()
+
+    mockSignInChain({ uid: 'user-1' })
+    const retry = mod.signInViaDesktopLoginCode(AUTH_URL, contents, { onError })
+    await vi.runAllTimersAsync()
+
+    expect(await retry).toBe('handled')
+    expect(h.exchangeDesktopLoginCode).toHaveBeenLastCalledWith(
+      'https://cloud.comfy.org',
+      expect.objectContaining({ code: 'dlc_retry' }),
+      expect.anything()
+    )
+    expect(h.bindSignedInUser).toHaveBeenCalledOnce()
+    expect(onError).not.toHaveBeenCalled()
+  })
+
   it('keeps polling through retryable exchange errors', async () => {
     const { DesktopLoginCodeError } = await import('./client')
     h.telemetryConsent.mockReturnValue(true)
