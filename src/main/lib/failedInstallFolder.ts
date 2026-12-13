@@ -2,14 +2,14 @@ import fs from 'fs'
 import path from 'path'
 import type { InstallationRecord } from '../installations'
 import { INSTALL_MARKER_FILE } from './installMarker'
-import { isSameOrInside, realPathOf } from './pathComparison'
+import { isSameOrInside, realPathOf, samePath } from './pathComparison'
 import { isTransientFsError } from './safe-file'
 
 const RENAME_ATTEMPTS = 6
 const RENAME_DELAY_MS = 250
 const RM_RETRIES = 5
 const RM_RETRY_DELAY_MS = 200
-const SET_ASIDE_TAG = 'failed'
+const SET_ASIDE_SUFFIX = /\.failed-\d+$/
 const foldersBeingDiscarded = new Set<string>()
 
 export class FolderNotOwnedError extends Error {
@@ -19,13 +19,17 @@ export class FolderNotOwnedError extends Error {
   }
 }
 
+function installFolderOwner(folder: string): string | undefined {
+  const marker = path.join(folder, INSTALL_MARKER_FILE)
+  if (!fs.lstatSync(marker, { throwIfNoEntry: false })?.isFile()) return
+  return fs.readFileSync(marker, 'utf-8').trim()
+}
+
 export function ownsInstallFolder(installPath: unknown, installationId: string): boolean {
-  if (typeof installPath !== 'string' || !installPath) return false
+  if (typeof installPath !== 'string' || !installPath || !installationId) return false
   try {
-    if (!fs.lstatSync(installPath).isDirectory()) return false
-    const marker = path.join(installPath, INSTALL_MARKER_FILE)
     return (
-      fs.lstatSync(marker).isFile() && fs.readFileSync(marker, 'utf-8').trim() === installationId
+      fs.lstatSync(installPath).isDirectory() && installFolderOwner(installPath) === installationId
     )
   } catch {
     return false
@@ -42,7 +46,29 @@ function isEmptyFolder(folder: string): boolean {
 
 export function setAsidePathFor(installPath: string, now: number): string {
   const resolved = path.resolve(installPath)
-  return path.join(path.dirname(resolved), `${path.basename(resolved)}.${SET_ASIDE_TAG}-${now}`)
+  return path.join(path.dirname(resolved), `${path.basename(resolved)}.failed-${now}`)
+}
+
+export function releaseEnclosingAttempts(
+  installPath: string,
+  remaining: InstallationRecord[]
+): void {
+  if (!installPath || !fs.existsSync(installPath)) return
+  for (
+    let folder = realPathOf(installPath);
+    folder !== path.dirname(folder);
+    folder = path.dirname(folder)
+  ) {
+    const original = folder.replace(SET_ASIDE_SUFFIX, '')
+    if (original === folder) continue
+    const ownerId = installFolderOwner(folder)
+    if (!ownerId) continue
+    const owner = remaining.find((build) => build.id === ownerId)
+    if (!owner?.installPath) continue
+    const parent = realPathOf(path.dirname(owner.installPath))
+    if (!samePath(original, path.join(parent, path.basename(owner.installPath)))) continue
+    fs.unlinkSync(path.join(folder, INSTALL_MARKER_FILE))
+  }
 }
 
 export async function findSetAsideFailedInstalls(
@@ -52,7 +78,7 @@ export async function findSetAsideFailedInstalls(
   if (typeof installPath !== 'string' || !installPath) return []
   const resolved = path.resolve(installPath)
   const parent = path.dirname(resolved)
-  const prefix = `${path.basename(resolved)}.${SET_ASIDE_TAG}-`
+  const base = path.basename(resolved)
   let names: string[]
   try {
     names = await fs.promises.readdir(parent)
@@ -60,7 +86,7 @@ export async function findSetAsideFailedInstalls(
     return []
   }
   return names
-    .filter((name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)))
+    .filter((name) => name !== base && name.replace(SET_ASIDE_SUFFIX, '') === base)
     .map((name) => path.join(parent, name))
     .filter((folder) => ownsInstallFolder(folder, installationId))
 }

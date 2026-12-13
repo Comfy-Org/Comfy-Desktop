@@ -261,6 +261,49 @@ describe('installations.remove', () => {
     expect(fs.existsSync(attempt)).toBe(false)
   })
 
+  it('keeps a forgotten build inside an old attempt through later cleanup', async () => {
+    const installations = await loadInstallations()
+    const { discardSetAsideInstalls } = await import('./lib/failedInstallFolder')
+    const installPath = path.join(tmpRoot, 'Build')
+    const owner = await installations.add({ name: 'Build', sourceId: 'standalone', installPath })
+    const attempt = `${installPath}.failed-1`
+    folderOwnedBy(attempt, owner.id)
+    folderOwnedBy(`${installPath}.failed-2`, owner.id)
+    const nested = path.join(attempt, 'ComfyUI')
+    fs.writeFileSync(path.join(nested, INSTALL_MARKER_FILE), 'tracked')
+    const alias = path.join(tmpRoot, 'previous')
+    fs.symlinkSync(nested, alias, 'junction')
+    const previous = await installations.add({
+      name: 'Previous',
+      sourceId: 'git',
+      installPath: alias
+    })
+
+    await installations.remove(previous.id)
+    await discardSetAsideInstalls(owner, installations.listForCleanup)
+
+    expect(await installations.get(previous.id)).toBeNull()
+    expect(fs.existsSync(`${installPath}.failed-2`)).toBe(false)
+    expect(fs.readFileSync(path.join(alias, 'main.py'), 'utf8')).toBe('print("hi")\n')
+    expect(fs.readFileSync(path.join(alias, INSTALL_MARKER_FILE), 'utf8')).toBe('tracked')
+  })
+
+  it('keeps the marker of a current build whose name resembles an old attempt', async () => {
+    const installations = await loadInstallations()
+    const installPath = path.join(tmpRoot, 'Build.failed-1')
+    const owner = await installations.add({ name: 'Build', sourceId: 'standalone', installPath })
+    folderOwnedBy(installPath, owner.id)
+    const previous = await installations.add({
+      name: 'Previous',
+      sourceId: 'git',
+      installPath: path.join(installPath, 'ComfyUI')
+    })
+
+    await installations.remove(previous.id)
+
+    expect(fs.readFileSync(path.join(installPath, INSTALL_MARKER_FILE), 'utf8')).toBe(owner.id)
+  })
+
   it('keeps files reached through the folder being forgotten', async () => {
     const installations = await loadInstallations()
     const installPath = path.join(tmpRoot, 'linked')
