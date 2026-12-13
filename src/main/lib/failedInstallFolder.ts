@@ -61,12 +61,15 @@ export function releaseEnclosingAttempts(
   ) {
     const original = folder.replace(SET_ASIDE_SUFFIX, '')
     if (original === folder) continue
+    const candidates = remaining.filter(
+      (build) =>
+        build.installPath &&
+        path.basename(build.installPath) === path.basename(original) &&
+        samePath(realPathOf(path.dirname(build.installPath)), path.dirname(original))
+    )
+    if (!candidates.length) continue
     const ownerId = installFolderOwner(folder)
-    if (!ownerId) continue
-    const owner = remaining.find((build) => build.id === ownerId)
-    if (!owner?.installPath) continue
-    const parent = realPathOf(path.dirname(owner.installPath))
-    if (!samePath(original, path.join(parent, path.basename(owner.installPath)))) continue
+    if (!ownerId || !candidates.some((build) => build.id === ownerId)) continue
     fs.unlinkSync(path.join(folder, INSTALL_MARKER_FILE))
   }
 }

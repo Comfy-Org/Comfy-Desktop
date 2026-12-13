@@ -288,6 +288,33 @@ describe('installations.remove', () => {
     expect(fs.readFileSync(path.join(alias, INSTALL_MARKER_FILE), 'utf8')).toBe('tracked')
   })
 
+  it('ignores a locked marker when no remaining build could own the attempt', async () => {
+    const installations = await loadInstallations()
+    const attempt = path.join(tmpRoot, 'Build.failed-1')
+    folderOwnedBy(attempt, 'unrelated')
+    await installations.add({
+      name: 'Other',
+      sourceId: 'standalone',
+      installPath: path.join(tmpRoot, 'other', 'Build')
+    })
+    const previous = await installations.add({
+      name: 'Previous',
+      sourceId: 'git',
+      installPath: path.join(attempt, 'ComfyUI')
+    })
+    const marker = fs.realpathSync(path.join(attempt, INSTALL_MARKER_FILE))
+    const read = fs.readFileSync.bind(fs)
+    vi.spyOn(fs, 'readFileSync').mockImplementation((file, options) => {
+      if (file === marker) throw Object.assign(new Error('locked'), { code: 'EACCES' })
+      return read(file, options)
+    })
+
+    await installations.remove(previous.id)
+
+    expect(await installations.get(previous.id)).toBeNull()
+    expect(fs.existsSync(marker)).toBe(true)
+  })
+
   it('keeps the marker of a current build whose name resembles an old attempt', async () => {
     const installations = await loadInstallations()
     const installPath = path.join(tmpRoot, 'Build.failed-1')
