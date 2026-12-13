@@ -15,7 +15,7 @@ import {
 import { readFileWithRetrySync, writeFileSafe } from './safe-file'
 import { TEMP_DIR_NAME } from './models'
 import { defaults as settingsDefaults } from '../settings'
-import { isSameOrInside, samePath } from './pathComparison'
+import { isSameOrInside, realPathOf, samePath } from './pathComparison'
 
 export const UNINSTALL_CLEANUP_FLAG = '--uninstall-cleanup'
 export const DELETE_INSTANCES_FLAG = '--delete-instances'
@@ -691,17 +691,6 @@ function entryKind(stat: fs.Stats): EntryKind {
 
 function isMissing(err: unknown): boolean {
   return errorCode(err) === MISSING_ENTRY_CODE
-}
-
-function realPathOf(p: string): string {
-  const resolved = path.resolve(p)
-  try {
-    return fs.realpathSync(resolved)
-  } catch (err) {
-    if (!isMissing(err)) throw err
-    const parent = path.dirname(resolved)
-    return parent === resolved ? resolved : path.join(realPathOf(parent), path.basename(resolved))
-  }
 }
 
 function sleepSync(ms: number): void {

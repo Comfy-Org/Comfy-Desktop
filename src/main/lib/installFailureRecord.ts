@@ -65,22 +65,37 @@ export function saveInstallFailure(
   }
 }
 
-export function readInstallFailure(installationId: string, dir?: string): InstallFailure | null {
+type InstallFailureOutcome =
+  { kind: 'saved'; failure: InstallFailure } | { kind: 'absent' | 'unreadable' }
+
+export function readInstallFailureOutcome(
+  installationId: string,
+  dir?: string
+): InstallFailureOutcome {
+  const file = readFileWithRetrySync(failureFile(installationId, dir ?? getAppLogDir()))
+  if (file.kind !== 'data') return file
   try {
-    const file = readFileWithRetrySync(failureFile(installationId, dir ?? getAppLogDir()))
-    if (file.kind !== 'data') return null
     const parsed = JSON.parse(file.data) as Partial<InstallFailure>
-    if (typeof parsed.message !== 'string' || typeof parsed.log !== 'string') return null
+    if (typeof parsed.message !== 'string' || typeof parsed.log !== 'string')
+      return { kind: 'absent' }
     return {
-      message: parsed.message,
-      steps: Array.isArray(parsed.steps) ? parsed.steps : [],
-      failedPhase: typeof parsed.failedPhase === 'string' ? parsed.failedPhase : null,
-      log: parsed.log,
-      at: typeof parsed.at === 'number' ? parsed.at : 0
+      kind: 'saved',
+      failure: {
+        message: parsed.message,
+        steps: Array.isArray(parsed.steps) ? parsed.steps : [],
+        failedPhase: typeof parsed.failedPhase === 'string' ? parsed.failedPhase : null,
+        log: parsed.log,
+        at: typeof parsed.at === 'number' ? parsed.at : 0
+      }
     }
   } catch {
-    return null
+    return { kind: 'absent' }
   }
+}
+
+export function readInstallFailure(installationId: string, dir?: string): InstallFailure | null {
+  const result = readInstallFailureOutcome(installationId, dir)
+  return result.kind === 'saved' ? result.failure : null
 }
 
 export function hasInstallFailure(installationId: string, dir?: string): boolean {

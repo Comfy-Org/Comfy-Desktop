@@ -9,6 +9,7 @@ import {
   INSTALL_FAILURE_LOG_TAIL_CHARS,
   clearInstallFailure,
   hasInstallFailure,
+  readInstallFailureOutcome,
   readInstallFailure,
   saveInstallFailure,
   trackInstallFailure
@@ -100,6 +101,20 @@ describe('saved install failures', () => {
     fs.writeFileSync(path.join(dir, 'install-failures', 'broken.json'), '{not json')
     expect(readInstallFailure('broken', dir)).toBeNull()
     expect(hasInstallFailure('broken', dir)).toBe(false)
+    expect(readInstallFailureOutcome('broken', dir).kind).toBe('absent')
+  })
+
+  it('distinguishes an unreadable failure from an absent one after all read retries', () => {
+    const read = vi.spyOn(fs, 'readFileSync').mockImplementation(() => {
+      throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+    })
+    try {
+      expect(readInstallFailureOutcome('locked', dir).kind).toBe('unreadable')
+      expect(read.mock.calls.length).toBeGreaterThan(1)
+    } finally {
+      read.mockRestore()
+    }
+    expect(readInstallFailureOutcome('missing', dir).kind).toBe('absent')
   })
 
   it('still offers a retry when the failure file is briefly locked at startup', () => {

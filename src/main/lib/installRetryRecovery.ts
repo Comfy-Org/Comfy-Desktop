@@ -1,21 +1,20 @@
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
-import { discardSetAsideFailedInstalls, ownsInstallFolder } from './failedInstallFolder'
-import { clearInstallFailure, hasInstallFailure } from './installFailureRecord'
+import { containsRegisteredBuild, ownsInstallFolder } from './failedInstallFolder'
+import {
+  clearInstallFailure,
+  hasInstallFailure,
+  readInstallFailureOutcome
+} from './installFailureRecord'
 import { isInstallRunning } from './ipc/installationVisibility'
-import { isSameOrInside } from './pathComparison'
 
 export function canTryInstallAgain(inst: InstallationRecord): boolean {
   return inst.status === 'failed' && !inst.installedOnce && hasInstallFailure(inst.id)
 }
 
-export function containsAnotherBuild(inst: InstallationRecord, all: InstallationRecord[]): boolean {
-  return all.some(
-    (other) =>
-      other.id !== inst.id &&
-      other.installPath &&
-      isSameOrInside(other.installPath, inst.installPath)
-  )
+export function shouldPreserveRetry(inst: InstallationRecord): boolean {
+  if (inst.installedOnce || (inst.status !== 'failed' && inst.status !== 'installing')) return false
+  return readInstallFailureOutcome(inst.id).kind !== 'absent'
 }
 
 export function canDeleteFailedInstall(
@@ -27,7 +26,7 @@ export function canDeleteFailedInstall(
     !isInstallRunning(inst.id) &&
     canTryInstallAgain(inst) &&
     ownsInstallFolder(inst.installPath, inst.id) &&
-    !containsAnotherBuild(inst, all)
+    !containsRegisteredBuild(inst.installPath, all, inst.id)
   )
 }
 
@@ -39,10 +38,6 @@ export async function backfillInstalledOnce(inst: InstallationRecord): Promise<v
   if (inst.status === 'installed' && !inst.installedOnce) {
     await installations.update(inst.id, { installedOnce: true })
   }
-}
-
-export async function discardSetAsideInstalls(inst: InstallationRecord): Promise<void> {
-  await discardSetAsideFailedInstalls(inst.installPath, inst.id)
 }
 
 export async function showInterruptedRetryAsFailed(inst: InstallationRecord): Promise<boolean> {

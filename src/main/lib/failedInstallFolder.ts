@@ -1,6 +1,8 @@
 import fs from 'fs'
 import path from 'path'
+import type { InstallationRecord } from '../installations'
 import { INSTALL_MARKER_FILE } from './installMarker'
+import { isSameOrInside, realPathOf } from './pathComparison'
 import { isTransientFsError } from './safe-file'
 
 const RENAME_ATTEMPTS = 6
@@ -120,12 +122,33 @@ export async function discardFailedInstall(folder: string): Promise<void> {
   await fs.promises.rm(folder, options)
 }
 
-export async function discardSetAsideFailedInstalls(
-  installPath: unknown,
-  installationId: string
+export function containsRegisteredBuild(
+  folder: string,
+  all: InstallationRecord[],
+  exceptId?: string
+): boolean {
+  try {
+    const parent = realPathOf(folder)
+    return all.some((other) => {
+      if (other.id === exceptId || !other.installPath) return false
+      return (
+        isSameOrInside(other.installPath, folder) ||
+        isSameOrInside(realPathOf(other.installPath), parent)
+      )
+    })
+  } catch {
+    return true
+  }
+}
+
+export async function discardSetAsideInstalls(
+  inst: InstallationRecord,
+  all: InstallationRecord[]
 ): Promise<void> {
-  for (const folder of await findSetAsideFailedInstalls(installPath, installationId)) {
+  for (const folder of await findSetAsideFailedInstalls(inst.installPath, inst.id)) {
     try {
+      if (containsRegisteredBuild(folder, all)) continue
+      if (!ownsInstallFolder(folder, inst.id)) continue
       await discardFailedInstall(folder)
     } catch (err) {
       console.warn('[install] could not remove a failed install folder', folder, err)

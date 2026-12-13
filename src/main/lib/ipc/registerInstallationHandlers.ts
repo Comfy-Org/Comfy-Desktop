@@ -62,13 +62,13 @@ import {
   saveInstallFailure,
   trackInstallFailure
 } from '../installFailureRecord'
-import { FolderNotOwnedError, setAsideFailedInstall } from '../failedInstallFolder'
 import {
-  canDeleteFailedInstall,
-  canTryInstallAgain,
-  containsAnotherBuild,
+  FolderNotOwnedError,
+  setAsideFailedInstall,
+  containsRegisteredBuild,
   discardSetAsideInstalls
-} from '../installRetryRecovery'
+} from '../failedInstallFolder'
+import { canDeleteFailedInstall, canTryInstallAgain } from '../installRetryRecovery'
 
 type InstallResult = { ok: boolean; message?: string; navigate?: string; cancelled?: boolean }
 
@@ -311,10 +311,12 @@ export function registerInstallationHandlers(): void {
   ): Promise<InstallResult> {
     const installationId = inst.id
     try {
-      if (inst.adopted || containsAnotherBuild(inst, await installations.list())) {
+      const all = await installations.list()
+      if (inst.adopted || containsRegisteredBuild(inst.installPath, all, inst.id)) {
         throw new FolderNotOwnedError(inst.installPath)
       }
       await setAsideFailedInstall(inst.installPath, installationId)
+      void discardSetAsideInstalls(inst, all)
     } catch (err) {
       const message =
         err instanceof FolderNotOwnedError
@@ -323,8 +325,6 @@ export function registerInstallationHandlers(): void {
       makeSendOutput(event.sender, installationId)(`${message}\n`)
       return { ok: false, message }
     }
-    void discardSetAsideInstalls(inst)
-
     await installations.update(installationId, {
       status: 'installing',
       comfyVersion: undefined,

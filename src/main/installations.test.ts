@@ -229,11 +229,23 @@ describe('installations.remove', () => {
     folderOwnedBy(installPath, entry.id)
     folderOwnedBy(`${installPath}.failed-1`, entry.id)
     folderOwnedBy(`${installPath}.failed-2`, 'another-build')
+    const protectedAttempt = `${installPath}.failed-3`
+    folderOwnedBy(protectedAttempt, entry.id)
+    const nested = path.join(protectedAttempt, 'ComfyUI')
+    fs.writeFileSync(path.join(nested, INSTALL_MARKER_FILE), 'tracked')
+    const previous = await installations.add({
+      name: 'Previous',
+      sourceId: 'git',
+      installPath: nested,
+      status: 'installed'
+    })
 
     await installations.remove(entry.id)
 
     await vi.waitFor(() => expect(fs.existsSync(`${installPath}.failed-1`)).toBe(false))
     expect(fs.existsSync(`${installPath}.failed-2`)).toBe(true)
+    expect(await installations.get(previous.id)).not.toBeNull()
+    expect(fs.readFileSync(path.join(nested, 'main.py'), 'utf8')).toBe('print("hi")\n')
     expect(fs.existsSync(installPath)).toBe(true)
     expect(await installations.get(entry.id)).toBeNull()
   })

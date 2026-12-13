@@ -59,10 +59,10 @@ import {
   finalizeComfyBuilderRecovery,
   recoverComfyBuilderInstallation
 } from '../../sources/comfybuilder'
+import { discardSetAsideInstalls } from '../failedInstallFolder'
 import {
   backfillInstalledOnce,
-  canTryInstallAgain,
-  discardSetAsideInstalls,
+  shouldPreserveRetry,
   forgetFailureOfWorkingBuild,
   showInterruptedRetryAsFailed
 } from '../installRetryRecovery'
@@ -173,7 +173,7 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
       for (const inst of all) {
         const source = sourceMap[inst.sourceId]
         if (!source || source.skipInstall) continue
-        void discardSetAsideInstalls(inst)
+        void discardSetAsideInstalls(inst, all)
         forgetFailureOfWorkingBuild(inst)
         try {
           await backfillInstalledOnce(inst)
@@ -212,7 +212,7 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
           !source.skipInstall &&
           inst.installPath &&
           !recoveredInstallationIds.has(inst.id) &&
-          !canTryInstallAgain(inst)
+          !shouldPreserveRetry(inst)
         )
       })
       const states = await Promise.all(

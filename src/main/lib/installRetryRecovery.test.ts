@@ -6,6 +6,7 @@ import type { InstallationRecord } from '../installations'
 
 const h = vi.hoisted(() => ({
   failureSaved: true,
+  unreadable: false,
   cleared: [] as string[],
   updates: [] as Array<{ id: string; data: Record<string, unknown> }>
 }))
@@ -19,6 +20,9 @@ vi.mock('../installations', () => ({
 
 vi.mock('./installFailureRecord', () => ({
   hasInstallFailure: vi.fn(() => h.failureSaved),
+  readInstallFailureOutcome: vi.fn(() => ({
+    kind: h.unreadable ? 'unreadable' : h.failureSaved ? 'saved' : 'absent'
+  })),
   clearInstallFailure: vi.fn((id: string) => {
     h.cleared.push(id)
   })
@@ -27,10 +31,12 @@ vi.mock('./installFailureRecord', () => ({
 import {
   backfillInstalledOnce,
   canTryInstallAgain,
-  discardSetAsideInstalls,
+  canDeleteFailedInstall,
   forgetFailureOfWorkingBuild,
+  shouldPreserveRetry,
   showInterruptedRetryAsFailed
 } from './installRetryRecovery'
+import { discardSetAsideInstalls } from './failedInstallFolder'
 import { INSTALL_MARKER_FILE } from './installMarker'
 import { markInstallRunning, markInstallSettled } from './ipc/installationVisibility'
 
@@ -66,6 +72,7 @@ beforeEach(() => {
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'retry-recovery-')))
   installPath = path.join(root, 'ComfyUI Build')
   h.failureSaved = true
+  h.unreadable = false
   h.cleared = []
   h.updates = []
 })
@@ -131,6 +138,21 @@ describe('backfillInstalledOnce', () => {
   )
 })
 
+describe('shouldPreserveRetry', () => {
+  it.each(['installing', 'failed'])(
+    'keeps a marker-only %s build while its log is locked',
+    (status) => {
+      h.failureSaved = false
+      h.unreadable = true
+      const inst = build(status)
+      expect(shouldPreserveRetry(inst)).toBe(true)
+      expect(canTryInstallAgain(inst)).toBe(false)
+      h.unreadable = false
+      expect(shouldPreserveRetry(inst)).toBe(false)
+    }
+  )
+})
+
 describe('showInterruptedRetryAsFailed', () => {
   it('shows the build as failed again when Desktop quit while trying again', async () => {
     expect(await showInterruptedRetryAsFailed(build('installing'))).toBe(true)
@@ -172,13 +194,47 @@ describe('showInterruptedRetryAsFailed', () => {
 })
 
 describe('discardSetAsideInstalls', () => {
+  it('keeps a registered build inside an old attempt and removes unrelated attempts', async () => {
+    const inst = build('failed')
+    const previous = `${installPath}.failed-1`
+    ownedFolder(previous, 'registered\n')
+    ownedFolder(`${installPath}.failed-2`, 'stale\n')
+    const nested = { ...build('installed'), id: 'git', installPath: path.join(previous, 'ComfyUI') }
+    fs.writeFileSync(path.join(nested.installPath, INSTALL_MARKER_FILE), 'tracked')
+
+    await discardSetAsideInstalls(inst, [inst, nested])
+
+    expect(siblings()).toEqual(['ComfyUI Build.failed-1'])
+    expect(fs.readFileSync(path.join(nested.installPath, 'main.py'), 'utf8')).toBe('registered\n')
+  })
+
+  it('recognizes a registered build reached through a directory alias', async () => {
+    const inst = build('failed')
+    ownedFolder(installPath, 'registered\n')
+    const alias = path.join(root, 'alias')
+    fs.symlinkSync(installPath, alias, 'junction')
+    const nested = { ...build('installed'), id: 'git', installPath: path.join(alias, 'ComfyUI') }
+    expect(canDeleteFailedInstall(inst, [inst, nested])).toBe(false)
+  })
+
+  it('leaves an old attempt alone if the current build now points to it', async () => {
+    const inst = build('installed')
+    const previous = `${installPath}.failed-1`
+    ownedFolder(previous, 'in use\n')
+    fs.symlinkSync(previous, installPath, 'junction')
+
+    await discardSetAsideInstalls(inst, [inst])
+
+    expect(mainPy()).toBe('in use\n')
+  })
+
   it.each(['installed', 'failed', 'installing', 'updating', 'partial-delete'])(
     'deletes an earlier attempt and never puts it back over a build that is %s',
     async (status) => {
       ownedFolder(installPath, 'the build\n')
       ownedFolder(path.join(root, 'ComfyUI Build.failed-1'), 'first attempt\n')
 
-      await discardSetAsideInstalls(build(status))
+      await discardSetAsideInstalls(build(status), [])
 
       expect(mainPy()).toBe('the build\n')
       expect(siblings()).toEqual([])
@@ -191,7 +247,7 @@ describe('discardSetAsideInstalls', () => {
     ownedFolder(path.join(root, 'ComfyUI Build.failed-2'), 'second attempt\n')
     fs.rmSync(path.join(root, 'ComfyUI Build.failed-1', 'ComfyUI'), { recursive: true })
 
-    await discardSetAsideInstalls(build('failed'))
+    await discardSetAsideInstalls(build('failed'), [])
 
     expect(siblings()).toEqual([])
   })
@@ -199,7 +255,7 @@ describe('discardSetAsideInstalls', () => {
   it('never touches a folder that is not this build', async () => {
     ownedFolder(path.join(root, 'ComfyUI Build.failed-1'), 'not ours\n', 'someone-else')
 
-    await discardSetAsideInstalls(build('failed'))
+    await discardSetAsideInstalls(build('failed'), [])
 
     expect(siblings()).toEqual(['ComfyUI Build.failed-1'])
   })
@@ -217,7 +273,7 @@ describe('discardSetAsideInstalls', () => {
     })
 
     try {
-      await discardSetAsideInstalls(build('failed'))
+      await discardSetAsideInstalls(build('failed'), [])
     } finally {
       spy.mockRestore()
       warn.mockRestore()
