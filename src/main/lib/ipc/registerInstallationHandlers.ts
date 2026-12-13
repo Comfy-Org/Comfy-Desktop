@@ -66,6 +66,7 @@ import {
   FolderNotOwnedError,
   setAsideFailedInstall,
   containsRegisteredBuild,
+  isBeingDiscarded,
   discardSetAsideInstalls
 } from '../failedInstallFolder'
 import { canDeleteFailedInstall, canTryInstallAgain } from '../installRetryRecovery'
@@ -231,6 +232,13 @@ export function registerInstallationHandlers(): void {
         reason: 'location'
       }
     }
+    if (isBeingDiscarded(data.installPath)) {
+      return {
+        ok: false,
+        message: 'This folder is being removed. Choose a different folder.',
+        reason: 'location'
+      }
+    }
     if (!fs.existsSync(data.installPath as string)) {
       return { ok: false, message: 'That directory does not exist.', reason: 'location' }
     }
@@ -316,7 +324,7 @@ export function registerInstallationHandlers(): void {
         throw new FolderNotOwnedError(inst.installPath)
       }
       await setAsideFailedInstall(inst.installPath, installationId)
-      void discardSetAsideInstalls(inst, all)
+      void discardSetAsideInstalls(inst, installations.listForCleanup)
     } catch (err) {
       const message =
         err instanceof FolderNotOwnedError

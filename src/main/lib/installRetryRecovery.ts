@@ -40,9 +40,34 @@ export async function backfillInstalledOnce(inst: InstallationRecord): Promise<v
   }
 }
 
-export async function showInterruptedRetryAsFailed(inst: InstallationRecord): Promise<boolean> {
-  if (inst.status !== 'installing' || isInstallRunning(inst.id)) return false
-  if (!hasInstallFailure(inst.id)) return false
-  await installations.update(inst.id, { status: 'failed' })
-  return true
+const RECOVERY_DELAYS_MS = [1000, 5000, 30000]
+
+export async function showInterruptedRetryAsFailed(
+  inst: InstallationRecord,
+  onDeferredRecovery?: () => void,
+  attempt = 0
+): Promise<boolean> {
+  if (inst.status !== 'installing' || inst.installedOnce || isInstallRunning(inst.id)) return false
+  const { kind } = readInstallFailureOutcome(inst.id)
+  if (kind === 'saved') {
+    await installations.update(inst.id, { status: 'failed' })
+    return true
+  }
+  const delay = RECOVERY_DELAYS_MS[attempt]
+  if (kind === 'unreadable' && onDeferredRecovery && delay !== undefined) {
+    setTimeout(async () => {
+      try {
+        const current = await installations.get(inst.id)
+        if (
+          current &&
+          (await showInterruptedRetryAsFailed(current, onDeferredRecovery, attempt + 1))
+        ) {
+          onDeferredRecovery()
+        }
+      } catch (err) {
+        console.warn('[install] could not recheck interrupted retry', inst.id, err)
+      }
+    }, delay).unref()
+  }
+  return false
 }

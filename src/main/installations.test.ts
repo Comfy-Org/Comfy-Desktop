@@ -217,6 +217,67 @@ describe('installations.remove', () => {
     expect(fs.readFileSync(userFile, 'utf8')).toBe('{}')
   })
 
+  it('rechecks registrations added while old attempts are being discovered', async () => {
+    const installations = await loadInstallations()
+    const { discardSetAsideInstalls } = await import('./lib/failedInstallFolder')
+    const installPath = path.join(tmpRoot, 'late')
+    const entry = await installations.add({ name: 'Failed', sourceId: 'standalone', installPath })
+    const attempt = `${installPath}.failed-1`
+    folderOwnedBy(attempt, entry.id)
+    const nested = path.join(attempt, 'ComfyUI')
+    const cleanup = discardSetAsideInstalls(entry, installations.listForCleanup)
+    await installations.add({ name: 'Previous', sourceId: 'git', installPath: nested })
+    await cleanup
+    expect(fs.readFileSync(path.join(nested, 'main.py'), 'utf8')).toBe('print("hi")\n')
+  })
+
+  it('blocks registrations only inside an attempt while cleanup owns the path', async () => {
+    const installations = await loadInstallations()
+    const { discardSetAsideInstalls, isBeingDiscarded } = await import('./lib/failedInstallFolder')
+    const installPath = path.join(tmpRoot, 'busy')
+    const entry = await installations.add({ name: 'Failed', sourceId: 'standalone', installPath })
+    const attempt = `${installPath}.failed-1`
+    folderOwnedBy(attempt, entry.id)
+    const alias = path.join(tmpRoot, 'alias')
+    fs.symlinkSync(attempt, alias, 'junction')
+    const nested = path.join(alias, 'ComfyUI')
+    const gate = Promise.withResolvers<InstallationRecord[]>()
+    const cleanup = discardSetAsideInstalls(entry, () => gate.promise)
+    try {
+      await vi.waitFor(() => expect(isBeingDiscarded(nested)).toBe(true))
+      await expect(
+        installations.add({ name: 'Previous', sourceId: 'git', installPath: nested })
+      ).rejects.toThrow('being removed')
+      await installations.add({
+        name: 'Other',
+        sourceId: 'git',
+        installPath: path.join(tmpRoot, 'other')
+      })
+    } finally {
+      gate.resolve(await installations.listForCleanup())
+      await cleanup
+    }
+    expect(isBeingDiscarded(nested)).toBe(false)
+    expect(fs.existsSync(attempt)).toBe(false)
+  })
+
+  it('keeps files reached through the folder being forgotten', async () => {
+    const installations = await loadInstallations()
+    const installPath = path.join(tmpRoot, 'linked')
+    const entry = await installations.add({ name: 'Linked', sourceId: 'standalone', installPath })
+    const target = `${installPath}.failed-1`
+    folderOwnedBy(target, entry.id)
+    folderOwnedBy(`${installPath}.failed-2`, entry.id)
+    fs.symlinkSync(target, installPath, 'junction')
+
+    await installations.remove(entry.id)
+
+    await vi.waitFor(() => expect(fs.existsSync(`${installPath}.failed-2`)).toBe(false))
+    expect(fs.readFileSync(path.join(installPath, 'ComfyUI', 'main.py'), 'utf8')).toBe(
+      'print("hi")\n'
+    )
+  })
+
   it('deletes the attempts Try again set aside for the build, and nothing of another build', async () => {
     const installations = await loadInstallations()
     const installPath = path.join(tmpRoot, 'ComfyUI Build')

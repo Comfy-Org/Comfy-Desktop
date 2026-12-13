@@ -10,6 +10,7 @@ const RENAME_DELAY_MS = 250
 const RM_RETRIES = 5
 const RM_RETRY_DELAY_MS = 200
 const SET_ASIDE_TAG = 'failed'
+const foldersBeingDiscarded = new Set<string>()
 
 export class FolderNotOwnedError extends Error {
   constructor(readonly installPath: string) {
@@ -141,15 +142,36 @@ export function containsRegisteredBuild(
   }
 }
 
+export function isBeingDiscarded(installPath: unknown): boolean {
+  if (!foldersBeingDiscarded.size || typeof installPath !== 'string' || !installPath) return false
+  try {
+    const resolved = realPathOf(installPath)
+    for (const folder of foldersBeingDiscarded) {
+      if (isSameOrInside(resolved, folder)) return true
+    }
+    return false
+  } catch {
+    return true
+  }
+}
+
 export async function discardSetAsideInstalls(
   inst: InstallationRecord,
-  all: InstallationRecord[]
+  readRegistered: () => Promise<InstallationRecord[]>
 ): Promise<void> {
   for (const folder of await findSetAsideFailedInstalls(inst.installPath, inst.id)) {
     try {
-      if (containsRegisteredBuild(folder, all)) continue
-      if (!ownsInstallFolder(folder, inst.id)) continue
-      await discardFailedInstall(folder)
+      const resolved = realPathOf(folder)
+      if (foldersBeingDiscarded.has(resolved)) continue
+      foldersBeingDiscarded.add(resolved)
+      try {
+        const registered = await readRegistered()
+        if (containsRegisteredBuild(folder, [inst, ...registered])) continue
+        if (!ownsInstallFolder(folder, inst.id)) continue
+        await discardFailedInstall(folder)
+      } finally {
+        foldersBeingDiscarded.delete(resolved)
+      }
     } catch (err) {
       console.warn('[install] could not remove a failed install folder', folder, err)
     }

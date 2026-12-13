@@ -7,7 +7,7 @@ import { readFileSafeAsync, writeFileSafe, writeFileSafeAsync } from './lib/safe
 import type { ComfyVersion } from './lib/version'
 import { lastUsedAt } from '@comfyorg/desktop-host-contract/src/shared/lastUsed'
 import { clearInstallFailure } from './lib/installFailureRecord'
-import { discardSetAsideInstalls } from './lib/failedInstallFolder'
+import { discardSetAsideInstalls, isBeingDiscarded } from './lib/failedInstallFolder'
 
 export const installationEvents = new EventEmitter()
 
@@ -156,6 +156,10 @@ export async function list(): Promise<InstallationRecord[]> {
   return loadAfterRequestedWrites()
 }
 
+export function listForCleanup(): Promise<InstallationRecord[]> {
+  return _queue.then(loadForWrite)
+}
+
 export async function hasNameConflict(id: string, name: string): Promise<boolean> {
   const all = await loadAfterRequestedWrites()
   return all.some((i) => i.id !== id && i.name === name)
@@ -175,6 +179,9 @@ export function uniqueName(
 }
 
 export async function add(installation: Record<string, unknown>): Promise<InstallationRecord> {
+  if (isBeingDiscarded(installation.installPath)) {
+    throw new Error('This folder is being removed. Choose a different folder.')
+  }
   const entry = await enqueue(async () => {
     const installations = await loadForWrite()
     installation.name = uniqueName(installation.name as string, installations)
@@ -192,14 +199,13 @@ export async function add(installation: Record<string, unknown>): Promise<Instal
 }
 
 export async function remove(id: string): Promise<void> {
-  const { removed, remaining } = await enqueue(async () => {
+  const removed = await enqueue(async () => {
     const installations = await loadForWrite()
-    const remaining = installations.filter((i) => i.id !== id)
-    await save(remaining)
-    return { removed: installations.find((i) => i.id === id), remaining }
+    await save(installations.filter((i) => i.id !== id))
+    return installations.find((i) => i.id === id)
   })
   clearInstallFailure(id)
-  if (removed) void discardSetAsideInstalls(removed, remaining)
+  if (removed) void discardSetAsideInstalls(removed, listForCleanup)
   installationEvents.emit('changed')
 }
 

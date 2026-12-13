@@ -173,7 +173,7 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
       for (const inst of all) {
         const source = sourceMap[inst.sourceId]
         if (!source || source.skipInstall) continue
-        void discardSetAsideInstalls(inst, all)
+        void discardSetAsideInstalls(inst, installations.listForCleanup)
         forgetFailureOfWorkingBuild(inst)
         try {
           await backfillInstalledOnce(inst)
@@ -181,7 +181,11 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
           console.warn(`[ipc] Failed to mark ${inst.id} as installed once:`, err)
         }
         try {
-          if (await showInterruptedRetryAsFailed(inst)) {
+          if (
+            await showInterruptedRetryAsFailed(inst, () =>
+              _broadcastToRenderer('installations-changed', {})
+            )
+          ) {
             recovered = true
             recoveredInstallationIds.add(inst.id)
           }

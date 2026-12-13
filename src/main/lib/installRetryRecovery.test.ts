@@ -7,11 +7,13 @@ import type { InstallationRecord } from '../installations'
 const h = vi.hoisted(() => ({
   failureSaved: true,
   unreadable: false,
+  get: vi.fn<() => Promise<InstallationRecord | null>>(),
   cleared: [] as string[],
   updates: [] as Array<{ id: string; data: Record<string, unknown> }>
 }))
 
 vi.mock('../installations', () => ({
+  get: h.get,
   update: vi.fn(async (id: string, data: Record<string, unknown>) => {
     h.updates.push({ id, data })
     return null
@@ -154,6 +156,42 @@ describe('shouldPreserveRetry', () => {
 })
 
 describe('showInterruptedRetryAsFailed', () => {
+  it('recovers without a restart when the log becomes readable', async () => {
+    vi.useFakeTimers()
+    try {
+      const inst = build('installing')
+      const notify = vi.fn()
+      h.get.mockResolvedValue(inst)
+      h.unreadable = true
+      expect(await showInterruptedRetryAsFailed(inst, notify)).toBe(false)
+      expect(h.updates).toEqual([])
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(notify).not.toHaveBeenCalled()
+      h.unreadable = false
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(h.updates).toEqual([{ id: inst.id, data: { status: 'failed' } }])
+      expect(notify).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not revert a build that recovered while its log was locked', async () => {
+    vi.useFakeTimers()
+    try {
+      const notify = vi.fn()
+      h.unreadable = true
+      await showInterruptedRetryAsFailed(build('installing'), notify)
+      h.get.mockResolvedValue(build('installed'))
+      h.unreadable = false
+      await vi.runAllTimersAsync()
+      expect(h.updates).toEqual([])
+      expect(notify).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('shows the build as failed again when Desktop quit while trying again', async () => {
     expect(await showInterruptedRetryAsFailed(build('installing'))).toBe(true)
     expect(h.updates).toEqual([{ id: 'build-1', data: { status: 'failed' } }])
@@ -202,7 +240,7 @@ describe('discardSetAsideInstalls', () => {
     const nested = { ...build('installed'), id: 'git', installPath: path.join(previous, 'ComfyUI') }
     fs.writeFileSync(path.join(nested.installPath, INSTALL_MARKER_FILE), 'tracked')
 
-    await discardSetAsideInstalls(inst, [inst, nested])
+    await discardSetAsideInstalls(inst, async () => [inst, nested])
 
     expect(siblings()).toEqual(['ComfyUI Build.failed-1'])
     expect(fs.readFileSync(path.join(nested.installPath, 'main.py'), 'utf8')).toBe('registered\n')
@@ -223,7 +261,7 @@ describe('discardSetAsideInstalls', () => {
     ownedFolder(previous, 'in use\n')
     fs.symlinkSync(previous, installPath, 'junction')
 
-    await discardSetAsideInstalls(inst, [inst])
+    await discardSetAsideInstalls(inst, async () => [])
 
     expect(mainPy()).toBe('in use\n')
   })
@@ -234,7 +272,7 @@ describe('discardSetAsideInstalls', () => {
       ownedFolder(installPath, 'the build\n')
       ownedFolder(path.join(root, 'ComfyUI Build.failed-1'), 'first attempt\n')
 
-      await discardSetAsideInstalls(build(status), [])
+      await discardSetAsideInstalls(build(status), async () => [])
 
       expect(mainPy()).toBe('the build\n')
       expect(siblings()).toEqual([])
@@ -247,7 +285,7 @@ describe('discardSetAsideInstalls', () => {
     ownedFolder(path.join(root, 'ComfyUI Build.failed-2'), 'second attempt\n')
     fs.rmSync(path.join(root, 'ComfyUI Build.failed-1', 'ComfyUI'), { recursive: true })
 
-    await discardSetAsideInstalls(build('failed'), [])
+    await discardSetAsideInstalls(build('failed'), async () => [])
 
     expect(siblings()).toEqual([])
   })
@@ -255,7 +293,7 @@ describe('discardSetAsideInstalls', () => {
   it('never touches a folder that is not this build', async () => {
     ownedFolder(path.join(root, 'ComfyUI Build.failed-1'), 'not ours\n', 'someone-else')
 
-    await discardSetAsideInstalls(build('failed'), [])
+    await discardSetAsideInstalls(build('failed'), async () => [])
 
     expect(siblings()).toEqual(['ComfyUI Build.failed-1'])
   })
@@ -273,7 +311,7 @@ describe('discardSetAsideInstalls', () => {
     })
 
     try {
-      await discardSetAsideInstalls(build('failed'), [])
+      await discardSetAsideInstalls(build('failed'), async () => [])
     } finally {
       spy.mockRestore()
       warn.mockRestore()

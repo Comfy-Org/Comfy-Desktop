@@ -104,6 +104,7 @@ vi.mock('../../installations', () => ({
   installationEvents: new EventEmitter(),
   CLOUD_SOURCE_ID: 'cloud',
   list: vi.fn(async () => Array.from(h.records.values())),
+  listForCleanup: vi.fn(async () => Array.from(h.records.values())),
   get: vi.fn(async (id: string) => h.records.get(id) ?? null),
   update: vi.fn(async (id: string, data: Record<string, unknown>) => {
     const current = h.records.get(id)
