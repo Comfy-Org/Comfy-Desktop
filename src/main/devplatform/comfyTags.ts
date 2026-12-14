@@ -42,6 +42,7 @@ export async function readAllVersionTags(
 
 function readGithubTagPage(page: number): Promise<unknown> {
   return fetchJSON(`${COMFY_TAGS_URL}?per_page=${TAGS_PER_PAGE}&page=${page}`, {
+    refresh: true,
     signal: AbortSignal.timeout(TAG_READ_TIMEOUT_MS)
   })
 }

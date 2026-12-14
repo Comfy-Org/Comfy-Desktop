@@ -236,6 +236,30 @@ describe('cloud build details', () => {
     expect(details.comfyuiCommit).toBe('2255709')
   })
 
+  it('shows the short commit when the tag lookup takes longer than 3 seconds', async () => {
+    vi.useFakeTimers()
+    try {
+      const b = builder()
+      b.getBuildDefinition.mockResolvedValueOnce({
+        baseImage: 'cu128',
+        baseComfyVersion: '2255709abcdef0123456789abcdef0123456789a'
+      })
+      const pending = loadCloudBuildDetails(
+        b,
+        deploy(),
+        'd1',
+        new Date(),
+        () => new Promise(() => {})
+      )
+      await vi.advanceTimersByTimeAsync(3000)
+      const details = await pending
+      expect(details.comfyuiVersion).toBeUndefined()
+      expect(details.comfyuiCommit).toBe('2255709')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('names a short commit pin as a commit without looking up a tag', async () => {
     const b = builder()
     b.getBuildDefinition.mockResolvedValueOnce({

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { fetchJSON } from '../lib/fetch'
 import { comfyTagLookup, readAllVersionTags, versionTagsByCommit } from './comfyTags'
 
 vi.mock('../lib/fetch', () => ({ fetchJSON: vi.fn() }))
@@ -92,5 +93,14 @@ describe('ComfyUI version tags', () => {
       () => 0
     )
     await expect(tagOf(SHA)).resolves.toBeUndefined()
+  })
+
+  it('reads GitHub tags fresh each time, so a failed read is not answered from the cache', async () => {
+    vi.mocked(fetchJSON).mockResolvedValueOnce(tags)
+    await expect(comfyTagLookup()(SHA)).resolves.toBe('v0.4.2')
+    expect(fetchJSON).toHaveBeenCalledWith(
+      'https://api.github.com/repos/Comfy-Org/ComfyUI/tags?per_page=100&page=1',
+      expect.objectContaining({ refresh: true })
+    )
   })
 })

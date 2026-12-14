@@ -102,6 +102,24 @@ function buildImage(
     : images.find((image) => image.isDefault)
 }
 
+const TAG_WAIT_MS = 3000
+
+function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(undefined), ms)
+    work.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        reject(error)
+      }
+    )
+  })
+}
+
 async function comfyFacts(
   ref: string | undefined,
   tagOf: ComfyTagLookup
@@ -109,7 +127,7 @@ async function comfyFacts(
   if (!ref) return {}
   if (SHORT_SHA.test(ref)) return { comfyuiCommit: ref.slice(0, 7) }
   if (!FULL_SHA.test(ref)) return { comfyuiVersion: ref }
-  const tag = await settled(tagOf(ref))
+  const tag = await settled(within(tagOf(ref), TAG_WAIT_MS))
   return tag ? { comfyuiVersion: tag } : { comfyuiCommit: ref.slice(0, 7) }
 }
 
