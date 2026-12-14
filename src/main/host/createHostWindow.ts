@@ -72,6 +72,7 @@ import {
   prewarmTitlePopup,
   showPendingDiskSpaceWarning
 } from '../popups/titlePopup'
+import { showsInstallSite } from './installSite'
 import { destroyPanelView, ensurePanelView } from './panelView'
 import { expectedPartitionFor } from './partition'
 import {
@@ -737,6 +738,8 @@ export function buildComfyView(
   })
   comfyContents.setWindowOpenHandler(({ url: childUrl }) => {
     if (isFirebaseAuthHandlerUrl(childUrl)) {
+      const entry = comfyWindows.get(windowKey)
+      if (!entry || !showsInstallSite(entry, comfyContents.getURL())) return { action: 'deny' }
       void handleFirebasePopup(childUrl, comfyContents, {
         parentWindow: comfyWindow,
         onError: (failure) => {

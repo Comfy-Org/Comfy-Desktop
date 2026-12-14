@@ -282,8 +282,10 @@ describe('a build page waiting on the user', () => {
     flashFrame: ReturnType<typeof vi.fn>
   } {
     const entry = openWindow()
+    const mainFrame = { processId: 3, routingId: 1, url: 'http://127.0.0.1:8188/' }
     const contentsListeners: Array<[string, (...args: unknown[]) => void]> = []
     const contents = entry.comfyView.webContents as unknown as Record<string, unknown>
+    contents.mainFrame = mainFrame
     contents.on = (event: string, listener: (...args: unknown[]) => void) => {
       contentsListeners.push([event, listener])
     }
@@ -296,7 +298,8 @@ describe('a build page waiting on the user', () => {
       entry,
       flashFrame,
       emitContents,
-      sendFromPage: (channel, ...args) => emitContents('ipc-message', {}, channel, ...args)
+      sendFromPage: (channel, ...args) =>
+        emitContents('ipc-message', { sender: contents, senderFrame: mainFrame }, channel, ...args)
     }
   }
 
@@ -308,6 +311,24 @@ describe('a build page waiting on the user', () => {
     entry._installCleanup?.()
 
     expect(flashFrame.mock.calls).toEqual([[true], [false]])
+  })
+
+  it('ignores attention, theme and script injection on a different site', () => {
+    const { entry, sendFromPage, flashFrame, emitContents } = openWindowWithIpc()
+    showBuild(entry, true)
+    const page = entry.comfyView.webContents
+    const executeJavaScript = vi.fn()
+    const url = 'https://elsewhere.example/'
+    Object.assign(page.mainFrame, { url })
+    Object.assign(page, { getURL: () => url, executeJavaScript })
+
+    emitContents('dom-ready')
+    sendFromPage('desktop2-attention-needed', true)
+    sendFromPage('desktop2-theme-report', { bg: '#123456' })
+
+    expect(flashFrame).not.toHaveBeenCalled()
+    expect(entry.lastTheme?.bg).not.toBe('#123456')
+    expect(executeJavaScript).not.toHaveBeenCalled()
   })
 
   it('ignores a report that is not exactly true', () => {

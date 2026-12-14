@@ -1,4 +1,6 @@
 import { app } from 'electron'
+import { COMFY_BRIDGE_CALLERS } from '../lib/ipc/comfyBridge'
+import { showsInstallSite } from './installSite'
 import * as ipc from '../lib/ipc'
 import { getAppVersion } from '../lib/ipc'
 import { attachSessionDownloadHandler } from '../lib/comfyDownloadManager'
@@ -187,14 +189,16 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   const onDidNavigate = (): void => userAttention.setNeeded(false)
   comfyContents.on('did-navigate', onDidNavigate)
   const onIpcMessage = (
-    _event: Electron.IpcMainEvent,
+    event: Electron.IpcMainEvent,
     channel: string,
     ...args: unknown[]
   ): void => {
+    if (channel !== 'desktop2-theme-report' && channel !== 'desktop2-attention-needed') return
+    if (!COMFY_BRIDGE_CALLERS[channel](event)) return
     if (channel === 'desktop2-theme-report') {
       const { bg } = (args[0] || {}) as { bg?: string; text?: string }
       if (bg) applyComfyTheme(bg)
-    } else if (channel === 'desktop2-attention-needed') {
+    } else {
       userAttention.setNeeded(args[0] === true)
     }
   }
@@ -300,6 +304,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
     `})()`
 
   const onDomReady = (): void => {
+    if (!showsInstallSite(entry, comfyContents.getURL())) return
     comfyContents.executeJavaScript(COMFY_THEME_OBSERVER_JS).catch(() => {})
     comfyContents.executeJavaScript(getModelDownloadContentScript()).catch(() => {})
     if (isLocal && hasRunGate(installationId)) {
