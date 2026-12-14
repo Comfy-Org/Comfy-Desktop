@@ -17,6 +17,7 @@ import type {
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { badgesFrom } from '@comfyorg/desktop-host-contract/src/shared/catalogBadges'
 import {
+  listsCustomNodes,
   needsCustomNodes,
   runsOnCloud
 } from '@comfyorg/desktop-host-contract/src/shared/catalogCloud'
@@ -57,7 +58,6 @@ const SAVED_DATA_FIELDS = [
   'website_media_types',
   'website_media_sizes',
   'works_on_cloud',
-  'cloud_share_url',
   'size',
   'template_index'
 ] as const
@@ -126,11 +126,6 @@ interface TemplateIndex {
   nativeByTitle: Map<string, boolean>
   factsByName: Map<string, JsonRecord>
   factsByTitle: Map<string, JsonRecord>
-}
-
-function listsCustomNodes(value: unknown): boolean {
-  if (value === undefined || value === null || value === false) return false
-  return !Array.isArray(value) || value.length > 0
 }
 
 function titleKey(title: string): string {
