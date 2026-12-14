@@ -157,15 +157,17 @@ export async function loadCloudBuildDetails(
 ): Promise<DevPlatformCloudBuildDetails> {
   const deployment = await deploy.getDeployment(deploymentId)
   const owner = await builder.getReleaseOwner(deployment.releaseId)
-  const [definition, baseImages, versions, catalog, spend] = await Promise.all([
-    settled(builder.getBuildDefinition(owner.buildId)),
+  const definitionRead = settled(builder.getBuildDefinition(owner.buildId))
+  const comfyRead = definitionRead.then((read) => comfyFacts(read?.baseComfyVersion, tagOf))
+  const [definition, comfy, baseImages, versions, catalog, spend] = await Promise.all([
+    definitionRead,
+    comfyRead,
     settled(builder.listBaseImages()),
     settled(builder.listVersions(owner.buildId)),
     settled(deploy.getComputeCatalog()),
     readSpend(deploy.deploymentChargedMicroUsd(deploymentId, spendWindow(now)))
   ])
   const image = buildImage(definition, baseImages)
-  const comfy = await comfyFacts(definition?.baseComfyVersion, tagOf)
   const pending = deployment.pendingUpdate
   const pendingReleaseId = pending?.releaseId
   const pendingVersion = pendingReleaseId

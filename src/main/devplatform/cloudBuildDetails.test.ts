@@ -260,6 +260,21 @@ describe('cloud build details', () => {
     }
   })
 
+  it('looks up the tag while the other reads are still out', async () => {
+    const b = builder()
+    b.getBuildDefinition.mockResolvedValueOnce({
+      baseImage: 'cu128',
+      baseComfyVersion: '2255709abcdef0123456789abcdef0123456789a'
+    })
+    let releaseVersions: (value: never[]) => void = () => undefined
+    b.listVersions.mockReturnValueOnce(new Promise((resolve) => (releaseVersions = resolve)))
+    const tagOf = vi.fn(async () => 'v0.4.2')
+    const pending = loadCloudBuildDetails(b, deploy(), 'd1', new Date(), tagOf)
+    await vi.waitFor(() => expect(tagOf).toHaveBeenCalled())
+    releaseVersions([])
+    expect((await pending).comfyuiVersion).toBe('v0.4.2')
+  })
+
   it('names a short commit pin as a commit without looking up a tag', async () => {
     const b = builder()
     b.getBuildDefinition.mockResolvedValueOnce({
