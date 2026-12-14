@@ -173,16 +173,17 @@ The videos land in `test-results/videos/` at 1280x800. Playwright writes one `.w
 
 ## Releasing
 
-> Production builds go through [ToDesktop](https://www.todesktop.com/) in CI — nothing is built locally. Any maintainer can cut a release; it's one workflow run plus a PR merge.
+Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
-**To ship a release:**
+**Cut a release branch**
 
-1. Open the **[Version Bump](../../actions/workflows/version-bump.yml)** workflow → **Run workflow**, and choose:
-   - **`channel`** — `stable` for a real release (promotes to **Latest**), or `rc` for a pre-release test build.
-   - **`bump`** — `patch` / `minor` / `major`.
-2. It opens a **`chore: bump version to vX.Y.Z`** PR, authored by **`cloud-code-bot`** and labeled **`Release`**.
-3. **Review, approve, and merge** that PR.
-4. The rest is automatic — merging tags `vX.Y.Z`, which triggers the ToDesktop build and ships the new version to Desktop users. No manual tagging, no draft to publish.
+1. Run [Cut Desktop release branch](../../actions/workflows/cut-release-branch.yml) from `main`. Enter the target version, for example `1.3.0`. The workflow creates `release/1.3.0` at the commit selected when the run started. It cannot overwrite an existing branch.
+2. Follow [Desktop release branch shell-ui](../../actions/workflows/desktop-shell-cut.yml). Review and merge the renderer approval PR, then merge the generated shell-ui dependency PR on the Desktop release branch.
+
+**Build a release**
+
+1. Run [Version Bump PR](../../actions/workflows/version-bump.yml). Set `target_branch` to the release branch. Choose the bump that produces the target version and select `rc` for testing or `stable` for GitHub Latest.
+2. Check the version and base branch on the bot's `Release` PR before merging. The merge tags the commit and starts the ToDesktop build. The bot posts download links on the PR.
 
 <details>
 <summary><b>Pipeline &amp; config</b></summary>
