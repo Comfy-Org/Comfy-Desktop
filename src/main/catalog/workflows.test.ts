@@ -635,7 +635,7 @@ describe('the dedicated workflow catalog', () => {
     warn.mockRestore()
   })
 
-  it('lists only the workflows marked for Desktop, and leaves out ones that need custom nodes', async () => {
+  it('lists only the workflows marked for Desktop, and leaves out ones the catalog says need custom nodes', async () => {
     serveCatalog({
       desktop: [
         catalogItem({ uid: 'native' }),
@@ -652,7 +652,8 @@ describe('the dedicated workflow catalog', () => {
 
     expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual([
       'native',
-      'not-a-template'
+      'not-a-template',
+      'custom-in-list'
     ])
     expect(catalogRequests().every((url) => url.includes('surface=desktop_starters'))).toBe(true)
   })
@@ -1050,6 +1051,7 @@ describe('the dedicated workflow catalog', () => {
           uid: 'launchable',
           data: {
             min_comfyui_version: 'v0.3.66',
+            works_on_cloud: true,
             website_media: { '$.workflow_files[0].file': '/catalog-media/graph/version' },
             website_media_types: { '$.workflow_files[0].file': 'application/json' },
             compatibility: { website: { type: 'CLOUD', workflow: { cloud: { workflow: prompt } } } }
@@ -1110,7 +1112,28 @@ it('takes the catalog’s own word on whether a workflow runs on Comfy Cloud', a
   ])
 })
 
-it('uses a legacy workflow-version graph and its Cloud share as launch metadata', async () => {
+it('opens a workflow on Comfy Cloud only when the catalog marks it as working there', async () => {
+  const prompt = { '1': { class_type: 'SaveImage', inputs: {} } }
+  mockedFetchJSON.mockResolvedValue({
+    items: [
+      catalogItem({
+        uid: 'unmarked',
+        data: {
+          website_media: { '$.workflow_files[0].file': '/catalog-media/unmarked/v1' },
+          website_media_types: { '$.workflow_files[0].file': 'application/json' },
+          cloud_share_url: 'https://cloud.comfy.org/?share=1785e38f230a',
+          compatibility: { website: { type: 'CLOUD', workflow: { cloud: { workflow: prompt } } } }
+        }
+      })
+    ]
+  })
+
+  expect(await listCatalogWorkflows('en')).toMatchObject([
+    { id: 'unmarked', canOpenLocal: true, canOpenCloud: false }
+  ])
+})
+
+it('uses a legacy workflow-version graph as launch metadata', async () => {
   mockedFetchJSON.mockResolvedValue({
     items: [
       catalogItem({
@@ -1120,7 +1143,7 @@ it('uses a legacy workflow-version graph and its Cloud share as launch metadata'
             '$.workflow_versions[0].download': '/catalog-media/shared-graph/version'
           },
           website_media_types: { '$.workflow_versions[0].download': 'application/json' },
-          cloud_share_url: 'https://cloud.comfy.org/?share=1785e38f230a'
+          works_on_cloud: true
         }
       })
     ]
@@ -1553,19 +1576,13 @@ describe('the workflow catalog saved on disk', () => {
     mockedFetchJSON.mockImplementation(async (url) => {
       if (isTemplateIndexRequest(url)) {
         if (!templatesReadable) throw new Error('HTTP 503')
-        return templateIndex([
-          UPSCALE_TEMPLATE,
-          { name: 'video_ltx_i2v', title: 'LTX: Image to Video', requiresCustomNodes: ['kjnodes'] }
-        ])
+        return templateIndex([UPSCALE_TEMPLATE])
       }
       if (!templatesReadable) await firstPage
       return {
         items: [
           catalogItem({ uid: 'native' }),
-          catalogItem({
-            uid: 'needs-nodes',
-            data: { title: 'LTX: Image to Video', template_name: 'video_ltx_i2v' }
-          })
+          catalogItem({ uid: 'other', data: { title: 'LTX: Image to Video' } })
         ]
       }
     })
@@ -1573,17 +1590,22 @@ describe('the workflow catalog saved on disk', () => {
     const englishLoad = listCatalogWorkflows('en')
     await vi.waitFor(() => expect(catalogRequests()).toHaveLength(1))
     templatesReadable = true
-    expect((await listCatalogWorkflows('zh-CN')).map(({ id }) => id)).toEqual(['native'])
+    expect((await listCatalogWorkflows('zh-CN')).map(({ id }) => id)).toEqual(['native', 'other'])
     await vi.waitFor(() => expect(mockedWriteSaved).toHaveBeenCalledOnce())
 
     finishFirstPage()
-    expect((await englishLoad).map(({ id }) => id)).toEqual(['native', 'needs-nodes'])
+    expect((await englishLoad).map(({ id }) => id)).toEqual(['native', 'other'])
     await new Promise((resolve) => setImmediate(resolve))
 
     expect(mockedWriteSaved).toHaveBeenCalledOnce()
-    const saved = (await savedItems()) as { items: { uid: string }[] }
-    expect(saved.items.map(({ uid }) => uid)).toEqual(['native'])
-    expect((await savedCatalogWorkflows('en'))?.map(({ id }) => id)).toEqual(['native'])
+    const saved = (await savedItems()) as {
+      items: { uid: string; data: { template_index?: unknown } }[]
+    }
+    expect(saved.items.map(({ uid }) => uid)).toEqual(['native', 'other'])
+    expect(
+      saved.items[0]?.data.template_index,
+      'the checked list keeps its template facts'
+    ).toBeDefined()
     warn.mockRestore()
   })
 

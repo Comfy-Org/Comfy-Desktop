@@ -7,7 +7,6 @@ import { fetchJSON, forgetCachedResponses } from '../lib/fetch'
 import { getAvailableLocales } from '../lib/i18n'
 import { cacheDir } from '../lib/paths'
 import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
-import { isTrustedCloudUrl } from '../lib/trustedCloudUrl'
 import type {
   CatalogWorkflow,
   CatalogWorkflowCollection,
@@ -17,6 +16,10 @@ import type {
   CatalogWorkflowMedia
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { badgesFrom } from '@comfyorg/desktop-host-contract/src/shared/catalogBadges'
+import {
+  needsCustomNodes,
+  runsOnCloud
+} from '@comfyorg/desktop-host-contract/src/shared/catalogCloud'
 
 // eslint-disable-next-line desktop/product-link-utm
 export const HUB_ORIGIN = 'https://comfy.org'
@@ -238,14 +241,13 @@ function nativeInIndex(data: JsonRecord, index: TemplateIndex): boolean | undefi
 
 function isNativeTemplate(item: unknown, index: TemplateIndex): boolean {
   const data = asRecord(asRecord(item)?.data)
-  if (!data || listsCustomNodes(data.requires_custom_nodes)) return false
+  if (!data || needsCustomNodes(data)) return false
   return nativeInIndex(data, index) === true
 }
 
-function needsNoCustomNodes(item: unknown, index: TemplateIndex | null): boolean {
+function needsNoCustomNodes(item: unknown): boolean {
   const data = asRecord(asRecord(item)?.data)
-  if (!data || listsCustomNodes(data.requires_custom_nodes)) return false
-  return index === null || nativeInIndex(data, index) !== false
+  return data !== null && !needsCustomNodes(data)
 }
 
 function withTemplateFacts(item: unknown, index: TemplateIndex | null): unknown {
@@ -439,14 +441,6 @@ function editorGraphUrlFor(data: JsonRecord): string | null {
   return null
 }
 
-function hasCloudShare(value: unknown): boolean {
-  return (
-    typeof value === 'string' &&
-    isTrustedCloudUrl(value) &&
-    Boolean(new URL(value).searchParams.get('share'))
-  )
-}
-
 export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkflow | null {
   const record = asRecord(item)
   const data = asRecord(record?.data)
@@ -491,13 +485,7 @@ export function toCatalogWorkflow(item: unknown, locale: string): ResolvedWorkfl
       media: mediaFor(data),
       tutorialUrl: tutorialUrlFor(data.documentation_url),
       canOpenLocal: editorGraphUrl !== null,
-      canOpenCloud:
-        (cloudPrompt !== null || editorGraphUrl !== null) &&
-        (typeof data.works_on_cloud === 'boolean'
-          ? data.works_on_cloud
-          : cloudPrompt !== null ||
-            website?.type === 'CLOUD' ||
-            hasCloudShare(data.cloud_share_url)),
+      canOpenCloud: (cloudPrompt !== null || editorGraphUrl !== null) && runsOnCloud(data),
       ...(badges && { badges }),
       ...(makes && { makes }),
       ...(inputKinds && { inputKinds }),
@@ -793,9 +781,7 @@ async function fetchDesktopCatalogItems(pageArrived: PageArrived): Promise<unkno
 }
 
 function listedItems(fetched: unknown[], templates: TemplateIndex | null): unknown[] {
-  return fetched
-    .filter((item) => needsNoCustomNodes(item, templates))
-    .map((item) => withTemplateFacts(item, templates))
+  return fetched.filter(needsNoCustomNodes).map((item) => withTemplateFacts(item, templates))
 }
 
 type ArrivingListener = (locale: string, cards: CatalogWorkflow[]) => void
