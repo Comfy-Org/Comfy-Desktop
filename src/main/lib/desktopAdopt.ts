@@ -21,13 +21,13 @@ import {
 import { resolveLocalVersion } from './version-resolve'
 import type { ComfyVersion } from './version'
 import { getComfyUIRemoteUrl } from './github-mirror'
-import { installFilteredRequirements, runUvPip, getPipIndexArgs } from './pip'
+import { installFilteredRequirements, runUvPip } from './pip'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
 import * as settings from '../settings'
 import * as telemetry from './telemetry'
 import { startFirstBuildWithDesktop } from './firstBuildAutoStart'
-import { DEFAULT_INSTALL_NAME } from '../../shared/defaultInstallName'
+import { DEFAULT_INSTALL_NAME } from '@comfyorg/desktop-host-contract/src/shared/defaultInstallName'
 import * as i18n from './i18n'
 import {
   KNOWN_MODEL_FOLDERS,
@@ -492,24 +492,18 @@ async function installAdoptedRequirements(
   tools.sendOutput('Installing pygit2 into legacy venv (enables Manager + in-place updates)…\n')
   const pygit2Code = await runUvPip(
     uvPath,
-    [
-      'pip',
-      'install',
-      'pygit2',
-      '--python',
-      pythonPath,
-      ...getPipIndexArgs(mirrors.pypiMirror, mirrors.useChineseMirrors)
-    ],
+    ['pip', 'install', 'pygit2', '--python', pythonPath],
     installPath,
     tools.sendOutput,
-    tools.signal
+    tools.signal,
+    mirrors
   )
   report.pygit2ExitCode = pygit2Code
   if (pygit2Code !== 0) {
     tools.sendOutput(
       `Warning: pygit2 install exited with code ${pygit2Code}. Manager will fall back ` +
         `to GitPython (requires system git) and in-place ComfyUI updates will be unavailable ` +
-        `until pygit2 is installed manually or via "Copy & Update".\n`
+        `until pygit2 is installed manually or via "Duplicate & update".\n`
     )
   }
 

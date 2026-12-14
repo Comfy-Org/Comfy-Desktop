@@ -4,7 +4,10 @@ import path from 'path'
 import { STAGING_META_SUFFIX, STAGING_META_TMP_SUFFIX } from '../../lib/modelDownloadStaging'
 
 const EN = JSON.parse(
-  fs.readFileSync(path.join(process.cwd(), 'locales', 'en.json'), 'utf-8')
+  fs.readFileSync(
+    path.join(process.cwd(), 'node_modules/@comfyorg/shell-ui/locales', 'en.json'),
+    'utf-8'
+  )
 ) as Record<string, Record<string, string>>
 vi.mock('../../lib/i18n', () => ({
   t: (key: string, params?: Record<string, string | number>): string => {
@@ -113,6 +116,36 @@ describe('summarizeTemplateState', () => {
     )
     expect(s.doneCount).toBe(1)
     expect(s.currentFile).toBe('b')
+  })
+
+  it('says the download was cancelled in Downloads only when every unfinished file was cancelled there', () => {
+    const cancelled = file({ failed: true, cancelled: true })
+    const failed = file({ failed: true })
+    const done = file({ done: true })
+
+    expect(
+      summarizeTemplateState(state({ status: 'error', files: [done, cancelled] }))
+        .cancelledInDownloads
+    ).toBe(true)
+    expect(
+      summarizeTemplateState(state({ status: 'error', files: [cancelled, failed] }))
+        .cancelledInDownloads
+    ).toBe(false)
+    expect(
+      summarizeTemplateState(state({ status: 'done', files: [done] })).cancelledInDownloads
+    ).toBe(false)
+  })
+
+  it('says Hugging Face refused a file as gated when any file failed that way', () => {
+    const gated = file({ failed: true, gated: true })
+    const failed = file({ failed: true })
+    const done = file({ done: true })
+
+    const withGated = summarizeTemplateState(state({ status: 'error', files: [done, gated] }))
+    const withoutGated = summarizeTemplateState(state({ status: 'error', files: [done, failed] }))
+
+    expect(withGated.gated).toBe(true)
+    expect(withoutGated.gated).toBe(false)
   })
 
   it('skipped-on-disk files contribute their bytes', () => {

@@ -1,3 +1,4 @@
+import fs from 'fs'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 vi.mock('electron', () => ({
@@ -10,13 +11,32 @@ vi.mock('./templateModels', () => ({
   loadTemplateJson: (...a: unknown[]) => loadTemplateJson(...a)
 }))
 
+const getInstallation = vi.fn()
+vi.mock('../../installations', () => ({
+  get: (...a: unknown[]) => getInstallation(...a)
+}))
+
+import type * as DownloadModule from '../../lib/download'
+
+const downloadMock = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/download', async (importOriginal) => {
+  const orig = await importOriginal<typeof DownloadModule>()
+  return { ...orig, download: downloadMock }
+})
+
+import os from 'os'
+import path from 'path'
 import {
+  downloadTemplateInputAssets,
+  missingInputFiles,
   resolveInputDir,
   resolveTemplateInputAssetAvailability,
-  resolveTemplateInputAssetSnapshot,
-  type TemplateInputAsset
+  resolveTemplateInputAssetSnapshot
 } from './templateInputAssets'
-import { TEMPLATE_INPUT_BASE } from './curatedTemplates'
+import {
+  TEMPLATE_INPUT_BASE,
+  type TemplateInputAsset
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import type { InstallationRecord } from '../../installations'
 
 const inst = { id: 'i1' } as unknown as InstallationRecord
@@ -233,6 +253,24 @@ describe('resolveTemplateInputAssetAvailability', () => {
     expect(access).toHaveBeenCalledTimes(1)
   })
 
+  it('counts a file whose download never finished as missing', async () => {
+    const access = vi.fn(async (filePath: string) => {
+      if (filePath.endsWith('partial.png') || filePath.endsWith('partial.png.dl-meta')) return
+      throw Object.assign(new Error('missing'), { code: 'ENOENT' })
+    })
+
+    await expect(
+      resolveTemplateInputAssetAvailability(
+        {
+          useSharedInput: false,
+          inputDir: '/inputs'
+        } as unknown as InstallationRecord,
+        ['partial.png'],
+        { access }
+      )
+    ).resolves.toEqual([{ filename: 'partial.png', status: 'missing' }])
+  })
+
   it('keeps non-ENOENT filesystem failures unknown instead of claiming missing', async () => {
     const access = vi
       .fn()
@@ -248,5 +286,47 @@ describe('resolveTemplateInputAssetAvailability', () => {
         { access }
       )
     ).resolves.toEqual([{ filename: 'private.png', status: 'unknown' }])
+  })
+})
+
+describe('missingInputFiles', () => {
+  it('cannot say what a build lacks when its input folder cannot be read', async () => {
+    getInstallation.mockResolvedValue({ id: 'i1', useSharedInput: false, inputDir: '/inputs' })
+    const access = vi
+      .spyOn(fs.promises, 'access')
+      .mockRejectedValue(Object.assign(new Error('permission denied'), { code: 'EACCES' }))
+
+    try {
+      await expect(missingInputFiles('i1', [{ filename: 'private.png' }])).resolves.toBeNull()
+    } finally {
+      access.mockRestore()
+    }
+  })
+})
+
+describe('downloadTemplateInputAssets URL policy', () => {
+  it('downloads template input assets under the HTTPS policy', async () => {
+    const inputDir = fs.mkdtempSync(path.join(os.tmpdir(), 'template-input-policy-'))
+    downloadMock.mockReset().mockImplementation(async (_url: string, dest: string) => dest)
+    try {
+      const rec = {
+        id: 'i-policy',
+        useSharedInput: false,
+        inputDir
+      } as unknown as InstallationRecord
+      await downloadTemplateInputAssets(
+        rec,
+        { nodes: [loadNode('LoadImage', 'policy-example.png')] },
+        () => {}
+      )
+      expect(downloadMock).toHaveBeenCalledTimes(1)
+      const [url, , , options] = downloadMock.mock.calls[0]!
+      expect(url).toBe(`${TEMPLATE_INPUT_BASE}/policy-example.png`)
+      expect(options.validateUrl(url)).toBe(true)
+      expect(options.validateUrl('http://169.254.169.254/latest/meta-data/')).toBe(false)
+      expect(options.validateUrl(url.replace('https:', 'http:'))).toBe(false)
+    } finally {
+      fs.rmSync(inputDir, { recursive: true, force: true })
+    }
   })
 })

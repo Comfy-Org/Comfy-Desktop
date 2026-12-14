@@ -7,13 +7,18 @@ import { expect, test, type ElectronApplication } from '@playwright/test'
 import { launchApp, type AppContext } from './launchApp'
 import { WebContentsPage } from './support/cdpPages'
 import { getShellOpenExternalCalls } from './support/devHooks'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
 import { claimsOf, FakeCloud, reply, type BearerClaims } from './support/fakeCloud'
 
 const SIDEBAR_APPS = '[data-testid="app-sidebar-apps"]'
 const SIDEBAR_HOME = '[data-testid="app-sidebar-home"]'
 const HOME_VIEW = '[data-testid="home-view"]'
-const HOME_APP_TITLES = '[data-testid="home-carousel-name"] > span:first-child'
-const HOME_APP_IN_FRONT = '[data-testid="home-carousel-card"][aria-current="true"]'
+const HOME_WORKFLOWS_ROW = '[data-testid="home-workflows"]'
+const HOME_APPS_ROW = '[data-testid="home-apps"]'
+const HOME_ROW_HEADINGS = `${HOME_WORKFLOWS_ROW} h2, ${HOME_APPS_ROW} h2`
+const HOME_WORKFLOW_TITLES = `${HOME_WORKFLOWS_ROW} [data-testid="home-row-title"]`
+const HOME_APP_TITLES = `${HOME_APPS_ROW} [data-testid="home-row-title"]`
+const HOME_FIRST_APP_CARD = `${HOME_APPS_ROW} [data-testid="home-row-card"]`
 const APPS_GRID = '[data-testid="apps-grid"]'
 const CUTOUT_CARD = '[data-testid="app-card-remove-background"]'
 const DOWN_CARD = '[data-testid="app-card-down-for-now"]'
@@ -25,6 +30,24 @@ const CUTOUT_PAGE = '/apps/remove-background/desktop.html'
 const DOWN_PAGE = '/apps/down-for-now/desktop.html'
 const OUTSIDE_LINK = 'https://docs.example.test/pricing'
 const LONG_WAIT = { timeout: 20_000 }
+const FEATURED_WORKFLOW_TITLE = 'Featured workflow'
+const EXPLORE_WORKFLOW_TITLE = 'Catalog workflow'
+const CLOUD_EDITOR_PATH = '/fake-cloud-editor'
+const CATALOG_EDITOR_GRAPH = { nodes: [{ id: 1, type: 'SaveImage' }], links: [] }
+const CATALOG_WORKFLOW_FILE = '$.workflow_files[0].file'
+
+const CLOUD_EDITOR_HTML = `<!doctype html>
+<p id="loaded-workflow"></p>
+<script>
+  window.app = {
+    graph: {},
+    canvas: {},
+    loadApiJson() {},
+    loadGraphData(graph, _clean, _restore, name) {
+      document.getElementById('loaded-workflow').textContent = JSON.stringify({ graph, name })
+    }
+  }
+</script>`
 
 function appPageHtml(title: string, cloudUrl: string): string {
   return `<!doctype html>
@@ -208,6 +231,40 @@ test.beforeAll(async () => {
   }
   promptBearers = []
   cloud = new FakeCloud((req, res, url) => {
+    if (url.pathname === CLOUD_EDITOR_PATH) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+      res.end(CLOUD_EDITOR_HTML)
+      return true
+    }
+    if (url.pathname === '/api/v1/catalog/media/catalog-only/v1') {
+      reply(res, 200, CATALOG_EDITOR_GRAPH)
+      return true
+    }
+    if (url.pathname === '/api/v1/catalog/items' && url.searchParams.get('type') === 'workflow') {
+      const featured = {
+        uid: 'featured',
+        slug: '/hub/workflows/featured',
+        data: { title: FEATURED_WORKFLOW_TITLE }
+      }
+      const catalogOnly = {
+        uid: 'catalog-only',
+        slug: '/hub/workflows/catalog-only',
+        data: {
+          title: EXPLORE_WORKFLOW_TITLE,
+          compatibility: { website: { type: 'CLOUD' } },
+          website_media: { [CATALOG_WORKFLOW_FILE]: '/catalog-media/catalog-only/v1' },
+          website_media_types: { [CATALOG_WORKFLOW_FILE]: 'application/json' }
+        }
+      }
+      reply(res, 200, { items: [featured, catalogOnly] })
+      return true
+    }
+    if (url.pathname === '/templates/index.json') {
+      reply(res, 200, [
+        { title: 'Image', templates: [{ name: 'featured', title: FEATURED_WORKFLOW_TITLE }] }
+      ])
+      return true
+    }
     if (url.pathname !== '/api/prompt') return false
     allowPageToCallCloud(res)
     if (req.method === 'OPTIONS') {
@@ -227,7 +284,19 @@ test.beforeAll(async () => {
   process.env['COMFY_BUILDER_BASE_URL'] = cloud.url
   userDataDir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'comfy-apps-e2e-')))
   ctx = await launchApp(
-    { userDataDir, settings: { firstUseCompleted: true, telemetryEnabled: false } },
+    {
+      userDataDir,
+      settings: { firstUseCompleted: true, telemetryEnabled: false },
+      installations: [
+        {
+          sourceId: 'cloud',
+          name: 'Comfy Cloud',
+          remoteUrl: `${cloud.url}${CLOUD_EDITOR_PATH}`,
+          launchMode: 'window',
+          browserPartition: 'shared'
+        }
+      ]
+    },
     { stayOnHome: true }
   )
   stopBrowser = cloud.completeSignInsLikeABrowser(ctx.app)
@@ -277,6 +346,7 @@ test("The app page sees Desktop's sign-in, signed out, and none of Desktop's oth
     `Object.keys(window.comfyDesktopAuth).sort()`
   )
   expect(exposed).toEqual([
+    'getCloudOrigin',
     'getPartnerNodeToken',
     'getState',
     'getWorkspaceToken',
@@ -342,27 +412,39 @@ test('An app whose page is down says so, and Try again opens it once the site an
   expect(await new WebContentsPage(ctx.app, DOWN_PAGE).textOf('#title')).toBe('Down For Now page')
 })
 
-test("Home shows the website's apps, and the one in front opens inside Desktop, not in the browser @macos @windows @linux", async () => {
+test("Home shows the website's apps in their own row, and an app opens inside Desktop, not in the browser @macos @windows @linux", async () => {
+  expect(await new WebContentsPage(ctx.app, DOWN_PAGE).click('#back')).toBe(true)
+  await ctx.panel.waitForVisible(SIDEBAR_HOME)
   expect(await ctx.panel.click(SIDEBAR_HOME)).toBe(true)
   await ctx.panel.waitForVisible(HOME_VIEW)
+  if (catalogWorkflowsEnabled()) {
+    expect(await ctx.panel.allText(HOME_ROW_HEADINGS)).toEqual(['Templates', 'Apps'])
+  } else {
+    expect(await ctx.panel.exists(HOME_WORKFLOWS_ROW)).toBe(false)
+    expect(await ctx.panel.exists('[data-testid="app-sidebar-workflows"]')).toBe(false)
+  }
   await expect
     .poll(() => ctx.panel.allText(HOME_APP_TITLES), LONG_WAIT)
     .toEqual(['Remove Background', 'Down For Now'])
   await expect.poll(sidebarIsOpenAndStill, LONG_WAIT).toBe(true)
   const openedInBrowserBefore = await getShellOpenExternalCalls(ctx.app)
 
-  expect(await ctx.panel.click(HOME_APP_IN_FRONT)).toBe(true)
+  expect(await ctx.panel.click(HOME_FIRST_APP_CARD)).toBe(true)
 
   await expect
     .poll(async () => (await viewShowing(ctx.app, CUTOUT_PAGE))?.visible ?? false, LONG_WAIT)
     .toBe(true)
   expect(await cutoutPage().textOf('#title')).toBe('Remove Background page')
   expect(await ctx.panel.exists(HOME_VIEW)).toBe(false)
-  expect(
-    await ctx.panel.evaluate<string | null>(
-      `document.querySelector('${SIDEBAR_APPS}').getAttribute('aria-current')`
+  await expect
+    .poll(
+      () =>
+        ctx.panel.evaluate<string | null>(
+          `document.querySelector('${SIDEBAR_APPS}')?.getAttribute('aria-current') ?? null`
+        ),
+      LONG_WAIT
     )
-  ).toBe('page')
+    .toBe('page')
   expect(await getShellOpenExternalCalls(ctx.app)).toEqual(openedInBrowserBefore)
 
   await expect.poll(sidebarHasFoldedToItsRail, LONG_WAIT).toBe(true)
@@ -370,4 +452,47 @@ test("Home shows the website's apps, and the one in front opens inside Desktop, 
     const area = await appPageAreaInWindow()
     expect((await viewShowing(ctx.app, CUTOUT_PAGE))?.bounds).toEqual(area)
   }).toPass(LONG_WAIT)
+})
+
+test('Signed out, See all workflows on Home opens the full catalog, and a workflow logs in and loads into Comfy Cloud @macos @windows @linux', async () => {
+  test.skip(!catalogWorkflowsEnabled(), 'catalog workflows are turned off')
+  expect(await cutoutPage().click('#back')).toBe(true)
+  await ctx.panel.waitForVisible(SIDEBAR_HOME)
+  expect(await ctx.panel.click(SIDEBAR_HOME)).toBe(true)
+  await ctx.panel.waitForVisible(HOME_VIEW)
+  await ctx.panel.evaluate<unknown>('window.api.comfybuilder.signOut()')
+  await expect
+    .poll(
+      () =>
+        ctx.panel.evaluate<boolean>(
+          'window.api.comfybuilder.getAuthStatus().then((status) => status.signedIn)'
+        ),
+      LONG_WAIT
+    )
+    .toBe(false)
+  await expect
+    .poll(() => ctx.panel.allText(HOME_WORKFLOW_TITLES), LONG_WAIT)
+    .toEqual([FEATURED_WORKFLOW_TITLE])
+
+  expect(await ctx.panel.click('[data-testid="home-all-workflows"]')).toBe(true)
+  const catalogCard = '[data-testid="workflow-card-catalog-only"]'
+  await ctx.panel.waitForVisible(catalogCard)
+  expect(await ctx.panel.click(catalogCard)).toBe(true)
+  const dialogTitle = '[role="dialog"] h2'
+  await ctx.panel.waitForVisible(dialogTitle)
+  expect(await ctx.panel.textOf(dialogTitle)).toBe(EXPLORE_WORKFLOW_TITLE)
+  await expect
+    .poll(() => ctx.panel.textOf('[data-testid="catalog-workflow-target"]'), LONG_WAIT)
+    .toContain('Comfy Cloud')
+  const action = '[data-testid="catalog-workflow-action"]'
+  await expect.poll(() => ctx.panel.textOf(action), LONG_WAIT).toContain('Log in to Comfy Cloud')
+  expect(await ctx.panel.click(action)).toBe(true)
+  await expect.poll(() => ctx.panel.textOf(action), LONG_WAIT).toContain('Open in Comfy Cloud')
+  expect(await ctx.panel.click(action)).toBe(true)
+
+  const editor = new WebContentsPage(ctx.app, CLOUD_EDITOR_PATH)
+  await editor.waitForSelector('#loaded-workflow', LONG_WAIT)
+  await expect
+    .poll(() => editor.textOf('#loaded-workflow'), LONG_WAIT)
+    .toBe(JSON.stringify({ graph: CATALOG_EDITOR_GRAPH, name: EXPLORE_WORKFLOW_TITLE }))
 })

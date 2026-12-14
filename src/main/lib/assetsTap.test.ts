@@ -15,7 +15,8 @@ vi.mock('electron', () => ({
 const { createAssetsTap, ASSETS_EVENT_LINE, ALLOWED_EVENTS, ALLOWED_FIELD_NAMES } =
   await import('./assetsTap')
 const telemetry = await import('./telemetry')
-const { DATADOG_GLOBAL_CONTEXT_KEYS } = await import('../../shared/datadogMirroredEvents')
+const { DATADOG_GLOBAL_CONTEXT_KEYS } =
+  await import('@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents')
 
 const FIXTURE_PATH = path.resolve('src/main/lib/__fixtures__/assets-event-lines.txt')
 

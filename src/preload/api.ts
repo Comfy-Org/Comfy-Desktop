@@ -2,12 +2,17 @@ import { ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import type {
   AppOutputs,
+  DraftAppRequest,
+  DraftClosingStop,
   AppPageStatus,
+  AppRun,
+  CatalogWorkflow,
+  CatalogWorkflowFileProgress,
   ElectronApi,
   HomeTourReplayState,
   ResolvedTheme,
   AdoptPromptRequest
-} from '../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export function buildElectronApi(): ElectronApi {
   return {
@@ -19,6 +24,7 @@ export function buildElectronApi(): ElectronApi {
     buildInstallation: (sourceId, selections) =>
       ipcRenderer.invoke('build-installation', sourceId, selections),
     getDefaultInstallDir: () => ipcRenderer.invoke('get-default-install-dir'),
+    searchCustomNodes: (query) => ipcRenderer.invoke('search-custom-nodes', query),
     detectGPU: () => ipcRenderer.invoke('detect-gpu'),
     validateHardware: () => ipcRenderer.invoke('validate-hardware'),
     checkNvidiaDriver: () => ipcRenderer.invoke('check-nvidia-driver'),
@@ -79,6 +85,9 @@ export function buildElectronApi(): ElectronApi {
     trackInstallation: (data) => ipcRenderer.invoke('track-installation', data),
     installInstance: (installationId, express) =>
       ipcRenderer.invoke('install-instance', installationId, express),
+    reinstallBuild: (installationId) => ipcRenderer.invoke('reinstall-build', installationId),
+    getInstallFailure: (installationId) =>
+      ipcRenderer.invoke('get-install-failure', installationId),
     updateInstallation: (installationId, data) =>
       ipcRenderer.invoke('update-installation', installationId, data),
 
@@ -124,11 +133,52 @@ export function buildElectronApi(): ElectronApi {
       ipcRenderer.invoke('assets:open-workflow', source, assetId, name, build),
     trashAsset: (source, assetId) => ipcRenderer.invoke('assets:trash', source, assetId),
     listHomeWorkflows: () => ipcRenderer.invoke('catalog:list-home-workflows'),
+    listCatalogWorkflows: () => ipcRenderer.invoke('catalog:list-workflows'),
+    savedCatalogWorkflows: () => ipcRenderer.invoke('catalog:saved-workflows'),
+    onCatalogWorkflowsArriving: (callback) => {
+      const handler = (_event: IpcRendererEvent, cards: CatalogWorkflow[]): void => callback(cards)
+      ipcRenderer.on('catalog:workflows-arriving', handler)
+      return () => ipcRenderer.removeListener('catalog:workflows-arriving', handler)
+    },
     openCatalogWorkflow: (id) => ipcRenderer.invoke('catalog:open-workflow', id),
-    getAppsEnabled: () => ipcRenderer.invoke('apps:get-enabled'),
+    listRecentWorkflows: (buildIds, workspaceId) =>
+      ipcRenderer.invoke('workflows:list-recent', buildIds, workspaceId),
+    openRecentWorkflow: ({ installationId, path, workspaceId, account }) =>
+      ipcRenderer.invoke('workflows:open-recent', { installationId, path, workspaceId, account }),
+    catalogLocalBuildVersions: () => ipcRenderer.invoke('catalog:local-build-versions'),
+    catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),
+    catalogMachine: () => ipcRenderer.invoke('catalog:machine'),
+    launchCatalogWorkflow: (id, target, workspaceId, options) =>
+      ipcRenderer.invoke('catalog:launch-workflow', id, target, workspaceId, options),
+    downloadCatalogWorkflowFile: (id, build, workspaceId, file) =>
+      ipcRenderer.invoke('catalog:download-workflow-file', id, build, workspaceId, file),
+    cancelCatalogWorkflowFile: (id, build, file) =>
+      ipcRenderer.invoke('catalog:cancel-workflow-file', id, build, file),
+    openCatalogModelAccess: (url) => ipcRenderer.invoke('catalog:open-model-access', url),
+    onCatalogWorkflowFileProgress: (callback) => {
+      const handler = (_event: IpcRendererEvent, progress: CatalogWorkflowFileProgress): void =>
+        callback(progress)
+      ipcRenderer.on('catalog:workflow-file-progress', handler)
+      return () => ipcRenderer.removeListener('catalog:workflow-file-progress', handler)
+    },
     listApps: () => ipcRenderer.invoke('apps:list'),
+    listHiddenApps: () => ipcRenderer.invoke('apps:list-hidden'),
+    openHiddenAppDraft: (appId) => ipcRenderer.invoke('apps:open-hidden-draft', appId),
+    openHiddenAppHubPage: (appId) => ipcRenderer.invoke('apps:open-hidden-hub-page', appId),
     showAppPage: (appId, placement) => ipcRenderer.invoke('apps:show-page', appId, placement),
     captureAppPage: () => ipcRenderer.invoke('apps:capture-page'),
+    getAppRuns: () => ipcRenderer.invoke('apps:get-runs'),
+    appSwitchStopsRun: (appId) => ipcRenderer.invoke('apps:switch-stops-run', appId),
+    onAppRunsChanged: (callback) => {
+      const handler = (_event: IpcRendererEvent, runs: AppRun[]): void => callback(runs)
+      ipcRenderer.on('apps:runs-changed', handler)
+      return () => ipcRenderer.removeListener('apps:runs-changed', handler)
+    },
+    onOpenRunningApp: (callback) => {
+      const handler = (_event: IpcRendererEvent, appId: string): void => callback(appId)
+      ipcRenderer.on('apps:open-running-app', handler)
+      return () => ipcRenderer.removeListener('apps:open-running-app', handler)
+    },
     hideAppPage: () => ipcRenderer.send('apps:hide-page'),
     onAppPageStatusChanged: (callback) => {
       const handler = (
@@ -144,6 +194,25 @@ export function buildElectronApi(): ElectronApi {
       ipcRenderer.on('apps:page-closed', handler)
       return () => ipcRenderer.removeListener('apps:page-closed', handler)
     },
+    onAppBackToListAsked: (callback) => {
+      const handler = (_event: IpcRendererEvent, appId: string, stop: DraftClosingStop): void =>
+        callback(appId, stop)
+      ipcRenderer.on('apps:back-to-list-asked', handler)
+      return () => ipcRenderer.removeListener('apps:back-to-list-asked', handler)
+    },
+    closeAppPage: (appId) => ipcRenderer.send('apps:close-page', appId),
+    onAppsListChanged: (callback) => {
+      const handler = (): void => callback()
+      ipcRenderer.on('apps:list-changed', handler)
+      return () => ipcRenderer.removeListener('apps:list-changed', handler)
+    },
+    onOpenDraftApp: (callback) => {
+      const handler = (_event: IpcRendererEvent, request: DraftAppRequest): void =>
+        callback(request)
+      ipcRenderer.on('apps:open-draft', handler)
+      return () => ipcRenderer.removeListener('apps:open-draft', handler)
+    },
+    acceptDraftApp: (token) => ipcRenderer.invoke('apps:accept-draft', token),
     onAppOutputs: (callback) => {
       const handler = (_event: IpcRendererEvent, appId: string, outputs: AppOutputs | null): void =>
         callback(appId, outputs)
@@ -151,7 +220,7 @@ export function buildElectronApi(): ElectronApi {
       return () => ipcRenderer.removeListener('apps:outputs', handler)
     },
     sendAppOutputAction: (action) => ipcRenderer.send('apps:output-action', action),
-    sendAppRequest: (text) => ipcRenderer.invoke('apps:send-request', text),
+    sendAppRequest: (request) => ipcRenderer.invoke('apps:send-request', request),
     getBuildStorageSnapshot: () => ipcRenderer.invoke('comfy-window:build-storage-snapshot'),
     openGlobalSettings: (tab, opts) =>
       ipcRenderer.send(
@@ -205,6 +274,7 @@ export function buildElectronApi(): ElectronApi {
     getLaunchingInstances: () => ipcRenderer.invoke('get-launching-instances'),
     getStoppingInstances: () => ipcRenderer.invoke('get-stopping-instances'),
     getActiveOperations: () => ipcRenderer.invoke('get-active-operations'),
+    isInstallRunning: () => ipcRenderer.invoke('is-install-running'),
     getLastCrashError: (installationId: string) =>
       ipcRenderer.invoke('get-last-crash-error', installationId),
     getCrashInstances: () => ipcRenderer.invoke('get-crash-instances'),
@@ -274,6 +344,7 @@ export function buildElectronApi(): ElectronApi {
       return () => ipcRenderer.removeListener('credit-balance:changed', handler)
     },
     getCloudFreeRunsEnabled: () => ipcRenderer.invoke('get-cloud-free-runs-enabled'),
+    getManagedBuildsEnabled: () => ipcRenderer.invoke('get-managed-builds-enabled'),
     quitApp: () => ipcRenderer.invoke('quit-app'),
     relaunchApp: () => ipcRenderer.invoke('app:relaunch'),
     resetZoom: () => ipcRenderer.invoke('reset-zoom'),
@@ -304,7 +375,25 @@ export function buildElectronApi(): ElectronApi {
         ipcRenderer.invoke('comfybuilder:openSettingsPage', page, workspaceId),
       installBuild: (request) => ipcRenderer.invoke('comfybuilder:installBuild', request),
       promoteLocalInstance: (installationId) =>
-        ipcRenderer.invoke('comfybuilder:promoteLocalInstance', installationId)
+        ipcRenderer.invoke('comfybuilder:promoteLocalInstance', installationId),
+      openAgentApp: (app, prompt) => ipcRenderer.invoke('comfybuilder:openAgentApp', app, prompt),
+      prepareDeployHandoff: (installationId) =>
+        ipcRenderer.invoke('comfybuilder:prepareDeployHandoff', installationId),
+      listCloudBuilds: () => ipcRenderer.invoke('comfybuilder:listCloudBuilds'),
+      runCloudBuildAction: (deploymentId, action) =>
+        ipcRenderer.invoke('comfybuilder:runCloudBuildAction', deploymentId, action),
+      openOnPlatform: (target) => ipcRenderer.invoke('comfybuilder:openOnPlatform', target),
+      openCloudBuild: (deploymentId, title) =>
+        ipcRenderer.invoke('comfybuilder:openCloudBuild', deploymentId, title),
+      cloudBuildLink: (deploymentId) =>
+        ipcRenderer.invoke('comfybuilder:cloudBuildLink', deploymentId),
+      cloudBuildDetails: (deploymentId) =>
+        ipcRenderer.invoke('comfybuilder:cloudBuildDetails', deploymentId),
+      cloudBuildContents: (deploymentId) =>
+        ipcRenderer.invoke('comfybuilder:cloudBuildContents', deploymentId),
+      updateCloudBuild: (deploymentId, releaseId) =>
+        ipcRenderer.invoke('comfybuilder:updateCloudBuild', deploymentId, releaseId),
+      hasWorkspaceBuilds: () => ipcRenderer.invoke('comfybuilder:hasWorkspaceBuilds')
     },
 
     listModelDownloads: () => ipcRenderer.invoke('model-download-list'),
@@ -527,6 +616,11 @@ export function buildElectronApi(): ElectronApi {
     registerTelemetryProperties: (properties) => {
       try {
         ipcRenderer.send('telemetry:registerProperties', properties)
+      } catch {}
+    },
+    telemetryRelayReady: () => {
+      try {
+        ipcRenderer.send('telemetry:relayReady')
       } catch {}
     },
     telemetryGetExperimentFlag: (key) => ipcRenderer.invoke('telemetry:getExperimentFlag', key),

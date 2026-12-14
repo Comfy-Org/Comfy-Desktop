@@ -10,7 +10,7 @@ import {
   FIREBASE_AUTH_KEY_PREFIX,
   FIREBASE_IDB_NAME,
   FIREBASE_IDB_STORE
-} from '../../shared/firebaseAuthStorage'
+} from '@comfyorg/desktop-host-contract/src/shared/firebaseAuthStorage'
 import { normalizePostHogUserId } from './opaqueIdentifier'
 import { configDir } from './paths'
 import { readFileSafe, writeFileSafe } from './safe-file'

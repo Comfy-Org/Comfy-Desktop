@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import { _broadcastToRenderer } from './broadcast'
-import type { HomeTourReplayState } from '../../../types/ipc'
+import type { HomeTourReplayState } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 let replay = { id: 0, pending: false }
 

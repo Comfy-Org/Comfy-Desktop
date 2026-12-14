@@ -74,7 +74,7 @@ test('a port conflict asks in a dialog over the builds, not on a full-screen pag
   expect(await ctx.panel.exists('.brand-progress')).toBe(false)
   expect(await ctx.panel.isVisible('.chooser-view')).toBe(true)
 
-  expect(await ctx.panel.clickByText('button', 'Cancel')).toBe(true)
+  expect(await ctx.panel.click(byTestId(TID.baseAlertCloseIcon))).toBe(true)
   await expect
     .poll(() => ctx.panel.exists(byTestId(TID.progressPortConflictUsePort)), {
       timeout: 5_000,

@@ -7,7 +7,9 @@ const mocks = vi.hoisted(() => ({
   installing: new Set<string>(),
   ownModels: new Set<string>(),
   operations: new Map<string, unknown>(),
-  versionFiles: new Map<string, string>()
+  getStatusTag: vi.fn(),
+  versionFiles: new Map<string, string>(),
+  selectedWorkspace: undefined as string | undefined
 }))
 
 vi.mock('fs', () => ({
@@ -37,7 +39,7 @@ vi.mock('../lib/ipc/shared', () => ({
   _operationAborts: mocks.operations,
   _runningSessions: mocks.sessions,
   sourceMap: {
-    standalone: { category: 'local' },
+    standalone: { category: 'local', getStatusTag: mocks.getStatusTag },
     portable: { category: 'local' },
     desktop: { category: 'local' },
     cloud: { category: 'cloud' },
@@ -46,6 +48,9 @@ vi.mock('../lib/ipc/shared', () => ({
 }))
 vi.mock('../lib/models', () => ({
   resolveComfyDir: (installPath: string) => `${installPath}/ComfyUI`
+}))
+vi.mock('../settings', () => ({
+  get: (key: string) => (key === 'dashboardWorkspaceId' ? mocks.selectedWorkspace : undefined)
 }))
 
 import {
@@ -87,6 +92,7 @@ function build(over: Partial<LocalBuild> = {}): LocalBuild {
 }
 
 beforeEach(() => {
+  mocks.getStatusTag.mockReset()
   mocks.records = []
   mocks.sessions.clear()
   mocks.launching.clear()
@@ -94,6 +100,7 @@ beforeEach(() => {
   mocks.ownModels.clear()
   mocks.operations.clear()
   mocks.versionFiles.clear()
+  mocks.selectedWorkspace = undefined
 })
 
 describe('the ComfyUI version a page asks for', () => {
@@ -112,6 +119,14 @@ describe('the ComfyUI version a page asks for', () => {
 })
 
 describe('the builds on this computer an app can run on', () => {
+  it('includes the update version from the build source’s cached status', async () => {
+    mocks.records = [record()]
+    mocks.getStatusTag.mockReturnValueOnce({ style: 'update', version: 'v0.43.0' })
+    expect((await usableLocalBuilds())[0]).toHaveProperty('updateVersion', 'v0.43.0')
+    mocks.getStatusTag.mockReturnValueOnce({ style: 'migrate', version: 'v0.43.0' })
+    expect((await usableLocalBuilds())[0]).not.toHaveProperty('updateVersion')
+  })
+
   it('are the installed local builds, each with its version and whether it is running', async () => {
     mocks.records = [record(), record({ id: 'lab', name: 'Lab', installPath: '/builds/lab' })]
     mocks.sessions.set('lab', { port: 8190 })
@@ -162,6 +177,24 @@ describe('the builds on this computer an app can run on', () => {
 
     expect((await usableLocalBuilds())[0]?.version).toBeNull()
   })
+
+  it('are only the builds of the workspace picked in the sidebar', async () => {
+    mocks.records = [
+      record({ id: 'mine' }),
+      record({ id: 'also-mine', workspaceId: 'personal' }),
+      record({ id: 'team-build', workspaceId: 'team-1' }),
+      record({ id: 'other-team', workspaceId: 'team-2' })
+    ]
+    const ids = async (): Promise<string[]> => (await usableLocalBuilds()).map(({ id }) => id)
+
+    expect(await ids()).toEqual(['mine', 'also-mine'])
+
+    mocks.selectedWorkspace = 'personal'
+    expect(await ids()).toEqual(['mine', 'also-mine'])
+
+    mocks.selectedWorkspace = 'team-1'
+    expect(await ids()).toEqual(['team-build'])
+  })
 })
 
 describe('a build whose first install is under way', () => {
@@ -181,6 +214,20 @@ describe('a build whose first install is under way', () => {
     expect(await isStillInstalling('left-over')).toBe(false)
     expect(await isStillInstalling('studio')).toBe(false)
     expect(await isStillInstalling('gone')).toBe(false)
+  })
+
+  it('is only one of the workspace picked in the sidebar', async () => {
+    mocks.records = [
+      record({ id: 'mine', status: 'installing' }),
+      record({ id: 'team-build', status: 'installing', workspaceId: 'team-1' })
+    ]
+    mocks.installing.add('mine')
+    mocks.installing.add('team-build')
+
+    expect((await installingLocalBuilds()).map(({ id }) => id)).toEqual(['mine'])
+
+    mocks.selectedWorkspace = 'team-1'
+    expect((await installingLocalBuilds()).map(({ id }) => id)).toEqual(['team-build'])
   })
 
   it('is taken for a page when its version is not known yet or fits', () => {

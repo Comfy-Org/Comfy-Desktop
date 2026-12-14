@@ -1,8 +1,8 @@
 import * as telemetry from '../telemetry'
 import * as settings from '../../settings'
 import { buildInstallationDdContext, sourceMap } from './shared'
-import { scrubAll } from '../../../shared/piiScrub'
-import type { SessionKind } from '../../../shared/performanceTestSession'
+import { scrubAll } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
+import type { SessionKind } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 
 const MAX_TELEMETRY_JSON_LENGTH = 768 * 1024
 

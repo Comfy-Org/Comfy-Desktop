@@ -1,7 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
+import type { RunningApp, TitleBarApps } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { buildElectronApi } from './api'
-import { normaliseFirstUseMode, type FirstUseMode } from '../shared/firstUseMode'
+import {
+  normaliseFirstUseMode,
+  type FirstUseMode
+} from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
 
 export type ComfyPanelKey =
   'comfy' | 'performance-test' | 'benchmarks' | 'new-install' | 'track' | 'load-snapshot'
@@ -62,6 +66,8 @@ export interface ComfyTitleBarBridge {
   clickInstallUpdatePill(): void
   onDownloadsChanged(cb: (state: DownloadsTrayState) => void): () => void
   clickDownloadsTray(anchor: TitleMenuAnchor): void
+  onAppsRunningChanged(cb: (apps: TitleBarApps) => void): () => void
+  clickRunningApps(anchor: TitleMenuAnchor): void
   clickFeedback(): void
   openWhatsNewMenu(anchor: TitleMenuAnchor): void
   clickRefreshInstance(): void
@@ -243,6 +249,19 @@ const bridge: ComfyTitleBarBridge = {
   },
   clickDownloadsTray: (anchor) => {
     ipcRenderer.send('comfy-window:click-downloads-tray', { anchor })
+  },
+  onAppsRunningChanged: (cb) => {
+    const handler = (_event: IpcRendererEvent, apps: unknown): void => {
+      const given = (apps ?? {}) as Partial<Record<keyof TitleBarApps, unknown>>
+      const listOf = (value: unknown): RunningApp[] =>
+        Array.isArray(value) ? (value as RunningApp[]) : []
+      cb({ running: listOf(given.running), ready: listOf(given.ready) })
+    }
+    ipcRenderer.on('comfy-titlebar:apps-running-changed', handler)
+    return () => ipcRenderer.removeListener('comfy-titlebar:apps-running-changed', handler)
+  },
+  clickRunningApps: (anchor) => {
+    ipcRenderer.send('comfy-titlebar:click-running-apps', { anchor })
   },
   clickFeedback: () => {
     ipcRenderer.send('comfy-window:click-feedback')

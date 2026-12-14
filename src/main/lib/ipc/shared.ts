@@ -1,4 +1,5 @@
 import path from 'path'
+import { INSTALL_MARKER_FILE } from '../installMarker'
 import fs from 'fs'
 import os from 'os'
 import { randomUUID } from 'crypto'
@@ -40,7 +41,7 @@ import { recordCrash } from '../crashBuffer'
 import { appendLog } from '../logsBroadcast'
 import { flushOperationOutput } from '../appLog'
 import { stripAnsi } from '../stderrTail'
-import type { AcceleratorSnapshot } from '../hardwareTap'
+import { _runningSessions, type SessionInfo } from './runningSessions'
 import type { ComfyFolders } from '../outputFolders'
 import {
   spawnProcess,
@@ -103,12 +104,14 @@ import {
   deleteSnapshot,
   diffSnapshots,
   buildExportEnvelope,
+  buildUploadEnvelope,
   validateExportEnvelope,
   importSnapshots,
   stageSnapshotEnvelope,
   loadStagedSnapshotEnvelope,
   releaseStagedSnapshotEnvelope,
   saveSnapshot,
+  snapshotsDir,
   statesMatch,
   restoreCustomNodes,
   restorePipPackages,
@@ -121,8 +124,13 @@ import {
 import type { SnapshotExportEnvelope, Snapshot } from '../snapshots'
 import { getVariantLabel, buildPinnedVariant } from '../../sources/standalone'
 import type { FieldOption, SourcePlugin } from '../../types/sources'
-import { REQUIRES_STOPPED } from '../../../types/ipc'
-import type { Theme, ResolvedTheme, QuitActiveItem, BetaArgView } from '../../../types/ipc'
+import { REQUIRES_STOPPED } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type {
+  Theme,
+  ResolvedTheme,
+  QuitActiveItem,
+  BetaArgView
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { findLockingProcesses } from '../file-lock-info'
 import { markStopRequested } from '../comfyProcessRecord'
 import type { LaunchCmd } from '../process'
@@ -130,7 +138,10 @@ import { getComfyArgsSchema, filterUnsupportedArgs, dropValuelessArgs } from '..
 import type { ComfyArgDef } from '../comfy-args'
 import { getComfyFeatureFlagRegistry } from '../comfy-feature-flags'
 import type { FeatureFlagRegistry } from '../comfy-feature-flags'
-import { sessionKindOf, type SessionKind } from '../../../shared/performanceTestSession'
+import {
+  sessionKindOf,
+  type SessionKind
+} from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 
 export {
   path,
@@ -226,12 +237,14 @@ export {
   listSnapshots,
   diffSnapshots,
   buildExportEnvelope,
+  buildUploadEnvelope,
   validateExportEnvelope,
   importSnapshots,
   stageSnapshotEnvelope,
   loadStagedSnapshotEnvelope,
   releaseStagedSnapshotEnvelope,
   saveSnapshot,
+  snapshotsDir,
   statesMatch,
   deleteSnapshot,
   restoreCustomNodes,
@@ -268,9 +281,9 @@ export type {
   FeatureFlagRegistry
 }
 
-export { MSG_CANCELLED } from '../../../shared/operationStatus'
+export { MSG_CANCELLED } from '@comfyorg/desktop-host-contract/src/shared/operationStatus'
 
-export const MARKER_FILE = '.comfyui-desktop-2'
+export const MARKER_FILE = INSTALL_MARKER_FILE
 export const COMFYUI_REPO = 'Comfy-Org/ComfyUI'
 export const UPDATE_CHECK_INTERVAL = 10 * 60 * 1000
 export const IGNORE_FILES = new Set([MARKER_FILE, '.DS_Store', 'Thumbs.db', 'desktop.ini'])
@@ -286,21 +299,6 @@ export const RESERVED_ENV_VARS = new Set([
 
 const DESKTOP_MANAGED_SOURCES = new Set(['standalone', 'comfybuilder'])
 export const SENSITIVE_ARG_RE = /^--(api[-_]?key|token|secret|password|auth)$/i
-
-export interface SessionInfo {
-  proc: ChildProcess | null
-  port: number
-  url?: string
-  mode: string
-  installationName: string
-  sourceInstallationId?: string
-  startedAt: number
-  hadWindow?: boolean
-  flushTelemetry?: () => void
-  getAcceleratorInfo?: () => AcceleratorSnapshot | null
-  coreBetaArgs?: readonly BetaArgView[]
-  launchFolders?: ComfyFolders
-}
 
 export interface LaunchCallbackInfo {
   port: number
@@ -340,6 +338,7 @@ export type RestartCallback = (info: RestartCallbackInfo) => void
 export type ModelFolderRelaunchCallback = (info: { installationId: string }) => void | Promise<void>
 export type LocaleCallback = () => void
 export type ThemeChangedCallback = () => void
+export type BuildStartingCallback = (installation: InstallationRecord) => void
 
 export interface RegisterCallbacks {
   onLaunch?: LaunchCallback
@@ -350,6 +349,7 @@ export interface RegisterCallbacks {
   onModelFolderRelaunch?: ModelFolderRelaunchCallback
   onLocaleChanged?: LocaleCallback
   onThemeChanged?: ThemeChangedCallback
+  onBuildStarting?: BuildStartingCallback
 }
 
 export type CopyReason = 'copy' | 'copy-update' | 'copy-pytorch'
@@ -366,12 +366,21 @@ export let _onComfyRestarted: RestartCallback | null = null
 export let _onModelFolderRelaunch: ModelFolderRelaunchCallback | null = null
 export let _onLocaleChanged: LocaleCallback | null = null
 export let _onThemeChanged: ThemeChangedCallback | null = null
+export let _onBuildStarting: BuildStartingCallback | null = null
 
 export const _operationAborts = new Map<string, AbortController>()
-export const _runningSessions = new Map<string, SessionInfo>()
+export { _runningSessions }
+export type { SessionInfo }
 export const _pendingPorts = new Map<number, string>()
 
-const _launchingInstances = new Map<string, { installationName: string }>()
+interface StartingMark {
+  installationName: string
+  startedAt: number
+  windowClosed?: boolean
+  restartsLocalBuild?: boolean
+}
+
+const _launchingInstances = new Map<string, StartingMark>()
 
 interface ActiveLaunch {
   abort: AbortController
@@ -397,6 +406,7 @@ export function _beginLaunch(
     _resolveSettled: resolveSettled,
     local
   }
+  if (_launchingInstances.get(installationId)?.windowClosed) launch.hadWindow = true
   _activeLaunches.set(installationId, launch)
   return launch
 }
@@ -426,23 +436,76 @@ export function _hasActiveLocalLaunch(): boolean {
   return [..._activeLaunches.values()].some((launch) => launch.local)
 }
 
+export function _isRestartingLocalBuild(): boolean {
+  return [..._launchingInstances.values()].some((mark) => mark.restartsLocalBuild === true)
+}
+
 export const sessionLifecycleEvents = new EventEmitter()
 
-export function snapshotRestoreFailureResult(
-  installationId: string,
-  restoreError: string
-): { ok: false; message: string } {
-  const message = i18n.t('standalone.snapshotRestoreAfterInstallFailed', { message: restoreError })
+export const BUILD_STOPPED = 'stopped'
+
+function appendInstallResultToLog(installationId: string, message: string): void {
   try {
     appendLog(installationId, `\n${message}\n`)
   } catch (err) {
-    console.warn('Failed to append snapshot restore failure to app log:', err)
+    console.warn('Failed to append the install result to the app log:', err)
   }
+}
+
+function customNodeWarningsMessage(warnings: readonly string[]): string {
+  return i18n.t('standalone.customNodesFailedAfterInstall', {
+    nodes: warnings.map((warning) => `• ${warning}`).join('\n')
+  })
+}
+
+export function snapshotRestoreFailureResult(
+  installationId: string,
+  restoreError: string,
+  warnings: readonly string[] = []
+): { ok: false; message: string } {
+  const restoreMessage = i18n.t('standalone.snapshotRestoreAfterInstallFailed', {
+    message: restoreError
+  })
+  const message =
+    warnings.length > 0
+      ? `${restoreMessage}\n\n${customNodeWarningsMessage(warnings)}`
+      : restoreMessage
+  appendInstallResultToLog(installationId, message)
   return { ok: false, message }
+}
+
+function customNodesFailedResult(
+  installationId: string,
+  warnings: readonly string[]
+): { ok: false; message: string } {
+  const message = customNodeWarningsMessage(warnings)
+  appendInstallResultToLog(installationId, message)
+  return { ok: false, message }
+}
+
+export function finishedInstallResult(
+  installationId: string,
+  snapshotRestoreError: string | null,
+  warnings: readonly string[]
+): { ok: boolean; message?: string } {
+  if (snapshotRestoreError) {
+    return snapshotRestoreFailureResult(installationId, snapshotRestoreError, warnings)
+  }
+  if (warnings.length > 0) return customNodesFailedResult(installationId, warnings)
+  return { ok: true }
 }
 
 export function _getLaunchingInstallationIds(): string[] {
   return Array.from(_launchingInstances.keys())
+}
+
+export function _getLaunchingSessionStartedAt(): Record<string, number> {
+  return Object.fromEntries(
+    Array.from(_launchingInstances, ([installationId, { startedAt }]) => [
+      installationId,
+      startedAt
+    ])
+  )
 }
 
 export function _getLaunchingInstances(): { installationId: string; installationName: string }[] {
@@ -454,9 +517,19 @@ export function _getLaunchingInstances(): { installationId: string; installation
   )
 }
 
-export function _markLaunching(installationId: string, installationName: string): void {
-  const wasNew = !_launchingInstances.has(installationId)
-  _launchingInstances.set(installationId, { installationName })
+export function _markLaunching(
+  installationId: string,
+  installationName: string,
+  { restartsLocalBuild }: { restartsLocalBuild?: boolean } = {}
+): void {
+  const known = _launchingInstances.get(installationId)
+  const wasNew = known === undefined
+  _launchingInstances.set(installationId, {
+    installationName,
+    startedAt: known?.startedAt ?? Date.now(),
+    windowClosed: known?.windowClosed,
+    restartsLocalBuild: restartsLocalBuild ?? known?.restartsLocalBuild
+  })
   _broadcastToRenderer('instance-launching', { installationId, installationName })
   if (wasNew) sessionLifecycleEvents.emit('changed')
 }
@@ -465,6 +538,10 @@ export function _clearLaunchingFailed(installationId: string): void {
   const had = _launchingInstances.delete(installationId)
   _broadcastToRenderer('instance-launch-failed', { installationId })
   if (had) sessionLifecycleEvents.emit('changed')
+}
+
+export function _isStartingBuild(installationId: string): boolean {
+  return _hasActiveLaunch(installationId) || _launchingInstances.has(installationId)
 }
 
 export const _stoppingInstallationIds = new Set<string>()
@@ -501,6 +578,7 @@ export function setCallbacks(callbacks: RegisterCallbacks): void {
   _onModelFolderRelaunch = callbacks.onModelFolderRelaunch ?? null
   _onLocaleChanged = callbacks.onLocaleChanged ?? null
   _onThemeChanged = callbacks.onThemeChanged ?? null
+  _onBuildStarting = callbacks.onBuildStarting ?? null
 }
 
 export async function syncOemSeedBestEffort(): Promise<void> {
@@ -798,6 +876,9 @@ export async function performCopy(
       copiedAt: _copiedAt,
       copiedFromName: _copiedFromName,
       copyReason: _copyReason,
+      lastLaunchedAt: _lastLaunchedAt,
+      lastLaunchedAtByCategory: _lastLaunchedAtByCategory,
+      lastStoppedAt: _lastStoppedAt,
       ...inherited
     } = inst
 
@@ -950,6 +1031,11 @@ export function _runningPortOwner(port: number): string | undefined {
   return sessionsServingLocally().find((session) => session.port === port)?.installationName
 }
 
+export async function stopRunningOnPort(port: number): Promise<void> {
+  const owner = [..._runningSessions].find(([, session]) => session.proc && session.port === port)
+  if (owner) await stopRunning(owner[0])
+}
+
 export {
   _registerExtraBroadcastTarget,
   _unregisterExtraBroadcastTarget,
@@ -1015,14 +1101,41 @@ export function _addSession(
     })
 }
 
-export function _removeSession(installationId: string): void {
+const _pendingStopStamps = new Set<Promise<unknown>>()
+
+function markSessionStopped(installationId: string, session: SessionInfo): void {
+  const write = installations
+    .update(session.sourceInstallationId ?? installationId, { lastStoppedAt: Date.now() })
+    .catch((err) => {
+      console.error('Failed to mark installation stopped:', err)
+    })
+  _pendingStopStamps.add(write)
+  void write.finally(() => _pendingStopStamps.delete(write))
+}
+
+export function hasPendingStopStamps(): boolean {
+  return _pendingStopStamps.size > 0
+}
+
+export async function settleStopStamps(timeoutMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs)
+  })
+  await Promise.race([Promise.all(_pendingStopStamps), deadline])
+  clearTimeout(timer)
+}
+
+export function _removeSession(installationId: string, crashed = false): void {
   const session = _runningSessions.get(installationId)
   if (!session) return
   flushOperationOutput(installationId)
   if (session.port) removePortLock(session.port)
   _runningSessions.delete(installationId)
+  markSessionStopped(installationId, session)
   _broadcastToRenderer('instance-stopped', { installationId })
-  sessionLifecycleEvents.emit('changed')
+  sessionLifecycleEvents.emit(BUILD_STOPPED, installationId)
+  sessionLifecycleEvents.emit('changed', crashed ? installationId : undefined)
 }
 
 export function _getPublicSessions(): Record<string, unknown>[] {
@@ -1395,12 +1508,14 @@ export async function stopRunning(
     if (session.port) removePortLock(session.port)
     markStopRequested(installationId)
     _runningSessions.delete(installationId)
+    markSessionStopped(installationId, session)
     if (session.proc && !session.proc.killed) {
       await killProcessTree(session.proc)
     }
     flushOperationOutput(installationId)
     _stoppingInstallationIds.delete(installationId)
     _broadcastToRenderer('instance-stopped', { installationId })
+    sessionLifecycleEvents.emit(BUILD_STOPPED, installationId)
     sessionLifecycleEvents.emit('changed')
   } else {
     const sessions = [..._runningSessions.entries()]
@@ -1413,6 +1528,7 @@ export async function stopRunning(
     for (const [id, session] of sessions) {
       if (session.port) removePortLock(session.port)
       markStopRequested(id)
+      markSessionStopped(id, session)
     }
     _runningSessions.clear()
     const kills: Promise<unknown>[] = []
@@ -1428,6 +1544,7 @@ export async function stopRunning(
     for (const [id] of sessions) {
       _stoppingInstallationIds.delete(id)
       _broadcastToRenderer('instance-stopped', { installationId: id })
+      sessionLifecycleEvents.emit(BUILD_STOPPED, id)
     }
     if (sessions.length > 0) sessionLifecycleEvents.emit('changed')
   }
@@ -1461,12 +1578,17 @@ export function keepsComfyRunningWhenWindowCloses(): boolean {
 export function noteWindowClosed(installationId: string): void {
   const session = _runningSessions.get(installationId)
   if (session) session.hadWindow = true
-  noteStartWindowClosed(installationId)
+  noteStartHadWindow(installationId)
 }
 
-export function noteStartWindowClosed(installationId: string): void {
+export function noteStartHadWindow(installationId: string): void {
   const launch = _activeLaunches.get(installationId)
-  if (launch) launch.hadWindow = true
+  if (launch) {
+    launch.hadWindow = true
+    return
+  }
+  const mark = _launchingInstances.get(installationId)
+  if (mark) mark.windowClosed = true
 }
 
 export function launchHadWindow(installationId: string): boolean {
@@ -1550,6 +1672,7 @@ export function _test_addRunningSession(
 export function _test_clearRunningSessions(): void {
   const ids = Array.from(_runningSessions.keys())
   _runningSessions.clear()
+  _pendingStopStamps.clear()
   for (const id of ids) {
     _broadcastToRenderer('instance-stopped', { installationId: id })
   }

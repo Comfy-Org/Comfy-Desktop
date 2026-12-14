@@ -3,6 +3,7 @@ export type {
   Snapshot,
   SnapshotEntry,
   SnapshotExportEnvelope,
+  SnapshotUploadEnvelope,
   SnapshotDiff,
   SnapshotDiffSummary,
   SnapshotSummary,
@@ -30,11 +31,13 @@ export {
   statesMatch,
   ensureCurrentSnapshotOnTop,
   deduplicatePreUpdateSnapshot,
-  pruneAutoSnapshots
+  pruneAutoSnapshots,
+  snapshotsDir
 } from './store'
 
 export {
   buildExportEnvelope,
+  buildUploadEnvelope,
   validateExportEnvelope,
   importSnapshots,
   stageSnapshotEnvelope,

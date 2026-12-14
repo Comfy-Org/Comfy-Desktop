@@ -8,7 +8,7 @@ import type {
   PerformanceTestResultsSummary,
   PerformanceTestStatistics,
   SystemInfo
-} from '../../types/ipc'
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { isPersistableTemplateId } from '../sources/standalone/curatedTemplates'
 
 const PERFORMANCE_TEST_POLL_INTERVAL_MS = 1000

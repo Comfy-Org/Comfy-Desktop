@@ -1,5 +1,7 @@
 // @vitest-environment node
 import type { WebContents } from 'electron'
+import { runInNewContext } from 'vm'
+import type * as TitleOverrideModule from '../host/titleOverride'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 interface FakeBuild {
@@ -7,28 +9,84 @@ interface FakeBuild {
   name: string
   port: number | null
   version?: string | null
+  updateVersion?: string
   lastLaunchedAt?: number
 }
 
 const mocks = vi.hoisted(() => ({
+  titleFails: false,
+  captureException: vi.fn(),
   records: [] as Record<string, unknown>[],
   builds: [] as FakeBuild[],
+  buildsInOtherWorkspaces: [] as FakeBuild[],
   sessions: new Map<string, Record<string, unknown>>(),
   windows: new Map<string, unknown>(),
   launchesUnderWay: new Set<string>(),
+  hostedElsewhere: new Set<string>(),
   pageBuild: null as string | null,
   launchOnce: vi.fn(),
   launchQuietly: vi.fn(),
   otherLaunchSettled: vi.fn(),
   onLaunch: vi.fn(),
+  onBuildStarting: vi.fn(),
+  noteStartHadWindow: vi.fn(),
+  starting: new Set<string>(),
+  lifecycleListeners: new Set<() => void>(),
   setActivePanel: vi.fn(),
-  maximizeIfPendingReveal: vi.fn()
+  syncCloudWindowWorkspace: vi.fn(),
+  maximizeIfPendingReveal: vi.fn(),
+  presetPick: vi.fn(async () => true),
+  signInBeforeOpen: vi.fn(
+    async (_partition: string, _pageUrl: string) =>
+      ({ finished: Promise.resolve() }) as { finished: Promise<void> }
+  ),
+  reconcileView: vi.fn(async (_contents: unknown) => {}),
+  deploymentWindows: [] as unknown[],
+  openDeploymentWindow: vi.fn(),
+  launchUrl: 'https://cloud.comfy.org/' as string | null,
+  steps: [] as string[]
 }))
 
+vi.mock('../cloud/stagingPreviewProfileEntry', () => ({}))
+
+vi.mock('../host/titleOverride', async (importOriginal) => {
+  const actual = await importOriginal<typeof TitleOverrideModule>()
+  return {
+    ...actual,
+    setTitleOverride: (...args: Parameters<typeof actual.setTitleOverride>) => {
+      if (mocks.titleFails) throw new Error('title bar gone')
+      return actual.setTitleOverride(...args)
+    }
+  }
+})
+
+vi.mock('../lib/telemetry', () => ({ captureException: mocks.captureException }))
+
+vi.mock('../lib/cloudWorkspace', () => ({
+  syncCloudWindowWorkspace: mocks.syncCloudWindowWorkspace
+}))
+vi.mock('../cloud/deploymentPick', () => ({
+  isPlainCloudId: (id: string) => /^[A-Za-z0-9_-]{1,128}$/.test(id),
+  presetDeploymentPickInPartition: mocks.presetPick
+}))
+vi.mock('../auth/cloudViewSession', () => ({
+  reconcileCloudViewSession: mocks.reconcileView
+}))
+vi.mock('../cloud/deploymentSignIn', () => ({
+  signInPartitionBeforeOpen: mocks.signInBeforeOpen
+}))
 vi.mock('../host/panelView', () => ({ setActivePanel: mocks.setActivePanel }))
 vi.mock('../host/registry', () => ({
+  findCloudDeploymentWindow: (installationId: string, deploymentId: string) =>
+    mocks.deploymentWindows.find(
+      (window) =>
+        (window as { installationId: string }).installationId === installationId &&
+        (window as { cloudDeploymentId: string }).cloudDeploymentId === deploymentId
+    ) ?? null,
   getEntryByInstallationId: (id: string) => mocks.windows.get(id),
-  maximizeIfPendingReveal: mocks.maximizeIfPendingReveal
+  maximizeIfPendingReveal: mocks.maximizeIfPendingReveal,
+  unhostedLaunches: (ids: readonly string[]) =>
+    ids.filter((id) => !mocks.windows.has(id) && !mocks.hostedElsewhere.has(id))
 }))
 vi.mock('../installations', () => ({
   CLOUD_SOURCE_ID: 'cloud',
@@ -41,11 +99,27 @@ vi.mock('../lib/i18n', () => ({
 }))
 vi.mock('../lib/ipc/shared', () => ({
   _onLaunch: (info: unknown) => mocks.onLaunch(info),
+  _onBuildStarting: (installation: unknown) => mocks.onBuildStarting(installation),
+  noteStartHadWindow: (id: string) => mocks.noteStartHadWindow(id),
+  _getLaunchingInstallationIds: () => [...mocks.starting],
+  sessionLifecycleEvents: {
+    on: (_event: string, listener: () => void) => mocks.lifecycleListeners.add(listener),
+    off: (_event: string, listener: () => void) => mocks.lifecycleListeners.delete(listener)
+  },
   _hasActiveLaunch: (id: string) => mocks.launchesUnderWay.has(id),
-  _runningSessions: mocks.sessions
+  _runningSessions: mocks.sessions,
+  sourceMap: {
+    cloud: {
+      getLaunchCommand: () => (mocks.launchUrl === null ? null : { url: mocks.launchUrl })
+    }
+  }
+}))
+vi.mock('./appsCatalog', () => ({
+  titleForListedApp: (id: string) => (id === 'remove-background' ? 'Remove Background' : null)
 }))
 vi.mock('./localBuild', () => ({
   usableLocalBuilds: async () => mocks.builds,
+  usableLocalBuildsInAnyWorkspace: async () => [...mocks.builds, ...mocks.buildsInOtherWorkspaces],
   runningPortOf: (id: string) => (mocks.sessions.get(id)?.['port'] as number | undefined) ?? null,
   chooseLocalBuild: (builds: FakeBuild[]) => {
     const build = builds.find((one) => one.port !== null) ?? builds[0]
@@ -59,16 +133,29 @@ vi.mock('./localComfy', () => ({
   pageBuildId: () => mocks.pageBuild
 }))
 
+import { releaseWindowWorkspaceClaim } from './workspaceClaims'
 import {
   _resetForTest,
   LOAD_TIMEOUT_MS,
   localBuilds,
+  localBuildsForEach,
   NO_WORKFLOW_GRACE_MS,
+  openCatalogInComfy,
+  openCloudDeployment,
   openEmbeddedWorkflow,
   openInComfy,
+  openSavedWorkflow,
+  refreshModelListsIn,
+  setCloudDeploymentWindowOpener,
   WINDOW_TIMEOUT_MS
 } from './openInComfy'
-import { COMFY_STATE_SCRIPT, MARK_PAGE_STALE_SCRIPT } from './openRequest'
+import { _resetForTest as forgetRuns, finishRun, runAccepted } from './localAppEvents'
+import {
+  COMFY_STATE_SCRIPT,
+  MARK_PAGE_STALE_SCRIPT,
+  openPersistedWorkflowScript,
+  REFRESH_MODEL_LISTS_SCRIPT
+} from './openRequest'
 import type { ComfyPageState } from './openRequest'
 
 const PAGE = {} as WebContents
@@ -94,6 +181,9 @@ class FakeWindow {
   reloads: string[] = []
   windowKey = 7
   activePanel = 'comfy'
+  page: Record<string, unknown> | null = null
+  titleBarText = 'Comfy Cloud'
+  titleBarView = { webContents: { isDestroyed: () => false, send: vi.fn() } }
 
   constructor(comfyUrl: string) {
     this.comfyUrl = comfyUrl
@@ -122,6 +212,9 @@ class FakeWindow {
         }
         if (script === COMFY_STATE_SCRIPT) {
           return Promise.resolve(this.markedStale ? 'starting' : this.state)
+        }
+        if (this.page && script.includes('app.loadApiJson(data,name)')) {
+          return Promise.resolve(runInNewContext(script, this.page) as unknown)
         }
         if (!this.finishesLoading) return new Promise(() => {})
         this.loadedIntoAnEarlierRun ||= this.leftFromAnEarlierRun
@@ -183,15 +276,24 @@ function openWindowsOnLaunch(): void {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.titleFails = false
+  mocks.steps = []
+  mocks.deploymentWindows = []
+  mocks.launchUrl = CLOUD_URL
   _resetForTest()
+  forgetRuns()
   mocks.records = [
     { id: STUDIO.id, name: STUDIO.name, sourceId: 'standalone', status: 'installed' },
     { id: LAB.id, name: LAB.name, sourceId: 'standalone', status: 'installed' }
   ]
   mocks.builds = [{ ...STUDIO }, { ...LAB }]
+  mocks.buildsInOtherWorkspaces = []
   mocks.sessions.clear()
   mocks.windows.clear()
   mocks.launchesUnderWay.clear()
+  mocks.hostedElsewhere.clear()
+  mocks.starting.clear()
+  mocks.lifecycleListeners.clear()
   mocks.pageBuild = STUDIO.id
   mocks.launchOnce.mockResolvedValue({ ok: false })
   mocks.launchQuietly.mockResolvedValue({ ok: false })
@@ -216,6 +318,35 @@ describe('opening a run workflow in the ComfyUI on this computer', () => {
     expect(mocks.setActivePanel).toHaveBeenCalledWith(7, 'comfy')
     expect(mocks.launchOnce).not.toHaveBeenCalled()
     expect(mocks.onLaunch).not.toHaveBeenCalled()
+  })
+
+  it("loads it laid out the way the app author arranged it, with the run's outputs", async () => {
+    runLocal(STUDIO.id, 8190, 'window')
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8190/')
+    const layout = {
+      nodes: { '9': { pos: [480, 0] } },
+      groups: [{ title: '2. Result', box: [460, -60, 360, 300] }]
+    }
+
+    expect(await openInComfy(PAGE, { ...ON_THIS_COMPUTER, layout, promptId: 'run-7' })).toEqual({
+      opened: true
+    })
+
+    expect(studio.loaded()).toHaveLength(1)
+    expect(studio.loaded()[0]).toContain('placeNodes')
+    expect(studio.loaded()[0]).toContain('2. Result')
+    expect(studio.loaded()[0]).toContain('run-7')
+  })
+
+  it('opens the run without a layout that breaks the limits', async () => {
+    runLocal(STUDIO.id, 8190, 'window')
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8190/')
+    const layout = { nodes: { '9': { pos: [Infinity, 0] } } }
+
+    expect(await openInComfy(PAGE, { ...ON_THIS_COMPUTER, layout })).toEqual({ opened: true })
+
+    expect(studio.loaded()).toHaveLength(1)
+    expect(studio.loaded()[0]).not.toContain('placeNodes')
   })
 
   it('maximizes a window still waiting for its first reveal before it shows it', async () => {
@@ -255,6 +386,10 @@ describe('opening a run workflow in the ComfyUI on this computer', () => {
 
     expect(mocks.launchOnce).toHaveBeenCalledWith(STUDIO.id)
     expect(mocks.onLaunch).toHaveBeenCalledWith(expect.objectContaining({ mode: 'window' }))
+    expect(
+      mocks.onBuildStarting,
+      'only the workflow page opens a window early'
+    ).not.toHaveBeenCalled()
   })
 
   it('reloads a window left open since the build last stopped, then loads into the fresh page', async () => {
@@ -377,6 +512,42 @@ describe('opening a run workflow in the ComfyUI on this computer', () => {
     expect(await openInComfy(PAGE, ON_THIS_COMPUTER)).toEqual({
       opened: false,
       error: 'apps.local.noBuilds'
+    })
+  })
+
+  it('opens in the build the page runs on after the sidebar moves to another workspace', async () => {
+    mocks.builds = [{ ...LAB }]
+    mocks.buildsInOtherWorkspaces = [{ ...STUDIO }]
+    runLocal(STUDIO.id, 8190, 'window')
+    runLocal(LAB.id, 8191, 'window')
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8190/')
+    const lab = windowFor(LAB.id, 'http://127.0.0.1:8191/')
+
+    expect(await openInComfy(PAGE, ON_THIS_COMPUTER)).toEqual({ opened: true })
+
+    expect(studio.loaded()).toHaveLength(1)
+    expect(lab.loaded()).toHaveLength(0)
+  })
+
+  it('says to switch workspaces for a named build that is in another workspace', async () => {
+    mocks.builds = [{ ...LAB }]
+    mocks.buildsInOtherWorkspaces = [{ ...STUDIO }]
+
+    expect(await openInComfy(PAGE, { ...ON_THIS_COMPUTER, build: STUDIO.id })).toEqual({
+      opened: false,
+      error: 'apps.local.buildInOtherWorkspace'
+    })
+    expect(mocks.launchOnce).not.toHaveBeenCalled()
+  })
+
+  it('says to switch workspaces when every build on this computer is in another workspace', async () => {
+    mocks.pageBuild = null
+    mocks.builds = []
+    mocks.buildsInOtherWorkspaces = [{ ...STUDIO }]
+
+    expect(await openInComfy(PAGE, ON_THIS_COMPUTER)).toEqual({
+      opened: false,
+      error: 'apps.local.noBuildsInWorkspace'
     })
   })
 
@@ -518,6 +689,31 @@ describe('when the workflow does not open', () => {
     expect(await opening).toEqual({ opened: false, error: 'apps.local.openNotTaken' })
   })
 
+  it("says it opened a run whose graph loads just before the deadline, with the run's outputs still on the way", async () => {
+    vi.useFakeTimers()
+    runLocal(STUDIO.id, 8190, 'window')
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8190/')
+    const app = {
+      graph: { getNodeById: () => null },
+      canvas: {},
+      nodeOutputs: {},
+      api: { getJobDetail: () => new Promise(() => {}), fetchApi: vi.fn() },
+      extensionManager: {
+        workflow: { activeWorkflow: { path: 'workflows/Remove Background.json' } }
+      },
+      loadApiJson: () => new Promise<void>((done) => setTimeout(done, LOAD_TIMEOUT_MS - 2_000))
+    }
+    studio.page = {
+      window: { app },
+      setTimeout: (run: () => void, ms: number) => setTimeout(run, ms)
+    }
+
+    const opening = openInComfy(PAGE, { ...ON_THIS_COMPUTER, promptId: 'run-7' })
+    await vi.advanceTimersByTimeAsync(LOAD_TIMEOUT_MS + 1_000)
+
+    expect(await opening).toEqual({ opened: true })
+  })
+
   it('gives up when no ComfyUI window appears', async () => {
     vi.useFakeTimers()
     mocks.onLaunch.mockImplementation(() => {})
@@ -550,6 +746,57 @@ describe('the builds a page can pick from', () => {
     ])
   })
 
+  it('includes only available update labels known to Desktop', async () => {
+    mocks.builds = [{ ...STUDIO, updateVersion: 'v0.43.0' }, LAB]
+    expect((await localBuilds()).map((build) => build.updateVersion)).toEqual([
+      'v0.43.0',
+      undefined
+    ])
+  })
+
+  it('name the app a build is busy with, so the page can mark it Busy', async () => {
+    runAccepted('run-1', STUDIO.id, 'remove-background', 1)
+
+    expect(await localBuilds()).toEqual([
+      {
+        id: STUDIO.id,
+        name: STUDIO.name,
+        running: false,
+        busyWith: { appId: 'remove-background', title: 'Remove Background' }
+      },
+      { id: LAB.id, name: LAB.name, running: false }
+    ])
+  })
+
+  it('leave the name out for an app the catalog has no name for, and never name the asking app', async () => {
+    runAccepted('run-1', STUDIO.id, 'unlisted-app', 1)
+    runAccepted('run-2', LAB.id, 'remove-background', 2)
+
+    const builds = await localBuilds('remove-background')
+
+    expect(builds[0]?.busyWith).toEqual({ appId: 'unlisted-app' })
+    expect(builds[1]).not.toHaveProperty('busyWith')
+  })
+
+  it('show a build as free again once its run ends', async () => {
+    runAccepted('run-1', STUDIO.id, 'remove-background', 1)
+    finishRun('run-1', { outcome: 'success', at: 2 })
+
+    expect((await localBuilds())[0]).not.toHaveProperty('busyWith')
+  })
+
+  it('can be described for several asking apps with one look at the builds', async () => {
+    runAccepted('run-1', STUDIO.id, 'remove-background', 1)
+
+    const [forCutout, forAds] = await localBuildsForEach(['remove-background', 'product-ads'])
+
+    expect(forCutout?.[0]).not.toHaveProperty('busyWith')
+    expect(forAds?.[0]?.busyWith).toEqual({
+      appId: 'remove-background',
+      title: 'Remove Background'
+    })
+  })
+
   it('come most recently launched first, which the page labels Last used', async () => {
     mocks.builds = [
       { ...STUDIO, lastLaunchedAt: 100 },
@@ -562,6 +809,375 @@ describe('the builds a page can pick from', () => {
       STUDIO.id,
       'inst-never'
     ])
+  })
+})
+
+describe('opening a catalog graph in a workspace build', () => {
+  const graph = { nodes: [{ id: 1, type: 'SaveImage' }], links: [] }
+  const scope = {
+    workspaceId: 'team',
+    minComfyUIVersion: '0.3.66',
+    isCurrent: () => true
+  }
+
+  it('opens the editable graph in the selected local build', async () => {
+    const build = { ...STUDIO, version: '0.3.66', workspaceId: 'team' }
+    mocks.builds = [build]
+    mocks.records = [build]
+    const entry = new FakeWindow('http://127.0.0.1:8188')
+    mocks.windows.set(build.id, entry)
+    runLocal(build.id, 8188, 'window')
+
+    expect(
+      await openCatalogInComfy(
+        PAGE,
+        { graph, where: 'local', build: build.id, name: 'Example' },
+        scope
+      )
+    ).toEqual({ opened: true })
+    expect(entry.loadedGraphs()).toHaveLength(1)
+  })
+
+  function markStarting(id: string): void {
+    mocks.starting.add(id)
+    for (const listener of [...mocks.lifecycleListeners]) listener()
+  }
+
+  function stoppedBuildThatStartsOnCue(): { start: () => void; fail: () => void } {
+    const build = { ...STUDIO, version: '0.3.66', workspaceId: 'team' }
+    mocks.builds = [build]
+    mocks.records = [build]
+    let settle: (result: { ok: boolean; message?: string }) => void = () => {}
+    mocks.launchOnce.mockImplementation(() => new Promise((resolve) => (settle = resolve)))
+    mocks.onBuildStarting.mockImplementation((installation: { id: string }) => {
+      windowFor(installation.id, '')
+    })
+    return {
+      start: () => {
+        mocks.starting.delete(build.id)
+        runLocal(build.id, 8190)
+        settle({ ok: true })
+      },
+      fail: () => {
+        mocks.starting.delete(build.id)
+        settle({ ok: false, message: 'Port 8190 is in use' })
+      }
+    }
+  }
+
+  const inStudio = { graph, where: 'local', build: STUDIO.id, name: 'Example' } as const
+
+  it('opens the build window as soon as a stopped build starts, then loads the graph once it runs', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    expect(mocks.onBuildStarting, 'no window before the start begins').not.toHaveBeenCalled()
+    markStarting(STUDIO.id)
+    await vi.waitFor(() =>
+      expect(mocks.onBuildStarting).toHaveBeenCalledWith(expect.objectContaining({ id: STUDIO.id }))
+    )
+    const early = mocks.windows.get(STUDIO.id) as FakeWindow
+    build.start()
+
+    expect(await opening).toEqual({ opened: true })
+    expect(mocks.windows.get(STUDIO.id), 'the early window is the one that loads').toBe(early)
+    expect(early.reloads).toEqual(['http://127.0.0.1:8190/'])
+    expect(early.scripts, 'an empty window has no earlier page to mark').not.toContain(
+      MARK_PAGE_STALE_SCRIPT
+    )
+    expect(early.loadedGraphs()).toHaveLength(1)
+    expect(mocks.lifecycleListeners.size, 'stops listening once the window is open').toBe(0)
+  })
+
+  it('tells a start that fails after its early window opened to show why in that window', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    build.fail()
+
+    expect(await opening).toEqual({ opened: false, error: 'Port 8190 is in use' })
+    expect(mocks.noteStartHadWindow).toHaveBeenCalledWith(STUDIO.id)
+  })
+
+  it('leaves a window the person closed while the build started closed, opens nothing, and reports no error', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    mocks.windows.delete(STUDIO.id)
+    build.start()
+
+    expect(await opening).toEqual({ opened: false, error: '', dismissed: true })
+    expect(mocks.onLaunch, 'no window comes back').not.toHaveBeenCalled()
+    expect(mocks.windows.has(STUDIO.id)).toBe(false)
+  })
+
+  it('reports no error when the build stops because the person closed the window it was starting in', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    mocks.windows.delete(STUDIO.id)
+    build.fail()
+
+    expect(await opening).toEqual({ opened: false, error: '', dismissed: true })
+  })
+
+  it('closes a recent workflow quietly when the person closed the window its build was starting in', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openSavedWorkflow({ where: 'local', build: STUDIO.id }, 'portrait.json', scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    mocks.windows.delete(STUDIO.id)
+    build.start()
+
+    expect(await opening).toEqual({ opened: false, error: '', dismissed: true })
+  })
+
+  it('still opens the workflow when the early window could not be made', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+    mocks.onBuildStarting.mockImplementation(() => {
+      throw new Error('no window')
+    })
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await vi.waitFor(() => expect(mocks.onBuildStarting).toHaveBeenCalled())
+    build.start()
+
+    expect(await opening).toEqual({ opened: true })
+  })
+
+  it('opens no early window when the build fails before it starts, and says why', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    build.fail()
+
+    expect(await opening).toEqual({ opened: false, error: 'Port 8190 is in use' })
+    expect(mocks.onBuildStarting).not.toHaveBeenCalled()
+    expect(mocks.noteStartHadWindow).not.toHaveBeenCalled()
+    expect(mocks.lifecycleListeners.size).toBe(0)
+  })
+
+  it('opens no early window when another window already holds or previews the build', async () => {
+    const build = stoppedBuildThatStartsOnCue()
+    mocks.hostedElsewhere.add(STUDIO.id)
+
+    const opening = openCatalogInComfy(PAGE, inStudio, scope)
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    markStarting(STUDIO.id)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    build.start()
+
+    expect(await opening).toEqual({ opened: true })
+    expect(mocks.onBuildStarting).not.toHaveBeenCalled()
+    expect(mocks.noteStartHadWindow).not.toHaveBeenCalled()
+  })
+
+  it('opens no early window once the workflow page has moved on', async () => {
+    stoppedBuildThatStartsOnCue()
+    let current = true
+
+    void openCatalogInComfy(PAGE, inStudio, { ...scope, isCurrent: () => current })
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(1))
+    current = false
+    markStarting(STUDIO.id)
+
+    await vi.waitFor(() => expect(mocks.lifecycleListeners.size).toBe(0))
+    expect(mocks.onBuildStarting).not.toHaveBeenCalled()
+  })
+
+  it('refuses to open a build in a different workspace or below the catalog minimum', async () => {
+    const other = { ...STUDIO, version: '0.3.67' }
+    const old = { ...LAB, version: '0.3.65', workspaceId: 'team' }
+    mocks.builds = [other, old]
+    mocks.records = [other, old]
+    const request = { graph, where: 'local', name: 'Example' } as const
+
+    expect(await openCatalogInComfy(PAGE, { ...request, build: other.id }, scope)).toEqual({
+      opened: false,
+      error: 'apps.local.openUnknownBuild'
+    })
+    expect(await openCatalogInComfy(PAGE, { ...request, build: old.id }, scope)).toEqual({
+      opened: false,
+      error: 'workflowLaunch.updateBuild 0.3.66'
+    })
+    expect(mocks.launchOnce).not.toHaveBeenCalled()
+  })
+
+  it('synchronizes an already-open Cloud window with the selected workspace before import', async () => {
+    const entry = new FakeWindow(CLOUD_URL)
+    mocks.records.push(CLOUD)
+    mocks.windows.set(CLOUD.id, entry)
+    runCloud(CLOUD.id)
+    mocks.syncCloudWindowWorkspace.mockResolvedValue(true)
+
+    expect(
+      await openCatalogInComfy(PAGE, { graph, where: 'cloud', name: 'Example' }, scope)
+    ).toEqual({
+      opened: true
+    })
+    expect(mocks.syncCloudWindowWorkspace).toHaveBeenCalledWith(entry, {
+      pickerWorkspaceId: 'team'
+    })
+    expect(entry.loadedGraphs()).toHaveLength(1)
+  })
+
+  it('drops a Cloud import once a later launch has moved the same window to another workspace', async () => {
+    vi.useFakeTimers()
+    const entry = new FakeWindow(CLOUD_URL)
+    entry.state = 'starting'
+    mocks.records.push(CLOUD)
+    mocks.windows.set(CLOUD.id, entry)
+    runCloud(CLOUD.id)
+    mocks.syncCloudWindowWorkspace.mockResolvedValue(true)
+    const request = { graph, where: 'cloud', name: 'Example' } as const
+
+    const first = openCatalogInComfy(PAGE, request, scope)
+    await vi.advanceTimersByTimeAsync(1_000)
+    const second = openCatalogInComfy(PAGE, request, { ...scope, workspaceId: 'studio' })
+    await vi.advanceTimersByTimeAsync(1_000)
+    entry.state = 'ready'
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(await first).toEqual({ opened: false, error: 'workflowLaunch.openFailed' })
+    expect(await second).toEqual({ opened: true })
+    expect(entry.loadedGraphs()).toHaveLength(1)
+    expect(mocks.syncCloudWindowWorkspace).toHaveBeenLastCalledWith(entry, {
+      pickerWorkspaceId: 'studio'
+    })
+  })
+})
+
+describe('refreshing the model lists after a download', () => {
+  it('refreshes the open ComfyUI window of that build, and nothing when it has none', async () => {
+    const studio = windowFor(STUDIO.id, 'http://127.0.0.1:8188/')
+
+    expect(await refreshModelListsIn(STUDIO.id)).toBe(true)
+    expect(studio.scripts).toEqual([REFRESH_MODEL_LISTS_SCRIPT])
+    expect(await refreshModelListsIn(LAB.id)).toBe(false)
+  })
+})
+
+describe('who owns a Comfy Cloud window while a catalog graph waits to load', () => {
+  const graph = { nodes: [{ id: 1, type: 'SaveImage' }], links: [] }
+  const request = { graph, where: 'cloud', name: 'Example' } as const
+  const scope = { workspaceId: 'team', minComfyUIVersion: null, isCurrent: () => true }
+
+  function cloudWindowStillStarting(): FakeWindow {
+    const entry = new FakeWindow(CLOUD_URL)
+    entry.state = 'starting'
+    mocks.records.push(CLOUD)
+    mocks.windows.set(CLOUD.id, entry)
+    runCloud(CLOUD.id)
+    mocks.syncCloudWindowWorkspace.mockResolvedValue(true)
+    return entry
+  }
+
+  it('drops the import when the window is focused for another workspace meanwhile', async () => {
+    vi.useFakeTimers()
+    const entry = cloudWindowStillStarting()
+
+    const opening = openCatalogInComfy(PAGE, request, scope)
+    await vi.advanceTimersByTimeAsync(1_000)
+    releaseWindowWorkspaceClaim(CLOUD.id)
+    entry.state = 'ready'
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(await opening).toEqual({ opened: false, error: 'workflowLaunch.openFailed' })
+    expect(entry.loadedGraphs()).toHaveLength(0)
+  })
+
+  it('lets a launch whose page has gone stop without taking the window from a newer one', async () => {
+    vi.useFakeTimers()
+    const entry = cloudWindowStillStarting()
+    let firstPageOpen = true
+
+    const second = openCatalogInComfy(PAGE, request, scope)
+    await vi.advanceTimersByTimeAsync(1_000)
+    firstPageOpen = false
+    const first = openCatalogInComfy(PAGE, request, { ...scope, isCurrent: () => firstPageOpen })
+    await vi.advanceTimersByTimeAsync(1_000)
+    entry.state = 'ready'
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(await first).toEqual({ opened: false, error: 'workflowLaunch.openFailed' })
+    expect(await second).toEqual({ opened: true })
+    expect(entry.loadedGraphs()).toHaveLength(1)
+  })
+})
+
+describe('reopening a workflow saved in a build', () => {
+  const scope = { workspaceId: 'team-a', minComfyUIVersion: null, isCurrent: () => true }
+
+  it('asks the editor to open the stored file by its path, under no new name', async () => {
+    const build = { ...LAB, workspaceId: 'team-a' }
+    mocks.builds = [build]
+    mocks.records = [build]
+    runLocal(build.id, 8191, 'window')
+    const lab = windowFor(build.id, 'http://127.0.0.1:8191/')
+
+    expect(
+      await openSavedWorkflow({ where: 'local', build: build.id }, 'portrait.json', scope)
+    ).toEqual({ opened: true })
+
+    expect(lab.scripts).toContain(openPersistedWorkflowScript('portrait.json'))
+    expect(lab.scripts.join('\n')).not.toContain('(2)')
+    expect(lab.loadedGraphs()).toEqual([])
+  })
+
+  it('refuses a local build that belongs to another workspace', async () => {
+    runLocal(LAB.id, 8191, 'window')
+    const lab = windowFor(LAB.id, 'http://127.0.0.1:8191/')
+
+    expect(await openSavedWorkflow({ where: 'local', build: LAB.id }, 'a.json', scope)).toEqual({
+      opened: false,
+      error: 'apps.local.openUnknownBuild'
+    })
+    expect(lab.scripts).toEqual([])
+  })
+
+  it('moves the Cloud window to the listed workspace before the editor opens the file', async () => {
+    const entry = new FakeWindow(CLOUD_URL)
+    mocks.records.push(CLOUD)
+    mocks.windows.set(CLOUD.id, entry)
+    runCloud(CLOUD.id)
+    mocks.syncCloudWindowWorkspace.mockResolvedValue(true)
+
+    expect(await openSavedWorkflow({ where: 'cloud' }, 'upscale.json', scope)).toEqual({
+      opened: true
+    })
+    expect(mocks.syncCloudWindowWorkspace).toHaveBeenCalledWith(entry, {
+      pickerWorkspaceId: 'team-a'
+    })
+    expect(entry.scripts).toContain(openPersistedWorkflowScript('upscale.json'))
+  })
+
+  it('opens nothing in a Cloud window that could not be moved to the listed workspace', async () => {
+    const entry = new FakeWindow(CLOUD_URL)
+    mocks.records.push(CLOUD)
+    mocks.windows.set(CLOUD.id, entry)
+    runCloud(CLOUD.id)
+    mocks.syncCloudWindowWorkspace.mockResolvedValue(false)
+
+    expect(await openSavedWorkflow({ where: 'cloud' }, 'upscale.json', scope)).toEqual({
+      opened: false,
+      error: 'workflowLaunch.openFailed'
+    })
+    expect(entry.scripts).not.toContain(openPersistedWorkflowScript('upscale.json'))
   })
 })
 
@@ -615,5 +1231,220 @@ describe('opening the workflow saved in a file', () => {
         'x'
       )
     ).toEqual({ opened: false, error: 'apps.local.openUnknownBuild' })
+  })
+})
+
+describe('opening a Cloud deployment in its own window', () => {
+  interface DeploymentWindowRequest {
+    installation: { id: string }
+    comfyUrl: string
+    deploymentId: string
+    partition: string
+  }
+
+  function openDeploymentWindows(): void {
+    setCloudDeploymentWindowOpener((request) => mocks.openDeploymentWindow(request))
+    mocks.openDeploymentWindow.mockImplementation((request: DeploymentWindowRequest) => {
+      mocks.steps.push(`window ${request.deploymentId}`)
+      const window = Object.assign(new FakeWindow(request.comfyUrl), {
+        installationId: request.installation.id,
+        cloudDeploymentId: request.deploymentId
+      })
+      mocks.deploymentWindows.push(window)
+      return window
+    })
+  }
+
+  beforeEach(() => {
+    mocks.records.push(CLOUD)
+    openDeploymentWindows()
+  })
+
+  afterEach(() => {
+    setCloudDeploymentWindowOpener(null)
+  })
+
+  it('opens the deployment in a new window with its own browser session, after picking it and signing in there', async () => {
+    mocks.presetPick.mockImplementationOnce(async () => {
+      mocks.steps.push('pick')
+      return true
+    })
+    mocks.signInBeforeOpen.mockImplementationOnce(async () => {
+      mocks.steps.push('sign in')
+      return { finished: Promise.resolve() }
+    })
+
+    expect(await openCloudDeployment('ws-1', 'd1', 'Portrait studio')).toBe(true)
+
+    const pageUrl = `${CLOUD_URL}?workspace=ws-1&deployment=d1`
+    expect(mocks.presetPick).toHaveBeenCalledExactlyOnceWith(
+      'cloud-deployment-d1',
+      pageUrl,
+      'ws-1',
+      'd1'
+    )
+    expect(mocks.openDeploymentWindow).toHaveBeenCalledExactlyOnceWith({
+      installation: CLOUD,
+      comfyUrl: pageUrl,
+      deploymentId: 'd1',
+      partition: 'cloud-deployment-d1'
+    })
+    expect(mocks.signInBeforeOpen).toHaveBeenCalledExactlyOnceWith('cloud-deployment-d1', pageUrl)
+    expect(mocks.steps).toEqual(['pick', 'sign in', 'window d1'])
+    const window = mocks.deploymentWindows[0] as FakeWindow
+    expect(window.shown).toBe(true)
+    expect(window.titleBarText).toBe('Portrait studio')
+  })
+
+  it('opens a pinned Cloud preview deployment in its own signed-in window', async () => {
+    const preview = 'https://pr-42.testenvs.comfy.org'
+    vi.stubGlobal('__STAGING_CLOUD_PREVIEW_ORIGIN__', preview)
+    vi.resetModules()
+    try {
+      const {
+        openCloudDeployment: openPreviewDeployment,
+        setCloudDeploymentWindowOpener: setPreviewWindowOpener
+      } = await import('./openInComfy')
+      setPreviewWindowOpener(mocks.openDeploymentWindow)
+      mocks.launchUrl = preview
+      runCloud(CLOUD.id)
+      const cloud = windowFor(CLOUD.id, preview)
+      const partition = 'cloud-deployment-d1'
+      const pageUrl = `${preview}/?workspace=ws-1&deployment=d1`
+
+      expect(await openPreviewDeployment('ws-1', 'd1')).toBe(true)
+      expect(mocks.presetPick).toHaveBeenCalledExactlyOnceWith(partition, pageUrl, 'ws-1', 'd1')
+      expect(mocks.signInBeforeOpen).toHaveBeenCalledExactlyOnceWith(partition, pageUrl)
+      expect(mocks.openDeploymentWindow).toHaveBeenCalledExactlyOnceWith({
+        installation: CLOUD,
+        comfyUrl: pageUrl,
+        deploymentId: 'd1',
+        partition
+      })
+      expect(cloud.reloads).toEqual([])
+    } finally {
+      vi.unstubAllGlobals()
+      vi.resetModules()
+    }
+  })
+
+  it("signs the window in again once a sign-in that outlasted the wait finishes, so it isn't left signed out", async () => {
+    let finish: () => void = () => {}
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    mocks.signInBeforeOpen.mockImplementationOnce(async () => ({ finished }))
+
+    expect(await openCloudDeployment('ws-1', 'd1', 'Portrait studio')).toBe(true)
+    expect(mocks.reconcileView).not.toHaveBeenCalled()
+
+    finish()
+    await finished
+    await Promise.resolve()
+
+    const window = mocks.deploymentWindows[0] as FakeWindow
+    expect(mocks.reconcileView).toHaveBeenCalledExactlyOnceWith(window.comfyView.webContents)
+  })
+
+  it('leaves the Comfy Cloud window and its session alone', async () => {
+    runCloud(CLOUD.id)
+    const cloud = windowFor(CLOUD.id, CLOUD_URL)
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(true)
+
+    expect(mocks.launchQuietly).not.toHaveBeenCalled()
+    expect(mocks.onLaunch).not.toHaveBeenCalled()
+    expect(cloud.reloads).toEqual([])
+    expect(cloud.shown).toBe(false)
+  })
+
+  it('opens a second Cloud build in another window and keeps the first one open', async () => {
+    expect(await openCloudDeployment('ws-1', 'd1', 'Portrait studio')).toBe(true)
+    expect(await openCloudDeployment('ws-1', 'd2', 'Upscaler')).toBe(true)
+
+    expect(mocks.openDeploymentWindow).toHaveBeenCalledTimes(2)
+    const [first, second] = mocks.deploymentWindows as FakeWindow[]
+    expect(first?.comfyUrl).toBe(`${CLOUD_URL}?workspace=ws-1&deployment=d1`)
+    expect(first?.titleBarText).toBe('Portrait studio')
+    expect(second?.comfyUrl).toBe(`${CLOUD_URL}?workspace=ws-1&deployment=d2`)
+    expect(second?.titleBarText).toBe('Upscaler')
+    expect(mocks.presetPick).toHaveBeenNthCalledWith(
+      2,
+      'cloud-deployment-d2',
+      `${CLOUD_URL}?workspace=ws-1&deployment=d2`,
+      'ws-1',
+      'd2'
+    )
+  })
+
+  it('brings forward the window already showing that deployment instead of opening another', async () => {
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(true)
+    const window = mocks.deploymentWindows[0] as FakeWindow
+    window.shown = false
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(true)
+
+    expect(mocks.openDeploymentWindow).toHaveBeenCalledTimes(1)
+    expect(mocks.presetPick).toHaveBeenCalledTimes(1)
+    expect(window.shown).toBe(true)
+  })
+
+  it('opens one window when the same Cloud build is clicked twice quickly', async () => {
+    const opens = [openCloudDeployment('ws-1', 'd1'), openCloudDeployment('ws-1', 'd1')]
+
+    expect(await Promise.all(opens)).toEqual([true, true])
+    expect(mocks.openDeploymentWindow).toHaveBeenCalledTimes(1)
+  })
+
+  it('says it could not open, so the caller can use the browser, when there is no Comfy Cloud in the workspace', async () => {
+    mocks.records = mocks.records.filter((record) => record['id'] !== CLOUD.id)
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(false)
+    expect(mocks.openDeploymentWindow).not.toHaveBeenCalled()
+  })
+
+  it('says it could not open when Comfy Cloud does not point at a trusted Cloud address', async () => {
+    mocks.launchUrl = 'https://example.com/'
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(false)
+    expect(mocks.presetPick).not.toHaveBeenCalled()
+    expect(mocks.openDeploymentWindow).not.toHaveBeenCalled()
+  })
+
+  it('refuses a deployment id that is not a plain id, before it names a browser session after it', async () => {
+    expect(await openCloudDeployment('ws-1', '../d1')).toBe(false)
+    expect(mocks.presetPick).not.toHaveBeenCalled()
+    expect(mocks.openDeploymentWindow).not.toHaveBeenCalled()
+  })
+
+  it('opens no window when the deployment pick cannot be set in its browser session', async () => {
+    mocks.presetPick.mockResolvedValueOnce(false)
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(false)
+    expect(mocks.openDeploymentWindow).not.toHaveBeenCalled()
+  })
+
+  it('updates the title of an open deployment window it brings forward', async () => {
+    expect(await openCloudDeployment('ws-1', 'd1', 'Old name')).toBe(true)
+    expect(await openCloudDeployment('ws-1', 'd1', 'New name')).toBe(true)
+
+    expect((mocks.deploymentWindows[0] as FakeWindow).titleBarText).toBe('New name')
+  })
+
+  it('reports a failed title or focus step but still says the window opened, so the build is not opened twice', async () => {
+    mocks.titleFails = true
+
+    expect(await openCloudDeployment('ws-1', 'd1', 'Portrait studio')).toBe(true)
+
+    expect(mocks.deploymentWindows).toHaveLength(1)
+    expect(mocks.captureException).toHaveBeenCalledExactlyOnceWith(expect.any(Error), {
+      source: 'cloud_deployment_window_open'
+    })
+  })
+
+  it('says it could not open when the window does not open', async () => {
+    mocks.openDeploymentWindow.mockReturnValueOnce(null)
+
+    expect(await openCloudDeployment('ws-1', 'd1')).toBe(false)
   })
 })

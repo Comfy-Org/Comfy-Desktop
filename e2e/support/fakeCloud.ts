@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import type { ElectronApplication } from 'playwright'
 import { getShellOpenExternalCalls } from './devHooks'
 
-const SUBJECT = 'user-e2e'
+export const FAKE_CLOUD_SUBJECT = 'user-e2e'
 
 export interface FakeWorkspace {
   id: string
@@ -44,7 +44,7 @@ export function claimsOf(req: IncomingMessage): BearerClaims {
 function tokenFor(workspaceId: string, lifetimeSeconds: number, scope?: string): string {
   const iat = Math.floor(Date.now() / 1000)
   return jwt({
-    sub: SUBJECT,
+    sub: FAKE_CLOUD_SUBJECT,
     email: 'e2e@example.com',
     workspace_id: workspaceId,
     workspace_type: 'team',

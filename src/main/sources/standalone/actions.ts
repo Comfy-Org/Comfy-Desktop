@@ -13,7 +13,7 @@ import { copyDirWithProgress } from '../../lib/copy'
 import { listCustomNodes, findComfyUIDir, backupDir, mergeDirFlat } from '../../lib/migrate'
 import { resolveLauncherModelDirs } from '../../lib/models'
 import { t } from '../../lib/i18n'
-import { MSG_CANCELLED } from '../../../shared/operationStatus'
+import { MSG_CANCELLED } from '@comfyorg/desktop-host-contract/src/shared/operationStatus'
 import * as installations from '../../installations'
 import * as settings from '../../settings'
 import * as snapshots from '../../lib/snapshots'
@@ -967,7 +967,7 @@ async function handleUpdateComfyUI(
       return {
         ok: false,
         message:
-          'Adopted Python not found at the recorded path. Re-run "Migrate to Standalone" to reconcile, or use "Copy & Update" to rebuild as a managed standalone.'
+          'Adopted Python not found at the recorded path. Re-run "Migrate to Standalone" to reconcile, or use "Duplicate & update" to rebuild as a managed standalone.'
       }
     }
   }

@@ -7,10 +7,10 @@
     "moduleResolution": "bundler",
     "noUncheckedIndexedAccess": true,
     "outDir": "packages/comfyui-desktop-bridge-types",
-    "rootDir": "src/types",
+    "rootDir": "packages/host-contract/src/types",
     "skipLibCheck": true,
     "strict": true,
     "target": "ESNext"
   },
-  "include": ["src/types/comfyDesktopBridge.ts"]
+  "include": ["packages/host-contract/src/types/comfyDesktopBridge.ts"]
 }

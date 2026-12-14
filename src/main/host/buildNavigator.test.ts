@@ -230,10 +230,6 @@ describe('retrying after a page fails to load', () => {
     ],
     ['a refresh', (navigator: ReturnType<typeof navigatorFor>) => navigator.refresh()],
     [
-      'a restart splash',
-      (navigator: ReturnType<typeof navigatorFor>) => navigator.showSplash(SPLASH_DARK)
-    ],
-    [
       'keeping the page that is already open',
       (navigator: ReturnType<typeof navigatorFor>) => navigator.keepCurrentPage()
     ],
@@ -429,27 +425,6 @@ describe('reopening a build behind the launch splash', () => {
 
     expect(reveal).not.toHaveBeenCalled()
     expect(window.loadURL).not.toHaveBeenCalled()
-  })
-})
-
-describe('showing the restart splash', () => {
-  it('takes over from a page that is still loading', async () => {
-    const { navigator, fail } = openBuildWindow()
-
-    const opened = navigator.open(BUILD_URL)
-    const shown = navigator.showSplash(SPLASH_DARK)
-    fail(BUILD_URL, ABORTED)
-
-    await expect(opened).resolves.toBe('superseded')
-    await expect(shown).resolves.toBeUndefined()
-    expect(splash.show).toHaveBeenCalledExactlyOnceWith(expect.anything(), SPLASH_DARK)
-  })
-
-  it('reports a splash that could not be shown', async () => {
-    const { navigator } = openBuildWindow()
-    splash.show.mockRejectedValueOnce(OFFLINE)
-
-    await expect(navigator.showSplash(SPLASH_DARK)).rejects.toBe(OFFLINE)
   })
 })
 

@@ -30,6 +30,8 @@ export const HOLD_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 const AGENT_PASS_THROUGH_FIELD = 'agent_requirements_override'
 
+const AGENT_ARG = '--enable-agent'
+
 export interface CampaignRegistryEntry {
   readonly key: string
   readonly args: readonly string[]
@@ -81,6 +83,20 @@ export function parseCampaignRegistry(
     entries.push({ key, args: [...args] })
   }
   return entries
+}
+
+function campaignArgInScope(arg: string, betaEnabled: boolean): boolean {
+  return betaEnabled || arg === AGENT_ARG
+}
+
+export function scopeCampaignRegistry(
+  registry: readonly CampaignRegistryEntry[],
+  betaEnabled: boolean
+): CampaignRegistryEntry[] {
+  return registry.flatMap(({ key, args }) => {
+    const inScope = args.filter((arg) => campaignArgInScope(arg, betaEnabled))
+    return inScope.length > 0 ? [{ key, args: inScope }] : []
+  })
 }
 
 function parseCampaignGrant(candidate: unknown): CampaignGrant | null {
@@ -257,7 +273,6 @@ export function planCampaignArgs(facts: CampaignFacts): CampaignPlan {
   const applied: CampaignApplied[] = []
   const misses: CampaignMiss[] = []
   const trace: string[] = []
-  if (!facts.betaEnabled) return { applied, misses, trace }
   const present = new Set(facts.presentArgs)
   const answered = new Set<string>()
   for (const { key, args } of facts.registry) {
@@ -265,6 +280,7 @@ export function planCampaignArgs(facts: CampaignFacts): CampaignPlan {
     if (!answer) continue
     for (const candidate of answer.grants) {
       const { arg } = candidate.grant
+      if (!campaignArgInScope(arg, facts.betaEnabled)) continue
       if (!args.includes(arg)) {
         trace.push(`[core-campaign] ${key}: ${arg} refused: not listed for this campaign`)
         continue
@@ -331,7 +347,7 @@ export function planCampaignArgs(facts: CampaignFacts): CampaignPlan {
   }
   for (const [key, byArg] of Object.entries(facts.records)) {
     for (const arg of Object.keys(byArg)) {
-      if (answered.has(`${key}:${arg}`)) continue
+      if (answered.has(`${key}:${arg}`) || !campaignArgInScope(arg, facts.betaEnabled)) continue
       misses.push({ key, arg, member: true, reason: 'no_answer' })
       trace.push(`[core-campaign] ${key}: ${arg} idle: no live answer grants it`)
     }
@@ -350,8 +366,8 @@ export function enrolledAgentOverride(
 ): { override: unknown } | null {
   for (const { key, args } of campaigns.registry) {
     const answer = campaigns.answers.get(key)
-    if (!answer || !args.includes('--enable-agent')) continue
-    const candidate = answer.grants.find(({ grant }) => grant.arg === '--enable-agent')
+    if (!answer || !args.includes(AGENT_ARG)) continue
+    const candidate = answer.grants.find(({ grant }) => grant.arg === AGENT_ARG)
     if (!candidate || !candidateEligible(answer, key, candidate, records, now, idClass)) continue
     const payload = answer.payload
     return {

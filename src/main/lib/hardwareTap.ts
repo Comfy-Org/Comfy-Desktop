@@ -1,10 +1,16 @@
 import * as telemetry from './telemetry'
-import type { SessionKind } from '../../shared/performanceTestSession'
+import type { SessionKind } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import { createModelUsageSummary } from './modelUsageSummary'
 import { createStreamLineBuffer, stripAnsi, stripLogLevelPrefix } from './stderrTail'
-import type { AcceleratorInfo, AcceleratorSnapshot } from '../../types/ipc'
+import type {
+  AcceleratorInfo,
+  AcceleratorSnapshot
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
-export type { AcceleratorInfo, AcceleratorSnapshot } from '../../types/ipc'
+export type {
+  AcceleratorInfo,
+  AcceleratorSnapshot
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const DEVICE_LINE = /^Device:\s*(.+)$/
 const VRAM_LINE = /^Total VRAM\s+(\d+)\s*MB,\s*total RAM\s+(\d+)\s*MB/i

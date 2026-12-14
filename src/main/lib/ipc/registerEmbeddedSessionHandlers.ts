@@ -1,12 +1,17 @@
 import { app, ipcMain } from 'electron'
 
 import { findEntryByComfySender } from '../../host/registry'
-import type { ComfyDesktop2AuthState } from '../../../types/comfyDesktopBridge'
+import type { ComfyDesktop2AuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import { cloudAuthEvents } from '../cloudAuthEvents'
 import {
   billingHandoffForSender,
+  broadcastEmbeddedSessionChanged,
+  cloudLaunchAccountForSender,
+  cloudOriginForSender,
   EMBEDDED_SESSION_CHANNELS,
   isTrustedSender,
   partnerNodeTokenForSender,
+  signInForSender,
   stateForSender,
   switchWorkspaceForSender,
   workspaceTokenForSender
@@ -15,7 +20,12 @@ import { reportHostSignIn } from '../hostSignInTelemetry'
 import { signInToCloud, signOutOfCloud, switchCloudWorkspace } from './registerDevPlatformHandlers'
 
 export function registerEmbeddedSessionHandlers(): void {
+  cloudAuthEvents.on('profile-changed', broadcastEmbeddedSessionChanged)
+
   ipcMain.handle(EMBEDDED_SESSION_CHANNELS.getState, (event) => stateForSender(event))
+  ipcMain.handle(EMBEDDED_SESSION_CHANNELS.getCloudLaunchAccount, (event) =>
+    cloudLaunchAccountForSender(event)
+  )
 
   ipcMain.handle(EMBEDDED_SESSION_CHANNELS.getWorkspaceToken, (event, workspaceId: unknown) =>
     workspaceTokenForSender(event, workspaceId)
@@ -25,14 +35,13 @@ export function registerEmbeddedSessionHandlers(): void {
     partnerNodeTokenForSender(event, workspaceId)
   )
 
+  ipcMain.handle(EMBEDDED_SESSION_CHANNELS.getCloudOrigin, (event) => cloudOriginForSender(event))
+
   ipcMain.handle(
     EMBEDDED_SESSION_CHANNELS.requestSignIn,
     async (event): Promise<ComfyDesktop2AuthState> => {
       if ((await stateForSender(event)).status === 'disabled') return { status: 'disabled' }
-      return reportHostSignIn(async () => {
-        await signInToCloud()
-        return stateForSender(event)
-      })
+      return reportHostSignIn(() => signInForSender(event, signInToCloud))
     }
   )
 

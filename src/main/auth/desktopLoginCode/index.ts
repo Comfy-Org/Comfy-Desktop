@@ -27,7 +27,9 @@ import {
   emitSignInFailure,
   type HandleFirebasePopupOpts,
   isOnOrigin,
-  originOf
+  originOf,
+  SessionUnsavedError,
+  signsInWithoutReload
 } from '../firebaseBridge/flowShared'
 import {
   beginFirebaseSessionInjection,
@@ -143,6 +145,7 @@ export async function signInViaDesktopLoginCode(
           { code: grant.code, code_verifier: codeVerifier },
           { signal: controller.signal }
         )
+        if (exchange.status === 'cancelled') return 'handled'
         if (exchange.status === 'complete') customToken = exchange.custom_token
       } catch (err) {
         if (Date.now() < retryDeadlineMs && err instanceof DesktopLoginCodeError && err.retryable) {
@@ -180,9 +183,11 @@ export async function signInViaDesktopLoginCode(
       sessionInjection,
       sessionTargetOrigin,
       user,
-      firebaseConfig.apiKey
+      firebaseConfig.apiKey,
+      { signInWithoutReload: signsInWithoutReload(sessionTargetOrigin) }
     )
-    if (!injected) return 'handled'
+    if (injected === 'session_unsaved') throw new SessionUnsavedError()
+    if (injected !== 'injected') return 'handled'
     if (controller.signal.aborted) return 'handled'
     bindSignedInUser(user, comfyContents, { via: 'desktop_login_code' })
     restoreParentWindow(opts.parentWindow)

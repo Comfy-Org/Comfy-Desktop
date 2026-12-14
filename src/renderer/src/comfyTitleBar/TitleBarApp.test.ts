@@ -284,6 +284,70 @@ describe('TitleBarApp', () => {
     expect(wrapper.find('.title-install-pill').exists()).toBe(false)
   })
 
+  it('names the build next to Home, with a cloud icon for Comfy Cloud', async () => {
+    const { default: TitleBarApp } = await import('./TitleBarApp.vue')
+    const wrapper = mount(TitleBarApp)
+    await flushPromises()
+    bridgeState.titleChangedCallbacks.forEach((cb) => cb('Comfy Cloud'))
+    bridgeState.sourceCategoryChangedCallbacks.forEach((cb) => cb('cloud'))
+    await flushPromises()
+
+    const name = wrapper.get('[data-testid="title-build-name"]')
+    expect(name.text()).toContain('Comfy Cloud')
+    expect(name.find('svg').exists(), 'the build type icon shows').toBe(true)
+    expect(wrapper.find('.title-center').element.children.length).toBe(0)
+  })
+
+  it('shows no build name in a window without a build', async () => {
+    bridgeState = installMockBridge({ installationId: null })
+    const { default: TitleBarApp } = await import('./TitleBarApp.vue')
+    const wrapper = mount(TitleBarApp)
+    await flushPromises()
+    bridgeState.titleChangedCallbacks.forEach((cb) => cb('Comfy Desktop'))
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="title-build-name"]').exists()).toBe(false)
+  })
+
+  it('waits for the build name instead of painting a placeholder before it arrives', async () => {
+    const { default: TitleBarApp } = await import('./TitleBarApp.vue')
+    const wrapper = mount(TitleBarApp)
+    await flushPromises()
+    bridgeState.sourceCategoryChangedCallbacks.forEach((cb) => cb('cloud'))
+    await flushPromises()
+
+    expect(wrapper.find('.title-home-button').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="title-build-name"]').exists()).toBe(false)
+
+    bridgeState.titleChangedCallbacks.forEach((cb) => cb('Comfy Cloud'))
+    await flushPromises()
+    expect(wrapper.get('[data-testid="title-build-name"]').text()).toContain('Comfy Cloud')
+  })
+
+  it('shows no build name during the first-use consent lockdown', async () => {
+    const { default: TitleBarApp } = await import('./TitleBarApp.vue')
+    const wrapper = mount(TitleBarApp)
+    await flushPromises()
+    bridgeState.titleChangedCallbacks.forEach((cb) => cb('My build'))
+    bridgeState.firstUseModeChangedCallbacks.forEach((cb) => cb('consent-lockdown'))
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="title-build-name"]').exists()).toBe(false)
+  })
+
+  it('shows no build name while the Desktop window previews a build', async () => {
+    bridgeState = installMockBridge({ installationId: null })
+    const { default: TitleBarApp } = await import('./TitleBarApp.vue')
+    const wrapper = mount(TitleBarApp)
+    await flushPromises()
+    bridgeState.previewModeChangedCallbacks.forEach((cb) => cb(true))
+    bridgeState.titleChangedCallbacks.forEach((cb) => cb('Previewed build'))
+    bridgeState.sourceCategoryChangedCallbacks.forEach((cb) => cb('local'))
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="title-build-name"]').exists()).toBe(false)
+  })
+
   it('signals readiness so main can push initial state', async () => {
     const { default: TitleBarApp } = await import('./TitleBarApp.vue')
     mount(TitleBarApp)
@@ -477,7 +541,8 @@ describe('TitleBarApp', () => {
       const leading = wrapper.find('.title-cluster')
       const home = leading.find('.title-home-button')
       expect(home.exists()).toBe(true)
-      expect(home.text()).toBe('Home')
+      expect(home.text()).toBe('')
+      expect(home.attributes('aria-label')).toBe('Home')
       expect(leading.find(menuButton).exists()).toBe(false)
       expect(leading.find('.title-refresh-button').exists()).toBe(false)
 
@@ -1282,6 +1347,144 @@ describe('TitleBarApp', () => {
       expect(payload.title).toBe('The Asset library beta is off')
       expect(payload.title).not.toContain('is on')
       expect(payload.actionLabel).toBe('Settings')
+      wrapper.unmount()
+    })
+  })
+
+  describe('running apps', () => {
+    type RunningApp = { id: string; title: string }
+
+    function addRunningAppsBridge() {
+      const running = {
+        callbacks: [] as ((apps: { running: RunningApp[]; ready: RunningApp[] }) => void)[],
+        clicks: [] as unknown[]
+      }
+      Object.assign((window as unknown as { __comfyTitleBar: object }).__comfyTitleBar, {
+        onAppsRunningChanged: (
+          cb: (apps: { running: RunningApp[]; ready: RunningApp[] }) => void
+        ) => {
+          running.callbacks.push(cb)
+          return () => {}
+        },
+        clickRunningApps: (anchor: unknown) => running.clicks.push(anchor)
+      })
+      return running
+    }
+
+    it('shows nothing while no app is running', async () => {
+      addRunningAppsBridge()
+      const { default: TitleBarApp } = await import('./TitleBarApp.vue')
+      const wrapper = mount(TitleBarApp)
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="title-running-apps"]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('names the one running app just left of the bell, and opens it on click', async () => {
+      const running = addRunningAppsBridge()
+      const { default: TitleBarApp } = await import('./TitleBarApp.vue')
+      const wrapper = mount(TitleBarApp)
+      await flushPromises()
+
+      running.callbacks.forEach((cb) =>
+        cb({ running: [{ id: 'remove-background', title: 'Remove Background' }], ready: [] })
+      )
+      await flushPromises()
+      const indicator = wrapper.get('[data-testid="title-running-apps"]')
+
+      expect(indicator.text()).toBe('Remove Background')
+      expect(indicator.attributes('aria-label')).toBe('Open Remove Background')
+      expect(indicator.element.nextElementSibling?.classList).toContain('title-announcement-button')
+      await indicator.trigger('click')
+      expect(running.clicks).toHaveLength(1)
+      wrapper.unmount()
+    })
+
+    it('counts two or more running apps', async () => {
+      const running = addRunningAppsBridge()
+      const { default: TitleBarApp } = await import('./TitleBarApp.vue')
+      const wrapper = mount(TitleBarApp)
+      await flushPromises()
+
+      running.callbacks.forEach((cb) =>
+        cb({
+          running: [
+            { id: 'remove-background', title: 'Remove Background' },
+            { id: 'sdr-to-hdr', title: 'SDR to HDR' }
+          ],
+          ready: []
+        })
+      )
+      await flushPromises()
+      const indicator = wrapper.get('[data-testid="title-running-apps"]')
+
+      expect(indicator.text()).toBe('2 running')
+      expect(indicator.attributes('aria-label')).toBe('Show running apps')
+      wrapper.unmount()
+    })
+
+    it('keeps a done state after the run, with a dot instead of the spinner, and opens the app', async () => {
+      const running = addRunningAppsBridge()
+      const { default: TitleBarApp } = await import('./TitleBarApp.vue')
+      const wrapper = mount(TitleBarApp)
+      await flushPromises()
+
+      running.callbacks.forEach((cb) =>
+        cb({ running: [], ready: [{ id: 'remove-background', title: 'Remove Background' }] })
+      )
+      await flushPromises()
+      const indicator = wrapper.get('[data-testid="title-running-apps"]')
+
+      expect(indicator.text()).toBe('Remove Background is ready')
+      expect(indicator.get('[data-testid="title-ready-label"] .truncate').text()).toBe(
+        'Remove Background'
+      )
+      expect(
+        indicator.get('[data-testid="title-ready-dot"]').classes(),
+        'the dot follows the title bar text, which follows the ComfyUI theme'
+      ).toContain('bg-current')
+      expect(indicator.find('[data-testid="title-ready-dot"]').exists()).toBe(true)
+      expect(indicator.find('svg').exists()).toBe(false)
+      expect(indicator.attributes('aria-label')).toBe('Open Remove Background')
+      await indicator.trigger('click')
+      expect(running.clicks).toHaveLength(1)
+      wrapper.unmount()
+    })
+
+    it('says how many apps are ready, and shows the dot beside the spinner for a mix of running and ready apps', async () => {
+      const running = addRunningAppsBridge()
+      const { default: TitleBarApp } = await import('./TitleBarApp.vue')
+      const wrapper = mount(TitleBarApp)
+      await flushPromises()
+      const ready = [
+        { id: 'remove-background', title: 'Remove Background' },
+        { id: 'sdr-to-hdr', title: 'SDR to HDR' }
+      ]
+
+      running.callbacks.forEach((cb) => cb({ running: [], ready }))
+      await flushPromises()
+      expect(wrapper.get('[data-testid="title-running-apps"]').text()).toBe('2 apps are ready')
+      expect(wrapper.find('[data-testid="title-ready-dot"]').exists()).toBe(true)
+      expect(wrapper.get('[data-testid="title-running-apps"]').attributes('aria-label')).toBe(
+        'Show ready apps'
+      )
+
+      running.callbacks.forEach((cb) =>
+        cb({ running: [{ id: 'product-ads', title: 'Product Ads' }], ready })
+      )
+      await flushPromises()
+      const group = wrapper.get('[data-testid="title-running-apps"]')
+      expect(group.text()).toBe('3 apps')
+      expect(group.attributes('aria-label')).toBe('Show apps')
+      expect(group.find('svg').exists()).toBe(true)
+      expect(group.find('[data-testid="title-ready-dot"]').exists()).toBe(true)
+
+      running.callbacks.forEach((cb) =>
+        cb({ running: [{ id: 'product-ads', title: 'Product Ads' }], ready: [] })
+      )
+      await flushPromises()
+      expect(wrapper.find('[data-testid="title-ready-dot"]').exists()).toBe(false)
       wrapper.unmount()
     })
   })

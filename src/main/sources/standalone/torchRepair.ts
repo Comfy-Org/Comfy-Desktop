@@ -18,7 +18,7 @@ import { download } from '../../lib/download'
 import { extractNested as extract } from '../../lib/extract'
 import * as settings from '../../settings'
 import * as telemetry from '../../lib/telemetry'
-import { buildErrorFields } from '../../../shared/errorEvent'
+import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import type { InstallationRecord } from '../../installations'
 
 const EXPECTED_FAMILY: Record<string, string> = {

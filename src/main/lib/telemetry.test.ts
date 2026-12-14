@@ -4,13 +4,23 @@ import os from 'os'
 import path from 'path'
 import { EventEmitter } from 'events'
 import type { TelemetryValue } from './telemetry'
-import { DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST } from '../../shared/posthogConfig'
+import {
+  DEFAULT_POSTHOG_API_KEY,
+  DEFAULT_POSTHOG_HOST
+} from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
+import { installationSampleBucket } from './telemetryVolumePolicy'
+
+const electronAppMock = vi.hoisted(() => ({
+  on: vi.fn<(event: string, listener: (event: Electron.Event) => void) => void>(),
+  quit: vi.fn()
+}))
 
 vi.mock('electron', () => ({
   app: {
     getPath: () => path.join(os.tmpdir(), 'launcher-test'),
     isPackaged: true,
-    on: () => {}
+    on: electronAppMock.on,
+    quit: electronAppMock.quit
   },
   BrowserWindow: { getAllWindows: () => [] }
 }))
@@ -19,6 +29,7 @@ function makeStubWebContents(): {
   wc: Electron.WebContents
   sends: { channel: string; data: unknown }[]
   destroy: () => void
+  emit: (event: 'did-start-loading' | 'did-finish-load' | 'render-process-gone') => void
 } {
   const sends: { channel: string; data: unknown }[] = []
   let destroyed = false
@@ -28,6 +39,9 @@ function makeStubWebContents(): {
     send: (channel: string, data: unknown) => sends.push({ channel, data }),
     once: (event: string, cb: () => void) => {
       ee.once(event, cb)
+    },
+    on: (event: string, cb: () => void) => {
+      ee.on(event, cb)
     }
   } as unknown as Electron.WebContents
   return {
@@ -36,8 +50,16 @@ function makeStubWebContents(): {
     destroy: () => {
       destroyed = true
       ee.emit('destroyed')
+    },
+    emit: (event) => {
+      ee.emit(event)
     }
   }
+}
+
+function registerReadyRelayTarget(wc: Electron.WebContents): void {
+  telemetry.registerTelemetryRelayTarget(wc)
+  telemetry.markTelemetryRelayTargetReady(wc)
 }
 
 interface CapturedCall {
@@ -77,6 +99,7 @@ const posthogConstructorCalls: Array<{ apiKey: string; options: Record<string, u
 
 interface MockPostHogClient {
   shutdownCalls: number
+  shutdown(): Promise<void>
   emitError(error: Error): void
 }
 const posthogInstances: MockPostHogClient[] = []
@@ -294,6 +317,8 @@ interface SetupTelemetryOptions {
 }
 
 type PostHogEnvName =
+  | 'E2E'
+  | 'E2E_POSTHOG_PORT'
   | 'POSTHOG_API_KEY'
   | 'POSTHOG_HOST'
   | 'POSTHOG_ENABLED'
@@ -304,6 +329,8 @@ type PostHogEnvName =
   | 'POSTHOG_EXCEPTIONS'
 
 const postHogEnvNames: PostHogEnvName[] = [
+  'E2E',
+  'E2E_POSTHOG_PORT',
   'POSTHOG_API_KEY',
   'POSTHOG_HOST',
   'POSTHOG_ENABLED',
@@ -348,10 +375,10 @@ function setupTelemetry(options: SetupTelemetryOptions = {}): void {
     else process.env[name] = value
   }
   telemetry._resetForTest()
-  telemetry._resetTelemetryRelayTargets()
   telemetry.initTelemetry({ appVersion, appEnv, isPackaged })
   if (consent) telemetry.setConsentState(consent)
   if (bind) bindTestAnonymous(bind)
+  telemetry._resetTelemetryRelayTargets()
   telemetry._test_resetVolumeGuards()
 }
 
@@ -439,24 +466,21 @@ describe('telemetry default event properties', () => {
     expect(started?.properties).toMatchObject({ sac_state: 'on' })
   })
 
-  it('carries apps_enabled on session.started when boot passes it in', () => {
+  it('carries prior_session_unclean on session.started when boot passes it in', () => {
     setupTelemetry({ consent: null, bind: null })
     telemetry._resetForTest()
     telemetry.initTelemetry({
       appVersion: '0.0.0',
       appEnv: 'test',
       isPackaged: true,
-      sessionStartProps: { prior_session_unclean: false, apps_enabled: true }
+      sessionStartProps: { prior_session_unclean: true }
     })
     telemetry.setConsentState('granted')
     bindTestAnonymous('boot-id')
 
     const started = captured.filter((c) => c.event === 'comfy.desktop.session.started')
     expect(started).toHaveLength(1)
-    expect(started[0]?.properties).toMatchObject({
-      apps_enabled: true,
-      prior_session_unclean: false
-    })
+    expect(started[0]?.properties).toMatchObject({ prior_session_unclean: true })
   })
 
   it('adds sac_state to every capture once read, keeping installation_id', () => {
@@ -576,6 +600,55 @@ describe('telemetry default event properties', () => {
   })
 })
 
+describe('telemetry volume policy', () => {
+  const SAMPLED_EVENT = 'comfy.desktop.comfyui.assets.seeder.scan_completed'
+  const candidates = Array.from({ length: 200 }, (_, index) => `volume-install-${index}`)
+  const sampledIn = candidates.find((id) => installationSampleBucket(id) < 0.025)!
+  const sampledOut = candidates.find((id) => installationSampleBucket(id) >= 0.025)!
+
+  it('never sends a dropped event', () => {
+    setupTelemetry({ bind: sampledIn })
+    captured.length = 0
+
+    expect(telemetry.capture('billing.capability_read.succeeded', {})).toBe(false)
+    telemetry.emit('app:named_values_shadow_diff_mismatch', {})
+
+    expect(captured).toEqual([])
+  })
+
+  it('sends a sampled event from a sampled-in installation with its sample rate', () => {
+    setupTelemetry({ bind: sampledIn })
+    captured.length = 0
+
+    expect(telemetry.capture(SAMPLED_EVENT, { elapsed_ms: 12 })).toBe(true)
+
+    expect(captured).toHaveLength(1)
+    expect(captured[0]!.properties).toMatchObject({
+      elapsed_ms: 12,
+      telemetry_sample_rate: 0.025,
+      installation_id: sampledIn
+    })
+  })
+
+  it('drops a sampled event from a sampled-out installation without spending its rate budget', () => {
+    setupTelemetry({ bind: sampledOut })
+    captured.length = 0
+
+    for (let i = 0; i < 100; i++) telemetry.capture(SAMPLED_EVENT, {})
+
+    expect(captured).toEqual([])
+  })
+
+  it('leaves events outside the policy without a sample rate', () => {
+    setupTelemetry({ bind: sampledOut })
+    captured.length = 0
+
+    telemetry.capture('comfy.desktop.test.event', {})
+
+    expect(captured[0]!.properties).not.toHaveProperty('telemetry_sample_rate')
+  })
+})
+
 describe('telemetry PostHog client options', () => {
   function constructorOptions(): Record<string, unknown> {
     expect(posthogConstructorCalls).toHaveLength(1)
@@ -683,6 +756,69 @@ describe('telemetry PostHog client options', () => {
     expect(posthogConstructorCalls[0]).toMatchObject({
       apiKey: 'scoped-key',
       options: { host: 'https://scoped-posthog.example' }
+    })
+  })
+
+  it('routes unpackaged E2E telemetry to the dedicated loopback collector', () => {
+    setupTelemetry({
+      isPackaged: false,
+      env: {
+        E2E: '1',
+        E2E_POSTHOG_PORT: '4321',
+        COMFY_DESKTOP_POSTHOG_HOST: 'https://configured-posthog.example'
+      }
+    })
+
+    telemetry.capture('comfy.desktop.sidebar.page_opened', { from_page: 'home', page: 'apps' })
+
+    expect(posthogConstructorCalls[0]).toMatchObject({
+      apiKey: 'phc_desktop_e2e',
+      options: { host: 'http://127.0.0.1:4321' }
+    })
+    expect(captured.some((call) => call.event === 'comfy.desktop.sidebar.page_opened')).toBe(true)
+  })
+
+  it.each([
+    ['without a dedicated port', '1', undefined],
+    ['outside E2E', undefined, '4321'],
+    ['when E2E is not exactly 1', 'true', '4321'],
+    ['with a URL in the port field', '1', 'http://127.0.0.1:4321'],
+    ['with a fractional port', '1', '4321.5'],
+    ['with port zero', '1', '0'],
+    ['with a port above 65535', '1', '65536']
+  ])('suppresses unpackaged emission %s', (_title, e2e, port) => {
+    setupTelemetry({
+      isPackaged: false,
+      env: {
+        E2E: e2e,
+        E2E_POSTHOG_PORT: port,
+        COMFY_DESKTOP_POSTHOG_HOST: 'http://127.0.0.1:4321'
+      }
+    })
+
+    telemetry.capture('comfy.desktop.sidebar.page_opened', { from_page: 'home', page: 'apps' })
+
+    expect(captured.some((call) => call.event === 'comfy.desktop.sidebar.page_opened')).toBe(false)
+  })
+
+  it('ignores the E2E collector port in packaged builds', () => {
+    setupTelemetry({ env: { E2E: '1', E2E_POSTHOG_PORT: '4321' } })
+
+    expect(posthogConstructorCalls[0]).toMatchObject({
+      apiKey: 'test-key',
+      options: { host: DEFAULT_POSTHOG_HOST }
+    })
+  })
+
+  it('reaches the E2E loopback collector even when PostHog is disabled for development', () => {
+    setupTelemetry({
+      isPackaged: false,
+      env: { E2E: '1', E2E_POSTHOG_PORT: '4321', COMFY_DESKTOP_POSTHOG_ENABLED: '0' }
+    })
+
+    expect(posthogConstructorCalls[0]).toMatchObject({
+      apiKey: 'phc_desktop_e2e',
+      options: { host: 'http://127.0.0.1:4321' }
     })
   })
 
@@ -919,6 +1055,34 @@ describe('ops-flag person targeting', () => {
       expect(lastPersonProperties()).toEqual({ ...BASE_PROPS, sac_state: 'on' })
     }
   )
+
+  it.each([
+    [true, 'on'],
+    [false, 'off']
+  ] as const)(
+    'sends beta_features with beta %s, with or without consent',
+    async (enabled, value) => {
+      for (const consent of ['granted', 'denied', null] as const) {
+        setupTelemetry({ consent })
+        telemetry.setFlagEvaluationBetaFeatures(enabled)
+
+        await evaluate()
+
+        expect(lastPersonProperties(), `consent ${consent}`).toEqual({
+          ...BASE_PROPS,
+          beta_features: value
+        })
+      }
+    }
+  )
+
+  it('sends no beta_features before the setting has been read', async () => {
+    setupTelemetry({ consent: 'granted' })
+
+    await evaluate()
+
+    expect(lastPersonProperties()).not.toHaveProperty('beta_features')
+  })
 
   it('sends no sac_state before it has been read', async () => {
     setupTelemetry({ consent: 'granted' })
@@ -1618,6 +1782,88 @@ describe('telemetry.captureInstallCompleted', () => {
     telemetry.captureInstallCompleted({ installationId: 'i1', method: 'manual', express: false })
     expect(captured).toHaveLength(0)
   })
+
+  it('mirrors install.completed to Datadog so on-call has the install success count', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    telemetry.captureInstallCompleted({ installationId: 'i1', method: 'manual', express: false })
+
+    expect(target.sends).toHaveLength(1)
+    expect(target.sends[0]!.data).toMatchObject({
+      event: 'comfy.desktop.install.completed',
+      context: { installation_id: 'i1', method: 'manual', express: false }
+    })
+  })
+})
+
+describe('telemetry health denominators and startup events', () => {
+  beforeEach(() => {
+    setupTelemetry({ bind: null })
+    captured.length = 0
+  })
+
+  it('mirrors session.started to Datadog once a relay target is ready', () => {
+    bindTestAnonymous('session-id')
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    const started = target.sends.filter(
+      (send) => (send.data as { event?: string }).event === 'comfy.desktop.session.started'
+    )
+    expect(started).toHaveLength(1)
+  })
+
+  it('sends a staged startup event to PostHog and Datadog once identity is bound', () => {
+    telemetry.stageStartupEvent('comfy.desktop.app.unclean_exit', { previous_run_age_s: 60 })
+    expect(captured.some((c) => c.event === 'comfy.desktop.app.unclean_exit')).toBe(false)
+
+    bindTestAnonymous('startup-id')
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    expect(
+      captured.find((c) => c.event === 'comfy.desktop.app.unclean_exit')?.properties
+    ).toMatchObject({ previous_run_age_s: 60 })
+    expect(
+      target.sends.some(
+        (send) => (send.data as { event?: string }).event === 'comfy.desktop.app.unclean_exit'
+      )
+    ).toBe(true)
+  })
+
+  it('holds a staged startup event while consent is undecided and sends it once granted', () => {
+    telemetry.setConsentState('undecided')
+    bindTestAnonymous('undecided-id')
+    telemetry.stageStartupEvent('comfy.desktop.app.crash_dumps_found', { crash_dump_count: 2 })
+    expect(captured.some((c) => c.event === 'comfy.desktop.app.crash_dumps_found')).toBe(false)
+
+    telemetry.setConsentState('granted')
+
+    expect(captured.filter((c) => c.event === 'comfy.desktop.app.crash_dumps_found')).toHaveLength(
+      1
+    )
+  })
+
+  it('discards a staged startup event when consent is denied', () => {
+    telemetry.setConsentState('undecided')
+    bindTestAnonymous('denied-id')
+    telemetry.stageStartupEvent('comfy.desktop.app.unclean_exit', {})
+
+    telemetry.setConsentState('denied')
+    telemetry.setConsentState('granted')
+
+    expect(captured.some((c) => c.event === 'comfy.desktop.app.unclean_exit')).toBe(false)
+  })
+
+  it('does not stage a startup event after consent is denied', () => {
+    telemetry.setConsentState('denied')
+    telemetry.stageStartupEvent('comfy.desktop.app.unclean_exit', {})
+    telemetry.setConsentState('granted')
+    bindTestAnonymous('late-id')
+
+    expect(captured.some((c) => c.event === 'comfy.desktop.app.unclean_exit')).toBe(false)
+  })
 })
 
 describe('telemetry.trackedStep', () => {
@@ -1879,6 +2125,10 @@ describe('telemetry.sendSurveyResponse', () => {
     '$survey_response_question-id': 'An app that colors line art'
   }
 
+  function surveyAnswer(answer: string): Record<string, string> {
+    return { $survey_id: 'survey-id', '$survey_response_question-id': answer }
+  }
+
   beforeEach(() => {
     setupTelemetry({ consent: null, bind: null })
   })
@@ -1891,11 +2141,7 @@ describe('telemetry.sendSurveyResponse', () => {
       captured.length = 0
 
       telemetry.capture('comfy.desktop.session.started', {})
-      const sent = await telemetry.sendSurveyResponse(
-        'survey-id',
-        'question-id',
-        'An app that colors line art'
-      )
+      const sent = await telemetry.sendSurveyResponse(SURVEY_KEYS)
 
       expect(sent).toBe(true)
       expect(captured.map((c) => c.event)).toEqual(['survey sent'])
@@ -1915,22 +2161,10 @@ describe('telemetry.sendSurveyResponse', () => {
     expect(captured).toHaveLength(0)
   })
 
-  it('cuts a long answer to 2048 characters', async () => {
-    telemetry.setConsentState('granted')
-    bindTestAnonymous('test-distinct-id')
-    captured.length = 0
-
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'x'.repeat(3000))).toBe(
-      true
-    )
-
-    expect(captured[0]?.properties?.['$survey_response_question-id']).toBe('x'.repeat(2048))
-  })
-
   it('returns false and sends nothing when PostHog is turned off', async () => {
     setupTelemetry({ consent: 'granted', env: { COMFY_DESKTOP_POSTHOG_ENABLED: '0' } })
 
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(false)
     expect(posthogConstructorCalls).toHaveLength(0)
     expect(captured).toHaveLength(0)
   })
@@ -1938,7 +2172,7 @@ describe('telemetry.sendSurveyResponse', () => {
   it('returns false and sends nothing without a distinct id', async () => {
     telemetry.setConsentState('granted')
 
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(false)
     expect(captured).toHaveLength(0)
   })
 
@@ -1948,7 +2182,7 @@ describe('telemetry.sendSurveyResponse', () => {
     captured.length = 0
     posthogClientMock.immediateCaptureOutcome = 'rejected'
 
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(false)
     expect(captured).toHaveLength(0)
   })
 
@@ -1958,10 +2192,10 @@ describe('telemetry.sendSurveyResponse', () => {
     captured.length = 0
     posthogClientMock.immediateCaptureOutcome = 'reported-error'
 
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(false)
 
     posthogClientMock.immediateCaptureOutcome = 'sent'
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(true)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(true)
   })
 
   it('stops sending once the answer hits the per-event rate limit', async () => {
@@ -1970,12 +2204,10 @@ describe('telemetry.sendSurveyResponse', () => {
     captured.length = 0
 
     for (let i = 0; i < 60; i++) {
-      expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', `An app ${i}`)).toBe(
-        true
-      )
+      expect(await telemetry.sendSurveyResponse(surveyAnswer(`An app ${i}`))).toBe(true)
     }
 
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'One more')).toBe(false)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('One more'))).toBe(false)
     expect(captured.filter((c) => c.event === 'survey sent')).toHaveLength(60)
     expect(captured.map((c) => c.event)).not.toContain('comfy.desktop.telemetry.rate_limited')
   })
@@ -1987,7 +2219,7 @@ describe('telemetry.sendSurveyResponse', () => {
     telemetry.applyFirebasePendingConsensus()
     captured.length = 0
 
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(false)
 
     telemetry.releaseFirebasePendingConsensus()
     expect(captured.filter((c) => c.event === 'survey sent')).toHaveLength(0)
@@ -2000,8 +2232,8 @@ describe('telemetry.sendSurveyResponse', () => {
     captured.length = 0
     posthogClientMock.immediateCaptureOutcome = 'deferred'
 
-    const first = telemetry.sendSurveyResponse('survey-id', 'question-id', 'First app')
-    const second = telemetry.sendSurveyResponse('survey-id', 'question-id', 'Second app')
+    const first = telemetry.sendSurveyResponse(surveyAnswer('First app'))
+    const second = telemetry.sendSurveyResponse(surveyAnswer('Second app'))
     await vi.waitFor(() => expect(pendingImmediateCaptures).toHaveLength(1))
     telemetry.applyFirebasePendingConsensus()
     pendingImmediateCaptures[0]!.accept()
@@ -2023,8 +2255,8 @@ describe('telemetry.sendSurveyResponse', () => {
     captured.length = 0
     posthogClientMock.immediateCaptureOutcome = 'deferred'
 
-    const first = telemetry.sendSurveyResponse('survey-id', 'question-id', 'First app')
-    const second = telemetry.sendSurveyResponse('survey-id', 'question-id', 'Second app')
+    const first = telemetry.sendSurveyResponse(surveyAnswer('First app'))
+    const second = telemetry.sendSurveyResponse(surveyAnswer('Second app'))
     await vi.waitFor(() => expect(pendingImmediateCaptures).toHaveLength(1))
     telemetry.applyFirebasePendingConsensus()
     telemetry.applyFirebaseUserConsensus('user-b')
@@ -2045,8 +2277,8 @@ describe('telemetry.sendSurveyResponse', () => {
     bindTestAnonymous('test-distinct-id')
     expect(posthogInstances).toHaveLength(1)
 
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(true)
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'Another app')).toBe(true)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(true)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('Another app'))).toBe(true)
 
     expect(posthogInstances).toHaveLength(2)
     expect(posthogConstructorCalls[1]).toEqual({
@@ -2060,7 +2292,7 @@ describe('telemetry.sendSurveyResponse', () => {
     bindTestAnonymous('test-distinct-id')
     posthogClientMock.immediateCaptureOutcome = 'deferred'
 
-    const result = telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')
+    const result = telemetry.sendSurveyResponse(surveyAnswer('An app'))
     await vi.waitFor(() => expect(pendingImmediateCaptures).toHaveLength(1))
     posthogInstances[0]!.emitError(new Error('flag request failed'))
     pendingImmediateCaptures[0]!.accept()
@@ -2074,8 +2306,8 @@ describe('telemetry.sendSurveyResponse', () => {
     captured.length = 0
     posthogClientMock.immediateCaptureOutcome = 'deferred'
 
-    const first = telemetry.sendSurveyResponse('survey-id', 'question-id', 'First app')
-    const second = telemetry.sendSurveyResponse('survey-id', 'question-id', 'Second app')
+    const first = telemetry.sendSurveyResponse(surveyAnswer('First app'))
+    const second = telemetry.sendSurveyResponse(surveyAnswer('Second app'))
     await vi.waitFor(() => expect(pendingImmediateCaptures).toHaveLength(1))
     await new Promise<void>((resolve) => setImmediate(resolve))
     expect(pendingImmediateCaptures).toHaveLength(1)
@@ -2097,13 +2329,42 @@ describe('telemetry.sendSurveyResponse', () => {
   it('shuts the survey client down with the main client', async () => {
     telemetry.setConsentState('denied')
     bindTestAnonymous('test-distinct-id')
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(true)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(true)
 
     await telemetry.shutdown('quit')
 
     expect(posthogInstances.map((instance) => instance.shutdownCalls)).toEqual([1, 1])
-    expect(await telemetry.sendSurveyResponse('survey-id', 'question-id', 'An app')).toBe(false)
+    expect(await telemetry.sendSurveyResponse(surveyAnswer('An app'))).toBe(false)
   })
+})
+
+it('holds repeated quit requests until telemetry finishes draining', async () => {
+  setupTelemetry({ consent: 'granted', bind: 'test-distinct-id' })
+  const drain = Promise.withResolvers<void>()
+  const shutdown = vi.spyOn(posthogInstances[0]!, 'shutdown').mockReturnValueOnce(drain.promise)
+  telemetry.installAppHooks()
+  const beforeQuit = electronAppMock.on.mock.calls.find(([event]) => event === 'before-quit')?.[1]
+  if (!beforeQuit) throw new Error('Telemetry did not register a before-quit listener')
+
+  const quit = { preventDefault: vi.fn() } as unknown as Electron.Event
+  const repeatedQuit = { preventDefault: vi.fn() } as unknown as Electron.Event
+  const resumedQuit = { preventDefault: vi.fn() } as unknown as Electron.Event
+  try {
+    beforeQuit(quit)
+    await vi.waitFor(() => expect(shutdown).toHaveBeenCalledOnce())
+    beforeQuit(repeatedQuit)
+
+    expect(quit.preventDefault).toHaveBeenCalledOnce()
+    expect(repeatedQuit.preventDefault).toHaveBeenCalledOnce()
+    expect(electronAppMock.quit).not.toHaveBeenCalled()
+  } finally {
+    drain.resolve()
+    await vi.waitFor(() => expect(electronAppMock.quit).toHaveBeenCalledOnce())
+  }
+
+  beforeQuit(resumedQuit)
+  expect(resumedQuit.preventDefault).not.toHaveBeenCalled()
+  expect(captured.filter(({ event }) => event === 'comfy.desktop.session.ended')).toHaveLength(1)
 })
 
 describe('telemetry pre-consent person properties', () => {
@@ -2172,6 +2433,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
   beforeEach(() => {
     setupTelemetry({ bind: null })
     telemetry.bindAnonymousId('anonymous-start', 'installation-id-fake')
+    telemetry._resetTelemetryRelayTargets()
   })
 
   it('identifies Firebase UID with the active W/D and deferred person properties', () => {
@@ -2455,7 +2717,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
 
   it('defers emit() renderer forwarding with the quarantined write until it ships', () => {
     const { wc, sends } = makeStubWebContents()
-    telemetry.registerTelemetryRelayTarget(wc)
+    registerReadyRelayTarget(wc)
     telemetry.applyFirebaseUserConsensus('user-123')
     captured.length = 0
 
@@ -2471,7 +2733,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
 
   it('drops the deferred Datadog mirror when a quarantined exception is discarded', () => {
     const { wc, sends } = makeStubWebContents()
-    telemetry.registerTelemetryRelayTarget(wc)
+    registerReadyRelayTarget(wc)
     telemetry.applyFirebaseUserConsensus('user-a')
     captured.length = 0
     exceptions.length = 0
@@ -2719,11 +2981,11 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     captured.length = 0
   })
 
-  it('forwards to every registered relay target with mainAlreadyCaptured=true', () => {
+  it('forwards each action to exactly one ready relay target with mainAlreadyCaptured=true', () => {
     const a = makeStubWebContents()
     const b = makeStubWebContents()
-    telemetry.registerTelemetryRelayTarget(a.wc)
-    telemetry.registerTelemetryRelayTarget(b.wc)
+    registerReadyRelayTarget(a.wc)
+    registerReadyRelayTarget(b.wc)
 
     telemetry.forwardToRenderer('comfy.desktop.execution.error', { foo: 'bar' })
 
@@ -2736,15 +2998,213 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
         mainAlreadyCaptured: true
       }
     })
+    expect(b.sends).toHaveLength(0)
+  })
+
+  it('forwards each exception to exactly one ready relay target', () => {
+    const a = makeStubWebContents()
+    const b = makeStubWebContents()
+    registerReadyRelayTarget(a.wc)
+    registerReadyRelayTarget(b.wc)
+
+    telemetry.forwardExceptionToRenderer({ origin: 'main-process' }, new Error('boom'))
+
+    expect(a.sends.map((send) => send.channel)).toEqual(['dd-error'])
+    expect(b.sends).toHaveLength(0)
+  })
+
+  it('moves to the next ready relay target when the current one is destroyed', () => {
+    const a = makeStubWebContents()
+    const b = makeStubWebContents()
+    registerReadyRelayTarget(a.wc)
+    registerReadyRelayTarget(b.wc)
+
+    a.destroy()
+    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+
     expect(b.sends).toHaveLength(1)
-    expect(b.sends[0]).toMatchObject({
-      data: { mainAlreadyCaptured: true }
+  })
+
+  it('holds forwarded signals until a registered relay target reports ready, then sends them in order', () => {
+    const target = makeStubWebContents()
+    telemetry.registerTelemetryRelayTarget(target.wc)
+
+    telemetry.forwardToRenderer('comfy.desktop.execution.error', { i: 1 })
+    telemetry.forwardExceptionToRenderer({ origin: 'main-process' }, new Error('early crash'))
+    expect(target.sends).toHaveLength(0)
+    expect(telemetry._relayBufferLength()).toBe(2)
+
+    expect(telemetry.markTelemetryRelayTargetReady(target.wc)).toBe(true)
+
+    expect(target.sends.map((send) => send.channel)).toEqual([
+      'telemetry-action-from-main',
+      'dd-error'
+    ])
+    expect(telemetry._relayBufferLength()).toBe(0)
+  })
+
+  it('holds Run vitals for their own title bar while other title bars are ready', () => {
+    const target = makeStubWebContents()
+    const other = makeStubWebContents()
+    telemetry.setConsentState('granted')
+    telemetry.registerTelemetryRelayTarget(target.wc)
+    registerReadyRelayTarget(other.wc)
+
+    const started = 'app:workflow_run_image_output_started'
+    const resolved = 'app:workflow_run_image_output_resolved'
+    telemetry.relayRunImageOutput(target.wc, started, { duration_ms: 1 })
+    telemetry.relayRunImageOutput(target.wc, resolved, { duration_ms: 30 })
+    telemetry.forwardToRenderer('comfy.desktop.execution.error')
+
+    expect(target.sends).toEqual([])
+    expect(other.sends).toHaveLength(1)
+
+    expect(telemetry.markTelemetryRelayTargetReady(target.wc)).toBe(true)
+    expect(target.sends).toEqual([
+      {
+        channel: 'telemetry-action-from-main',
+        data: { event: started, context: { duration_ms: 1 }, mainAlreadyCaptured: true }
+      },
+      {
+        channel: 'telemetry-action-from-main',
+        data: { event: resolved, context: { duration_ms: 30 }, mainAlreadyCaptured: true }
+      }
+    ])
+    expect(other.sends).toHaveLength(1)
+  })
+
+  it('discards held Run vitals when consent is revoked or the originating title bar closes', () => {
+    const revoked = makeStubWebContents()
+    const closed = makeStubWebContents()
+    const event = 'app:workflow_run_image_output_started'
+    telemetry.setConsentState('granted')
+    telemetry.registerTelemetryRelayTarget(revoked.wc)
+    telemetry.relayRunImageOutput(revoked.wc, event, {})
+    telemetry.setConsentState('denied')
+    telemetry.setConsentState('granted')
+    telemetry.markTelemetryRelayTargetReady(revoked.wc)
+
+    telemetry.registerTelemetryRelayTarget(closed.wc)
+    telemetry.relayRunImageOutput(closed.wc, event, {})
+    telemetry.unregisterTelemetryRelayTarget(closed.wc)
+    registerReadyRelayTarget(closed.wc)
+
+    expect(revoked.sends).toEqual([])
+    expect(closed.sends).toEqual([])
+  })
+
+  it('holds forwarded signals while no relay target is registered at all', () => {
+    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+    expect(telemetry._relayBufferLength()).toBe(1)
+
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    expect(target.sends).toHaveLength(1)
+  })
+
+  it('ignores a ready report from a WebContents that is not a registered relay target', () => {
+    const stranger = makeStubWebContents()
+    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+
+    expect(telemetry.markTelemetryRelayTargetReady(stranger.wc)).toBe(false)
+
+    expect(stranger.sends).toHaveLength(0)
+    expect(telemetry._relayBufferLength()).toBe(1)
+  })
+
+  it('keeps only the newest signals past the buffer cap and reports how many were dropped', () => {
+    for (let i = 0; i < telemetry.RELAY_BUFFER_CAP + 5; i++) {
+      telemetry.forwardExceptionToRenderer({ origin: 'main-process' }, new Error(`e${i}`))
+    }
+    expect(telemetry._relayBufferLength()).toBe(telemetry.RELAY_BUFFER_CAP)
+
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    const errors = target.sends.filter((send) => send.channel === 'dd-error')
+    expect(errors).toHaveLength(telemetry.RELAY_BUFFER_CAP)
+    expect((errors[0]!.data as { message: string }).message).toBe('e5')
+    const dropped = target.sends.filter(
+      (send) => (send.data as { event?: string }).event === 'comfy.desktop.telemetry.relay_dropped'
+    )
+    expect(dropped).toHaveLength(1)
+    expect(dropped[0]!.data).toMatchObject({
+      context: { dropped_count: 5, buffer_cap: telemetry.RELAY_BUFFER_CAP }
     })
+    expect(captured.map((call) => call.event)).toContain('comfy.desktop.telemetry.relay_dropped')
+  })
+
+  it('never lets a new signal overtake older held ones after a failed send', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+    const realSend = target.wc.send.bind(target.wc)
+    let failNext = true
+    target.wc.send = ((channel: string, data: unknown) => {
+      if (failNext) {
+        failNext = false
+        throw new Error('ipc closed')
+      }
+      realSend(channel, data)
+    }) as typeof target.wc.send
+
+    telemetry.forwardToRenderer('comfy.desktop.execution.error', { i: 1 })
+    expect(target.sends).toHaveLength(0)
+    expect(telemetry._relayBufferLength()).toBe(1)
+
+    telemetry.forwardToRenderer('comfy.desktop.execution.error', { i: 2 })
+
+    expect(target.sends.map((send) => (send.data as { context: { i: number } }).context.i)).toEqual(
+      [1, 2]
+    )
+    expect(telemetry._relayBufferLength()).toBe(0)
+  })
+
+  it('keeps the drop count while the warning cannot be admitted, then reports it once', () => {
+    telemetry.applyFirebaseUserConsensus('user-123')
+    for (let i = 0; i < telemetry.RELAY_BUFFER_CAP + 3; i++) {
+      telemetry.forwardExceptionToRenderer({ origin: 'main-process' }, new Error(`e${i}`))
+    }
+    telemetry.applyFirebasePendingConsensus()
+    captured.length = 0
+
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+    const droppedSends = (): { channel: string; data: unknown }[] =>
+      target.sends.filter(
+        (send) =>
+          (send.data as { event?: string }).event === 'comfy.desktop.telemetry.relay_dropped'
+      )
+    expect(droppedSends()).toHaveLength(0)
+    expect(captured.map((call) => call.event)).not.toContain(
+      'comfy.desktop.telemetry.relay_dropped'
+    )
+
+    telemetry.releaseFirebasePendingConsensus()
+    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+
+    expect(droppedSends()).toHaveLength(1)
+    expect(droppedSends()[0]!.data).toMatchObject({
+      context: { dropped_count: 3, buffer_cap: telemetry.RELAY_BUFFER_CAP }
+    })
+    expect(
+      captured.filter((call) => call.event === 'comfy.desktop.telemetry.relay_dropped')
+    ).toHaveLength(1)
+  })
+
+  it('discards held signals when consent is denied', () => {
+    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+    expect(telemetry._relayBufferLength()).toBe(1)
+
+    telemetry.setConsentState('denied')
+
+    expect(telemetry._relayBufferLength()).toBe(0)
   })
 
   it('forwards a bare notice to Datadog when no error is supplied', () => {
     const target = makeStubWebContents()
-    telemetry.registerTelemetryRelayTarget(target.wc)
+    registerReadyRelayTarget(target.wc)
 
     telemetry.forwardExceptionToRenderer({
       origin: 'renderer',
@@ -2773,7 +3233,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('forwards the scrubbed message, stack and error_type so a monitor can tell failures apart', () => {
     const target = makeStubWebContents()
-    telemetry.registerTelemetryRelayTarget(target.wc)
+    registerReadyRelayTarget(target.wc)
     const scrubbed = new Error('workspace auth gate failed to initialise')
     scrubbed.stack = 'Error: workspace auth gate failed to initialise\n at gate.ts:1:1'
 
@@ -2802,10 +3262,283 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(forwardedContext).not.toHaveProperty('error_message')
   })
 
+  it('forwards stack frame paths as file URLs so Datadog can read every frame', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+    const crash = new Error("Cannot read properties of undefined (reading 'isDestroyed')")
+    crash.stack = [
+      "TypeError: Cannot read properties of undefined (reading 'isDestroyed')",
+      '    at WebContents.onCrash (C:\\Users\\[REDACTED]\\AppData\\Local\\Programs\\Comfy Desktop\\resources\\app.asar\\out\\main\\index.js:33813:4)'
+    ].join('\n')
+
+    telemetry.forwardExceptionToRenderer(
+      { origin: 'main-process', source: 'main-uncaught-exception' },
+      crash
+    )
+
+    expect((target.sends[0]!.data as Record<string, unknown>)['stack']).toBe(
+      [
+        "TypeError: Cannot read properties of undefined (reading 'isDestroyed')",
+        '    at WebContents.onCrash (file:///C:/Users/%5BREDACTED%5D/AppData/Local/Programs/Comfy%20Desktop/resources/app.asar/out/main/index.js:33813:4)'
+      ].join('\n')
+    )
+  })
+
+  it('forwards short snake_case code and outcome tokens so rejected edits can be told apart', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'error_applying_agent_widget_edit',
+        code: 'opaque_widgets',
+        outcome: 'host_rejected'
+      },
+      new Error('error_applying_agent_widget_edit')
+    )
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'error_applying_agent_widget_edit',
+          code: 'opaque_widgets',
+          outcome: 'host_rejected'
+        }
+      }
+    })
+  })
+
+  it('forwards the frontend credential_rail and failure_code tokens on a captured renderer exception', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'agent_consent_setting_load_failure',
+        credential_rail: 'workspace_token',
+        failure_code: 'session_revoked'
+      },
+      new Error('Comfy account authentication is required')
+    )
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'agent_consent_setting_load_failure',
+          credential_rail: 'workspace_token',
+          failure_code: 'session_revoked'
+        }
+      }
+    })
+  })
+
+  it('forwards the frontend surface and frontend_version and drops malformed ones', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'agent_crdt_widget_owner_unresolved',
+        surface: 'agent',
+        frontend_version: '1.61.13+abc123'
+      },
+      new Error('widget owner unresolved')
+    )
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      surface: 'Agent Panel',
+      frontend_version: '1.61.13 (local build)'
+    })
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'agent_crdt_widget_owner_unresolved',
+          surface: 'agent',
+          frontend_version: '1.61.13+abc123'
+        }
+      }
+    })
+    const rejected = (target.sends[1]!.data as Record<string, unknown>)['context'] as Record<
+      string,
+      unknown
+    >
+    expect(rejected).not.toHaveProperty('surface')
+    expect(rejected).not.toHaveProperty('frontend_version')
+  })
+
+  it('forwards the frontend graph mismatch_kind token and drops a non-token one', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'graph_serialization_state_mismatch',
+        outcome: 'degraded',
+        mismatch_kind: 'stored_without_live_adapter'
+      },
+      new Error('Graph serialization state mismatch')
+    )
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      mismatch_kind: 'stored node 12 has no live adapter'
+    })
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'graph_serialization_state_mismatch',
+          outcome: 'degraded',
+          mismatch_kind: 'stored_without_live_adapter'
+        }
+      }
+    })
+    const rejected = (target.sends[1]!.data as Record<string, unknown>)['context'] as Record<
+      string,
+      unknown
+    >
+    expect(rejected).not.toHaveProperty('mismatch_kind')
+  })
+
+  it('forwards the refused agent widget cause token and drops a non-token one', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'error_applying_agent_widget_edit',
+        code: 'unknown_widget',
+        widget_cause: 'undeclared_widget'
+      },
+      new Error('error_applying_agent_widget_edit')
+    )
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      widget_cause: 'KSampler seed'
+    })
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'error_applying_agent_widget_edit',
+          code: 'unknown_widget',
+          widget_cause: 'undeclared_widget'
+        }
+      }
+    })
+    const rejected = (target.sends[1]!.data as Record<string, unknown>)['context'] as Record<
+      string,
+      unknown
+    >
+    expect(rejected).not.toHaveProperty('widget_cause')
+  })
+
+  it('forwards the agent attachment upload failure cause, file type and size', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'agent_attachment_upload_failed',
+        surface: 'agent',
+        upload_failure_cause: 'http_400',
+        file_type: 'image/png',
+        file_size_bytes: 937412
+      },
+      new Error('Agent attachment upload failed')
+    )
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'agent_attachment_upload_failed',
+          surface: 'agent',
+          upload_failure_cause: 'http_400',
+          file_type: 'image/png',
+          file_size_bytes: 937412
+        }
+      }
+    })
+  })
+
+  it.each([
+    ['free text', 'Upload failed for cat.png', 'my picture', -2],
+    ['a path', '/home/someone/cat.png', '/home/someone/cat.png', 1.5],
+    ['an over-long value', 'a'.repeat(65), `image/${'a'.repeat(65)}`, Number.MAX_VALUE],
+    ['the wrong type', 400, 7, '937412']
+  ])(
+    'drops an upload failure cause, file type and size that are %s',
+    (_label, upload_failure_cause, file_type, file_size_bytes) => {
+      const target = makeStubWebContents()
+      registerReadyRelayTarget(target.wc)
+
+      telemetry.forwardExceptionToRenderer({
+        origin: 'renderer',
+        upload_failure_cause,
+        file_type,
+        file_size_bytes
+      })
+
+      const forwardedContext = (target.sends[0]!.data as Record<string, unknown>)[
+        'context'
+      ] as Record<string, unknown>
+      expect(forwardedContext).not.toHaveProperty('upload_failure_cause')
+      expect(forwardedContext).not.toHaveProperty('file_type')
+      expect(forwardedContext).not.toHaveProperty('file_size_bytes')
+    }
+  )
+
+  it('drops a credential_rail or failure_code that is not a short snake_case token', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      credential_rail: 'Bearer abc.def',
+      failure_code: '/home/someone/token.json'
+    })
+
+    const forwardedContext = (target.sends[0]!.data as Record<string, unknown>)[
+      'context'
+    ] as Record<string, unknown>
+    expect(forwardedContext).not.toHaveProperty('credential_rail')
+    expect(forwardedContext).not.toHaveProperty('failure_code')
+  })
+
+  it.each([
+    ['free text', 'Widget seed on node 12 was rejected'],
+    ['a path', '/home/someone/ComfyUI/models'],
+    ['an over-long token', 'a'.repeat(65)],
+    ['a number', 404]
+  ])('drops a code that is %s', (_label, code) => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer({ origin: 'renderer', code, outcome: 'Host Rejected' })
+
+    const forwardedContext = (target.sends[0]!.data as Record<string, unknown>)[
+      'context'
+    ] as Record<string, unknown>
+    expect(forwardedContext).not.toHaveProperty('code')
+    expect(forwardedContext).not.toHaveProperty('outcome')
+  })
+
   it('suppresses the PostHog exception copy unless the product-scoped flag opts in', () => {
     delete process.env['COMFY_DESKTOP_POSTHOG_EXCEPTIONS']
     const target = makeStubWebContents()
-    telemetry.registerTelemetryRelayTarget(target.wc)
+    registerReadyRelayTarget(target.wc)
 
     telemetry.captureExceptionAndForward(new Error('boom'), {
       error_type: 'workspace_auth_gate_initialization_failure'
@@ -2821,7 +3554,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('emit() captures via PostHog Node AND forwards to relay targets', () => {
     const a = makeStubWebContents()
-    telemetry.registerTelemetryRelayTarget(a.wc)
+    registerReadyRelayTarget(a.wc)
 
     telemetry.emit('comfy.desktop.execution.error', { variant: 'standalone' })
 
@@ -2840,7 +3573,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('only forwards the one-shot warning after the shared session cap is reached', () => {
     const target = makeStubWebContents()
-    telemetry.registerTelemetryRelayTarget(target.wc)
+    registerReadyRelayTarget(target.wc)
     telemetry._test_resetVolumeGuards()
     for (let i = 0; i < 5000; i++) {
       telemetry.capture('comfy.desktop.execution.error', { i })
@@ -2862,7 +3595,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('skips forwarding for events NOT in the Datadog mirror allow-list (provider split)', () => {
     const a = makeStubWebContents()
-    telemetry.registerTelemetryRelayTarget(a.wc)
+    registerReadyRelayTarget(a.wc)
 
     telemetry.emit('comfy.desktop.install.flow.opened', { variant: 'standalone' })
 
@@ -2872,7 +3605,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('respects consent on forwardToRenderer: relay is skipped when revoked', () => {
     const a = makeStubWebContents()
-    telemetry.registerTelemetryRelayTarget(a.wc)
+    registerReadyRelayTarget(a.wc)
     telemetry.setConsent(false)
     telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
     expect(a.sends).toHaveLength(0)
@@ -2881,8 +3614,8 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
   it('skips destroyed relay targets', () => {
     const a = makeStubWebContents()
     const b = makeStubWebContents()
-    telemetry.registerTelemetryRelayTarget(a.wc)
-    telemetry.registerTelemetryRelayTarget(b.wc)
+    registerReadyRelayTarget(a.wc)
+    registerReadyRelayTarget(b.wc)
     a.destroy()
 
     telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
@@ -2893,7 +3626,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('auto-removes relay targets on the WebContents `destroyed` event', () => {
     const a = makeStubWebContents()
-    telemetry.registerTelemetryRelayTarget(a.wc)
+    registerReadyRelayTarget(a.wc)
     expect(telemetry._telemetryRelayTargetCount()).toBe(1)
 
     a.destroy()
@@ -2902,7 +3635,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('unregisterTelemetryRelayTarget removes the target', () => {
     const a = makeStubWebContents()
-    telemetry.registerTelemetryRelayTarget(a.wc)
+    registerReadyRelayTarget(a.wc)
     expect(telemetry._telemetryRelayTargetCount()).toBe(1)
 
     telemetry.unregisterTelemetryRelayTarget(a.wc)
@@ -2910,6 +3643,119 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
     telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
     expect(a.sends).toHaveLength(0)
+  })
+
+  describe('when a title bar loads, reloads or crashes', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('treats a loaded title bar that never reports ready as ready after the fallback delay', () => {
+      const target = makeStubWebContents()
+      telemetry.registerTelemetryRelayTarget(target.wc)
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', { i: 1 })
+
+      target.emit('did-finish-load')
+      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS - 1)
+      expect(target.sends).toHaveLength(0)
+
+      vi.advanceTimersByTime(1)
+      expect(target.sends).toHaveLength(1)
+      expect(telemetry._relayBufferLength()).toBe(0)
+    })
+
+    it('sends as soon as a loaded title bar reports ready, without waiting for the fallback', () => {
+      const target = makeStubWebContents()
+      telemetry.registerTelemetryRelayTarget(target.wc)
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      target.emit('did-finish-load')
+
+      telemetry.markTelemetryRelayTargetReady(target.wc)
+
+      expect(target.sends).toHaveLength(1)
+    })
+
+    it('never treats a title bar as ready before it has finished loading', () => {
+      const target = makeStubWebContents()
+      telemetry.registerTelemetryRelayTarget(target.wc)
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+
+      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS * 10)
+
+      expect(target.sends).toHaveLength(0)
+      expect(telemetry._relayBufferLength()).toBe(1)
+    })
+
+    it('does not mark a closed title bar ready when its fallback would have fired', () => {
+      const target = makeStubWebContents()
+      telemetry.registerTelemetryRelayTarget(target.wc)
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      target.emit('did-finish-load')
+
+      telemetry.unregisterTelemetryRelayTarget(target.wc)
+      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS)
+
+      expect(target.sends).toHaveLength(0)
+      expect(telemetry._relayBufferLength()).toBe(1)
+    })
+
+    it('moves to another ready title bar when the current one crashes', () => {
+      const a = makeStubWebContents()
+      const b = makeStubWebContents()
+      registerReadyRelayTarget(a.wc)
+      registerReadyRelayTarget(b.wc)
+
+      a.emit('render-process-gone')
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+
+      expect(a.sends).toHaveLength(0)
+      expect(b.sends).toHaveLength(1)
+    })
+
+    it('holds signals while the only title bar has crashed', () => {
+      const target = makeStubWebContents()
+      registerReadyRelayTarget(target.wc)
+
+      target.emit('render-process-gone')
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS * 10)
+
+      expect(target.sends).toHaveLength(0)
+      expect(telemetry._relayBufferLength()).toBe(1)
+    })
+
+    it('holds signals while a title bar reloads and sends them once it reports ready again', () => {
+      const target = makeStubWebContents()
+      registerReadyRelayTarget(target.wc)
+
+      target.emit('did-start-loading')
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      expect(target.sends).toHaveLength(0)
+
+      target.emit('did-finish-load')
+      telemetry.markTelemetryRelayTargetReady(target.wc)
+      expect(target.sends).toHaveLength(1)
+    })
+
+    it('restarts the fallback when a title bar starts loading again before it fires', () => {
+      const target = makeStubWebContents()
+      telemetry.registerTelemetryRelayTarget(target.wc)
+      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+
+      target.emit('did-finish-load')
+      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS - 1)
+      target.emit('did-start-loading')
+      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS)
+      expect(target.sends).toHaveLength(0)
+
+      target.emit('did-finish-load')
+      vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS)
+      expect(target.sends).toHaveLength(1)
+    })
   })
 })
 

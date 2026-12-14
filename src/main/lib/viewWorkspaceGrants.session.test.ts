@@ -134,6 +134,21 @@ describe('view token path through a real session', () => {
     expect(signIn).not.toHaveBeenCalled()
   })
 
+  it('keeps Desktop signed in on a grant without the mint scope while refusing the view', async () => {
+    const legacyGrant: AuthTokens = {
+      accessToken: jwt({ sub: 'user-1', workspace_id: 'w1', scope: 'comfy-cloud:user:read' }),
+      refreshToken: 'refresh-legacy',
+      expiresAt: Date.now() + 3_600_000
+    }
+    saveGrant(legacyGrant)
+    session = new CloudSession()
+    grants = new ViewWorkspaceGrants(session)
+
+    await expect(session.getGrantAccessToken()).resolves.toBe(legacyGrant.accessToken)
+    await expect(grants.tokenFor(view, 'w1')).resolves.toBeNull()
+    expect(mintRequests).toEqual([])
+  })
+
   it.each([
     ['a network error', new Error('fetch failed')],
     ['a 503', Object.assign(new Error('refresh failed: 503'), { status: 503 })]

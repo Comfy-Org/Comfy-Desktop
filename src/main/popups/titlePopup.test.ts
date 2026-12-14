@@ -11,7 +11,7 @@ vi.mock('electron', () => ({
   dialog: {},
   shell: {},
   WebContentsView: class {},
-  BrowserWindow: { getAllWindows: () => [] },
+  BrowserWindow: { getAllWindows: () => [], getFocusedWindow: vi.fn() },
   nativeTheme: { on: vi.fn(), shouldUseDarkColors: false }
 }))
 
@@ -22,9 +22,15 @@ vi.mock('../lib/ipc/registerSettingsHandlers', async () => ({
   applySettingSet: vi.fn()
 }))
 
+vi.mock('../lib/openExternal', async () => ({
+  ...(await vi.importActual('../lib/openExternal')),
+  tryOpenExternalUrl: vi.fn().mockResolvedValue(true)
+}))
+
 import {
   _test_buildGlobalSettingsSnapshot,
   _test_centeredCardBounds,
+  _test_modalBounds,
   _test_deleteTitlePopupEntry,
   _test_setTitlePopupEntry,
   activateTitlePopupMenuItem,
@@ -34,16 +40,24 @@ import {
   buildTitlePopupMenuItems,
   buildWhatsNewMenuItems,
   computePopupHeight,
+  isGlobalSettingsSender,
   parseGlobalSettingsTarget,
   registerTitlePopupIpc,
   requiresPerOpenConfigSync,
+  runsPopupWindowKey,
+  showPendingDiskSpaceWarning,
   syncTitlePopupConfig,
   type InstancePickerInstall,
   type TitlePopupEntry,
   type TitlePopupHostBindings
 } from './titlePopup'
+import { BrowserWindow } from 'electron'
+import * as embedded from './embeddedPopupView'
+import * as downloads from '../lib/comfyDownloadManager'
 import { comfyWindows, nextWindowKey, type ComfyWindowEntry } from '../host/registry'
 import { applySettingSet } from '../lib/ipc/registerSettingsHandlers'
+import { cloudAuthEvents } from '../lib/cloudAuthEvents'
+import { tryOpenExternalUrl } from '../lib/openExternal'
 import * as settings from '../settings'
 
 beforeEach(() => {
@@ -100,6 +114,87 @@ function makeEntry(
   }
 }
 
+describe('opening Downloads for a disk space warning', () => {
+  it('waits for the active host and opens once without toggling or reopening a dismissed tray', () => {
+    const host = makeEntry()
+    const show = vi.fn()
+    const send = vi.fn()
+    const setBounds = vi.fn()
+    let focused = false
+    Object.assign(host.window, {
+      id: 321,
+      on: vi.fn(),
+      isFocused: () => focused,
+      isDestroyed: () => false,
+      getContentBounds: () => ({ width: 1280, height: 800 })
+    })
+    Object.assign(host.titleBarView.webContents, { isDestroyed: () => false, send })
+    comfyWindows.set(host.windowKey, host)
+    const popup = {
+      parentWindow: host.window,
+      parentWindowId: host.window.id,
+      popupWebContentsId: 322,
+      isDestroyed: () => false,
+      isOpen: false,
+      rendererReady: true,
+      pendingShowTimer: null,
+      cancelPendingShow: vi.fn(),
+      showOnTop() {
+        this.isOpen = true
+        show()
+      },
+      popup: { setBounds, webContents: { isDestroyed: () => false, send } }
+    }
+    let closeParent: (() => void) | undefined
+    const constructor = vi.spyOn(embedded, 'EmbeddedPopupView').mockImplementation(
+      class {
+        constructor(opts: embedded.EmbeddedPopupViewOpts) {
+          closeParent = opts.onParentClosed
+          return popup
+        }
+      } as unknown as typeof embedded.EmbeddedPopupView
+    )
+    const row = {
+      id: 'one',
+      url: 'model',
+      filename: 'one.safetensors',
+      status: 'paused' as const,
+      progress: 0.5,
+      needsDiskSpace: true
+    }
+    const state = vi
+      .spyOn(downloads, 'getDownloadsTrayState')
+      .mockReturnValue({ active: [row], recent: [] })
+    registerTitlePopupIpc({} as TitlePopupHostBindings)
+    try {
+      vi.mocked(BrowserWindow.getFocusedWindow).mockReturnValue(null)
+      downloads.downloadEvents.emit('disk-space-required', row.id)
+      expect(show).not.toHaveBeenCalled()
+      focused = true
+      vi.mocked(BrowserWindow.getFocusedWindow).mockReturnValue(host.window)
+      showPendingDiskSpaceWarning(host)
+      expect(send).toHaveBeenCalledWith('comfy-titlebar:menu-opened', { menu: 'downloads' })
+      expect(setBounds).toHaveBeenCalledWith(expect.objectContaining({ x: 867, width: 405 }))
+      downloads.downloadEvents.emit('disk-space-required', row.id)
+      popup.isOpen = false
+      downloads.downloadEvents.emit('tray-state-changed')
+      showPendingDiskSpaceWarning(host)
+      expect(show).toHaveBeenCalledTimes(1)
+      row.needsDiskSpace = false
+      downloads.downloadEvents.emit('disk-space-required', row.id)
+      expect(show).toHaveBeenCalledTimes(1)
+      row.needsDiskSpace = true
+      downloads.downloadEvents.emit('disk-space-required', row.id)
+      expect(show).toHaveBeenCalledTimes(2)
+    } finally {
+      closeParent?.()
+      constructor.mockRestore()
+      state.mockRestore()
+      vi.mocked(BrowserWindow.getFocusedWindow).mockReset()
+    }
+  })
+})
+
 describe('computePopupHeight', () => {
   it('counts items at 28px and separators at 9px plus the 10px chrome budget', () => {
     const h = computePopupHeight([
@@ -131,6 +226,14 @@ describe('computePopupHeight', () => {
     ])
     expect(h).toBe(68)
   })
+
+  it('adds the same 2px gap between rows of apps', () => {
+    const h = computePopupHeight([
+      { id: 'running-app:a', label: 'A', app: { picture: null, state: 'running' } },
+      { id: 'running-app:b', label: 'B', app: { picture: null, state: 'ready' } }
+    ])
+    expect(h).toBe(68)
+  })
 })
 
 describe('buildWhatsNewMenuItems', () => {
@@ -157,7 +260,7 @@ describe('buildTitlePopupMenuItems', () => {
       'Desktop settings',
       'Reset zoom (144%)',
       'Close window',
-      'Quit Desktop'
+      'Quit Comfy Desktop'
     ])
   })
 
@@ -250,7 +353,7 @@ describe('buildTitlePopupMenuItems', () => {
     expect(items.find((i) => i.id === 'reset-zoom')).toBeUndefined()
   })
 
-  it('places Performance Tests first and Quit Desktop last in a build window', () => {
+  it('places Performance Tests first and Quit Comfy Desktop last in a build window', () => {
     const items = buildTitlePopupMenuItems(makeEntry({ installationId: 'inst-1' }))
     const ids = items.map((i) => i.id ?? null)
     expect(ids[0]).toBe('performance-test')
@@ -336,14 +439,29 @@ describe('activateTitlePopupMenuItem', () => {
     expect(bindings.startHomeTour).toHaveBeenCalledExactlyOnceWith(host.windowKey)
   })
 
-  it('routes Reset Zoom through resetComfyZoom with the host installation id', () => {
+  it('routes Reset Zoom through resetComfyZoom with the window it was picked in', () => {
     const host = makeEntry({ installationId: 'inst-1', zoomLevel: 3 })
     comfyWindows.set(host.windowKey, host)
     const bindings = { resetComfyZoom: vi.fn() } as unknown as TitlePopupHostBindings
 
     activateTitlePopupMenuItem(makePopupEntry(host.windowKey), 'reset-zoom', bindings)
 
-    expect(bindings.resetComfyZoom).toHaveBeenCalledExactlyOnceWith('inst-1')
+    expect(bindings.resetComfyZoom).toHaveBeenCalledExactlyOnceWith(host)
+  })
+
+  it('opens a running app picked from the title bar menu in the panel of its window', () => {
+    const send = vi.fn()
+    const host = {
+      ...makeEntry({ installationId: null }),
+      panelView: { webContents: { send, isDestroyed: () => false } }
+    } as unknown as ComfyWindowEntry
+    comfyWindows.set(host.windowKey, host)
+    const popup = makePopupEntry(host.windowKey)
+
+    activateTitlePopupMenuItem(popup, 'running-app:sdr-to-hdr', {} as TitlePopupHostBindings)
+
+    expect(send).toHaveBeenCalledExactlyOnceWith('apps:open-running-app', 'sdr-to-hdr')
+    expect(popup.view.hide).toHaveBeenCalledOnce()
   })
 
   it('defensively ignores Reset Zoom on an install-less host', () => {
@@ -368,6 +486,10 @@ describe('requiresPerOpenConfigSync', () => {
     expect(
       requiresPerOpenConfigSync({ kind: 'global-settings', snapshot: { initialTab: null } })
     ).toBe(false)
+  })
+
+  it('re-sends the run overview on every open so the pop-up measures its height again', () => {
+    expect(requiresPerOpenConfigSync({ kind: 'runs' })).toBe(true)
   })
 
   it('keeps the fast path for non-global-settings kinds', () => {
@@ -407,6 +529,15 @@ describe('resolvePickerSelectedInstallId', () => {
       makeInstall({ id: 'c', lastLaunchedAt: 2000 })
     ]
     expect(resolvePickerSelectedInstallId(null, null, installs)).toBe('b')
+  })
+
+  it('defaults to the build that ran 09:00 to 18:00 over one that ran 12:00 to 12:30', () => {
+    const day = (hour: number, minute = 0) => new Date(2026, 10, 18, hour, minute).getTime()
+    const installs = [
+      makeInstall({ id: 'short-run', lastLaunchedAt: day(12), lastStoppedAt: day(12, 30) }),
+      makeInstall({ id: 'long-run', lastLaunchedAt: day(9), lastStoppedAt: day(18) })
+    ]
+    expect(resolvePickerSelectedInstallId(null, null, installs)).toBe('long-run')
   })
 
   it('falls back to the first install on an install-less host when none have been launched', () => {
@@ -746,6 +877,26 @@ describe('title popup renderer readiness', () => {
     _test_deleteTitlePopupEntry(404)
   })
 
+  it('reads current telemetry consent when Settings reloads', () => {
+    vi.spyOn(settings, 'telemetryConsent').mockReturnValue(false)
+    vi.spyOn(settings, 'resolveBetaFeaturesEnabled').mockReturnValue(false)
+    const send = vi.fn()
+    const config = {
+      kind: 'global-settings',
+      snapshot: { telemetryGranted: true, initialTab: 'storage', highlightFieldId: null }
+    }
+    _test_setTitlePopupEntry(404, {
+      view: { rendererReady: true, popup: { webContents: { isDestroyed: () => false, send } } },
+      pendingConfig: null,
+      lastConfigJson: JSON.stringify(config)
+    } as unknown as TitlePopupEntry)
+    ready({ sender: { id: 404 } } as Electron.IpcMainEvent)
+    expect(send.mock.calls[0]?.[1].snapshot).toMatchObject({
+      telemetryGranted: false,
+      initialTab: 'storage'
+    })
+  })
+
   it('replays the last config when the cached popup renderer reloads', () => {
     const config = {
       kind: 'menu' as const,
@@ -876,11 +1027,16 @@ describe('global settings IPC handlers', () => {
     payload?: Record<string, unknown>
   ) => unknown
 
+  type IpcListener = (event: Electron.IpcMainEvent, payload?: Record<string, unknown>) => void
+
   let updateField: IpcHandler
   let setModelsDirs: IpcHandler
+  let openLink: IpcListener
 
   const eventFor = (id: number): Electron.IpcMainInvokeEvent =>
     ({ sender: { id } }) as unknown as Electron.IpcMainInvokeEvent
+  const sentBy = (id: number): Electron.IpcMainEvent =>
+    ({ sender: { id } }) as unknown as Electron.IpcMainEvent
 
   beforeAll(async () => {
     const { ipcMain } = await import('electron')
@@ -892,6 +1048,11 @@ describe('global settings IPC handlers', () => {
     }
     updateField = handlerFor('comfy-titlepopup:global-settings-update-field')
     setModelsDirs = handlerFor('comfy-titlepopup:global-settings-set-models-dirs')
+    const openLinkCall = vi
+      .mocked(ipcMain.on)
+      .mock.calls.find(([name]) => name === 'comfy-titlepopup:global-settings-open-external')
+    if (!openLinkCall) throw new Error('IPC listener not registered: open-external')
+    openLink = openLinkCall[1] as IpcListener
     _test_setTitlePopupEntry(101, { kind: 'global-settings' } as TitlePopupEntry)
     _test_setTitlePopupEntry(102, { kind: 'instance-picker' } as TitlePopupEntry)
     _test_setTitlePopupEntry(103, { kind: 'downloads' } as TitlePopupEntry)
@@ -899,6 +1060,23 @@ describe('global settings IPC handlers', () => {
 
   beforeEach(() => {
     vi.mocked(applySettingSet).mockReset()
+    vi.mocked(tryOpenExternalUrl).mockClear()
+  })
+
+  it.each([
+    ['global-settings', 101],
+    ['instance-picker', 102]
+  ])('opens a link the %s popup asks for', (_kind, senderId) => {
+    openLink(sentBy(senderId), { url: 'https://docs.comfy.org/' })
+    expect(tryOpenExternalUrl).toHaveBeenCalledExactlyOnceWith('https://docs.comfy.org/')
+  })
+
+  it.each([
+    ['a popup that is not showing settings', 103],
+    ['an unknown sender', 999]
+  ])('opens no link for %s', (_sender, senderId) => {
+    openLink(sentBy(senderId), { url: 'https://docs.comfy.org/' })
+    expect(tryOpenExternalUrl).not.toHaveBeenCalled()
   })
 
   afterAll(() => {
@@ -996,6 +1174,14 @@ describe('buildGlobalSettingsSnapshot telemetry grant', () => {
 
   it('does not grant on an explicit opt-out', () => {
     expect(snapshotWithConsent(false).telemetryGranted).toBe(false)
+  })
+})
+
+describe('buildGlobalSettingsSnapshot general rows', () => {
+  it('puts the start page first in app behavior, not beside the language', () => {
+    const snapshot = _test_buildGlobalSettingsSnapshot()
+    expect(snapshot.languageFields.map((field) => field['id'])).toEqual(['language'])
+    expect(snapshot.generalFields.map((field) => field['id'])[0]).toBe('startPage')
   })
 })
 
@@ -1105,6 +1291,139 @@ describe('global settings remove app data', () => {
   })
 })
 
+describe('isGlobalSettingsSender', () => {
+  const POPUP_WEB_CONTENTS_ID = 407
+
+  afterEach(() => {
+    _test_deleteTitlePopupEntry(POPUP_WEB_CONTENTS_ID)
+  })
+
+  function sender(): Electron.WebContents {
+    return { id: POPUP_WEB_CONTENTS_ID } as Electron.WebContents
+  }
+
+  it('knows the Desktop settings popup', () => {
+    _test_setTitlePopupEntry(POPUP_WEB_CONTENTS_ID, {
+      kind: 'global-settings'
+    } as unknown as TitlePopupEntry)
+    expect(isGlobalSettingsSender(sender())).toBe(true)
+  })
+
+  it.each(['menu', 'instance-picker', 'downloads'])('turns away the %s popup', (kind) => {
+    _test_setTitlePopupEntry(POPUP_WEB_CONTENTS_ID, { kind } as unknown as TitlePopupEntry)
+    expect(isGlobalSettingsSender(sender())).toBe(false)
+  })
+
+  it('turns away a page that is not a popup', () => {
+    expect(isGlobalSettingsSender(sender())).toBe(false)
+  })
+})
+
+describe('runsPopupWindowKey', () => {
+  const POPUP_WEB_CONTENTS_ID = 410
+  const WINDOW_KEY = 12
+
+  afterEach(() => {
+    _test_deleteTitlePopupEntry(POPUP_WEB_CONTENTS_ID)
+  })
+
+  function sender(): Electron.WebContents {
+    return { id: POPUP_WEB_CONTENTS_ID } as Electron.WebContents
+  }
+
+  function setPopup(kind: string, isOpen: boolean): void {
+    _test_setTitlePopupEntry(POPUP_WEB_CONTENTS_ID, {
+      kind,
+      parentEntryId: WINDOW_KEY,
+      view: { isOpen }
+    } as unknown as TitlePopupEntry)
+  }
+
+  it('gives the window of an open run overview', () => {
+    setPopup('runs', true)
+    expect(runsPopupWindowKey(sender())).toBe(WINDOW_KEY)
+  })
+
+  it('turns away a run overview that is hidden', () => {
+    setPopup('runs', false)
+    expect(runsPopupWindowKey(sender())).toBeNull()
+  })
+
+  it.each(['menu', 'downloads', 'global-settings'])('turns away an open %s popup', (kind) => {
+    setPopup(kind, true)
+    expect(runsPopupWindowKey(sender())).toBeNull()
+  })
+
+  it('turns away a page that is not a popup', () => {
+    expect(runsPopupWindowKey(sender())).toBeNull()
+  })
+})
+
+describe('telling Desktop settings the sign-in changed', () => {
+  const SETTINGS_ID = 408
+  const MENU_ID = 409
+
+  afterEach(() => {
+    _test_deleteTitlePopupEntry(SETTINGS_ID)
+    _test_deleteTitlePopupEntry(MENU_ID)
+    cloudAuthEvents.removeAllListeners()
+  })
+
+  function popupEntry(kind: string, isDestroyed = false) {
+    const send = vi.fn()
+    const entry = {
+      kind,
+      view: { popup: { webContents: { isDestroyed: () => isDestroyed, send } } }
+    } as unknown as TitlePopupEntry
+    return { entry, send }
+  }
+
+  it('sends auth-changed to the Desktop settings popup only', () => {
+    const settingsPopup = popupEntry('global-settings')
+    const menuPopup = popupEntry('menu')
+    _test_setTitlePopupEntry(SETTINGS_ID, settingsPopup.entry)
+    _test_setTitlePopupEntry(MENU_ID, menuPopup.entry)
+    registerTitlePopupIpc({} as TitlePopupHostBindings)
+
+    cloudAuthEvents.emit('changed')
+
+    expect(settingsPopup.send).toHaveBeenCalledWith('comfy-titlepopup:auth-changed')
+    expect(menuPopup.send).not.toHaveBeenCalled()
+  })
+
+  it('skips a settings popup that is already gone', () => {
+    const gone = popupEntry('global-settings', true)
+    _test_setTitlePopupEntry(SETTINGS_ID, gone.entry)
+    registerTitlePopupIpc({} as TitlePopupHostBindings)
+
+    cloudAuthEvents.emit('changed')
+
+    expect(gone.send).not.toHaveBeenCalled()
+  })
+})
+
+describe('settings popups', () => {
+  function parentOf(width: number, height: number): Electron.BrowserWindow {
+    return {
+      getContentBounds: () => ({ x: 0, y: 0, width, height })
+    } as unknown as Electron.BrowserWindow
+  }
+
+  it.each([
+    [1280, 800],
+    [1024, 720],
+    [1600, 1000]
+  ] as const)(
+    'opens Desktop settings with the same size and place as build settings in a %ix%i window',
+    (width, height) => {
+      const parent = parentOf(width, height)
+      expect(_test_modalBounds('global-settings', parent)).toEqual(
+        _test_modalBounds('instance-picker', parent)
+      )
+    }
+  )
+})
+
 describe('centered card popups', () => {
   function parentOf(width: number, height: number): Electron.BrowserWindow {
     return {
@@ -1112,19 +1431,13 @@ describe('centered card popups', () => {
     } as unknown as Electron.BrowserWindow
   }
 
-  it.each(['global-settings', 'downloads-full'] as const)(
-    'leaves room beside the %s card for the round close button outside it',
-    (kind) => {
-      const bounds = _test_centeredCardBounds(kind, parentOf(1400, 900))
-      const cardWidth = kind === 'global-settings' ? 880 : 900
-      expect(bounds.width).toBe(cardWidth + 48)
-    }
-  )
+  it('leaves room beside the downloads-full card for the round close button outside it', () => {
+    const bounds = _test_centeredCardBounds('downloads-full', parentOf(1400, 900))
+    expect(bounds.width).toBe(900 + 48)
+  })
 
   it.each([
-    ['global-settings', 640],
     ['downloads-full', 640],
-    ['global-settings', 800],
     ['downloads-full', 1000]
   ] as const)(
     'shrinks the %s card in a %ipx window so the close button stays inside it',

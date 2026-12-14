@@ -118,8 +118,8 @@ test('useActionGuard returns false without cancelling when the user dismisses th
   await startInFlightOp()
   await runGuardInBackground('Restart ComfyUI')
 
-  await ctx.panel.waitForVisible(byTestId(TID.baseAlertCancel), { timeout: 10_000 })
-  expect(await ctx.panel.click(byTestId(TID.baseAlertCancel))).toBe(true)
+  await ctx.panel.waitForVisible(byTestId(TID.baseAlertCloseIcon), { timeout: 10_000 })
+  expect(await ctx.panel.click(byTestId(TID.baseAlertCloseIcon))).toBe(true)
   expect(await readGuardVerdict()).toBe(false)
 
   const cancelCalls = await getIpcInvocations(ctx.app, 'cancel-operation')

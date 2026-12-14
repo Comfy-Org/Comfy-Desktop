@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CREDIT_BALANCE_MIN_INTERVAL_MS, CreditBalance, balanceCentsOf } from './creditBalance'
 import { CLOUD_CONFIG } from './config'
-import type { CreditBalanceState } from '../../types/ipc'
+import type { CreditBalanceState } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
 

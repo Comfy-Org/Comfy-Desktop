@@ -7,7 +7,7 @@ import { killProcTree } from './process'
 import { getBundledScriptPath } from './bundledScript'
 import { removeQuarantine, codesignBinaries } from '../sources/standalone/macRepair'
 import * as telemetry from './telemetry'
-import { buildErrorFields } from '../../shared/errorEvent'
+import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 
 type Pygit2State =
   | { status: 'unconfigured' }

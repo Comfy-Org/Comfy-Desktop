@@ -31,7 +31,7 @@ Comfy Desktop is the official desktop application for **ComfyUI**, the node-base
 - 📦 **Isolated, GPU-ready environments** — each install ships a relocatable Python with PyTorch and GPU wheels prebuilt. No pip/uv failures, no CUDA roulette at install time.
 - 🔄 **One-click updates** — update ComfyUI (and custom nodes) to the latest version in place. No terminal, no git, no re-downloading the multi-gigabyte environment.
 - 📸 **Snapshots & rollback** — back up an install and restore it if an update or a custom node breaks something.
-- 📥 **Bring your existing setup** — adopt and migrate existing ComfyUI installations (portable, git, or a previous desktop install) in place.
+- 📥 **Bring your existing setup** — migrate a portable ComfyUI or a previous desktop install into a new standalone install, or track a git clone and run it as it is.
 - 🖥️ **Cross-platform** — Windows, macOS, and Linux.
 - ⬆️ **Built-in auto-updates** — the app keeps itself current.
 - 🛠️ **Works without system Git** — bundles a tiny Python + `pygit2` bootstrap so clones work on a clean machine.
@@ -116,6 +116,19 @@ pnpm run dev               # Windows / macOS
 
 On Windows/macOS, set up a fresh clone and start the app in one command with `pnpm run init:dev`.
 
+A development copy opens `comfy://` links, taking them over from an installed Comfy Desktop.
+
+- On macOS, `pnpm run dev` runs the app as "Comfy Desktop Dev", a copy of Electron in `.dev-app/` (gitignored) that macOS sends `comfy://` links to. A link clicked while it is closed starts it from source, the same as `pnpm run dev`, and opens the link in it.
+- On Windows and Linux, a link clicked while the development copy runs opens in it. A link clicked while it is closed shows a message to start it with `pnpm run dev` first. On Linux, `pnpm run dev` writes a hidden "Comfy Desktop Dev" entry for this clone to `~/.local/share/applications` and makes it the `comfy://` handler.
+
+Start it with `COMFY_DRAFT_APP_LINKS=0` to leave links with the installed app:
+
+- On macOS, this unregisters "Comfy Desktop Dev", and links go back to the installed Comfy Desktop.
+- On Windows, this removes the `comfy://` registration if this copy made it. A registration made by the installed Comfy Desktop is left alone.
+- On Linux, this deletes this clone's "Comfy Desktop Dev" entry and removes it as the `comfy://` handler in `mimeapps.list`.
+
+On any platform, reinstalling the installed Comfy Desktop or starting it once also takes `comfy://` links back.
+
 <details>
 <summary><b>Bootstrap Python</b> (the bundled Git backend)</summary>
 
@@ -137,9 +150,7 @@ pnpm run preview:shots --scenario first-use --platform win32 --size 800x563
 
 The preview mounts the real `PanelApp` in a browser against a fake of the preload bridge, so a screen can be opened by URL (`?scenario=home&platform=win32`) and edits hot-reload. `--platform` takes `darwin`, `win32` or `linux` and can be repeated, as can `--scenario`.
 
-- [`src/renderer/src/preview/fakeBridge.ts`](src/renderer/src/preview/fakeBridge.ts) is the fake. It is typed as `ElectronApi`, so a bridge method added in `src/types/ipc.ts` fails the type-check until the fake answers it.
-- [`src/renderer/src/preview/scenarios.ts`](src/renderer/src/preview/scenarios.ts) lists the screens. A scenario seeds the bridge (builds, settings, replies), optionally clicks its way to a state, and names the element that shows the screen is drawn.
-- [`src/renderer/src/preview/fixtures.ts`](src/renderer/src/preview/fixtures.ts) holds the builds, machines and install steps the scenarios share.
+The preview uses the shared panel and locales from the exact `@comfyorg/shell-ui` version in `package.json`. Desktop owns the title bar, popup and tooltip entries in `src/renderer` and supplies the host contract from `packages/host-contract`. For shared UI development, install each sibling checkout with its own pnpm, run `pnpm link ../platform/packages/shell-ui` from Desktop, and start the native dev app. Keep the published pin and lockfile in the adoption PR.
 
 `pnpm test` loads every scenario on all three platforms and fails on a screen that does not draw or logs an error.
 
@@ -191,6 +202,19 @@ gh workflow run version-bump.yml -f channel=stable -f bump=patch
 
 </details>
 
+## Cloud PR previews
+
+Build a staging copy of Desktop with the preview's HTTPS origin and the non-production Platform API that serves its test workspace:
+
+```sh
+COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN=https://fe-pr-1234.testenvs.comfy.org \
+COMFY_DESKTOP_STAGING_PREVIEW_PLATFORM_API_ORIGIN=https://stagingplatformapi.comfy.org \
+pnpm exec electron-vite build --mode staging-preview
+pnpm exec electron .
+```
+
+The Platform API must accept the preview's OAuth issuer and serve that workspace through `/builder` and `/deploy`. The staging gateway pairs with the staging Platform website for drafts and Builds links. If the pinned preview serves both API routes and the Platform website, set `COMFY_PLATFORM_WEB_BASE_URL` to that same preview origin at build time. Desktop rejects missing API configuration or a mismatched website.
+
 ## Data &amp; Troubleshooting
 
 <details>
@@ -210,7 +234,9 @@ On Linux the app follows the [XDG Base Directory Specification](https://specific
 <details>
 <summary><b>Reset / clean install</b></summary>
 
-If a manual update leaves the app broken (no styling, dead dropdowns — usually a stale Chromium profile), the [`scripts/reset-*`](scripts/) helpers wipe every known data location. They **prompt before deleting** and **do not touch** your `~/ComfyUI-Installs`.
+If a manual update leaves the app broken (no styling, dead dropdowns — usually a stale Chromium profile), the [`scripts/reset-*`](scripts/) helpers clear the regular Desktop profile. They **prompt before deleting** and **do not touch** your `~/ComfyUI-Installs`.
+
+For a staging preview, quit Desktop and rename just the affected host folder to keep a backup. Find it under `<Electron userData>-cloud-previews/<preview-host>`, using the Dev or Production path above for `<Electron userData>` as appropriate. Launch again to create a clean profile. On Linux this sibling of Electron's config directory also holds the preview's data, cache, and state instead of the regular XDG paths. It can contain local installations, so keep the backup if you need those files. The reset scripts target the regular Desktop data directories.
 
 Quit the app first, then:
 

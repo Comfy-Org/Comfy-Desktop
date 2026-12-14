@@ -3,17 +3,11 @@ import path from 'path'
 import { execFile } from 'child_process'
 import { fetchJSON } from '../lib/fetch'
 import { runLoggedProcess, formatProcessError } from '../lib/logged-process'
-import {
-  untrackAction,
-  launchAction,
-  openFolderAction,
-  migrateToStandaloneAction,
-  renameAction
-} from '../lib/actions'
+import { untrackAction, launchAction, openFolderAction, renameAction } from '../lib/actions'
 import { resolveGitDir, readGitHead, readGitRemoteUrl } from '../lib/git'
 import { parseArgs, extractPort } from '../lib/util'
 import { t } from '../lib/i18n'
-import { buildLaunchSettingsFields } from './common/launchSettingsFields'
+import { buildLaunchSettingsFields, buildStorageFields } from './common/launchSettingsFields'
 import type { InstallationRecord } from '../installations'
 import type {
   SourcePlugin,
@@ -21,7 +15,6 @@ import type {
   ActionResult,
   ActionTools,
   LaunchCommand,
-  StatusTag,
   TerminalEnv
 } from '../types/sources'
 
@@ -194,13 +187,6 @@ export const gitSource: SourcePlugin = {
     return [launchAction(canLaunch, disabledMsg)]
   },
 
-  getStatusTag(installation: InstallationRecord): StatusTag | undefined {
-    if (installation.status === 'installed') {
-      return { label: t('migrate.migrateToStandalonePill'), style: 'migrate' }
-    }
-    return undefined
-  },
-
   getDetailSections(installation: InstallationRecord): Record<string, unknown>[] {
     const installed = installation.status === 'installed'
     const hasVenv = !!resolveVenvPython(installation)
@@ -214,7 +200,11 @@ export const gitSource: SourcePlugin = {
         tab: 'status',
         title: t('git.installInfo'),
         fields: [
-          { label: t('common.installMethod'), value: installation.sourceLabel as string },
+          {
+            key: 'install-method',
+            label: t('common.installMethod'),
+            value: installation.sourceLabel as string
+          },
           { label: t('git.repository'), value: (installation.repo as string) || '—' },
           { label: t('git.branch'), value: (installation.branch as string) || '—' },
           { label: t('git.commit'), value: (installation.commit as string) || '—' },
@@ -226,7 +216,7 @@ export const gitSource: SourcePlugin = {
             editType: 'path',
             browseOnly: true
           },
-          { label: t('common.location'), value: installation.installPath || '—' },
+          { key: 'location', label: t('common.location'), value: installation.installPath || '—' },
           {
             label: t('common.installed'),
             value: new Date(installation.createdAt).toLocaleDateString()
@@ -249,6 +239,10 @@ export const gitSource: SourcePlugin = {
             }
           ]
         })
+      },
+      {
+        tab: 'storage',
+        fields: buildStorageFields(installation)
       },
       {
         title: 'Actions',
@@ -274,7 +268,6 @@ export const gitSource: SourcePlugin = {
             showProgress: true,
             progressTitle: t('git.gitPulling')
           },
-          migrateToStandaloneAction(installed),
           untrackAction()
         ]
       }

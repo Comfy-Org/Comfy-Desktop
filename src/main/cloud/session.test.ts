@@ -1,3 +1,4 @@
+import { cloudAuthEvents } from '../lib/cloudAuthEvents'
 import * as storeFs from 'fs'
 import type * as FsModule from 'fs'
 import * as fs from 'node:fs'
@@ -66,6 +67,7 @@ import {
   _resetForTest,
   clearTokens,
   loadPendingRevocations,
+  loadWorkspaceToken,
   saveGrant,
   saveWorkspaceToken
 } from './tokenStore'
@@ -88,6 +90,8 @@ interface GrantOptions {
   scope?: string
   revision?: string
   subject?: string
+  name?: string
+  email?: string
 }
 
 function grantOn(workspaceId: string, options: GrantOptions = {}): AuthTokens {
@@ -100,7 +104,8 @@ function grantOn(workspaceId: string, options: GrantOptions = {}): AuthTokens {
   return {
     accessToken: jwt({
       sub: subject,
-      email: `${subject}@example.com`,
+      email: options.email ?? `${subject}@example.com`,
+      name: options.name,
       workspace_id: workspaceId,
       workspace_type: 'team',
       role: 'owner',
@@ -297,6 +302,31 @@ describe('CloudSession access tokens', () => {
     expect(refresh).toHaveBeenCalledExactlyOnceWith(stale.refreshToken)
     expect(vaultOnDisk().grant).toEqual(fresh)
   })
+
+  it.each([
+    ['adds a name', {}, { name: 'Ada' }, 1],
+    ['changes a name', { name: 'Ada' }, { name: 'Grace' }, 1],
+    ['removes a name', { name: 'Ada' }, {}, 1],
+    ['changes an email', {}, { email: 'new@example.com' }, 1],
+    ['keeps the same display name', { name: 'Ada' }, { name: ' Ada ' }, 0],
+    ['only rotates tokens', {}, {}, 0],
+    ['belongs to a different account', {}, { subject: 'user-2', name: 'Grace' }, 0]
+  ] as const)(
+    'checks for a profile change when a refresh %s',
+    async (_case, before, after, count) => {
+      saveGrant(grantOn('w1', { ...before, expiresAt: PAST }))
+      mocked(refresh).mockResolvedValue(grantOn('w1', { ...after, revision: '-fresh' }))
+      const changed = vi.fn()
+      cloudAuthEvents.on('profile-changed', changed)
+      onTestFinished(() => {
+        cloudAuthEvents.off('profile-changed', changed)
+      })
+
+      await new CloudSession().getAccessToken()
+
+      expect(changed).toHaveBeenCalledTimes(count)
+    }
+  )
 
   it('does not let a refresh completion restore credentials after logout', async () => {
     saveGrant(grantOn('w1', { expiresAt: PAST }))
@@ -625,12 +655,14 @@ describe('CloudSession.switchWorkspace with no browser', () => {
     browserSignInReturns(signedInResult(grantOn('wA')))
     const session = new CloudSession()
     await session.login()
+    const grantGeneration = session.currentGrantGeneration()
 
     await expect(session.switchWorkspace('wB')).resolves.toMatchObject({ workspaceId: 'wB' })
     await expect(session.switchWorkspace('wC')).resolves.toMatchObject({ workspaceId: 'wC' })
     await expect(session.switchWorkspace('wA')).resolves.toMatchObject({ workspaceId: 'wA' })
     await expect(session.switchWorkspace('wB')).resolves.toMatchObject({ workspaceId: 'wB' })
 
+    expect(session.currentGrantGeneration()).toBe(grantGeneration)
     expect(signIn).toHaveBeenCalledOnce()
     expect(mintRequests.map(({ workspaceId }) => workspaceId)).toEqual(['wB', 'wC'])
     expect(switchEvents()).toEqual([
@@ -1240,11 +1272,18 @@ describe('CloudSession.switchWorkspace reauthorize', () => {
 
   it('T-V9: 401 with refresh refused runs one reauthorize, then switching works', async () => {
     saveGrant(grantOn('w1'))
-    let replies = 0
-    mintReply = ({ workspaceId }) =>
-      replies++ === 0
+    const grantChanged = vi.fn()
+    cloudAuthEvents.on('grant-changed', grantChanged)
+    onTestFinished(() => {
+      cloudAuthEvents.off('grant-changed', grantChanged)
+    })
+    const notificationsAtMint: number[] = []
+    mintReply = ({ workspaceId }) => {
+      notificationsAtMint.push(grantChanged.mock.calls.length)
+      return notificationsAtMint.length === 1
         ? json(401, { message: 'workspace membership not found' })
         : minted(workspaceId)
+    }
     mocked(refresh).mockRejectedValue(refreshRefused('invalid_client'))
     browserSignInReturns(signedInResult(grantOn('w3')))
     const session = new CloudSession()
@@ -1252,6 +1291,8 @@ describe('CloudSession.switchWorkspace reauthorize', () => {
     await expect(session.switchWorkspace('w2')).resolves.toMatchObject({ workspaceId: 'w2' })
     await expect(session.switchWorkspace('w4')).resolves.toMatchObject({ workspaceId: 'w4' })
 
+    expect(notificationsAtMint).toEqual([0, 1, 1])
+    expect(grantChanged).toHaveBeenCalledOnce()
     expect(refresh).toHaveBeenCalledOnce()
     expect(signIn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ workspaceId: 'w2' }))
     expect(browserEvents()).toEqual([{ reauthorize_reason: 'grant_ended' }])
@@ -1721,24 +1762,6 @@ describe('CloudSession regressions', () => {
     await stale
 
     expect(mintRequests).toHaveLength(2)
-  })
-})
-
-describe('CloudSession.heldWorkspaceToken', () => {
-  it('reads a held token without minting, refreshing or moving Desktop', async () => {
-    saveGrant(grantOn('w1', { scope: READ_ONLY_SCOPE }))
-    saveWorkspaceToken('w2', { accessToken: mintedJwt('w2'), expiresAt: FUTURE })
-    saveWorkspaceToken('w3', { accessToken: mintedJwt('w3'), expiresAt: PAST })
-    const session = new CloudSession()
-    await session.switchWorkspace('w3', 'restored')
-    const active = session.currentWorkspaceId()
-
-    expect(session.heldWorkspaceToken('w2')).toBe(mintedJwt('w2'))
-    expect(session.heldWorkspaceToken('w3')).toBeNull()
-
-    expect(session.currentWorkspaceId()).toBe(active)
-    expect(mintRequests).toEqual([])
-    expect(signIn).not.toHaveBeenCalled()
   })
 })
 
@@ -2701,7 +2724,7 @@ describe('CloudSession workspace mint telemetry', () => {
       ])
 
       expect(switches[0]).toMatchObject({ workspaceId: 'w1', workspaceSwitchFailure: 'retryable' })
-      expect(session.heldWorkspaceToken('w2')).toBeNull()
+      expect(loadWorkspaceToken('w2')).toBeNull()
       expect(eventsNamed(WORKSPACE_TOKEN_MINT_FAILED_EVENT)).toEqual([
         { reason: 'unusable_token', problem }
       ])
@@ -3055,7 +3078,8 @@ describe('CloudSession logout revokes this device on Cloud (T-V8, T-V18)', () =>
   it('keeps the replaced grant when the new one could not be saved, since a relaunch reads it back', async () => {
     const replaced = grantOn('w1')
     saveGrant(replaced)
-    browserSignInReturns(signedInResult(grantOn('w1', { revision: '-again' })))
+    const replacement = grantOn('w1', { revision: '-again' })
+    browserSignInReturns(signedInResult(replacement))
     const encrypt = mocked(safeStorage.encryptString).getMockImplementation()
     onTestFinished(() => {
       mocked(safeStorage.encryptString).mockImplementation(encrypt!)
@@ -3064,7 +3088,12 @@ describe('CloudSession logout revokes this device on Cloud (T-V8, T-V18)', () =>
       throw new Error('disk full')
     })
 
-    await new CloudSession().login()
+    const session = new CloudSession()
+    const generation = session.currentGrantGeneration()
+    await session.login()
+
+    expect(await session.getGrantAccessToken()).toBe(replacement.accessToken)
+    expect(session.currentGrantGeneration()).toBeGreaterThan(generation)
 
     expect(pendingRevocations()).toEqual([])
     expect(revokedTokens).toEqual([])

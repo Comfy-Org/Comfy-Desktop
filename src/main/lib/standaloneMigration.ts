@@ -36,7 +36,7 @@ import type { SourcePlugin, FieldOption } from '../types/sources'
 import type { ComfyVersion } from './version'
 import { assertReadable } from './desktopDetect'
 import * as telemetry from './telemetry'
-import { buildErrorFields } from '../../shared/errorEvent'
+import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 
 const MARKER_FILE = '.comfyui-desktop-2'
 

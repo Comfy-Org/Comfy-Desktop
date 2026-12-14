@@ -2,26 +2,49 @@ import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { _electron as electron, type ElectronApplication } from 'playwright'
 
+import {
+  createShutdown,
+  processStartTime,
+  type ShutdownHandle,
+  type ShutdownTarget
+} from './appShutdown'
 import { evalWithRetry } from './evalRetry'
 import { FOREGROUND_PROJECTS, isBackgroundRun } from './focusMode'
+import {
+  guardRendererErrors,
+  rendererErrorSummary,
+  type RendererErrorExemption,
+  type RendererErrorRecord
+} from './rendererErrorGuard'
 import { recordVideoOptions } from './videoRecording'
+
+const HELPER_TRACKING_INTERVAL_MS = 5_000
 
 export interface LauncherAppHandle {
   application: ElectronApplication
   homeDir: string
+  rendererErrors: () => RendererErrorRecord[]
   cleanup: () => Promise<void>
 }
 
 export interface SeedOptions {
+  posthogPort?: number
   installations?: SeedInstallation[]
   settings?: Record<string, unknown>
+  usePersistedSettings?: boolean
   onSetup?: (paths: { homeDir: string; appDataDir: string }) => Promise<void>
   opsFlags?: Record<string, unknown>
   profileDir?: string
   userDataDir?: string
+  rendererUrl?: string
+  rendererErrorExemptions?: RendererErrorExemption[]
+  extraArgs?: string[]
+  extraEnv?: Record<string, string>
+  requires?: string[]
+  invisibleWindows?: boolean
 }
 
 export interface SeedInstallation {
@@ -81,6 +104,8 @@ function buildIsolatedEnv(
     E2E: '1'
   }
 
+  delete env['ELECTRON_RENDERER_URL']
+
   if (process.platform === 'win32') {
     env['APPDATA'] = path.join(homeDir, 'AppData', 'Roaming')
     env['LOCALAPPDATA'] = path.join(homeDir, 'AppData', 'Local')
@@ -101,6 +126,63 @@ function buildIsolatedEnv(
   if (opsFlagsSeed) env['E2E_OPS_FLAGS_SEED'] = JSON.stringify(opsFlagsSeed)
 
   return env
+}
+
+async function showWindowAndLogAppEvents(application: ElectronApplication): Promise<void> {
+  const page = await application.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await evalWithRetry(() =>
+    application.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (win && !win.isVisible()) win.show()
+    })
+  )
+
+  await evalWithRetry(() =>
+    application.evaluate(({ app: electronApp, dialog }) => {
+      dialog.showErrorBox = () => {}
+      const marked = electronApp as typeof electronApp & {
+        __e2eRendererLossLogged?: boolean
+      }
+      if (!marked.__e2eRendererLossLogged) {
+        marked.__e2eRendererLossLogged = true
+        electronApp.on('render-process-gone', (_event, contents, details) => {
+          const pageWithoutSecrets = (): string => {
+            if (contents.isDestroyed()) return '(destroyed)'
+            try {
+              const { protocol, host, pathname } = new URL(contents.getURL())
+              return `${protocol}//${host}${pathname}`
+            } catch {
+              return '(unparsed)'
+            }
+          }
+          console.error(
+            `[e2e-harness] renderer gone reason=${details.reason} exitCode=${details.exitCode} page=${pageWithoutSecrets()}`
+          )
+        })
+        electronApp.on('child-process-gone', (_event, details) => {
+          console.error(
+            `[e2e-harness] child process gone type=${details.type} reason=${details.reason} exitCode=${details.exitCode}`
+          )
+        })
+        for (const name of ['before-quit', 'will-quit', 'quit'] as const) {
+          electronApp.on(name as 'quit', () => {
+            console.error(`[e2e-harness] app ${name}\n${new Error().stack ?? ''}`)
+          })
+        }
+        const quit = electronApp.quit.bind(electronApp)
+        electronApp.quit = () => {
+          console.error(`[e2e-harness] app.quit() called\n${new Error().stack ?? ''}`)
+          quit()
+        }
+        const exit = electronApp.exit.bind(electronApp)
+        electronApp.exit = (code?: number) => {
+          console.error(`[e2e-harness] app.exit(${code}) called\n${new Error().stack ?? ''}`)
+          exit(code)
+        }
+      }
+    })
+  )
 }
 
 export async function launchLauncherApp(options?: SeedOptions): Promise<LauncherAppHandle> {
@@ -183,6 +265,10 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
 
   const args = ['.']
+  for (const required of options?.requires ?? []) args.unshift('-r', required)
+  if (options?.posthogPort !== undefined) {
+    args.unshift('-r', path.resolve('e2e/support/blockExternalTelemetry.cjs'))
+  }
   if (isBackgroundRun() && !FOREGROUND_PROJECTS.includes(test.info().project.name)) {
     args.unshift(
       '-r',
@@ -193,8 +279,9 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
   if (options?.userDataDir) {
     args.push(`--user-data-dir=${options.userDataDir}`)
-    if (process.platform === 'darwin') args.push('--use-mock-keychain')
   }
+  if (options?.extraArgs) args.push(...options.extraArgs)
+  if (process.platform === 'darwin') args.push('--use-mock-keychain')
   if (process.platform === 'linux') {
     args.push('--no-sandbox')
     const ozone = process.env['E2E_OZONE_PLATFORM']
@@ -202,7 +289,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
 
   let persistedSettings: Record<string, unknown> = {}
-  if (reuseDir) {
+  if (reuseDir && !options?.usePersistedSettings) {
     try {
       const parsed: unknown = JSON.parse(
         await readFile(path.join(appDataDir, 'settings.json'), 'utf-8')
@@ -218,9 +305,15 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     { ...persistedSettings, ...(options?.settings ?? {}) },
     options?.opsFlags
   )
+  delete env['E2E_POSTHOG_PORT']
+  if (options?.usePersistedSettings) delete env['E2E_SETTINGS_SEED']
+  if (options?.posthogPort !== undefined) env['E2E_POSTHOG_PORT'] = String(options.posthogPort)
   if (seedRecords.length > 0) {
     env['E2E_INSTALLATIONS_SEED'] = JSON.stringify(seedRecords)
   }
+  if (options?.rendererUrl) env['ELECTRON_RENDERER_URL'] = options.rendererUrl
+  if (options?.invisibleWindows) env['E2E_INVISIBLE_WINDOWS'] = '1'
+  Object.assign(env, options?.extraEnv ?? {})
 
   const recordVideo = recordVideoOptions()
   const application = await electron.launch({
@@ -228,42 +321,77 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     env,
     ...(recordVideo ? { recordVideo } : {})
   })
+  const rendererGuard = guardRendererErrors(application.context(), {
+    devServerOrigin: options?.rendererUrl ? new URL(options.rendererUrl).origin : undefined,
+    exemptions: options?.rendererErrorExemptions
+  })
 
-  const page = await application.firstWindow()
-  await page.waitForLoadState('domcontentloaded')
-  await evalWithRetry(() =>
-    application.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows()[0]
-      if (win && !win.isVisible()) win.show()
-    })
-  )
+  let connectionClosed = false
+  application.once('close', () => {
+    connectionClosed = true
+  })
+  const shutdownTarget = (appPid?: number, appStartTime?: string): ShutdownTarget => ({
+    launcher: application.process() ?? undefined,
+    appPid,
+    appStartTime,
+    profileDir: homeDir,
+    closeGracefully: () => application.close(),
+    connectionClosed: () => connectionClosed
+  })
 
-  await evalWithRetry(() =>
-    application.evaluate(({ app: electronApp, dialog }) => {
-      dialog.showErrorBox = () => {}
-      const marked = electronApp as typeof electronApp & {
-        __e2eRenderProcessGoneInstalled?: boolean
-      }
-      if (!marked.__e2eRenderProcessGoneInstalled) {
-        marked.__e2eRenderProcessGoneInstalled = true
-        electronApp.on('render-process-gone', () => electronApp.exit(1))
-      }
-    })
-  )
+  application.process()?.once('exit', (code, signal) => {
+    console.log(
+      `[e2e-harness] app process ended at ${new Date().toISOString()} code=${code} signal=${signal}`
+    )
+  })
+
+  let shutdownHandle: ShutdownHandle
+  try {
+    await showWindowAndLogAppEvents(application)
+    const appPid = await evalWithRetry(() => application.evaluate(() => globalThis.process.pid))
+    shutdownHandle = createShutdown(shutdownTarget(appPid, startTimeOrUnknown(appPid)))
+  } catch (error) {
+    rendererGuard.stop()
+    await createShutdown(shutdownTarget())
+      .shutdown()
+      .catch((stopError: unknown) => {
+        console.error(`[e2e-harness] could not stop the app after a failed launch: ${stopError}`)
+      })
+    throw error
+  }
+  const { shutdown, trackHelpers } = shutdownHandle
+  const trackHelpersNow = (): void => {
+    try {
+      trackHelpers()
+    } catch {}
+  }
+  trackHelpersNow()
+  const helperWatch = setInterval(trackHelpersNow, HELPER_TRACKING_INTERVAL_MS)
+  helperWatch.unref()
 
   const cleanup = async (): Promise<void> => {
-    try {
-      const proc = application.process()
-      if (proc && proc.exitCode === null) {
-        await application.close().catch(() => {})
-      }
-    } catch {}
+    clearInterval(helperWatch)
+    rendererGuard.stop()
+    await shutdown()
     if (!reuseDir) {
       await rm(homeDir, { recursive: true, force: true })
     }
+    const unexpected = rendererGuard.unexpected()
+    expect.soft(unexpected, rendererErrorSummary(unexpected)).toEqual([])
   }
 
-  return { application, homeDir, cleanup }
+  return { application, homeDir, rendererErrors: rendererGuard.records, cleanup }
+}
+
+function startTimeOrUnknown(appPid: number): string | undefined {
+  try {
+    return processStartTime(appPid)
+  } catch (error) {
+    console.warn(
+      `[e2e-harness] could not read the start time of app process ${appPid}, so cleanup goes through the launcher only: ${error}`
+    )
+    return undefined
+  }
 }
 
 export async function waitForAppExit(

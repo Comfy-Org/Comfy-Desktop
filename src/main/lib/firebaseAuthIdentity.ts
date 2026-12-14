@@ -1,5 +1,5 @@
 import type { WebContents } from 'electron'
-import type { ComfyDesktop2FirebaseAuthState } from '../../types/comfyDesktopBridge'
+import type { ComfyDesktop2FirebaseAuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import * as mainTelemetry from './telemetry'
 import { normalizePostHogUserId } from './opaqueIdentifier'
 import { isTrustedCloudUrl } from './trustedCloudUrl'

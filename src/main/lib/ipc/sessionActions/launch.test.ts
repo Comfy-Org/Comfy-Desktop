@@ -57,6 +57,7 @@ vi.mock('../../comfyDownloadManager', async (importOriginal) => {
 })
 
 const launchHarness = vi.hoisted(() => ({
+  onLaunch: null as null | ((info: { url?: string }) => void),
   launchCommand: null as null | Record<string, unknown>,
   plans: [] as unknown[],
   schemaNames: ['enable-assets', 'listen', 'feature-flag'] as string[],
@@ -86,6 +87,7 @@ const launchHarness = vi.hoisted(() => ({
   recordWriteThrows: false,
   idClass: 'machine_derived' as string,
   campaignFetches: 0,
+  campaignScopes: [] as unknown[],
   records: null as null | Map<string, Record<string, unknown>>,
   recordsUpdateThrows: false,
   recordsUpdateGate: null as null | Promise<void>,
@@ -96,8 +98,9 @@ const launchHarness = vi.hoisted(() => ({
 }))
 
 vi.mock('../../coreBetaCampaignFlags', () => ({
-  getCoreBetaCampaigns: async () => {
+  getCoreBetaCampaigns: async (opts: { betaEnabled: boolean }) => {
     launchHarness.campaignFetches++
+    launchHarness.campaignScopes.push(opts.betaEnabled)
     if (launchHarness.campaignsReject) throw new Error('campaign fetch failed')
     return launchHarness.campaigns
   },
@@ -116,11 +119,35 @@ vi.mock('../../deviceId', async (importOriginal) => ({
 }))
 
 const sessionPaths = vi.hoisted(() => ({ made: 0 }))
+const deploymentPick = vi.hoisted(() => ({
+  preset: vi.fn(async (..._args: unknown[]) => true),
+  restore: vi.fn(async (..._args: unknown[]) => {}),
+  undo: vi.fn(async (..._args: unknown[]): Promise<Record<string, unknown>> => ({}))
+}))
+vi.mock('../../../cloud/deploymentPick', () => ({
+  undoDesktopDeploymentPicks: (inst: unknown) => deploymentPick.undo(inst),
+  reapplyDesktopDeploymentPicks: vi.fn(async () => {}),
+  pickDeploymentForLaunch: async (
+    inst: unknown,
+    pageUrl: string,
+    workspaceId: string,
+    deploymentId: string,
+    stillWanted: () => boolean
+  ) => {
+    await deploymentPick.preset(inst, pageUrl, workspaceId, deploymentId)
+    if (stillWanted()) return 'picked'
+    await deploymentPick.restore(inst, pageUrl, workspaceId)
+    return 'abandoned'
+  }
+}))
 
 vi.mock('../shared', async (importOriginal) => {
   const actual = await importOriginal<typeof SharedModule>()
   return {
     ...actual,
+    get _onLaunch() {
+      return launchHarness.onLaunch ?? actual._onLaunch
+    },
     createSessionPath: () => `${actual.createSessionPath()}-${process.pid}-${++sessionPaths.made}`,
     sourceMap: {
       ...actual.sourceMap,
@@ -247,11 +274,16 @@ vi.mock('../../comfyProcessRecord', () => ({
   listRecords: () => []
 }))
 
-const vcRuntime = vi.hoisted(() => ({ missing: [] as string[], auditThrows: false }))
+const vcRuntime = vi.hoisted(() => ({
+  missing: [] as string[],
+  auditThrows: false,
+  audited: Promise.resolve()
+}))
 
 vi.mock('../../vcRuntimeAudit', async (importOriginal) => ({
   ...(await importOriginal<typeof VcRuntimeAuditModule>()),
   auditVcRuntime: async () => {
+    await vcRuntime.audited
     if (vcRuntime.auditThrows) throw new Error('System32 unreadable')
     return vcRuntime.missing
   }
@@ -386,11 +418,11 @@ import { instanceModelPathsYaml } from '../../models'
 import { lookupEnMessage } from '../../localeTestHelper'
 import { previewCoreBetaArgs } from '../../coreBetaPreview'
 import type { ActionContext } from './types'
-import type { BlockingSession } from '../../../../types/ipc'
+import type { BlockingSession } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type * as ComfyDownloadManagerModule from '../../comfyDownloadManager'
 import type { createExecutionTap } from '../../executionTap'
 import type { createHardwareTap } from '../../hardwareTap'
-import type { LaunchProgressTracker } from '../../launchProgress'
+import type { LaunchProgressTracker } from '@comfyorg/desktop-host-contract/src/shared/launchProgress'
 import type { WaitForPortOptions } from '../../process'
 import type { ComfyArgsSchema } from '../../comfy-args'
 import type { LaunchCommand } from '../../../types/sources'
@@ -405,6 +437,8 @@ import {
   COMFY_BOOT_TIMEOUT_MS,
   makeSendOutput,
   _getLaunchingInstallationIds,
+  _getLaunchingSessionStartedAt,
+  _clearLaunchingFailed,
   _markLaunching,
   _operationAborts,
   _pendingPorts,
@@ -417,6 +451,7 @@ import {
   _stoppingInstallationIds,
   cancelAll,
   noteWindowClosed,
+  sessionLifecycleEvents,
   setCallbacks,
   stopRunning
 } from '../shared'
@@ -439,7 +474,12 @@ import {
 } from '../../agentRequirementsLaunch'
 import type { PrefetchRequest } from '../../agentRequirementsLaunch'
 import { getLogDir } from '../../logRotation'
-import en from '../../../../../locales/en.json'
+import en from '@comfyorg/shell-ui/locales/en.json'
+
+const switchAgent = (enabled: boolean): void => {
+  settingsModule.set('agentEnabled', enabled)
+  onTestFinished(() => settingsModule.set('agentEnabled', undefined))
+}
 
 const installOf = (sourceId: string) => ({ sourceId }) as InstallationRecord
 
@@ -493,11 +533,14 @@ describe('desktopFeatureFlags', () => {
 })
 
 describe('_resolveLaunchMode', () => {
-  it('allows a launch-scoped console override without changing the installation', () => {
-    const installation = { ...installOf('standalone'), launchMode: 'window' }
+  it.each([
+    ['window', 'console'],
+    ['console', 'window']
+  ])('overrides %s with %s for one launch', (configured, override) => {
+    const installation = { ...installOf('standalone'), launchMode: configured }
 
-    expect(_resolveLaunchMode(installation, { launchModeOverride: 'console' })).toBe('console')
-    expect(installation.launchMode).toBe('window')
+    expect(_resolveLaunchMode(installation, { launchModeOverride: override })).toBe(override)
+    expect(installation.launchMode).toBe(configured)
   })
 
   it('uses the persisted mode for unsupported overrides', () => {
@@ -617,6 +660,30 @@ describe('onProcessTerminated', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('launching session start', () => {
+  const INSTALL = 'launch-attempt-under-test'
+
+  afterEach(() => {
+    _clearLaunchingFailed(INSTALL)
+    vi.useRealTimers()
+  })
+
+  it('keeps the start of a launch marked again and gives a retry after a failure its own start', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(100)
+    _markLaunching(INSTALL, 'Attempt Test')
+    vi.setSystemTime(150)
+    _markLaunching(INSTALL, 'Attempt Test')
+    expect(_getLaunchingSessionStartedAt()[INSTALL]).toBe(100)
+
+    _clearLaunchingFailed(INSTALL)
+    expect(_getLaunchingSessionStartedAt()).not.toHaveProperty(INSTALL)
+    vi.setSystemTime(200)
+    _markLaunching(INSTALL, 'Attempt Test')
+    expect(_getLaunchingSessionStartedAt()[INSTALL]).toBe(200)
   })
 })
 
@@ -1059,6 +1126,33 @@ describe('buildLaunchArgs user args', () => {
     const { args } = build({ userArgs: ['--cuda-device', '1'], schema, betaFlags: [] })
     expect(args.slice(-2)).toEqual(['--cuda-device', '1'])
   })
+
+  it("passes every user --feature-flag after Desktop's, so the user's value wins", () => {
+    const userArgs = [
+      '--feature-flag',
+      'open_on_cloud_enabled=true',
+      '--feature-flag',
+      'show_signin_button=false'
+    ]
+    const { args } = build({
+      userArgs,
+      schema: {
+        args: [
+          {
+            name: 'feature-flag',
+            flag: '--feature-flag',
+            help: '',
+            type: 'value',
+            category: 'other',
+            hidden: true
+          }
+        ],
+        knownFlags: new Set(['feature-flag', 'list-feature-flags'])
+      },
+      betaFlags: []
+    })
+    expect(args).toEqual([...PREFIX, ...DESKTOP_FLAGS, ...userArgs])
+  })
 })
 
 describe('buildLaunchArgs campaigns', () => {
@@ -1118,6 +1212,63 @@ describe('buildLaunchArgs campaigns', () => {
     expect(built.args).toEqual(expect.arrayContaining(['--enable-assets', '--enable-agent']))
     expect(built.beta.campaign.applied).toMatchObject([{ key: KEY, enrolledNow: true }])
   })
+
+  it.each([
+    ['on', true],
+    ['off', false]
+  ])(
+    "applies a mixed agent campaign's beta-only grant, and reports its held record, only with beta %s",
+    (_label, beta) => {
+      const other = 'desktop_core_beta_other'
+      const hashing = '--enable-asset-hashing'
+      const now = Date.now()
+      const built = build({
+        userArgs: ['--enable-assets'],
+        betaFlags: [],
+        betaEnabled: beta,
+        schema: schemaOf('enable-assets', 'enable-agent', 'enable-asset-hashing'),
+        campaign: {
+          registry: [
+            { key: KEY, args: ['--enable-agent', hashing] },
+            { key: other, args: [hashing] }
+          ],
+          answers: new Map([
+            [
+              KEY,
+              parseCampaignAnswer(
+                'enrol',
+                {
+                  grants: [
+                    {
+                      arg: '--enable-agent',
+                      min_core_version: '0.3.60',
+                      enrolment: { epoch: 1, epochs: [1] }
+                    },
+                    {
+                      arg: hashing,
+                      min_core_version: '0.3.0',
+                      enrolment: { epoch: 1, epochs: [1] }
+                    }
+                  ]
+                },
+                now
+              )!
+            ]
+          ]),
+          records: { [other]: { [hashing]: { epoch: 1, enrolledAt: now } } },
+          idClass: 'machine_derived',
+          now
+        }
+      })
+
+      expect(built.args).toContain('--enable-agent')
+      expect(built.args.includes(hashing), 'the beta-only grant').toBe(beta)
+      expect(
+        built.beta.campaign.misses.some((miss) => miss.arg === hashing),
+        'the held beta-only record'
+      ).toBe(beta)
+    }
+  )
 
   it("keeps slot #0's args when campaign planning throws", () => {
     const broken = { enrol: true, grants: null, payload: null }
@@ -1271,6 +1422,46 @@ describe('buildLaunchArgs core beta injection', () => {
       '[core-beta] --enable-assets (core eeeeeeeeeeee in a granted commit range, opted in)\n'
     ])
   })
+
+  it.each([
+    [
+      'version',
+      { arg: '--enable-agent', min_core_version: '0.3.60', enrolment: { epoch: 1, epochs: [1] } },
+      NO_CORE_COMMITS,
+      '[core-campaign] --enable-agent (core 0.3.81 >= 0.3.60)\n'
+    ],
+    [
+      'commit',
+      {
+        arg: '--enable-agent',
+        commit_ranges: [['a'.repeat(40), null]],
+        enrolment: { epoch: 1, epochs: [1] }
+      },
+      { head: 'e'.repeat(40), ancestry: new Map([['a'.repeat(40), true]]) },
+      '[core-campaign] --enable-agent (core eeeeeeeeeeee in a granted commit range)\n'
+    ]
+  ])(
+    'records a %s-bound agent campaign grant with beta off as a campaign, not a beta feature',
+    (_kind, grant, coreCommits, record) => {
+      const key = 'desktop_core_beta_agent'
+      const now = Date.now()
+      const built = build({
+        schema: schemaOf('enable-assets', 'enable-agent'),
+        betaEnabled: false,
+        coreCommits,
+        campaign: {
+          registry: [{ key, args: ['--enable-agent'] }],
+          answers: new Map([[key, parseCampaignAnswer('enrol', { grants: [grant] }, now)!]]),
+          records: {},
+          idClass: 'machine_derived',
+          now
+        }
+      })
+      expect(built.args).toContain('--enable-agent')
+      expect(built.beta.logRecords).toContain(record)
+      expect(built.beta.logRecords.join('')).not.toContain('[core-beta]')
+    }
+  )
 
   it('reports the core version the grants were matched against', () => {
     expect(build({ schema: schemaOf('enable-assets') }).beta.coreVersion).toBe('0.3.81')
@@ -1519,6 +1710,7 @@ describe('core beta report placement', () => {
     launchHarness.recordWriteThrows = false
     launchHarness.idClass = 'machine_derived'
     launchHarness.campaignFetches = 0
+    launchHarness.campaignScopes = []
     launchHarness.campaignsReject = false
     launchHarness.commits = null
     launchHarness.commitShas = []
@@ -1809,6 +2001,62 @@ describe('core beta report placement', () => {
       })
     })
 
+    describe('with the Comfy Agent setting off', () => {
+      it.each([
+        ['on', true],
+        ['off', false]
+      ])(
+        'leaves an enrolled member without the agent with beta %s, then gives it back once switched on',
+        async (label, beta) => {
+          launchHarness.betaEnabled = beta
+          serveCampaign('hold')
+          launchHarness.campaignRecords = {
+            [KEY]: { '--enable-agent': { epoch: 1, enrolledAt: 1 } }
+          }
+          switchAgent(false)
+
+          expect((await handleLaunch(ctxFor(`campaign-switched-off-${label}`))).ok).toBe(true)
+          expect(spawnArgs).not.toContain('--enable-agent')
+          expect(spawnArgs, 'core has no such flag').not.toContain('--disable-agent')
+          expect(missedEvent()).toEqual({
+            idle: [`${KEY}:--enable-agent:present`],
+            enrol_refused: []
+          })
+
+          switchAgent(true)
+          await handleLaunch(ctxFor(`campaign-switched-on-${label}`))
+          expect(spawnArgs, 'the saved membership still applies').toContain('--enable-agent')
+          expect(launchHarness.recordWrites).toEqual([])
+        }
+      )
+
+      it.each([
+        ['on', true],
+        ['off', false]
+      ])('never enrols a machine on an enrol draw with beta %s', async (label, beta) => {
+        launchHarness.betaEnabled = beta
+        serveCampaign('enrol')
+        switchAgent(false)
+
+        expect((await handleLaunch(ctxFor(`campaign-switched-off-enrol-${label}`))).ok).toBe(true)
+
+        expect(spawnArgs).not.toContain('--enable-agent')
+        expect(launchHarness.recordWrites).toEqual([])
+        expect(reportedEvents()).not.toContain('comfy.desktop.core_beta.enrolled')
+      })
+
+      it('withholds the agent the beta flag grants, until switched back on', async () => {
+        launchHarness.grants = [{ arg: '--enable-agent', minCoreVersion: '0.3.60' }]
+        switchAgent(false)
+        expect((await handleLaunch(ctxFor('beta-agent-switched-off'))).ok).toBe(true)
+        expect(spawnArgs).not.toContain('--enable-agent')
+
+        switchAgent(true)
+        await handleLaunch(ctxFor('beta-agent-switched-on'))
+        expect(spawnArgs).toContain('--enable-agent')
+      })
+    })
+
     it('never enrols a random_fallback launch', async () => {
       launchHarness.idClass = 'random_fallback'
       serveCampaign('enrol')
@@ -1848,9 +2096,13 @@ describe('core beta report placement', () => {
       })
     })
 
-    it('proves a campaign commit range against the live HEAD', async () => {
+    it.each([
+      ['on', true],
+      ['off', false]
+    ])('proves a campaign commit range against the live HEAD with beta %s', async (label, beta) => {
       const head = gitInitComfyUI()
       launchHarness.commits = null
+      launchHarness.betaEnabled = beta
       launchHarness.campaigns = {
         registry: [{ key: KEY, args: ['--enable-agent'] }],
         answers: new Map([
@@ -1872,7 +2124,7 @@ describe('core beta report placement', () => {
           ]
         ])
       }
-      await handleLaunch(ctxFor('campaign-commit-range'))
+      await handleLaunch(ctxFor(`campaign-commit-range-${label}`))
       expect(spawnArgs).toContain('--enable-agent')
     })
 
@@ -1946,14 +2198,49 @@ describe('core beta report placement', () => {
       expect(spawnArgs).not.toContain('--enable-agent')
     })
 
-    it('fetches no campaign answer and applies none when beta is off', async () => {
-      launchHarness.betaEnabled = false
-      serveCampaign('enrol')
-      await handleLaunch(ctxFor('campaign-beta-off'))
-      expect(spawnArgs).not.toContain('--enable-agent')
-      expect(launchHarness.recordWrites).toEqual([])
-      expect(launchHarness.campaignFetches, 'an opted-out launch never waits on campaigns').toBe(0)
-    })
+    it.each([
+      ['skip-port', true],
+      ['port-wait', false]
+    ])(
+      'applies the agent campaign with beta off on the %s path, but shows it nowhere as a beta feature',
+      async (_path, skip) => {
+        launchHarness.betaEnabled = false
+        launchHarness.grants = [HASHING]
+        serveCampaign('enrol')
+        if (!skip) {
+          launchHarness.launchCommand = {
+            cmd: process.execPath,
+            args: ['-s', path.join(installDir, 'ComfyUI', 'main.py'), '--listen'],
+            cwd: installDir,
+            skipPortWait: false,
+            port: 48237
+          }
+          launchHarness.waitForPort = async () => {}
+          launchHarness.busyPorts = []
+          onTestFinished(() => {
+            launchHarness.busyPorts = null
+          })
+        }
+        const id = `campaign-beta-off-${String(skip)}`
+        onTestFinished(() => {
+          _runningSessions.delete(id)
+        })
+        expect((await handleLaunch(ctxFor(id))).ok).toBe(true)
+        expect(
+          launchHarness.campaignScopes,
+          'the campaigns are read in the beta-off scope'
+        ).toEqual([false])
+        expect(spawnArgs).toContain('--enable-agent')
+        expect(spawnArgs, 'slot #0 stays beta-only').not.toContain('--enable-asset-hashing')
+        expect(launchHarness.recordWrites).toEqual([[KEY, '--enable-agent', 1]])
+        expect(appliedEvent()).toMatchObject({ campaign_args: [`${KEY}:--enable-agent:1`] })
+        expect(_runningSessions.get(id)?.coreBetaArgs).toEqual([])
+        expect(peekBetaActivationNotice(id)).toBeNull()
+        expect(sent.join('')).toContain('[core-campaign] --enable-agent')
+        expect(sent.join('')).not.toContain('[core-beta] --enable-agent')
+        expect(sent.join('')).not.toContain('opted in')
+      }
+    )
   })
 
   it('reports on a launch that reaches the skip-port spawn', async () => {
@@ -2042,6 +2329,260 @@ describe('core beta report placement', () => {
 
       expect(result.ok).toBe(true)
       expect(localWhileConnecting).toBe(false)
+    })
+
+    it('picks the deployment for the Cloud page before it opens there', async () => {
+      const installationId = 'harness-cloud-deployment'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      const inst = {
+        ...ctx.inst,
+        id: installationId,
+        sourceId: 'cloud',
+        remoteUrl: 'https://cloud.comfy.org/'
+      }
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst,
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(result.cloudDeploymentId).toBe('d1')
+      expect(deploymentPick.preset).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: installationId }),
+        result.url,
+        'team-a',
+        'd1'
+      )
+    })
+
+    it('undoes the build pick Desktop made before plain Comfy Cloud opens', async () => {
+      const installationId = 'harness-cloud-plain-undo'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      const steps: string[] = []
+      deploymentPick.undo.mockClear()
+      deploymentPick.undo.mockImplementationOnce(async () => {
+        steps.push('undo')
+        return {}
+      })
+      launchHarness.onLaunch = () => steps.push('open')
+      onTestFinished(() => {
+        launchHarness.onLaunch = null
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(deploymentPick.undo).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: installationId })
+      )
+      expect(steps).toEqual(['undo', 'open'])
+    })
+
+    it('opens the workspace picked while the build pick is being undone', async () => {
+      const installationId = 'harness-cloud-plain-undo-moved'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.undo.mockClear()
+      deploymentPick.undo.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+        return {}
+      })
+      const launched: Array<string | undefined> = []
+      launchHarness.onLaunch = (info) => launched.push(info.url)
+      onTestFinished(() => {
+        launchHarness.onLaunch = null
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(deploymentPick.undo).toHaveBeenCalledOnce()
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-b')
+      expect(launched).toHaveLength(1)
+      expect(new URL(launched[0]!).searchParams.get('workspace')).toBe('team-b')
+    })
+
+    it('keeps the build pick when Comfy Cloud opens at a deployment', async () => {
+      const installationId = 'harness-cloud-deployment-keeps-pick'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.undo.mockClear()
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.cloudDeploymentId).toBe('d1')
+      expect(deploymentPick.undo).not.toHaveBeenCalled()
+    })
+
+    it('stays cancelled when Cancel lands while the deployment is being picked', async () => {
+      const installationId = 'harness-cloud-deployment-cancel'
+      deploymentPick.restore.mockClear()
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.preset.mockImplementationOnce(async () => {
+        _operationAborts.get(installationId)?.abort()
+        return true
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result).toEqual({ ok: false, cancelled: true })
+      expect(_runningSessions.has(installationId)).toBe(false)
+      expect(deploymentPick.restore).toHaveBeenCalledOnce()
+    })
+
+    it('opens the settled picker workspace, without the deployment, when it changes during the pick', async () => {
+      const installationId = 'harness-cloud-deployment-moved'
+      const ctx = ctxFor(installationId)
+      const session = getCloudSession()
+      vi.spyOn(session, 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.restore.mockClear()
+      deploymentPick.undo.mockClear()
+      deploymentPick.preset.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'personal')
+        vi.spyOn(session, 'listWorkspaces').mockImplementationOnce(async () => {
+          _setActiveLaunchPickerWorkspace(installationId, 'team-c')
+          throw new Error('Workspace list unavailable')
+        })
+        return true
+      })
+      const launched: Array<string | undefined> = []
+      launchHarness.onLaunch = (info) => launched.push(info.url)
+      onTestFinished(() => {
+        launchHarness.onLaunch = null
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-c')
+      expect(result.cloudDeploymentId).toBeUndefined()
+      expect(launched).toHaveLength(1)
+      expect(new URL(launched[0]!).searchParams.get('workspace')).toBe('team-c')
+      expect(new URL(launched[0]!).searchParams.has('deployment')).toBe(false)
+      expect(deploymentPick.restore).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(String),
+        'team-a'
+      )
+      expect(deploymentPick.undo).toHaveBeenCalledOnce()
+    })
+
+    it('picks the deployment again when the picker comes back while the earlier pick is restored', async () => {
+      const installationId = 'harness-cloud-deployment-back'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.preset.mockClear()
+      deploymentPick.preset.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+        return true
+      })
+      deploymentPick.restore.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-a')
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(result.cloudDeploymentId).toBe('d1')
+      expect(deploymentPick.preset).toHaveBeenCalledTimes(2)
+      expect(deploymentPick.preset).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.any(String),
+        'team-a',
+        'd1'
+      )
+    })
+
+    it('opens the new picker workspace without the deployment when it changes before the pick', async () => {
+      const installationId = 'harness-cloud-deployment-moved-early'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      deploymentPick.preset.mockClear()
+      launchHarness.waitForUrl = async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+      }
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-b')
+      expect(result.cloudDeploymentId).toBeUndefined()
+      expect(deploymentPick.preset).not.toHaveBeenCalled()
     })
 
     it('opens Cloud in the latest picker workspace requested while it connects', async () => {
@@ -3224,6 +3765,10 @@ describe('core beta report placement', () => {
       )
       expect((await handleLaunch(ctxFor('harness-equivalence'))).ok).toBe(true)
 
+      expect(launchHarness.campaignScopes, 'preview and launch read the beta-on scope').toEqual([
+        true,
+        true
+      ])
       expect(preview.map((view) => view.arg)).toEqual(['--enable-asset-hashing', '--enable-agent'])
       expect(preview).toEqual(_runningSessions.get('harness-equivalence')?.coreBetaArgs)
     })
@@ -3375,6 +3920,16 @@ describe('Performance Test guardrail', () => {
 
   const other = { sessionId: 'guard-other', name: 'Other Install' }
   const otherPerf = { sessionId: 'performance-test:guard-other', name: 'Other Install' }
+
+  it('refuses to start a performance session while its installation is being updated', async () => {
+    _operationAborts.set('guard-bench', new AbortController())
+    try {
+      expect(await handleLaunch(ctxFor('guard-bench', PERF))).toMatchObject({ ok: false })
+      expect(spawned).toBe(0)
+    } finally {
+      _operationAborts.delete('guard-bench')
+    }
+  })
 
   it('refuses while another installation is running, and names it', async () => {
     runSession('guard-other', 'Other Install')
@@ -3555,6 +4110,27 @@ describe('Performance Test guardrail', () => {
         events.find((e) => e.event === 'comfy.desktop.comfyui.exited')?.properties
       ).toMatchObject({ session_kind: 'performance_test' })
     )
+  })
+
+  it('ends a crashed session as a crash when it is stopped while Desktop reads why it crashed', async () => {
+    const ACCESS_VIOLATION = 0xc0000005
+    const ended: unknown[][] = []
+    const onChanged = (...crashed: unknown[]): void => void ended.push(crashed)
+    let audited = (): void => {}
+    vcRuntime.audited = new Promise((resolve) => (audited = resolve))
+    expect((await handleLaunch(ctxFor('guard-bench'))).ok).toBe(true)
+    sessionLifecycleEvents.on('changed', onChanged)
+
+    Object.assign(child!, { killed: true })
+    child!.emit('close', ACCESS_VIOLATION, null)
+    await stopRunning('guard-bench')
+    audited()
+    await vi.waitFor(() =>
+      expect(events.some((e) => e.event === 'comfy.desktop.comfyui.exited')).toBe(true)
+    )
+    sessionLifecycleEvents.off('changed', onChanged)
+
+    expect(ended).toEqual([['guard-bench']])
   })
 
   it('names every other ComfyUI running', async () => {
@@ -3946,6 +4522,7 @@ describe('agent requirements at launch', () => {
     const KEY = 'desktop_core_beta_agent'
     const ID = 'agent-override-inst'
     const CORE_FILE = 'comfy-agent==0.2.0\ncomfy-cli==1.21.0\n'
+    const CORE_WITH_GO = 'comfy-agent[go-nonfree]==0.2.0\ncomfy-cli==1.21.0\n'
     const OVERRIDDEN = 'comfy-agent==0.2.3\ncomfy-cli==1.21.0\n'
     let proc: FakeChild | null = null
     let spawnCount = 0
@@ -3981,7 +4558,14 @@ describe('agent requirements at launch', () => {
         .mocked(telemetry.emit)
         .mock.calls.filter(([event]) => event === 'comfy.desktop.agent_requirements_override')
         .map(([, props]) => props as Record<string, unknown>)
-    const overrideState = (): unknown => launchHarness.records!.get(ID)?.agentRequirementsOverride
+    const overrideState = (): unknown => {
+      const state = launchHarness.records!.get(ID)?.agentRequirementsOverride as
+        Record<string, unknown> | undefined
+      if (!state) return state
+      const { desktopVersion, ...counts } = state
+      expect(desktopVersion, 'the count belongs to the running Desktop').toBe(getAppVersion())
+      return counts
+    }
 
     const launchCommand = (...extra: string[]): Record<string, unknown> => ({
       cmd: process.execPath,
@@ -4059,16 +4643,43 @@ describe('agent requirements at launch', () => {
       pipHarness.installed = '[]'
     })
 
-    it('installs the overridden version the campaign applied, and reports it', async () => {
+    it.each([
+      ['on', true],
+      ['off', false]
+    ])(
+      'installs the overridden version the campaign applied with beta %s, and reports it',
+      async (_label, beta) => {
+        launchHarness.betaEnabled = beta
+        serveCampaign({ 'comfy-agent': '0.2.3' })
+
+        await launchAndPrint()
+
+        expect(spawnArgs).toContain('--enable-agent')
+        expect(installed).toEqual([OVERRIDDEN])
+        expect(overrideEvents()).toEqual([
+          expect.objectContaining({ decision: 'applied', pins: 'comfy-agent==0.2.3' })
+        ])
+      }
+    )
+
+    it('installs nothing for the agent when the switch is off', async () => {
       serveCampaign({ 'comfy-agent': '0.2.3' })
+      switchAgent(false)
 
       await launchAndPrint()
 
+      expect(spawnArgs).not.toContain('--enable-agent')
+      expect(installed).toEqual([])
+      expect(overrideEvents()).toEqual([])
+    })
+
+    it('keeps an --enable-agent the user typed into the launch args, with the switch off', async () => {
+      serveCampaign({ 'comfy-agent': '0.2.3' })
+      switchAgent(false)
+
+      await launchAndPrint({ handTyped: true })
+
       expect(spawnArgs).toContain('--enable-agent')
-      expect(installed).toEqual([OVERRIDDEN])
-      expect(overrideEvents()).toEqual([
-        expect.objectContaining({ decision: 'applied', pins: 'comfy-agent==0.2.3' })
-      ])
     })
 
     it("defers to core file on a fresh install, then applies once core's packages are in", async () => {
@@ -4077,7 +4688,7 @@ describe('agent requirements at launch', () => {
 
       await launchAndPrint({ lines: ['[agent-event] agent_started duration_ms=1'] })
 
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
       expect(overrideEvents()).toEqual([
         expect.objectContaining({ decision: 'refused', reason: 'core_first' })
       ])
@@ -4089,7 +4700,7 @@ describe('agent requirements at launch', () => {
       ])
       await launchAndPrint({ lines: ['[agent-event] agent_started duration_ms=1'] })
 
-      expect(installed).toEqual([CORE_FILE, OVERRIDDEN])
+      expect(installed).toEqual([CORE_WITH_GO, OVERRIDDEN])
       expect(overrideEvents().at(-1)).toEqual(
         expect.objectContaining({ decision: 'applied', pins: 'comfy-agent==0.2.3' })
       )
@@ -4112,7 +4723,7 @@ describe('agent requirements at launch', () => {
 
       await launchAndPrint()
 
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
       expect(overrideEvents()).toEqual([])
     })
 
@@ -4122,7 +4733,7 @@ describe('agent requirements at launch', () => {
       await launchAndPrint({ handTyped: true })
 
       expect(spawnArgs).toContain('--enable-agent')
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
       expect(overrideEvents()).toEqual([])
     })
 
@@ -4131,7 +4742,7 @@ describe('agent requirements at launch', () => {
 
       await launchAndPrint()
 
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
       expect(overrideEvents()).toEqual([
         expect.objectContaining({ decision: 'refused', reason: 'bad_version' })
       ])
@@ -4154,7 +4765,32 @@ describe('agent requirements at launch', () => {
 
       installed = []
       await launchAndPrint()
-      expect(installed).toEqual([CORE_FILE])
+      expect(installed).toEqual([CORE_WITH_GO])
+    })
+
+    it('tries the same version again once Desktop has been upgraded', async () => {
+      serveCampaign({ 'comfy-agent': '0.2.3' })
+      launchHarness.records!.set(ID, {
+        id: ID,
+        agentRequirementsOverride: {
+          signature: 'comfy-agent==0.2.3',
+          failures: 2,
+          startFailures: 2,
+          desktopVersion: `${getAppVersion()}-before-the-upgrade`
+        }
+      } as never)
+
+      await launchAndPrint({ lines: ['[agent-event] agent_started duration_ms=1'] })
+
+      expect(installed).toEqual([OVERRIDDEN])
+      expect(overrideEvents()).toEqual([
+        expect.objectContaining({ decision: 'applied', pins: 'comfy-agent==0.2.3' })
+      ])
+      expect(overrideState()).toEqual({
+        signature: 'comfy-agent==0.2.3',
+        failures: 0,
+        startFailures: 0
+      })
     })
 
     it('goes back to core file through the standalone launch path too', async () => {
@@ -4320,7 +4956,7 @@ describe('agent requirements at launch', () => {
       expect(
         installed,
         "not latched, so it is tried again: the cache check, the network, then core file's check and install"
-      ).toEqual([OVERRIDDEN, OVERRIDDEN, CORE_FILE, CORE_FILE])
+      ).toEqual([OVERRIDDEN, OVERRIDDEN, CORE_WITH_GO, CORE_WITH_GO])
       expect(overrideState()).toBeUndefined()
       expect(prefetchHarness.requests.map((r) => r.request)).toEqual(
         Array(3).fill(
@@ -4332,12 +4968,36 @@ describe('agent requirements at launch', () => {
       )
     })
 
-    it('retires a version uv proves unsatisfiable on two launches, as before', async () => {
+    it('never retires a version uv finds no solution for: an index may not have synced it yet', async () => {
       serveCampaign({ 'comfy-agent': '0.2.3' })
       pipHarness.respond = (args) => ({
         code: missesOverride(args) ? 1 : 0,
         output: missesOverride(args) ? 'error: No solution found when resolving dependencies\n' : ''
       })
+
+      await launchAndPrint()
+      await launchAndPrint()
+      await launchAndPrint()
+
+      expect(overrideEvents().map((e) => [e.decision, e.reason, e.failures])).toEqual([
+        ['reverted', 'resolve_failed', null],
+        ['reverted', 'resolve_failed', null],
+        ['reverted', 'resolve_failed', null]
+      ])
+      expect(overrideEvents()[0]).toMatchObject({
+        exit_code: 1,
+        error_tail: 'error: No solution found when resolving dependencies'
+      })
+      expect(prefetchHarness.requests, 'no download can fix it').toEqual([])
+      expect(overrideState(), 'nothing counted toward retiring it').toBeUndefined()
+    })
+
+    it('retires a version that fails to install on two launches, as before', async () => {
+      serveCampaign({ 'comfy-agent': '0.2.3' })
+      pipHarness.respond = (args) =>
+        missesOverride(args)
+          ? { code: 1, output: 'error: failed to remove file `x.pyd`: Access is denied.\n' }
+          : { code: 0, output: '' }
 
       await launchAndPrint()
       await launchAndPrint()
@@ -4350,10 +5010,6 @@ describe('agent requirements at launch', () => {
         ['reverted', 'install_failed', 2],
         ['reverted', 'previously_failed', null]
       ])
-      expect(overrideEvents()[0]).toMatchObject({
-        exit_code: 1,
-        error_tail: 'error: No solution found when resolving dependencies'
-      })
       expect(prefetchHarness.requests, 'no download can fix it').toEqual([])
       expect(overrideState(), 'install failures, not agent start failures').toEqual({
         signature: 'comfy-agent==0.2.3',
@@ -4839,8 +5495,16 @@ describe('agent requirements at launch', () => {
       pipHarness.installed = '[]'
     })
 
-    it('keeps the installed agent on, installing nothing', async () => {
-      const res = await handleLaunch(ctxFor('agent-no-answer-kept'))
+    it.each([
+      ['on', true],
+      ['off', false]
+    ])('keeps the installed agent on with beta %s, installing nothing', async (label, beta) => {
+      launchHarness.betaEnabled = beta
+      const id = `agent-no-answer-kept-${label}`
+      onTestFinished(() => {
+        _runningSessions.delete(id)
+      })
+      const res = await handleLaunch(ctxFor(id))
 
       expect(res.ok).toBe(true)
       expect(spawnArgs).toContain('--enable-agent')
@@ -4853,6 +5517,7 @@ describe('agent requirements at launch', () => {
         })
       ])
       expect(sent.join('')).toContain('keeping the installed agent comfy-agent==0.1.0rc5')
+      expect(_runningSessions.get(id), 'the kept launch registers its session').toBeDefined()
     })
 
     it('leaves the agent off on a core whose schema has no --enable-agent', async () => {
@@ -4879,14 +5544,15 @@ describe('agent requirements at launch', () => {
       expect(pipHarness.calls).toHaveLength(1)
     })
 
-    it('leaves the agent off when the installed version is one that failed to start', async () => {
+    it('leaves the agent off when the installed version is one that failed to start, even after a Desktop upgrade', async () => {
       const ctx = ctxFor('agent-no-answer-start-failed')
       ctx.inst = {
         ...ctx.inst,
         agentRequirementsOverride: {
           signature: 'comfy-agent==0.1.0rc5',
           failures: 2,
-          startFailures: 2
+          startFailures: 2,
+          desktopVersion: `${getAppVersion()}-before-the-upgrade`
         }
       } as InstallationRecord
 
@@ -4928,6 +5594,15 @@ describe('agent requirements at launch', () => {
         skipPortWait: true
       }
       await handleLaunch(ctxFor('agent-no-answer-opted-out'))
+
+      expect(spawnArgs).not.toContain('--enable-agent')
+      expect(keptEvents()).toEqual([])
+    })
+
+    it('leaves the agent off when the Comfy Agent setting is off', async () => {
+      switchAgent(false)
+
+      expect((await handleLaunch(ctxFor('agent-no-answer-switched-off'))).ok).toBe(true)
 
       expect(spawnArgs).not.toContain('--enable-agent')
       expect(keptEvents()).toEqual([])

@@ -2,9 +2,9 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { page, userEvent } from 'vitest/browser'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
-import '../assets/main.css'
+import '@renderer/assets/main.css'
 import DownloadsView from './DownloadsView.vue'
-import type { PopupDownloadsState } from '../../../preload/comfyTitlePopupPreload'
+import type { PopupDownloadsState } from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 
 const state: PopupDownloadsState = {
   active: [],
@@ -22,7 +22,7 @@ const state: PopupDownloadsState = {
     {
       id: 'cancelled',
       url: 'https://example.com/cancelled',
-      filename: 'sdxl-vae.safetensors',
+      filename: 'sdxl-vae-fp16-fix-madebyollin.safetensors',
       directory: 'models/vae',
       progress: 0.4,
       status: 'cancelled',
@@ -51,7 +51,7 @@ afterEach(() => {
   while (hosts.length) hosts.pop()?.remove()
 })
 
-async function mountPopup() {
+async function mountPopup(shown: PopupDownloadsState = state) {
   Object.defineProperty(window, '__comfyTitlePopup', {
     configurable: true,
     value: {
@@ -66,7 +66,7 @@ async function mountPopup() {
   host.style.cssText = 'width: 405px; height: 396px'
   document.body.append(host)
   hosts.push(host)
-  const wrapper = mount(DownloadsView, { props: { state }, attachTo: host })
+  const wrapper = mount(DownloadsView, { props: { state: shown }, attachTo: host })
   mounted.push(wrapper)
   await flushPromises()
   await parkPointerOutsidePopup()
@@ -186,6 +186,83 @@ describe('Downloads popup layout', () => {
     expect(rect(name).right).toBeLessThanOrEqual(rect(reveal).left)
     expect(rect(row.element).height).toBe(rowHeight)
     expect(rect(name).left).toBe(nameLeft)
+  })
+
+  it('fits percent, speed and time left of a large parallel download beside Pause, uncut', async () => {
+    const wrapper = await mountPopup({
+      active: [
+        {
+          id: 'big',
+          url: 'https://example.com/big',
+          filename: 'wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors',
+          directory: 'models/diffusion_models',
+          progress: 0.62,
+          receivedBytes: 3_201_000_000,
+          totalBytes: 5_164_000_000,
+          speedBytesPerSec: 33_554_432,
+          etaSeconds: 25,
+          status: 'downloading',
+          createdAt: 4
+        }
+      ],
+      recent: []
+    })
+    const row = wrapper.get('.is-active')
+    const line = row.get('.downloads-item-sub').element as HTMLElement
+    const pause = row.get('.downloads-item-action').element
+
+    expect(line.textContent).toBe('62% · 32.0 MB/s · Less than a minute left')
+    expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth)
+    expect(rect(line).right).toBeLessThanOrEqual(rect(pause).left)
+  })
+
+  it('shows only the low-space instruction beside Resume and Cancel', async () => {
+    const wrapper = await mountPopup({
+      active: [
+        {
+          id: 'paused',
+          url: 'https://example.com/model',
+          filename: 'wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors',
+          status: 'paused',
+          receivedBytes: 3 * 1024 ** 3,
+          progress: 0.5,
+          needsDiskSpace: true
+        }
+      ],
+      recent: []
+    })
+    const row = wrapper.get('.is-paused')
+    const icon = rect(row.get('.downloads-item-icon .lucide-triangle-alert').element)
+    const bounds = rect(row.element)
+    expect(Math.abs(icon.top + icon.height / 2 - (bounds.top + bounds.height / 2))).toBeLessThan(1)
+    expect(row.get('.downloads-item-sub').text()).toBe('Free up disk space to resume')
+    expect(row.findAll('.downloads-item-text > span')).toHaveLength(2)
+    expect(row.get('.downloads-item-resume').attributes('aria-label')).toBe('Resume')
+    expect(row.get('.downloads-item-close').attributes('aria-label')).toBe('Cancel')
+    for (const line of row.findAll('.downloads-item-text > span:not(.downloads-item-name)')) {
+      expect(line.element.scrollWidth).toBeLessThanOrEqual(line.element.clientWidth)
+    }
+  })
+
+  it('reveals an older download that needs space without undoing subsequent user scrolling', async () => {
+    const active = Array.from({ length: 12 }, (_, i) => ({
+      id: String(i),
+      url: 'https://example.com/' + i,
+      filename: i + '.safetensors',
+      status: 'downloading' as const,
+      createdAt: 12 - i,
+      progress: 0.5
+    }))
+    const wrapper = await mountPopup({ active, recent: [] })
+    const list = wrapper.get('.downloads-list').element
+    const paused = { ...active.pop()!, status: 'paused' as const, needsDiskSpace: true }
+    await wrapper.setProps({ state: { active: [...active, paused], recent: [] } })
+    expect(rect(wrapper.get('.is-paused').element).bottom).toBeLessThanOrEqual(
+      rect(list).bottom + 1
+    )
+    list.scrollTop = 0
+    await wrapper.setProps({ state: { active: [...active, { ...paused }], recent: [] } })
+    expect(list.scrollTop).toBe(0)
   })
 
   it('puts the remove glyph 18px from the card edge', async () => {

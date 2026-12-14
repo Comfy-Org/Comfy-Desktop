@@ -15,7 +15,10 @@ import {
 import type { InstallationRecord } from '../shared'
 import { adoptDesktopInstall, type AdoptPromptKind, type UserChoice } from '../../desktopAdopt'
 import type { ActionContext, ActionResult } from './types'
-import type { AdoptPromptAck, AdoptPromptResponse } from '../../../../types/ipc'
+import type {
+  AdoptPromptAck,
+  AdoptPromptResponse
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import * as telemetry from '../../telemetry'
 
 interface PromptSpec {

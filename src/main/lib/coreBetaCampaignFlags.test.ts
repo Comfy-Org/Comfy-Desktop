@@ -47,6 +47,22 @@ const AGENT = {
     }
   ]
 }
+const OTHER = 'desktop_core_beta_other'
+const MIXED = [
+  { key: KEY, args: ['--enable-agent', '--enable-asset-hashing'] },
+  { key: OTHER, args: ['--enable-asset-hashing'] }
+]
+const OTHER_GRANT = {
+  grants: [
+    {
+      arg: '--enable-asset-hashing',
+      min_core_version: '0.3.0',
+      enrolment: { epoch: 1, epochs: [1] }
+    }
+  ]
+}
+const BETA_ON = { betaEnabled: true }
+const BETA_OFF = { betaEnabled: false }
 const HASHING = { flags: [{ arg: '--enable-asset-hashing', min_core_version: '0.3.0' }] }
 
 type Answer = { kind: 'value'; value: unknown; payload?: unknown } | { kind: 'unreachable' }
@@ -107,25 +123,35 @@ describe('initCoreBetaFlags', () => {
     for (const call of getOpsFlagResult.mock.calls) expect(call[1]).toBe('machine-hash')
   })
 
-  it('starts the campaigns on first use when beta was turned on after a beta-off boot', async () => {
+  it('starts the beta-only campaigns on first use when beta was turned on after a beta-off boot', async () => {
     seed('campaign-flags.json', {
-      desktop_campaigns: { value: true, payload: REGISTRY, fetchedAt: NOW }
+      desktop_campaigns: { value: true, payload: MIXED, fetchedAt: NOW }
     })
-    serve({ desktop_campaigns: value(true, REGISTRY), [KEY]: value('hold', AGENT) })
-    await initCoreBetaFlags({ distinctId: 'machine-hash', betaEnabled: false })
-    expect(fetchedKeys()).toEqual(['desktop_core_beta_features'])
-    const { answers } = await getCoreBetaCampaigns()
-    expect(answers.get(KEY)?.grants).toHaveLength(1)
+    serve({
+      desktop_campaigns: value(true, MIXED),
+      [KEY]: value('hold', AGENT),
+      [OTHER]: value('enrol', OTHER_GRANT)
+    })
+    await initCoreBetaFlags({ distinctId: 'machine-hash', ...BETA_OFF })
+    expect(fetchedKeys(), 'no beta-only campaign before beta is on').not.toContain(OTHER)
+    const { registry, answers } = await getCoreBetaCampaigns(BETA_ON)
+    expect(registry).toEqual(MIXED)
+    expect(answers.get(OTHER)?.grants).toHaveLength(1)
     for (const call of getOpsFlagResult.mock.calls)
       expect(call[1], 'the boot id').toBe('machine-hash')
   })
 
-  it('a first-time beta user with no saved registry gets campaigns in the same session', async () => {
-    serve({ desktop_campaigns: value(true, REGISTRY), [KEY]: value('enrol', AGENT) })
-    await initCoreBetaFlags({ distinctId: 'id', betaEnabled: false })
-    const { registry, answers } = await getCoreBetaCampaigns()
-    expect(registry).toEqual(REGISTRY)
-    expect(answers.get(KEY)).toMatchObject({ enrol: true, fetchedAt: NOW })
+  it('a user with no saved registry gets beta-only campaigns in the same session after turning beta on', async () => {
+    serve({
+      desktop_campaigns: value(true, MIXED),
+      [KEY]: value('enrol', AGENT),
+      [OTHER]: value('enrol', OTHER_GRANT)
+    })
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_OFF })
+    expect(fetchedKeys()).not.toContain(OTHER)
+    const { registry, answers } = await getCoreBetaCampaigns(BETA_ON)
+    expect(registry).toEqual(MIXED)
+    expect(answers.get(OTHER)).toMatchObject({ enrol: true, fetchedAt: NOW })
   })
 
   it.each([
@@ -145,7 +171,7 @@ describe('initCoreBetaFlags', () => {
       serve({ desktop_campaigns: value(true, REGISTRY), [KEY]: value('enrol', AGENT) })
       idClass = cls
       await initCoreBetaFlags({ distinctId: 'other-id', betaEnabled })
-      const { registry, answers } = await getCoreBetaCampaigns()
+      const { registry, answers } = await getCoreBetaCampaigns(BETA_ON)
       expect(registry).toEqual(REGISTRY)
       expect(answers.get(KEY), 'a member still holds on the saved answer').toMatchObject({
         enrol: false,
@@ -156,11 +182,36 @@ describe('initCoreBetaFlags', () => {
     }
   )
 
-  it('fetches no campaign flag on a beta-off boot', async () => {
+  it('fetches the registry and only the agent campaign on a beta-off boot', async () => {
+    serve({
+      desktop_campaigns: value(true, MIXED),
+      [KEY]: value('enrol', AGENT),
+      [OTHER]: value('enrol', OTHER_GRANT)
+    })
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_OFF })
+    expect(fetchedKeys().sort()).toEqual(
+      ['desktop_campaigns', 'desktop_core_beta_features', KEY].sort()
+    )
+    const { registry, answers } = await getCoreBetaCampaigns(BETA_OFF)
+    expect(registry, 'only the agent arg is in scope').toEqual([
+      { key: KEY, args: ['--enable-agent'] }
+    ])
+    expect([...answers.keys()]).toEqual([KEY])
+    expect(fetchedKeys()).not.toContain(OTHER)
+  })
+
+  it('reads only the agent campaign from the saved answers under an id that cannot enrol, beta off', async () => {
+    seed('campaign-flags.json', {
+      desktop_campaigns: { value: true, payload: MIXED, fetchedAt: NOW },
+      [KEY]: { value: 'hold', payload: AGENT, fetchedAt: NOW },
+      [OTHER]: { value: 'hold', payload: OTHER_GRANT, fetchedAt: NOW }
+    })
     serve({})
-    await initCoreBetaFlags({ distinctId: 'id', betaEnabled: false })
-    expect(fetchedKeys()).toEqual(['desktop_core_beta_features'])
-    expect(await getCoreBetaCampaigns()).toEqual({ registry: [], answers: new Map() })
+    idClass = 'provisional'
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_OFF })
+    const { registry, answers } = await getCoreBetaCampaigns(BETA_OFF)
+    expect(registry).toEqual([{ key: KEY, args: ['--enable-agent'] }])
+    expect([...answers.keys()]).toEqual([KEY])
   })
 })
 
@@ -170,7 +221,7 @@ describe('initCoreBetaCampaigns', () => {
       desktop_campaigns: { value: true, payload: REGISTRY, fetchedAt: NOW }
     })
     getOpsFlagResult.mockImplementation(() => new Promise(() => {}))
-    void initCoreBetaCampaigns({ distinctId: 'id' })
+    void initCoreBetaCampaigns({ distinctId: 'id', ...BETA_ON })
     await Promise.resolve()
     expect(fetchedKeys().sort()).toEqual(['desktop_campaigns', KEY].sort())
   })
@@ -181,8 +232,8 @@ describe('initCoreBetaCampaigns', () => {
       [KEY]: { value: 'hold', payload: AGENT, fetchedAt: NOW - DAY_MS }
     })
     getOpsFlagResult.mockImplementation(() => new Promise(() => {}))
-    await initCoreBetaCampaigns({ distinctId: 'id' })
-    const { answers } = await getCoreBetaCampaigns()
+    await initCoreBetaCampaigns({ distinctId: 'id', ...BETA_ON })
+    const { answers } = await getCoreBetaCampaigns(BETA_ON)
     expect(answers.get(KEY), 'no wait on the fetch').toMatchObject({ fetchedAt: NOW - DAY_MS })
     expect(deadlines()).toEqual({ desktop_campaigns: 5000, [KEY]: 5000 })
   })
@@ -200,10 +251,10 @@ describe('initCoreBetaCampaigns', () => {
           })
         : Promise.resolve(value(true, REGISTRY))
     )
-    await initCoreBetaCampaigns({ distinctId: 'id' })
-    expect((await getCoreBetaCampaigns()).answers.get(KEY)).toMatchObject({ enrol: true })
+    await initCoreBetaCampaigns({ distinctId: 'id', ...BETA_ON })
+    expect((await getCoreBetaCampaigns(BETA_ON)).answers.get(KEY)).toMatchObject({ enrol: true })
     let answered = false
-    const live = getCoreBetaCampaigns({ live: true }).finally(() => {
+    const live = getCoreBetaCampaigns({ ...BETA_ON, live: true }).finally(() => {
       answered = true
     })
     await new Promise((resolve) => setImmediate(resolve))
@@ -227,7 +278,7 @@ describe('initCoreBetaCampaigns', () => {
         : Promise.resolve(value('enrol', AGENT))
     )
     await initCoreBetaFlags({ distinctId: 'id', betaEnabled: true })
-    const live = getCoreBetaCampaigns({ live: true })
+    const live = getCoreBetaCampaigns({ ...BETA_ON, live: true })
     await new Promise((resolve) => setImmediate(resolve))
     listNow(value(true, [...REGISTRY, { key: LATER, args: ['--enable-agent'] }]))
     const { registry, answers } = await live
@@ -237,10 +288,10 @@ describe('initCoreBetaCampaigns', () => {
 
   it('fetches a key the fresh registry lists for the first time on the same boot', async () => {
     serve({ desktop_campaigns: value(true, REGISTRY), [KEY]: value('enrol', AGENT) })
-    await initCoreBetaCampaigns({ distinctId: 'id' })
+    await initCoreBetaCampaigns({ distinctId: 'id', ...BETA_ON })
     expect(fetchedKeys()).toEqual(['desktop_campaigns', KEY])
     expect(deadlines()).toEqual({ desktop_campaigns: 5000, [KEY]: 5000 })
-    const { registry, answers } = await getCoreBetaCampaigns()
+    const { registry, answers } = await getCoreBetaCampaigns(BETA_ON)
     expect(registry).toEqual(REGISTRY)
     expect(answers.get(KEY)).toMatchObject({ enrol: true, fetchedAt: NOW })
   })
@@ -259,7 +310,7 @@ describe('initCoreBetaCampaigns', () => {
     })
     await initCoreBetaFlags({ distinctId: 'id', betaEnabled: true })
     await new Promise((resolve) => setImmediate(resolve))
-    const { registry, answers } = await getCoreBetaCampaigns()
+    const { registry, answers } = await getCoreBetaCampaigns(BETA_ON)
     expect(registry).toEqual(FRESH)
     expect(answers.get(NEW_KEY)).toMatchObject({ enrol: true, fetchedAt: NOW })
     expect(
@@ -274,8 +325,8 @@ describe('initCoreBetaCampaigns', () => {
       [KEY]: { value: 'hold', payload: AGENT, fetchedAt: NOW - 2 * DAY_MS }
     })
     serve({})
-    await initCoreBetaCampaigns({ distinctId: 'id' })
-    const { answers } = await getCoreBetaCampaigns()
+    await initCoreBetaCampaigns({ distinctId: 'id', ...BETA_ON })
+    const { answers } = await getCoreBetaCampaigns(BETA_ON)
     expect(answers.get(KEY)).toMatchObject({ enrol: false, fetchedAt: NOW - 2 * DAY_MS })
   })
 
@@ -286,8 +337,8 @@ describe('initCoreBetaCampaigns', () => {
     })
     writeCampaignRecord(KEY, '--enable-agent', 1, NOW - 9 * DAY_MS)
     serve({})
-    await initCoreBetaCampaigns({ distinctId: 'id' })
-    const { registry, answers } = await getCoreBetaCampaigns()
+    await initCoreBetaCampaigns({ distinctId: 'id', ...BETA_ON })
+    const { registry, answers } = await getCoreBetaCampaigns(BETA_ON)
     const plan = planCampaignArgs({
       registry,
       answers,
@@ -309,7 +360,7 @@ describe('initCoreBetaCampaigns', () => {
     async (entry) => {
       seed('campaign-flags.json', { desktop_campaigns: entry })
       serve({})
-      await expect(initCoreBetaCampaigns({ distinctId: 'id' })).resolves.toBeUndefined()
+      await expect(initCoreBetaCampaigns({ distinctId: 'id', ...BETA_ON })).resolves.toBeUndefined()
       expect(fetchedKeys()).toEqual(['desktop_campaigns'])
     }
   )
@@ -321,9 +372,9 @@ describe('initCoreBetaCampaigns', () => {
     })
     writeCampaignRecord(KEY, '--enable-agent', 1, NOW - 9 * DAY_MS)
     getOpsFlagResult.mockImplementation(() => new Promise(() => {}))
-    await initCoreBetaCampaigns({ distinctId: 'id' })
+    await initCoreBetaCampaigns({ distinctId: 'id', ...BETA_ON })
     const plan = async () => {
-      const { registry, answers } = await getCoreBetaCampaigns()
+      const { registry, answers } = await getCoreBetaCampaigns(BETA_ON)
       return planCampaignArgs({
         registry,
         answers,
@@ -355,9 +406,9 @@ describe('initCoreBetaCampaigns', () => {
       [KEY]: { value: 'hold', payload: AGENT, fetchedAt: NOW - 30 * DAY_MS }
     })
     serve({})
-    await initCoreBetaCampaigns({ distinctId: 'id' })
+    await initCoreBetaCampaigns({ distinctId: 'id', ...BETA_ON })
     expect(fetchedKeys().sort()).toEqual(['desktop_campaigns', KEY].sort())
-    const { registry, answers } = await getCoreBetaCampaigns()
+    const { registry, answers } = await getCoreBetaCampaigns(BETA_ON)
     expect(registry).toEqual(REGISTRY)
     expect(answers.get(KEY), 'its age is for the planner to judge').toMatchObject({
       fetchedAt: NOW - 30 * DAY_MS
@@ -370,8 +421,8 @@ describe('initCoreBetaCampaigns', () => {
       [KEY]: { value: 'hold', payload: AGENT, fetchedAt: NOW - 30 * DAY_MS }
     })
     serve({ desktop_campaigns: value(true, REGISTRY), [KEY]: value('hold', AGENT) })
-    await initCoreBetaCampaigns({ distinctId: 'id' })
-    expect((await getCoreBetaCampaigns()).answers.get(KEY)).toMatchObject({ fetchedAt: NOW })
+    await initCoreBetaCampaigns({ distinctId: 'id', ...BETA_ON })
+    expect((await getCoreBetaCampaigns(BETA_ON)).answers.get(KEY)).toMatchObject({ fetchedAt: NOW })
   })
 
   it('writes a campaign answer that arrives after the deadline to campaign-flags.json only', async () => {
@@ -384,7 +435,7 @@ describe('initCoreBetaCampaigns', () => {
       desktop_campaigns: { value: true, payload: REGISTRY, fetchedAt: NOW }
     })
     serve({})
-    await initCoreBetaCampaigns({ distinctId: 'id' })
+    await initCoreBetaCampaigns({ distinctId: 'id', ...BETA_ON })
     const late = getOpsFlagResult.mock.calls.find((call) => call[0] === KEY)?.[3] as (
       result: unknown
     ) => void
@@ -400,8 +451,8 @@ describe('initCoreBetaCampaigns', () => {
       [KEY]: { value: 'hold', payload: AGENT, fetchedAt: NOW }
     })
     serve({ desktop_campaigns: value(true, REGISTRY) })
-    await initCoreBetaCampaigns({ distinctId: 'id' })
-    expect((await getCoreBetaCampaigns()).answers.get(KEY)?.grants).toHaveLength(1)
+    await initCoreBetaCampaigns({ distinctId: 'id', ...BETA_ON })
+    expect((await getCoreBetaCampaigns(BETA_ON)).answers.get(KEY)?.grants).toHaveLength(1)
   })
 
   it('a registry served false (flag still enabled) lists no campaign', async () => {
@@ -410,8 +461,8 @@ describe('initCoreBetaCampaigns', () => {
       [KEY]: { value: 'hold', payload: AGENT, fetchedAt: NOW }
     })
     serve({ desktop_campaigns: value(false), [KEY]: value('hold', AGENT) })
-    await initCoreBetaCampaigns({ distinctId: 'id' })
-    expect((await getCoreBetaCampaigns()).registry).toEqual([])
+    await initCoreBetaCampaigns({ distinctId: 'id', ...BETA_ON })
+    expect((await getCoreBetaCampaigns(BETA_ON)).registry).toEqual([])
   })
 })
 
@@ -465,7 +516,7 @@ describe('two cache files', () => {
     expect(after).toEqual(JSON.parse(before.toString()))
     expect(fs.existsSync(file('campaign-flags.json.bak'))).toBe(false)
     expect(
-      (await getCoreBetaCampaigns()).answers.get(KEY)?.enrol,
+      (await getCoreBetaCampaigns(BETA_ON)).answers.get(KEY)?.enrol,
       'this launch keeps the live answer'
     ).toBe(true)
   })
@@ -509,10 +560,10 @@ describe('enrolment records', () => {
       desktop_core_beta_other: { '--enable-agent': { epoch: 3, enrolledAt: NOW + 1 } }
     })
     expect(fs.existsSync(file('campaign-enrolments.json.bak'))).toBe(true)
-    writeCampaignRecord(KEY, '--enable-other', 2, NOW + 2)
+    writeCampaignRecord(KEY, '--enable-asset-hashing', 2, NOW + 2)
     expect(readCampaignRecords()[KEY]).toEqual({
       '--enable-agent': { epoch: 1, enrolledAt: NOW },
-      '--enable-other': { epoch: 2, enrolledAt: NOW + 2 }
+      '--enable-asset-hashing': { epoch: 2, enrolledAt: NOW + 2 }
     })
   })
 
@@ -570,10 +621,10 @@ describe('enrolment records', () => {
       expect(readJson('campaign-enrolments.json')[KEY]).toEqual({
         '--enable-agent': { epoch: 1, enrolledAt: NOW }
       })
-      writeCampaignRecord(KEY, '--enable-other', 1, NOW + 1)
+      writeCampaignRecord(KEY, '--enable-asset-hashing', 1, NOW + 1)
       expect(readCampaignRecords()[KEY]).toEqual({
         '--enable-agent': { epoch: 1, enrolledAt: NOW },
-        '--enable-other': { epoch: 1, enrolledAt: NOW + 1 }
+        '--enable-asset-hashing': { epoch: 1, enrolledAt: NOW + 1 }
       })
     })
 
@@ -585,7 +636,7 @@ describe('enrolment records', () => {
       expect(readCampaignRecords()[KEY]).toEqual({
         '--enable-agent': { epoch: 1, enrolledAt: NOW }
       })
-      expect(() => writeCampaignRecord(KEY, '--enable-other', 1, NOW + 1)).toThrow(
+      expect(() => writeCampaignRecord(KEY, '--enable-asset-hashing', 1, NOW + 1)).toThrow(
         /refusing to modify/
       )
       expect(fs.readFileSync(file('campaign-enrolments.json'), 'utf-8')).toBe('not json{')
@@ -618,7 +669,7 @@ describe('refreshCoreBetaFlags', () => {
   it('re-evaluates slot #0 and the campaigns under the boot id, and the next launch reads it', async () => {
     serve({ desktop_campaigns: value(true, REGISTRY), [KEY]: value(false) })
     await initCoreBetaFlags({ distinctId: 'machine-hash', betaEnabled: true })
-    expect((await getCoreBetaCampaigns()).answers.get(KEY)).toMatchObject({ enrol: false })
+    expect((await getCoreBetaCampaigns(BETA_ON)).answers.get(KEY)).toMatchObject({ enrol: false })
     getOpsFlagResult.mockClear()
     serve({ desktop_campaigns: value(true, REGISTRY), [KEY]: value('enrol', AGENT) })
 
@@ -628,7 +679,7 @@ describe('refreshCoreBetaFlags', () => {
       ['desktop_campaigns', 'desktop_core_beta_features', KEY].sort()
     )
     for (const call of getOpsFlagResult.mock.calls) expect(call[1]).toBe('machine-hash')
-    expect((await getCoreBetaCampaigns()).answers.get(KEY)).toMatchObject({ enrol: true })
+    expect((await getCoreBetaCampaigns(BETA_ON)).answers.get(KEY)).toMatchObject({ enrol: true })
     expect(readJson('campaign-flags.json')[KEY]).toMatchObject({ value: 'enrol' })
   })
 
@@ -640,7 +691,7 @@ describe('refreshCoreBetaFlags', () => {
 
     await refreshCoreBetaFlags()
 
-    expect((await getCoreBetaCampaigns()).answers.get(KEY)).toMatchObject({ enrol: true })
+    expect((await getCoreBetaCampaigns(BETA_ON)).answers.get(KEY)).toMatchObject({ enrol: true })
     expect(readJson('campaign-flags.json')).toEqual(before)
   })
 
@@ -674,13 +725,71 @@ describe('refreshCoreBetaFlags', () => {
     )
   })
 
-  it('leaves campaigns a beta-off boot never started to start on first use', async () => {
-    serve({})
-    await initCoreBetaFlags({ distinctId: 'id', betaEnabled: false })
+  it('refreshes the registry and the agent campaign, not a beta-only one, after a beta-off boot', async () => {
+    serve({
+      desktop_campaigns: value(true, MIXED),
+      [KEY]: value('enrol', AGENT),
+      [OTHER]: value('enrol', OTHER_GRANT)
+    })
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_OFF })
     getOpsFlagResult.mockClear()
 
     await refreshCoreBetaFlags()
 
-    expect(fetchedKeys()).toEqual(['desktop_core_beta_features'])
+    expect(fetchedKeys().sort()).toEqual(
+      ['desktop_campaigns', 'desktop_core_beta_features', KEY].sort()
+    )
+  })
+
+  it('gives a launch that reads during a refresh the refreshed answer, not the previous one', async () => {
+    serve({ desktop_campaigns: value(true, REGISTRY), [KEY]: value('hold', AGENT) })
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_OFF })
+    let releaseAnswer!: () => void
+    const answerHeld = new Promise<void>((resolve) => (releaseAnswer = resolve))
+    getOpsFlagResult.mockImplementation(async (key: string) => {
+      if (key === KEY) {
+        await answerHeld
+        return value('enrol', AGENT)
+      }
+      return key === 'desktop_campaigns' ? value(true, REGISTRY) : UNREACHABLE
+    })
+
+    const refreshed = refreshCoreBetaFlags()
+    let read: Awaited<ReturnType<typeof getCoreBetaCampaigns>> | undefined
+    const launchRead = getCoreBetaCampaigns(BETA_OFF).then((result) => (read = result))
+    await vi.waitFor(() => expect(fetchedKeys()).toContain(KEY))
+    expect(read, 'the read waits for the pending answer').toBeUndefined()
+    releaseAnswer()
+    await Promise.all([launchRead, refreshed])
+
+    expect(read?.answers.get(KEY)).toMatchObject({ enrol: true })
+  })
+
+  it('re-fetches a campaign list that failed at boot, so turning beta on finds beta-only campaigns', async () => {
+    serve({})
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_OFF })
+    serve({ desktop_campaigns: value(true, MIXED), [OTHER]: value('enrol', OTHER_GRANT) })
+
+    await refreshCoreBetaFlags()
+
+    const { registry, answers } = await getCoreBetaCampaigns(BETA_ON)
+    expect(registry).toEqual(MIXED)
+    expect(answers.get(OTHER)).toMatchObject({ enrol: true })
+  })
+
+  it.each([
+    ['with no saved registry', false],
+    ['with a saved registry', true]
+  ])('fetches beta-only campaigns at a beta-on boot %s', async (_label, saved) => {
+    if (saved) {
+      seed('campaign-flags.json', {
+        desktop_campaigns: { value: true, payload: MIXED, fetchedAt: NOW }
+      })
+    }
+    serve({ desktop_campaigns: value(true, MIXED), [OTHER]: value('enrol', OTHER_GRANT) })
+
+    await initCoreBetaFlags({ distinctId: 'id', ...BETA_ON })
+
+    expect(fetchedKeys()).toContain(OTHER)
   })
 })

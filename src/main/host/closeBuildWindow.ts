@@ -1,5 +1,5 @@
 import { hideTitlePopupForParent } from '../popups/titlePopup'
-import type { CloseComfyWindowOptions } from '../../types/ipc'
+import type { CloseComfyWindowOptions } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { preClearedClose } from './detach'
 import { comfyWindows, getEntryByInstallationId } from './registry'
 import type { ComfyWindowEntry } from './registry'

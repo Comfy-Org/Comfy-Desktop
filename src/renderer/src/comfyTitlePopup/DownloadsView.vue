@@ -1,44 +1,30 @@
 <script setup lang="ts">
+import { SECTION_TITLE_CLASS } from '@renderer/lib/sectionTitle'
 import Button from '@comfyorg/design-system/button/Button'
-import { computed, useTemplateRef } from 'vue'
+import { computed, useTemplateRef, watchPostEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Ban,
   CircleAlert,
   CircleCheck,
-  FolderOpen,
+  FolderSearch,
   LoaderCircle,
+  Pause,
   PauseCircle,
+  Play,
   RotateCcw,
+  TriangleAlert,
   X
 } from '@lucide/vue'
-import { fileLabel, statusKindClass, statusLine } from '../lib/downloadFormatters'
-import { revealInFolderLabel } from '../composables/usePlatform'
-import DownloadThumbnail from '../components/DownloadThumbnail.vue'
+import { fileLabel, statusKindClass, statusLine } from './downloadFormatters'
+import { revealInFolderKey } from '@renderer/composables/usePlatform'
+import DownloadThumbnail from './DownloadThumbnail.vue'
+import type {
+  PopupDownloadEntry as DownloadEntry,
+  PopupDownloadsState as DownloadsState
+} from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 
 const { t } = useI18n()
-
-interface DownloadEntry {
-  id?: string
-  url: string
-  filename: string
-  directory?: string
-  savePath?: string
-  progress: number
-  receivedBytes?: number
-  totalBytes?: number
-  speedBytesPerSec?: number
-  etaSeconds?: number
-  status: 'pending' | 'downloading' | 'paused' | 'completed' | 'error' | 'cancelled'
-  error?: string
-  createdAt?: number
-  isImage?: boolean
-}
-
-interface DownloadsState {
-  active: DownloadEntry[]
-  recent: DownloadEntry[]
-}
 
 type DownloadAction =
   | { action: 'pause'; ref?: string; url: string }
@@ -60,7 +46,7 @@ interface PopupBridge {
 }
 
 const bridge = (window as unknown as { __comfyTitlePopup?: PopupBridge }).__comfyTitlePopup
-const revealLabel = computed(() => revealInFolderLabel(bridge?.platform))
+const revealLabel = computed(() => t(revealInFolderKey(bridge?.platform)))
 
 const props = defineProps<{ state: DownloadsState }>()
 
@@ -83,6 +69,12 @@ const orderedEntries = computed<DownloadEntry[]>(() =>
   )
 )
 
+function pause(d: DownloadEntry): void {
+  bridge?.downloadsAction({ action: 'pause', ref: d.id, url: d.url })
+}
+function resume(d: DownloadEntry): void {
+  bridge?.downloadsAction({ action: 'resume', ref: d.id, url: d.url })
+}
 function cancel(d: DownloadEntry): void {
   bridge?.downloadsAction({ action: 'cancel', ref: d.id, url: d.url })
 }
@@ -109,14 +101,32 @@ function closeLabel(d: DownloadEntry): string {
 }
 
 function subtitle(d: DownloadEntry): string {
-  if (d.status === 'paused') {
-    return `${t('downloadsPopup.pause')} · ${statusLine(d)}`
-  }
-  return statusLine(d, { completedShowsSize: true })
+  return statusLine(d, t, { completedShowsSize: true })
+}
+
+function keepsActionInView(d: DownloadEntry): boolean {
+  return hasPauseToggle(d) || d.status === 'error'
 }
 
 function canRetry(d: DownloadEntry): boolean {
   return d.status === 'error' || d.status === 'cancelled'
+}
+
+function canPause(d: DownloadEntry): boolean {
+  return d.status === 'downloading' && d.canPause !== false
+}
+
+function hasPauseToggle(d: DownloadEntry): boolean {
+  return canPause(d) || d.status === 'paused'
+}
+
+function pauseToggleLabel(d: DownloadEntry): string {
+  return d.status === 'paused' ? t('downloadsPopup.resume') : t('downloadsPopup.pause')
+}
+
+function togglePause(d: DownloadEntry): void {
+  if (d.status === 'paused') resume(d)
+  else pause(d)
 }
 
 function handleRowClick(d: DownloadEntry, event: MouseEvent): void {
@@ -129,6 +139,14 @@ function isRowClickable(d: DownloadEntry): boolean {
 }
 
 const list = useTemplateRef<HTMLElement>('list')
+
+let previousWarnings = new Set<string>()
+watchPostEffect(() => {
+  const rows = orderedEntries.value
+  const index = rows.findIndex((d) => d.needsDiskSpace && !previousWarnings.has(d.id ?? d.url))
+  previousWarnings = new Set(rows.filter((d) => d.needsDiskSpace).map((d) => d.id ?? d.url))
+  if (index >= 0) list.value?.children[index]?.scrollIntoView({ block: 'nearest' })
+})
 
 function onRowKeydown(d: DownloadEntry, event: KeyboardEvent): void {
   const row = event.currentTarget as HTMLElement
@@ -163,16 +181,14 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
     <header
       class="downloads-head flex flex-none items-baseline justify-between gap-2 px-4 pt-4 pb-3"
     >
-      <h2
-        class="downloads-title m-0 text-[11px] font-semibold tracking-[0.04em] text-text-muted uppercase"
-      >
+      <h2 class="downloads-title m-0" :class="SECTION_TITLE_CLASS">
         {{ t('downloadsPopup.title') }}
       </h2>
       <Button
         type="button"
         variant="link"
         size="unset"
-        class="downloads-link rounded-sm text-[12px] font-normal"
+        class="downloads-link rounded-sm text-xs font-normal"
         :aria-label="t('downloadsPopup.viewAllLabel')"
         @click="viewAllDownloads"
       >
@@ -182,7 +198,7 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
 
     <div
       v-if="orderedEntries.length === 0"
-      class="downloads-empty px-4 pt-4 pb-6 text-center text-[12px] text-text-muted"
+      class="downloads-empty px-4 pt-4 pb-6 text-center text-xs text-text-muted"
     >
       {{ t('downloadsPopup.empty') }}
     </div>
@@ -215,7 +231,7 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
           :class="
             isCompletedImage(d)
               ? 'is-image size-9 basis-9 self-center overflow-hidden rounded-md bg-[color-mix(in_srgb,var(--downloads-bar-rest)_60%,transparent)]'
-              : 'mt-0.5 size-4 basis-4 self-start'
+              : 'size-4 basis-4 self-center'
           "
         >
           <DownloadThumbnail :entry="d" :fetcher="fetchThumbnail">
@@ -223,6 +239,12 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
               <CircleCheck v-if="d.status === 'completed'" :size="16" class="ok text-neutral-100" />
               <CircleAlert v-else-if="d.status === 'error'" :size="16" class="bad text-[#ff5454]" />
               <Ban v-else-if="d.status === 'cancelled'" :size="16" class="muted text-text-muted" />
+              <TriangleAlert
+                v-else-if="d.needsDiskSpace"
+                :size="16"
+                class="text-warning"
+                aria-hidden="true"
+              />
               <PauseCircle v-else-if="d.status === 'paused'" :size="16" />
               <LoaderCircle
                 v-else
@@ -234,28 +256,45 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
         </span>
         <div class="downloads-item-text flex min-w-0 flex-auto flex-col gap-0">
           <span
-            class="downloads-item-name truncate text-[14px] leading-5 text-neutral-100"
+            class="downloads-item-name truncate text-sm leading-5 text-neutral-100"
             :title="fileLabel(d)"
             >{{ fileLabel(d) }}</span
           >
-          <span class="downloads-item-sub truncate text-[12px] leading-[1.2] text-text-muted">{{
-            subtitle(d)
-          }}</span>
+          <span
+            class="downloads-item-sub text-xs leading-3.5 text-text-muted"
+            :class="{ truncate: !d.needsDiskSpace }"
+            >{{ subtitle(d) }}</span
+          >
         </div>
         <div
-          v-if="canRetry(d) || isRowClickable(d)"
-          class="downloads-item-action hidden shrink-0 items-center group-focus-within:flex group-hover:flex"
+          v-if="hasPauseToggle(d) || canRetry(d) || isRowClickable(d)"
+          class="downloads-item-action shrink-0 items-center"
+          :class="keepsActionInView(d) ? 'flex' : 'hidden group-focus-within:flex group-hover:flex'"
         >
           <Button
-            v-if="canRetry(d)"
+            v-if="hasPauseToggle(d)"
             type="button"
             variant="secondary"
-            size="md"
+            size="icon"
+            :class="d.status === 'paused' ? 'downloads-item-resume' : 'downloads-item-pause'"
+            :title="pauseToggleLabel(d)"
+            :aria-label="pauseToggleLabel(d)"
+            @click.stop="togglePause(d)"
+          >
+            <Play v-if="d.status === 'paused'" :size="16" aria-hidden="true" />
+            <Pause v-else :size="16" aria-hidden="true" />
+          </Button>
+          <Button
+            v-else-if="canRetry(d)"
+            type="button"
+            variant="secondary"
+            size="icon"
             class="downloads-item-retry"
+            :title="t('downloadsPopup.retry')"
+            :aria-label="t('downloadsPopup.retry')"
             @click.stop="retry(d)"
           >
-            <RotateCcw :size="14" />
-            {{ t('downloadsPopup.retry') }}
+            <RotateCcw :size="16" aria-hidden="true" />
           </Button>
           <Button
             v-else-if="d.savePath"
@@ -267,7 +306,7 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
             :aria-label="revealLabel"
             @click.stop="showInFolder(d, d.savePath)"
           >
-            <FolderOpen :size="16" aria-hidden="true" />
+            <FolderSearch :size="16" aria-hidden="true" />
           </Button>
         </div>
         <Button

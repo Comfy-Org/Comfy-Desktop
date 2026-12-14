@@ -1,0 +1,118 @@
+name: Desktop release branch shell-ui
+
+on:
+  create:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Desktop release branch
+        required: true
+      cut:
+        description: Desktop branch creation SHA
+        required: true
+      version:
+        description: Published shell-ui minor
+        required: true
+      integrity:
+        description: Published shell-ui SHA-512 integrity
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  request-approval:
+    if: github.event_name == 'create' && github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+          owner: Comfy-Org
+          repositories: platform
+          permission-actions: write
+      - name: Request renderer source approval
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BRANCH: ${{ github.event.ref }}
+        run: |
+          [[ "$BRANCH" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh workflow run desktop-shell-approval.yml --repo Comfy-Org/platform --ref main -f branch="$BRANCH" -f cut="$GITHUB_SHA"
+
+  pin:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: desktop-shell-pin-${{ inputs.branch }}
+      cancel-in-progress: false
+      queue: max
+    env:
+      BRANCH: ${{ inputs.branch }}
+      CUT: ${{ inputs.cut }}
+      VERSION: ${{ inputs.version }}
+      INTEGRITY: ${{ inputs.integrity }}
+    steps:
+      - name: Validate release coordinates
+        run: |
+          [[ "$BRANCH" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$CUT" =~ ^[0-9a-f]{40}$ && "$VERSION" =~ ^[0-9]+\.[0-9]+\.0$ ]]
+          [[ "$INTEGRITY" =~ ^sha512-[A-Za-z0-9+/]{86}==$ ]]
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify release lineage and public artifact
+        run: |
+          git merge-base --is-ancestor "$CUT" HEAD
+          tarball="$RUNNER_TEMP/shell-ui.tgz"
+          curl --fail --silent --show-error "https://registry.npmjs.org/@comfyorg/shell-ui/-/shell-ui-$VERSION.tgz" -o "$tarball"
+          test "$INTEGRITY" = "sha512-$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)"
+          tar -xOf "$tarball" package/package.json | jq -e --arg branch "$BRANCH" --arg cut "$CUT" --arg version "$VERSION" \
+            '.name == "@comfyorg/shell-ui" and .version == $version and .desktopRelease == {branch:$branch,cut:$cut}'
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Pin the release dependency and verify the lockfile
+        run: |
+          flag=$(jq -er 'if .devDependencies["@comfyorg/shell-ui"] then "--save-dev" elif .dependencies["@comfyorg/shell-ui"] then "--save-prod" else error("missing shell-ui dependency") end' package.json)
+          current=$(jq -er '.devDependencies["@comfyorg/shell-ui"] // .dependencies["@comfyorg/shell-ui"]' package.json)
+          if [[ "$current" != "$VERSION" ]]; then
+            pnpm --registry=https://registry.npmjs.org add "@comfyorg/shell-ui@$VERSION" "$flag" --save-exact --lockfile-only --ignore-scripts
+          fi
+          ruby -ryaml -rjson -e '
+            name = "@comfyorg/shell-ui"
+            version = ENV.fetch("VERSION")
+            group = ARGV.fetch(0) == "--save-dev" ? "devDependencies" : "dependencies"
+            abort "manifest mismatch" unless JSON.parse(File.read("package.json")).dig(group, name) == version
+            lock = YAML.safe_load_file("pnpm-lock.yaml")
+            dep = lock.fetch("importers").fetch(".").fetch(group).fetch(name)
+            abort "importer mismatch" unless dep.fetch("specifier") == version && dep.fetch("version").split("(").first == version
+            abort "lockfile integrity mismatch" unless lock.dig("packages", "#{name}@#{version}", "resolution", "integrity") == ENV.fetch("INTEGRITY")
+          ' -- "$flag"
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1
+        with:
+          token: ${{ steps.app.outputs.token }}
+          base: ${{ inputs.branch }}
+          branch: bot/shell-ui/${{ inputs.branch }}
+          reviewers: huang47
+          delete-branch: true
+          add-paths: |
+            package.json
+            pnpm-lock.yaml
+          commit-message: 'chore(deps): pin shell-ui ${{ inputs.version }} for ${{ inputs.branch }}'
+          title: 'chore(deps): pin shell-ui ${{ inputs.version }} for ${{ inputs.branch }}'
+          body: |
+            Pins the renderer for `${{ inputs.branch }}` (cut at `${{ inputs.cut }}`) to `@comfyorg/shell-ui@${{ inputs.version }}`.
+
+            Verified npm tarball and lockfile integrity: `${{ inputs.integrity }}`.

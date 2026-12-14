@@ -21,11 +21,14 @@ import {
   sweepOrphanPartitions,
   UPDATE_CHECK_INTERVAL
 } from './shared'
+import { CLOUD_LAUNCH_URL, STAGING_CLOUD_PREVIEW_URL } from '../../cloud/config'
+import { trackGitBackendSetup } from '../gitBackendReady'
 import { R2_BASE_URL } from '../r2Mirror'
 import * as releaseCache from '../release-cache'
 import type { RegisterCallbacks } from './shared'
 import { registerAppHandlers } from './registerAppHandlers'
 import { registerInstallationHandlers } from './registerInstallationHandlers'
+import { isInstallRunning } from './installationVisibility'
 import { registerSnapshotHandlers } from './registerSnapshotHandlers'
 import { registerSettingsHandlers } from './registerSettingsHandlers'
 import { registerHomeTourHandlers } from './registerHomeTourHandlers'
@@ -42,7 +45,9 @@ import {
 } from './registerCreditBalanceHandlers'
 import { registerAssetsHandlers } from '../assets'
 import { registerAssetWorkflowHandlers } from '../assetWorkflows'
+import { registerRecentWorkflowHandlers } from '../recentWorkflows'
 import { registerEmbeddedSessionHandlers } from './registerEmbeddedSessionHandlers'
+import { registerManagedBuildsHandlers } from './registerManagedBuildsHandlers'
 import { registerCatalogHandlers } from './registerCatalogHandlers'
 import { registerAppsHandlers } from './registerAppsHandlers'
 import { registerAppsLocalHandlers } from './registerAppsLocalHandlers'
@@ -54,16 +59,24 @@ import {
   finalizeComfyBuilderRecovery,
   recoverComfyBuilderInstallation
 } from '../../sources/comfybuilder'
+import { discardSetAsideInstalls } from '../failedInstallFolder'
+import {
+  backfillInstalledOnce,
+  shouldPreserveRetry,
+  forgetFailureOfWorkingBuild,
+  showInterruptedRetryAsFailed
+} from '../installRetryRecovery'
 
 export {
   getAppVersion,
   stopRunning,
-  cancelLaunching,
   hasRunningSessions,
   getSessionProcess,
   hasActiveOperations,
   getActiveDetails,
-  cancelAll
+  cancelAll,
+  hasPendingStopStamps,
+  settleStopStamps
 } from './shared'
 export type { RegisterCallbacks, ExitCallbackInfo } from './shared'
 
@@ -88,7 +101,7 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
       {
         name: installations.CLOUD_INSTALL_NAME,
         sourceId: installations.CLOUD_SOURCE_ID,
-        remoteUrl: 'https://cloud.comfy.org/',
+        remoteUrl: CLOUD_LAUNCH_URL,
         launchMode: 'window',
         browserPartition: 'shared'
       }
@@ -98,16 +111,23 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
     .ensureExists(installations.CLOUD_SOURCE_ID, {
       name: installations.CLOUD_INSTALL_NAME,
       sourceId: installations.CLOUD_SOURCE_ID,
-      remoteUrl: 'https://cloud.comfy.org/',
+      remoteUrl: CLOUD_LAUNCH_URL,
       launchMode: 'window',
       browserPartition: 'shared',
       status: 'installed'
     })
     .catch(warnStartupWrite('ensureExists(cloud)'))
-  installations.enforceCloudName().catch(warnStartupWrite('enforceCloudName'))
+  installations
+    .enforceCloudDefaults(STAGING_CLOUD_PREVIEW_URL)
+    .catch(warnStartupWrite('enforceCloudDefaults'))
 
   {
-    const desktopInfo = detectDesktopInstall()
+    let desktopInfo: ReturnType<typeof detectDesktopInstall> = null
+    try {
+      desktopInfo = detectDesktopInstall()
+    } catch (err) {
+      warnStartupWrite('detectDesktopInstall')(err)
+    }
     if (desktopInfo) {
       installations
         .ensureExists('desktop', {
@@ -150,6 +170,33 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
         }
       }
       if (recovered) all = await installations.list()
+      for (const inst of all) {
+        const source = sourceMap[inst.sourceId]
+        if (!source || source.skipInstall) continue
+        void discardSetAsideInstalls(inst, installations.listForCleanup)
+        forgetFailureOfWorkingBuild(inst)
+        try {
+          await backfillInstalledOnce(inst)
+        } catch (err) {
+          console.warn(`[ipc] Failed to mark ${inst.id} as installed once:`, err)
+        }
+        try {
+          if (
+            await showInterruptedRetryAsFailed(inst, () =>
+              _broadcastToRenderer('installations-changed', {})
+            )
+          ) {
+            recovered = true
+            recoveredInstallationIds.add(inst.id)
+          }
+        } catch (err) {
+          console.warn(
+            `[ipc] Failed to show an interrupted Try again as failed for ${inst.id}:`,
+            err
+          )
+        }
+      }
+      if (recovered) all = await installations.list()
       if (recovered) _broadcastToRenderer('installations-changed', {})
       return { all, recoveredInstallationIds }
     } catch (err) {
@@ -168,7 +215,8 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
           source &&
           !source.skipInstall &&
           inst.installPath &&
-          !recoveredInstallationIds.has(inst.id)
+          !recoveredInstallationIds.has(inst.id) &&
+          !shouldPreserveRetry(inst)
         )
       })
       const states = await Promise.all(
@@ -179,7 +227,7 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
       )
       let swept = false
       for (const { inst, state } of states) {
-        if (state !== 'empty') continue
+        if (state !== 'empty' || isInstallRunning(inst.id)) continue
         try {
           fs.rmSync(inst.installPath, { recursive: true, force: true })
         } catch {}
@@ -248,7 +296,9 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
       )
     }
 
-    await configureGitBackend()
+    const gitBackendSetup = configureGitBackend()
+    trackGitBackendSetup(gitBackendSetup)
+    await gitBackendSetup
 
     try {
       await Promise.all([getLatestStableTag(), getStableTags()])
@@ -293,9 +343,11 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
   registerCrashHandlers()
   registerTelemetryHandlers()
   registerDevPlatformHandlers()
+  registerManagedBuildsHandlers()
   registerCreditBalanceHandlers()
   registerAssetsHandlers()
   registerAssetWorkflowHandlers()
+  registerRecentWorkflowHandlers()
   registerEmbeddedSessionHandlers()
   registerCatalogHandlers()
   registerAppsHandlers()

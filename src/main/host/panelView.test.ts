@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({
@@ -28,6 +29,7 @@ import {
   prewarmAttachedPanel,
   refreshComfyTabBody,
   registerPanelViewIpc,
+  sendToPanelDeferred,
   setActivePanel
 } from './panelView'
 
@@ -214,6 +216,9 @@ describe('comfy-window:navigate-panel', () => {
   it.each([
     ['chooser', 'comfy', 'benchmarks'],
     ['assets', 'comfy', 'benchmarks'],
+    ['workflows', 'comfy', 'benchmarks'],
+    ['apps', 'comfy', 'benchmarks'],
+    ['staff-apps', 'comfy', 'benchmarks'],
     ['benchmarks', 'benchmarks', 'comfy'],
     ['performance-test', 'performance-test', 'comfy']
   ] as const)('opens %s in a dashboard window', (page, panel, startingPanel) => {
@@ -279,4 +284,18 @@ describe('refreshComfyTabBody', () => {
     refreshComfyTabBody('inst-1')
     expect(fixture.layoutCalls).toBe(0)
   })
+})
+
+it('delivers a deferred panel action only once across shell reloads', () => {
+  const webContents = Object.assign(new EventEmitter(), makeWc(), {
+    isLoadingMainFrame: () => true
+  })
+  const panel = { webContents } as unknown as NonNullable<ComfyWindowEntry['panelView']>
+  sendToPanelDeferred(panel, 'panel-trigger-overlay', { id: 'settings' })
+  expect(webContents.sent).toHaveLength(0)
+  webContents.emit('did-finish-load')
+  webContents.emit('did-finish-load')
+  expect(webContents.sent).toEqual([
+    { channel: 'panel-trigger-overlay', args: [{ id: 'settings' }] }
+  ])
 })

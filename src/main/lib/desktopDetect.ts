@@ -73,7 +73,13 @@ export function detectDesktopInstall(): DesktopInstallInfo | null {
   }
 
   if (!fs.existsSync(basePath)) {
-    assertReadable(path.dirname(basePath))
+    try {
+      assertReadable(path.dirname(basePath))
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' || code === 'ENOTDIR') return null
+      throw err
+    }
     return null
   }
   assertReadable(basePath)

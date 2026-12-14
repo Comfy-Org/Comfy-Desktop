@@ -1,7 +1,7 @@
 import { imageSize } from 'image-size'
 import { imageSizeFromFile } from 'image-size/fromFile'
 import type { IAudioMetadata, IOptions } from 'music-metadata'
-import type { AssetKind } from '../../types/ipc'
+import type { AssetKind } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export interface MediaFacts {
   width: number | null

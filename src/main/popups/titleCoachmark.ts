@@ -1,4 +1,4 @@
-import type { CoachmarkBeakPayload } from '../../types/ipc'
+import type { CoachmarkBeakPayload } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { ipcMain } from 'electron'
 import type { BrowserWindow, WebContents } from 'electron'
 import { TITLEBAR_HEIGHT } from '../lib/titleBarOverlay'

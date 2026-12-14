@@ -24,6 +24,11 @@ fs.mkdirSync(adminUserDataPath, { recursive: true })
 fs.mkdirSync(xdgConfigHome, { recursive: true })
 fs.mkdirSync(xdgCacheHome, { recursive: true })
 
+const catalogWorkflows = vi.hoisted(() => ({ enabled: true }))
+vi.mock('@comfyorg/desktop-host-contract/src/shared/catalogWorkflows', () => ({
+  catalogWorkflowsEnabled: () => catalogWorkflows.enabled
+}))
+
 let settings: {
   set: (key: string, value: unknown) => void
   get: (key: string) => unknown
@@ -32,6 +37,8 @@ let settings: {
   resolveBetaFeaturesEnabled: () => boolean
   readSettled: (signal?: AbortSignal) => Promise<Record<string, unknown> | null>
   peekBetaFeaturesEnabled: () => boolean
+  peekAgentEnabled: () => boolean
+  startPage: () => string
   telemetryConsent: () => boolean | undefined
   getTrackedSettingsTelemetryProperties: (
     keys?: readonly string[]
@@ -91,6 +98,37 @@ function failReads(...failing: string[]): void {
     return realRead(p, opts as BufferEncoding)
   }) as typeof fs.readFileSync)
 }
+
+describe('settings saved with a UTF-8 byte order mark', () => {
+  const withBom = (stored: Record<string, unknown>): void => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, '\uFEFF' + JSON.stringify(stored), 'utf-8')
+  }
+
+  it('reads the stored values instead of falling back to defaults', () => {
+    const dir = path.join(homePath, 'Pictures', 'renders')
+    withBom({ onAppClose: 'quit', lastSaveDialogDir: dir })
+
+    expect(settings.get('onAppClose')).toBe('quit')
+    expect(settings.get('lastSaveDialogDir')).toBe(dir)
+    expect(settings.has('lastSaveDialogDir')).toBe(true)
+  })
+
+  it('peeks the stored values before anything loads them', () => {
+    withBom({ agentEnabled: false })
+
+    expect(settings.peekAgentEnabled()).toBe(false)
+  })
+
+  it('keeps the stored values when another setting is saved', () => {
+    const dir = path.join(homePath, 'Pictures', 'renders')
+    withBom({ lastSaveDialogDir: dir })
+
+    settings.set('onAppClose', 'quit')
+
+    expect(readPersistedSettings()['lastSaveDialogDir']).toBe(dir)
+  })
+})
 
 describe('settings unset/default semantics', () => {
   it('treats undefined as unset and falls back to default', () => {
@@ -553,6 +591,28 @@ describe('getTrackedSettingsTelemetryProperties (telemetry policy)', () => {
     })
   })
 
+  it('startPage reports the page by name, unset as home, and null for a hand-edited value', () => {
+    expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
+      setting_start_page: 'home'
+    })
+    settings.set('startPage', 'chooser')
+    expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
+      setting_start_page: 'builds'
+    })
+    settings.set('startPage', 'assets')
+    expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
+      setting_start_page: 'assets'
+    })
+    settings.set('startPage', 'workflows')
+    expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
+      setting_start_page: 'workflows'
+    })
+    fs.writeFileSync(settingsPath, JSON.stringify({ startPage: '/Users/me/secret' }), 'utf-8')
+    expect(settings.getTrackedSettingsTelemetryProperties(['startPage'])).toEqual({
+      setting_start_page: null
+    })
+  })
+
   it('omits the dark-only theme setting entirely', () => {
     settings.set('theme', 'light')
     const props = settings.getTrackedSettingsTelemetryProperties()
@@ -577,6 +637,16 @@ describe('getTrackedSettingsTelemetryProperties (telemetry policy)', () => {
     settings.set('hardwareAcceleration', false)
     expect(settings.getTrackedSettingsTelemetryProperties(['hardwareAcceleration'])).toEqual({
       setting_hardware_acceleration: false
+    })
+  })
+
+  it('agentEnabled: unset reports on and explicit false reports off', () => {
+    expect(settings.getTrackedSettingsTelemetryProperties(['agentEnabled'])).toEqual({
+      setting_agent_enabled: true
+    })
+    settings.set('agentEnabled', false)
+    expect(settings.getTrackedSettingsTelemetryProperties(['agentEnabled'])).toEqual({
+      setting_agent_enabled: false
     })
   })
 
@@ -657,6 +727,48 @@ describe('getTrackedSettingsTelemetryProperties (telemetry policy)', () => {
   })
 })
 
+describe('startPage', () => {
+  beforeEach(() => {
+    catalogWorkflows.enabled = true
+  })
+
+  it('opens on Home when the setting is unset', () => {
+    expect(settings.startPage()).toBe('home')
+  })
+
+  it('opens on the page that was picked', () => {
+    settings.set('startPage', 'chooser')
+    expect(settings.startPage()).toBe('chooser')
+    settings.set('startPage', 'apps')
+    expect(settings.startPage()).toBe('apps')
+  })
+
+  it('opens on Home when settings.json holds a page that does not exist', () => {
+    settings.set('startPage', 'apps')
+    fs.writeFileSync(settingsPath, JSON.stringify({ startPage: 'library' }), 'utf-8')
+    expect(settings.startPage()).toBe('home')
+  })
+
+  it('opens on Workflows when it was picked', () => {
+    settings.set('startPage', 'workflows')
+    expect(settings.startPage()).toBe('workflows')
+  })
+
+  it('opens on Home while catalog workflows are turned off, and keeps Workflows saved', () => {
+    catalogWorkflows.enabled = false
+    settings.set('startPage', 'workflows')
+    expect(settings.startPage()).toBe('home')
+    expect(settings.get('startPage')).toBe('workflows')
+  })
+
+  it('stores nothing when Home is picked again', () => {
+    settings.set('startPage', 'chooser')
+    settings.set('startPage', 'home')
+    expect(settings.has('startPage')).toBe(false)
+    expect(settings.startPage()).toBe('home')
+  })
+})
+
 describe('locked settings.json served from .bak (issue #1367)', () => {
   afterEach(() => {
     vi.restoreAllMocks()
@@ -685,6 +797,30 @@ describe('locked settings.json served from .bak (issue #1367)', () => {
 
     vi.restoreAllMocks()
     expect(readPersistedSettings()).toEqual({ pypiMirror: 'https://newer.example' })
+  })
+})
+
+describe('peekAgentEnabled', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('is on until the user turns it off', () => {
+    expect(settings.peekAgentEnabled()).toBe(true)
+    settings.set('agentEnabled', false)
+    expect(settings.peekAgentEnabled()).toBe(false)
+  })
+
+  it('answers off only when settings say off, even with settings.json unreadable', () => {
+    fs.mkdirSync(path.dirname(settingsPath), { recursive: true })
+    fs.writeFileSync(settingsPath, JSON.stringify({}))
+    fs.writeFileSync(settingsPath + '.bak', JSON.stringify({ agentEnabled: false }))
+    failReads(settingsPath)
+    expect(settings.peekAgentEnabled(), 'the backup says off').toBe(false)
+
+    vi.restoreAllMocks()
+    failReads(settingsPath, settingsPath + '.bak')
+    expect(settings.peekAgentEnabled(), 'nothing readable says off').toBe(true)
   })
 })
 

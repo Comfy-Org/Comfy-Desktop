@@ -87,8 +87,8 @@ test('Migrate on Set up opens MigrateConfirmTakeover (takeover surface) @real-co
     )
     .toBe(true)
 
-  await ctx.panel.waitForVisible(byTestId(TID.baseAlertCancel), { timeout: 60_000 })
-  expect(await ctx.panel.click(byTestId(TID.baseAlertCancel))).toBe(true)
+  await ctx.panel.waitForVisible(byTestId(TID.baseAlertCloseIcon), { timeout: 60_000 })
+  expect(await ctx.panel.click(byTestId(TID.baseAlertCloseIcon))).toBe(true)
 
   await ctx.panel.waitForVisible(byTestId(TID.progressErrorMessage), { timeout: 30_000 })
 
