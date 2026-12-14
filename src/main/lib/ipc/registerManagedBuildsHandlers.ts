@@ -15,6 +15,7 @@ import {
   type CloudBuildUpdateOutcome
 } from '../../devplatform/cloudBuildDetails'
 import { ComfyBuilderApiError } from '../../comfybuilder/client'
+import { comfyTagOf } from '../../devplatform/comfyTags'
 import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
 import type {
   CloudBuildAction,
@@ -241,7 +242,9 @@ export function registerManagedBuildsHandlers(): void {
         const details = await loadCloudBuildDetails(
           getBuilderClient(),
           getDeployClient(),
-          deploymentId
+          deploymentId,
+          new Date(),
+          comfyTagOf
         )
         return stillCurrent() ? details : null
       } catch {

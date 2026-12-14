@@ -133,10 +133,12 @@ export interface DevPlatformCloudBuildDetails {
   updateChecked: boolean
   pendingUpdate?: DevPlatformCloudBuildPendingUpdate
   comfyuiVersion?: string
+  comfyuiCommit?: string
   torchVersion?: string
   cudaVersion?: string
   pythonVersion?: string
   spendCredits7d?: number
+  canReadSpend?: boolean
   deployment: DevPlatformCloudBuildDeploymentSettings
   update?: DevPlatformCloudBuildUpdate
 }
