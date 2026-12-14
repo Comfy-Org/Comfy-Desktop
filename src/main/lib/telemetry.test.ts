@@ -3870,7 +3870,7 @@ describe('telemetry SDK-level volume guards', () => {
 
   it('stops forwarding a capped exception to Datadog relay targets', () => {
     const target = makeStubWebContents()
-    telemetry.registerTelemetryRelayTarget(target.wc)
+    registerReadyRelayTarget(target.wc)
 
     for (let i = 0; i < 20; i++) {
       telemetry.captureExceptionAndForward(new Error('Comfy window renderer process exited'), {
