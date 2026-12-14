@@ -22,10 +22,7 @@ it('resolves menu roots and items to one copy of Reka UI', async ({ onTestFinish
   writeFileSync(itemFile, "import 'reka-ui'")
 
   async function resolveMenus(resolve) {
-    const config = await resolveConfig(
-      { root, configFile: false, envFile: false, resolve },
-      'serve'
-    )
+    const config = await resolveConfig({ root, configFile: false, envDir: false, resolve }, 'serve')
     const resolveId = config.createResolver()
     const menu = await resolveId('reka-ui', menuFile)
     const item = await resolveId('reka-ui', itemFile)
