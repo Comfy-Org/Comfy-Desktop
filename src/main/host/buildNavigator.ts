@@ -32,7 +32,6 @@ export interface BuildNavigator {
   reloadAfterCrash(): CrashReloadOutcome
   readonly retryPending: boolean
   retryAfterFailure(): void
-  showSplash(theme: SplashTheme): Promise<void>
   reopenBehindSplash(reopen: SplashReopen): Promise<void>
   keepCurrentPage(): void
   blank(): void
@@ -143,11 +142,6 @@ function createBuildNavigator(entry: ComfyWindowEntry): BuildNavigator {
         if (build !== failedBuild || !failedBuild.mayReload() || entry.window.isDestroyed()) return
         startOpening(failedBuild.reloadUrl())
       }, LOAD_RETRY_DELAY_MS)
-    },
-
-    async showSplash(theme) {
-      supersedeEarlierNavigations()
-      await showSplashPage(contents(), theme)
     },
 
     async reopenBehindSplash({ url, theme, copy, reveal }) {

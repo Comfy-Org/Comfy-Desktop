@@ -163,10 +163,10 @@ function fetchJSONOnce(
           return
         }
         if (response.statusCode !== 200) {
+          const retryAfter = _headerString(response.headers['retry-after'])
           let msg = `HTTP ${response.statusCode}`
           if (response.statusCode === 403 || response.statusCode === 429) {
             const resetHeader = _headerString(response.headers['x-ratelimit-reset'])
-            const retryAfter = _headerString(response.headers['retry-after'])
             let resetSecs: number | undefined
             if (resetHeader) {
               resetSecs = Math.max(0, Math.ceil(Number(resetHeader) - Date.now() / 1000))
@@ -180,7 +180,7 @@ function fetchJSONOnce(
               msg += ' (rate limited)'
             }
           }
-          reject(new Error(msg))
+          reject(Object.assign(new Error(msg), { status: response.statusCode, retryAfter }))
           return
         }
         let parsed: unknown

@@ -15,6 +15,7 @@ import {
 import { readFileWithRetrySync, writeFileSafe } from './safe-file'
 import { TEMP_DIR_NAME } from './models'
 import { defaults as settingsDefaults } from '../settings'
+import { isSameOrInside, realPathOf, samePath } from './pathComparison'
 
 export const UNINSTALL_CLEANUP_FLAG = '--uninstall-cleanup'
 export const DELETE_INSTANCES_FLAG = '--delete-instances'
@@ -262,20 +263,6 @@ function keptPointerPaths(folders: CleanupFolders, names: string[]): string[] {
   return names.map((name) =>
     path.join(name.startsWith('settings.json') ? folders.configDir : folders.dataDir, name)
   )
-}
-
-function comparable(p: string): string {
-  return path.resolve(p).toLowerCase()
-}
-
-export function isSameOrInside(child: string, parent: string): boolean {
-  const rel = path.relative(comparable(parent), comparable(child))
-  if (rel === '') return true
-  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
-}
-
-function samePath(a: string, b: string): boolean {
-  return comparable(a) === comparable(b)
 }
 
 function distinct(paths: string[]): string[] {
@@ -704,17 +691,6 @@ function entryKind(stat: fs.Stats): EntryKind {
 
 function isMissing(err: unknown): boolean {
   return errorCode(err) === MISSING_ENTRY_CODE
-}
-
-function realPathOf(p: string): string {
-  const resolved = path.resolve(p)
-  try {
-    return fs.realpathSync(resolved)
-  } catch (err) {
-    if (!isMissing(err)) throw err
-    const parent = path.dirname(resolved)
-    return parent === resolved ? resolved : path.join(realPathOf(parent), path.basename(resolved))
-  }
 }
 
 function sleepSync(ms: number): void {

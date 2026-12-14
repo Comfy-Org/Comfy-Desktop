@@ -11,7 +11,7 @@ vi.mock('electron', () => ({
   dialog: {},
   shell: {},
   WebContentsView: class {},
-  BrowserWindow: { getAllWindows: () => [] },
+  BrowserWindow: { getAllWindows: () => [], getFocusedWindow: vi.fn() },
   nativeTheme: { on: vi.fn(), shouldUseDarkColors: false }
 }))
 
@@ -45,11 +45,15 @@ import {
   registerTitlePopupIpc,
   requiresPerOpenConfigSync,
   runsPopupWindowKey,
+  showPendingDiskSpaceWarning,
   syncTitlePopupConfig,
   type InstancePickerInstall,
   type TitlePopupEntry,
   type TitlePopupHostBindings
 } from './titlePopup'
+import { BrowserWindow } from 'electron'
+import * as embedded from './embeddedPopupView'
+import * as downloads from '../lib/comfyDownloadManager'
 import { comfyWindows, nextWindowKey, type ComfyWindowEntry } from '../host/registry'
 import { applySettingSet } from '../lib/ipc/registerSettingsHandlers'
 import { cloudAuthEvents } from '../lib/cloudAuthEvents'
@@ -109,6 +113,87 @@ function makeEntry(
     detachInstall: () => {}
   }
 }
+
+describe('opening Downloads for a disk space warning', () => {
+  it('waits for the active host and opens once without toggling or reopening a dismissed tray', () => {
+    const host = makeEntry()
+    const show = vi.fn()
+    const send = vi.fn()
+    const setBounds = vi.fn()
+    let focused = false
+    Object.assign(host.window, {
+      id: 321,
+      on: vi.fn(),
+      isFocused: () => focused,
+      isDestroyed: () => false,
+      getContentBounds: () => ({ width: 1280, height: 800 })
+    })
+    Object.assign(host.titleBarView.webContents, { isDestroyed: () => false, send })
+    comfyWindows.set(host.windowKey, host)
+    const popup = {
+      parentWindow: host.window,
+      parentWindowId: host.window.id,
+      popupWebContentsId: 322,
+      isDestroyed: () => false,
+      isOpen: false,
+      rendererReady: true,
+      pendingShowTimer: null,
+      cancelPendingShow: vi.fn(),
+      showOnTop() {
+        this.isOpen = true
+        show()
+      },
+      popup: { setBounds, webContents: { isDestroyed: () => false, send } }
+    }
+    let closeParent: (() => void) | undefined
+    const constructor = vi.spyOn(embedded, 'EmbeddedPopupView').mockImplementation(
+      class {
+        constructor(opts: embedded.EmbeddedPopupViewOpts) {
+          closeParent = opts.onParentClosed
+          return popup
+        }
+      } as unknown as typeof embedded.EmbeddedPopupView
+    )
+    const row = {
+      id: 'one',
+      url: 'model',
+      filename: 'one.safetensors',
+      status: 'paused' as const,
+      progress: 0.5,
+      needsDiskSpace: true
+    }
+    const state = vi
+      .spyOn(downloads, 'getDownloadsTrayState')
+      .mockReturnValue({ active: [row], recent: [] })
+    registerTitlePopupIpc({} as TitlePopupHostBindings)
+    try {
+      vi.mocked(BrowserWindow.getFocusedWindow).mockReturnValue(null)
+      downloads.downloadEvents.emit('disk-space-required', row.id)
+      expect(show).not.toHaveBeenCalled()
+      focused = true
+      vi.mocked(BrowserWindow.getFocusedWindow).mockReturnValue(host.window)
+      showPendingDiskSpaceWarning(host)
+      expect(send).toHaveBeenCalledWith('comfy-titlebar:menu-opened', { menu: 'downloads' })
+      expect(setBounds).toHaveBeenCalledWith(expect.objectContaining({ x: 867, width: 405 }))
+      downloads.downloadEvents.emit('disk-space-required', row.id)
+      popup.isOpen = false
+      downloads.downloadEvents.emit('tray-state-changed')
+      showPendingDiskSpaceWarning(host)
+      expect(show).toHaveBeenCalledTimes(1)
+      row.needsDiskSpace = false
+      downloads.downloadEvents.emit('disk-space-required', row.id)
+      expect(show).toHaveBeenCalledTimes(1)
+      row.needsDiskSpace = true
+      downloads.downloadEvents.emit('disk-space-required', row.id)
+      expect(show).toHaveBeenCalledTimes(2)
+    } finally {
+      closeParent?.()
+      constructor.mockRestore()
+      state.mockRestore()
+      vi.mocked(BrowserWindow.getFocusedWindow).mockReset()
+    }
+  })
+})
 
 describe('computePopupHeight', () => {
   it('counts items at 28px and separators at 9px plus the 10px chrome budget', () => {
@@ -354,14 +439,14 @@ describe('activateTitlePopupMenuItem', () => {
     expect(bindings.startHomeTour).toHaveBeenCalledExactlyOnceWith(host.windowKey)
   })
 
-  it('routes Reset Zoom through resetComfyZoom with the host installation id', () => {
+  it('routes Reset Zoom through resetComfyZoom with the window it was picked in', () => {
     const host = makeEntry({ installationId: 'inst-1', zoomLevel: 3 })
     comfyWindows.set(host.windowKey, host)
     const bindings = { resetComfyZoom: vi.fn() } as unknown as TitlePopupHostBindings
 
     activateTitlePopupMenuItem(makePopupEntry(host.windowKey), 'reset-zoom', bindings)
 
-    expect(bindings.resetComfyZoom).toHaveBeenCalledExactlyOnceWith('inst-1')
+    expect(bindings.resetComfyZoom).toHaveBeenCalledExactlyOnceWith(host)
   })
 
   it('opens a running app picked from the title bar menu in the panel of its window', () => {
@@ -790,6 +875,26 @@ describe('title popup renderer readiness', () => {
 
   afterAll(() => {
     _test_deleteTitlePopupEntry(404)
+  })
+
+  it('reads current telemetry consent when Settings reloads', () => {
+    vi.spyOn(settings, 'telemetryConsent').mockReturnValue(false)
+    vi.spyOn(settings, 'resolveBetaFeaturesEnabled').mockReturnValue(false)
+    const send = vi.fn()
+    const config = {
+      kind: 'global-settings',
+      snapshot: { telemetryGranted: true, initialTab: 'storage', highlightFieldId: null }
+    }
+    _test_setTitlePopupEntry(404, {
+      view: { rendererReady: true, popup: { webContents: { isDestroyed: () => false, send } } },
+      pendingConfig: null,
+      lastConfigJson: JSON.stringify(config)
+    } as unknown as TitlePopupEntry)
+    ready({ sender: { id: 404 } } as Electron.IpcMainEvent)
+    expect(send.mock.calls[0]?.[1].snapshot).toMatchObject({
+      telemetryGranted: false,
+      initialTab: 'storage'
+    })
   })
 
   it('replays the last config when the cached popup renderer reloads', () => {

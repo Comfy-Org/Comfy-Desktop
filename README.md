@@ -202,6 +202,19 @@ gh workflow run version-bump.yml -f channel=stable -f bump=patch
 
 </details>
 
+## Cloud PR previews
+
+Build a staging copy of Desktop with the preview's HTTPS origin and the non-production Platform API that serves its test workspace:
+
+```sh
+COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN=https://fe-pr-1234.testenvs.comfy.org \
+COMFY_DESKTOP_STAGING_PREVIEW_PLATFORM_API_ORIGIN=https://stagingplatformapi.comfy.org \
+pnpm exec electron-vite build --mode staging-preview
+pnpm exec electron .
+```
+
+The Platform API must accept the preview's OAuth issuer and serve that workspace through `/builder` and `/deploy`. The staging gateway pairs with the staging Platform website for drafts and Builds links. If the pinned preview serves both API routes and the Platform website, set `COMFY_PLATFORM_WEB_BASE_URL` to that same preview origin at build time. Desktop rejects missing API configuration or a mismatched website.
+
 ## Data &amp; Troubleshooting
 
 <details>
@@ -221,7 +234,9 @@ On Linux the app follows the [XDG Base Directory Specification](https://specific
 <details>
 <summary><b>Reset / clean install</b></summary>
 
-If a manual update leaves the app broken (no styling, dead dropdowns — usually a stale Chromium profile), the [`scripts/reset-*`](scripts/) helpers wipe every known data location. They **prompt before deleting** and **do not touch** your `~/ComfyUI-Installs`.
+If a manual update leaves the app broken (no styling, dead dropdowns — usually a stale Chromium profile), the [`scripts/reset-*`](scripts/) helpers clear the regular Desktop profile. They **prompt before deleting** and **do not touch** your `~/ComfyUI-Installs`.
+
+For a staging preview, quit Desktop and rename just the affected host folder to keep a backup. Find it under `<Electron userData>-cloud-previews/<preview-host>`, using the Dev or Production path above for `<Electron userData>` as appropriate. Launch again to create a clean profile. On Linux this sibling of Electron's config directory also holds the preview's data, cache, and state instead of the regular XDG paths. It can contain local installations, so keep the backup if you need those files. The reset scripts target the regular Desktop data directories.
 
 Quit the app first, then:
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { badgesFrom } from './badges'
+import { badgesFrom } from './catalogBadges'
 
 const CROWN = {
   id: 'uses-credits',

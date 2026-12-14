@@ -438,6 +438,39 @@ describe('the start-failure latch', () => {
     expect(nextOverrideState(reverted.state, next, 'failed')!.state.failures).toBe(1)
   })
 
+  it('gives the same pin a fresh try after a Desktop upgrade', () => {
+    const reverted = nextOverrideState(
+      nextOverrideState(null, p, 'failed', true, '1.2.4')!.state,
+      p,
+      'failed',
+      true,
+      '1.2.4'
+    )!
+    expect(reverted.state.desktopVersion).toBe('1.2.4')
+    const record = {
+      id: 'i',
+      agentRequirementsOverride: reverted.state
+    } as unknown as InstallationRecord
+    expect(isRevertedFor(readOverrideState(record, '1.2.4'), p)).toBe(true)
+    const upgraded = readOverrideState(record, '1.2.5')
+    expect(isRevertedFor(upgraded, p)).toBe(false)
+    const retried = nextOverrideState(upgraded, p, 'failed', true, '1.2.5')!
+    expect(retried.state).toEqual({
+      signature: 'comfy-agent==0.2.3',
+      failures: 1,
+      startFailures: 1,
+      desktopVersion: '1.2.5'
+    })
+    expect(nextOverrideState(retried.state, p, 'failed', true, '1.2.5')!.reverted).toBe(true)
+  })
+
+  it('treats a state saved before Desktop recorded its version as from an older Desktop', () => {
+    const legacy = { signature: overrideSignature(p), failures: 2, startFailures: 2 }
+    const record = { id: 'i', agentRequirementsOverride: legacy } as unknown as InstallationRecord
+    expect(readOverrideState(record)).toEqual(legacy)
+    expect(readOverrideState(record, '1.2.5')).toBeNull()
+  })
+
   it('reads its state back off the install record, ignoring anything malformed', () => {
     const state = { signature: overrideSignature(p), failures: 1 }
     const record = (value: unknown): InstallationRecord =>

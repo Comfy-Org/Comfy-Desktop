@@ -5,6 +5,7 @@ import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 
 const RENDERER_TESTS_THAT_READ_FILES = [
+  'src/renderer/telemetryContract.test.ts',
   'node_modules/@comfyorg/shell-ui/renderer/csp.test.ts',
   'node_modules/@comfyorg/shell-ui/renderer/src/lib/localeCoverage.test.ts'
 ]

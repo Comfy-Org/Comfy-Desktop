@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { ipcMain } from 'electron'
 import type { IpcMainEvent } from 'electron'
 
@@ -59,11 +60,8 @@ import type {
 import { cloudAuthEvents } from '../cloudAuthEvents'
 import { tryOpenExternalUrl } from '../openExternal'
 import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
+import { appRequestSurveyProperties } from '@comfyorg/desktop-host-contract/src/shared/appRequestSurvey'
 import { sendSurveyResponse } from '../telemetry'
-
-const APP_REQUEST_SURVEY_ID = '01a1f22e-d672-0000-a5ce-85d8a1d81406'
-const APP_REQUEST_QUESTION_ID = '0f16a789-5c8e-4871-b44e-ec11c54b8c9b'
-const APP_REQUEST_MAX_LENGTH = 500
 
 let authChanges = 0
 
@@ -265,10 +263,9 @@ export function registerAppsHandlers(): void {
   cloudAuthEvents.on('changed', () => void closeDraftsNoLongerAllowed())
   cloudAuthEvents.on('changed', dropHiddenApps)
 
-  ipcMain.handle('apps:send-request', async (event, text: unknown) => {
-    if (!isPanelSender(event.sender) || typeof text !== 'string') return false
-    const request = text.trim().slice(0, APP_REQUEST_MAX_LENGTH)
-    if (!request) return false
-    return sendSurveyResponse(APP_REQUEST_SURVEY_ID, APP_REQUEST_QUESTION_ID, request)
+  ipcMain.handle('apps:send-request', async (event, request: unknown) => {
+    if (!isPanelSender(event.sender)) return false
+    const properties = appRequestSurveyProperties(request, randomUUID())
+    return properties ? sendSurveyResponse(properties) : false
   })
 }

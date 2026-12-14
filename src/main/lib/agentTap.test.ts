@@ -953,9 +953,46 @@ describe('agentTap product events', () => {
     expect(captured[0]?.ctx[field]).toBe(value)
   })
 
+  it.each([
+    [
+      'agent_turn_completed',
+      `session_id=${THREAD} thread_id=${THREAD} turn_id=${TURN} workflow_id=${WORKFLOW}`
+    ],
+    [
+      'agent_turn_failed',
+      `thread_id=${THREAD} turn_id=${TURN} workflow_id=${WORKFLOW} error_class=internal`
+    ]
+  ])('forwards the local turn guard counters on %s', (event, ids) => {
+    ingest(
+      relayed(
+        `[agent-event] ${event} ${ids} tool_idle_stop_count=2 tool_idle_stop_tools=bash+install_custom_node repeat_guard_stopped=true repeat_guard_stop_tool=bash`
+      )
+    )
+    expect(captured).toHaveLength(1)
+    expect(captured[0]?.ctx).toMatchObject({
+      tool_idle_stop_count: 2,
+      tool_idle_stop_tools: 'bash+install_custom_node',
+      repeat_guard_stopped: true,
+      repeat_guard_stop_tool: 'bash'
+    })
+  })
+
   it('forwards an enum value it doesn’t know as unknown', () => {
     ingest(turnStarted(' engine=warp run_mode=auto'))
     expect(captured[0]?.ctx).toMatchObject({ engine: 'unknown', run_mode: 'auto' })
+  })
+
+  it('forwards the sign-in failure credential diagnostics on agent_turn_failed', () => {
+    ingest(
+      relayed(
+        `[agent-event] agent_turn_failed thread_id=${THREAD} turn_id=${TURN} workflow_id=${WORKFLOW} error_class=model_failed failure_stage=auth auth_credential_age_s=1805 auth_credential_expired=true`
+      )
+    )
+    expect(captured).toHaveLength(1)
+    expect(captured[0]?.ctx).toMatchObject({
+      auth_credential_age_s: 1805,
+      auth_credential_expired: true
+    })
   })
 
   it('keeps all-digit ids and the schema version as strings', () => {

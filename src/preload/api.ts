@@ -220,7 +220,7 @@ export function buildElectronApi(): ElectronApi {
       return () => ipcRenderer.removeListener('apps:outputs', handler)
     },
     sendAppOutputAction: (action) => ipcRenderer.send('apps:output-action', action),
-    sendAppRequest: (text) => ipcRenderer.invoke('apps:send-request', text),
+    sendAppRequest: (request) => ipcRenderer.invoke('apps:send-request', request),
     getBuildStorageSnapshot: () => ipcRenderer.invoke('comfy-window:build-storage-snapshot'),
     openGlobalSettings: (tab, opts) =>
       ipcRenderer.send(
@@ -387,6 +387,12 @@ export function buildElectronApi(): ElectronApi {
         ipcRenderer.invoke('comfybuilder:openCloudBuild', deploymentId, title),
       cloudBuildLink: (deploymentId) =>
         ipcRenderer.invoke('comfybuilder:cloudBuildLink', deploymentId),
+      cloudBuildDetails: (deploymentId) =>
+        ipcRenderer.invoke('comfybuilder:cloudBuildDetails', deploymentId),
+      cloudBuildContents: (deploymentId) =>
+        ipcRenderer.invoke('comfybuilder:cloudBuildContents', deploymentId),
+      updateCloudBuild: (deploymentId, releaseId) =>
+        ipcRenderer.invoke('comfybuilder:updateCloudBuild', deploymentId, releaseId),
       hasWorkspaceBuilds: () => ipcRenderer.invoke('comfybuilder:hasWorkspaceBuilds')
     },
 
@@ -610,6 +616,11 @@ export function buildElectronApi(): ElectronApi {
     registerTelemetryProperties: (properties) => {
       try {
         ipcRenderer.send('telemetry:registerProperties', properties)
+      } catch {}
+    },
+    telemetryRelayReady: () => {
+      try {
+        ipcRenderer.send('telemetry:relayReady')
       } catch {}
     },
     telemetryGetExperimentFlag: (key) => ipcRenderer.invoke('telemetry:getExperimentFlag', key),

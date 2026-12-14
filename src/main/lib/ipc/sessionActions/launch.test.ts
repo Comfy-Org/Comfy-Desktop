@@ -121,9 +121,12 @@ vi.mock('../../deviceId', async (importOriginal) => ({
 const sessionPaths = vi.hoisted(() => ({ made: 0 }))
 const deploymentPick = vi.hoisted(() => ({
   preset: vi.fn(async (..._args: unknown[]) => true),
-  restore: vi.fn(async (..._args: unknown[]) => {})
+  restore: vi.fn(async (..._args: unknown[]) => {}),
+  undo: vi.fn(async (..._args: unknown[]): Promise<Record<string, unknown>> => ({}))
 }))
 vi.mock('../../../cloud/deploymentPick', () => ({
+  undoDesktopDeploymentPicks: (inst: unknown) => deploymentPick.undo(inst),
+  reapplyDesktopDeploymentPicks: vi.fn(async () => {}),
   pickDeploymentForLaunch: async (
     inst: unknown,
     pageUrl: string,
@@ -2356,6 +2359,96 @@ describe('core beta report placement', () => {
       )
     })
 
+    it('undoes the build pick Desktop made before plain Comfy Cloud opens', async () => {
+      const installationId = 'harness-cloud-plain-undo'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      const steps: string[] = []
+      deploymentPick.undo.mockClear()
+      deploymentPick.undo.mockImplementationOnce(async () => {
+        steps.push('undo')
+        return {}
+      })
+      launchHarness.onLaunch = () => steps.push('open')
+      onTestFinished(() => {
+        launchHarness.onLaunch = null
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(deploymentPick.undo).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: installationId })
+      )
+      expect(steps).toEqual(['undo', 'open'])
+    })
+
+    it('opens the workspace picked while the build pick is being undone', async () => {
+      const installationId = 'harness-cloud-plain-undo-moved'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.undo.mockClear()
+      deploymentPick.undo.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+        return {}
+      })
+      const launched: Array<string | undefined> = []
+      launchHarness.onLaunch = (info) => launched.push(info.url)
+      onTestFinished(() => {
+        launchHarness.onLaunch = null
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(deploymentPick.undo).toHaveBeenCalledOnce()
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-b')
+      expect(launched).toHaveLength(1)
+      expect(new URL(launched[0]!).searchParams.get('workspace')).toBe('team-b')
+    })
+
+    it('keeps the build pick when Comfy Cloud opens at a deployment', async () => {
+      const installationId = 'harness-cloud-deployment-keeps-pick'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.undo.mockClear()
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.cloudDeploymentId).toBe('d1')
+      expect(deploymentPick.undo).not.toHaveBeenCalled()
+    })
+
     it('stays cancelled when Cancel lands while the deployment is being picked', async () => {
       const installationId = 'harness-cloud-deployment-cancel'
       deploymentPick.restore.mockClear()
@@ -2390,6 +2483,7 @@ describe('core beta report placement', () => {
       vi.spyOn(session, 'status').mockReturnValue({ signedIn: true })
       launchHarness.waitForUrl = async () => {}
       deploymentPick.restore.mockClear()
+      deploymentPick.undo.mockClear()
       deploymentPick.preset.mockImplementationOnce(async () => {
         _setActiveLaunchPickerWorkspace(installationId, 'personal')
         vi.spyOn(session, 'listWorkspaces').mockImplementationOnce(async () => {
@@ -2426,6 +2520,7 @@ describe('core beta report placement', () => {
         expect.any(String),
         'team-a'
       )
+      expect(deploymentPick.undo).toHaveBeenCalledOnce()
     })
 
     it('picks the deployment again when the picker comes back while the earlier pick is restored', async () => {
@@ -4463,7 +4558,14 @@ describe('agent requirements at launch', () => {
         .mocked(telemetry.emit)
         .mock.calls.filter(([event]) => event === 'comfy.desktop.agent_requirements_override')
         .map(([, props]) => props as Record<string, unknown>)
-    const overrideState = (): unknown => launchHarness.records!.get(ID)?.agentRequirementsOverride
+    const overrideState = (): unknown => {
+      const state = launchHarness.records!.get(ID)?.agentRequirementsOverride as
+        Record<string, unknown> | undefined
+      if (!state) return state
+      const { desktopVersion, ...counts } = state
+      expect(desktopVersion, 'the count belongs to the running Desktop').toBe(getAppVersion())
+      return counts
+    }
 
     const launchCommand = (...extra: string[]): Record<string, unknown> => ({
       cmd: process.execPath,
@@ -4664,6 +4766,31 @@ describe('agent requirements at launch', () => {
       installed = []
       await launchAndPrint()
       expect(installed).toEqual([CORE_WITH_GO])
+    })
+
+    it('tries the same version again once Desktop has been upgraded', async () => {
+      serveCampaign({ 'comfy-agent': '0.2.3' })
+      launchHarness.records!.set(ID, {
+        id: ID,
+        agentRequirementsOverride: {
+          signature: 'comfy-agent==0.2.3',
+          failures: 2,
+          startFailures: 2,
+          desktopVersion: `${getAppVersion()}-before-the-upgrade`
+        }
+      } as never)
+
+      await launchAndPrint({ lines: ['[agent-event] agent_started duration_ms=1'] })
+
+      expect(installed).toEqual([OVERRIDDEN])
+      expect(overrideEvents()).toEqual([
+        expect.objectContaining({ decision: 'applied', pins: 'comfy-agent==0.2.3' })
+      ])
+      expect(overrideState()).toEqual({
+        signature: 'comfy-agent==0.2.3',
+        failures: 0,
+        startFailures: 0
+      })
     })
 
     it('goes back to core file through the standalone launch path too', async () => {
@@ -5417,14 +5544,15 @@ describe('agent requirements at launch', () => {
       expect(pipHarness.calls).toHaveLength(1)
     })
 
-    it('leaves the agent off when the installed version is one that failed to start', async () => {
+    it('leaves the agent off when the installed version is one that failed to start, even after a Desktop upgrade', async () => {
       const ctx = ctxFor('agent-no-answer-start-failed')
       ctx.inst = {
         ...ctx.inst,
         agentRequirementsOverride: {
           signature: 'comfy-agent==0.1.0rc5',
           failures: 2,
-          startFailures: 2
+          startFailures: 2,
+          desktopVersion: `${getAppVersion()}-before-the-upgrade`
         }
       } as InstallationRecord
 

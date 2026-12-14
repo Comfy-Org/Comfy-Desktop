@@ -5,6 +5,7 @@ import { handleDelete } from './delete'
 import { handleCopy, handleCopyUpdate, handleCopyChangePytorch, handleReleaseUpdate } from './copy'
 import { handleMigrateToStandalone } from './migrate'
 import { handleLaunch } from './launch'
+import { handleRestart } from './restart'
 import { handleDelegateToSource } from './delegate'
 import { occupiesInstall } from '@comfyorg/desktop-host-contract/src/shared/occupiesInstall'
 
@@ -14,6 +15,7 @@ export { handleDelete } from './delete'
 export { handleCopy, handleCopyUpdate, handleCopyChangePytorch, handleReleaseUpdate } from './copy'
 export { handleMigrateToStandalone } from './migrate'
 export { handleLaunch } from './launch'
+export { handleRestart } from './restart'
 export { handleDelegateToSource } from './delegate'
 export { withAbortableSessionAction } from './withAbortable'
 
@@ -27,7 +29,8 @@ const SESSION_ACTION_IDS = [
   'copy-pytorch',
   'release-update',
   'migrate-to-standalone',
-  'launch'
+  'launch',
+  'restart'
 ] as const
 
 export type SessionActionId = (typeof SESSION_ACTION_IDS)[number]
@@ -63,6 +66,8 @@ function dispatchToSessionHandler(
       return handleMigrateToStandalone(ctx)
     case 'launch':
       return handleLaunch(ctx)
+    case 'restart':
+      return handleRestart(ctx)
     default: {
       const _exhaustive: never = actionId
       throw new Error(`Unhandled session action: ${String(_exhaustive)}`)

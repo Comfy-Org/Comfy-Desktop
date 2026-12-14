@@ -12,16 +12,14 @@ import {
 } from '../lib/huggingFaceGate'
 import { huggingFaceSession } from '../lib/huggingFaceSession'
 import { missingModelFiles } from '../lib/modelDownloadPaths'
+import { missingInputFiles } from '../sources/standalone/templateInputAssets'
 import {
-  resolveTemplateModelsFromJson,
+  catalogWorkflow3dInputs,
+  catalogWorkflowInputs,
+  catalogWorkflowModels,
+  type TemplateInputAsset,
   type TemplateModelDownload
-} from '../sources/standalone/templateModels'
-import {
-  INACTIVE_NODE_MODES,
-  missingInputFiles,
-  resolveTemplateInputAssetsFromJson,
-  type TemplateInputAsset
-} from '../sources/standalone/templateInputAssets'
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import { fetchEditorGraph } from './editorGraph'
 import { listedWorkflow } from './workflows'
 
@@ -206,60 +204,6 @@ type JsonRecord = Record<string, unknown>
 
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function selectedNames(node: JsonRecord): Set<string> {
-  const values = Array.isArray(node.widgets_values)
-    ? node.widgets_values
-    : isRecord(node.widgets_values)
-      ? Object.values(node.widgets_values)
-      : []
-  return new Set(
-    values.filter((value): value is string => typeof value === 'string' && value.trim() !== '')
-  )
-}
-
-function declaredModels(holder: unknown): (JsonRecord & { name: string })[] {
-  const models = isRecord(holder) ? holder.models : undefined
-  return Array.isArray(models)
-    ? models.filter(
-        (model): model is JsonRecord & { name: string } =>
-          isRecord(model) && typeof model.name === 'string'
-      )
-    : []
-}
-
-function activeNodes(graph: JsonRecord): JsonRecord[] {
-  const subgraphs = isRecord(graph.definitions) ? graph.definitions.subgraphs : undefined
-  return [graph, ...(Array.isArray(subgraphs) ? subgraphs : [])]
-    .flatMap((holder) => (isRecord(holder) && Array.isArray(holder.nodes) ? holder.nodes : []))
-    .filter((node): node is JsonRecord => isRecord(node))
-    .filter((node) => !INACTIVE_NODE_MODES.has(node.mode))
-}
-
-export function catalogWorkflowModels(graph: JsonRecord): TemplateModelDownload[] {
-  const nodes = activeNodes(graph)
-  const onNodes = nodes.flatMap((node) => {
-    const selected = selectedNames(node)
-    return declaredModels(node.properties).filter(({ name }) => selected.has(name))
-  })
-  const everySelected = new Set(nodes.flatMap((node) => [...selectedNames(node)]))
-  const onGraph = declaredModels(graph).filter(({ name }) => everySelected.has(name))
-  return resolveTemplateModelsFromJson({ models: [...onNodes, ...onGraph] })
-}
-
-export function catalogWorkflowInputs(graph: JsonRecord): TemplateInputAsset[] {
-  return resolveTemplateInputAssetsFromJson(graph)
-}
-
-const LOAD_3D_NODE_TYPES: ReadonlySet<unknown> = new Set(['Load3D', 'Load3DAdvanced'])
-
-export function catalogWorkflow3dInputs(graph: JsonRecord): number {
-  return new Set(
-    activeNodes(graph)
-      .filter((node) => LOAD_3D_NODE_TYPES.has(node.type))
-      .flatMap((node) => [...selectedNames(node)].slice(0, 1))
-  ).size
 }
 
 export async function knownDownloadBytes(files: readonly { url: string }[]): Promise<number> {
