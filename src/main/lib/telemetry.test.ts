@@ -67,6 +67,7 @@ interface CapturedCall {
   event: string
   properties?: Record<string, unknown>
   timestamp?: Date
+  uuid?: string
 }
 const captured: CapturedCall[] = []
 
@@ -2606,7 +2607,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
     expect(captured.at(-1)?.distinctId).toBe('user-123')
   })
 
-  it('preserves a source timestamp through quarantine across UTC midnight', () => {
+  it('preserves a source timestamp and UUID through quarantine across UTC midnight', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-10-09T23:59:59Z'))
     telemetry.applyFirebaseUserConsensus('user-123')
@@ -2618,7 +2619,10 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
     vi.setSystemTime(new Date('2026-10-10T00:00:01Z'))
     telemetry.applyFirebaseUserConsensus('user-123')
 
-    expect(captured.find((call) => call.event === 'pending.event')?.timestamp).toEqual(sourceTime)
+    expect(captured.find((call) => call.event === 'pending.event')).toMatchObject({
+      timestamp: sourceTime,
+      uuid: 'stable-uuid'
+    })
   })
 
   it('discards quarantined writes when pending resolves to a different user', () => {

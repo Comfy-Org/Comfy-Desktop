@@ -1608,6 +1608,28 @@ describe('agentTap Local authoring events through telemetry', () => {
       expect(delivered?.properties, key).not.toHaveProperty(key)
   })
 
+  it('does not give separate authoring install attempts the same deduplication UUID', () => {
+    telemetry.setConsentState('granted')
+    telemetry.bindAnonymousId('anon-1', 'anon-1', {})
+    const tap = createAgentTap({ installationId: 'inst-1' })
+    const secondAttempt = 'b'.repeat(64)
+    tap.ingest(relayed(AUTHORING_INSTALL), 'stderr')
+    tap.ingest(
+      relayed(
+        AUTHORING_INSTALL.replace(`attempt_key=${AUTHORING_KEY}`, `attempt_key=${secondAttempt}`)
+      ),
+      'stderr'
+    )
+
+    const delivered = deliveredInstalls()
+    expect(delivered.map((call) => call.properties?.['attempt_key'])).toEqual([
+      AUTHORING_KEY,
+      secondAttempt
+    ])
+    expect(delivered).toHaveLength(2)
+    for (const call of delivered) expect(call).not.toHaveProperty('uuid')
+  })
+
   it.each(['denied', 'undecided'] as const)('delivers nothing while consent is %s', (state) => {
     telemetry.setConsentState(state)
     telemetry.bindAnonymousId('anon-1', 'anon-1', {})

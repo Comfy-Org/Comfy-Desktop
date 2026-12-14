@@ -451,9 +451,13 @@ const ownBudgetUsed = new Map<string, number>()
 
 const PRODUCT_EVENT_UUID_NAMESPACE = Buffer.from('6ba7b8109dad11d180b400c04fd430c8', 'hex')
 
-function productEventUuid(event: string, fields: Record<string, TelemetryValue>): string {
+function productEventUuid(
+  event: string,
+  fields: Record<string, TelemetryValue>
+): string | undefined {
   const sourceId =
     fields['mutation_id'] ?? fields['job_id'] ?? fields['turn_id'] ?? fields['thread_id']
+  if (typeof sourceId !== 'string') return undefined
   const occurrence =
     event === 'agent_session_started' ? `/resume=${fields['is_resume'] === true}` : ''
   const bytes = createHash('sha1')
