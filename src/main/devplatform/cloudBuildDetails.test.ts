@@ -10,6 +10,7 @@ import {
 } from './cloudBuildDetails'
 import type { DeploymentDetail } from '../comfydeploy/client'
 import { ComfyBuilderApiError } from '../comfybuilder/client'
+import type { BaseImage } from '../comfybuilder/types'
 
 function deployment(extra: Partial<DeploymentDetail> = {}): DeploymentDetail {
   return {
@@ -39,8 +40,13 @@ function builder() {
         ? { buildId: 'b2', version: 9 }
         : { buildId: 'b1', version: Number(releaseId.slice(1)) }
     ),
-    getBuildDefinition: vi.fn(async () => ({ baseImage: 'cu128', baseComfyVersion: 'v0.3.76' })),
-    listBaseImages: vi.fn(async () => [
+    getBuildDefinition: vi.fn(
+      async (): Promise<{ baseImage?: string; baseComfyVersion?: string }> => ({
+        baseImage: 'cu128',
+        baseComfyVersion: 'v0.3.76'
+      })
+    ),
+    listBaseImages: vi.fn(async (): Promise<BaseImage[]> => [
       { id: 'cu128', cuda: '12.8', python: '3.12', torch: '2.8.0' }
     ]),
     listVersions: vi.fn(async () => [
@@ -118,6 +124,7 @@ describe('cloud build details', () => {
       cudaVersion: '12.8',
       pythonVersion: '3.12',
       spendCredits7d: 1240,
+      canReadSpend: true,
       deployment: {
         gpu: 'RTX 6000 Ada',
         region: 'US (Kansas)',
@@ -179,8 +186,64 @@ describe('cloud build details', () => {
     expect(details.comfyuiVersion).toBeUndefined()
     expect(details.torchVersion).toBeUndefined()
     expect(details.spendCredits7d).toBeUndefined()
+    expect(details.canReadSpend).toBeUndefined()
     expect(details.deployment.gpu).toBe('rtx6000')
     expect(details.deployment.region).toBe('us-ks-2')
+  })
+
+  it('reads the default base image when the build names none', async () => {
+    const b = builder()
+    b.getBuildDefinition.mockResolvedValueOnce({ baseComfyVersion: 'v0.3.76' })
+    b.listBaseImages.mockResolvedValueOnce([
+      { id: 'cu128', cuda: '12.8', python: '3.12', torch: '2.8.0' },
+      { id: 'cu130', cuda: '13.0', python: '3.13', torch: '2.12.1', isDefault: true }
+    ])
+    const details = await loadCloudBuildDetails(b, deploy(), 'd1')
+    expect(details.torchVersion).toBe('2.12.1')
+    expect(details.cudaVersion).toBe('13.0')
+    expect(details.pythonVersion).toBe('3.13')
+  })
+
+  it('names no image when the build names one the catalog lacks', async () => {
+    const b = builder()
+    b.getBuildDefinition.mockResolvedValueOnce({ baseImage: 'gone', baseComfyVersion: 'v0.3.76' })
+    const details = await loadCloudBuildDetails(b, deploy(), 'd1')
+    expect(details.torchVersion).toBeUndefined()
+    expect(details.pythonVersion).toBeUndefined()
+  })
+
+  it('names a commit pin by the ComfyUI version tagged on it', async () => {
+    const sha = '2255709abcdef0123456789abcdef0123456789a'
+    const b = builder()
+    b.getBuildDefinition.mockResolvedValueOnce({ baseImage: 'cu128', baseComfyVersion: sha })
+    const tagOf = vi.fn(async () => 'v0.4.2')
+    const details = await loadCloudBuildDetails(b, deploy(), 'd1', new Date(), tagOf)
+    expect(tagOf).toHaveBeenCalledWith(sha)
+    expect(details.comfyuiVersion).toBe('v0.4.2')
+    expect(details.comfyuiCommit).toBeUndefined()
+  })
+
+  it('names an untagged commit pin as a short commit, not a version', async () => {
+    const b = builder()
+    b.getBuildDefinition.mockResolvedValueOnce({
+      baseImage: 'cu128',
+      baseComfyVersion: '2255709abcdef0123456789abcdef0123456789a'
+    })
+    const details = await loadCloudBuildDetails(b, deploy(), 'd1', new Date(), async () => {
+      throw new Error('offline')
+    })
+    expect(details.comfyuiVersion).toBeUndefined()
+    expect(details.comfyuiCommit).toBe('2255709')
+  })
+
+  it('says spend is not readable when Cloud refuses it', async () => {
+    const d = deploy()
+    d.deploymentChargedMicroUsd.mockRejectedValueOnce(
+      new ComfyBuilderApiError('forbidden', 'no', 403)
+    )
+    const details = await loadCloudBuildDetails(builder(), d, 'd1')
+    expect(details.canReadSpend).toBe(false)
+    expect(details.spendCredits7d).toBeUndefined()
   })
 
   it('names each pack by version, else by short commit', async () => {

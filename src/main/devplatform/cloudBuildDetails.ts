@@ -1,5 +1,5 @@
 import { ComfyBuilderApiError, type ComfyBuilderClient } from '../comfybuilder/client'
-import type { BuildVersion } from '../comfybuilder/types'
+import type { BaseImage, BuildVersion } from '../comfybuilder/types'
 import type { ComfyDeployClient, ComputeCatalog, DeploymentDetail } from '../comfydeploy/client'
 import type {
   DevPlatformCloudBuildContents,
@@ -7,6 +7,7 @@ import type {
   DevPlatformCloudBuildDetails,
   DevPlatformCloudBuildUpdate
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type { ComfyTagLookup } from './comfyTags'
 
 const CREDITS_PER_USD = 211
 const MICROS_PER_USD = 1_000_000
@@ -90,11 +91,49 @@ async function settled<T>(work: Promise<T>): Promise<T | null> {
   }
 }
 
+function buildImage(
+  definition: { baseImage?: string } | null,
+  images: readonly BaseImage[] | null
+): BaseImage | undefined {
+  if (!definition || !images) return undefined
+  return definition.baseImage
+    ? images.find((image) => image.id === definition.baseImage)
+    : images.find((image) => image.isDefault)
+}
+
+async function comfyFacts(
+  ref: string | undefined,
+  tagOf: ComfyTagLookup
+): Promise<{ comfyuiVersion?: string; comfyuiCommit?: string }> {
+  if (!ref) return {}
+  if (!FULL_SHA.test(ref)) return { comfyuiVersion: ref }
+  const tag = await settled(tagOf(ref))
+  return tag ? { comfyuiVersion: tag } : { comfyuiCommit: ref.slice(0, 7) }
+}
+
+type SpendRead = { credits: number } | { refused: true } | null
+
+async function readSpend(work: Promise<number>): Promise<SpendRead> {
+  try {
+    return { credits: creditsFromMicroUsd(await work) }
+  } catch (err) {
+    return err instanceof ComfyBuilderApiError && err.status === 403 ? { refused: true } : null
+  }
+}
+
+function spendFacts(spend: SpendRead): { spendCredits7d?: number; canReadSpend?: boolean } {
+  if (!spend) return {}
+  return 'refused' in spend
+    ? { canReadSpend: false }
+    : { spendCredits7d: spend.credits, canReadSpend: true }
+}
+
 export async function loadCloudBuildDetails(
   builder: DetailsBuilder,
   deploy: DetailsDeploy,
   deploymentId: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  tagOf: ComfyTagLookup = async () => undefined
 ): Promise<DevPlatformCloudBuildDetails> {
   const deployment = await deploy.getDeployment(deploymentId)
   const owner = await builder.getReleaseOwner(deployment.releaseId)
@@ -103,12 +142,10 @@ export async function loadCloudBuildDetails(
     settled(builder.listBaseImages()),
     settled(builder.listVersions(owner.buildId)),
     settled(deploy.getComputeCatalog()),
-    settled(deploy.deploymentChargedMicroUsd(deploymentId, spendWindow(now)))
+    readSpend(deploy.deploymentChargedMicroUsd(deploymentId, spendWindow(now)))
   ])
-  const image = definition?.baseImage
-    ? baseImages?.find((candidate) => candidate.id === definition.baseImage)
-    : undefined
-  const comfyuiVersion = comfyVersionLabel(definition?.baseComfyVersion)
+  const image = buildImage(definition, baseImages)
+  const comfy = await comfyFacts(definition?.baseComfyVersion, tagOf)
   const pending = deployment.pendingUpdate
   const pendingReleaseId = pending?.releaseId
   const pendingVersion = pendingReleaseId
@@ -127,11 +164,11 @@ export async function loadCloudBuildDetails(
           }
         }
       : {}),
-    ...(comfyuiVersion ? { comfyuiVersion } : {}),
+    ...comfy,
     ...(image?.torch ? { torchVersion: image.torch } : {}),
     ...(image?.cuda ? { cudaVersion: image.cuda } : {}),
     ...(image?.python ? { pythonVersion: image.python } : {}),
-    ...(spend !== null ? { spendCredits7d: creditsFromMicroUsd(spend) } : {}),
+    ...spendFacts(spend),
     deployment: deploymentSettings(deployment, catalog),
     ...(update ? { update } : {})
   }
