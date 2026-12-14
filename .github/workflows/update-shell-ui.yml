@@ -54,8 +54,17 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
-      - name: Open or update shell-ui dependency PR
+      - name: Keep an open shell-ui PR on its reviewed candidate
+        id: pending
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          count=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=Comfy-Org:bot/update-shell-ui" --jq length)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
+      - name: Open shell-ui dependency PR
         id: pr
+        if: steps.pending.outputs.count == '0'
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1
         with:
           token: ${{ steps.app.outputs.token }}
