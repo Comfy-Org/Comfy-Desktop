@@ -14,6 +14,7 @@ const MICROS_PER_USD = 1_000_000
 const DAY_MS = 86_400_000
 const SPEND_DAYS = 7
 const FULL_SHA = /^[0-9a-f]{40}$/i
+const SHORT_SHA = /^[0-9a-f]{7,39}$/i
 
 type DetailsBuilder = Pick<
   ComfyBuilderClient,
@@ -106,6 +107,7 @@ async function comfyFacts(
   tagOf: ComfyTagLookup
 ): Promise<{ comfyuiVersion?: string; comfyuiCommit?: string }> {
   if (!ref) return {}
+  if (SHORT_SHA.test(ref)) return { comfyuiCommit: ref.slice(0, 7) }
   if (!FULL_SHA.test(ref)) return { comfyuiVersion: ref }
   const tag = await settled(tagOf(ref))
   return tag ? { comfyuiVersion: tag } : { comfyuiCommit: ref.slice(0, 7) }

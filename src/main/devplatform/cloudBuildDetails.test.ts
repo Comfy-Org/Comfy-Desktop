@@ -236,6 +236,19 @@ describe('cloud build details', () => {
     expect(details.comfyuiCommit).toBe('2255709')
   })
 
+  it('names a short commit pin as a commit without looking up a tag', async () => {
+    const b = builder()
+    b.getBuildDefinition.mockResolvedValueOnce({
+      baseImage: 'cu128',
+      baseComfyVersion: '2255709ab'
+    })
+    const tagOf = vi.fn(async () => 'v0.4.2')
+    const details = await loadCloudBuildDetails(b, deploy(), 'd1', new Date(), tagOf)
+    expect(tagOf).not.toHaveBeenCalled()
+    expect(details.comfyuiVersion).toBeUndefined()
+    expect(details.comfyuiCommit).toBe('2255709')
+  })
+
   it('says spend is not readable when Cloud refuses it', async () => {
     const d = deploy()
     d.deploymentChargedMicroUsd.mockRejectedValueOnce(
