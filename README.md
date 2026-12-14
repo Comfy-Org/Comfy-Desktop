@@ -182,8 +182,12 @@ Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
 **Build a release**
 
+Version Bump reads `package.json` on the target branch. Cutting a branch copies the version from `main`. Releasing from that branch leaves `main` unchanged.
+
+If one bump cannot reach the target, first merge a version-only PR into the release branch to bring `package.json` up to the previous stable version. Leave the `Release` label off that PR so it does not trigger tagging. For example, if `release/1.4.0` starts at `1.2.5` and you already shipped `1.3.0`, set the branch to `1.3.0` first. A minor bump then produces `1.4.0-rc.1` for testing or `1.4.0` for stable. Promoting an RC to stable removes its suffix without another bump.
+
 1. Run [Version Bump PR](../../actions/workflows/version-bump.yml). Set `target_branch` to the release branch. Choose the bump that produces the target version and select `rc` for testing or `stable` for GitHub Latest.
-2. Check the version and base branch on the bot's `Release` PR before merging. The merge tags the commit and starts the ToDesktop build. The bot posts download links on the PR.
+2. Before merging the bot's `Release` PR, check that the base branch is correct, the version matches the branch suffix apart from any RC suffix, and the tag is unused. The merge tags the commit and starts the ToDesktop build. The bot posts download links on the PR.
 
 <details>
 <summary><b>Pipeline &amp; config</b></summary>
