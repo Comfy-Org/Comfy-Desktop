@@ -57,6 +57,7 @@ import {
   triggerPickerSnapshotBroadcast,
   type InstancePickerInstall
 } from './popups/titlePopup'
+import { initializeShellPreview } from './shellPreview/source'
 import { registerPickerSettingsIpc } from './popups/pickerSettingsHandlers'
 import { waitForPort, COMFY_BOOT_TIMEOUT_MS } from './lib/process'
 import {
@@ -194,6 +195,7 @@ import {
   openChooserHostWindow,
   quitsOnceEveryWindowClosed,
   rebuildComfyViewIfNeeded,
+  CLOUD_DEPLOYMENT_BOUNDS_KEY,
   setHostWindowFactories
 } from './host/createHostWindow'
 import { attachInstall, setAttachFactories, type ZoomResetSource } from './host/attach'
@@ -216,6 +218,10 @@ import {
   returnToDashboard
 } from './host/detach'
 import { closeBuildWindow } from './host/closeBuildWindow'
+import {
+  setCloudDeploymentWindowOpener,
+  type CloudDeploymentWindowRequest
+} from './apps/openInComfy'
 import {
   destroyPanelView,
   ensurePanelView,
@@ -567,12 +573,43 @@ function openInstallWindow(
   comfyUrl: string,
   isLocal: boolean
 ): boolean {
+  return createInstallWindow({ installation, comfyUrl, isLocal }) !== null
+}
+
+function openCloudDeploymentWindow({
+  installation,
+  comfyUrl,
+  deploymentId,
+  partition
+}: CloudDeploymentWindowRequest): ComfyWindowEntry | null {
+  return createInstallWindow({
+    installation,
+    comfyUrl,
+    isLocal: false,
+    cloudDeploymentId: deploymentId,
+    partition
+  })
+}
+
+function createInstallWindow({
+  installation,
+  comfyUrl,
+  isLocal,
+  cloudDeploymentId,
+  partition = expectedPartitionFor(installation)
+}: {
+  installation: InstallationRecord
+  comfyUrl: string
+  isLocal: boolean
+  cloudDeploymentId?: string
+  partition?: string
+}): ComfyWindowEntry | null {
   const installationId = installation.id
   const initialSourceCategory = sourceMap[installation.sourceId]?.category ?? null
 
   const { entry } = createHostWindow({
     windowTitle: `${installation.name} · Comfy Desktop v${APP_VERSION}`,
-    boundsKey: installationId,
+    boundsKey: cloudDeploymentId === undefined ? installationId : CLOUD_DEPLOYMENT_BOUNDS_KEY,
     initialTheme: { bg: COMFY_BG, text: '#dddddd' },
     titleBarOverlay:
       process.platform === 'darwin'
@@ -582,7 +619,7 @@ function openInstallWindow(
       nodeIntegration: false,
       contextIsolation: true,
       preload: path.join(__dirname, '../preload/comfyPreload.js'),
-      partition: expectedPartitionFor(installation)
+      partition
     },
     titleBarBackground: TITLEBAR_BG,
     titleBarInstallationIdParam: installationId,
@@ -590,14 +627,19 @@ function openInstallWindow(
     initialSourceCategory
   })
 
-  const attached = attachInstall(entry, { installation, comfyUrl, isLocal })
+  const attached = attachInstall(entry, {
+    installation,
+    comfyUrl,
+    isLocal,
+    cloudDeploymentId
+  })
   if (!attached) {
     entry.window.destroy()
-    return false
+    return null
   }
 
   prewarmAttachedPanel(entry)
-  return true
+  return entry
 }
 
 ipcMain.handle('quit-app', () => quitApp())
@@ -676,9 +718,8 @@ ipcMain.on('comfy-window:reset-zoom', (event) => {
   if (!found) return
   const { entry } = found
   if (entry.window.isDestroyed()) return
-  const id = entry.installationId
-  if (id === null) return
-  comfyZoomResets.get(id)?.('titlebar')
+  if (entry.installationId === null) return
+  entry.resetZoom?.('titlebar')
   focusActiveBody(entry)
 })
 
@@ -833,7 +874,8 @@ async function prepareBuildWindowFocus(
   if (entry.installationId) releaseWindowWorkspaceClaim(entry.installationId)
   try {
     return (
-      (await syncCloudWindowWorkspace(entry, { pickerWorkspaceId })) && !entry.window.isDestroyed()
+      (await syncCloudWindowWorkspace(entry, { pickerWorkspaceId, confirmAccount: true })) &&
+      !entry.window.isDestroyed()
     )
   } catch (error) {
     if (entry.window.isDestroyed()) return false
@@ -1356,7 +1398,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       setActivePanel,
       triggerOpenFeedback,
       startHomeTour,
-      resetComfyZoom: (installationId) => comfyZoomResets.get(installationId)?.('menu'),
+      resetComfyZoom: (entry) => entry.resetZoom?.('menu'),
       sendToPanelDeferred,
       ensurePanelViewForEntry: (entry) =>
         entry.panelView ?? ensurePanelView(entry.windowKey, entry, computeBodyMode(entry)),
@@ -1713,6 +1755,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       }
     })
     registerPickerSettingsIpc({ quitForRelaunch: quitApp })
+    initializeShellPreview()
     registerDownloadHandlers()
     registerAssetDownloadHandlers({ findInstallationIdForWindow })
     registerTemplateInputAssetHandlers({
@@ -1720,6 +1763,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       isLocalInstallation: (installation) => sourceMap[installation.sourceId]?.category === 'local'
     })
     cleanupTempDownloads()
+    setCloudDeploymentWindowOpener(openCloudDeploymentWindow)
     forgetPagesOfStoppedBuilds(sessionLifecycleEvents, BUILD_STOPPED, (installationId) => {
       const entry = getEntryByInstallationId(installationId)
       return entry && isInstallHost(entry) ? entry : undefined

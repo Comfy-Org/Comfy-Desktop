@@ -37,7 +37,7 @@ import {
   openOrFocusHomeHostWindow,
   setLastFocusedInstallationId
 } from './registry'
-import type { ComfyWindowEntry } from './registry'
+import type { ComfyWindowEntry, ZoomResetSource } from './registry'
 import { navigatorFor } from './buildNavigator'
 import { createUserAttention } from './userAttention'
 import { isFirstUseLockdownMode } from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
@@ -47,7 +47,7 @@ const APP_VERSION = getAppVersion()
 
 const TERMINAL_INJECTION_SOURCE_IDS = new Set(['standalone', 'portable', 'git'])
 
-export type ZoomResetSource = 'titlebar' | 'menu' | 'shortcut'
+export type { ZoomResetSource }
 
 export interface AttachFactories {
   comfyZoomResets: Map<string, (source: ZoomResetSource) => void>
@@ -74,6 +74,7 @@ export interface AttachInstallOpts {
   installation: InstallationRecord
   comfyUrl: string
   isLocal: boolean
+  cloudDeploymentId?: string
 }
 
 export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts): boolean {
@@ -97,6 +98,8 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   }
   const fx = getFactories()
   const { installation, comfyUrl, isLocal } = opts
+  const cloudDeploymentId = opts.cloudDeploymentId ?? null
+  const isDeploymentWindow = cloudDeploymentId !== null
   const installationId = installation.id
   const comfyContents = entry.comfyView.webContents
   const comfyWindow = entry.window
@@ -109,9 +112,10 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   entry.titleBarOverride = null
   entry.sourceCategory = sourceMap[installation.sourceId]?.category ?? null
   entry.previewInstallationId = null
-  indexInstallationId(installationId, entry.windowKey)
+  entry.cloudDeploymentId = cloudDeploymentId
+  if (!isDeploymentWindow) indexInstallationId(installationId, entry.windowKey)
 
-  if (comfyWindow.isFocused()) {
+  if (comfyWindow.isFocused() && !isDeploymentWindow) {
     setLastFocusedInstallationId(installationId)
     recordInstanceSurface(installationId)
   }
@@ -381,14 +385,16 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
     })
   }
 
-  fx.comfyZoomResets.set(installationId, (source) => {
+  const resetZoom = (source: ZoomResetSource): void => {
     if (comfyContents.isDestroyed()) return
     const previousLevel = comfyContents.getZoomLevel()
     if (previousLevel === 0) return
     comfyContents.setZoomLevel(0)
     pushZoom()
     emitZoomReset(source, previousLevel)
-  })
+  }
+  entry.resetZoom = resetZoom
+  if (!isDeploymentWindow) fx.comfyZoomResets.set(installationId, resetZoom)
   const onDidFailLoad = (
     _e: Electron.Event,
     code: number,
@@ -448,7 +454,11 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
       comfyContents.off('zoom-changed', onZoomChanged)
     }
     const id = entry.installationId
-    if (id !== null) {
+    entry.resetZoom = undefined
+    if (id !== null && isDeploymentWindow) {
+      entry.cloudDeploymentId = null
+      entry.installationId = null
+    } else if (id !== null) {
       const keepsRunning = isLocal && keepsComfyRunningWhenWindowCloses()
       const inFlight = _operationAborts.get(id)
       if (inFlight && !(keepsRunning && _isStartingBuild(id))) {

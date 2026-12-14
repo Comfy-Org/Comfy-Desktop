@@ -3,6 +3,7 @@ import path from 'path'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
 import { _registerExtraBroadcastTarget } from '../lib/ipc/broadcast'
 import { attachContextMenu } from '../lib/contextMenu'
+import { loadShellRenderer } from '../shellPreview/renderer'
 
 export interface EmbeddedPopupViewOpts {
   parent: BrowserWindow
@@ -63,11 +64,14 @@ export class EmbeddedPopupView {
     }
 
     const isDev = !!process.env['ELECTRON_RENDERER_URL']
+    const htmlName = opts.htmlName
     const loadPromise = isDev
       ? popup.webContents.loadURL(
           `${(process.env['ELECTRON_RENDERER_URL'] as string).replace(/\/$/, '')}/${opts.htmlName}.html`
         )
-      : popup.webContents.loadFile(path.join(__dirname, `../renderer/${opts.htmlName}.html`))
+      : htmlName === 'comfyTitlePopup' || htmlName === 'comfySystemModal'
+        ? loadShellRenderer(popup.webContents, htmlName)
+        : popup.webContents.loadFile(path.join(__dirname, `../renderer/${htmlName}.html`))
     void loadPromise.catch(() => {})
 
     const dismiss = (): void => {

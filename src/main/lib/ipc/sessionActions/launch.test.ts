@@ -4558,7 +4558,14 @@ describe('agent requirements at launch', () => {
         .mocked(telemetry.emit)
         .mock.calls.filter(([event]) => event === 'comfy.desktop.agent_requirements_override')
         .map(([, props]) => props as Record<string, unknown>)
-    const overrideState = (): unknown => launchHarness.records!.get(ID)?.agentRequirementsOverride
+    const overrideState = (): unknown => {
+      const state = launchHarness.records!.get(ID)?.agentRequirementsOverride as
+        Record<string, unknown> | undefined
+      if (!state) return state
+      const { desktopVersion, ...counts } = state
+      expect(desktopVersion, 'the count belongs to the running Desktop').toBe(getAppVersion())
+      return counts
+    }
 
     const launchCommand = (...extra: string[]): Record<string, unknown> => ({
       cmd: process.execPath,
@@ -4759,6 +4766,31 @@ describe('agent requirements at launch', () => {
       installed = []
       await launchAndPrint()
       expect(installed).toEqual([CORE_WITH_GO])
+    })
+
+    it('tries the same version again once Desktop has been upgraded', async () => {
+      serveCampaign({ 'comfy-agent': '0.2.3' })
+      launchHarness.records!.set(ID, {
+        id: ID,
+        agentRequirementsOverride: {
+          signature: 'comfy-agent==0.2.3',
+          failures: 2,
+          startFailures: 2,
+          desktopVersion: `${getAppVersion()}-before-the-upgrade`
+        }
+      } as never)
+
+      await launchAndPrint({ lines: ['[agent-event] agent_started duration_ms=1'] })
+
+      expect(installed).toEqual([OVERRIDDEN])
+      expect(overrideEvents()).toEqual([
+        expect.objectContaining({ decision: 'applied', pins: 'comfy-agent==0.2.3' })
+      ])
+      expect(overrideState()).toEqual({
+        signature: 'comfy-agent==0.2.3',
+        failures: 0,
+        startFailures: 0
+      })
     })
 
     it('goes back to core file through the standalone launch path too', async () => {
@@ -5512,14 +5544,15 @@ describe('agent requirements at launch', () => {
       expect(pipHarness.calls).toHaveLength(1)
     })
 
-    it('leaves the agent off when the installed version is one that failed to start', async () => {
+    it('leaves the agent off when the installed version is one that failed to start, even after a Desktop upgrade', async () => {
       const ctx = ctxFor('agent-no-answer-start-failed')
       ctx.inst = {
         ...ctx.inst,
         agentRequirementsOverride: {
           signature: 'comfy-agent==0.1.0rc5',
           failures: 2,
-          startFailures: 2
+          startFailures: 2,
+          desktopVersion: `${getAppVersion()}-before-the-upgrade`
         }
       } as InstallationRecord
 

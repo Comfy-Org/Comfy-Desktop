@@ -10,11 +10,17 @@ import {
 } from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
 import { installationSampleBucket } from './telemetryVolumePolicy'
 
+const electronAppMock = vi.hoisted(() => ({
+  on: vi.fn<(event: string, listener: (event: Electron.Event) => void) => void>(),
+  quit: vi.fn()
+}))
+
 vi.mock('electron', () => ({
   app: {
     getPath: () => path.join(os.tmpdir(), 'launcher-test'),
     isPackaged: true,
-    on: () => {}
+    on: electronAppMock.on,
+    quit: electronAppMock.quit
   },
   BrowserWindow: { getAllWindows: () => [] }
 }))
@@ -93,6 +99,7 @@ const posthogConstructorCalls: Array<{ apiKey: string; options: Record<string, u
 
 interface MockPostHogClient {
   shutdownCalls: number
+  shutdown(): Promise<void>
   emitError(error: Error): void
 }
 const posthogInstances: MockPostHogClient[] = []
@@ -311,6 +318,7 @@ interface SetupTelemetryOptions {
 
 type PostHogEnvName =
   | 'E2E'
+  | 'E2E_POSTHOG_PORT'
   | 'POSTHOG_API_KEY'
   | 'POSTHOG_HOST'
   | 'POSTHOG_ENABLED'
@@ -322,6 +330,7 @@ type PostHogEnvName =
 
 const postHogEnvNames: PostHogEnvName[] = [
   'E2E',
+  'E2E_POSTHOG_PORT',
   'POSTHOG_API_KEY',
   'POSTHOG_HOST',
   'POSTHOG_ENABLED',
@@ -749,36 +758,67 @@ describe('telemetry PostHog client options', () => {
     })
   })
 
-  it.each([
-    ['emits in E2E with a loopback host', '1', 'http://127.0.0.1:4321', 1],
-    ['suppresses E2E events with the default host', '1', undefined, 0],
-    ['suppresses loopback events outside E2E', undefined, 'http://127.0.0.1:4321', 0],
-    ['suppresses loopback events when E2E is not exactly 1', 'true', 'http://127.0.0.1:4321', 0],
-    ['suppresses E2E events with an https loopback host', '1', 'https://127.0.0.1:4321', 0],
-    ['suppresses E2E events with a remote host', '1', 'http://example.com:4321', 0],
-    ['suppresses E2E events with a portless loopback host', '1', 'http://127.0.0.1', 0],
-    [
-      'suppresses E2E events with loopback as remote credentials',
-      '1',
-      'http://127.0.0.1:4321@example.com',
-      0
-    ],
-    [
-      'suppresses E2E events with loopback inside a remote URL',
-      '1',
-      'https://example.com/?http://127.0.0.1:4321',
-      0
-    ]
-  ])('%s in an unpackaged build', (_title, e2e, host, expectedCount) => {
+  it('routes unpackaged E2E telemetry to the dedicated loopback collector', () => {
     setupTelemetry({
       isPackaged: false,
-      env: { E2E: e2e, COMFY_DESKTOP_POSTHOG_HOST: host }
+      env: {
+        E2E: '1',
+        E2E_POSTHOG_PORT: '4321',
+        COMFY_DESKTOP_POSTHOG_HOST: 'https://configured-posthog.example'
+      }
     })
 
-    const event = 'comfy.desktop.sidebar.page_opened'
-    telemetry.capture(event, { from_page: 'home', page: 'apps' })
+    telemetry.capture('comfy.desktop.sidebar.page_opened', { from_page: 'home', page: 'apps' })
 
-    expect(captured.filter((call) => call.event === event)).toHaveLength(expectedCount)
+    expect(posthogConstructorCalls[0]).toMatchObject({
+      apiKey: 'phc_desktop_e2e',
+      options: { host: 'http://127.0.0.1:4321' }
+    })
+    expect(captured.some((call) => call.event === 'comfy.desktop.sidebar.page_opened')).toBe(true)
+  })
+
+  it.each([
+    ['without a dedicated port', '1', undefined],
+    ['outside E2E', undefined, '4321'],
+    ['when E2E is not exactly 1', 'true', '4321'],
+    ['with a URL in the port field', '1', 'http://127.0.0.1:4321'],
+    ['with a fractional port', '1', '4321.5'],
+    ['with port zero', '1', '0'],
+    ['with a port above 65535', '1', '65536']
+  ])('suppresses unpackaged emission %s', (_title, e2e, port) => {
+    setupTelemetry({
+      isPackaged: false,
+      env: {
+        E2E: e2e,
+        E2E_POSTHOG_PORT: port,
+        COMFY_DESKTOP_POSTHOG_HOST: 'http://127.0.0.1:4321'
+      }
+    })
+
+    telemetry.capture('comfy.desktop.sidebar.page_opened', { from_page: 'home', page: 'apps' })
+
+    expect(captured.some((call) => call.event === 'comfy.desktop.sidebar.page_opened')).toBe(false)
+  })
+
+  it('ignores the E2E collector port in packaged builds', () => {
+    setupTelemetry({ env: { E2E: '1', E2E_POSTHOG_PORT: '4321' } })
+
+    expect(posthogConstructorCalls[0]).toMatchObject({
+      apiKey: 'test-key',
+      options: { host: DEFAULT_POSTHOG_HOST }
+    })
+  })
+
+  it('reaches the E2E loopback collector even when PostHog is disabled for development', () => {
+    setupTelemetry({
+      isPackaged: false,
+      env: { E2E: '1', E2E_POSTHOG_PORT: '4321', COMFY_DESKTOP_POSTHOG_ENABLED: '0' }
+    })
+
+    expect(posthogConstructorCalls[0]).toMatchObject({
+      apiKey: 'phc_desktop_e2e',
+      options: { host: 'http://127.0.0.1:4321' }
+    })
   })
 
   it('honors the product-scoped disable switch during unpackaged development', () => {
@@ -2297,6 +2337,35 @@ describe('telemetry.sendSurveyResponse', () => {
   })
 })
 
+it('holds repeated quit requests until telemetry finishes draining', async () => {
+  setupTelemetry({ consent: 'granted', bind: 'test-distinct-id' })
+  const drain = Promise.withResolvers<void>()
+  const shutdown = vi.spyOn(posthogInstances[0]!, 'shutdown').mockReturnValueOnce(drain.promise)
+  telemetry.installAppHooks()
+  const beforeQuit = electronAppMock.on.mock.calls.find(([event]) => event === 'before-quit')?.[1]
+  if (!beforeQuit) throw new Error('Telemetry did not register a before-quit listener')
+
+  const quit = { preventDefault: vi.fn() } as unknown as Electron.Event
+  const repeatedQuit = { preventDefault: vi.fn() } as unknown as Electron.Event
+  const resumedQuit = { preventDefault: vi.fn() } as unknown as Electron.Event
+  try {
+    beforeQuit(quit)
+    await vi.waitFor(() => expect(shutdown).toHaveBeenCalledOnce())
+    beforeQuit(repeatedQuit)
+
+    expect(quit.preventDefault).toHaveBeenCalledOnce()
+    expect(repeatedQuit.preventDefault).toHaveBeenCalledOnce()
+    expect(electronAppMock.quit).not.toHaveBeenCalled()
+  } finally {
+    drain.resolve()
+    await vi.waitFor(() => expect(electronAppMock.quit).toHaveBeenCalledOnce())
+  }
+
+  beforeQuit(resumedQuit)
+  expect(resumedQuit.preventDefault).not.toHaveBeenCalled()
+  expect(captured.filter(({ event }) => event === 'comfy.desktop.session.ended')).toHaveLength(1)
+})
+
 describe('telemetry pre-consent person properties', () => {
   beforeEach(() => {
     setupTelemetry({ consent: null, bind: null })
@@ -3177,6 +3246,28 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(forwardedContext).not.toHaveProperty('error_message')
   })
 
+  it('forwards stack frame paths as file URLs so Datadog can read every frame', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+    const crash = new Error("Cannot read properties of undefined (reading 'isDestroyed')")
+    crash.stack = [
+      "TypeError: Cannot read properties of undefined (reading 'isDestroyed')",
+      '    at WebContents.onCrash (C:\\Users\\[REDACTED]\\AppData\\Local\\Programs\\Comfy Desktop\\resources\\app.asar\\out\\main\\index.js:33813:4)'
+    ].join('\n')
+
+    telemetry.forwardExceptionToRenderer(
+      { origin: 'main-process', source: 'main-uncaught-exception' },
+      crash
+    )
+
+    expect((target.sends[0]!.data as Record<string, unknown>)['stack']).toBe(
+      [
+        "TypeError: Cannot read properties of undefined (reading 'isDestroyed')",
+        '    at WebContents.onCrash (file:///C:/Users/%5BREDACTED%5D/AppData/Local/Programs/Comfy%20Desktop/resources/app.asar/out/main/index.js:33813:4)'
+      ].join('\n')
+    )
+  })
+
   it('forwards short snake_case code and outcome tokens so rejected edits can be told apart', () => {
     const target = makeStubWebContents()
     registerReadyRelayTarget(target.wc)
@@ -3299,6 +3390,41 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
       unknown
     >
     expect(rejected).not.toHaveProperty('mismatch_kind')
+  })
+
+  it('forwards the refused agent widget cause token and drops a non-token one', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'error_applying_agent_widget_edit',
+        code: 'unknown_widget',
+        widget_cause: 'undeclared_widget'
+      },
+      new Error('error_applying_agent_widget_edit')
+    )
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      widget_cause: 'KSampler seed'
+    })
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'error_applying_agent_widget_edit',
+          code: 'unknown_widget',
+          widget_cause: 'undeclared_widget'
+        }
+      }
+    })
+    const rejected = (target.sends[1]!.data as Record<string, unknown>)['context'] as Record<
+      string,
+      unknown
+    >
+    expect(rejected).not.toHaveProperty('widget_cause')
   })
 
   it('forwards the agent attachment upload failure cause, file type and size', () => {

@@ -17,7 +17,8 @@ const { clearStorageData, fromPartition } = h
 vi.mock('electron', () => ({
   app: {
     isPackaged: false,
-    getPath: (name: string) => (name === 'userData' ? h.userDataDir.value : os.tmpdir()),
+    getPath: (name: string) =>
+      name === 'userData' || name === 'logs' ? h.userDataDir.value : os.tmpdir(),
     getVersion: () => '0.0.0-test',
     getLocale: () => 'en'
   },
@@ -72,17 +73,19 @@ vi.mock('../../../lib/pip', () => ({
 }))
 
 import { handleDelete } from './delete'
+import { saveInstallFailure } from '../../installFailureRecord'
 import { MARKER_FILE, sweepOrphanPartitions } from '../shared'
 
 function makeSender(): Electron.WebContents {
   return { isDestroyed: () => false, send: vi.fn() } as unknown as Electron.WebContents
 }
 
-function invokeDelete(id: string, inst: InstallationRecord) {
+function invokeDelete(id: string, inst: InstallationRecord, actionData?: Record<string, unknown>) {
   return handleDelete({
     event: { sender: makeSender() } as unknown as Electron.IpcMainInvokeEvent,
     installationId: id,
-    inst
+    inst,
+    actionData
   })
 }
 
@@ -111,6 +114,81 @@ describe('handleDelete browser-partition cleanup', () => {
 
   afterEach(() => {
     fs.rmSync(tmpRoot, { recursive: true, force: true })
+  })
+
+  describe('deleting a failed fresh install', () => {
+    const id = 'failed-build'
+    let inst: InstallationRecord
+
+    beforeEach(() => {
+      inst = {
+        id,
+        name: 'failed',
+        sourceId: 'standalone',
+        installPath: path.join(tmpRoot, 'failed'),
+        status: 'failed',
+        createdAt: new Date(0).toISOString()
+      }
+      seedInstall(inst.installPath, id)
+      installationsStore.set(id, inst)
+      saveInstallFailure(id, {
+        message: 'failed',
+        steps: [],
+        failedPhase: null,
+        log: 'failed',
+        at: 1
+      })
+    })
+
+    it('deletes the confirmed folder and leaves neighboring builds alone', async () => {
+      const other = path.join(tmpRoot, 'other')
+      seedInstall(other, 'other')
+      expect(await invokeDelete(id, inst, { failedInstallPath: inst.installPath })).toMatchObject({
+        ok: true
+      })
+      expect(fs.existsSync(inst.installPath)).toBe(false)
+      expect(fs.existsSync(path.join(other, 'ComfyUI', 'main.py'))).toBe(true)
+      expect(installationsStore.has(id)).toBe(false)
+    })
+
+    it('protects a build added inside the folder after the confirmation opened', async () => {
+      const previous = path.join(inst.installPath, 'previous')
+      seedInstall(previous, 'tracked')
+      installationsStore.set('previous', {
+        ...inst,
+        id: 'previous',
+        status: 'installed',
+        installPath: previous
+      })
+
+      expect(await invokeDelete(id, inst, { failedInstallPath: inst.installPath })).toMatchObject({
+        ok: false
+      })
+      expect(fs.existsSync(path.join(previous, 'ComfyUI', 'main.py'))).toBe(true)
+      expect(installationsStore.has(id)).toBe(true)
+    })
+
+    it.each([
+      'tracked',
+      'working',
+      'recovered',
+      'adopted',
+      'changed path',
+      'missing folder',
+      'no confirmation'
+    ])('refuses cleanup after the menu opens for a %s build', async (change) => {
+      const { installPath } = inst
+      if (change === 'tracked') fs.writeFileSync(path.join(installPath, MARKER_FILE), 'tracked')
+      if (change === 'working') installationsStore.set(id, { ...inst, installedOnce: true })
+      if (change === 'recovered') installationsStore.set(id, { ...inst, status: 'installed' })
+      if (change === 'adopted') installationsStore.set(id, { ...inst, adopted: true })
+      if (change === 'missing folder') fs.renameSync(installPath, installPath + '-moved')
+      const failedInstallPath = change === 'changed path' ? installPath + '-old' : installPath
+      const data = change === 'no confirmation' ? undefined : { failedInstallPath }
+      expect(await invokeDelete(id, inst, data)).toMatchObject({ ok: false })
+      expect(installationsStore.has(id)).toBe(true)
+      if (change !== 'missing folder') expect(fs.existsSync(installPath)).toBe(true)
+    })
   })
 
   it('removes the unique install partition dir and clears its session', async () => {

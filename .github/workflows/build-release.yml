@@ -93,6 +93,7 @@ jobs:
       - name: Build app
         env:
           VITE_DATADOG_RUM_VERSION: ${{ steps.datadog.outputs.release_version }}
+          COMFY_DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY: ${{ vars.COMFY_DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY }}
           MAIN_VITE_ALGOLIA_APP_ID: ${{ secrets.ALGOLIA_APP_ID }}
           MAIN_VITE_ALGOLIA_API_KEY: ${{ secrets.ALGOLIA_API_KEY }}
         run: pnpm run build

@@ -1,4 +1,5 @@
 import fs from 'fs'
+import { isDiskFull } from './modelDownloadSpace'
 import type { StagedSegment } from './modelDownloadStaging'
 
 const MIB = 1024 * 1024
@@ -95,6 +96,7 @@ export interface SegmentedRunOptions {
   onProgress(receivedBytes: number): void
   onComplete(): void
   onFailure(failure: SegmentFailure): void
+  onDiskFull(): void
 }
 
 export interface SegmentedRun {
@@ -192,6 +194,7 @@ export function startSegmentedRun(opts: SegmentedRunOptions): SegmentedRun {
   let stopped = false
   let reported = false
   let writeFailed = false
+  let syncFailed = false
   let bytesSincePersist = 0
   let persistTail: Promise<void> = Promise.resolve()
   let haltPromise: Promise<void> | null = null
@@ -207,11 +210,17 @@ export function startSegmentedRun(opts: SegmentedRunOptions): SegmentedRun {
   const snapshot = (): StagedSegment[] => states.map((state) => ({ ...state.segment }))
 
   const persistNow = async (): Promise<void> => {
+    if (syncFailed) return
     const segments = snapshot()
     try {
       await syncData(fd)
       opts.persist(segments)
-    } catch {}
+    } catch (err) {
+      if (isDiskFull(err)) {
+        syncFailed = true
+        opts.onDiskFull()
+      }
+    }
   }
 
   const maybePersist = (): void => {
@@ -384,7 +393,8 @@ export function startSegmentedRun(opts: SegmentedRunOptions): SegmentedRun {
       })
       .catch((err: Error) => {
         writeFailed = true
-        report({ kind: 'retain', message: `Write failed: ${err.message}` })
+        if (isDiskFull(err)) opts.onDiskFull()
+        else report({ kind: 'retain', message: `Write failed: ${err.message}` })
       })
   }
 
@@ -549,7 +559,9 @@ export function startSegmentedRun(opts: SegmentedRunOptions): SegmentedRun {
         if (persist) await persistNow()
         try {
           fs.closeSync(fd)
-        } catch {}
+        } catch (err) {
+          if (isDiskFull(err)) opts.onDiskFull()
+        }
       })()
       return haltPromise
     }

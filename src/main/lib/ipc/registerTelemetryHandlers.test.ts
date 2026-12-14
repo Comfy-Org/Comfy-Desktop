@@ -29,8 +29,6 @@ vi.mock('../../host/registry', () => ({
   findEntryByComfySender: mocks.findEntryByComfySender
 }))
 
-vi.mock('../deviceId', () => ({ getDeviceId: () => 'qa-desktop-installation' }))
-
 vi.mock('../telemetry', () => ({
   asDeployment: (v: unknown) => (v === 'local' || v === 'cloud' || v === 'remote' ? v : null),
   getConsentState: mocks.getConsentState,
@@ -84,13 +82,13 @@ describe('registerTelemetryHandlers', () => {
     registerTelemetryHandlers()
   })
 
-  describe('local editor Run image enrollment', () => {
+  describe('legacy local editor Run image consent query', () => {
     const channel = 'telemetry:localRunImageOutputEnabled'
 
-    function query(sender = identityEvent('http://localhost:8188')) {
+    async function query(sender = identityEvent('http://localhost:8188')) {
       const call = mocks.handle.mock.calls.find(([name]) => name === channel)
       expect(call).toBeDefined()
-      const handle = call![1] as (event: unknown) => Promise<boolean>
+      const handle = call![1] as (event: unknown) => boolean | Promise<boolean>
       return handle(sender)
     }
 
@@ -100,50 +98,31 @@ describe('registerTelemetryHandlers', () => {
         installationId: 'install',
         sourceCategory: 'local'
       })
-      mocks.getOpsFlagResult.mockResolvedValue({ kind: 'value', value: true })
     })
 
-    it('returns a boolean grant from the native installation flag', async () => {
+    it('grants an opted-in local editor even when flag evaluation is unavailable', async () => {
+      mocks.getOpsFlagResult.mockResolvedValue({ kind: 'unreachable' })
       await expect(query()).resolves.toBe(true)
-      expect(mocks.getOpsFlagResult).toHaveBeenCalledWith(
-        'desktop_workflow_run_image_output_enabled',
-        'qa-desktop-installation',
-        2_000
-      )
-    })
-
-    it.each([
-      ['disabled', { kind: 'value', value: false }],
-      ['string variant', { kind: 'value', value: 'true' }],
-      ['offline', { kind: 'unreachable' }]
-    ])('returns false when the native flag is %s', async (_label, result) => {
-      mocks.getOpsFlagResult.mockResolvedValue(result)
-      await expect(query()).resolves.toBe(false)
-    })
-
-    it.each(['cloud', 'remote'])(
-      'does not evaluate flags for a %s editor',
-      async (sourceCategory) => {
-        mocks.findEntryByComfySender.mockReturnValue({ installationId: 'install', sourceCategory })
-        await expect(query()).resolves.toBe(false)
-        expect(mocks.getOpsFlagResult).not.toHaveBeenCalled()
-      }
-    )
-
-    it('does not evaluate flags before consent or in editor subframes', async () => {
-      mocks.getConsentState.mockReturnValue('denied')
-      await expect(query()).resolves.toBe(false)
-      mocks.getConsentState.mockReturnValue('granted')
-      await expect(query(identityEvent('http://localhost:8188', false))).resolves.toBe(false)
       expect(mocks.getOpsFlagResult).not.toHaveBeenCalled()
     })
 
-    it('fails closed when consent is revoked during evaluation', async () => {
-      mocks.getOpsFlagResult.mockImplementation(async () => {
-        mocks.getConsentState.mockReturnValue('denied')
-        return { kind: 'value', value: true }
-      })
+    it.each(['denied', 'undecided'])('fails closed when consent is %s', async (consent) => {
+      mocks.getConsentState.mockReturnValue(consent)
       await expect(query()).resolves.toBe(false)
+    })
+
+    it.each([
+      ['Cloud', { installationId: 'install', sourceCategory: 'cloud' }],
+      ['remote', { installationId: 'install', sourceCategory: 'remote' }],
+      ['unregistered', null],
+      ['unbound local', { installationId: null, sourceCategory: 'local' }]
+    ])('denies the %s editor', async (_label, entry) => {
+      mocks.findEntryByComfySender.mockReturnValue(entry)
+      await expect(query()).resolves.toBe(false)
+    })
+
+    it('denies editor subframes', async () => {
+      await expect(query(identityEvent('http://localhost:8188', false))).resolves.toBe(false)
     })
   })
 
@@ -244,9 +223,20 @@ describe('registerTelemetryHandlers', () => {
       )
     })
 
-    it.each(['denied', 'undecided'])('drops events when consent is %s', (consent) => {
+    it.each([
+      ['local', 'denied'],
+      ['local', 'undecided'],
+      ['cloud', 'denied'],
+      ['cloud', 'undecided']
+    ])('drops %s events when consent is %s', (sourceCategory, consent) => {
       mocks.getConsentState.mockReturnValue(consent)
-      listener(channel)(identityEvent('https://cloud.comfy.org'), {
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'install',
+        sourceCategory,
+        titleBarView: { webContents: receiver }
+      })
+      const url = sourceCategory === 'local' ? 'http://localhost:8188' : 'https://cloud.comfy.org'
+      listener(channel)(identityEvent(url), {
         name: started,
         properties: { started_at_unix_ms: Date.now(), duration_ms: 1 }
       })

@@ -7,7 +7,6 @@ import {
   type WebFrameMain
 } from 'electron'
 import { findEntryByComfySender } from '../../host/registry'
-import { getDeviceId } from '../deviceId'
 import * as mainTelemetry from '../telemetry'
 import {
   getFlagAsync as getExperimentFlagAsync,
@@ -175,25 +174,12 @@ const RUN_IMAGE_OUTCOMES = new Set([
   'queue_status_unknown'
 ])
 const RUN_IMAGE_DEADLINE_MS = 120_000
-const LOCAL_RUN_IMAGE_FLAG = 'desktop_workflow_run_image_output_enabled'
 
-function localRunImageFlagInstallation(event: IpcMainInvokeEvent): string | null {
-  if (mainTelemetry.getConsentState() !== 'granted' || !senderMainFrame(event)) return null
-  const entry = findEntryByComfySender(event.sender)
-  return entry?.sourceCategory === 'local' ? (entry.installationId ?? null) : null
-}
-
-async function isLocalRunImageOutputEnabled(event: IpcMainInvokeEvent): Promise<boolean> {
+function isLocalRunImageOutputEnabled(event: IpcMainInvokeEvent): boolean {
   try {
-    const installationId = localRunImageFlagInstallation(event)
-    if (!installationId) return false
-
-    const result = await mainTelemetry.getOpsFlagResult(LOCAL_RUN_IMAGE_FLAG, getDeviceId(), 2_000)
-    return (
-      result.kind === 'value' &&
-      result.value === true &&
-      localRunImageFlagInstallation(event) === installationId
-    )
+    if (mainTelemetry.getConsentState() !== 'granted' || !senderMainFrame(event)) return false
+    const entry = findEntryByComfySender(event.sender)
+    return entry?.sourceCategory === 'local' && Boolean(entry.installationId)
   } catch {
     return false
   }

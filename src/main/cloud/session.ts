@@ -1,3 +1,4 @@
+import { cloudAuthEvents } from '../lib/cloudAuthEvents'
 import type { TokenProvider } from '../comfybuilder'
 import * as mainTelemetry from '../lib/telemetry'
 import { isWorkspaceMintSwitchEnabled } from '../lib/workspaceMintSwitchFlag'
@@ -5,6 +6,7 @@ import {
   canMintWorkspaceTokens,
   grantFamilyOf,
   holdsPartnerNodeScope,
+  identityOf,
   subjectOf,
   workspaceIdOf
 } from './claims'
@@ -163,6 +165,7 @@ export class CloudSession {
   private readonly reportedRefreshFailures = new Set<string>()
 
   private authGeneration = 0
+  private grantGeneration = 0
 
   async isWorkspaceMintAllowed(workspaceId: string): Promise<boolean> {
     const grant = loadGrant()
@@ -224,6 +227,8 @@ export class CloudSession {
     this.mintBlockedUntil = 0
     this.reportedRefreshFailures.clear()
     const saved = saveGrant(tokens)
+    this.grantGeneration += 1
+    cloudAuthEvents.emit('grant-changed')
     const sessionSaved = saved && !isSecureStorageUnavailable()
     if (saved && replaced !== tokens.refreshToken) this.retireGrant(replaced, origin)
     const mintScope = canMintWorkspaceTokens(tokens.accessToken)
@@ -245,12 +250,14 @@ export class CloudSession {
     const grant = loadGrant()
     const origin = loadGrantOrigin()
     this.authGeneration += 1
+    this.grantGeneration += 1
     this.switching = null
     this.mintBlockedUntil = 0
     this.loginAbort?.abort(new SignInFailure('Signed out while signing in', 'superseded'))
     this.clearPendingLogin()
     this.retireGrant(grant?.refreshToken, origin)
     const removed = clearTokens()
+    cloudAuthEvents.emit('grant-changed')
     if (grant) mainTelemetry.emit(SIGNED_OUT_EVENT, { reason, stored_session_removed: removed })
   }
 
@@ -279,6 +286,10 @@ export class CloudSession {
 
   isSignedIn(): boolean {
     return getAuthStatus().signedIn
+  }
+
+  currentGrantGeneration(): number {
+    return this.grantGeneration
   }
 
   currentAuthGeneration(): number {
@@ -367,8 +378,14 @@ export class CloudSession {
       const rotated = await refresh(refreshToken)
       this.reportedRefreshFailures.clear()
       const stored = replaceGrant(grant.accessToken, refreshToken, rotated)
-      if (stored) this.rotatedTo.set(grant.accessToken, rotated.accessToken)
-      if (!stored && this.retiredRefreshTokens.has(refreshToken)) {
+      if (stored) {
+        this.rotatedTo.set(grant.accessToken, rotated.accessToken)
+        const previous = identityOf(grant.accessToken)
+        const current = identityOf(rotated.accessToken)
+        if (previous?.name !== current?.name || previous?.email !== current?.email) {
+          cloudAuthEvents.emit('profile-changed')
+        }
+      } else if (this.retiredRefreshTokens.has(refreshToken)) {
         this.revokeUnstored(rotated.refreshToken)
       }
       return 'refreshed'

@@ -55,6 +55,7 @@
     "completed": "已完成",
     "thumbnailAlt": "{name} 的缩略图",
     "statusWaiting": "等待中…",
+    "freeSpaceToResume": "请释放磁盘空间后继续下载",
     "statusPaused": "已暂停 · {progress}",
     "statusDownloaded": "已下载",
     "statusDownloadedSize": "已下载 · {size}",
