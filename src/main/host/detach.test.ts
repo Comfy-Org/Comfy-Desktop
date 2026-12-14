@@ -20,7 +20,14 @@ const mocks = vi.hoisted(() => ({
   }[],
   locale: 'en' as 'en' | 'zh',
   stopAppsBuilds: vi.fn(async () => {}),
-  keepComfyRunning: undefined as boolean | undefined
+  keepComfyRunning: undefined as boolean | undefined,
+  pageVetoesLeaving: false,
+  leaveInterrupted: false,
+  pageFrozen: false,
+  contentsDestroyed: false,
+  personLeaves: false,
+  leavePrompts: [] as (string | null | undefined)[],
+  whileAsking: null as ((entry: ComfyWindowEntry) => void) | null
 }))
 
 vi.mock('electron', () => ({
@@ -83,7 +90,9 @@ import {
   confirmAndCloseAllHostWindows,
   confirmAndCloseHostWindow,
   detachOrphanedInstallHosts,
+  PAGE_ANSWER_TIMEOUT_MS,
   preClearedClose,
+  returnPanelHostToDashboard,
   returnToDashboard
 } from './detach'
 
@@ -106,11 +115,35 @@ function makeWindow(opts: { destroyed?: boolean } = {}): FakeWindow {
   return win
 }
 
+function askThePersonLikeTheUnloadHandler(entry: ComfyWindowEntry): void {
+  mocks.whileAsking?.(entry)
+  if (!mocks.pageVetoesLeaving || entry.leaveConsent !== 'ask-before-dashboard') return
+  mocks.leavePrompts.push(entry.leaveConsent)
+  if (mocks.personLeaves) return
+  entry.leaveConsent = 'stayed-before-dashboard'
+  throw new Error('ERR_ABORTED')
+}
+
+function makeComfyContents(
+  owner: () => ComfyWindowEntry
+): ComfyWindowEntry['comfyView']['webContents'] {
+  const contents = {
+    isDestroyed: () => mocks.contentsDestroyed,
+    loadURL: vi.fn(async () => {
+      if (mocks.leaveInterrupted) throw new Error('ERR_ABORTED')
+      if (mocks.pageFrozen) await new Promise(() => {})
+      await Promise.resolve()
+      askThePersonLikeTheUnloadHandler(owner())
+    })
+  }
+  return contents as unknown as ComfyWindowEntry['comfyView']['webContents']
+}
+
 function makeEntry(window: FakeWindow): ComfyWindowEntry {
-  return {
+  const entry: ComfyWindowEntry = {
     windowKey: nextWindowKey(),
     window: window as unknown as ComfyWindowEntry['window'],
-    comfyView: {} as ComfyWindowEntry['comfyView'],
+    comfyView: { webContents: makeComfyContents(() => entry) } as ComfyWindowEntry['comfyView'],
     titleBarView: { webContents: {} } as unknown as ComfyWindowEntry['titleBarView'],
     panelView: null,
     activePanel: 'comfy',
@@ -127,6 +160,7 @@ function makeEntry(window: FakeWindow): ComfyWindowEntry {
     _installCleanup: null,
     detachInstall: () => {}
   }
+  return entry
 }
 
 beforeEach(() => {
@@ -138,6 +172,13 @@ afterEach(() => {
   comfyWindows.clear()
   _runningSessions.clear()
   mocks.keepComfyRunning = undefined
+  mocks.pageVetoesLeaving = false
+  mocks.leaveInterrupted = false
+  mocks.pageFrozen = false
+  mocks.personLeaves = false
+  mocks.leavePrompts = []
+  mocks.whileAsking = null
+  mocks.contentsDestroyed = false
 })
 
 describe('closeAllHostWindows', () => {
@@ -584,5 +625,179 @@ describe('returning to the dashboard from a running ComfyUI', () => {
 
     expect(mocks.asked).toEqual([])
     expect(entry.detachInstall).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns without asking when something else interrupts the check on the page', async () => {
+    mocks.leaveInterrupted = true
+    const entry = openRunningComfy()
+
+    await expect(returnPanelHostToDashboard(entry)).resolves.toBe(true)
+
+    expect(entry.detachInstall).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns without asking once a frozen page has not answered in time', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
+    mocks.pageFrozen = true
+    const entry = openRunningComfy()
+
+    const returning = returnPanelHostToDashboard(entry)
+    await vi.advanceTimersByTimeAsync(PAGE_ANSWER_TIMEOUT_MS)
+
+    await expect(returning).resolves.toBe(true)
+    expect(entry.detachInstall).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns without checking a page whose contents are already gone', async () => {
+    mocks.contentsDestroyed = true
+    const entry = openRunningComfy()
+
+    await expect(returnPanelHostToDashboard(entry)).resolves.toBe(true)
+
+    expect(entry.comfyView.webContents.loadURL).not.toHaveBeenCalled()
+    expect(entry.detachInstall).toHaveBeenCalledTimes(1)
+  })
+
+  describe('when the page has unsaved changes and asks to stay', () => {
+    const STOP = 'This will stop the current ComfyUI.'
+
+    beforeEach(() => {
+      mocks.pageVetoesLeaving = true
+    })
+
+    it('asks with the Return to Dashboard wording, and Leave returns to the dashboard', async () => {
+      mocks.personLeaves = true
+      const entry = openRunningComfy()
+
+      await returnToDashboard(entry.windowKey)
+
+      expect(mocks.leavePrompts).toEqual(['ask-before-dashboard'])
+      expect(entry.detachInstall).toHaveBeenCalledTimes(1)
+      expect(entry.leaveConsent, 'the question is cleared after Leave').toBeNull()
+    })
+
+    it('keeps the page and its ComfyUI when the person picks Stay', async () => {
+      const entry = openRunningComfy()
+
+      await returnToDashboard(entry.windowKey)
+
+      expect(mocks.leavePrompts).toHaveLength(1)
+      expect(entry.detachInstall).not.toHaveBeenCalled()
+    })
+
+    it('stops asking once the check is over, so closing the window later is not held up', async () => {
+      const entry = openRunningComfy()
+
+      await returnToDashboard(entry.windowKey)
+
+      expect(entry.leaveConsent).toBeNull()
+    })
+
+    it('asks about stopping ComfyUI and then about the unsaved changes, with keepComfyRunningWhenWindowCloses off', async () => {
+      mocks.keepComfyRunning = false
+      mocks.agrees = true
+      mocks.personLeaves = true
+      const entry = openRunningComfy()
+
+      await returnToDashboard(entry.windowKey)
+
+      expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([STOP])
+      expect(mocks.leavePrompts).toHaveLength(1)
+      expect(entry.detachInstall).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps the page when the person agrees to stop ComfyUI but picks Stay', async () => {
+      mocks.keepComfyRunning = false
+      mocks.agrees = true
+      const entry = openRunningComfy()
+
+      await returnToDashboard(entry.windowKey)
+
+      expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([STOP])
+      expect(mocks.leavePrompts).toHaveLength(1)
+      expect(entry.detachInstall).not.toHaveBeenCalled()
+    })
+
+    it('does not touch the page when the person cancels stopping ComfyUI', async () => {
+      mocks.keepComfyRunning = false
+      const entry = openRunningComfy()
+
+      await returnToDashboard(entry.windowKey)
+
+      expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([STOP])
+      expect(entry.comfyView.webContents.loadURL).not.toHaveBeenCalled()
+    })
+
+    it('does nothing while opening a Cloud deployment is already asking about the page', async () => {
+      const entry = openRunningComfy()
+      entry.leaveConsent = 'ask'
+
+      await expect(returnPanelHostToDashboard(entry)).resolves.toBe(false)
+
+      expect(entry.comfyView.webContents.loadURL).not.toHaveBeenCalled()
+      expect(entry.leaveConsent).toBe('ask')
+      expect(entry.detachInstall).not.toHaveBeenCalled()
+    })
+
+    it.for<{ name: string; deployment: ComfyWindowEntry['leaveConsent'] }>([
+      { name: 'is still asking', deployment: 'ask' },
+      { name: 'was answered with Stay', deployment: 'refused' },
+      { name: 'already finished', deployment: null }
+    ])(
+      'leaves the window to a Cloud deployment that took over during the check and $name',
+      async ({ deployment }) => {
+        mocks.pageVetoesLeaving = false
+        mocks.whileAsking = (entry) => {
+          entry.leaveConsent = deployment
+        }
+        const entry = openRunningComfy()
+
+        await expect(returnPanelHostToDashboard(entry)).resolves.toBe(false)
+
+        expect(entry.leaveConsent, "the deployment's own question is left alone").toBe(deployment)
+        expect(entry.detachInstall).not.toHaveBeenCalled()
+      }
+    )
+
+    it('asks once for overlapping requests from the panel, and Stay keeps the page for both', async () => {
+      const entry = openRunningComfy()
+
+      const answers = await Promise.all([
+        returnPanelHostToDashboard(entry),
+        returnPanelHostToDashboard(entry)
+      ])
+
+      expect(answers).toEqual([false, false])
+      expect(mocks.leavePrompts).toHaveLength(1)
+      expect(entry.detachInstall).not.toHaveBeenCalled()
+    })
+
+    it('asks once for a double-click, and Leave returns once', async () => {
+      mocks.personLeaves = true
+      const entry = openRunningComfy()
+
+      const answers = await Promise.all([
+        returnPanelHostToDashboard(entry),
+        returnPanelHostToDashboard(entry)
+      ])
+
+      expect(answers).toEqual([true, false])
+      expect(mocks.leavePrompts).toHaveLength(1)
+      expect(entry.detachInstall).toHaveBeenCalledTimes(1)
+    })
+
+    it('asks again on the next attempt after the person picks Stay', async () => {
+      const entry = openRunningComfy()
+      await returnPanelHostToDashboard(entry)
+      mocks.personLeaves = true
+
+      await expect(returnPanelHostToDashboard(entry)).resolves.toBe(true)
+
+      expect(mocks.leavePrompts).toHaveLength(2)
+      expect(entry.detachInstall).toHaveBeenCalledTimes(1)
+    })
   })
 })
