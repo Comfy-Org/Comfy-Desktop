@@ -190,10 +190,10 @@ Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
 The flow runs through `version-bump.yml`, `release-from-pr-label.yml` and `build-release.yml` in [`.github/workflows/`](.github/workflows/).
 
-CLI equivalent of step 1:
+For a stable minor release, replace `release/1.3.0` with your prepared branch and choose the bump that produces its version.
 
 ```bash
-gh workflow run version-bump.yml -f channel=stable -f bump=patch
+gh workflow run version-bump.yml -f target_branch=release/1.3.0 -f channel=stable -f bump=minor
 ```
 
 **GitHub Actions config:**
