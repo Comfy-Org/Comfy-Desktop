@@ -22,6 +22,7 @@ vi.mock('electron', () => ({
   nativeTheme: { on: vi.fn(), shouldUseDarkColors: false }
 }))
 
+import { HOSTED_WORKSPACE_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 import * as experiments from '../lib/experiments'
 import * as views from '../lib/webContentsViewLifetime'
 import { app, ipcMain, type WebContentsView } from 'electron'
@@ -133,13 +134,20 @@ describe('packaged Home startup', () => {
     const { entry } = makeEntry()
     const loadURL = vi.fn().mockResolvedValue(undefined)
     const close = vi.fn()
+    const mainFrame = { origin: 'https://app.comfy.org', url: 'https://app.comfy.org/' }
     const webContents = Object.assign(new EventEmitter(), {
+      mainFrame,
       loadURL,
       close,
       isDestroyed: () => false,
       setWindowOpenHandler: vi.fn()
     })
-    const view = { webContents, setVisible: vi.fn() } as unknown as WebContentsView
+    const view = {
+      webContents,
+      setVisible: vi.fn(),
+      getVisible: () => false,
+      setBounds: vi.fn()
+    } as unknown as WebContentsView
     Object.assign(entry.window, {
       once: vi.fn(),
       contentView: { addChildView: vi.fn(), removeChildView: vi.fn() }
@@ -148,7 +156,7 @@ describe('packaged Home startup', () => {
     vi.spyOn(experiments, 'getFlag').mockReturnValue(undefined)
     vi.spyOn(experiments, 'getFlagAsync').mockResolvedValue(true)
     Object.assign(app, { isPackaged: true })
-    return { entry, loadURL, close }
+    return { entry, loadURL, close, webContents }
   }
 
   afterEach(() => {
@@ -171,6 +179,34 @@ describe('packaged Home startup', () => {
     await new Promise((resolve) => setImmediate(resolve))
     expect(loadURL).not.toHaveBeenCalled()
   })
+
+  it.each(['Builds', 'native dialog'])(
+    'preserves %s while the first flag resolves',
+    async (target) => {
+      const { entry, webContents } = setup()
+      const flag = Promise.withResolvers<boolean>()
+      vi.mocked(experiments.getFlagAsync).mockReturnValue(flag.promise)
+      const setObscured = (obscured: boolean) => {
+        if (target === 'Builds') hostedWorkspace.selectHostedWorkspaceHome(entry, !obscured)
+        else hostedWorkspace.setHostedWorkspaceNativeDialog(entry, obscured)
+      }
+      hostedWorkspace.registerHostedWorkspaceIpc()
+      const ready = vi
+        .mocked(ipcMain.handle)
+        .mock.calls.find(([channel]) => channel === HOSTED_WORKSPACE_CHANNELS.panelReady)?.[1]
+      hostedWorkspace.attachHostedWorkspace(entry)
+      setObscured(true)
+      flag.resolve(true)
+      await flag.promise
+      const event = { sender: webContents, senderFrame: webContents.mainFrame }
+      ready?.(event as unknown as Electron.IpcMainInvokeEvent)
+      const bounds = { x: 0, y: 0, width: 800, height: 600 }
+      expect(hostedWorkspace.layoutHostedWorkspace(entry, bounds)).toBe(false)
+      setObscured(false)
+      expect(hostedWorkspace.layoutHostedWorkspace(entry, bounds)).toBe(true)
+      hostedWorkspace.destroyHostedWorkspace(entry)
+    }
+  )
 
   it('does not attach to a panel removed during the flag fetch', async () => {
     const { entry, loadURL } = setup()
