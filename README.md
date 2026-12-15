@@ -188,6 +188,12 @@ Preparation requires a stable `X.Y.Z` version in `package.json` on `main`. If `m
 
 If the RC request fails after branch creation, rerun the failed `cut` job in the **Prepare Desktop release** run triggered by the push to `main`. It reuses the branch only if it still points to the pin commit. A new manual run rejects an existing branch. If the branch has advanced, inspect the current version and open PRs before proceeding. Leave `prepared_sha` empty for manual Version Bump runs.
 
+**Shell UI hotfix during RC testing**
+
+Merge the bot's shell-ui patch PR into the active release branch. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. Review the pin and release notes before merging the version PR to build the next candidate. QA verifies that build before stable promotion.
+
+If the branch advanced or the version PR already exists, inspect the current pin, tags and open PRs before using Manual version bumps. Leave both SHA inputs empty for manual bumps.
+
 **Legacy branch-first releases**
 
 1. Run [Cut Desktop release branch](../../actions/workflows/cut-release-branch.yml) from `main`. Enter the target version, for example `1.3.0`. The workflow creates `release/1.3.0` at the commit selected when the run started. It cannot overwrite an existing branch.

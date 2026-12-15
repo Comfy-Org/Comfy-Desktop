@@ -123,6 +123,80 @@ class PrepareTest(unittest.TestCase):
             self.assertNotIn("POST", calls.read_text())
             self.assertEqual("workflow run" in calls.read_text(), commit == self.sha)
 
+    def test_hotfix_requests_rc_only_for_a_matching_release_candidate(self):
+        request = step("prepare-release", "hotfix", "Request next RC")
+        api = """
+        gh() {
+          if [[ "$1" == api ]]; then
+            [[ "$2" == "repos/org/desktop/contents/package.json?ref=$MERGE_SHA" ]] || exit 2
+            echo "$MANIFEST"
+          else
+            echo "$@" >> calls
+          fi
+        }
+        """
+        calls = self.root / "calls"
+        for version, pin in [("1.4.0", "0.2.1"), ("1.3.0-rc.1", "0.2.1"),
+                             ("1.4.0-rc.1", "0.2.0"), ("1.4.0-rc.1", "0.2.1")]:
+            manifest = json.dumps({"version": version, "devDependencies": {"@comfyorg/shell-ui": pin}})
+            self.execute(api + request, MERGE_SHA=self.sha, MANIFEST=manifest)
+        self.assertEqual(calls.read_text().splitlines(), [
+            "workflow run version-bump.yml --repo org/desktop --ref main "
+            f"-f target_branch=release/1.4.0 -f hotfix_sha={self.sha} -f channel=rc"
+        ])
+
+    def test_hotfix_bump_requires_current_merge_and_next_patch(self):
+        bump = step("version-bump", "bump", "Bump package.json version")
+        manifest = self.root / "package.json"
+        self.env.update(PREPARED_SHA="")
+        for version in ["0.2.0", "0.2.2", "0.2.3"]:
+            manifest.write_text(json.dumps({"version": "1.4.0-rc.1", "dependencies": {"@comfyorg/shell-ui": version}}))
+            self.execute_git("add", "package.json")
+            self.execute_git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                             "commit", "-qm", version)
+            self.env.update(HOTFIX_SHA=self.execute_git("rev-parse", "HEAD"))
+            if version == "0.2.2":
+                self.execute(bump, False)
+        self.execute(bump, False, HOTFIX_SHA=self.sha)
+        self.execute(bump, False, CHANNEL="stable")
+        self.execute(bump, False, TARGET_BRANCH="release/1.5.0")
+        self.execute(bump, False, PREPARED_SHA=self.sha)
+        self.execute_git("tag", "v1.4.0")
+        self.execute(bump, False)
+        self.execute_git("tag", "-d", "v1.4.0")
+        self.execute_git("tag", "v1.4.0-rc.2")
+        self.execute(bump, False)
+        self.execute_git("tag", "-d", "v1.4.0-rc.2")
+        self.execute(bump)
+        self.assertEqual(json.loads(manifest.read_text())["version"], "1.4.0-rc.2")
+
+    def test_hotfix_preserves_existing_version_branch(self):
+        push = step("version-bump", "bump", "Commit and push version bump branch")
+        self.execute_git("config", "user.name", "Test")
+        self.execute_git("config", "user.email", "test@example.invalid")
+        self.execute_git("init", "--bare", "remote.git")
+        self.execute_git("remote", "add", "origin", "remote.git")
+        self.execute_git("push", "origin", "HEAD:refs/heads/release/1.4.0")
+        branch = "automation/version-bump/release-1.4.0/v1.4.0-rc.2"
+        self.env.update(PR_BRANCH=branch, NEW_VERSION="1.4.0-rc.2", HOTFIX_SHA=self.sha)
+        manifest = self.root / "package.json"
+        manifest.write_text("{}")
+        self.execute_git("add", "package.json")
+        self.execute_git("commit", "-qm", "manifest")
+        self.env.update(HOTFIX_SHA=self.execute_git("rev-parse", "HEAD"))
+        manifest.write_text('{"version":"1.4.0-rc.2"}')
+        self.execute(push, False)
+        self.execute_git("push", "origin", self.env["HOTFIX_SHA"] + ":refs/heads/release/1.4.0")
+        self.execute_git("checkout", "--detach", self.env["HOTFIX_SHA"])
+        manifest.write_text('{"version":"1.4.0-rc.2"}')
+        self.execute(push)
+        original = self.execute_git("ls-remote", "origin", branch)
+        self.assertTrue(original)
+        self.execute_git("checkout", "--detach", self.env["HOTFIX_SHA"])
+        manifest.write_text('{"version":"1.4.0-rc.2","reviewed":true}')
+        self.execute(push, False)
+        self.assertEqual(self.execute_git("ls-remote", "origin", branch), original)
+
     def test_bump_from_stale_main(self):
         bump = step("version-bump", "bump", "Bump package.json version")
         manifest = self.root / "package.json"
