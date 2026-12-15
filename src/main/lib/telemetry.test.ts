@@ -1811,6 +1811,12 @@ describe('telemetry health denominators and startup events', () => {
       (send) => (send.data as { event?: string }).event === 'comfy.desktop.session.started'
     )
     expect(started).toHaveLength(1)
+    expect(started[0]?.data).toMatchObject({ context: { launch_id: telemetry.launchId } })
+    telemetry.emit('comfy.desktop.workspace.fallback_shown', { launch_id: telemetry.launchId })
+    expect(target.sends.at(-1)?.data).toMatchObject({
+      event: 'comfy.desktop.workspace.fallback_shown',
+      context: { launch_id: telemetry.launchId }
+    })
   })
 
   it('sends a staged startup event to PostHog and Datadog once identity is bound', () => {
