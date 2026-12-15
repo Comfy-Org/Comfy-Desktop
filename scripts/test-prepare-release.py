@@ -162,6 +162,21 @@ class PrepareTest(unittest.TestCase):
         self.execute(bump)
         self.assertEqual(json.loads(manifest.read_text())["version"], "1.4.0-rc.2")
 
+    def test_replaying_rc_tag_does_not_dispatch_another_build(self):
+        tag = step("release-from-pr-label", "tag", "Create and push tag for merged commit")
+        dispatch = step("release-from-pr-label", "tag", "Trigger build-release workflow")
+        self.execute_git("init", "--bare", "remote.git")
+        self.execute_git("remote", "add", "origin", "remote.git")
+        self.env.update(TAG="v1.4.0-rc.2", MERGE_SHA=self.sha, PR_NUMBER="123", SKIP_REAL_COMFY="false")
+        output = self.root / "output"
+        for _ in range(2):
+            output.write_text("")
+            self.execute(tag)
+            self.execute("gh() { echo \"$@\" >> calls; }\n" + dispatch,
+                         EXISTING_RC=str("existing_rc=true" in output.read_text()).lower())
+        self.assertEqual(len((self.root / "calls").read_text().splitlines()), 1)
+        self.execute(tag, False, MERGE_SHA="a"*40)
+
     def test_pin_creation_never_replaces_an_existing_bot_branch(self):
         opened = step("desktop-shell-cut", "pin", "Open a new pin PR")
         self.execute_git("init", "--bare", "remote.git")

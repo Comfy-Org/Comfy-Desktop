@@ -43,6 +43,8 @@ def ready(pr):
             raise ValueError("Expected a release patch")
     if {item["path"] for item in pr["files"]} != files:
         raise ValueError("The PR includes unexpected files")
+    if any(review["state"] == "CHANGES_REQUESTED" for review in pr["latestReviews"]):
+        return False
     if base == "main" and pr["reviewDecision"] != "APPROVED":
         return False
     return pr["mergeStateStatus"] == "CLEAN" and pr["reviewDecision"] in ("", None, "APPROVED")
@@ -54,7 +56,7 @@ def gh(*args):
 
 def merge():
     repo, number, sha = env["GITHUB_REPOSITORY"], env["PR"], env["HEAD_SHA"]
-    fields = "author,baseRefName,baseRefOid,headRefName,headRefOid,isCrossRepository,isDraft,state,mergeStateStatus,reviewDecision,labels,body,files"
+    fields = "author,baseRefName,baseRefOid,headRefName,headRefOid,isCrossRepository,isDraft,state,mergeStateStatus,reviewDecision,latestReviews,labels,body,files"
     endpoint = f"repos/{repo}/actions/workflows/ci.yml/runs?event=pull_request&head_sha={sha}&per_page=1"
     for _ in range(80):
         runs = gh("api", endpoint)["workflow_runs"]

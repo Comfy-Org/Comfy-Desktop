@@ -194,6 +194,8 @@ The bot merges its verified shell-ui patch PR into the active release branch aft
 
 If main has advanced since compatibility testing, review the new changes manually before merging the pin. The bot waits up to 40 minutes for checks and reviews. Rerun the failed merge job if only the wait expired. If the branch advanced or the version PR already exists, inspect the current pin, tags and open PRs before using Manual version bumps. Leave both SHA inputs empty for manual bumps.
 
+Replaying a merged RC version PR skips dispatch if the RC tag already exists. Check the original build first. If dispatch failed after tagging, run `build-release.yml` on the exact RC tag with the version PR number.
+
 **Legacy branch-first releases**
 
 1. Run [Cut Desktop release branch](../../actions/workflows/cut-release-branch.yml) from `main`. Enter the target version, for example `1.3.0`. The workflow creates `release/1.3.0` at the commit selected when the run started. It cannot overwrite an existing branch.

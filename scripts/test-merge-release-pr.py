@@ -17,7 +17,7 @@ class DeliveryTest(unittest.TestCase):
         self.pr = dict(author={"login": "app/cloud-code-bot"}, baseRefName=self.env["BASE"],
                        baseRefOid=self.env["BASE_SHA"], headRefName=self.env["HEAD"],
                        headRefOid=self.env["HEAD_SHA"], isCrossRepository=False, isDraft=False,
-                       state="OPEN", mergeStateStatus="CLEAN", reviewDecision="",
+                       state="OPEN", latestReviews=[], mergeStateStatus="CLEAN", reviewDecision="",
                        labels=[{"name":"Release"}], body="Public notes", files=[{"path":"package.json"}])
         os.environ["NOTES"] = self.guard["digest"](self.pr["body"])
 
@@ -37,6 +37,7 @@ class DeliveryTest(unittest.TestCase):
                 ready(self.pr)
 
     def test_protection_and_ci(self):
+        self.assertFalse(self.guard["ready"](dict(self.pr, latestReviews=[{"state":"CHANGES_REQUESTED"}])))
         for state in ["BLOCKED","UNSTABLE","UNKNOWN","BEHIND"]:
             self.assertFalse(self.guard["ready"](dict(self.pr, mergeStateStatus=state)))
         for decision in ["CHANGES_REQUESTED", "REVIEW_REQUIRED"]:
