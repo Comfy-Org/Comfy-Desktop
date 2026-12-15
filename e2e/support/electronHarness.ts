@@ -19,6 +19,7 @@ import {
   type RendererErrorExemption,
   type RendererErrorRecord
 } from './rendererErrorGuard'
+import { isolatedElectronLaunch } from './isolatedElectron'
 import { recordVideoOptions } from './videoRecording'
 
 const HELPER_TRACKING_INTERVAL_MS = 5_000
@@ -83,38 +84,15 @@ function formatSeedTimestamp(date: Date): string {
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}_${pad(date.getMilliseconds(), 3)}`
 }
 
-export function buildIsolatedEnv(
+export function buildTestLaunch(
   homeDir: string,
+  args: string[],
   settingsSeed?: Record<string, unknown>,
   opsFlagsSeed?: Record<string, unknown>
-): Record<string, string> {
-  const inheritedEnv = Object.fromEntries(
-    Object.entries(process.env).filter(
-      (entry): entry is [string, string] => typeof entry[1] === 'string'
-    )
-  )
-
-  const env: Record<string, string> = {
-    ...inheritedEnv,
-    HOME: homeDir,
-    USERPROFILE: homeDir,
-    XDG_CONFIG_HOME: path.join(homeDir, '.config'),
-    XDG_CACHE_HOME: path.join(homeDir, '.cache'),
-    XDG_DATA_HOME: path.join(homeDir, '.local', 'share'),
-    XDG_STATE_HOME: path.join(homeDir, '.local', 'state'),
-    E2E: '1'
-  }
-
-  delete env['ELECTRON_RENDERER_URL']
-
-  if (process.platform === 'win32') {
-    env['APPDATA'] = path.join(homeDir, 'AppData', 'Roaming')
-    env['LOCALAPPDATA'] = path.join(homeDir, 'AppData', 'Local')
-  }
-
-  if (process.platform === 'darwin') {
-    env['CFFIXED_USER_HOME'] = homeDir
-  }
+) {
+  const launch = isolatedElectronLaunch(homeDir, args)
+  const { env } = launch
+  env['E2E'] = '1'
 
   const effectiveSeed: Record<string, unknown> = {
     firstUseCompleted: false,
@@ -126,7 +104,7 @@ export function buildIsolatedEnv(
 
   if (opsFlagsSeed) env['E2E_OPS_FLAGS_SEED'] = JSON.stringify(opsFlagsSeed)
 
-  return env
+  return launch
 }
 
 async function showWindowAndLogAppEvents(application: ElectronApplication): Promise<void> {
@@ -283,7 +261,6 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     args.push(`--user-data-dir=${options.userDataDir}`)
   }
   if (options?.extraArgs) args.push(...options.extraArgs)
-  if (process.platform === 'darwin') args.push('--use-mock-keychain')
   if (process.platform === 'linux') {
     args.push('--no-sandbox')
     const ozone = process.env['E2E_OZONE_PLATFORM']
@@ -302,8 +279,9 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     } catch {}
     delete persistedSettings['telemetryEnabled']
   }
-  const env = buildIsolatedEnv(
+  const { env, args: launchArgs } = buildTestLaunch(
     homeDir,
+    args,
     { ...persistedSettings, ...(options?.settings ?? {}) },
     options?.opsFlags
   )
@@ -319,7 +297,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
 
   const recordVideo = recordVideoOptions()
   const application = await electron.launch({
-    args,
+    args: launchArgs,
     env,
     ...(recordVideo ? { recordVideo } : {})
   })

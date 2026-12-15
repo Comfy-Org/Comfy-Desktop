@@ -11,7 +11,7 @@ import { expect, test } from '@playwright/test'
 import type { ElectronApplication } from '@playwright/test'
 import { WebContentsPage, waitForWebContents } from './support/cdpPages'
 import { getShellOpenExternalCalls } from './support/devHooks'
-import { buildIsolatedEnv, launchLauncherApp } from './support/electronHarness'
+import { buildTestLaunch, launchLauncherApp } from './support/electronHarness'
 import { evalWithRetry } from './support/evalRetry'
 
 async function serve(
@@ -97,9 +97,11 @@ async function relaunchWithoutDebugger(
     '--user-data-dir=' + path.join(profile, 'user-data')
   ]
   if (proxy) args.push('--proxy-server=' + proxy, '--proxy-bypass-list=<-loopback>')
-  if (process.platform === 'darwin') args.push('--use-mock-keychain')
-  const env = buildIsolatedEnv(profile, { firstUseCompleted: true, startPage: 'home' })
-  await promisify(execFile)(executable, args, {
+  const { env, args: launchArgs } = buildTestLaunch(profile, args, {
+    firstUseCompleted: true,
+    startPage: 'home'
+  })
+  await promisify(execFile)(executable, launchArgs, {
     env: { ...env, COMFY_HOSTED_WORKSPACE: '1', COMFY_WORKSPACE_URL: url, E2E_HOME_RESULT: result },
     timeout: 15000
   })
