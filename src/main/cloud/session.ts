@@ -168,7 +168,8 @@ function isDefinitiveRefreshRefusal(error: unknown): boolean {
 function isRetryableRefreshFailure(error: unknown): boolean {
   if (!(error instanceof SignInFailure)) return false
   if (error.reason === 'timeout' || error.reason === 'network') return true
-  return error.reason === 'server_error' && (error.httpStatus ?? 0) >= 500
+  if (error.reason !== 'server_error') return false
+  return error.httpStatus === undefined || error.httpStatus >= 500
 }
 
 function refreshFailureOutcome(refreshed: GrantRefresh): SettledMintOutcome {

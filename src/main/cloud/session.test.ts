@@ -2867,7 +2867,15 @@ describe('CloudSession retries a lost refresh inside the grace window', () => {
     ['a timeout', () => refreshFailure('timeout')],
     ['a network error', () => refreshFailure('network')],
     ['a 500', () => refreshFailure('http', 500)],
-    ['a 502', () => refreshFailure('http', 502)]
+    ['a 502', () => refreshFailure('http', 502)],
+    [
+      'a 2xx whose body could not be read',
+      () => new SignInFailure('OAuth token response was not valid JSON', 'server_error')
+    ],
+    [
+      'a 2xx without an access token',
+      () => new SignInFailure('OAuth token response missing access_token', 'server_error')
+    ]
   ])('stores the rotation a retry gets after %s', async (_name, failure) => {
     saveGrant(grantOn('w1', { expiresAt: PAST }))
     const fresh = grantOn('w1', { revision: '-fresh' })
