@@ -47,14 +47,21 @@ class DeliveryTest(unittest.TestCase):
         run = self.guard["merge"]
         statuses = [{"status":"completed", "conclusion":"failure"}]
         with patch.dict(run.__globals__, gh=lambda *args: {"workflow_runs":statuses} if args[0]=="api" else self.pr), \
+                patch("subprocess.check_output", return_value="legacy") as publisher, \
                 patch("subprocess.run") as call, patch.dict(os.environ, MERGE_TOKEN="fixture"):
             with self.assertRaises(ValueError):
                 run()
             call.assert_not_called()
             statuses[0]["conclusion"] = "success"
+            with self.assertRaisesRegex(ValueError, "manual RC"):
+                run()
+            call.assert_not_called()
+            publisher.return_value = "Desktop-RC-Notes-v1"
             run()
             self.assertEqual(call.call_args.args[0], ["gh", "pr", "merge", "123", "--repo", "org/desktop",
-                                                     "--match-head-commit", self.env["HEAD_SHA"], "--squash"])
+                                                     "--match-head-commit", self.env["HEAD_SHA"], "--squash",
+                                                     "--subject", "chore: bump version to 1.4.0-rc.2",
+                                                     "--body", "Desktop-RC-Notes-v1\n\nPublic notes"])
 
     def test_pin_scope_and_review(self):
         branch = "bot/prepare/release/1.4.0"

@@ -170,6 +170,45 @@ class PrepareTest(unittest.TestCase):
         self.execute(bump)
         self.assertEqual(json.loads(manifest.read_text())["version"], "1.4.0-rc.2")
 
+    def test_queued_pin_requires_the_compatibility_or_reviewed_parent(self):
+        check = step("ci", "bridge-types-version", "Verify queued Desktop release bases")
+        self.env.update(BASE_SHA=self.sha)
+        self.execute_git("commit", "--allow-empty", "-qm", "intervening change")
+        parent = self.execute_git("rev-parse", "HEAD")
+        self.execute(check)
+        self.record.write_text(json.dumps({"base": self.sha}))
+        self.execute_git("add", ".")
+        self.execute_git("commit", "-qm", "pin")
+        self.execute(check, False)
+        for record in [{"base": parent}, {"base": self.sha, "reviewed_base": parent}]:
+            self.record.write_text(json.dumps(record))
+            self.execute_git("commit", "--amend", "-qam", "pin")
+            self.execute_git("commit", "--allow-empty", "-qm", "later change")
+            self.execute(check)
+            self.execute_git("checkout", "--detach", "HEAD^")
+
+    def test_rc_publishes_squash_snapshot_even_after_pr_edits(self):
+        publish = step("build-release", "release", "Create GitHub Release (gh CLI)")
+        script = """
+        gh() {
+          case "$1 $2" in
+            "release view") return 1 ;;
+            "api "*) echo "$MESSAGE" ;;
+            "pr view") echo "Edited later" ;;
+            "release create") cat "${@: -1}" > published ;;
+            *) exit 2 ;;
+          esac
+        }
+        """ + publish
+        self.env.update(PR_NUMBER="42", GITHUB_REF_NAME="v1.4.0-rc.2", GITHUB_SHA=self.sha)
+        self.execute(script, MESSAGE="title\n\nDesktop-RC-Notes-v1\n\nVerified text")
+        self.assertEqual((self.root / "published").read_text().strip(), "Verified text")
+        self.execute(script, False, MESSAGE="title\n\nDesktop-RC-Notes-v1")
+        self.execute(script, MESSAGE="manual")
+        self.assertEqual((self.root / "published").read_text().strip(), "Edited later")
+        self.execute(script, GITHUB_REF_NAME="v1.4.0", MESSAGE="manual")
+        self.assertEqual((self.root / "published").read_text().strip(), "Edited later")
+
     def test_replaying_rc_tag_does_not_dispatch_another_build(self):
         tag = step("release-from-pr-label", "tag", "Create and push tag for merged commit")
         dispatch = step("release-from-pr-label", "tag", "Trigger build-release workflow")

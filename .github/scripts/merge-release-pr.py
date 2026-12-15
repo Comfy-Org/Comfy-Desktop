@@ -68,6 +68,15 @@ def merge():
                 args = ["gh", "pr", "merge", number, "--repo", repo, "--match-head-commit", sha]
                 if env["BASE"] != "main":
                     args.append("--squash")
+                if env["NOTES"]:
+                    publisher = subprocess.check_output([
+                        "gh", "api", f"repos/{repo}/contents/.github/workflows/build-release.yml?ref={sha}",
+                        "-H", "Accept: application/vnd.github.raw+json",
+                    ], text=True)
+                    if "Desktop-RC-Notes-v1" not in publisher:
+                        raise ValueError("This release branch requires manual RC review and publication")
+                    args.extend(["--subject", "chore: bump version to " + env["VERSION"],
+                                 "--body", "Desktop-RC-Notes-v1\n\n" + pr["body"].strip()])
                 subprocess.run(args, check=True, env=dict(env, GH_TOKEN=env["MERGE_TOKEN"]))
                 return
         time.sleep(30)
