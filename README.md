@@ -173,26 +173,31 @@ The videos land in `test-results/videos/` at 1280x800. Playwright writes one `.w
 
 ## Releasing
 
-> Production builds go through [ToDesktop](https://www.todesktop.com/) in CI — nothing is built locally. Any maintainer can cut a release; it's one workflow run plus a PR merge.
+Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
-**To ship a release:**
+**Cut a release branch**
 
-1. Open the **[Version Bump](../../actions/workflows/version-bump.yml)** workflow → **Run workflow**, and choose:
-   - **`channel`** — `stable` for a real release (promotes to **Latest**), or `rc` for a pre-release test build.
-   - **`bump`** — `patch` / `minor` / `major`.
-2. It opens a **`chore: bump version to vX.Y.Z`** PR, authored by **`cloud-code-bot`** and labeled **`Release`**.
-3. **Review, approve, and merge** that PR.
-4. The rest is automatic — merging tags `vX.Y.Z`, which triggers the ToDesktop build and ships the new version to Desktop users. No manual tagging, no draft to publish.
+1. Run [Cut Desktop release branch](../../actions/workflows/cut-release-branch.yml) from `main`. Enter the target version, for example `1.3.0`. The workflow creates `release/1.3.0` at the commit selected when the run started. It cannot overwrite an existing branch.
+2. Follow [Desktop release branch shell-ui](../../actions/workflows/desktop-shell-cut.yml). Review and merge the renderer approval PR, then merge the generated shell-ui dependency PR on the Desktop release branch.
+
+**Build a release**
+
+Version Bump reads `package.json` on the target branch. Cutting a branch copies the version from `main`. Releasing from that branch leaves `main` unchanged.
+
+If one bump cannot reach the target, first merge a version-only PR into the release branch to bring `package.json` up to the previous stable version. Leave the `Release` label off that PR so it does not trigger tagging. For example, if `release/1.4.0` starts at `1.2.5` and you already shipped `1.3.0`, set the branch to `1.3.0` first. A minor bump then produces `1.4.0-rc.1` for testing or `1.4.0` for stable. Promoting an RC to stable removes its suffix without another bump.
+
+1. Run [Version Bump PR](../../actions/workflows/version-bump.yml). Set `target_branch` to the release branch. Choose the bump that produces the target version and select `rc` for testing or `stable` for GitHub Latest.
+2. Before merging the bot's `Release` PR, check that the base branch is correct, the version matches the branch suffix apart from any RC suffix, and the tag is unused. The merge tags the commit and starts the ToDesktop build. The bot posts download links on the PR.
 
 <details>
 <summary><b>Pipeline &amp; config</b></summary>
 
 The flow runs through `version-bump.yml`, `release-from-pr-label.yml` and `build-release.yml` in [`.github/workflows/`](.github/workflows/).
 
-CLI equivalent of step 1:
+For a stable minor release, replace `release/1.3.0` with your prepared branch and choose the bump that produces its version.
 
 ```bash
-gh workflow run version-bump.yml -f channel=stable -f bump=patch
+gh workflow run version-bump.yml -f target_branch=release/1.3.0 -f channel=stable -f bump=minor
 ```
 
 **GitHub Actions config:**
