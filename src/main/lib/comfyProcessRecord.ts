@@ -124,6 +124,24 @@ export function listRecords(): ComfyProcessRecord[] {
   return out
 }
 
+export function knownComfyProcesses(
+  records: readonly ComfyProcessRecord[] = listRecords()
+): LingeringProcess[] {
+  const out: LingeringProcess[] = []
+  for (const r of records) {
+    const own = r.childStartTime ? [{ pid: r.childPid, startTime: r.childStartTime }] : []
+    for (const p of [
+      ...own,
+      ...(r.tree ?? []),
+      ...(r.lingering ?? []),
+      ...(r.pendingScan?.known ?? [])
+    ]) {
+      if (!out.some((o) => o.pid === p.pid && o.startTime === p.startTime)) out.push(p)
+    }
+  }
+  return out
+}
+
 export function writeRecord(record: ComfyProcessRecord): boolean {
   try {
     fs.mkdirSync(recordsDir(), { recursive: true })

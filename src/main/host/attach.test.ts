@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type * as IpcModule from '../lib/ipc'
+import type * as ProcessErrorHandlersModule from '../lib/processErrorHandlers'
 import type * as SettingsModule from '../settings'
 import type * as RegistryModule from './registry'
 
 const mocks = vi.hoisted(() => ({
+  forwardDatadogError: vi.fn((_payload: { source: string; level?: string }) => {}),
   stopRunning: vi.fn(async (_id?: string) => {}),
   keepComfyRunning: undefined as boolean | undefined,
   openOrFocusHome: vi.fn()
@@ -44,6 +46,11 @@ vi.mock('../lib/firebaseAuthIdentity', () => ({
   activateFirebaseAuthReporter: () => {},
   deactivateFirebaseAuthReporter: () => {}
 }))
+vi.mock('../lib/processErrorHandlers', async (importOriginal) => ({
+  ...(await importOriginal<typeof ProcessErrorHandlersModule>()),
+  forwardDatadogError: (payload: { source: string; level?: string }) =>
+    mocks.forwardDatadogError(payload)
+}))
 vi.mock('../lib/comfyDownloadManager', () => ({
   attachSessionDownloadHandler: () => {}
 }))
@@ -58,7 +65,7 @@ import {
   type SessionInfo
 } from '../lib/ipc/shared'
 import { attachInstall, setAttachFactories } from './attach'
-import { navigatorFor } from './buildNavigator'
+import { CRASH_RELOAD_DELAYS_MS, navigatorFor } from './buildNavigator'
 import { comfyWindows, getEntryByInstallationId, nextWindowKey } from './registry'
 import type { ComfyWindowEntry } from './registry'
 
@@ -100,6 +107,7 @@ beforeEach(() => {
   _runningSessions.clear()
   _operationAborts.clear()
   mocks.stopRunning.mockClear()
+  mocks.forwardDatadogError.mockClear()
   mocks.keepComfyRunning = undefined
   setAttachFactories({
     comfyZoomResets: new Map(),
@@ -287,8 +295,10 @@ function openWindowWithIpc(): {
   flashFrame: ReturnType<typeof vi.fn>
 } {
   const entry = openWindow()
+  const mainFrame = { processId: 3, routingId: 1, url: 'http://127.0.0.1:8188/' }
   const contentsListeners: Array<[string, (...args: unknown[]) => void]> = []
   const contents = entry.comfyView.webContents as unknown as Record<string, unknown>
+  contents.mainFrame = mainFrame
   contents.on = (event: string, listener: (...args: unknown[]) => void) => {
     contentsListeners.push([event, listener])
   }
@@ -301,7 +311,8 @@ function openWindowWithIpc(): {
     entry,
     flashFrame,
     emitContents,
-    sendFromPage: (channel, ...args) => emitContents('ipc-message', {}, channel, ...args)
+    sendFromPage: (channel, ...args) =>
+      emitContents('ipc-message', { sender: contents, senderFrame: mainFrame }, channel, ...args)
   }
 }
 
@@ -314,6 +325,24 @@ describe('a build page waiting on the user', () => {
     entry._installCleanup?.()
 
     expect(flashFrame.mock.calls).toEqual([[true], [false]])
+  })
+
+  it('ignores attention, theme and script injection on a different site', () => {
+    const { entry, sendFromPage, flashFrame, emitContents } = openWindowWithIpc()
+    showBuild(entry, true)
+    const page = entry.comfyView.webContents
+    const executeJavaScript = vi.fn()
+    const url = 'https://elsewhere.example/'
+    Object.assign(page.mainFrame, { url })
+    Object.assign(page, { getURL: () => url, executeJavaScript })
+
+    emitContents('dom-ready')
+    sendFromPage('desktop2-attention-needed', true)
+    sendFromPage('desktop2-theme-report', { bg: '#123456' })
+
+    expect(flashFrame).not.toHaveBeenCalled()
+    expect(entry.lastTheme?.bg).not.toBe('#123456')
+    expect(executeJavaScript).not.toHaveBeenCalled()
   })
 
   it('ignores a report that is not exactly true', () => {
@@ -387,5 +416,68 @@ describe('a window opened while its build is still starting', () => {
 
     expect(getEntryByInstallationId(STUDIO), 'the window belongs to the build').toBe(entry)
     expect(loadURL, 'nothing to load before ComfyUI runs').not.toHaveBeenCalled()
+  })
+})
+
+describe('a build window whose page keeps crashing', () => {
+  function openCrashingWindow(): {
+    entry: ComfyWindowEntry
+    crash: () => void
+    loadURL: ReturnType<typeof vi.fn>
+  } {
+    const entry = openWindow()
+    const listeners: Array<[string, (...args: unknown[]) => void]> = []
+    const loadURL = vi.fn(async () => {})
+    Object.assign(entry.comfyView.webContents, {
+      loadURL,
+      stop: vi.fn(),
+      getURL: () => 'https://cloud.comfy.org',
+      on: (event: string, listener: (...args: unknown[]) => void) => {
+        listeners.push([event, listener])
+      }
+    })
+    const crash = (): void => {
+      for (const [name, listener] of listeners) {
+        if (name === 'render-process-gone') listener({}, { reason: 'launch-failed', exitCode: 18 })
+      }
+    }
+    return { entry, crash, loadURL }
+  }
+
+  const sources = (): string[] => mocks.forwardDatadogError.mock.calls.map(([p]) => p.source)
+
+  it('reports each crash and reloads the page right away the first time', () => {
+    const { entry, crash, loadURL } = openCrashingWindow()
+    showBuild(entry, false)
+    loadURL.mockClear()
+
+    crash()
+
+    expect(sources()).toEqual(['comfy-window-render-process-gone'])
+    expect(loadURL).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops reloading after repeated crashes and reports that once as critical', () => {
+    vi.useFakeTimers()
+    try {
+      const { entry, crash } = openCrashingWindow()
+      showBuild(entry, false)
+
+      for (const delay of CRASH_RELOAD_DELAYS_MS) {
+        crash()
+        vi.advanceTimersByTime(delay)
+      }
+      expect(sources()).not.toContain('comfy-window-crash-reloads-stopped')
+
+      crash()
+
+      const stopped = mocks.forwardDatadogError.mock.calls
+        .map(([p]) => p)
+        .filter((p) => p.source === 'comfy-window-crash-reloads-stopped')
+      expect(stopped).toHaveLength(1)
+      expect(stopped[0]?.level).toBe('critical')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -490,7 +490,7 @@ describe('signInViaDesktopLoginCode', () => {
   })
 
   it('does not bind or attribute success when session injection fails', async () => {
-    h.createDesktopLoginCode.mockResolvedValue(GRANT)
+    h.createDesktopLoginCode.mockResolvedValue({ ...GRANT, expires_in: 3 })
     h.exchangeDesktopLoginCode.mockResolvedValue({
       status: 'complete',
       custom_token: 'custom-token-value'
@@ -509,7 +509,7 @@ describe('signInViaDesktopLoginCode', () => {
     expect(h.bindSignedInUser).not.toHaveBeenCalled()
     expect(h.emit).toHaveBeenCalledWith(
       'comfy.desktop.auth.sign_in_failed',
-      expect.objectContaining({ flow: 'desktop_login_code' })
+      expect.objectContaining({ flow: 'desktop_login_code', outcome: 'error', elapsed_ms: 3500 })
     )
   })
 
@@ -527,26 +527,22 @@ describe('signInViaDesktopLoginCode', () => {
     await vi.runAllTimersAsync()
 
     expect(await promise).toBe('handled')
-    expect(h.emit).toHaveBeenCalledWith('comfy.desktop.auth.sign_in_failed', {
+    const failure = {
       provider: 'google.com',
       error_class: 'DesktopLoginCodeError',
       error_bucket: 'bucketed',
       flow: 'desktop_login_code',
       error_status: 403,
+      outcome: 'error',
+      elapsed_ms: 3000,
       retried_poll_errors: 0
-    })
-    expect(onError).toHaveBeenCalledWith({
-      provider: 'google.com',
-      error_class: 'DesktopLoginCodeError',
-      error_bucket: 'bucketed',
-      flow: 'desktop_login_code',
-      error_status: 403,
-      retried_poll_errors: 0
-    })
+    }
+    expect(h.emit).toHaveBeenCalledWith('comfy.desktop.auth.sign_in_failed', failure)
+    expect(onError).toHaveBeenCalledWith(failure)
     expect(h.bindSignedInUser).not.toHaveBeenCalled()
   })
 
-  it('gives up at the expiry deadline with a sign_in_failed event', async () => {
+  it('reports a timeout when the final exchange is still pending at expiry', async () => {
     h.telemetryConsent.mockReturnValue(true)
     h.createDesktopLoginCode.mockResolvedValue({
       code: 'dlc_x',
@@ -564,13 +560,65 @@ describe('signInViaDesktopLoginCode', () => {
     expect(h.exchangeDesktopLoginCode).toHaveBeenCalledTimes(3)
     expect(h.emit).toHaveBeenCalledWith(
       'comfy.desktop.auth.sign_in_failed',
-      expect.objectContaining({ flow: 'desktop_login_code' })
+      expect.objectContaining({
+        flow: 'desktop_login_code',
+        outcome: 'timed_out',
+        elapsed_ms: 9000
+      })
     )
     expect(onError).toHaveBeenCalledWith(
       expect.objectContaining({
         provider: 'google.com',
         error_class: 'unknown',
         flow: 'desktop_login_code'
+      })
+    )
+  })
+
+  it.each([
+    { expiresIn: 6, outcome: 'timed_out' },
+    { expiresIn: 7, outcome: 'error' }
+  ])(
+    'reports a 404 at 6s after a pending poll as $outcome for a $expiresIn second grant',
+    async ({ expiresIn, outcome }) => {
+      const { DesktopLoginCodeError } = await import('./client')
+      h.createDesktopLoginCode.mockResolvedValue({ ...GRANT, expires_in: expiresIn })
+      h.exchangeDesktopLoginCode
+        .mockResolvedValueOnce({ status: 'pending' })
+        .mockRejectedValueOnce(new DesktopLoginCodeError('not found', { status: 404 }))
+      const mod = await loadOrchestrator()
+
+      const promise = mod.signInViaDesktopLoginCode(AUTH_URL, fakeContents())
+      await vi.runAllTimersAsync()
+
+      expect(await promise).toBe('handled')
+      expect(h.emit).toHaveBeenCalledWith(
+        'comfy.desktop.auth.sign_in_failed',
+        expect.objectContaining({ outcome, error_status: 404, elapsed_ms: 6000 })
+      )
+    }
+  )
+
+  it('keeps a 404 at expiry after an interrupted exchange classified as an error', async () => {
+    const { DesktopLoginCodeError } = await import('./client')
+    h.createDesktopLoginCode.mockResolvedValue({ ...GRANT, expires_in: 9 })
+    h.exchangeDesktopLoginCode
+      .mockResolvedValueOnce({ status: 'pending' })
+      .mockRejectedValueOnce(new DesktopLoginCodeError('network failure', { retryable: true }))
+      .mockRejectedValueOnce(new DesktopLoginCodeError('not found', { status: 404 }))
+    const mod = await loadOrchestrator()
+
+    const promise = mod.signInViaDesktopLoginCode(AUTH_URL, fakeContents())
+    await vi.runAllTimersAsync()
+
+    expect(await promise).toBe('handled')
+    expect(h.emit).toHaveBeenCalledWith(
+      'comfy.desktop.auth.sign_in_failed',
+      expect.objectContaining({
+        outcome: 'error',
+        error_status: 404,
+        retried_poll_errors: 1,
+        elapsed_ms: 9000
       })
     )
   })

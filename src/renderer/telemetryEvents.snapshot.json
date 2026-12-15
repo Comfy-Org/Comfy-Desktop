@@ -1,6 +1,7 @@
 [
   "comfy.desktop.action.invoked",
   "comfy.desktop.action.result",
+  "comfy.desktop.apps.app_opened",
   "comfy.desktop.args.builder.opened",
   "comfy.desktop.args.changed",
   "comfy.desktop.comfyui.boot_log",
