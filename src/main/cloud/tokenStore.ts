@@ -176,10 +176,11 @@ function writeFileAtomically(target: string, contents: Buffer): void {
   }
 }
 
-function persistVault(vault: TokenVault): boolean {
+function persistVault(vault: TokenVault, attempts = 1): boolean {
   cachedVault = vault
   if (!encryptionAvailable()) {
     reportStorageFailure({ operation: 'save', reason: 'secure_storage_unavailable' })
+    removeQuietly(`${filePath()}.tmp`)
     try {
       fs.rmSync(filePath(), { force: true })
       cachedVaultUnsaved = false
@@ -189,15 +190,18 @@ function persistVault(vault: TokenVault): boolean {
       return false
     }
   }
-  try {
-    writeFileAtomically(filePath(), safeStorage.encryptString(JSON.stringify(vault)))
-    cachedVaultUnsaved = false
-    return true
-  } catch {
-    cachedVaultUnsaved = true
-    reportStorageFailure({ operation: 'save', reason: 'write_failed' })
-    return false
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      writeFileAtomically(filePath(), safeStorage.encryptString(JSON.stringify(vault)))
+      cachedVaultUnsaved = false
+      storedSessionSaveFailures.delete('write_failed')
+      return true
+    } catch {
+      cachedVaultUnsaved = true
+    }
   }
+  reportStorageFailure({ operation: 'save', reason: 'write_failed' })
+  return false
 }
 
 export function flushVault(): boolean {
@@ -370,7 +374,7 @@ export function replaceGrant(
   }
   vault.grant = grant
   Object.assign(vault, configuredOrigin())
-  return persistVault(vault) || persistVault(vault) ? 'stored' : 'unpersisted'
+  return persistVault(vault, 2) ? 'stored' : 'unpersisted'
 }
 
 export function endGrant(expectedAccessToken: string): void {

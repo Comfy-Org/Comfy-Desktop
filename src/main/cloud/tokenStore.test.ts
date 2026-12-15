@@ -622,11 +622,49 @@ describe('grant vault', () => {
       expect(fs.readFileSync(vaultPath())).toEqual(before)
       expect(vaultDirEntries()).toEqual([path.basename(vaultPath())])
       expect(eventsNamed(STORED_SESSION_FAILED_EVENT)).toEqual([
-        { operation: 'save', reason: 'write_failed', failure_count: 1 },
-        { operation: 'save', reason: 'write_failed', failure_count: 2 }
+        { operation: 'save', reason: 'write_failed', failure_count: 1 }
       ])
       _resetForTest()
       expect(loadGrant()).toEqual(grant)
+    })
+
+    it('counts consecutive failed saves and starts again after one is written', () => {
+      const grant = tokens('user-1', 'w1')
+      saveGrant(grant)
+      const failNextSave = (): void => {
+        failRenameOnce()
+        failRenameOnce()
+      }
+      let current = grant
+      const rotate = (suffix: string): void => {
+        const next = tokens('user-1', 'w1', suffix)
+        replaceGrant(current.accessToken, current.refreshToken!, next)
+        current = next
+      }
+
+      failNextSave()
+      rotate('-a')
+      failNextSave()
+      rotate('-b')
+      rotate('-c')
+      failNextSave()
+      rotate('-d')
+
+      expect(eventsNamed(STORED_SESSION_FAILED_EVENT)).toEqual([
+        { operation: 'save', reason: 'write_failed', failure_count: 1 },
+        { operation: 'save', reason: 'write_failed', failure_count: 2 },
+        { operation: 'save', reason: 'write_failed', failure_count: 1 }
+      ])
+    })
+
+    it('removes a leftover temp file when secure storage becomes unavailable', () => {
+      saveGrant(tokens('user-1', 'w1'))
+      fs.writeFileSync(`${vaultPath()}.tmp`, 'enc:partial')
+      electronState.encryptionAvailable = false
+
+      saveGrant(tokens('user-1', 'w1', '-next'))
+
+      expect(vaultDirEntries()).toEqual([])
     })
 
     it('retries a failed rotation write once', () => {
