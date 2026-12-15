@@ -44,6 +44,10 @@ export type TemplateSearchFilterMode = 'all' | 'apps' | 'workflows'
 
 export type TemplateSearchSurface = 'desktop_home' | 'desktop_explore'
 
+export type TemplateSearchMode = 'off' | 'lexical' | 'semantic'
+
+export const DEFAULT_TEMPLATE_SEARCH_MODE: TemplateSearchMode = 'off'
+
 export type TemplateSearchOpenMode =
   'direct_no_download' | 'confirm_download_size' | 'options_sidebar'
 
@@ -55,6 +59,7 @@ export const DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED: TemplateSearchShowMoreRe
 
 export interface TemplateSearchConfig {
   enabled: boolean
+  mode: TemplateSearchMode
   templateOpenMode: TemplateSearchOpenMode
   showMoreRelated: TemplateSearchShowMoreRelated
 }
@@ -263,6 +268,15 @@ export type OpenTemplateOutcome = 'opened' | 'launch' | 'refused'
 
 export function opensInAWindow(launchMode: unknown): boolean {
   return (launchMode ?? 'window') === 'window'
+}
+
+export function parseTemplateSearchMode(raw: unknown): TemplateSearchMode | null {
+  if (typeof raw !== 'string') return null
+  const normalized = raw.trim().toLowerCase()
+  if (normalized === 'off' || normalized === 'lexical' || normalized === 'semantic') {
+    return normalized
+  }
+  return null
 }
 
 export function parseTemplateSearchOpenMode(raw: unknown): TemplateSearchOpenMode | null {

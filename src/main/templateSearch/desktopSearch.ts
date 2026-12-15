@@ -5,6 +5,7 @@ import type {
   TemplateSearchFallbackReason,
   TemplateSearchFilterMode,
   TemplateSearchInput,
+  TemplateSearchMode,
   TemplateSearchOpenMode,
   TemplateSearchQueryOptions,
   TemplateSearchResponse,
@@ -146,6 +147,7 @@ export interface DesktopSearchOptions {
   isLocalInstallation: (installation: InstallationRecord) => boolean
   terminalEnvOf: (installation: InstallationRecord) => TerminalEnv | null
   isFlagEnabled: () => Promise<boolean>
+  getSearchMode?: () => Promise<TemplateSearchMode>
   getOpenMode?: () => Promise<TemplateSearchOpenMode>
   getShowMoreRelated?: () => Promise<TemplateSearchShowMoreRelated>
   partnersOn: () => boolean
@@ -237,6 +239,7 @@ export function createDesktopSearch({
   isLocalInstallation,
   terminalEnvOf,
   isFlagEnabled,
+  getSearchMode,
   getOpenMode = async () => (await getTemplateSearchConfig()).templateOpenMode,
   getShowMoreRelated = async () => (await getTemplateSearchConfig()).showMoreRelated,
   partnersOn,
@@ -349,9 +352,13 @@ export function createDesktopSearch({
   ): Promise<TemplateSearchResponse> {
     const startedAt = now()
     const opts = normalizeQueryOptions(rawOptions, partnersOn())
+    const resolveMode = async (): Promise<TemplateSearchMode> => {
+      if (getSearchMode) return getSearchMode()
+      return (await isFlagEnabled()) ? 'semantic' : 'lexical'
+    }
     const locale = currentLocale()
     const [
-      flagEnabled,
+      searchMode,
       templateOpenMode,
       showMoreRelated,
       workflowPayload,
@@ -359,7 +366,7 @@ export function createDesktopSearch({
       hostEnv,
       buildContext
     ] = await Promise.all([
-      isFlagEnabled(),
+      resolveMode(),
       getOpenMode().catch((): TemplateSearchOpenMode => 'direct_no_download'),
       getShowMoreRelated().catch((): TemplateSearchShowMoreRelated => 'collapsed'),
       loadWorkflows(locale),
@@ -370,7 +377,14 @@ export function createDesktopSearch({
     const { buildTemplates, comfyuiVersion } = buildContext
     updateSuggestionCache(locale, workflowPayload.workflows, apps)
 
-    if (!flagEnabled) {
+    if (searchMode === 'off') {
+      return {
+        kind: 'unavailable',
+        availability: { kind: 'off' }
+      }
+    }
+
+    if (searchMode === 'lexical') {
       const result = runLexicalFallbackSearch({
         query,
         workflows: workflowPayload.workflows,

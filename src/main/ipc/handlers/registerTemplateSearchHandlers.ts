@@ -112,6 +112,7 @@ export function registerTemplateSearchHandlers({
     isLocalInstallation,
     terminalEnvOf,
     isFlagEnabled,
+    getSearchMode: async () => (await getConfig()).mode,
     getOpenMode: async () => (await getConfig()).templateOpenMode,
     getShowMoreRelated: async () => (await getConfig()).showMoreRelated,
     partnersOn: templateSearchPartnersOn

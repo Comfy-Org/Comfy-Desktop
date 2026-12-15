@@ -1,11 +1,14 @@
 import { app } from 'electron'
 import {
+  DEFAULT_TEMPLATE_SEARCH_MODE,
   DEFAULT_TEMPLATE_SEARCH_OPEN_MODE,
   DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED,
   TEMPLATE_SEARCH_FLAG_KEY,
+  parseTemplateSearchMode,
   parseTemplateSearchOpenMode,
   parseTemplateSearchShowMoreRelated,
   type TemplateSearchConfig,
+  type TemplateSearchMode,
   type TemplateSearchOpenMode,
   type TemplateSearchShowMoreRelated
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
@@ -13,21 +16,30 @@ import { makeOpsFlag } from '../lib/opsFlag'
 import type { FeatureFlagValue } from '../lib/telemetry'
 
 export {
+  DEFAULT_TEMPLATE_SEARCH_MODE,
   DEFAULT_TEMPLATE_SEARCH_OPEN_MODE,
   DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED,
   TEMPLATE_SEARCH_FLAG_KEY
 }
 
 export const TEMPLATE_SEARCH_FORCE_ENV = 'COMFY_DESKTOP_TEMPLATE_SEARCH_FORCE'
+export const TEMPLATE_SEARCH_MODE_ENV = 'COMFY_DESKTOP_TEMPLATE_SEARCH_MODE'
 export const TEMPLATE_SEARCH_OPEN_MODE_ENV = 'COMFY_DESKTOP_TEMPLATE_OPEN_MODE'
 export const TEMPLATE_SEARCH_SHOW_MORE_RELATED_ENV =
   'COMFY_DESKTOP_TEMPLATE_SEARCH_SHOW_MORE_RELATED'
 export const TEMPLATE_SEARCH_SAVED_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
-const ENABLED_VARIANTS: ReadonlySet<string> = new Set(['on', 'true', 'treatment', 'semantic_v1'])
+const ENABLED_VARIANTS: ReadonlySet<string> = new Set([
+  'on',
+  'true',
+  'treatment',
+  'semantic',
+  'semantic_v1'
+])
 
 const FALLBACK_CONFIG: TemplateSearchConfig = {
   enabled: false,
+  mode: DEFAULT_TEMPLATE_SEARCH_MODE,
   templateOpenMode: DEFAULT_TEMPLATE_SEARCH_OPEN_MODE,
   showMoreRelated: DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED
 }
@@ -89,15 +101,34 @@ export function parseTemplateSearchShowMoreRelatedPayload(
   )
 }
 
+export function parseTemplateSearchModePayload(payload: unknown): TemplateSearchMode | null {
+  if (typeof payload === 'string') {
+    const direct = parseTemplateSearchMode(payload)
+    if (direct) return direct
+  }
+  const record = payloadRecordOf(payload)
+  if (!record) return null
+  return (
+    parseTemplateSearchMode(record.mode) ??
+    parseTemplateSearchMode(record.search_mode) ??
+    parseTemplateSearchMode(record.searchMode)
+  )
+}
+
 export function parseTemplateSearchConfig(
   value: FeatureFlagValue | undefined,
   payload?: unknown,
   fetchedAt?: number
 ): TemplateSearchConfig | undefined {
-  const enabled = parseTemplateSearchFlagValue(value, fetchedAt)
-  if (enabled === undefined) return undefined
+  if (savedTooOld(fetchedAt)) return undefined
+  const payloadMode = parseTemplateSearchModePayload(payload)
+  const flagEnabled = parseTemplateSearchFlagValue(value, fetchedAt)
+  if (flagEnabled === undefined && payloadMode === null) return undefined
+  const variantMode = typeof value === 'string' ? parseTemplateSearchMode(value) : null
+  const mode: TemplateSearchMode = payloadMode ?? variantMode ?? (flagEnabled ? 'semantic' : 'off')
   return {
-    enabled,
+    enabled: mode !== 'off',
+    mode,
     templateOpenMode: parseTemplateSearchFlagPayload(payload),
     showMoreRelated: parseTemplateSearchShowMoreRelatedPayload(payload)
   }
@@ -111,6 +142,11 @@ function devForceOverride(): boolean | null {
   return null
 }
 
+function devSearchModeOverride(): TemplateSearchMode | null {
+  if (app?.isPackaged === true) return null
+  return parseTemplateSearchMode(process.env[TEMPLATE_SEARCH_MODE_ENV])
+}
+
 function devOpenModeOverride(): TemplateSearchOpenMode | null {
   if (app?.isPackaged === true) return null
   return parseTemplateSearchOpenMode(process.env[TEMPLATE_SEARCH_OPEN_MODE_ENV])
@@ -122,11 +158,15 @@ function devShowMoreRelatedOverride(): TemplateSearchShowMoreRelated | null {
 }
 
 function withDevOverrides(base: TemplateSearchConfig): TemplateSearchConfig {
+  const modeOverride = devSearchModeOverride()
   const forced = devForceOverride()
   const openMode = devOpenModeOverride()
   const showMoreRelated = devShowMoreRelatedOverride()
+  const mode: TemplateSearchMode =
+    modeOverride ?? (forced !== null ? (forced ? 'semantic' : 'off') : base.mode)
   return {
-    enabled: forced !== null ? forced : base.enabled,
+    enabled: mode !== 'off',
+    mode,
     templateOpenMode: openMode ?? base.templateOpenMode,
     showMoreRelated: showMoreRelated ?? base.showMoreRelated
   }
@@ -163,12 +203,16 @@ async function rawTemplateSearchConfig(): Promise<TemplateSearchConfig> {
 }
 
 export async function getTemplateSearchConfig(): Promise<TemplateSearchConfig> {
+  const modeOverride = devSearchModeOverride()
   const forced = devForceOverride()
+  const resolvedMode =
+    modeOverride ?? (forced !== null ? (forced ? ('semantic' as const) : ('off' as const)) : null)
   const forcedMode = devOpenModeOverride()
   const forcedShowMore = devShowMoreRelatedOverride()
-  if (forced !== null && forcedMode !== null && forcedShowMore !== null) {
+  if (resolvedMode !== null && forcedMode !== null && forcedShowMore !== null) {
     return {
-      enabled: forced,
+      enabled: resolvedMode !== 'off',
+      mode: resolvedMode,
       templateOpenMode: forcedMode,
       showMoreRelated: forcedShowMore
     }
@@ -183,15 +227,15 @@ export function peekTemplateSearchConfig(): TemplateSearchConfig {
 }
 
 export async function isTemplateSearchFlagEnabled(): Promise<boolean> {
+  const modeOverride = devSearchModeOverride()
+  if (modeOverride !== null) return modeOverride === 'semantic'
   const forced = devForceOverride()
   if (forced !== null) return forced
-  return (await rawTemplateSearchConfig()).enabled
+  return (await rawTemplateSearchConfig()).mode === 'semantic'
 }
 
 export function peekTemplateSearchFlagEnabled(): boolean {
-  const forced = devForceOverride()
-  if (forced !== null) return forced
-  return flag.saved()?.enabled === true
+  return peekTemplateSearchConfig().mode === 'semantic'
 }
 
 export function _resetTemplateSearchFlagForTest(): void {

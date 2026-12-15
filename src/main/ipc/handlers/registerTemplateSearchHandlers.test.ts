@@ -154,6 +154,7 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
       isFlagEnabled: async () => false,
       getConfig: async () => ({
         enabled: true,
+        mode: 'semantic',
         templateOpenMode: 'confirm_download_size',
         showMoreRelated: 'hidden'
       }),
@@ -184,6 +185,7 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
     const configHandler = ipcState.handlers.get('template-search:config')!
     expect(await configHandler({})).toEqual({
       enabled: true,
+      mode: 'semantic',
       templateOpenMode: 'confirm_download_size',
       showMoreRelated: 'hidden'
     })

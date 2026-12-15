@@ -744,4 +744,59 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     expect(empty).toEqual([])
     expect(sidecarSearch).not.toHaveBeenCalled()
   })
+
+  it('enforces 3-state TemplateSearchMode across off kill-switch, lexical B arm, and semantic sidecar', async () => {
+    const sidecarSearch = vi.fn(async () => ({
+      kind: 'unavailable' as const,
+      availability: { kind: 'unavailable' as const, reason: 'offline' as const }
+    }))
+    let mode: 'off' | 'lexical' | 'semantic' = 'off'
+    const wf = makeWorkflow({
+      id: 'wf-mode-test',
+      templateName: 'image_z_image_turbo',
+      title: 'Z-Image Turbo'
+    })
+
+    const search = createDesktopSearch({
+      process: {
+        search: sidecarSearch,
+        availability: async () => ({ kind: 'off' })
+      },
+      isLocalInstallation: () => true,
+      terminalEnvOf: () => null,
+      isFlagEnabled: async () => mode === 'semantic',
+      getSearchMode: async () => mode,
+      partnersOn: () => true,
+      catalog: {
+        getLocale: () => 'en',
+        loadWorkflows: async () => ({ workflows: [wf], snapshotId: 'snap-mode' }),
+        loadApps: async () => [],
+        loadHostEnv: async () => SIGNED_OUT_8GB_ENV
+      }
+    })
+
+    const offRes = await search.search('z image', { filterMode: 'all' })
+    expect(offRes).toEqual({ kind: 'unavailable', availability: { kind: 'off' } })
+    expect(sidecarSearch).not.toHaveBeenCalled()
+
+    mode = 'lexical'
+    const lexRes = await search.search('z image', { filterMode: 'all' })
+    expect(lexRes.kind).toBe('result')
+    if (lexRes.kind === 'result') {
+      expect(lexRes.result.searchArm).toBe('control')
+      expect(lexRes.result.searchEngine).toBe('legacy_client')
+      expect(lexRes.result.degradedReason).toBe('flag_off')
+      expect(lexRes.result.availability).toEqual({ kind: 'off' })
+    }
+    expect(sidecarSearch).not.toHaveBeenCalled()
+
+    mode = 'semantic'
+    const semRes = await search.search('z image', { filterMode: 'all' })
+    expect(sidecarSearch).toHaveBeenCalledOnce()
+    expect(semRes.kind).toBe('result')
+    if (semRes.kind === 'result') {
+      expect(semRes.result.searchArm).toBe('treatment')
+      expect(semRes.result.searchEngine).toBe('lexical_fallback')
+    }
+  })
 })
