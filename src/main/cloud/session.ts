@@ -91,6 +91,12 @@ function isReportedRepeat(count: number): boolean {
   return (count & (count - 1)) === 0
 }
 
+interface DeferredSignOut {
+  accessToken: string
+  reason: SignOutReason
+  notify: (() => void) | undefined
+}
+
 interface RotationAttempt {
   outcome: GrantRefresh
   retryable: boolean
@@ -233,6 +239,7 @@ export class CloudSession {
   private readonly revocations = new Revocations()
   private readonly retiredRefreshTokens = new Set<string>()
   private readonly refreshFailureCounts = new Map<string, number>()
+  private deferredSignOut: DeferredSignOut | null = null
 
   private authGeneration = 0
   private grantGeneration = 0
@@ -260,6 +267,7 @@ export class CloudSession {
     const generation = ++this.authGeneration
     const login = this.signInUntilSettled(generation).finally(() => {
       if (this.loginInFlight === login) this.clearPendingLogin()
+      this.finishDeferredSignOut()
     })
     this.loginInFlight = login
     return login
@@ -326,6 +334,7 @@ export class CloudSession {
     this.authGeneration += 1
     this.grantGeneration += 1
     this.switching = null
+    this.deferredSignOut = null
     this.mintBlockedUntil = 0
     this.loginAbort?.abort(new SignInFailure('Signed out while signing in', 'superseded'))
     this.clearPendingLogin()
@@ -390,8 +399,10 @@ export class CloudSession {
     if (isFresh(grant) || !grant.refreshToken) return grant.accessToken
     const subject = subjectOf(grant.accessToken)
     const refreshed = await this.refreshGrant(grant)
-    if (refreshed === 'ended') return null
-    return this.currentSubject() === subject ? (loadGrant()?.accessToken ?? null) : null
+    const current = loadGrant()
+    if (!current || this.currentSubject() !== subject) return null
+    if (refreshed === 'ended' && current.accessToken === grant.accessToken) return null
+    return current.accessToken
   }
 
   async getAccessToken(): Promise<string | null> {
@@ -517,7 +528,6 @@ export class CloudSession {
   }
 
   private async rotateGrant(grant: AuthTokens, refreshToken: string): Promise<RotationAttempt> {
-    const generation = this.authGeneration
     try {
       const rotated = await refresh(refreshToken)
       this.refreshFailureCounts.clear()
@@ -539,19 +549,33 @@ export class CloudSession {
     } catch (error) {
       const outcome = isDefinitiveRefreshRefusal(error) ? 'ended' : 'unavailable'
       this.reportRefreshFailure({ outcome, ...signInFailureReport(error) })
-      if (outcome === 'ended') this.endRefusedGrant(grant, refreshToken, generation)
+      if (outcome === 'ended') this.endRefusedGrant(grant, refreshToken)
       return { outcome, retryable: outcome === 'unavailable' && isRetryableRefreshFailure(error) }
     }
   }
 
-  private endRefusedGrant(grant: AuthTokens, refreshToken: string, generation: number): void {
-    if (generation !== this.authGeneration || loadGrant()?.refreshToken !== refreshToken) return
-    if (this.switching || this.loginInFlight) {
-      endGrant(grant.accessToken)
-      return
-    }
-    this.logout('refresh_refused')
-    this.signedOutHandler?.()
+  private endRefusedGrant(grant: AuthTokens, refreshToken: string): void {
+    if (loadGrant()?.refreshToken !== refreshToken) return
+    if (this.switching || this.loginInFlight) endGrant(grant.accessToken)
+    this.signOutOnceSettled({
+      accessToken: grant.accessToken,
+      reason: 'refresh_refused',
+      notify: this.signedOutHandler ?? undefined
+    })
+  }
+
+  private signOutOnceSettled(signOut: DeferredSignOut): void {
+    this.deferredSignOut = signOut
+    this.finishDeferredSignOut()
+  }
+
+  private finishDeferredSignOut(): void {
+    const signOut = this.deferredSignOut
+    if (!signOut || this.switching || this.loginInFlight) return
+    this.deferredSignOut = null
+    if (loadGrant()?.accessToken !== signOut.accessToken) return
+    this.logout(signOut.reason)
+    signOut.notify?.()
   }
 
   private reportRefreshFailure(failure: RefreshFailureReport): void {
@@ -688,6 +712,7 @@ export class CloudSession {
     const generation = ++this.authGeneration
     const result = this.runSwitch(workspaceId, generation).finally(() => {
       if (this.switching?.result === result) this.switching = null
+      this.finishDeferredSignOut()
     })
     this.switching = { workspaceId, result }
     return result
@@ -833,8 +858,11 @@ export class CloudSession {
           void this.refreshRejectedGrant(grant)
           return
         }
-        this.logout('grant_rejected')
-        onSignedOut?.()
+        this.signOutOnceSettled({
+          accessToken: grant.accessToken,
+          reason: 'grant_rejected',
+          notify: onSignedOut
+        })
       }
     }
   }

@@ -75,7 +75,7 @@ import {
   saveGrant,
   saveWorkspaceToken
 } from './tokenStore'
-import type { AuthTokens } from './types'
+import type { AuthStatus, AuthTokens } from './types'
 import { listWorkspaceMembers, listWorkspaces } from './workspaces'
 
 const mocked = vi.mocked
@@ -3201,6 +3201,200 @@ describe('CloudSession ends a grant Cloud refuses to refresh', () => {
 
     expect(vaultOnDisk().grant).toEqual(fresh)
     expect(signedOut).not.toHaveBeenCalled()
+  })
+
+  function pendingSignIn(): {
+    resolve: (tokens: AuthTokens) => void
+    reject: (error: unknown) => void
+  } {
+    const result: {
+      resolve: (tokens: AuthTokens) => void
+      reject: (error: unknown) => void
+    } = { resolve: () => {}, reject: () => {} }
+    mocked(signIn).mockImplementation(
+      (options) =>
+        new Promise((resolve, reject) => {
+          options?.signal?.addEventListener('abort', () => reject(options.signal?.reason))
+          result.resolve = (tokens) => resolve(signedInResult(tokens))
+          result.reject = reject
+        })
+    )
+    return result
+  }
+
+  async function refusedWhileSigningIn(): Promise<{
+    session: CloudSession
+    signedOut: ReturnType<typeof vi.fn>
+    grant: AuthTokens
+    login: Promise<AuthStatus>
+    signingIn: ReturnType<typeof pendingSignIn>
+  }> {
+    const grant = grantOn('w1', { expiresAt: PAST })
+    saveGrant(grant)
+    mocked(refresh).mockRejectedValue(refreshRefused())
+    const signingIn = pendingSignIn()
+    const { session, signedOut } = signedOutSession()
+    const login = session.login()
+    await expect(session.getAccessToken()).resolves.toBeNull()
+    return { session, signedOut, grant, login, signingIn }
+  }
+
+  it('keeps an open sign-in when a request with the dead token gets a 401', async () => {
+    const { session, signedOut, grant, login, signingIn } = await refusedWhileSigningIn()
+    const onSignedOut = vi.fn()
+    let loginSettled = false
+    void login.then(
+      () => (loginSettled = true),
+      () => (loginSettled = true)
+    )
+
+    session.asTokenProvider(onSignedOut).onUnauthorized?.(grant.accessToken)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+
+    expect(loginSettled).toBe(false)
+    expect(session.isSignedIn()).toBe(true)
+    expect(onSignedOut).not.toHaveBeenCalled()
+    expect(eventsNamed(SIGNED_OUT_EVENT)).toEqual([])
+
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    signingIn.resolve(fresh)
+    await login
+
+    expect(vaultOnDisk().grant).toEqual(fresh)
+    expect(session.isSignedIn()).toBe(true)
+    expect(onSignedOut).not.toHaveBeenCalled()
+    expect(signedOut).not.toHaveBeenCalled()
+    expect(eventsNamed(SIGNED_OUT_EVENT)).toEqual([])
+  })
+
+  it('signs out once an open sign-in fails after the dead token got a 401', async () => {
+    const { session, signedOut, grant, login, signingIn } = await refusedWhileSigningIn()
+    const onSignedOut = vi.fn()
+    session.asTokenProvider(onSignedOut).onUnauthorized?.(grant.accessToken)
+
+    signingIn.reject(new SignInFailure('cancelled', 'cancelled'))
+    await expect(login).rejects.toThrow('cancelled')
+
+    expect(session.isSignedIn()).toBe(false)
+    expect(onSignedOut).toHaveBeenCalledOnce()
+    expect(signedOut).not.toHaveBeenCalled()
+    expect(eventsNamed(SIGNED_OUT_EVENT)).toEqual([
+      { reason: 'grant_rejected', stored_session_removed: true }
+    ])
+  })
+
+  it('signs out once an open sign-in fails after its refresh was refused', async () => {
+    const { session, signedOut, login, signingIn } = await refusedWhileSigningIn()
+
+    signingIn.reject(new SignInFailure('cancelled', 'cancelled'))
+    await expect(login).rejects.toThrow('cancelled')
+
+    expect(session.isSignedIn()).toBe(false)
+    expect(signedOut).toHaveBeenCalledOnce()
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(eventsNamed(SIGNED_OUT_EVENT)).toEqual([
+      { reason: 'refresh_refused', stored_session_removed: true }
+    ])
+  })
+
+  it('drops the refused token at once when a sign-in starts while the refresh is out', async () => {
+    const grant = grantOn('w1', { expiresAt: PAST })
+    saveGrant(grant)
+    const refusal = deferred<void>()
+    mocked(refresh).mockImplementation(async () => {
+      await refusal.promise
+      throw refreshRefused()
+    })
+    pendingSignIn()
+    const { session, signedOut } = signedOutSession()
+
+    const request = session.getAccessToken()
+    void session.login().catch(() => {})
+    refusal.resolve()
+    await expect(request).resolves.toBeNull()
+
+    expect(vaultOnDisk().grant).toEqual({ accessToken: grant.accessToken, expiresAt: PAST })
+    await session.getAccessToken()
+    await session.getGrantAccessToken()
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(signedOut).not.toHaveBeenCalled()
+  })
+
+  it('serves a grant that a sign-in stored while the refused refresh was out', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const refusal = deferred<void>()
+    mocked(refresh).mockImplementation(async () => {
+      await refusal.promise
+      throw refreshRefused()
+    })
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    mocked(signIn).mockResolvedValue(signedInResult(fresh))
+    const { session } = signedOutSession()
+
+    const request = session.getGrantAccessToken()
+    await session.login()
+    refusal.resolve()
+
+    await expect(request).resolves.toBe(fresh.accessToken)
+  })
+
+  it('keeps a chosen workspace switch open when its refresh is refused, then keeps its new grant', async () => {
+    const grant = grantOn('w1', { expiresAt: PAST })
+    saveGrant(grant)
+    mocked(refresh).mockRejectedValue(refreshRefused())
+    const signingIn = pendingSignIn()
+    const { session, signedOut } = signedOutSession()
+
+    const switched = session.switchWorkspace('w1', 'chosen')
+    await vi.waitFor(() => expect(signIn).toHaveBeenCalledOnce())
+
+    expect(session.isSignedIn()).toBe(true)
+    expect(vaultOnDisk().grant).toEqual({ accessToken: grant.accessToken, expiresAt: PAST })
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    signingIn.resolve(fresh)
+
+    await expect(switched).resolves.toMatchObject({ reached: true })
+    expect(vaultOnDisk().grant).toEqual(fresh)
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(signedOut).not.toHaveBeenCalled()
+    expect(eventsNamed(SIGNED_OUT_EVENT)).toEqual([])
+  })
+
+  it('signs out once a chosen workspace switch ends without a new grant after its refresh is refused', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    mocked(refresh).mockRejectedValue(refreshRefused())
+    const signingIn = pendingSignIn()
+    const { session, signedOut } = signedOutSession()
+
+    const switched = session.switchWorkspace('w1', 'chosen')
+    await vi.waitFor(() => expect(signIn).toHaveBeenCalledOnce())
+    expect(signedOut).not.toHaveBeenCalled()
+    signingIn.reject(new SignInFailure('cancelled', 'cancelled'))
+
+    await expect(switched).resolves.toMatchObject({ reached: false })
+    expect(session.isSignedIn()).toBe(false)
+    expect(signedOut).toHaveBeenCalledOnce()
+    expect(eventsNamed(SIGNED_OUT_EVENT)).toEqual([
+      { reason: 'refresh_refused', stored_session_removed: true }
+    ])
+  })
+
+  it('signs out once a restored workspace switch ends after its refresh is refused', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    mocked(refresh).mockRejectedValue(refreshRefused())
+    const { session, signedOut } = signedOutSession()
+
+    await expect(session.switchWorkspace('w1', 'restored')).resolves.toMatchObject({
+      reached: false
+    })
+
+    expect(signIn).not.toHaveBeenCalled()
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(session.isSignedIn()).toBe(false)
+    expect(signedOut).toHaveBeenCalledOnce()
+    expect(eventsNamed(SIGNED_OUT_EVENT)).toEqual([
+      { reason: 'refresh_refused', stored_session_removed: true }
+    ])
   })
 })
 
