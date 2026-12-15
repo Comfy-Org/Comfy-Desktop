@@ -58,6 +58,7 @@ const SAVED_DATA_FIELDS = [
   'website_media_types',
   'website_media_sizes',
   'works_on_cloud',
+  'available_surfaces',
   'size',
   'template_index'
 ] as const

@@ -1566,6 +1566,35 @@ describe('the workflow catalog saved on disk', () => {
     warn.mockRestore()
   })
 
+  it('keeps the Cloud tick in the saved list, so a workflow ticked only for Cloud still opens there after a restart', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const tickedOnly = catalogItem({
+      uid: 'ticked',
+      data: {
+        works_on_cloud: undefined,
+        available_surfaces: ['desktop_starters', 'cloud_templates'],
+        website_media: { '$.workflow_files[0].file': '/catalog-media/graph/version' },
+        website_media_types: { '$.workflow_files[0].file': 'application/json' }
+      }
+    })
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) throw new Error('HTTP 503')
+      return { items: [tickedOnly] }
+    })
+
+    expect(
+      (await listCatalogWorkflows('en')).map(({ id, canOpenCloud }) => [id, canOpenCloud])
+    ).toEqual([['ticked', true]])
+    const saved = await savedItems()
+
+    _resetCatalogWorkflowsForTest()
+    serveSavedFile(JSON.stringify(saved))
+    expect(
+      (await savedCatalogWorkflows('en'))?.map(({ id, canOpenCloud }) => [id, canOpenCloud])
+    ).toEqual([['ticked', true]])
+    warn.mockRestore()
+  })
+
   it('keeps a checked list saved by a language change while an unchecked load is still fetching', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     let finishFirstPage: () => void = () => {}
