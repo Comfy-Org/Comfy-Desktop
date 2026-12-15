@@ -172,6 +172,8 @@ class PrepareTest(unittest.TestCase):
 
     def test_queued_pin_requires_the_compatibility_or_reviewed_parent(self):
         check = step("ci", "bridge-types-version", "Verify queued Desktop release bases")
+        self.execute_git("config", "user.name", "Test")
+        self.execute_git("config", "user.email", "test@example.invalid")
         self.env.update(BASE_SHA=self.sha)
         self.execute_git("commit", "--allow-empty", "-qm", "intervening change")
         parent = self.execute_git("rev-parse", "HEAD")
