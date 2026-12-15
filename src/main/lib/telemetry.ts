@@ -438,9 +438,14 @@ function _bypassRateLimit(event: string): boolean {
   return event.endsWith('.error') || event.startsWith('comfy.desktop.telemetry.')
 }
 
-function enforcePersonProcessingPolicy(properties: TelemetryContext): TelemetryContext {
+function postHogProperties(context: TelemetryContext): TelemetryContext {
+  const properties = { ...defaultEventProperties, ...context, client: 'desktop' }
   if (boundUserId) return properties
   return { ...properties, $process_person_profile: false }
+}
+
+function postHogEventName(event: string): string {
+  return event.replace(/^comfy\.desktop\./, 'comfy.platform.')
 }
 
 function _emitWarning(event: string, properties: TelemetryContext): boolean {
@@ -449,8 +454,8 @@ function _emitWarning(event: string, properties: TelemetryContext): boolean {
   try {
     client!.capture({
       distinctId,
-      event,
-      properties: enforcePersonProcessingPolicy({ ...defaultEventProperties, ...properties })
+      event: postHogEventName(event),
+      properties: postHogProperties(properties)
     })
     forwardToRenderer(event, properties)
     return true
@@ -556,8 +561,7 @@ export function initTelemetry(opts: InitOptions): void {
     app_env: opts.appEnv,
     is_packaged: opts.isPackaged,
     platform: process.platform,
-    arch: process.arch,
-    client: 'desktop'
+    arch: process.arch
   }
 
   const e2ePort =
@@ -1091,10 +1095,10 @@ function deliverEvent(
   timestamp: Date | null
 ): boolean {
   try {
-    const merged = enforcePersonProcessingPolicy({ ...defaultEventProperties, ...properties })
+    const merged = postHogProperties(properties)
     client!.capture({
       distinctId: distinctId!,
-      event,
+      event: postHogEventName(event),
       properties: scrubProperties(merged),
       ...(timestamp ? { timestamp } : {})
     })
@@ -1158,7 +1162,7 @@ export async function sendSurveyResponse(properties: TelemetryContext): Promise<
   if (!canEmit() || !surveyDistinctId) return false
   if (!_checkRateLimit(SURVEY_SENT_EVENT)) return false
   if (firebaseWritesQuarantined()) return false
-  const merged = enforcePersonProcessingPolicy({ ...defaultEventProperties, ...properties })
+  const merged = postHogProperties(properties)
   const scrubbed = scrubProperties(merged)
   _recordCapturedEvent(SURVEY_SENT_EVENT)
   const send = surveySendQueue.then(() =>
@@ -1299,9 +1303,7 @@ function deliverException(error: unknown, properties: TelemetryContext, forward:
       client!.captureException(
         safeError,
         distinctId!,
-        normalizeExceptionContext(
-          enforcePersonProcessingPolicy({ ...defaultEventProperties, ...properties })
-        ) as TelemetryContext
+        normalizeExceptionContext(postHogProperties(properties)) as TelemetryContext
       )
     }
     if (forward) forwardExceptionToRenderer(properties, safeError)

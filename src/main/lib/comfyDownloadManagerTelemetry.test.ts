@@ -60,11 +60,11 @@ let requestPaths: string[]
 const content = Buffer.from('model weights')
 
 function events(): typeof captured {
-  return captured.filter(({ event }) => event.startsWith('comfy.desktop.model_download.'))
+  return captured.filter(({ event }) => event.startsWith('comfy.platform.model_download.'))
 }
 
 function eventNames(): string[] {
-  return events().map(({ event }) => event.replace('comfy.desktop.model_download.', ''))
+  return events().map(({ event }) => event.replace('comfy.platform.model_download.', ''))
 }
 
 function options(
@@ -223,10 +223,10 @@ describe('model download events through the real manager and transfer', () => {
           .filter(({ properties }) => properties.installation_id === buildId)
           .map(({ event }) => event)
       ).toEqual([
-        'comfy.desktop.install.completed',
-        'comfy.desktop.model_download.started',
-        'comfy.desktop.model_download.result',
-        'comfy.desktop.execution.first_completed'
+        'comfy.platform.install.completed',
+        'comfy.platform.model_download.started',
+        'comfy.platform.model_download.result',
+        'comfy.platform.execution.first_completed'
       ])
     )
   })
@@ -263,7 +263,7 @@ describe('model download events through the real manager and transfer', () => {
     )
     await vi.waitFor(() =>
       expect(captured.map(({ event }) => event)).toContain(
-        'comfy.desktop.execution.first_completed'
+        'comfy.platform.execution.first_completed'
       )
     )
     expect(manager.resumeModelDownload(first.id)).toBe(true)

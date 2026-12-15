@@ -456,12 +456,26 @@ describe('telemetry.bucketError', () => {
 })
 
 describe('telemetry default event properties', () => {
+  it('sends each action once with the Desktop client and preserves unrelated event names', () => {
+    setupTelemetry({ bind: 'id' })
+    captured.length = 0
+    telemetry.capture('comfy.desktop.apps.app_opened', { app_id: 'video', client: 'web' })
+    telemetry.capture('comfy.desktop.session.started')
+    telemetry.capture('app:user_logged_in')
+    expect(captured.map(({ event }) => event)).toEqual([
+      'comfy.platform.apps.app_opened',
+      'comfy.platform.session.started',
+      'app:user_logged_in'
+    ])
+    expect(captured[0]?.properties).toMatchObject({ app_id: 'video', client: 'desktop' })
+  })
+
   it('carries sac_state on session.started when read before binding, as boot does', () => {
     setupTelemetry({ bind: null })
     telemetry.setSmartAppControlState('on')
     bindTestAnonymous('boot-id')
 
-    const started = captured.find((c) => c.event === 'comfy.desktop.session.started')
+    const started = captured.find((c) => c.event === 'comfy.platform.session.started')
     expect(started?.properties).toMatchObject({ sac_state: 'on' })
   })
 
@@ -477,7 +491,7 @@ describe('telemetry default event properties', () => {
     telemetry.setConsentState('granted')
     bindTestAnonymous('boot-id')
 
-    const started = captured.filter((c) => c.event === 'comfy.desktop.session.started')
+    const started = captured.filter((c) => c.event === 'comfy.platform.session.started')
     expect(started).toHaveLength(1)
     expect(started[0]?.properties).toMatchObject({ prior_session_unclean: true })
   })
@@ -774,7 +788,7 @@ describe('telemetry PostHog client options', () => {
       apiKey: 'phc_desktop_e2e',
       options: { host: 'http://127.0.0.1:4321' }
     })
-    expect(captured.some((call) => call.event === 'comfy.desktop.sidebar.page_opened')).toBe(true)
+    expect(captured.some((call) => call.event === 'comfy.platform.sidebar.page_opened')).toBe(true)
   })
 
   it.each([
@@ -797,7 +811,7 @@ describe('telemetry PostHog client options', () => {
 
     telemetry.capture('comfy.desktop.sidebar.page_opened', { from_page: 'home', page: 'apps' })
 
-    expect(captured.some((call) => call.event === 'comfy.desktop.sidebar.page_opened')).toBe(false)
+    expect(captured.some((call) => call.event === 'comfy.platform.sidebar.page_opened')).toBe(false)
   })
 
   it('ignores the E2E collector port in packaged builds', () => {
@@ -1441,7 +1455,7 @@ describe('telemetry late ops-flag results', () => {
 })
 
 describe('telemetry late ops-flag reporting', () => {
-  const EVENT = 'comfy.desktop.ops_flag.late_result'
+  const EVENT = 'comfy.platform.ops_flag.late_result'
 
   function lateEvents(): CapturedCall[] {
     return captured.filter((call) => call.event === EVENT)
@@ -1613,7 +1627,7 @@ describe('telemetry late ops-flag reporting', () => {
 })
 
 describe('late ops-flag results reaching real persistence', () => {
-  const EVENT = 'comfy.desktop.ops_flag.late_result'
+  const EVENT = 'comfy.platform.ops_flag.late_result'
   const KEY = 'grant-flag'
 
   function flagsFilePath(): string {
@@ -1720,7 +1734,7 @@ describe('telemetry.captureInstallCompleted', () => {
       express: true
     })
 
-    const completed = captured.filter((c) => c.event === 'comfy.desktop.install.completed')
+    const completed = captured.filter((c) => c.event === 'comfy.platform.install.completed')
     expect(completed).toHaveLength(1)
     expect(completed[0]!.properties).toMatchObject({
       installation_id: 'install-xyz',
@@ -1736,7 +1750,7 @@ describe('telemetry.captureInstallCompleted', () => {
       express: false
     })
 
-    expect(captured.find((c) => c.event === 'comfy.desktop.person.set')).toBeUndefined()
+    expect(captured.find((c) => c.event === 'comfy.platform.person.set')).toBeUndefined()
     telemetry.applyFirebaseUserConsensus('firebase-user')
     expect(identifies.at(-1)?.properties?.$set_once).toHaveProperty(
       'first_local_install_completed_at'
@@ -1750,7 +1764,7 @@ describe('telemetry.captureInstallCompleted', () => {
     ['migrate', false]
   ] as const)('carries method=%s / express=%s for each install path', (method, express) => {
     telemetry.captureInstallCompleted({ installationId: 'i1', method, express })
-    const completed = captured.filter((c) => c.event === 'comfy.desktop.install.completed')
+    const completed = captured.filter((c) => c.event === 'comfy.platform.install.completed')
     expect(completed).toHaveLength(1)
     expect(completed[0]!.properties).toMatchObject({ method, express })
   })
@@ -1761,7 +1775,7 @@ describe('telemetry.captureInstallCompleted', () => {
       boot_id: 'boot-1',
       boot_time_ms: 1234
     })
-    expect(captured.map((c) => c.event)).toEqual(['comfy.desktop.comfyui.boot_completed'])
+    expect(captured.map((c) => c.event)).toEqual(['comfy.platform.comfyui.boot_completed'])
     expect(captured[0]!.properties).toMatchObject({
       installation_id: 'install-xyz',
       boot_id: 'boot-1',
@@ -1771,8 +1785,8 @@ describe('telemetry.captureInstallCompleted', () => {
 
   it('does NOT fire on boot — boot_started is a distinct, separately-emitted event', () => {
     telemetry.capture('comfy.desktop.comfyui.boot_started', { installation_id: 'install-xyz' })
-    expect(captured.map((c) => c.event)).toEqual(['comfy.desktop.comfyui.boot_started'])
-    expect(captured.some((c) => c.event === 'comfy.desktop.install.completed')).toBe(false)
+    expect(captured.map((c) => c.event)).toEqual(['comfy.platform.comfyui.boot_started'])
+    expect(captured.some((c) => c.event === 'comfy.platform.install.completed')).toBe(false)
   })
 
   it('is consent-gated: no install.completed when consent is not granted', () => {
@@ -1821,14 +1835,14 @@ describe('telemetry health denominators and startup events', () => {
 
   it('sends a staged startup event to PostHog and Datadog once identity is bound', () => {
     telemetry.stageStartupEvent('comfy.desktop.app.unclean_exit', { previous_run_age_s: 60 })
-    expect(captured.some((c) => c.event === 'comfy.desktop.app.unclean_exit')).toBe(false)
+    expect(captured.some((c) => c.event === 'comfy.platform.app.unclean_exit')).toBe(false)
 
     bindTestAnonymous('startup-id')
     const target = makeStubWebContents()
     registerReadyRelayTarget(target.wc)
 
     expect(
-      captured.find((c) => c.event === 'comfy.desktop.app.unclean_exit')?.properties
+      captured.find((c) => c.event === 'comfy.platform.app.unclean_exit')?.properties
     ).toMatchObject({ previous_run_age_s: 60 })
     expect(
       target.sends.some(
@@ -1841,11 +1855,11 @@ describe('telemetry health denominators and startup events', () => {
     telemetry.setConsentState('undecided')
     bindTestAnonymous('undecided-id')
     telemetry.stageStartupEvent('comfy.desktop.app.crash_dumps_found', { crash_dump_count: 2 })
-    expect(captured.some((c) => c.event === 'comfy.desktop.app.crash_dumps_found')).toBe(false)
+    expect(captured.some((c) => c.event === 'comfy.platform.app.crash_dumps_found')).toBe(false)
 
     telemetry.setConsentState('granted')
 
-    expect(captured.filter((c) => c.event === 'comfy.desktop.app.crash_dumps_found')).toHaveLength(
+    expect(captured.filter((c) => c.event === 'comfy.platform.app.crash_dumps_found')).toHaveLength(
       1
     )
   })
@@ -1858,7 +1872,7 @@ describe('telemetry health denominators and startup events', () => {
     telemetry.setConsentState('denied')
     telemetry.setConsentState('granted')
 
-    expect(captured.some((c) => c.event === 'comfy.desktop.app.unclean_exit')).toBe(false)
+    expect(captured.some((c) => c.event === 'comfy.platform.app.unclean_exit')).toBe(false)
   })
 
   it('does not stage a startup event after consent is denied', () => {
@@ -1867,7 +1881,7 @@ describe('telemetry health denominators and startup events', () => {
     telemetry.setConsentState('granted')
     bindTestAnonymous('late-id')
 
-    expect(captured.some((c) => c.event === 'comfy.desktop.app.unclean_exit')).toBe(false)
+    expect(captured.some((c) => c.event === 'comfy.platform.app.unclean_exit')).toBe(false)
   })
 })
 
@@ -2036,7 +2050,7 @@ describe('telemetry consent state (3-state)', () => {
     telemetry.capture('comfy.desktop.first_use.consent_decision', { accepted: false })
 
     const events = captured.map((c) => c.event)
-    expect(events).toEqual(['comfy.desktop.first_use.consent_decision'])
+    expect(events).toEqual(['comfy.platform.first_use.consent_decision'])
   })
 
   it('denied suppresses everything EXCEPT the consent_decision allow-list entry', () => {
@@ -2050,7 +2064,7 @@ describe('telemetry consent state (3-state)', () => {
       telemetry_enabled: false
     })
 
-    expect(captured.map((c) => c.event)).toEqual(['comfy.desktop.first_use.consent_decision'])
+    expect(captured.map((c) => c.event)).toEqual(['comfy.platform.first_use.consent_decision'])
     expect(captured[0]?.properties).toMatchObject({
       decision: 'decline',
       telemetry_enabled: false
@@ -2066,8 +2080,8 @@ describe('telemetry consent state (3-state)', () => {
     telemetry.setConsentState('granted')
 
     const events = captured.map((c) => c.event)
-    expect(events).toContain('comfy.desktop.session.started')
-    expect(captured.find((c) => c.event === 'comfy.desktop.session.started')?.distinctId).toBe(
+    expect(events).toContain('comfy.platform.session.started')
+    expect(captured.find((c) => c.event === 'comfy.platform.session.started')?.distinctId).toBe(
       'deferred-id'
     )
   })
@@ -2117,7 +2131,7 @@ describe('telemetry consent state (3-state)', () => {
     telemetry.setConsentState('granted')
     telemetry.applyFirebaseUserConsensus('firebase-user')
 
-    expect(captured.some((call) => call.event === 'comfy.desktop.app.first_launch')).toBe(false)
+    expect(captured.some((call) => call.event === 'comfy.platform.app.first_launch')).toBe(false)
     expect(identifies.at(-1)?.properties?.$set).not.toHaveProperty('plan')
     expect(identifies.at(-1)?.properties?.$set).not.toHaveProperty('locale')
     expect(identifies.at(-1)?.properties?.$set_once).toBeUndefined()
@@ -2214,7 +2228,7 @@ describe('telemetry.sendSurveyResponse', () => {
 
     expect(await telemetry.sendSurveyResponse(surveyAnswer('One more'))).toBe(false)
     expect(captured.filter((c) => c.event === 'survey sent')).toHaveLength(60)
-    expect(captured.map((c) => c.event)).not.toContain('comfy.desktop.telemetry.rate_limited')
+    expect(captured.map((c) => c.event)).not.toContain('comfy.platform.telemetry.rate_limited')
   })
 
   it('returns false and sends nothing while the signed-in identity is being confirmed', async () => {
@@ -2369,7 +2383,7 @@ it('holds repeated quit requests until telemetry finishes draining', async () =>
 
   beforeQuit(resumedQuit)
   expect(resumedQuit.preventDefault).not.toHaveBeenCalled()
-  expect(captured.filter(({ event }) => event === 'comfy.desktop.session.ended')).toHaveLength(1)
+  expect(captured.filter(({ event }) => event === 'comfy.platform.session.ended')).toHaveLength(1)
 })
 
 describe('telemetry pre-consent person properties', () => {
@@ -2417,7 +2431,7 @@ describe('telemetry.captureFirstLaunch (deferred once-ever event)', () => {
 
     telemetry.setConsentState('granted')
 
-    const ev = captured.find((c) => c.event === 'comfy.desktop.app.first_launch')
+    const ev = captured.find((c) => c.event === 'comfy.platform.app.first_launch')
     expect(ev?.distinctId).toBe('install-id')
     expect(ev?.properties).toMatchObject({ id_class: 'machine_derived', locale: 'en' })
   })
@@ -2429,7 +2443,7 @@ describe('telemetry.captureFirstLaunch (deferred once-ever event)', () => {
 
     telemetry.captureFirstLaunch({ id_class: 'random_uuid', locale: 'fr' })
 
-    const ev = captured.find((c) => c.event === 'comfy.desktop.app.first_launch')
+    const ev = captured.find((c) => c.event === 'comfy.platform.app.first_launch')
     expect(ev?.properties).toMatchObject({ id_class: 'random_uuid', locale: 'fr' })
   })
 })
@@ -2475,7 +2489,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
     telemetry.applyFirebaseAnonymousConsensus()
 
     expect(anonymousIdentityMock.index).toBe(0)
-    expect(captured.find((c) => c.event === 'comfy.desktop.person.set')).toBeUndefined()
+    expect(captured.find((c) => c.event === 'comfy.platform.person.set')).toBeUndefined()
 
     telemetry.applyFirebaseUserConsensus('user-123')
 
@@ -2553,7 +2567,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
     expect(captured).toHaveLength(1)
     expect(captured[0]).toMatchObject({
       distinctId: 'user-123',
-      event: 'comfy.desktop.person.set',
+      event: 'comfy.platform.person.set',
       properties: { $set: { plan: 'pro' } }
     })
   })
@@ -2566,7 +2580,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
     telemetry.applyFirebaseAnonymousConsensus()
 
     expect(identifies).toHaveLength(0)
-    const personSet = captured.find((c) => c.event === 'comfy.desktop.person.set')
+    const personSet = captured.find((c) => c.event === 'comfy.platform.person.set')
     expect(personSet?.distinctId).toBe('user-123')
     expect((personSet?.properties as { $set?: Record<string, unknown> })?.$set).toEqual({
       is_authenticated: false
@@ -2604,7 +2618,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
     expect(captured.every((call) => call.distinctId === 'user-123')).toBe(true)
     expect(captured.at(-1)).toMatchObject({
       distinctId: 'user-123',
-      event: 'comfy.desktop.person.set',
+      event: 'comfy.platform.person.set',
       properties: { $set: { plan: 'pro' } }
     })
     telemetry.capture('resolved.event')
@@ -2652,7 +2666,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
     await telemetry.shutdown('quit')
 
     expect(captured.map((call) => call.event)).toContain('before.quit')
-    const ended = captured.find((call) => call.event === 'comfy.desktop.session.ended')
+    const ended = captured.find((call) => call.event === 'comfy.platform.session.ended')
     expect(ended?.distinctId).toBe('user-123')
   })
 
@@ -2663,7 +2677,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
     await telemetry.shutdown('quit')
 
     expect(
-      captured.filter((call) => call.event === 'comfy.desktop.identity.login_attributed')
+      captured.filter((call) => call.event === 'comfy.platform.identity.login_attributed')
     ).toEqual([
       expect.objectContaining({
         properties: expect.objectContaining({ via: 'desktop_login_code' })
@@ -2680,9 +2694,9 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
     await telemetry.shutdown('quit')
 
     expect(
-      captured.filter((call) => call.event === 'comfy.desktop.identity.login_attributed')
+      captured.filter((call) => call.event === 'comfy.platform.identity.login_attributed')
     ).toHaveLength(0)
-    const ended = captured.find((call) => call.event === 'comfy.desktop.session.ended')
+    const ended = captured.find((call) => call.event === 'comfy.platform.session.ended')
     expect(ended?.distinctId).toBe('user-a')
   })
 
@@ -2700,7 +2714,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
 
     expect(captured.filter((call) => call.event === 'burst.event')).toHaveLength(60)
     expect(
-      captured.filter((call) => call.event === 'comfy.desktop.telemetry.rate_limited')
+      captured.filter((call) => call.event === 'comfy.platform.telemetry.rate_limited')
     ).toHaveLength(0)
     expect(captured.find((call) => call.event === 'burst.event')?.timestamp).toBeInstanceOf(Date)
   })
@@ -2717,7 +2731,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
 
     telemetry.applyFirebaseUserConsensus('user-123')
 
-    expect(captured.map((call) => call.event)).toContain('comfy.desktop.execution.error')
+    expect(captured.map((call) => call.event)).toContain('comfy.platform.execution.error')
     expect(sends).toHaveLength(1)
   })
 
@@ -2749,7 +2763,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
 
     telemetry.applyFirebaseAnonymousConsensus()
 
-    const sets = captured.filter((call) => call.event === 'comfy.desktop.person.set')
+    const sets = captured.filter((call) => call.event === 'comfy.platform.person.set')
     expect(sets[0]).toMatchObject({
       distinctId: 'user-123',
       properties: { $set_once: { first_local_install_completed_at: 't1' } }
@@ -2778,7 +2792,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
 
     expect(identifies).toHaveLength(0)
     expect(
-      captured.filter((call) => call.event === 'comfy.desktop.identity.login_attributed')
+      captured.filter((call) => call.event === 'comfy.platform.identity.login_attributed')
     ).toEqual([
       expect.objectContaining({
         distinctId: 'user-123',
@@ -2802,7 +2816,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
       properties: { $anon_distinct_id: 'anonymous-next-1' }
     })
     expect(
-      captured.filter((call) => call.event === 'comfy.desktop.identity.login_attributed')
+      captured.filter((call) => call.event === 'comfy.platform.identity.login_attributed')
     ).toEqual([
       expect.objectContaining({
         distinctId: 'user-b',
@@ -2820,7 +2834,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
     telemetry.applyFirebaseUserConsensus('user-b')
 
     expect(
-      captured.filter((call) => call.event === 'comfy.desktop.identity.login_attributed')
+      captured.filter((call) => call.event === 'comfy.platform.identity.login_attributed')
     ).toHaveLength(0)
   })
 
@@ -2830,7 +2844,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
     telemetry.applyFirebaseUserConsensus('user-a')
 
     expect(
-      captured.filter((call) => call.event === 'comfy.desktop.identity.login_attributed')
+      captured.filter((call) => call.event === 'comfy.platform.identity.login_attributed')
     ).toHaveLength(0)
   })
 
@@ -2854,7 +2868,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
     telemetry.applyFirebasePendingConsensus()
     telemetry.applyFirebaseAnonymousConsensus()
 
-    const personSet = captured.find((call) => call.event === 'comfy.desktop.person.set')
+    const personSet = captured.find((call) => call.event === 'comfy.platform.person.set')
     expect(personSet).toMatchObject({
       distinctId: 'user-123',
       properties: { $set: { is_authenticated: false } }
@@ -2906,7 +2920,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
     })
     expect(
       captured.find(
-        (call) => call.event === 'comfy.desktop.person.set' && call.distinctId === 'user-123'
+        (call) => call.event === 'comfy.platform.person.set' && call.distinctId === 'user-123'
       )
     ).toBeDefined()
 
@@ -3122,7 +3136,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(dropped[0]!.data).toMatchObject({
       context: { dropped_count: 5, buffer_cap: telemetry.RELAY_BUFFER_CAP }
     })
-    expect(captured.map((call) => call.event)).toContain('comfy.desktop.telemetry.relay_dropped')
+    expect(captured.map((call) => call.event)).toContain('comfy.platform.telemetry.relay_dropped')
   })
 
   it('never lets a new signal overtake older held ones after a failed send', () => {
@@ -3167,7 +3181,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
       )
     expect(droppedSends()).toHaveLength(0)
     expect(captured.map((call) => call.event)).not.toContain(
-      'comfy.desktop.telemetry.relay_dropped'
+      'comfy.platform.telemetry.relay_dropped'
     )
 
     telemetry.releaseFirebasePendingConsensus()
@@ -3179,7 +3193,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
       context: { dropped_count: 3, buffer_cap: telemetry.RELAY_BUFFER_CAP }
     })
     expect(
-      captured.filter((call) => call.event === 'comfy.desktop.telemetry.relay_dropped')
+      captured.filter((call) => call.event === 'comfy.platform.telemetry.relay_dropped')
     ).toHaveLength(1)
   })
 
@@ -3581,7 +3595,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
     telemetry.emit('comfy.desktop.execution.error', { variant: 'standalone' })
 
-    expect(captured.map((c) => c.event)).toEqual(['comfy.desktop.execution.error'])
+    expect(captured.map((c) => c.event)).toEqual(['comfy.platform.execution.error'])
     expect(captured[0]!.properties).toMatchObject({ variant: 'standalone' })
     expect(a.sends).toHaveLength(1)
     expect(a.sends[0]).toMatchObject({
@@ -3613,7 +3627,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
   it('forwards with no relay targets is a no-op (event still captured by PostHog Node)', () => {
     expect(telemetry._telemetryRelayTargetCount()).toBe(0)
     telemetry.emit('comfy.desktop.execution.error', {})
-    expect(captured.map((c) => c.event)).toEqual(['comfy.desktop.execution.error'])
+    expect(captured.map((c) => c.event)).toEqual(['comfy.platform.execution.error'])
   })
 
   it('skips forwarding for events NOT in the Datadog mirror allow-list (provider split)', () => {
@@ -3622,7 +3636,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
     telemetry.emit('comfy.desktop.install.flow.opened', { variant: 'standalone' })
 
-    expect(captured.map((c) => c.event)).toEqual(['comfy.desktop.install.flow.opened'])
+    expect(captured.map((c) => c.event)).toEqual(['comfy.platform.install.flow.opened'])
     expect(a.sends).toHaveLength(0)
   })
 
@@ -3792,8 +3806,8 @@ describe('telemetry SDK-level volume guards', () => {
     for (let i = 0; i < 100; i++) {
       telemetry.capture('comfy.desktop.test.event', { i })
     }
-    const product = captured.filter((c) => c.event === 'comfy.desktop.test.event')
-    const warnings = captured.filter((c) => c.event === 'comfy.desktop.telemetry.rate_limited')
+    const product = captured.filter((c) => c.event === 'comfy.platform.test.event')
+    const warnings = captured.filter((c) => c.event === 'comfy.platform.telemetry.rate_limited')
     expect(product).toHaveLength(60)
     expect(warnings).toHaveLength(1)
     expect(warnings[0]?.properties).toMatchObject({
@@ -3813,8 +3827,8 @@ describe('telemetry SDK-level volume guards', () => {
     }
     expect(telemetry.capture('comfy.desktop.test.event', { attempt: 61 })).toBe(false)
 
-    const product = captured.filter((c) => c.event === 'comfy.desktop.test.event')
-    const warnings = captured.filter((c) => c.event === 'comfy.desktop.telemetry.rate_limited')
+    const product = captured.filter((c) => c.event === 'comfy.platform.test.event')
+    const warnings = captured.filter((c) => c.event === 'comfy.platform.telemetry.rate_limited')
     expect(product).toHaveLength(60)
     expect(warnings).toHaveLength(1)
   })
@@ -3823,7 +3837,7 @@ describe('telemetry SDK-level volume guards', () => {
     for (let i = 0; i < 200; i++) {
       telemetry.capture('comfy.desktop.test.event', { i })
     }
-    const warnings = captured.filter((c) => c.event === 'comfy.desktop.telemetry.rate_limited')
+    const warnings = captured.filter((c) => c.event === 'comfy.platform.telemetry.rate_limited')
     expect(warnings).toHaveLength(1)
   })
 
@@ -3832,8 +3846,8 @@ describe('telemetry SDK-level volume guards', () => {
       telemetry.capture('comfy.desktop.test.a', { i })
       telemetry.capture('comfy.desktop.test.b', { i })
     }
-    const a = captured.filter((c) => c.event === 'comfy.desktop.test.a')
-    const b = captured.filter((c) => c.event === 'comfy.desktop.test.b')
+    const a = captured.filter((c) => c.event === 'comfy.platform.test.a')
+    const b = captured.filter((c) => c.event === 'comfy.platform.test.b')
     expect(a).toHaveLength(60)
     expect(b).toHaveLength(60)
   })
@@ -3842,9 +3856,9 @@ describe('telemetry SDK-level volume guards', () => {
     for (let i = 0; i < 200; i++) {
       telemetry.capture('comfy.desktop.execution.error', { i })
     }
-    const errors = captured.filter((c) => c.event === 'comfy.desktop.execution.error')
+    const errors = captured.filter((c) => c.event === 'comfy.platform.execution.error')
     expect(errors).toHaveLength(200)
-    const warnings = captured.filter((c) => c.event === 'comfy.desktop.telemetry.rate_limited')
+    const warnings = captured.filter((c) => c.event === 'comfy.platform.telemetry.rate_limited')
     expect(warnings).toHaveLength(0)
   })
 
@@ -3852,7 +3866,7 @@ describe('telemetry SDK-level volume guards', () => {
     for (let i = 0; i < 200; i++) {
       telemetry.capture('comfy.desktop.telemetry.rate_limited', { i })
     }
-    const selfEvents = captured.filter((c) => c.event === 'comfy.desktop.telemetry.rate_limited')
+    const selfEvents = captured.filter((c) => c.event === 'comfy.platform.telemetry.rate_limited')
     expect(selfEvents).toHaveLength(200)
   })
 
@@ -3861,10 +3875,10 @@ describe('telemetry SDK-level volume guards', () => {
       telemetry.capture('comfy.desktop.execution.error', { i })
     }
     const productEvents = captured.filter(
-      (c) => c.event !== 'comfy.desktop.telemetry.session_cap_hit'
+      (c) => c.event !== 'comfy.platform.telemetry.session_cap_hit'
     )
     const sessionCapWarnings = captured.filter(
-      (c) => c.event === 'comfy.desktop.telemetry.session_cap_hit'
+      (c) => c.event === 'comfy.platform.telemetry.session_cap_hit'
     )
     expect(productEvents).toHaveLength(5000)
     expect(sessionCapWarnings).toHaveLength(1)
@@ -3883,7 +3897,7 @@ describe('telemetry SDK-level volume guards', () => {
     expect(exceptions).toHaveLength(1)
     expect((exceptions[0]!.error as Error).message).toBe('accepted')
     expect(
-      captured.filter((c) => c.event === 'comfy.desktop.telemetry.session_cap_hit')
+      captured.filter((c) => c.event === 'comfy.platform.telemetry.session_cap_hit')
     ).toHaveLength(1)
   })
 
@@ -3898,7 +3912,7 @@ describe('telemetry SDK-level volume guards', () => {
     expect(accepted.filter(Boolean)).toHaveLength(telemetry.EXCEPTION_REPEAT_CAP)
     expect(exceptions).toHaveLength(telemetry.EXCEPTION_REPEAT_CAP)
     const warnings = captured.filter(
-      (c) => c.event === 'comfy.desktop.telemetry.exception_repeats_capped'
+      (c) => c.event === 'comfy.platform.telemetry.exception_repeats_capped'
     )
     expect(warnings).toHaveLength(1)
     expect(warnings[0]?.properties).toMatchObject({
