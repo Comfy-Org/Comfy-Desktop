@@ -385,7 +385,7 @@ describe('registerDevPlatformHandlers', () => {
     ],
     [
       'console',
-      'https://platform.comfy.org/?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=sidebar_comfy_console'
+      'https://platform.comfy.org/profile/home?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=sidebar_comfy_console'
     ],
     [
       'apiKeys',

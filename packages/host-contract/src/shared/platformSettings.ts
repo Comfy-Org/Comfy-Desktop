@@ -3,7 +3,7 @@ export const PLATFORM_SETTINGS_PATHS = {
   people: '/settings/people',
   billing: '/settings/billing',
   plans: '/settings/billing/plans',
-  console: '/',
+  console: '/profile/home',
   apiKeys: '/profile/api-keys'
 } as const
 
