@@ -63,6 +63,14 @@ class PrepareTest(unittest.TestCase):
         for ref in ["heads/release/1.4.0", "tags/v1.4.0", "tags/v1.4.0-rc.1"]:
             self.execute(api + preflight, False, REFS=json.dumps([{"ref": "refs/" + ref}]))
 
+    def test_dependency_bump_requires_manual_dispatch(self):
+        events = subprocess.check_output([
+            "ruby", "-ryaml", "-rjson", "-e",
+            'puts YAML.load_file(ARGV[0]).fetch(true).keys.to_json',
+            workflows / "update-shell-ui.yml",
+        ], text=True)
+        self.assertEqual(json.loads(events), ["workflow_dispatch"])
+
     def test_open_bump_blocks_preparation_and_pin_until_resolved(self):
         for workflow, job in [("prepare-release", "prepare"), ("desktop-shell-cut", "pin")]:
             guard = step(workflow, job, "Check for a pending shell-ui update")
