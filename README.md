@@ -182,7 +182,7 @@ Preparation requires a stable `X.Y.Z` version in `package.json` on `main`. If `m
 [Update shell-ui dependency](../../actions/workflows/update-shell-ui.yml) runs only on manual dispatch. Merge or close any open `bot/update-shell-ui` PR before preparation. Avoid manual updates until the release branch exists.
 
 1. Run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) from `main` with the target version, for example `1.4.0`. This requests a renderer for the selected Desktop commit. Leave the release branch uncreated.
-2. Approve the final renderer source. The bot merges after required checks pass. Compatibility checks and npm publication must succeed before the bot opens a shell-ui pin PR against Desktop `main`.
+2. Review and merge the renderer approval PR. Compatibility checks and npm publication must succeed before the bot opens a shell-ui pin PR against Desktop `main`.
 3. Review the pin, lockfile and `.github/desktop-releases/1.4.0.json`. Once checks and required approvals pass, the bot queues the PR. Merging it creates `release/1.4.0` at the merged commit and requests the `1.4.0-rc.1` version PR, even if `main` still reports `1.2.5`.
 4. The bot checks the generated RC notes and version, waits for CI and merges the RC PR to start the build. QA validates the packaged candidate. The DRI decides whether to request stable promotion on that branch.
 
