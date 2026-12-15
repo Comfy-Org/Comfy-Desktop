@@ -175,12 +175,25 @@ The videos land in `test-results/videos/` at 1280x800. Playwright writes one `.w
 
 Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
-**Cut a release branch**
+**Prepare a new release**
+
+Preparation requires a stable `X.Y.Z` version in `package.json` on `main`. If `main` contains an RC, preparation stops before requesting a renderer. Choose a target newer than the stable version.
+
+Merge or close any open `bot/update-shell-ui` PR before starting. If one opens during renderer approval, resolve it and rerun the failed Desktop pin job. If another update opens while the pin PR is under review, resolve it and recheck the pin and lockfile before merging.
+
+1. Run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) from `main` with the target version, for example `1.4.0`. This requests a renderer for the selected Desktop commit. Leave the release branch uncreated.
+2. Review and merge the renderer approval PR. Compatibility checks and npm publication must succeed before the bot opens a shell-ui pin PR against Desktop `main`.
+3. Check the pin, lockfile and `.github/desktop-releases/1.4.0.json`. Merging that PR creates `release/1.4.0` at the merged commit and requests the `1.4.0-rc.1` version PR, even if `main` still reports `1.2.5`.
+4. Verify the version and base before merging the RC PR. Smoke-test the build before requesting a stable version on the same branch.
+
+If the RC request fails after branch creation, rerun the failed `cut` job in the **Prepare Desktop release** run triggered by the push to `main`. It reuses the branch only if it still points to the pin commit. A new manual run rejects an existing branch. If the branch has advanced, inspect the current version and open PRs before proceeding. Leave `prepared_sha` empty for manual Version Bump runs.
+
+**Legacy branch-first releases**
 
 1. Run [Cut Desktop release branch](../../actions/workflows/cut-release-branch.yml) from `main`. Enter the target version, for example `1.3.0`. The workflow creates `release/1.3.0` at the commit selected when the run started. It cannot overwrite an existing branch.
 2. Follow [Desktop release branch shell-ui](../../actions/workflows/desktop-shell-cut.yml). Review and merge the renderer approval PR, then merge the generated shell-ui dependency PR on the Desktop release branch.
 
-**Build a release**
+**Manual version bumps**
 
 Version Bump reads `package.json` on the target branch. Cutting a branch copies the version from `main`. Releasing from that branch leaves `main` unchanged.
 
