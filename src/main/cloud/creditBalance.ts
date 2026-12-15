@@ -1,4 +1,8 @@
-import type { CreditBalanceState } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type {
+  CreditBalanceState,
+  CreditBreakdown
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { creditBreakdownOf } from '@comfyorg/desktop-host-contract/src/shared/creditBreakdown'
 import { CLOUD_CONFIG } from './config'
 
 export const CREDIT_BALANCE_MIN_INTERVAL_MS = 30_000
@@ -50,19 +54,43 @@ export class CreditBalance {
   }
 
   private isStale(): boolean {
+    if (this.state.status === 'error') return true
     return Date.now() - this.lastFetchAt >= CREDIT_BALANCE_MIN_INTERVAL_MS
   }
 
-  private async fetchCents(accessToken: string): Promise<number> {
-    const res = await fetch(`${CLOUD_CONFIG.apiBase}/billing/balance`, {
+  private async getCloud(path: string, accessToken: string): Promise<Response> {
+    const res = await fetch(`${CLOUD_CONFIG.apiBase}/${path}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.timeout(15_000)
     })
     if (res.status === 401) this.session.rejectAccessToken(accessToken)
+    return res
+  }
+
+  private async readOptional(path: string, accessToken: string): Promise<unknown> {
+    const res = await this.getCloud(path, accessToken).catch(() => null)
+    return res?.ok ? res.json().catch(() => null) : null
+  }
+
+  private async readBalance(accessToken: string): Promise<{ res: Response; body: unknown }> {
+    const res = await this.getCloud('billing/balance', accessToken)
     if (res.status === 403) throw new BalanceRestrictedError()
-    const cents = res.ok ? balanceCentsOf(await res.json().catch(() => null)) : null
+    const body: unknown = res.ok ? await res.json().catch(() => null) : null
+    return { res, body }
+  }
+
+  private async fetchReady(
+    accessToken: string
+  ): Promise<{ cents: number; breakdown?: CreditBreakdown }> {
+    const [{ res, body }, status, features] = await Promise.all([
+      this.readBalance(accessToken),
+      this.readOptional('billing/status', accessToken),
+      this.readOptional('features', accessToken)
+    ])
+    const cents = balanceCentsOf(body)
     if (cents === null) throw new Error(`Credit balance unreadable: HTTP ${res.status}`)
-    return cents
+    const breakdown = creditBreakdownOf(body, status, features)
+    return breakdown ? { cents, breakdown } : { cents }
   }
 
   private async fetchOnce(): Promise<void> {
@@ -71,7 +99,7 @@ export class CreditBalance {
     try {
       const token = await this.session.getAccessToken()
       if (!token) throw new Error('No Cloud access token')
-      next = { status: 'ready', cents: await this.fetchCents(token) }
+      next = { status: 'ready', ...(await this.fetchReady(token)) }
     } catch (error) {
       if (error instanceof BalanceRestrictedError) next = { status: 'restricted' }
       else

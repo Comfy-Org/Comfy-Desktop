@@ -207,10 +207,30 @@ export interface VersionStatsValue {
 
 export type CloudUserTier = 'free' | 'paid' | 'unknown'
 
+export interface PlanCredits {
+  tier: string
+  cents: number
+  poolCredits: number | null
+  refillsAt: string | null
+  inactive?: boolean
+}
+
+export interface FreeRuns {
+  left: number
+  total: number
+}
+
+export interface CreditBreakdown {
+  plan: PlanCredits | null
+  topUpCents: number
+  freeRuns?: FreeRuns
+  planTier?: string
+}
+
 export type CreditBalanceState =
   | { status: 'signed_out' }
   | { status: 'loading' }
-  | { status: 'ready'; cents: number }
+  | { status: 'ready'; cents: number; breakdown?: CreditBreakdown }
   | { status: 'restricted' }
   | { status: 'error' }
 
