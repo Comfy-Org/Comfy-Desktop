@@ -103,6 +103,15 @@ describe('CreditBalance', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
+  it('reads again at once after a failed read, so Try again works', async () => {
+    fetchMock.mockResolvedValueOnce(balanceReply({}, 500))
+    const { balance } = setup()
+
+    await expect(balance.refresh()).resolves.toEqual({ status: 'error' })
+    await expect(balance.refresh()).resolves.toEqual({ status: 'ready', cents: 500 })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it('shares one fetch between callers while it is in flight', async () => {
     const { balance } = setup()
     const reply = deferred()

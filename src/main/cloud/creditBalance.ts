@@ -52,6 +52,7 @@ export class CreditBalance {
   }
 
   private isStale(): boolean {
+    if (this.state.status === 'error') return true
     return Date.now() - this.lastFetchAt >= CREDIT_BALANCE_MIN_INTERVAL_MS
   }
 
