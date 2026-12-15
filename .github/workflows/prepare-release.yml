@@ -1,0 +1,115 @@
+name: Prepare Desktop release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Desktop target version (X.Y.Z)
+        required: true
+        type: string
+  push:
+    branches: [main]
+    paths: ['.github/desktop-releases/*.json']
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check release target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Run this workflow from main."
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Enter a stable Desktop version like 1.4.0."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$GITHUB_SHA" --jq .content |
+            base64 --decode | jq -e --arg target "$VERSION" '
+              def parts: split(".") | map(tonumber);
+              (.version | parts) < ($target | parts)'
+          for ref in "heads/release/$VERSION" "tags/v$VERSION" "tags/v$VERSION-rc.1"; do
+            gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/$ref" |
+              jq -e --arg ref "refs/$ref" 'all(.[]; .ref != $ref)' || {
+                echo "::error::Cannot prepare $ref. Check for an existing branch or tag."
+                exit 1
+              }
+          done
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: app
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+          owner: Comfy-Org
+          repositories: platform
+          permission-actions: write
+      - name: Request renderer preparation
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          gh workflow run desktop-shell-approval.yml --repo Comfy-Org/platform --ref main \
+            -f branch="release/$VERSION" -f cut="$GITHUB_SHA" -f prepare=true
+
+  cut:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify merged release pin
+        id: pin
+        run: |
+          record=$(git diff --no-renames --diff-filter=A --name-only HEAD^ HEAD -- .github/desktop-releases/)
+          [[ "$record" =~ ^\.github/desktop-releases/([0-9]+\.[0-9]+\.[0-9]+)\.json$ ]]
+          version=${BASH_REMATCH[1]}
+          base=$(jq -er .base "$record")
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$base" HEAD
+          ruby -ryaml -rjson -e '
+            record = JSON.parse(File.read(ARGV.fetch(0)))
+            name = "@comfyorg/shell-ui"
+            version = record.fetch("shell")
+            manifest = JSON.parse(File.read("package.json"))
+            group = manifest.dig("devDependencies", name) ? "devDependencies" : "dependencies"
+            abort "renderer changed" unless manifest.dig(group, name) == version
+            lock = YAML.safe_load_file("pnpm-lock.yaml")
+            entry = lock.fetch("importers").fetch(".").fetch(group).fetch(name)
+            abort "importer changed" unless entry.fetch("specifier") == version && entry.fetch("version").split("(").first == version
+            abort "integrity changed" unless lock.dig("packages", "#{name}@#{version}", "resolution", "integrity") == record.fetch("integrity")
+          ' "$record"
+          echo "branch=release/$version" >> "$GITHUB_OUTPUT"
+      - name: Create branch and request first RC
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.pin.outputs.branch }}
+        run: |
+          ref="refs/heads/$BRANCH"
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$BRANCH" |
+            jq -r --arg ref "$ref" '.[] | select(.ref == $ref) | .object.sha')
+          if [[ -z "$existing" ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="$ref" -f sha="$GITHUB_SHA"
+          elif [[ "$existing" != "$GITHUB_SHA" ]]; then
+            echo "::error::$BRANCH points to another commit."
+            exit 1
+          fi
+          gh workflow run version-bump.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f target_branch="$BRANCH" -f prepared_sha="$GITHUB_SHA" -f channel=rc

@@ -8,7 +8,7 @@ on:
         description: Desktop release branch
         required: true
       cut:
-        description: Desktop branch creation SHA
+        description: Desktop compatibility SHA
         required: true
       version:
         description: Published shell-ui minor
@@ -16,6 +16,10 @@ on:
       integrity:
         description: Published shell-ui SHA-512 integrity
         required: true
+      prepare:
+        description: Pin on main before creating the release branch
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,6 +54,8 @@ jobs:
       queue: max
     env:
       BRANCH: ${{ inputs.branch }}
+      PREPARE: ${{ inputs.prepare }}
+      TARGET: ${{ inputs.prepare && 'main' || inputs.branch }}
       CUT: ${{ inputs.cut }}
       VERSION: ${{ inputs.version }}
       INTEGRITY: ${{ inputs.integrity }}
@@ -61,12 +67,19 @@ jobs:
           [[ "$INTEGRITY" =~ ^sha512-[A-Za-z0-9+/]{86}==$ ]]
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.branch }}
+          ref: ${{ env.TARGET }}
           fetch-depth: 0
           persist-credentials: false
       - name: Verify release lineage and public artifact
         run: |
           git merge-base --is-ancestor "$CUT" HEAD
+          if [[ "$PREPARE" == true ]]; then
+            if git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
+              echo "::error::Release branch already exists."
+              exit 1
+            fi
+            test ! -e ".github/desktop-releases/${BRANCH#release/}.json"
+          fi
           tarball="$RUNNER_TEMP/shell-ui.tgz"
           curl --fail --silent --show-error "https://registry.npmjs.org/@comfyorg/shell-ui/-/shell-ui-$VERSION.tgz" -o "$tarball"
           test "$INTEGRITY" = "sha512-$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)"
@@ -81,7 +94,7 @@ jobs:
           flag=$(jq -er 'if .devDependencies["@comfyorg/shell-ui"] then "--save-dev" elif .dependencies["@comfyorg/shell-ui"] then "--save-prod" else error("missing shell-ui dependency") end' package.json)
           current=$(jq -er '.devDependencies["@comfyorg/shell-ui"] // .dependencies["@comfyorg/shell-ui"]' package.json)
           if [[ "$current" != "$VERSION" ]]; then
-            pnpm --registry=https://registry.npmjs.org add "@comfyorg/shell-ui@$VERSION" "$flag" --save-exact --lockfile-only --ignore-scripts
+            pnpm --registry=https://registry.npmjs.org add --workspace-root "@comfyorg/shell-ui@$VERSION" "$flag" --save-exact --lockfile-only --ignore-scripts
           fi
           ruby -ryaml -rjson -e '
             name = "@comfyorg/shell-ui"
@@ -93,6 +106,11 @@ jobs:
             abort "importer mismatch" unless dep.fetch("specifier") == version && dep.fetch("version").split("(").first == version
             abort "lockfile integrity mismatch" unless lock.dig("packages", "#{name}@#{version}", "resolution", "integrity") == ENV.fetch("INTEGRITY")
           ' -- "$flag"
+          if [[ "$PREPARE" == true ]]; then
+            mkdir -p .github/desktop-releases
+            jq -n --arg base "$CUT" --arg shell "$VERSION" --arg integrity "$INTEGRITY" \
+              '{base:$base, shell:$shell, integrity:$integrity}' > ".github/desktop-releases/${BRANCH#release/}.json"
+          fi
       - uses: actions/create-github-app-token@v3
         id: app
         with:
@@ -103,16 +121,19 @@ jobs:
       - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1
         with:
           token: ${{ steps.app.outputs.token }}
-          base: ${{ inputs.branch }}
-          branch: bot/shell-ui/${{ inputs.branch }}
+          base: ${{ env.TARGET }}
+          branch: bot/${{ inputs.prepare && 'prepare' || 'shell-ui' }}/${{ inputs.branch }}
           reviewers: huang47
           delete-branch: true
           add-paths: |
             package.json
             pnpm-lock.yaml
+            ${{ inputs.prepare && '.github/desktop-releases/' || '' }}
           commit-message: 'chore(deps): pin shell-ui ${{ inputs.version }} for ${{ inputs.branch }}'
           title: 'chore(deps): pin shell-ui ${{ inputs.version }} for ${{ inputs.branch }}'
           body: |
-            Pins the renderer for `${{ inputs.branch }}` (cut at `${{ inputs.cut }}`) to `@comfyorg/shell-ui@${{ inputs.version }}`.
+            Pins the renderer for `${{ inputs.branch }}` (validated against `${{ inputs.cut }}`) to `@comfyorg/shell-ui@${{ inputs.version }}`.
+
+            ${{ inputs.prepare && 'Merging into main creates the release branch at this merge commit and requests an RC version PR.' || '' }}
 
             Verified npm tarball and lockfile integrity: `${{ inputs.integrity }}`.
