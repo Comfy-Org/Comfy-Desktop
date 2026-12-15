@@ -271,6 +271,8 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
           hardwareBadge
         }),
         fit: finalScore,
+        rawFit: finalScore,
+        namedMatch,
         best: false,
         nearMatch: finalScore < 0.45,
         editorialPinSlot: null
@@ -377,6 +379,8 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
           hardwareBadge
         }),
         fit: finalScore,
+        rawFit: finalScore,
+        namedMatch,
         best: false,
         nearMatch: finalScore < 0.45,
         editorialPinSlot: null

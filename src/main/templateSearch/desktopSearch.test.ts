@@ -21,7 +21,7 @@ import {
 import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { createDesktopSearch } from './desktopSearch'
 import type { SearchHostEnvironment } from './hostEnvironment'
-import { parseSearchReply, type CatalogResolutionContext } from './searchApi'
+import { parseSearchReply, searchRequest, type CatalogResolutionContext } from './searchApi'
 
 function makeWorkflow(over: Partial<CatalogWorkflow> = {}): CatalogWorkflow {
   return {
@@ -398,7 +398,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
             id: 'video_wan2_2_14B_t2v',
             resource_uid: wanWf.id,
             template_name: 'video_wan2_2_14B_t2v',
-            fit: 0.94,
+            fit: 3.126,
             why: ['named_model', 'best_match']
           }
         ]
@@ -408,7 +408,45 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     )
     expect(shortModel?.lookup).toBe(true)
     expect(shortModel?.results[0]?.best).toBe(false)
-    expect(shortModel?.results[0]?.fit).toBeNull()
+    expect(shortModel?.results[0]?.fit).toBe(1)
+    expect(shortModel?.results[0]?.rawFit).toBe(3.126)
+    expect(shortModel?.results[0]?.namedMatch).toBe(true)
+
+    const mixedModelAndScrap = parseSearchReply(
+      {
+        answer: 'templates',
+        results: [
+          {
+            id: 'video_wan2_2_14B_t2v',
+            resource_uid: wanWf.id,
+            template_name: 'video_wan2_2_14B_t2v',
+            fit: 3.004,
+            why: ['named_model', 'best_match']
+          },
+          {
+            id: 'image_flux2',
+            resource_uid: fluxWf.id,
+            template_name: 'image_flux2',
+            fit: 0.52,
+            why: []
+          }
+        ]
+      },
+      ctx,
+      { query: 'wan 2.2' }
+    )
+    expect(mixedModelAndScrap?.results[0]?.namedMatch).toBe(true)
+    expect(mixedModelAndScrap?.results[0]?.rawFit).toBe(3.004)
+    expect(mixedModelAndScrap?.results[1]?.namedMatch).toBe(false)
+    expect(mixedModelAndScrap?.results[1]?.rawFit).toBe(0.52)
+
+    const reqWithFiles = searchRequest({
+      query: 'remove background',
+      hostEnv: SIGNED_OUT_8GB_ENV,
+      files: ['video']
+    }) as Record<string, unknown>
+    expect(reqWithFiles.files).toEqual(['video'])
+    expect(reqWithFiles.ignore_files).toBeUndefined()
 
     const agentRefusal = parseSearchReply(
       {

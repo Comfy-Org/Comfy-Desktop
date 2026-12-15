@@ -121,6 +121,12 @@ function fitOf(value: unknown): number | null {
   return Math.round(value * 10_000) / 10_000
 }
 
+function rawFitOf(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  if (value < 0) return 0
+  return Math.round(value * 10_000) / 10_000
+}
+
 function numOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
 }
@@ -278,6 +284,8 @@ function resolveAppHit(
       hardwareBadge
     }),
     fit: fitOf(raw.fit ?? raw.score),
+    rawFit: rawFitOf(raw.fit ?? raw.score),
+    namedMatch: why.has('named_model'),
     best: why.has('best_match'),
     nearMatch: why.has('near_match'),
     editorialPinSlot: pinSlot
@@ -400,6 +408,8 @@ function resolveWorkflowHit(
       hardwareBadge
     }),
     fit: fitOf(raw.fit ?? raw.score),
+    rawFit: rawFitOf(raw.fit ?? raw.score),
+    namedMatch: why.has('named_model'),
     best: why.has('best_match'),
     nearMatch: why.has('near_match'),
     editorialPinSlot: pinSlot
@@ -549,7 +559,7 @@ export function parseSearchReply(
 
   const lookup = isModelLookup(answer, ranked, options?.query ?? optString(reply.query))
   const split = lookup
-    ? { results: ranked.map(({ hit }) => asLookupCard(hit)), alsoTry: [] }
+    ? { results: ranked.map(({ hit }) => ({ ...hit, best: false })), alsoTry: [] }
     : splitAlsoTry(ranked)
 
   const rawAlsoTry =

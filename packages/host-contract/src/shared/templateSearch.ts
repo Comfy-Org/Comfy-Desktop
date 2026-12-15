@@ -130,6 +130,8 @@ interface TemplateSearchBaseItemHit {
   needs: TemplateSearchInput[]
   badges: TemplateSearchBadgeId[]
   fit: number | null
+  rawFit?: number | null
+  namedMatch?: boolean
   best: boolean
   nearMatch: boolean
   editorialPinSlot: number | null
