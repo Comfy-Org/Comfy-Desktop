@@ -484,9 +484,9 @@ export class CloudSession {
       }
       if (!flight.retryAtOnce) {
         flight.retryWait = waitToRetry(delay)
-        const retry = await flight.retryWait.done
+        const woken = await flight.retryWait.done
         flight.retryWait = null
-        if (!retry) return outcome
+        if (!woken) return outcome
       }
       if (!this.holdsUnretiredGrant(refreshToken)) return outcome
     }
