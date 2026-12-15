@@ -9,6 +9,12 @@ vi.mock('electron', () => ({
     getLocale: () => 'en'
   },
   ipcMain: { handle: vi.fn(), on: vi.fn(), off: vi.fn() },
+  session: {
+    fromPartition: () => ({
+      setPermissionCheckHandler: vi.fn(),
+      setPermissionRequestHandler: vi.fn()
+    })
+  },
   dialog: {},
   shell: {},
   WebContentsView: class {},
@@ -16,7 +22,9 @@ vi.mock('electron', () => ({
   nativeTheme: { on: vi.fn(), shouldUseDarkColors: false }
 }))
 
-import { ipcMain, type WebContentsView } from 'electron'
+import * as experiments from '../lib/experiments'
+import * as views from '../lib/webContentsViewLifetime'
+import { app, ipcMain, type WebContentsView } from 'electron'
 import * as hostedWorkspace from './hostedWorkspace'
 import { _runningSessions } from '../lib/ipc/shared'
 import {
@@ -119,6 +127,71 @@ function makeEntry(
     }
   }
 }
+
+describe('packaged Home startup', () => {
+  function setup() {
+    const { entry } = makeEntry()
+    const loadURL = vi.fn().mockResolvedValue(undefined)
+    const close = vi.fn()
+    const webContents = Object.assign(new EventEmitter(), {
+      loadURL,
+      close,
+      isDestroyed: () => false,
+      setWindowOpenHandler: vi.fn()
+    })
+    const view = { webContents, setVisible: vi.fn() } as unknown as WebContentsView
+    Object.assign(entry.window, {
+      once: vi.fn(),
+      contentView: { addChildView: vi.fn(), removeChildView: vi.fn() }
+    })
+    vi.spyOn(views, 'createWebContentsView').mockReturnValue(view)
+    vi.spyOn(experiments, 'getFlag').mockReturnValue(undefined)
+    vi.spyOn(experiments, 'getFlagAsync').mockResolvedValue(true)
+    Object.assign(app, { isPackaged: true })
+    return { entry, loadURL, close }
+  }
+
+  afterEach(() => {
+    Object.assign(app, { isPackaged: false })
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it('loads hosted Home when the first flag fetch enables it', async () => {
+    const { entry, loadURL } = setup()
+    hostedWorkspace.attachHostedWorkspace(entry)
+    await vi.waitFor(() => expect(loadURL).toHaveBeenCalledWith('https://app.comfy.org/'))
+    hostedWorkspace.destroyHostedWorkspace(entry)
+  })
+
+  it.each([false, undefined])('keeps Home local when the first flag result is %s', async (flag) => {
+    const { entry, loadURL } = setup()
+    vi.mocked(experiments.getFlagAsync).mockResolvedValue(flag)
+    hostedWorkspace.attachHostedWorkspace(entry)
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(loadURL).not.toHaveBeenCalled()
+  })
+
+  it('does not attach to a panel removed during the flag fetch', async () => {
+    const { entry, loadURL } = setup()
+    hostedWorkspace.attachHostedWorkspace(entry)
+    hostedWorkspace.destroyHostedWorkspace(entry)
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(loadURL).not.toHaveBeenCalled()
+  })
+
+  it('allows a slow navigation but closes a workspace that never becomes ready', () => {
+    vi.useFakeTimers()
+    const { entry, loadURL, close } = setup()
+    vi.mocked(experiments.getFlag).mockReturnValue(true)
+    hostedWorkspace.attachHostedWorkspace(entry)
+    expect(loadURL).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(5000)
+    expect(close).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(10000)
+    expect(close).toHaveBeenCalledOnce()
+  })
+})
 
 beforeEach(() => {
   comfyWindows.clear()

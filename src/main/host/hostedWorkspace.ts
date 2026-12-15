@@ -8,7 +8,7 @@ import { holdsWebSessionScope, isCurrentWebSessionToken } from '../cloud/claims'
 import { CLOUD_CONFIG } from '../cloud/config'
 import { getCloudSession } from '../devplatform/session'
 import sources from '../sources'
-import { getFlag } from '../lib/experiments'
+import { getFlag, getFlagAsync } from '../lib/experiments'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
 import { HOSTED_WORKSPACE_CHANNELS as channels } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
@@ -21,28 +21,56 @@ import {
 import type { ComfyWindowEntry } from './registry'
 
 const PARTITION = 'persist:pre-comfyui'
+const HOSTED_WORKSPACE_FLAG = 'desktop_hosted_workspace'
+const READINESS_TIMEOUT_MS = 12_000
 const ERR_ABORTED = -3
 const localSourceIds = new Set(
   sources.filter(({ category }) => category === 'local').map(({ id }) => id)
 )
 
-interface HostedWorkspace {
+interface HomeState {
+  homeSelected: boolean
+  nativeDialogOpen: boolean
+}
+
+interface HostedWorkspace extends HomeState {
   view: WebContentsView
   origin: string
   ready: boolean
-  homeSelected: boolean
-  nativeDialogOpen: boolean
   deadline?: NodeJS.Timeout
   navigation: number
 }
 
 let cacheResetFailed = false
+const pending = new WeakMap<ComfyWindowEntry, HomeState>()
 const workspaces = new Map<ComfyWindowEntry, HostedWorkspace>()
 
 export function attachHostedWorkspace(entry: ComfyWindowEntry): void {
-  const url = hostedWorkspaceUrl(process.env, app.isPackaged, getFlag('desktop_hosted_workspace'))
-  if (!url || cacheResetFailed || workspaces.has(entry)) return
+  if (cacheResetFailed || workspaces.has(entry) || pending.has(entry)) return
+  const state = { homeSelected: true, nativeDialogOpen: false }
+  const flag = getFlag(HOSTED_WORKSPACE_FLAG)
+  if (!app.isPackaged || flag !== undefined) {
+    const url = hostedWorkspaceUrl(process.env, app.isPackaged, flag)
+    if (url) loadHostedWorkspace(entry, url, state)
+    return
+  }
 
+  pending.set(entry, state)
+  void getFlagAsync(HOSTED_WORKSPACE_FLAG)
+    .then((value) => {
+      if (pending.get(entry) !== state) return
+      pending.delete(entry)
+      if (entry.window.isDestroyed() || entry.installationId !== null || cacheResetFailed) return
+      const url = hostedWorkspaceUrl(process.env, true, value)
+      if (url) loadHostedWorkspace(entry, url, state)
+    })
+    .catch((error) => {
+      if (pending.get(entry) === state) pending.delete(entry)
+      console.warn('[hosted-workspace] Could not start hosted Home', error)
+    })
+}
+
+function loadHostedWorkspace(entry: ComfyWindowEntry, url: URL, state: HomeState): void {
   const hostedSession = session.fromPartition(PARTITION)
   hostedSession.setPermissionCheckHandler(() => false)
   hostedSession.setPermissionRequestHandler((_contents, _permission, respond) => respond(false))
@@ -63,8 +91,7 @@ export function attachHostedWorkspace(entry: ComfyWindowEntry): void {
     view,
     origin: url.origin,
     ready: false,
-    homeSelected: true,
-    nativeDialogOpen: false,
+    ...state,
     navigation: 0
   }
   workspaces.set(entry, workspace)
@@ -77,7 +104,7 @@ export function attachHostedWorkspace(entry: ComfyWindowEntry): void {
   }
   function startDeadline(): void {
     clearTimeout(workspace.deadline)
-    workspace.deadline = setTimeout(() => fallback('readiness timeout'), 3000)
+    workspace.deadline = setTimeout(() => fallback('readiness timeout'), READINESS_TIMEOUT_MS)
   }
 
   contents.on('will-navigate', (event) => {
@@ -111,6 +138,7 @@ export function attachHostedWorkspace(entry: ComfyWindowEntry): void {
 }
 
 export function destroyHostedWorkspace(entry: ComfyWindowEntry): void {
+  pending.delete(entry)
   const workspace = workspaces.get(entry)
   if (!workspace) return
   clearTimeout(workspace.deadline)
@@ -132,6 +160,8 @@ export function layoutHostedWorkspace(entry: ComfyWindowEntry, bounds: Rectangle
 }
 
 export function selectHostedWorkspaceHome(entry: ComfyWindowEntry, selected: boolean): boolean {
+  const state = pending.get(entry)
+  if (state) state.homeSelected = selected
   const workspace = workspaces.get(entry)
   if (!workspace || workspace.homeSelected === selected) return false
   const wasVisible = workspace.view.getVisible()
@@ -141,6 +171,8 @@ export function selectHostedWorkspaceHome(entry: ComfyWindowEntry, selected: boo
 }
 
 export function setHostedWorkspaceNativeDialog(entry: ComfyWindowEntry, open: boolean): boolean {
+  const state = pending.get(entry)
+  if (state) state.nativeDialogOpen = open
   const workspace = workspaces.get(entry)
   if (!workspace || workspace.nativeDialogOpen === open) return false
   const wasVisible = workspace.view.getVisible()
