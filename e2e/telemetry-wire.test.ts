@@ -33,7 +33,6 @@ const INSTALLS_INVENTORY = 'comfy.desktop.session.installs_inventory'
 const SYSTEM_INFO = 'comfy.desktop.session.system_info'
 const SIDEBAR_OPENED = 'comfy.desktop.sidebar.page_opened'
 const SETTINGS_OPENED = 'comfy.desktop.sidebar.settings_opened'
-const FEEDBACK_OPENED = 'comfy.desktop.feedback.opened'
 const INSTALL_OPENED = 'comfy.desktop.install.flow.opened'
 const INSTALL_METHOD_SELECTED = 'comfy.desktop.install.method.selected'
 const INSTALL_NOT_STARTED = 'comfy.desktop.install.not_started'
@@ -46,8 +45,6 @@ const FIRST_USE_STEP_VIEWED = 'comfy.desktop.first_use.step_viewed'
 const BUILD_ID = 'inst-telemetry-wire'
 const BUILD_MARKER = '.comfyui-desktop-2'
 const TELEMETRY_SWITCH = '[data-field-id="telemetryEnabled"] [role="switch"]'
-const FEEDBACK_WIDGET = '[data-testid="feedback-widget"]'
-const FEEDBACK_CLOSE = '.feedback-modal-panel [data-testid="base-modal-close"]'
 const SETUP_SCREEN = '[data-testid="setup-screen"]'
 const SETUP_TELEMETRY_CONSENT = '[data-testid="setup-consent-telemetry"] [role="checkbox"]'
 const SETUP_TOS_CONSENT = '[data-testid="setup-consent-tos"] [role="checkbox"]'
@@ -55,8 +52,8 @@ const SETUP_TOS_CONSENT = '[data-testid="setup-consent-tos"] [role="checkbox"]'
 const SHELL_ACTIONS: readonly ExpectedEvent[] = [
   [SIDEBAR_OPENED, { from_page: 'home', page: 'apps' }],
   [SIDEBAR_OPENED, { from_page: 'apps', page: 'workflows' }],
-  [SIDEBAR_OPENED, { from_page: 'workflows', page: 'home' }],
-  [FEEDBACK_OPENED, { source: 'titlebar' }],
+  [SIDEBAR_OPENED, { from_page: 'workflows', page: 'assets' }],
+  [SIDEBAR_OPENED, { from_page: 'assets', page: 'home' }],
   [SIDEBAR_OPENED, { from_page: 'home', page: 'chooser' }],
   [INSTALL_OPENED, { flow: 'new_install', entrypoint: 'chooser' }],
   [INSTALL_NOT_STARTED, { entrypoint: 'chooser', reason: 'wizard_cancelled' }],
@@ -118,13 +115,7 @@ async function startPostHogCollector() {
 type Collector = Awaited<ReturnType<typeof startPostHogCollector>>
 
 async function launchWithCollector(settings: Parameters<typeof launchApp>[0]): Promise<AppContext> {
-  const ctx = await launchApp(settings, { stayOnHome: true })
-  await ctx.app
-    .context()
-    .route('https://form.typeform.com/**', (route) =>
-      route.fulfill({ contentType: 'text/html', body: '<html></html>' })
-    )
-  return ctx
+  return launchApp(settings, { stayOnHome: true })
 }
 
 function sidebarItem(page: string): string {
@@ -136,14 +127,10 @@ async function openPage(panel: AppContext['panel'], page: string): Promise<void>
   await panel.waitForVisible(`${sidebarItem(page)}[aria-current="page"]`)
 }
 
-async function exerciseShellActions({ panel, titleBar }: AppContext): Promise<void> {
+async function exerciseShellActions({ panel }: AppContext): Promise<void> {
   await panel.waitForVisible(`${sidebarItem('home')}[aria-current="page"]`)
-  for (const page of ['apps', 'apps', 'workflows', 'home']) await openPage(panel, page)
+  for (const page of ['apps', 'apps', 'workflows', 'assets', 'home']) await openPage(panel, page)
 
-  await titleBar.evaluate('window.__comfyTitleBar.clickFeedback()')
-  await panel.waitForVisible(FEEDBACK_WIDGET)
-  expect(await panel.click(FEEDBACK_CLOSE)).toBe(true)
-  await expect.poll(() => panel.isVisible(FEEDBACK_WIDGET)).toBe(false)
   await showBuildsPage(panel)
   await clickNewInstallTile(panel)
   await expectNewBuildModalOpen(panel)
@@ -300,7 +287,6 @@ test('product actions reach PostHog exactly once and stop after withdrawal acros
       collector.events,
       SIDEBAR_OPENED,
       SETTINGS_OPENED,
-      FEEDBACK_OPENED,
       INSTALL_OPENED,
       INSTALL_NOT_STARTED,
       OP_RESULT
