@@ -579,6 +579,18 @@ describe('telemetry default event properties', () => {
     })
   })
 
+  it('keeps Desktop attribution and anonymous profile policy when exception context is full', () => {
+    setupTelemetry({ bind: 'id' })
+    exceptions.length = 0
+    const context = Object.fromEntries(Array.from({ length: 64 }, (_, i) => [`field_${i}`, i]))
+
+    telemetry.captureException(new Error('boom'), context)
+
+    const properties = exceptions[0]!.properties!
+    expect(Object.keys(properties)).toHaveLength(64)
+    expect(properties).toMatchObject({ client: 'desktop', $process_person_profile: false })
+  })
+
   it('scrubs exception messages, stacks, and properties at the SDK boundary', () => {
     setupTelemetry({ appVersion: '1.0.0', appEnv: 'prod', bind: 'id' })
     exceptions.length = 0
