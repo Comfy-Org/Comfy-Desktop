@@ -11,7 +11,7 @@ on:
         description: Desktop compatibility SHA
         required: true
       version:
-        description: Published shell-ui minor
+        description: Published shell-ui release version
         required: true
       integrity:
         description: Published shell-ui SHA-512 integrity
@@ -66,7 +66,8 @@ jobs:
       - name: Validate release coordinates
         run: |
           [[ "$BRANCH" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$CUT" =~ ^[0-9a-f]{40}$ && "$VERSION" =~ ^[0-9]+\.[0-9]+\.0$ ]]
+          [[ "$CUT" =~ ^[0-9a-f]{40}$ && "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$PREPARE" != true || "$VERSION" == *.0 ]]
           [[ "$INTEGRITY" =~ ^sha512-[A-Za-z0-9+/]{86}==$ ]]
       - name: Check for a pending shell-ui update
         if: inputs.prepare
@@ -100,11 +101,18 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-      - name: Pin the release dependency and verify the lockfile
+      - id: pin
+        name: Pin the release dependency and verify the lockfile
         run: |
           flag=$(jq -er 'if .devDependencies["@comfyorg/shell-ui"] then "--save-dev" elif .dependencies["@comfyorg/shell-ui"] then "--save-prod" else error("missing shell-ui dependency") end' package.json)
           current=$(jq -er '.devDependencies["@comfyorg/shell-ui"] // .dependencies["@comfyorg/shell-ui"]' package.json)
           if [[ "$current" != "$VERSION" ]]; then
+            jq -en --arg current "$current" --arg target "$VERSION" '
+              def parts: split(".") | map(tonumber);
+              ($current | parts) as $from | ($target | parts) as $to |
+              ($to[2] == 0 and $to > $from) or
+              ($to[0:2] == $from[0:2] and $to[2] == $from[2] + 1)
+            '
             pnpm --registry=https://registry.npmjs.org add --workspace-root "@comfyorg/shell-ui@$VERSION" "$flag" --save-exact --lockfile-only --ignore-scripts
           fi
           ruby -ryaml -rjson -e '
@@ -122,14 +130,19 @@ jobs:
             jq -n --arg base "$CUT" --arg shell "$VERSION" --arg integrity "$INTEGRITY" \
               '{base:$base, shell:$shell, integrity:$integrity}' > ".github/desktop-releases/${BRANCH#release/}.json"
           fi
+          if [[ "$PREPARE" == true || "$current" != "$VERSION" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/create-github-app-token@v3
         id: app
+        if: steps.pin.outputs.changed == 'true'
         with:
           app-id: ${{ vars.APP_ID }}
           private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
       - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1
+        if: steps.pin.outputs.changed == 'true'
         with:
           token: ${{ steps.app.outputs.token }}
           base: ${{ env.TARGET }}

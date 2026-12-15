@@ -179,7 +179,7 @@ Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
 Preparation requires a stable `X.Y.Z` version in `package.json` on `main`. If `main` contains an RC, preparation stops before requesting a renderer. Choose a target newer than the stable version.
 
-Merge or close any open `bot/update-shell-ui` PR before starting. If one opens during renderer approval, resolve it and rerun the failed Desktop pin job. If another update opens while the pin PR is under review, resolve it and recheck the pin and lockfile before merging.
+[Update shell-ui dependency](../../actions/workflows/update-shell-ui.yml) runs only on manual dispatch. Merge or close any open `bot/update-shell-ui` PR before preparation. Avoid manual updates until the release branch exists.
 
 1. Run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) from `main` with the target version, for example `1.4.0`. This requests a renderer for the selected Desktop commit. Leave the release branch uncreated.
 2. Review and merge the renderer approval PR. Compatibility checks and npm publication must succeed before the bot opens a shell-ui pin PR against Desktop `main`.
@@ -187,6 +187,12 @@ Merge or close any open `bot/update-shell-ui` PR before starting. If one opens d
 4. Verify the version and base before merging the RC PR. Smoke-test the build before requesting a stable version on the same branch.
 
 If the RC request fails after branch creation, rerun the failed `cut` job in the **Prepare Desktop release** run triggered by the push to `main`. It reuses the branch only if it still points to the pin commit. A new manual run rejects an existing branch. If the branch has advanced, inspect the current version and open PRs before proceeding. Leave `prepared_sha` empty for manual Version Bump runs.
+
+**Shell UI hotfix during RC testing**
+
+Merge the bot's shell-ui patch PR into the active release branch. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. Review the pin and release notes before merging the version PR to build the next candidate. QA verifies that build before stable promotion.
+
+If the branch advanced or the version PR already exists, inspect the current pin, tags and open PRs before using Manual version bumps. Leave both SHA inputs empty for manual bumps.
 
 **Legacy branch-first releases**
 
@@ -251,6 +257,8 @@ On Linux the app follows the [XDG Base Directory Specification](https://specific
 
 <details>
 <summary><b>Reset / clean install</b></summary>
+
+To reset only hosted Home, quit Desktop and launch it once with `--reset-hosted-workspace-cache`. Desktop removes the hosted service worker, Cache Storage, and HTTP cache before opening a window. The next online visit can install a fresh worker.
 
 If a manual update leaves the app broken (no styling, dead dropdowns — usually a stale Chromium profile), the [`scripts/reset-*`](scripts/) helpers clear the regular Desktop profile. They **prompt before deleting** and **do not touch** your `~/ComfyUI-Installs`.
 

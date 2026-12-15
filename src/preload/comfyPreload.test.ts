@@ -90,6 +90,12 @@ describe('comfyPreload model access bridge', () => {
     ])
   })
 
+  it('asks Desktop to show Home', () => {
+    hostedBridge().showHome()
+
+    expect(mocks.send.mock.calls).toEqual([['desktop2-show-home']])
+  })
+
   it('reads the local Run image flag through its dedicated preload API', async () => {
     mocks.invoke.mockResolvedValue(true)
     await expect(hostedBridge().Telemetry.isLocalRunImageOutputEnabled!()).resolves.toBe(true)
