@@ -8,6 +8,14 @@ on:
         required: true
         type: string
         default: main
+      prepared_sha:
+        description: Exact merge SHA for the first prepared RC only
+        type: string
+        required: false
+      hotfix_sha:
+        description: Merged shell-ui patch commit for the next RC only
+        type: string
+        required: false
       bump:
         description: Which segment to bump (ignored when channel=rc and current version is already an rc)
         required: true
@@ -27,6 +35,7 @@ on:
           - stable
 
 permissions:
+  actions: read
   contents: write
   pull-requests: write
   issues: write
@@ -37,6 +46,12 @@ concurrency:
 
 jobs:
   bump:
+    outputs:
+      number: ${{ steps.upsert_pr.outputs.pull_request_number }}
+      head: ${{ steps.prepare.outputs.pr_branch }}
+      head_sha: ${{ steps.branch.outputs.head_sha }}
+      version: ${{ steps.bump.outputs.new_version }}
+      notes: ${{ steps.body.outputs.notes }}
     runs-on: ubuntu-latest
     name: Bump package.json Version
 
@@ -68,11 +83,37 @@ jobs:
       - name: Bump package.json version
         id: bump
         env:
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+          PREPARED_SHA: ${{ inputs.prepared_sha }}
+          HOTFIX_SHA: ${{ inputs.hotfix_sha }}
           BUMP_TYPE: ${{ inputs.bump }}
           CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
 
+          if [[ -n "${HOTFIX_SHA:-}" ]]; then
+            [[ -z "$PREPARED_SHA" && "$CHANNEL" == rc && "$HOTFIX_SHA" == "$(git rev-parse HEAD)" ]]
+            [[ "$TARGET_BRANCH" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            target=${TARGET_BRANCH#release/}
+            git show HEAD^1:package.json | jq -es --arg target "$target" '
+              def pin: (.devDependencies["@comfyorg/shell-ui"] // .dependencies["@comfyorg/shell-ui"]) | split(".") | map(tonumber);
+              (.[0] | pin) as $from |
+              .[0].version == .[1].version and
+              (.[1].version | startswith($target + "-rc.")) and
+              (.[1] | pin) == [$from[0], $from[1], $from[2] + 1]
+            ' - package.json
+          fi
+
+          if [[ -n "$PREPARED_SHA" ]]; then
+            [[ "$TARGET_BRANCH" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ && "$CHANNEL" == rc ]]
+            [[ "$PREPARED_SHA" == "$(git rev-parse HEAD)" ]]
+            target=${TARGET_BRANCH#release/}
+            test -f ".github/desktop-releases/$target.json"
+            if git show-ref --quiet --verify "refs/tags/v$target-rc.1" || git show-ref --quiet --verify "refs/tags/v$target"; then
+              echo "::error::Version $target already has a release tag."
+              exit 1
+            fi
+          fi
           OLD_VERSION="$(node -p "require('./package.json').version")"
           NEW_VERSION="$(node <<'NODE'
           const fs = require('node:fs')
@@ -108,7 +149,16 @@ jobs:
           }
 
           let nextVersion
-          if (channel === 'stable') {
+          if (process.env.PREPARED_SHA) {
+            const target = process.env.TARGET_BRANCH.slice('release/'.length)
+            const current = [major, minor, patch]
+            const desired = target.split('.').map(Number)
+            const firstChange = desired.findIndex((part, index) => part !== current[index])
+            if (currentRc !== null || firstChange === -1 || desired[firstChange] < current[firstChange]) {
+              throw new Error('The prepared version must advance the stable Desktop version')
+            }
+            nextVersion = target + '-rc.1'
+          } else if (channel === 'stable') {
             if (currentRc !== null) {
               nextVersion = `${major}.${minor}.${patch}`
             } else {
@@ -126,6 +176,12 @@ jobs:
             throw new Error(`Unsupported channel: ${channel}`)
           }
 
+          if (process.env.HOTFIX_SHA) {
+            const { execFileSync } = require('node:child_process')
+            const stable = `v${major}.${minor}.${patch}`
+            const tags = execFileSync('git', ['tag', '--list', stable, `v${nextVersion}`], { encoding: 'utf8' }).trim()
+            if (tags) throw new Error(`Release tag already exists: ${tags}`)
+          }
           pkg.version = nextVersion
           fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`)
           process.stdout.write(nextVersion)
@@ -154,6 +210,9 @@ jobs:
         env:
           NEW_VERSION: ${{ steps.bump.outputs.new_version }}
           PR_BRANCH: ${{ steps.prepare.outputs.pr_branch }}
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+          HOTFIX_SHA: ${{ inputs.hotfix_sha }}
+          PREPARED_SHA: ${{ inputs.prepared_sha }}
         run: |
           set -euo pipefail
 
@@ -165,10 +224,17 @@ jobs:
           git checkout -B "${PR_BRANCH}"
           git add package.json
           git commit -m "chore: bump version to ${NEW_VERSION}"
-          git push --force origin "${PR_BRANCH}"
+          if [[ -n "$HOTFIX_SHA$PREPARED_SHA" ]]; then
+            [[ "$(git ls-remote --exit-code origin "refs/heads/$TARGET_BRANCH" | cut -f1)" == "$HOTFIX_SHA$PREPARED_SHA" ]]
+            git push --force-with-lease="refs/heads/$PR_BRANCH:" origin "HEAD:refs/heads/$PR_BRANCH"
+            echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            git push --force origin "${PR_BRANCH}"
+          fi
 
       - name: Draft release notes from commits since last tag
         id: notes
+        if: inputs.hotfix_sha == '' && inputs.prepared_sha == ''
         run: |
           set -euo pipefail
 
@@ -207,6 +273,7 @@ jobs:
       - name: Build pull request body
         id: body
         env:
+          AUTOMATED_SHA: ${{ inputs.hotfix_sha || inputs.prepared_sha }}
           TARGET_BRANCH: ${{ inputs.target_branch }}
           OLD_VERSION: ${{ steps.bump.outputs.old_version }}
           NEW_VERSION: ${{ steps.bump.outputs.new_version }}
@@ -219,6 +286,20 @@ jobs:
           set -euo pipefail
 
           BODY_FILE="${RUNNER_TEMP}/version-bump-pr-body.md"
+          if [[ -n "$AUTOMATED_SHA" ]]; then
+            shell=$(jq -er '.devDependencies["@comfyorg/shell-ui"] // .dependencies["@comfyorg/shell-ui"]' package.json)
+            [[ "$shell" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$NEW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[1-9][0-9]*$ ]]
+            cat > "$BODY_FILE" <<NOTES
+          ## Comfy Desktop $NEW_VERSION
+
+          This pre-release includes Built-in Home (shell-ui $shell). Please test startup, opening a local build, and restarting offline before using this version for daily work.
+
+          [Report a problem](https://github.com/Comfy-Org/Comfy-Desktop/issues/new) and include your operating system and Desktop version.
+          NOTES
+            echo "notes=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.read().strip().encode()).hexdigest())' < "$BODY_FILE")" >> "$GITHUB_OUTPUT"
+            echo "body_file=$BODY_FILE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           {
             cat <<HEADER
           ## Summary
@@ -281,10 +362,15 @@ jobs:
           BODY_FILE: ${{ steps.body.outputs.body_file }}
           NEW_VERSION: ${{ steps.bump.outputs.new_version }}
           EXISTING_PR_NUMBER: ${{ steps.find_pr.outputs.existing_pr_number }}
+          AUTOMATED_SHA: ${{ inputs.hotfix_sha || inputs.prepared_sha }}
         run: |
           set -euo pipefail
 
           if [ -n "${EXISTING_PR_NUMBER}" ]; then
+            if [[ -n "$AUTOMATED_SHA" ]]; then
+              echo "::error::Refusing to update an existing RC PR."
+              exit 1
+            fi
             if ! gh pr edit "${EXISTING_PR_NUMBER}" \
               --repo "${GITHUB_REPOSITORY}" \
               --title "chore: bump version to ${NEW_VERSION}" \
@@ -357,6 +443,7 @@ jobs:
 
       - name: Print results
         env:
+          AUTOMATED_SHA: ${{ inputs.hotfix_sha || inputs.prepared_sha }}
           CHANNEL: ${{ inputs.channel }}
           NEW_VERSION: ${{ steps.bump.outputs.new_version }}
           PR_URL: ${{ steps.upsert_pr.outputs.pull_request_url }}
@@ -369,6 +456,30 @@ jobs:
           else
             echo "GitHub will mark v${NEW_VERSION} as Latest on tag push."
           fi
-          echo ""
-          echo "Tip: add the 'automerge' label to ${PR_URL} once you're"
-          echo "happy with the notes — the PR will merge as soon as CI is green."
+          if [[ -z "$AUTOMATED_SHA" ]]; then
+            echo ""
+            echo "Tip: add the 'automerge' label to ${PR_URL} once you're"
+            echo "happy with the notes — the PR will merge as soon as CI is green."
+          fi
+
+  merge-rc:
+    needs: bump
+    if: >-
+      github.ref == 'refs/heads/main' && inputs.channel == 'rc' &&
+      (inputs.prepared_sha != '' || inputs.hotfix_sha != '') &&
+      needs.bump.outputs.notes != '' && needs.bump.outputs.number != ''
+    uses: ./.github/workflows/merge-release-pr.yml
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    secrets:
+      bot_key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+    with:
+      number: ${{ needs.bump.outputs.number }}
+      base: ${{ inputs.target_branch }}
+      base_sha: ${{ inputs.prepared_sha || inputs.hotfix_sha }}
+      head: ${{ needs.bump.outputs.head }}
+      head_sha: ${{ needs.bump.outputs.head_sha }}
+      version: ${{ needs.bump.outputs.version }}
+      notes: ${{ needs.bump.outputs.notes }}

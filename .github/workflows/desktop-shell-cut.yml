@@ -8,14 +8,18 @@ on:
         description: Desktop release branch
         required: true
       cut:
-        description: Desktop branch creation SHA
+        description: Desktop compatibility SHA
         required: true
       version:
-        description: Published shell-ui minor
+        description: Published shell-ui release version
         required: true
       integrity:
         description: Published shell-ui SHA-512 integrity
         required: true
+      prepare:
+        description: Pin on main before creating the release branch
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,14 +46,25 @@ jobs:
           gh workflow run desktop-shell-approval.yml --repo Comfy-Org/platform --ref main -f branch="$BRANCH" -f cut="$GITHUB_SHA"
 
   pin:
+    outputs:
+      number: ${{ steps.opened.outputs.number }}
+      base: ${{ steps.opened.outputs.base }}
+      base_sha: ${{ steps.opened.outputs.base_sha }}
+      head: ${{ steps.opened.outputs.head }}
+      head_sha: ${{ steps.opened.outputs.head_sha }}
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     concurrency:
-      group: desktop-shell-pin-${{ inputs.branch }}
+      group: ${{ inputs.prepare && 'update-shell-ui-dependency' || format('desktop-shell-pin-{0}', inputs.branch) }}
       cancel-in-progress: false
       queue: max
     env:
       BRANCH: ${{ inputs.branch }}
+      PREPARE: ${{ inputs.prepare }}
+      TARGET: ${{ inputs.prepare && 'main' || inputs.branch }}
       CUT: ${{ inputs.cut }}
       VERSION: ${{ inputs.version }}
       INTEGRITY: ${{ inputs.integrity }}
@@ -57,16 +72,32 @@ jobs:
       - name: Validate release coordinates
         run: |
           [[ "$BRANCH" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          [[ "$CUT" =~ ^[0-9a-f]{40}$ && "$VERSION" =~ ^[0-9]+\.[0-9]+\.0$ ]]
+          [[ "$CUT" =~ ^[0-9a-f]{40}$ && "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$PREPARE" != true || "$VERSION" == *.0 ]]
           [[ "$INTEGRITY" =~ ^sha512-[A-Za-z0-9+/]{86}==$ ]]
+      - name: Check for a pending shell-ui update
+        if: inputs.prepare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=${GITHUB_REPOSITORY%/*}:bot/update-shell-ui" |
+            jq -e 'if length == 0 then true else "::error::Merge or close \(.[0].html_url) before retrying this job." | halt_error(1) end'
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.branch }}
+          ref: ${{ env.TARGET }}
           fetch-depth: 0
           persist-credentials: false
       - name: Verify release lineage and public artifact
         run: |
           git merge-base --is-ancestor "$CUT" HEAD
+          if [[ "$PREPARE" == true ]]; then
+            if git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
+              echo "::error::Release branch already exists."
+              exit 1
+            fi
+            test ! -e ".github/desktop-releases/${BRANCH#release/}.json"
+          fi
           tarball="$RUNNER_TEMP/shell-ui.tgz"
           curl --fail --silent --show-error "https://registry.npmjs.org/@comfyorg/shell-ui/-/shell-ui-$VERSION.tgz" -o "$tarball"
           test "$INTEGRITY" = "sha512-$(openssl dgst -sha512 -binary "$tarball" | openssl base64 -A)"
@@ -76,12 +107,19 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-      - name: Pin the release dependency and verify the lockfile
+      - id: pin
+        name: Pin the release dependency and verify the lockfile
         run: |
           flag=$(jq -er 'if .devDependencies["@comfyorg/shell-ui"] then "--save-dev" elif .dependencies["@comfyorg/shell-ui"] then "--save-prod" else error("missing shell-ui dependency") end' package.json)
           current=$(jq -er '.devDependencies["@comfyorg/shell-ui"] // .dependencies["@comfyorg/shell-ui"]' package.json)
           if [[ "$current" != "$VERSION" ]]; then
-            pnpm --registry=https://registry.npmjs.org add "@comfyorg/shell-ui@$VERSION" "$flag" --save-exact --lockfile-only --ignore-scripts
+            jq -en --arg current "$current" --arg target "$VERSION" '
+              def parts: split(".") | map(tonumber);
+              ($current | parts) as $from | ($target | parts) as $to |
+              ($to[2] == 0 and $to > $from) or
+              ($to[0:2] == $from[0:2] and $to[2] == $from[2] + 1)
+            '
+            pnpm --registry=https://registry.npmjs.org add --workspace-root "@comfyorg/shell-ui@$VERSION" "$flag" --save-exact --lockfile-only --ignore-scripts
           fi
           ruby -ryaml -rjson -e '
             name = "@comfyorg/shell-ui"
@@ -93,26 +131,72 @@ jobs:
             abort "importer mismatch" unless dep.fetch("specifier") == version && dep.fetch("version").split("(").first == version
             abort "lockfile integrity mismatch" unless lock.dig("packages", "#{name}@#{version}", "resolution", "integrity") == ENV.fetch("INTEGRITY")
           ' -- "$flag"
+          if [[ "$PREPARE" == true ]]; then
+            mkdir -p .github/desktop-releases
+            jq -n --arg base "$CUT" --arg shell "$VERSION" --arg integrity "$INTEGRITY" \
+              '{base:$base, shell:$shell, integrity:$integrity}' > ".github/desktop-releases/${BRANCH#release/}.json"
+          fi
+          if [[ "$PREPARE" == true || "$current" != "$VERSION" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/create-github-app-token@v3
         id: app
+        if: steps.pin.outputs.changed == 'true'
         with:
           app-id: ${{ vars.APP_ID }}
           private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1
-        with:
-          token: ${{ steps.app.outputs.token }}
-          base: ${{ inputs.branch }}
-          branch: bot/shell-ui/${{ inputs.branch }}
-          reviewers: huang47
-          delete-branch: true
-          add-paths: |
-            package.json
-            pnpm-lock.yaml
-          commit-message: 'chore(deps): pin shell-ui ${{ inputs.version }} for ${{ inputs.branch }}'
-          title: 'chore(deps): pin shell-ui ${{ inputs.version }} for ${{ inputs.branch }}'
-          body: |
-            Pins the renderer for `${{ inputs.branch }}` (cut at `${{ inputs.cut }}`) to `@comfyorg/shell-ui@${{ inputs.version }}`.
+      - name: Open a new pin PR
+        if: steps.pin.outputs.changed == 'true'
+        id: opened
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          HEAD_BRANCH: bot/${{ inputs.prepare && 'prepare' || 'shell-ui' }}/${{ inputs.branch }}
+        run: |
+          set -euo pipefail
+          base=$(git rev-parse HEAD)
+          gh auth setup-git
+          existing=$(git ls-remote --heads origin "refs/heads/$HEAD_BRANCH")
+          if [[ -n "$existing" ]]; then
+            echo "::error::$HEAD_BRANCH already exists. Check its PR. If closed without merging, verify the branch is unused and delete it before retrying."
+            exit 1
+          fi
+          git add package.json pnpm-lock.yaml
+          if [[ "$PREPARE" == true ]]; then
+            git add ".github/desktop-releases/${BRANCH#release/}.json"
+          fi
+          title="chore(deps): pin shell-ui $VERSION for $BRANCH"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "$title"
+          [[ "$(git ls-remote --exit-code origin "refs/heads/$TARGET" | cut -f1)" == "$base" ]]
+          git push --force-with-lease="refs/heads/$HEAD_BRANCH:" origin "HEAD:refs/heads/$HEAD_BRANCH"
+          url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$TARGET" --head "$HEAD_BRANCH" --reviewer huang47 \
+            --title "$title" --body "Pin @comfyorg/shell-ui $VERSION for $BRANCH. Verified npm integrity and lockfile against $INTEGRITY. Compatibility commit: $CUT.")
+          {
+            echo "number=${url##*/}"
+            echo "base=$TARGET"
+            echo "base_sha=$base"
+            echo "head=$HEAD_BRANCH"
+            echo "head_sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
 
-            Verified npm tarball and lockfile integrity: `${{ inputs.integrity }}`.
+  merge-pin:
+    needs: pin
+    if: >-
+      needs.pin.outputs.number != '' &&
+      ((inputs.prepare && needs.pin.outputs.base_sha == inputs.cut) ||
+       (!inputs.prepare && !endsWith(inputs.version, '.0')))
+    uses: ./.github/workflows/merge-release-pr.yml
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    secrets:
+      bot_key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+    with:
+      number: ${{ needs.pin.outputs.number }}
+      base: ${{ needs.pin.outputs.base }}
+      base_sha: ${{ needs.pin.outputs.base_sha }}
+      head: ${{ needs.pin.outputs.head }}
+      head_sha: ${{ needs.pin.outputs.head_sha }}
+      version: ${{ inputs.version }}

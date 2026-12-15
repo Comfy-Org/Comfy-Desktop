@@ -68,6 +68,7 @@ vi.mock('../settings', () => ({
 const panelSender = { panel: true }
 const trashOutputFile = vi.fn()
 vi.mock('../host/registry', () => ({
+  findEntryByComfySender: () => null,
   findHostWindowByPanelSender: (sender: unknown) => panelHostWindow(sender),
   isPanelSender: (sender: unknown) => sender === panelSender
 }))

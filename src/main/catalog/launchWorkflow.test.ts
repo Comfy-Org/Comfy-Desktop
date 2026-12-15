@@ -316,7 +316,7 @@ describe('launching workflows from the published catalog', () => {
     ]) {
       expect(await launchCatalogWorkflow(PAGE, id, target, 'personal')).toEqual({
         opened: false,
-        error: 'workflowLaunch.unavailable'
+        error: 'workflowLaunch.openFailed'
       })
     }
     expect(mocks.fetch).not.toHaveBeenCalled()
@@ -1043,7 +1043,7 @@ describe('downloading one file a catalog workflow needs', () => {
       expect(
         await downloadCatalogWorkflowFile(id, build, 'personal', file),
         JSON.stringify([id, build, file])
-      ).toEqual({ downloaded: false, error: 'workflowLaunch.unavailable' })
+      ).toEqual({ downloaded: false, error: 'workflowLaunch.fileDownloadFailed' })
     }
     expect(mocks.transfer).not.toHaveBeenCalled()
     expect(mocks.download).not.toHaveBeenCalled()

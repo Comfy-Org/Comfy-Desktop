@@ -145,6 +145,32 @@ describe('exchangeDesktopLoginCode', () => {
     expect(JSON.parse(String(fetchMock.mock.calls[0]![1]?.body))).toEqual(EXCHANGE_REQUEST)
   })
 
+  it('recognizes a cancelled sign-in on the exchange endpoint', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(410, { code: 'DESKTOP_LOGIN_CANCELLED' }))
+    )
+
+    await expect(exchangeDesktopLoginCode(ORIGIN, EXCHANGE_REQUEST)).resolves.toEqual({
+      status: 'cancelled'
+    })
+  })
+
+  it.each([
+    [410, 'EXPIRED'],
+    [403, 'DESKTOP_LOGIN_CANCELLED']
+  ])('keeps other exchange failures terminal for HTTP %s and %s', async (status, code) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(status, { code }))
+    )
+
+    await expect(exchangeDesktopLoginCode(ORIGIN, EXCHANGE_REQUEST)).rejects.toMatchObject({
+      status,
+      retryable: false
+    })
+  })
+
   it('parses a complete response with the custom token', async () => {
     vi.stubGlobal(
       'fetch',

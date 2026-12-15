@@ -1193,10 +1193,12 @@ describe('desktop2-open-terminal', () => {
     const call = vi
       .mocked(ipcMain.handle)
       .mock.calls.findLast(([name]) => name === 'desktop2-open-terminal')
-    const sender = {}
+    const senderFrame = { url: 'https://remote.example/', processId: 1, routingId: 2 }
+    const sender = { mainFrame: senderFrame }
     const windowKey = nextWindowKey()
     comfyWindows.set(windowKey, {
       windowKey,
+      comfyUrl: senderFrame.url,
       installationId: 'inst-remote',
       sourceCategory: 'remote',
       comfyView: { webContents: sender },
@@ -1204,7 +1206,7 @@ describe('desktop2-open-terminal', () => {
       window: { isDestroyed: () => true }
     } as unknown as ComfyWindowEntry)
 
-    expect(call![1]({ sender } as never)).toBe(false)
+    expect(call![1]({ sender, senderFrame } as never)).toBe(false)
     expect(getInstancePickerInstalls).not.toHaveBeenCalled()
   })
 
@@ -1215,10 +1217,12 @@ describe('desktop2-open-terminal', () => {
     const call = vi
       .mocked(ipcMain.handle)
       .mock.calls.findLast(([name]) => name === 'desktop2-open-terminal')
-    const sender = {}
+    const senderFrame = { url: 'http://127.0.0.1:8188/', processId: 1, routingId: 2 }
+    const sender = { mainFrame: senderFrame }
     const windowKey = nextWindowKey()
     comfyWindows.set(windowKey, {
       windowKey,
+      comfyUrl: senderFrame.url,
       installationId: 'inst-local-terminal',
       sourceCategory: 'local',
       comfyView: { webContents: sender },
@@ -1226,7 +1230,7 @@ describe('desktop2-open-terminal', () => {
       window: { isDestroyed: () => true }
     } as unknown as ComfyWindowEntry)
 
-    expect(call![1]({ sender } as never)).toBe(true)
+    expect(call![1]({ sender, senderFrame } as never)).toBe(true)
     expect(getInstancePickerInstalls).toHaveBeenCalledOnce()
   })
 })

@@ -277,7 +277,7 @@ export async function launchCatalogWorkflow(
     !workflow ||
     (target.where === 'local' ? !workflow.card.canOpenLocal : !workflow.card.canOpenCloud)
   ) {
-    return { opened: false, error: t('workflowLaunch.unavailable') }
+    return { opened: false, error: t('workflowLaunch.openFailed') }
   }
 
   const resolvedTemplateName = workflow.templateName ?? workflow.card.templateName ?? undefined
@@ -513,7 +513,8 @@ async function downloadOneFile(
   if (task.signal.aborted) return CANCELLED
   if (!installation) return { downloaded: false, error: t('workflowLaunch.fileDownloadFailed') }
   const wanted = catalogWorkflowModels(graph).filter((model) => modelKey(model) === modelKey(file))
-  if (wanted.length === 0) return { downloaded: false, error: t('workflowLaunch.unavailable') }
+  if (wanted.length === 0)
+    return { downloaded: false, error: t('workflowLaunch.fileDownloadFailed') }
   const [missing] = await missingModelFiles(task.build, wanted)
   if (task.signal.aborted) return CANCELLED
   if (!missing) return { downloaded: true }
@@ -537,7 +538,7 @@ export async function downloadCatalogWorkflowFile(
   const workspaceId = readWorkspaceId(rawWorkspaceId)
   const file = readFile(rawFile)
   if (!workflow?.card.canOpenLocal || !isBuildId(rawBuild) || !workspaceId || !file) {
-    return { downloaded: false, error: t('workflowLaunch.unavailable') }
+    return { downloaded: false, error: t('workflowLaunch.fileDownloadFailed') }
   }
   const taskId = fileTaskId(workflow.card.id, rawBuild, file)
   const controller = new AbortController()

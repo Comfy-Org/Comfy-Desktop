@@ -14,8 +14,22 @@ Most Desktop screens are not in this repo. They come from the npm package `@comf
 - If a screen's files are not under `src/renderer`, the screen lives in shell-ui. Change it in platform, and never add a copy here.
 - When a screen needs new data from Electron, land the host-contract change here first. Platform reads the host contract from a pinned commit of this repo (the `@comfyorg/desktop-host-contract` line in its `pnpm-workspace.yaml`), so the platform PR moves that pin to the merged commit. Platform CI then builds this repo's `main` against the new shell-ui.
 - To see a platform change in Desktop, run `pnpm link <platform checkout>/packages/shell-ui` and then `pnpm run dev`. Use `pnpm run preview` to see it in a browser. Never commit the link.
-- A merged shell-ui change reaches Desktop only after two more PRs merge. First, platform's release PR (`chore: release shell-ui X.Y.Z`) publishes the version. Then, within half an hour, this repo's `update-shell-ui.yml` bot opens `chore(deps): bump @comfyorg/shell-ui to X.Y.Z`, which moves `package.json` and `pnpm-lock.yaml`. Review and merge that PR instead of opening one.
-- A release branch gets shell-ui by a separate route. Platform's `desktop-shell-approval.yml` opens a PR there that adds `.github/desktop-cuts/<desktop version>.json`. Merging it publishes the version, and this repo's `desktop-shell-cut.yml` then opens a PR that pins it on that release branch. Merge that PR before building the release.
+- Use Prepare Desktop release to request a shell-ui version for Built-in Home. Review the source approval PR, then the generated dependency and lockfile PR on Desktop main. Merging the pin creates the release branch and requests the first RC. See [Releasing](README.md#releasing) for retries and existing release branches.
+- Run Update shell-ui dependency manually only when you need the public npm latest version on main. It can open a PR that blocks release preparation until merged or closed.
+
+## Testing principles
+
+Follow the [Desktop testing principles](README.md#testing-principles) when writing or reviewing tests.
+For a user journey, exercise the actual control, including inside helpers. If removing the control
+or disconnecting its handler would leave the test green, the test misses that interaction.
+Reserve direct bridge and IPC calls for fixture setup, observation, or tests of those contracts.
+
+## Isolated Desktop tests
+
+For packaged smoke tests and one-off probes, use both `args` and `env` from
+`isolatedElectronLaunch(homeDir, args)` in `e2e/support/isolatedElectron.ts`.
+On macOS a temporary home without `--use-mock-keychain` can trigger a system
+keychain reset prompt. Cancel it. Never reset the user's keychain for a test.
 
 ## No code comments
 

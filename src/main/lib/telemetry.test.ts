@@ -3427,6 +3427,39 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(rejected).not.toHaveProperty('widget_cause')
   })
 
+  it('forwards the agent slot divergence class token and drops a non-token one', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'agent_crdt_link_slot_not_in_doc',
+        slot_divergence: 'any_type_rename'
+      },
+      new Error('agent_crdt_link_slot_not_in_doc')
+    )
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      slot_divergence: 'SetNode LATENT'
+    })
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'agent_crdt_link_slot_not_in_doc',
+          slot_divergence: 'any_type_rename'
+        }
+      }
+    })
+    const rejected = (target.sends[1]!.data as Record<string, unknown>)['context'] as Record<
+      string,
+      unknown
+    >
+    expect(rejected).not.toHaveProperty('slot_divergence')
+  })
+
   it('forwards the agent attachment upload failure cause, file type and size', () => {
     const target = makeStubWebContents()
     registerReadyRelayTarget(target.wc)
@@ -3846,5 +3879,64 @@ describe('telemetry SDK-level volume guards', () => {
     expect(
       captured.filter((c) => c.event === 'comfy.desktop.telemetry.session_cap_hit')
     ).toHaveLength(1)
+  })
+
+  it('caps an identical exception at the repeat cap and warns once with its source', () => {
+    exceptions.length = 0
+    const accepted = Array.from({ length: 50 }, () =>
+      telemetry.captureException(new Error('Renderer process gone: launch-failed (exit 18)'), {
+        source: 'main-render-process-gone'
+      })
+    )
+
+    expect(accepted.filter(Boolean)).toHaveLength(telemetry.EXCEPTION_REPEAT_CAP)
+    expect(exceptions).toHaveLength(telemetry.EXCEPTION_REPEAT_CAP)
+    const warnings = captured.filter(
+      (c) => c.event === 'comfy.desktop.telemetry.exception_repeats_capped'
+    )
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]?.properties).toMatchObject({
+      cap: telemetry.EXCEPTION_REPEAT_CAP,
+      source: 'main-render-process-gone'
+    })
+  })
+
+  it('stops forwarding a capped exception to Datadog relay targets', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    for (let i = 0; i < 20; i++) {
+      telemetry.captureExceptionAndForward(new Error('Comfy window renderer process exited'), {
+        source: 'comfy-window-render-process-gone'
+      })
+    }
+
+    const errorSends = target.sends.filter((s) => s.channel === 'dd-error')
+    expect(errorSends).toHaveLength(telemetry.EXCEPTION_REPEAT_CAP)
+  })
+
+  it('keeps a separate repeat budget for each distinct exception message', () => {
+    exceptions.length = 0
+    for (let i = 0; i < 20; i++) {
+      telemetry.captureException(new Error('first failure'))
+      telemetry.captureException(new Error('second failure'))
+    }
+
+    const messages = exceptions.map((e) => (e.error as Error).message)
+    expect(messages.filter((m) => m === 'first failure')).toHaveLength(
+      telemetry.EXCEPTION_REPEAT_CAP
+    )
+    expect(messages.filter((m) => m === 'second failure')).toHaveLength(
+      telemetry.EXCEPTION_REPEAT_CAP
+    )
+  })
+
+  it('treats messages that differ only in scrubbed personal data as the same exception', () => {
+    exceptions.length = 0
+    for (let i = 0; i < 20; i++) {
+      telemetry.captureException(new Error(`failed to open /Users/user${i}/ComfyUI/models`))
+    }
+
+    expect(exceptions).toHaveLength(telemetry.EXCEPTION_REPEAT_CAP)
   })
 })

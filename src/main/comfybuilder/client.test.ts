@@ -578,4 +578,20 @@ describe('ComfyBuilderClient', () => {
     })
     await expect(client.listVersions('d1')).rejects.toMatchObject({ kind: 'unauthorized' })
   })
+  it('marks the base image the builder names as its default', async () => {
+    vi.stubGlobal(
+      'fetch',
+      mockFetch(200, {
+        baseImages: [
+          { id: 'cu128', cuda: '12.8', python: '3.12', torch: '2.8.0', default: false },
+          { id: 'cu130', cuda: '13.0', python: '3.13', torch: '2.12.1', default: true }
+        ]
+      })
+    )
+    const client = new ComfyBuilderClient({ baseUrl: 'https://api.test/builder', auth: auth('t') })
+    await expect(client.listBaseImages()).resolves.toEqual([
+      { id: 'cu128', cuda: '12.8', python: '3.12', torch: '2.8.0' },
+      { id: 'cu130', cuda: '13.0', python: '3.13', torch: '2.12.1', isDefault: true }
+    ])
+  })
 })

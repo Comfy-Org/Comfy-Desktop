@@ -289,10 +289,31 @@ export interface VersionStatsValue {
 
 export type CloudUserTier = 'free' | 'paid' | 'unknown'
 
+export interface PlanCredits {
+  tier: string
+  cents: number
+  poolCredits: number | null
+  refillsAt: string | null
+  inactive?: boolean
+}
+
+export interface FreeRuns {
+  left: number
+  total: number
+}
+
+export interface CreditBreakdown {
+  plan: PlanCredits | null
+  topUpCents: number
+  freeRuns?: FreeRuns
+  planTier?: string
+}
+
 export type CreditBalanceState =
   | { status: 'signed_out' }
   | { status: 'loading' }
-  | { status: 'ready'; cents: number }
+  | { status: 'ready'; cents: number; breakdown?: CreditBreakdown }
+  | { status: 'restricted' }
   | { status: 'error' }
 
 export interface Installation {
@@ -1735,6 +1756,7 @@ export interface ElectronApi {
   closeHostWindow(): Promise<boolean>
   returnToDashboard(): Promise<boolean>
   closeCurrentPanel(): void
+  setNativeDialogOpen(open: boolean): void
   signalOverlayReady(): void
   navigatePanel(page: DashboardPage): void
   openPageInNewWindow(page: NewWindowDashboardPage): void

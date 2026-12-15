@@ -251,6 +251,7 @@ test.beforeAll(async () => {
         slug: '/hub/workflows/catalog-only',
         data: {
           title: EXPLORE_WORKFLOW_TITLE,
+          works_on_cloud: true,
           compatibility: { website: { type: 'CLOUD' } },
           website_media: { [CATALOG_WORKFLOW_FILE]: '/catalog-media/catalog-only/v1' },
           website_media_types: { [CATALOG_WORKFLOW_FILE]: 'application/json' }
