@@ -21,7 +21,7 @@ import { refreshStaffFlagTargeting } from '../lib/staffFlagTargeting'
 import { noteCloudEntered } from '../lib/cloudEntry'
 import { cloudReloadUrl } from '../lib/cloudWorkspace'
 import { noteCanvasRendered } from '../lib/canvasEntry'
-import { forwardDatadogError } from '../lib/processErrorHandlers'
+import { claimRenderCrashReporting, forwardDatadogError } from '../lib/processErrorHandlers'
 import { recordInstanceSurface } from '../lib/lastSession'
 import {
   activateFirebaseAuthReporter,
@@ -424,9 +424,23 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
       }
     })
     userAttention.setNeeded(false)
-    navigator.refresh()
+    if (navigator.reloadAfterCrash() === 'gave-up') reportCrashReloadsStopped(details)
+  }
+  const reportCrashReloadsStopped = (details: Electron.RenderProcessGoneDetails): void => {
+    forwardDatadogError({
+      source: 'comfy-window-crash-reloads-stopped',
+      message: 'Comfy window stopped reloading after repeated renderer crashes',
+      level: 'critical',
+      context: {
+        origin: 'main-process',
+        installationId: entry.installationId ?? '(detached)',
+        reason: details.reason,
+        exitCode: details.exitCode
+      }
+    })
   }
   comfyContents.on('render-process-gone', onRenderProcessGone)
+  const releaseRenderCrashReporting = claimRenderCrashReporting(comfyContents)
 
   attachSessionDownloadHandler(comfyContents.session)
 
@@ -446,6 +460,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
       comfyContents.off('dom-ready', onDomReady)
       comfyContents.off('did-fail-load', onDidFailLoad)
       comfyContents.off('render-process-gone', onRenderProcessGone)
+      releaseRenderCrashReporting()
       comfyContents.off('before-input-event', onBeforeInputEvent)
       comfyContents.off('zoom-changed', onZoomChanged)
     }
