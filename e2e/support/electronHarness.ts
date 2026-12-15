@@ -37,6 +37,7 @@ export interface SeedOptions {
   usePersistedSettings?: boolean
   onSetup?: (paths: { homeDir: string; appDataDir: string }) => Promise<void>
   opsFlags?: Record<string, unknown>
+  resetHostedWorkspaceCache?: boolean
   profileDir?: string
   userDataDir?: string
   rendererUrl?: string
@@ -82,7 +83,7 @@ function formatSeedTimestamp(date: Date): string {
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}_${pad(date.getMilliseconds(), 3)}`
 }
 
-function buildIsolatedEnv(
+export function buildIsolatedEnv(
   homeDir: string,
   settingsSeed?: Record<string, unknown>,
   opsFlagsSeed?: Record<string, unknown>
@@ -277,6 +278,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
       '--disable-backgrounding-occluded-windows'
     )
   }
+  if (options?.resetHostedWorkspaceCache) args.push('--reset-hosted-workspace-cache')
   if (options?.userDataDir) {
     args.push(`--user-data-dir=${options.userDataDir}`)
   }

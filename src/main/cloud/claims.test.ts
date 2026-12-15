@@ -3,6 +3,7 @@ import {
   canMintWorkspaceTokens,
   holdsPartnerNodeScope,
   identityOf,
+  isCurrentWebSessionToken,
   statusFromAccessToken,
   subjectOf,
   workspaceIdOf
@@ -84,4 +85,17 @@ describe('claims', () => {
       })
     }
   )
+})
+
+describe('web session token expiry', () => {
+  const now = Math.floor(Date.now() / 1000)
+  it.each([
+    [{ iat: now, exp: now + 3600 }, true],
+    [{ iat: now - 3600, exp: now }, false],
+    [{ iat: now, exp: now + 3601 }, false],
+    [{ iat: now + 60, exp: now + 120 }, false],
+    [{ exp: now + 60 }, false]
+  ] as const)('checks the one-hour issuer contract for %o', (claims, valid) => {
+    expect(isCurrentWebSessionToken(jwt(claims))).toBe(valid)
+  })
 })
