@@ -442,14 +442,6 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     expect(mixedModelAndScrap?.results[1]?.namedMatch).toBe(false)
     expect(mixedModelAndScrap?.results[1]?.rawFit).toBe(0.52)
 
-    const reqWithFiles = searchRequest({
-      query: 'remove background',
-      hostEnv: SIGNED_OUT_8GB_ENV,
-      files: ['video']
-    }) as Record<string, unknown>
-    expect(reqWithFiles.files).toEqual(['video'])
-    expect(reqWithFiles.ignore_files).toBeUndefined()
-
     const agentRefusal = parseSearchReply(
       {
         answer: 'agent',

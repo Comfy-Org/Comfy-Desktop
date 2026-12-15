@@ -4,7 +4,6 @@ import type {
   TemplateSearchAvailability,
   TemplateSearchFallbackReason,
   TemplateSearchFilterMode,
-  TemplateSearchInput,
   TemplateSearchMode,
   TemplateSearchOpenMode,
   TemplateSearchQueryOptions,
@@ -169,7 +168,6 @@ function normalizeQueryOptions(
   installationId: string | null
   filterMode: TemplateSearchFilterMode
   surface: TemplateSearchSurface
-  files: TemplateSearchInput[]
   partnersShown: boolean
 } {
   if (typeof raw === 'string' || raw === null || raw === undefined) {
@@ -177,7 +175,6 @@ function normalizeQueryOptions(
       installationId: typeof raw === 'string' && raw ? raw : null,
       filterMode: 'all',
       surface: 'desktop_home',
-      files: [],
       partnersShown: defaultPartnersShown
     }
   }
@@ -185,18 +182,11 @@ function normalizeQueryOptions(
     raw.filterMode === 'apps' || raw.filterMode === 'workflows' ? raw.filterMode : 'all'
   const surface: TemplateSearchSurface =
     raw.surface === 'desktop_explore' ? 'desktop_explore' : 'desktop_home'
-  const files: TemplateSearchInput[] = Array.isArray(raw.files)
-    ? raw.files.filter(
-        (kind): kind is TemplateSearchInput =>
-          kind === 'image' || kind === 'video' || kind === 'audio' || kind === '3d'
-      )
-    : []
   return {
     installationId:
       typeof raw.installationId === 'string' && raw.installationId ? raw.installationId : null,
     filterMode,
     surface,
-    files,
     partnersShown: raw.partnersShown ?? defaultPartnersShown
   }
 }
@@ -419,7 +409,6 @@ export function createDesktopSearch({
           comfyuiVersion,
           filterMode: opts.filterMode,
           surface: opts.surface,
-          files: opts.files,
           partnersOff: partnersOff && ready.partner
         })
       )

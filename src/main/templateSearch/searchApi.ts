@@ -49,12 +49,6 @@ const HARDWARE_PROVENANCES = new Set<TemplateSearchHardwareProvenance>([
   'unknown'
 ])
 
-const INPUT_TAGS: readonly [string, TemplateSearchInput][] = [
-  ['needs_image', 'image'],
-  ['needs_video', 'video'],
-  ['needs_audio', 'audio']
-]
-
 export interface CatalogResolutionContext {
   workflowsByUid: ReadonlyMap<string, CatalogWorkflow>
   workflowsByTemplateName: ReadonlyMap<string, CatalogWorkflow>
@@ -73,7 +67,6 @@ export interface SearchRequestParams {
   comfyuiVersion?: string | null
   filterMode?: TemplateSearchFilterMode
   surface?: TemplateSearchSurface
-  files?: readonly TemplateSearchInput[]
   partnersOff?: boolean
 }
 
@@ -108,7 +101,6 @@ export function searchRequest({
   comfyuiVersion,
   filterMode = 'all',
   surface = 'desktop_home',
-  files = [],
   partnersOff = false
 }: SearchRequestParams): object {
   const readyIdsList = collectReadyIds(readyIds, buildTemplates)
@@ -126,7 +118,6 @@ export function searchRequest({
     cloud_signed_in: hostEnv.cloudSignedIn,
     hardware,
     ...(readyIdsList.length > 0 ? { ready_ids: readyIdsList } : {}),
-    ...(files.length > 0 ? { files: [...files] } : {}),
     ...(buildTemplates?.templatesDir ? { templates: { dir: buildTemplates.templatesDir } } : {}),
     ...(buildTemplates?.models ? { models: buildTemplates.models } : {}),
     ...(partnersOff ? { exclude: ['partner'] } : {})
@@ -215,14 +206,11 @@ function hardwareProvenanceOf(value: unknown): TemplateSearchHardwareProvenance 
 
 function inputsFromHit(
   rawInputs: unknown,
-  tags: ReadonlySet<string>,
+  _tags: ReadonlySet<string>,
   workflowInputs?: CatalogWorkflow['inputKinds'],
   appModalities?: readonly string[]
 ): TemplateSearchInput[] {
   const found = new Set<TemplateSearchInput>()
-  for (const [tag, kind] of INPUT_TAGS) {
-    if (tags.has(tag)) found.add(kind)
-  }
   if (typeof rawInputs === 'string') {
     const lower = rawInputs.toLowerCase()
     for (const kind of ['image', 'video', 'audio', '3d'] as const) {

@@ -83,12 +83,6 @@ function parseQueryOptionsArg(raw: unknown): TemplateSearchQueryOptions | string
   if (rec.surface === 'desktop_home' || rec.surface === 'desktop_explore') {
     out.surface = rec.surface
   }
-  if (Array.isArray(rec.files)) {
-    out.files = rec.files.filter(
-      (item): item is 'image' | 'video' | 'audio' | '3d' =>
-        item === 'image' || item === 'video' || item === 'audio' || item === '3d'
-    )
-  }
   if (typeof rec.partnersShown === 'boolean') {
     out.partnersShown = rec.partnersShown
   }

@@ -255,7 +255,6 @@ export interface TemplateSearchQueryOptions {
   installationId?: string | null
   filterMode?: TemplateSearchFilterMode
   surface?: TemplateSearchSurface
-  files?: TemplateSearchInput[]
   partnersShown?: boolean
 }
 
