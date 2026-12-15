@@ -69,7 +69,9 @@ import {
 import { SignInFailure } from './signInFailure'
 import {
   _resetForTest,
+  activateWorkspace,
   clearTokens,
+  flushVault,
   loadPendingRevocations,
   loadWorkspaceToken,
   saveGrant,
@@ -2820,6 +2822,56 @@ describe('CloudSession keeps a rotation it could not write to disk', () => {
     ])
     await expect(session.getAccessToken()).resolves.toBe(fresh.accessToken)
     expect(refresh).toHaveBeenCalledOnce()
+  })
+
+  async function unpersistedRotation(): Promise<{ session: CloudSession; fresh: AuthTokens }> {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    mocked(refresh).mockResolvedValue(fresh)
+    const diskFull = (): never => {
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+    }
+    mocked(storeFs.renameSync).mockImplementationOnce(diskFull).mockImplementationOnce(diskFull)
+    const session = new CloudSession()
+    await session.getAccessToken()
+    expect(vaultOnDisk().grant).not.toEqual(fresh)
+    return { session, fresh }
+  }
+
+  it('writes the rotation with the next ordinary vault write', async () => {
+    const { fresh } = await unpersistedRotation()
+
+    activateWorkspace('w1')
+
+    expect(vaultOnDisk().grant).toEqual(fresh)
+  })
+
+  it('writes the rotation when the vault is flushed at quit with no refresh in flight', async () => {
+    const { session, fresh } = await unpersistedRotation()
+    expect(session.hasRefreshInFlight()).toBe(false)
+
+    expect(flushVault()).toBe(true)
+
+    expect(vaultOnDisk().grant).toEqual(fresh)
+  })
+
+  it('writes a rotation that lands during the quit wait but could not be written', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    const rotation = deferred<AuthTokens>()
+    mocked(refresh).mockReturnValue(rotation.promise)
+    const diskFull = (): never => {
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+    }
+    const session = new CloudSession()
+    void session.getAccessToken()
+
+    const quitting = session.settleInFlight(8_000)
+    mocked(storeFs.renameSync).mockImplementationOnce(diskFull).mockImplementationOnce(diskFull)
+    rotation.resolve(fresh)
+    await quitting
+
+    expect(vaultOnDisk().grant).toEqual(fresh)
   })
 })
 
