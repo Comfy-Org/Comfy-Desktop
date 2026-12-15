@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron'
+import type { WebContents } from 'electron'
 import path from 'path'
 import { COMFY_BG } from './theme'
 import { standaloneWindowStyles } from './standaloneStyles'
@@ -85,7 +86,21 @@ function buildPopoutScript(installationId: string): string {
   )
 }
 
+const LOGS_HTML =
+  `<!DOCTYPE html><html class="m-0 h-full bg-[var(--logs-popout-bg)] p-0" style="--logs-popout-bg:${COMFY_BG};"><head><meta charset="utf-8"><title>Comfy Logs</title>` +
+  `<style>${standaloneWindowStyles}</style>` +
+  `</head><body class="m-0 h-full bg-[var(--logs-popout-bg)] p-0"></body></html>`
+const LOGS_PAGE_URL = 'data:text/html;charset=utf-8,' + encodeURIComponent(LOGS_HTML)
+
 const popoutsByInstallation = new Map<string, BrowserWindow>()
+
+export function findLogsPopoutInstallationIdBySender(sender: WebContents): string | null {
+  if (sender.getURL() !== LOGS_PAGE_URL) return null
+  for (const [installationId, window] of popoutsByInstallation) {
+    if (!window.isDestroyed() && window.webContents === sender) return installationId
+  }
+  return null
+}
 
 export async function openLogsPopout(installationId: string): Promise<void> {
   const existing = popoutsByInstallation.get(installationId)
@@ -119,13 +134,10 @@ export async function openLogsPopout(installationId: string): Promise<void> {
     if (cur === win) popoutsByInstallation.delete(installationId)
   })
 
-  const html =
-    `<!DOCTYPE html><html class="m-0 h-full bg-[var(--logs-popout-bg)] p-0" style="--logs-popout-bg:${COMFY_BG};"><head><meta charset="utf-8"><title>Comfy Logs</title>` +
-    `<style>${standaloneWindowStyles}</style>` +
-    `</head><body class="m-0 h-full bg-[var(--logs-popout-bg)] p-0"></body></html>`
-  void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
+  void win.loadURL(LOGS_PAGE_URL)
 
   win.webContents.once('did-finish-load', () => {
+    if (win.webContents.getURL() !== LOGS_PAGE_URL) return
     win.setTitle(label)
     void win.webContents.executeJavaScript(buildPopoutScript(installationId)).catch(() => {})
   })

@@ -27,6 +27,7 @@ import {
   buildExportEnvelope,
   buildUploadEnvelope,
   validateExportEnvelope,
+  captureSnapshotIfChanged,
   importSnapshots,
   stageSnapshotEnvelope,
   loadStagedSnapshotEnvelope,
@@ -769,7 +770,7 @@ describe('diffSnapshots', () => {
   })
 })
 
-describe('importSnapshots', () => {
+describe('snapshot storage', () => {
   let tmpDir: string
 
   beforeEach(async () => {
@@ -778,6 +779,31 @@ describe('importSnapshots', () => {
 
   afterEach(async () => {
     await fs.promises.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('does not recreate a build uninstalled during boot snapshot capture', async () => {
+    const pending = captureSnapshotIfChanged(
+      tmpDir,
+      {
+        id: 'test-install',
+        name: 'ComfyUI',
+        sourceId: 'standalone',
+        createdAt: new Date().toISOString(),
+        installPath: tmpDir
+      },
+      'boot'
+    )
+    fs.rmdirSync(tmpDir)
+    await expect(pending).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(fs.existsSync(tmpDir)).toBe(false)
+  })
+
+  it('does not recreate a missing build to import snapshots', async () => {
+    fs.rmdirSync(tmpDir)
+    await expect(importSnapshots(tmpDir, makeEnvelope(), 'test-install')).rejects.toMatchObject({
+      code: 'ENOENT'
+    })
+    expect(fs.existsSync(tmpDir)).toBe(false)
   })
 
   it('imports snapshots into an empty directory', async () => {
