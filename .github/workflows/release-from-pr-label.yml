@@ -91,6 +91,7 @@ jobs:
           echo "merge_sha=${MERGE_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Create and push tag for merged commit
+        id: tag
         if: steps.version.outputs.changed == 'true'
         env:
           MERGE_SHA: ${{ steps.meta.outputs.merge_sha }}
@@ -103,6 +104,9 @@ jobs:
           EXISTING_SHA="$(git ls-remote --tags origin "refs/tags/${TAG}" | awk '{print $1}')"
           if [ -n "${EXISTING_SHA}" ]; then
             if [ "${EXISTING_SHA}" = "${MERGE_SHA}" ]; then
+              if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+                echo "existing_rc=true" >> "$GITHUB_OUTPUT"
+              fi
               echo "Tag ${TAG} already points to ${MERGE_SHA}. Skipping."
               exit 0
             fi
@@ -123,10 +127,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          EXISTING_RC: ${{ steps.tag.outputs.existing_rc }}
           SKIP_REAL_COMFY: ${{ contains(github.event.pull_request.labels.*.name, 'skip-real-comfy') }}
         run: |
           set -euo pipefail
 
+          if [[ "$EXISTING_RC" == true ]]; then
+            echo "RC tag already exists. Check the original build before retrying it directly."
+            exit 0
+          fi
           skip_args=()
           if [[ "${SKIP_REAL_COMFY}" == "true" ]]; then
             echo "::warning::PR #${PR_NUMBER} has the skip-real-comfy label; ${TAG} will be released without the real-ComfyUI gate."
@@ -140,7 +149,7 @@ jobs:
             "${skip_args[@]}"
 
       - name: Print results
-        if: steps.version.outputs.changed == 'true'
+        if: steps.version.outputs.changed == 'true' && steps.tag.outputs.existing_rc != 'true'
         run: |
           echo "tag=${{ steps.meta.outputs.tag }}"
           echo "version=${{ steps.meta.outputs.version }}"

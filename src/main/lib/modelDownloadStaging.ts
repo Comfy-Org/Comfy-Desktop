@@ -1,7 +1,7 @@
 import { createHash } from 'crypto'
 import fs from 'fs'
 import path from 'path'
-import { ALLOWED_EXTENSIONS } from './downloadFilename'
+import { ALLOWED_EXTENSIONS } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import type { DownloadUrlPolicyName } from './downloadUrlPolicy'
 import type { DownloadSessionName } from './huggingFaceSession'
 
@@ -29,6 +29,7 @@ export interface StagedDownloadMeta {
   sha256?: string
   segments?: StagedSegment[]
   segmentsFromMirror?: boolean
+  spacePauseExpiresAt?: number
   urlPolicy?: DownloadUrlPolicyName
   sessionName?: DownloadSessionName
 }
@@ -73,6 +74,9 @@ function parseStagedMeta(raw: Partial<StagedDownloadMeta> | null): StagedDownloa
     typeof raw.expectedSize !== 'number'
   ) {
     return null
+  }
+  if (!Number.isSafeInteger(raw.spacePauseExpiresAt) || (raw.spacePauseExpiresAt ?? 0) <= 0) {
+    delete raw.spacePauseExpiresAt
   }
   if (raw.version === 2 && raw.segments === undefined) return raw as StagedDownloadMeta
   if (raw.version === 3 && segmentsCoverExactly(raw.segments, raw.expectedSize)) {
@@ -122,7 +126,9 @@ export function removeStagedArtifacts(finalPath: string): boolean {
   const metaPath = stagingMetaPathFor(finalPath)
   try {
     fs.unlinkSync(stagingPathFor(finalPath))
-  } catch {}
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return false
+  }
   try {
     fs.unlinkSync(metaPath)
   } catch {}

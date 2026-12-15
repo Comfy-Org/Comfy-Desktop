@@ -93,6 +93,7 @@ jobs:
       - name: Build app
         env:
           VITE_DATADOG_RUM_VERSION: ${{ steps.datadog.outputs.release_version }}
+          COMFY_DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY: ${{ vars.COMFY_DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY }}
           MAIN_VITE_ALGOLIA_APP_ID: ${{ secrets.ALGOLIA_APP_ID }}
           MAIN_VITE_ALGOLIA_API_KEY: ${{ secrets.ALGOLIA_API_KEY }}
         run: pnpm run build
@@ -498,7 +499,17 @@ jobs:
           fi
 
           notes_file=""
-          if [[ -n "${PR_NUMBER}" ]]; then
+          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+            message=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.commit.message')
+            body=${message#*$'\n\n'}
+            if [[ "$body" == Desktop-RC-Notes-v1* ]]; then
+              notes=${body#Desktop-RC-Notes-v1$'\n\n'}
+              [[ "$notes" != "$body" && -n "$notes" ]]
+              notes_file=$(mktemp)
+              printf '%s\n' "$notes" > "$notes_file"
+            fi
+          fi
+          if [[ -z "$notes_file" && -n "${PR_NUMBER}" ]]; then
             notes_file="$(mktemp)"
             if gh pr view "${PR_NUMBER}" \
               --repo "${GITHUB_REPOSITORY}" \

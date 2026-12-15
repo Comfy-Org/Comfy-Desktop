@@ -57,6 +57,7 @@ vi.mock('../../comfyDownloadManager', async (importOriginal) => {
 })
 
 const launchHarness = vi.hoisted(() => ({
+  onLaunch: null as null | ((info: { url?: string }) => void),
   launchCommand: null as null | Record<string, unknown>,
   plans: [] as unknown[],
   schemaNames: ['enable-assets', 'listen', 'feature-flag'] as string[],
@@ -118,11 +119,35 @@ vi.mock('../../deviceId', async (importOriginal) => ({
 }))
 
 const sessionPaths = vi.hoisted(() => ({ made: 0 }))
+const deploymentPick = vi.hoisted(() => ({
+  preset: vi.fn(async (..._args: unknown[]) => true),
+  restore: vi.fn(async (..._args: unknown[]) => {}),
+  undo: vi.fn(async (..._args: unknown[]): Promise<Record<string, unknown>> => ({}))
+}))
+vi.mock('../../../cloud/deploymentPick', () => ({
+  undoDesktopDeploymentPicks: (inst: unknown) => deploymentPick.undo(inst),
+  reapplyDesktopDeploymentPicks: vi.fn(async () => {}),
+  pickDeploymentForLaunch: async (
+    inst: unknown,
+    pageUrl: string,
+    workspaceId: string,
+    deploymentId: string,
+    stillWanted: () => boolean
+  ) => {
+    await deploymentPick.preset(inst, pageUrl, workspaceId, deploymentId)
+    if (stillWanted()) return 'picked'
+    await deploymentPick.restore(inst, pageUrl, workspaceId)
+    return 'abandoned'
+  }
+}))
 
 vi.mock('../shared', async (importOriginal) => {
   const actual = await importOriginal<typeof SharedModule>()
   return {
     ...actual,
+    get _onLaunch() {
+      return launchHarness.onLaunch ?? actual._onLaunch
+    },
     createSessionPath: () => `${actual.createSessionPath()}-${process.pid}-${++sessionPaths.made}`,
     sourceMap: {
       ...actual.sourceMap,
@@ -247,6 +272,32 @@ vi.mock('../../comfyProcessRecord', () => ({
   },
   markStopRequested: () => {},
   listRecords: () => []
+}))
+
+const dbLockLeftover = vi.hoisted(() => ({
+  cleared: false,
+  calls: 0
+}))
+vi.mock('../../comfyDbLock', async (importOriginal) => ({
+  ...(await importOriginal<typeof ComfyDbLockModule>()),
+  clearUpdateLeftover: async () => {
+    dbLockLeftover.calls += 1
+    return {
+      holder: dbLockLeftover.cleared
+        ? {
+            pid: 5151,
+            source: 'restart_manager',
+            sameInstall: true,
+            name: 'python.exe',
+            runsMainPy: true,
+            ageS: 900,
+            startedMs: null,
+            startToken: 'start-5151'
+          }
+        : null,
+      cleared: dbLockLeftover.cleared
+    }
+  }
 }))
 
 const vcRuntime = vi.hoisted(() => ({
@@ -395,6 +446,7 @@ import { previewCoreBetaArgs } from '../../coreBetaPreview'
 import type { ActionContext } from './types'
 import type { BlockingSession } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type * as ComfyDownloadManagerModule from '../../comfyDownloadManager'
+import type * as ComfyDbLockModule from '../../comfyDbLock'
 import type { createExecutionTap } from '../../executionTap'
 import type { createHardwareTap } from '../../hardwareTap'
 import type { LaunchProgressTracker } from '@comfyorg/desktop-host-contract/src/shared/launchProgress'
@@ -449,7 +501,7 @@ import {
 } from '../../agentRequirementsLaunch'
 import type { PrefetchRequest } from '../../agentRequirementsLaunch'
 import { getLogDir } from '../../logRotation'
-import en from '../../../../../locales/en.json'
+import en from '@comfyorg/shell-ui/locales/en.json'
 
 const switchAgent = (enabled: boolean): void => {
   settingsModule.set('agentEnabled', enabled)
@@ -2304,6 +2356,260 @@ describe('core beta report placement', () => {
 
       expect(result.ok).toBe(true)
       expect(localWhileConnecting).toBe(false)
+    })
+
+    it('picks the deployment for the Cloud page before it opens there', async () => {
+      const installationId = 'harness-cloud-deployment'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      const inst = {
+        ...ctx.inst,
+        id: installationId,
+        sourceId: 'cloud',
+        remoteUrl: 'https://cloud.comfy.org/'
+      }
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst,
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(result.cloudDeploymentId).toBe('d1')
+      expect(deploymentPick.preset).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: installationId }),
+        result.url,
+        'team-a',
+        'd1'
+      )
+    })
+
+    it('undoes the build pick Desktop made before plain Comfy Cloud opens', async () => {
+      const installationId = 'harness-cloud-plain-undo'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      const steps: string[] = []
+      deploymentPick.undo.mockClear()
+      deploymentPick.undo.mockImplementationOnce(async () => {
+        steps.push('undo')
+        return {}
+      })
+      launchHarness.onLaunch = () => steps.push('open')
+      onTestFinished(() => {
+        launchHarness.onLaunch = null
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(deploymentPick.undo).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: installationId })
+      )
+      expect(steps).toEqual(['undo', 'open'])
+    })
+
+    it('opens the workspace picked while the build pick is being undone', async () => {
+      const installationId = 'harness-cloud-plain-undo-moved'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.undo.mockClear()
+      deploymentPick.undo.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+        return {}
+      })
+      const launched: Array<string | undefined> = []
+      launchHarness.onLaunch = (info) => launched.push(info.url)
+      onTestFinished(() => {
+        launchHarness.onLaunch = null
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(deploymentPick.undo).toHaveBeenCalledOnce()
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-b')
+      expect(launched).toHaveLength(1)
+      expect(new URL(launched[0]!).searchParams.get('workspace')).toBe('team-b')
+    })
+
+    it('keeps the build pick when Comfy Cloud opens at a deployment', async () => {
+      const installationId = 'harness-cloud-deployment-keeps-pick'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.undo.mockClear()
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.cloudDeploymentId).toBe('d1')
+      expect(deploymentPick.undo).not.toHaveBeenCalled()
+    })
+
+    it('stays cancelled when Cancel lands while the deployment is being picked', async () => {
+      const installationId = 'harness-cloud-deployment-cancel'
+      deploymentPick.restore.mockClear()
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.preset.mockImplementationOnce(async () => {
+        _operationAborts.get(installationId)?.abort()
+        return true
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result).toEqual({ ok: false, cancelled: true })
+      expect(_runningSessions.has(installationId)).toBe(false)
+      expect(deploymentPick.restore).toHaveBeenCalledOnce()
+    })
+
+    it('opens the settled picker workspace, without the deployment, when it changes during the pick', async () => {
+      const installationId = 'harness-cloud-deployment-moved'
+      const ctx = ctxFor(installationId)
+      const session = getCloudSession()
+      vi.spyOn(session, 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.restore.mockClear()
+      deploymentPick.undo.mockClear()
+      deploymentPick.preset.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'personal')
+        vi.spyOn(session, 'listWorkspaces').mockImplementationOnce(async () => {
+          _setActiveLaunchPickerWorkspace(installationId, 'team-c')
+          throw new Error('Workspace list unavailable')
+        })
+        return true
+      })
+      const launched: Array<string | undefined> = []
+      launchHarness.onLaunch = (info) => launched.push(info.url)
+      onTestFinished(() => {
+        launchHarness.onLaunch = null
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-c')
+      expect(result.cloudDeploymentId).toBeUndefined()
+      expect(launched).toHaveLength(1)
+      expect(new URL(launched[0]!).searchParams.get('workspace')).toBe('team-c')
+      expect(new URL(launched[0]!).searchParams.has('deployment')).toBe(false)
+      expect(deploymentPick.restore).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(String),
+        'team-a'
+      )
+      expect(deploymentPick.undo).toHaveBeenCalledOnce()
+    })
+
+    it('picks the deployment again when the picker comes back while the earlier pick is restored', async () => {
+      const installationId = 'harness-cloud-deployment-back'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.preset.mockClear()
+      deploymentPick.preset.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+        return true
+      })
+      deploymentPick.restore.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-a')
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(result.cloudDeploymentId).toBe('d1')
+      expect(deploymentPick.preset).toHaveBeenCalledTimes(2)
+      expect(deploymentPick.preset).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.any(String),
+        'team-a',
+        'd1'
+      )
+    })
+
+    it('opens the new picker workspace without the deployment when it changes before the pick', async () => {
+      const installationId = 'harness-cloud-deployment-moved-early'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      deploymentPick.preset.mockClear()
+      launchHarness.waitForUrl = async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+      }
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-b')
+      expect(result.cloudDeploymentId).toBeUndefined()
+      expect(deploymentPick.preset).not.toHaveBeenCalled()
     })
 
     it('opens Cloud in the latest picker workspace requested while it connects', async () => {
@@ -4279,7 +4585,14 @@ describe('agent requirements at launch', () => {
         .mocked(telemetry.emit)
         .mock.calls.filter(([event]) => event === 'comfy.desktop.agent_requirements_override')
         .map(([, props]) => props as Record<string, unknown>)
-    const overrideState = (): unknown => launchHarness.records!.get(ID)?.agentRequirementsOverride
+    const overrideState = (): unknown => {
+      const state = launchHarness.records!.get(ID)?.agentRequirementsOverride as
+        Record<string, unknown> | undefined
+      if (!state) return state
+      const { desktopVersion, ...counts } = state
+      expect(desktopVersion, 'the count belongs to the running Desktop').toBe(getAppVersion())
+      return counts
+    }
 
     const launchCommand = (...extra: string[]): Record<string, unknown> => ({
       cmd: process.execPath,
@@ -4480,6 +4793,31 @@ describe('agent requirements at launch', () => {
       installed = []
       await launchAndPrint()
       expect(installed).toEqual([CORE_WITH_GO])
+    })
+
+    it('tries the same version again once Desktop has been upgraded', async () => {
+      serveCampaign({ 'comfy-agent': '0.2.3' })
+      launchHarness.records!.set(ID, {
+        id: ID,
+        agentRequirementsOverride: {
+          signature: 'comfy-agent==0.2.3',
+          failures: 2,
+          startFailures: 2,
+          desktopVersion: `${getAppVersion()}-before-the-upgrade`
+        }
+      } as never)
+
+      await launchAndPrint({ lines: ['[agent-event] agent_started duration_ms=1'] })
+
+      expect(installed).toEqual([OVERRIDDEN])
+      expect(overrideEvents()).toEqual([
+        expect.objectContaining({ decision: 'applied', pins: 'comfy-agent==0.2.3' })
+      ])
+      expect(overrideState()).toEqual({
+        signature: 'comfy-agent==0.2.3',
+        failures: 0,
+        startFailures: 0
+      })
     })
 
     it('goes back to core file through the standalone launch path too', async () => {
@@ -5233,14 +5571,15 @@ describe('agent requirements at launch', () => {
       expect(pipHarness.calls).toHaveLength(1)
     })
 
-    it('leaves the agent off when the installed version is one that failed to start', async () => {
+    it('leaves the agent off when the installed version is one that failed to start, even after a Desktop upgrade', async () => {
       const ctx = ctxFor('agent-no-answer-start-failed')
       ctx.inst = {
         ...ctx.inst,
         agentRequirementsOverride: {
           signature: 'comfy-agent==0.1.0rc5',
           failures: 2,
-          startFailures: 2
+          startFailures: 2,
+          desktopVersion: `${getAppVersion()}-before-the-upgrade`
         }
       } as InstallationRecord
 
@@ -5462,6 +5801,8 @@ describe('prior ComfyUI process handling at launch', () => {
     ownership.onResolve = null
     ownership.holderIsInstall = false
     ownership.tracked = []
+    dbLockLeftover.cleared = false
+    dbLockLeftover.calls = 0
     setArgs('--enable-assets')
     const record = ((event: string, properties?: Record<string, unknown>) => {
       events.push({ event, properties })
@@ -5969,6 +6310,84 @@ describe('prior ComfyUI process handling at launch', () => {
     )
   })
 
+  const lockedOnFirstBoot = (): void => {
+    launchHarness.waitForPort = async () => {
+      if (children.length > 1) return
+      const first = children[0]!
+      first.stderr.emit(
+        'data',
+        Buffer.from('Database is locked. Another ComfyUI process is already using this database.\n')
+      )
+      first.emit('close', 1, null)
+      return new Promise<void>(() => {})
+    }
+  }
+
+  it('stops a ComfyUI the Desktop update left holding the database and launches again', async () => {
+    dbLockLeftover.cleared = true
+    lockedOnFirstBoot()
+
+    const res = await handleLaunch(ctxFor('update-leftover-cleared'))
+
+    expect(res.ok).toBe(true)
+    expect(children).toHaveLength(2)
+    expect(dbLockLeftover.calls).toBe(1)
+    expect(eventsNamed('comfy.desktop.comfyui.boot_failed')).toEqual([])
+    expect(eventsNamed('comfy.desktop.comfyui.boot_started').at(-1)).toMatchObject({
+      db_lock_retry_count: 1
+    })
+    expect(eventsNamed('comfy.desktop.comfyui.boot_completed')).toEqual([
+      expect.objectContaining({ db_lock_retry_count: 1 })
+    ])
+  })
+
+  it('keeps the database-lock failure when the holder is not an update leftover', async () => {
+    lockedOnFirstBoot()
+
+    const res = await handleLaunch(ctxFor('update-leftover-not-ours'))
+
+    expect(res.ok).toBe(false)
+    expect(res.message).toBe('errors.comfyDbLocked')
+    expect(children).toHaveLength(1)
+    expect(dbLockLeftover.calls).toBe(1)
+    await vi.waitFor(() =>
+      expect(eventsNamed('comfy.desktop.comfyui.boot_failed')).toEqual([
+        expect.objectContaining({ error_class: 'comfyui_db_locked', db_lock_retry_count: 0 })
+      ])
+    )
+  })
+
+  it('retries a database lock at most once', async () => {
+    dbLockLeftover.cleared = true
+    launchHarness.waitForPort = async () => {
+      const child = children.at(-1)!
+      child.stderr.emit(
+        'data',
+        Buffer.from('Database is locked. Another ComfyUI process is already using this database.\n')
+      )
+      child.emit('close', 1, null)
+      return new Promise<void>(() => {})
+    }
+
+    const res = await handleLaunch(ctxFor('update-leftover-once'))
+
+    expect(res.ok).toBe(false)
+    expect(res.message).toBe('errors.comfyDbLocked')
+    expect(children).toHaveLength(2)
+    expect(dbLockLeftover.calls).toBe(1)
+  })
+
+  it('does not look for an update leftover when assets are off', async () => {
+    setArgs()
+    dbLockLeftover.cleared = true
+    lockedOnFirstBoot()
+
+    await handleLaunch(ctxFor('update-leftover-assets-off'))
+
+    expect(dbLockLeftover.calls).toBe(0)
+    expect(children).toHaveLength(1)
+  })
+
   const failBootWith = (stderr: string, exitCode = 1): void => {
     launchHarness.waitForPort = async () => {
       const first = children[0]!
@@ -6465,7 +6884,9 @@ describe('describeLockHolder', () => {
         sameInstall: true,
         name: 'python',
         runsMainPy: true,
-        ageS: 192
+        ageS: 192,
+        startedMs: null,
+        startToken: 'tok-13708'
       })
     ).toBe(
       'holder pid 13708, source restart_manager, same install true, name python, runs main.py true, running 192s'

@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
-import { createI18n } from 'vue-i18n'
-import en from '@locales/en.json'
-import zh from '@locales/zh.json'
+import { createChromeTestI18n } from '../chromeTestLocale'
 import RunOverviewView from './RunOverviewView.vue'
 import { forgetStopRequests } from './runStopRequests'
-import type { TitleBarOpenApp, TitleBarRun } from '../types/ipc'
+import type { TitleBarOpenApp, TitleBarRun } from '@renderer/types/ipc'
 
 const SWAP = { lifeId: 1, appId: 'character-swap', appTitle: 'Character Swap', picture: null }
 const CUTOUT = {
@@ -41,10 +39,10 @@ let wrapper: VueWrapper | undefined
 
 function mountOverview(
   list: TitleBarRun[] = runs,
-  locale = 'en',
+  locale: 'en' | 'zh' = 'en',
   apps: TitleBarOpenApp[] = []
 ): VueWrapper {
-  const i18n = createI18n({ legacy: false, locale, messages: { en, zh } })
+  const i18n = createChromeTestI18n(locale)
   wrapper = mount(RunOverviewView, {
     props: { overview: { runs: list, apps } },
     attachTo: document.body,

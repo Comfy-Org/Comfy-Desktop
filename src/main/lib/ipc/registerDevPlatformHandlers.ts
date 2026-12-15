@@ -1,7 +1,11 @@
 import path from 'node:path'
 import { BrowserWindow, ipcMain } from 'electron'
 
-import { reconcileCloudViewSession } from '../../auth/cloudViewSession'
+import {
+  forgetHeldSignInNotForDesktopUser,
+  reconcileCloudViewSession
+} from '../../auth/cloudViewSession'
+import { forgetHeldWebSessionsNotForDesktopUser } from '../../cloud/deploymentSignIn'
 import { comfyWindows, isPanelSender } from '../../host/registry'
 import type { ComfyWindowEntry } from '../../host/registry'
 import { broadcastEmbeddedSessionChanged } from '../embeddedSession'
@@ -108,6 +112,8 @@ export function broadcastAuthChanged(status: AuthStatus): void {
   void broadcastEmbeddedSessionChanged()
   creditBalanceAuthChanged()
   cloudAuthEvents.emit('changed')
+  forgetHeldSignInNotForDesktopUser()
+  void forgetHeldWebSessionsNotForDesktopUser()
   for (const entry of comfyWindows.values()) {
     const contents = entry.comfyView.webContents
     if (!contents.isDestroyed()) void reconcileCloudViewSession(contents)

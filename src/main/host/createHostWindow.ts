@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow, dialog, ipcMain } from 'electron'
 import type { WebContentsView } from 'electron'
 import path from 'path'
 import { titleBarApps, TITLE_BAR_APPS_CHANNEL } from '../apps/appPageView'
@@ -9,6 +9,8 @@ import type { InstallationRecord } from '../installations'
 import { getAppVersion } from '../lib/ipc'
 import { hasBuildsRunningForAppsOnly, stopEveryBuildRunningForAppsOnly } from '../apps/localComfy'
 import { attachContextMenu } from '../lib/contextMenu'
+import * as i18n from '../lib/i18n'
+import { LEAVE_PAGE_BUTTON, leavePagePrompt } from './leavePagePrompt'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import { guardPermissionRequests } from '../lib/sessionPermissions'
 import {
@@ -35,6 +37,7 @@ import {
 } from '../lib/titleBarOverlay'
 import {
   _hasActiveLocalLaunch,
+  _isRestartingLocalBuild,
   _registerExtraBroadcastTarget,
   _runningSessions,
   _unregisterExtraBroadcastTarget,
@@ -64,8 +67,14 @@ import {
   type FreshWindowBounds
 } from '../lib/defaultWindowSize'
 import { ensureSystemModal } from '../popups/systemModal'
-import { hideTitlePopupForParent, prewarmTitlePopup } from '../popups/titlePopup'
+import {
+  hideTitlePopupForParent,
+  prewarmTitlePopup,
+  showPendingDiskSpaceWarning
+} from '../popups/titlePopup'
+import { showsInstallSite } from './installSite'
 import { destroyPanelView, ensurePanelView } from './panelView'
+import { layoutHostedWorkspace } from './hostedWorkspace'
 import { expectedPartitionFor } from './partition'
 import {
   comfyWindows,
@@ -129,7 +138,11 @@ export function shouldShowInstallCloseConfirm(
 }
 
 function localComfyRunningOrStarting(): boolean {
-  return [..._runningSessions.values()].some((session) => !session.url) || _hasActiveLocalLaunch()
+  return (
+    [..._runningSessions.values()].some((session) => !session.url) ||
+    _hasActiveLocalLaunch() ||
+    _isRestartingLocalBuild()
+  )
 }
 
 export function desktopStaysWithoutWindows(): boolean {
@@ -170,6 +183,7 @@ export const CHOOSER_HOST_TITLE_TEXT = 'Comfy Desktop'
 export const CHOOSER_HOST_WINDOW_TITLE = `${CHOOSER_HOST_TITLE_TEXT} · v${APP_VERSION}`
 
 const CHOOSER_HOST_BOUNDS_KEY = 'chooser'
+export const CLOUD_DEPLOYMENT_BOUNDS_KEY = 'cloud-deployment'
 
 export interface HostWindowFactories {
   consultPanelRendererClose: (
@@ -296,6 +310,7 @@ function liveHostOrigins(): { x: number; y: number }[] {
 }
 
 function liveBoundsKeyFor(entry: ComfyWindowEntry): string {
+  if (entry.cloudDeploymentId != null) return CLOUD_DEPLOYMENT_BOUNDS_KEY
   return entry.installationId ?? CHOOSER_HOST_BOUNDS_KEY
 }
 
@@ -474,9 +489,15 @@ export function createHostWindow(opts: CreateHostWindowOpts): CreateHostWindowRe
     const mode = entry ? computeBodyMode(entry) : 'comfy'
     const isOverlayMode = mode === 'feedback'
     const showPanel = mode !== 'comfy' && !(isOverlayMode && entry?.pendingOverlayReveal)
+    const showHosted = entry
+      ? layoutHostedWorkspace(
+          entry,
+          mode === 'chooser' && entry.installationId === null ? bodyRect : null
+        )
+      : false
     if (showPanel && entry?.panelView) {
       entry.panelView.setBounds(bodyRect)
-      entry.panelView.setVisible(true)
+      entry.panelView.setVisible(!showHosted)
       if (isOverlayMode) {
         activeComfyView.setBounds(bodyRect)
         activeComfyView.setVisible(true)
@@ -540,10 +561,11 @@ export function createHostWindow(opts: CreateHostWindowOpts): CreateHostWindowRe
 
   comfyWindow.on('focus', () => {
     const entry = comfyWindows.get(windowKey)
-    if (entry?.installationId) {
+    if (entry) showPendingDiskSpaceWarning(entry)
+    if (entry?.installationId && entry.cloudDeploymentId == null) {
       setLastFocusedInstallationId(entry.installationId)
     }
-    if (entry) {
+    if (entry && entry.cloudDeploymentId == null) {
       if (hasRunningSessionForEntry(entry)) recordInstanceSurface(entry.installationId)
       else recordDashboardSurface()
     }
@@ -723,6 +745,8 @@ export function buildComfyView(
   })
   comfyContents.setWindowOpenHandler(({ url: childUrl }) => {
     if (isFirebaseAuthHandlerUrl(childUrl)) {
+      const entry = comfyWindows.get(windowKey)
+      if (!entry || !showsInstallSite(entry, comfyContents.getURL())) return { action: 'deny' }
       void handleFirebasePopup(childUrl, comfyContents, {
         parentWindow: comfyWindow,
         onError: (failure) => {
@@ -754,11 +778,26 @@ export function buildComfyView(
     return { action: 'deny' }
   })
   comfyContents.on('will-prevent-unload', (e) => {
-    if (!comfyWindows.has(windowKey)) return
+    const entry = comfyWindows.get(windowKey)
+    if (!entry) return
+    if (entry.leaveConsent === 'ask' && !confirmsLeavingPage(entry)) {
+      entry.leaveConsent = 'refused'
+      return
+    }
     e.preventDefault()
   })
   attachContextMenu(comfyWindow, comfyContents)
   return comfyView
+}
+
+function confirmsLeavingPage(entry: ComfyWindowEntry): boolean {
+  if (entry.window.isDestroyed()) return true
+  return (
+    dialog.showMessageBoxSync(
+      entry.window,
+      leavePagePrompt((key, params) => i18n.t(key, params))
+    ) === LEAVE_PAGE_BUTTON
+  )
 }
 
 export function rebuildComfyViewIfNeeded(

@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { ComfyDesktop2AuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { SignInFailure } from '../../cloud/signInFailure'
+import type { HostSignInResult } from '../hostSignInTelemetry'
 
 const mocks = vi.hoisted(() => ({
   emit: vi.fn(),
@@ -9,9 +10,11 @@ const mocks = vi.hoisted(() => ({
   signInToCloud: vi.fn(),
   signOutOfCloud: vi.fn(),
   isTrustedSender: vi.fn(),
+  isAppsPageSender: vi.fn(),
   stateForSender: vi.fn(),
   switchWorkspaceForSender: vi.fn(),
-  switchCloudWorkspace: vi.fn()
+  switchCloudWorkspace: vi.fn(),
+  signInResult: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -21,11 +24,18 @@ vi.mock('electron', () => ({
 
 vi.mock('../telemetry', () => ({ emit: mocks.emit }))
 
-vi.mock('../../host/registry', () => ({ findEntryByComfySender: vi.fn() }))
+vi.mock('../../host/registry', () => ({
+  findEntryByComfySender: vi.fn(),
+  findEntryByTitleBarSender: () => null,
+  isPanelSender: () => false
+}))
+vi.mock('../../apps/appsPages', () => ({ isAppsPageSender: mocks.isAppsPageSender }))
+vi.mock('../logsPopoutWindow', () => ({ findLogsPopoutInstallationIdBySender: () => null }))
 
 vi.mock('../embeddedSession', () => ({
   EMBEDDED_SESSION_CHANNELS: {
     getState: 'desktop2-auth:get-state',
+    getCloudLaunchAccount: 'desktop2-auth:get-cloud-launch-account',
     getWorkspaceToken: 'desktop2-auth:get-workspace-token',
     getPartnerNodeToken: 'desktop2-auth:get-partner-node-token',
     getCloudOrigin: 'desktop2-auth:get-cloud-origin',
@@ -35,9 +45,15 @@ vi.mock('../embeddedSession', () => ({
     issueBillingHandoff: 'desktop2-auth:issue-billing-handoff'
   },
   billingHandoffForSender: vi.fn(),
+  broadcastEmbeddedSessionChanged: vi.fn(),
   cloudOriginForSender: vi.fn(),
+  cloudLaunchAccountForSender: vi.fn(),
   isTrustedSender: mocks.isTrustedSender,
   partnerNodeTokenForSender: vi.fn(),
+  signInForSender: async (_event: unknown, signIn: () => Promise<unknown>) => {
+    await signIn()
+    return mocks.signInResult()
+  },
   stateForSender: mocks.stateForSender,
   switchWorkspaceForSender: mocks.switchWorkspaceForSender,
   workspaceTokenForSender: vi.fn()
@@ -49,7 +65,8 @@ vi.mock('./registerDevPlatformHandlers', () => ({
   switchCloudWorkspace: mocks.switchCloudWorkspace
 }))
 
-import { billingHandoffForSender } from '../embeddedSession'
+import { cloudAuthEvents } from '../cloudAuthEvents'
+import { billingHandoffForSender, broadcastEmbeddedSessionChanged } from '../embeddedSession'
 import { registerEmbeddedSessionHandlers } from './registerEmbeddedSessionHandlers'
 
 const SIGNED_IN: ComfyDesktop2AuthState = {
@@ -59,6 +76,13 @@ const SIGNED_IN: ComfyDesktop2AuthState = {
   workspaceId: 'ws-1'
 }
 const SIGNED_OUT: ComfyDesktop2AuthState = { status: 'signed_out' }
+
+const COMPLETED: HostSignInResult = { state: SIGNED_IN, notSignedInReason: 'superseded' }
+const SUPERSEDED: HostSignInResult = { state: SIGNED_OUT, notSignedInReason: 'superseded' }
+const ISSUED_WITHOUT_MINT_SCOPE: HostSignInResult = {
+  state: SIGNED_OUT,
+  notSignedInReason: 'mint_scope_missing'
+}
 
 type RequestSignIn = (event: unknown) => Promise<ComfyDesktop2AuthState>
 
@@ -80,34 +104,81 @@ function reported(): unknown[] {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.handle.mockReset()
+  mocks.isTrustedSender.mockReturnValue(true)
+  mocks.isAppsPageSender.mockReturnValue(false)
   registerEmbeddedSessionHandlers()
+})
+
+afterEach(() => {
+  cloudAuthEvents.off('profile-changed', broadcastEmbeddedSessionChanged)
+})
+
+it('updates open views when a grant refresh changes the account profile', () => {
+  cloudAuthEvents.emit('profile-changed')
+  expect(broadcastEmbeddedSessionChanged).toHaveBeenCalledOnce()
+})
+
+describe('a page Desktop does not share its sign-in with', () => {
+  it.each([
+    ['desktop2-auth:get-cloud-launch-account', null],
+    ['desktop2-auth:get-cloud-origin', null],
+    ['desktop2-auth:get-state', { status: 'disabled' }],
+    ['desktop2-auth:get-workspace-token', null],
+    ['desktop2-auth:get-partner-node-token', null],
+    ['desktop2-auth:request-sign-in', { status: 'disabled' }],
+    ['desktop2-auth:sign-out', { status: 'disabled' }],
+    ['desktop2-auth:switch-workspace', { status: 'disabled' }],
+    ['desktop2-auth:issue-billing-handoff', { status: 'disabled' }]
+  ])('gets nothing from %s', async (channel, refusal) => {
+    mocks.isTrustedSender.mockReturnValue(false)
+    const call = mocks.handle.mock.calls.find(([name]) => name === channel)
+
+    const answer = await (call![1] as (event: unknown, ...args: unknown[]) => unknown)(
+      { sender: {}, senderFrame: null },
+      'ws-1',
+      'platform'
+    )
+
+    expect(answer).toEqual(refusal)
+    expect(mocks.stateForSender).not.toHaveBeenCalled()
+    expect(mocks.switchWorkspaceForSender).not.toHaveBeenCalled()
+    expect(billingHandoffForSender).not.toHaveBeenCalled()
+    expect(mocks.signInToCloud).not.toHaveBeenCalled()
+    expect(mocks.signOutOfCloud).not.toHaveBeenCalled()
+  })
 })
 
 describe('desktop2-auth:request-sign-in telemetry', () => {
   it.for<{
     name: string
     signIn: () => Promise<unknown>
-    after: ComfyDesktop2AuthState
+    after: HostSignInResult
     outcome: Record<string, unknown>
   }>([
     {
       name: 'a completed sign-in',
       signIn: async () => undefined,
-      after: SIGNED_IN,
+      after: COMPLETED,
       outcome: { stage: 'completed', host: 'desktop' }
     },
     {
       name: 'a sign-in replaced by a sign-out',
       signIn: async () => undefined,
-      after: SIGNED_OUT,
+      after: SUPERSEDED,
       outcome: { stage: 'failed', host: 'desktop', reason: 'superseded' }
+    },
+    {
+      name: 'a sign-in Cloud granted without the workspace-mint scope',
+      signIn: async () => undefined,
+      after: ISSUED_WITHOUT_MINT_SCOPE,
+      outcome: { stage: 'failed', host: 'desktop', reason: 'mint_scope_missing' }
     },
     {
       name: 'a declined consent',
       signIn: async () => {
         throw new SignInFailure('access_denied', 'cancelled')
       },
-      after: SIGNED_OUT,
+      after: SUPERSEDED,
       outcome: { stage: 'failed', host: 'desktop', reason: 'cancelled' }
     },
     {
@@ -117,7 +188,7 @@ describe('desktop2-auth:request-sign-in telemetry', () => {
           httpStatus: 503
         })
       },
-      after: SIGNED_OUT,
+      after: SUPERSEDED,
       outcome: { stage: 'failed', host: 'desktop', reason: 'server_error', http_status: 503 }
     },
     {
@@ -125,13 +196,14 @@ describe('desktop2-auth:request-sign-in telemetry', () => {
       signIn: async () => {
         throw new Error('person@example.com broke it')
       },
-      after: SIGNED_OUT,
+      after: SUPERSEDED,
       outcome: { stage: 'failed', host: 'desktop', reason: 'unknown' }
     }
   ])(
     'reports the request and $name, and nothing that identifies the person',
     async ({ signIn, after, outcome }) => {
-      mocks.stateForSender.mockResolvedValueOnce(SIGNED_OUT).mockResolvedValue(after)
+      mocks.stateForSender.mockResolvedValue(SIGNED_OUT)
+      mocks.signInResult.mockResolvedValue(after)
       mocks.signInToCloud.mockImplementation(signIn)
 
       await requestSignIn()({}).catch(() => undefined)
@@ -161,10 +233,8 @@ describe('desktop2-auth:request-sign-in telemetry', () => {
     let finish!: () => void
     const pending = new Promise<void>((resolve) => (finish = resolve))
     mocks.signInToCloud.mockReturnValue(pending)
-    mocks.stateForSender
-      .mockResolvedValueOnce(SIGNED_OUT)
-      .mockResolvedValueOnce(SIGNED_OUT)
-      .mockResolvedValue(SIGNED_IN)
+    mocks.stateForSender.mockResolvedValue(SIGNED_OUT)
+    mocks.signInResult.mockResolvedValue(COMPLETED)
 
     const first = requestSignIn()({})
     await vi.waitFor(() => expect(mocks.signInToCloud).toHaveBeenCalledTimes(1))
@@ -244,6 +314,7 @@ describe('desktop2-auth:sign-out', () => {
 
   it('leaves Desktop signed in when the hosted Apps page asks', async () => {
     mocks.isTrustedSender.mockReturnValue(false)
+    mocks.isAppsPageSender.mockReturnValue(true)
     mocks.stateForSender.mockResolvedValue(SIGNED_IN)
 
     await expect(signOut()({ sender: {} })).resolves.toEqual(SIGNED_IN)
@@ -254,7 +325,7 @@ describe('desktop2-auth:sign-out', () => {
     mocks.isTrustedSender.mockReturnValue(false)
     mocks.stateForSender.mockResolvedValue({ status: 'disabled' })
 
-    await expect(signOut()({ sender: {} })).resolves.toEqual({ status: 'disabled' })
+    expect(await signOut()({ sender: {} })).toEqual({ status: 'disabled' })
     expect(mocks.signOutOfCloud).not.toHaveBeenCalled()
   })
 })

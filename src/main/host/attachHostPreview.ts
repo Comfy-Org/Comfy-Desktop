@@ -29,6 +29,7 @@ export async function applyAttachHostPreview(
     return
   }
   entry.titleBarText = installation.name
+  entry.titleBarOverride = null
   entry.sourceCategory = sourceMap[installation.sourceId]?.category ?? null
   entry.window.setTitle(`${installation.name} · Comfy Desktop v${APP_VERSION}`)
   if (!entry.titleBarView.webContents.isDestroyed()) {
@@ -53,6 +54,7 @@ export function clearAttachHostPreview(entry: ComfyWindowEntry): void {
     return
   }
   entry.titleBarText = CHOOSER_HOST_TITLE_TEXT
+  entry.titleBarOverride = null
   entry.sourceCategory = null
   entry.window.setTitle(CHOOSER_HOST_WINDOW_TITLE)
   if (!entry.titleBarView.webContents.isDestroyed()) {

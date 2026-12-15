@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import type * as SystemModalModule from '../popups/systemModal'
 import type * as SettingsModule from '../settings'
-import zh from '../../../locales/zh.json'
+import zh from '@comfyorg/shell-ui/locales/zh.json'
 
 const mocks = vi.hoisted(() => ({
   confirmBeforeClosing: false,

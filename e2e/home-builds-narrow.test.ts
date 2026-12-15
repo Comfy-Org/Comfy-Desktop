@@ -42,41 +42,58 @@ test.afterAll(async () => {
 })
 
 interface BuildsLayout {
-  total: number
-  firstText: string
-  visible: string[]
-  columns: number
+  firstBuild: string
+  visibleBuilds: string[]
 }
 
-function layoutAtWidth(width: string): Promise<BuildsLayout> {
+function readBuildsLayout(width?: '700px' | '1000px'): Promise<BuildsLayout> {
   return ctx.panel.evaluate<BuildsLayout>(`(async () => {
     const section = document.querySelector('[data-testid="home-builds"]')
-    section.style.width = '${width}'
+    const row = section.querySelector('ul')
+    const requestedWidth = ${JSON.stringify(width)}
+    if (requestedWidth) {
+      section.style.width = requestedWidth
+      row.scrollTo({ left: 0, behavior: 'instant' })
+    }
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    const items = [...section.querySelectorAll('li')]
-    const list = section.querySelector('ul')
+    const viewport = row.getBoundingClientRect()
+    const builds = [...row.children]
+    const visibleBuilds = builds.filter((build) => {
+      const { left, right, width } = build.getBoundingClientRect()
+      return width > 0 && left >= viewport.left - 1 && right <= viewport.right + 1
+    })
     return {
-      total: items.length,
-      firstText: items[0].innerText,
-      visible: items.filter((item) => getComputedStyle(item).display !== 'none').map((item) => item.innerText),
-      columns: getComputedStyle(list).gridTemplateColumns.split(' ').length
+      firstBuild: builds[0].innerText,
+      visibleBuilds: visibleBuilds.map((build) => build.innerText)
     }
   })()`)
 }
 
-test('A narrow Home shows the latest build and Cloud in two columns @windows @macos @linux', async () => {
-  const layout = await layoutAtWidth('700px')
+test('A narrow Home shows two builds and keeps Cloud accessible @windows @macos @linux', async () => {
+  const layout = await readBuildsLayout('700px')
 
-  expect(layout.total).toBe(3)
-  expect(layout.columns).toBe(2)
-  expect(layout.visible).toHaveLength(2)
-  expect(layout.visible).toContain(layout.firstText)
-  expect(layout.visible.some((text) => text.includes('Comfy Cloud'))).toBe(true)
+  expect(layout.visibleBuilds).toHaveLength(2)
+  expect(layout.visibleBuilds).toContain(layout.firstBuild)
+  await expectCloudReachable(layout)
 })
 
-test('A wide Home shows every build in three columns @windows @macos @linux', async () => {
-  const layout = await layoutAtWidth('1000px')
+function includesCloud(layout: BuildsLayout): boolean {
+  return layout.visibleBuilds.some((build) => build.includes('Comfy Cloud'))
+}
 
-  expect(layout.columns).toBe(3)
-  expect(layout.visible).toHaveLength(3)
+async function expectCloudReachable(layout: BuildsLayout): Promise<void> {
+  if (includesCloud(layout)) return
+
+  expect(await ctx.panel.click('[data-testid="home-builds-next"]:not(:disabled)')).toBe(true)
+  await expect.poll(async () => includesCloud(await readBuildsLayout())).toBe(true)
+}
+
+test('A wide Home shows three builds, including Cloud @windows @macos @linux', async () => {
+  const layout = await readBuildsLayout('1000px')
+
+  expect(layout.visibleBuilds).toHaveLength(3)
+  expect(layout.visibleBuilds).toEqual(
+    expect.arrayContaining(LOCAL_BUILDS.map((build) => expect.stringContaining(build.name)))
+  )
+  expect(includesCloud(layout)).toBe(true)
 })

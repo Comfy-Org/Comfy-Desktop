@@ -3,6 +3,7 @@ import {
   canMintWorkspaceTokens,
   holdsPartnerNodeScope,
   identityOf,
+  isCurrentWebSessionToken,
   statusFromAccessToken,
   subjectOf,
   workspaceIdOf
@@ -67,13 +68,34 @@ describe('claims', () => {
   })
 
   it('reads the identity the hosted view needs, or null without a subject', () => {
-    expect(identityOf(jwt({ sub: 'u-1', email: 'a@b.co', workspace_id: 'w-9' }))).toEqual({
-      userId: 'u-1',
-      email: 'a@b.co',
-      workspaceId: 'w-9'
-    })
+    expect(
+      identityOf(jwt({ sub: 'u-1', email: 'a@b.co', name: '  Zoë Li  ', workspace_id: 'w-9' }))
+    ).toEqual({ userId: 'u-1', email: 'a@b.co', name: 'Zoë Li', workspaceId: 'w-9' })
     expect(identityOf(jwt({ sub: 'u-1' }))).toEqual({ userId: 'u-1' })
     expect(identityOf(jwt({ email: 'a@b.co' }))).toBeNull()
     expect(identityOf('not-a-jwt')).toBeNull()
+  })
+
+  it.each([undefined, null, '', '   ', 42, 'a@b.co'])(
+    'keeps the email without a display name for %j',
+    (name) => {
+      expect(identityOf(jwt({ sub: 'u-1', email: 'a@b.co', name }))).toStrictEqual({
+        userId: 'u-1',
+        email: 'a@b.co'
+      })
+    }
+  )
+})
+
+describe('web session token expiry', () => {
+  const now = Math.floor(Date.now() / 1000)
+  it.each([
+    [{ iat: now, exp: now + 3600 }, true],
+    [{ iat: now - 3600, exp: now }, false],
+    [{ iat: now, exp: now + 3601 }, false],
+    [{ iat: now + 60, exp: now + 120 }, false],
+    [{ exp: now + 60 }, false]
+  ] as const)('checks the one-hour issuer contract for %o', (claims, valid) => {
+    expect(isCurrentWebSessionToken(jwt(claims))).toBe(valid)
   })
 })

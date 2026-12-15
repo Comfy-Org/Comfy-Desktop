@@ -123,6 +123,10 @@ vi.mock('../host/registry', async (importOriginal) => {
   const actual = await importOriginal<typeof RegistryModule>()
   return {
     ...actual,
+    findEntryByComfySender: (wc: Electron.WebContents) =>
+      viewInstallations.has(wc)
+        ? { installationId: viewInstallations.get(wc), comfyUrl: 'https://install.example' }
+        : actual.findEntryByComfySender(wc),
     findInstallationIdByComfySender: (wc: Electron.WebContents) =>
       viewInstallations.get(wc) ?? actual.findInstallationIdByComfySender(wc)
   }
@@ -213,6 +217,134 @@ function uniqueName(): string {
 function activeRows(): ComfyDownloadManager.DownloadProgress[] {
   return mod.getDownloadsTrayState().active
 }
+
+describe('disk space pauses', () => {
+  it('keeps the job open at the saved byte count and disarms expiry on resume', async () => {
+    const filename = uniqueName()
+    const job = await mod.startManagedModelJob({
+      url: `https://models.example/${filename}`,
+      filename,
+      directory: 'checkpoints'
+    })
+    await flush()
+    const first = transfers.at(-1)!
+    first.opts.onProgress?.({ receivedBytes: 90, totalBytes: 100 })
+    const warn = vi.fn()
+    mod.downloadEvents.on('disk-space-required', warn)
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      const expiresAt = Date.now() + 1_000
+      first.resolve({
+        outcome: 'paused',
+        spacePause: { expiresAt, receivedBytes: 75, totalBytes: 100 }
+      })
+      await flush()
+      const row = () => activeRows().find((entry) => entry.id === job.id)
+      expect(row()).toMatchObject({
+        status: 'paused',
+        needsDiskSpace: true,
+        receivedBytes: 75,
+        progress: 0.75
+      })
+      expect(warn).toHaveBeenCalledExactlyOnceWith(job.id)
+      expect(mod.resumeModelDownload(job.id)).toBe(true)
+      await flush()
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(row()?.status).toBe('downloading')
+      expect(row()?.needsDiskSpace).toBeUndefined()
+      expect(removeStagedArtifacts).not.toHaveBeenCalledWith(job.savePath)
+      const resumed = transfers.at(-1)!
+      expect(resumed).not.toBe(first)
+      resumed.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 100 })
+      await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+    } finally {
+      mod.downloadEvents.off('disk-space-required', warn)
+      vi.useRealTimers()
+      mod.cancelModelDownload(job.id)
+    }
+  })
+
+  it('requests the tray for an unrecoverable disk error but not for a manual pause', async () => {
+    const filename = uniqueName()
+    const job = await mod.startManagedModelJob({
+      url: `https://models.example/${filename}`,
+      filename,
+      directory: 'checkpoints'
+    })
+    const warn = vi.fn()
+    mod.downloadEvents.on('disk-space-required', warn)
+    try {
+      await flush()
+      expect(mod.pauseModelDownload(job.id)).toBe(true)
+      await flush()
+      expect(warn).not.toHaveBeenCalled()
+      expect(mod.resumeModelDownload(job.id)).toBe(true)
+      await flush()
+      transfers.at(-1)!.resolve({ outcome: 'error', error: 'Disk full', code: 'disk-space' })
+      await expect(job.completion).resolves.toMatchObject({ status: 'error' })
+      expect(warn).toHaveBeenCalledExactlyOnceWith(job.id)
+      expect(mod.getDownloadsTrayState().recent.find((d) => d.id === job.id)?.needsDiskSpace).toBe(
+        true
+      )
+    } finally {
+      mod.downloadEvents.off('disk-space-required', warn)
+      mod.dismissRecentDownload(job.id)
+    }
+  })
+
+  it('cleans up expired disk pauses on restart and while open, leaving manual pauses alone', async () => {
+    mod._test_resetModelDownloadsInit()
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    const paused = (spacePauseExpiresAt?: number) => {
+      const filename = uniqueName()
+      return {
+        finalPath: path.join(getModelsBaseDir(), 'checkpoints', filename),
+        stagedBytes: 300,
+        meta: {
+          version: 2,
+          jobId: filename,
+          filename,
+          directory: 'checkpoints',
+          expectedSize: 500,
+          url: `https://models.example/${filename}`,
+          spacePauseExpiresAt
+        }
+      }
+    }
+    const expired = paused(Date.now() - 1)
+    const recent = paused(Date.now() + 1000)
+    const manual = paused()
+    const cancelled = paused(Date.now() + 1000)
+    const replaced = paused(Date.now() + 1000)
+    const downloads = [expired, recent, manual, cancelled, replaced]
+    scanForStagedDownloads.mockResolvedValueOnce({ unsafeFinalPaths: [], downloads })
+    const warn = vi.fn()
+    mod.downloadEvents.on('disk-space-required', warn)
+    try {
+      await mod.initializeModelDownloads()
+      expect(warn).not.toHaveBeenCalled()
+      const row = (job: typeof recent) => activeRows().find((entry) => entry.id === job.meta.jobId)
+      expect(row(expired)).toBeUndefined()
+      expect(removeStagedArtifacts).toHaveBeenCalledWith(expired.finalPath)
+      expect(row(recent)?.needsDiskSpace).toBe(true)
+      expect(mod.cancelModelDownload(cancelled.meta.jobId)).toBe(true)
+      expect(removeStagedArtifacts).toHaveBeenCalledWith(cancelled.finalPath)
+      replaced.meta.spacePauseExpiresAt = undefined
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(row(recent)).toBeUndefined()
+      expect(removeStagedArtifacts).toHaveBeenCalledWith(recent.finalPath)
+      expect(row(manual)?.status).toBe('paused')
+      expect(row(manual)?.needsDiskSpace).toBeUndefined()
+      expect(removeStagedArtifacts).not.toHaveBeenCalledWith(manual.finalPath)
+      expect(removeStagedArtifacts).not.toHaveBeenCalledWith(replaced.finalPath)
+    } finally {
+      mod.downloadEvents.off('disk-space-required', warn)
+      vi.useRealTimers()
+      for (const job of downloads) mod.cancelModelDownload(job.meta.jobId)
+      mod._test_resetModelDownloadsInit()
+    }
+  })
+})
 
 describe('managed model root locks', () => {
   it('blocks admission inside a locked root until it is released', async () => {
@@ -1642,6 +1774,7 @@ describe('renderer model-job snapshot', () => {
   }
 
   interface FakeContents {
+    getURL: () => string
     isDestroyed: () => boolean
     send: ReturnType<typeof vi.fn>
     once: (event: string, listener: () => void) => void
@@ -1659,6 +1792,7 @@ describe('renderer model-job snapshot', () => {
     const navigatedListeners: (() => void)[] = []
     let destroyed = opts.destroyed === true
     const contents: FakeContents = {
+      getURL: () => 'https://install.example/',
       isDestroyed: () => destroyed,
       send: vi.fn(),
       once: (event, listener) => {
@@ -1793,6 +1927,21 @@ describe('renderer model-job snapshot', () => {
     await first.completion
     await flush()
   })
+  it('stops delivering a listed job when a view leaves its installation site', async () => {
+    const installationId = uniqueInstallationId()
+    const job = await startJob(installationId)
+    const transfer = transfers.at(-1)!
+    const contents = fakeContents({ installationId })
+    mod.subscribeToInstallationModelJobs(installationId, contents as never)
+
+    contents.getURL = () => 'https://elsewhere.example/'
+    transfer.resolve({ outcome: 'completed', savePath: job.savePath })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+    await flush()
+
+    expect(progressEvents(contents)).toEqual([])
+  })
+
   it('stops delivering a listed job to a view re-attached to another installation', async () => {
     const installationId = uniqueInstallationId()
     const job = await startJob(installationId)

@@ -70,6 +70,10 @@ describe('installsWillStop', () => {
     expect(installsWillStop([{ actionId: 'launch' }], false)).toBe(false)
   })
 
+  it('ignores restarts of a build', () => {
+    expect(installsWillStop([{ actionId: 'restart' }], false)).toBe(false)
+  })
+
   it('ignores update checks, which leave the build alone', () => {
     expect(installsWillStop([{ actionId: 'check-update' }], false)).toBe(false)
   })

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   gatedRepoUrl,
+  huggingFaceFileListing,
   huggingFaceRepoUrl,
   isGatedDownloadError,
   isTrustedHuggingFaceUrl,
@@ -40,6 +41,38 @@ describe('huggingFaceRepoUrl', () => {
       'https://example.com/o/r/resolve/main/m.safetensors'
     ]) {
       expect(huggingFaceRepoUrl(url), url).toBeNull()
+    }
+  })
+})
+
+describe('huggingFaceFileListing', () => {
+  it('points a model file at the public file list of its folder', () => {
+    expect(huggingFaceFileListing(KLEIN)).toEqual({
+      url: 'https://huggingface.co/api/models/black-forest-labs/flux-3-image-klein-comfy/tree/main/split_files/vae',
+      path: 'split_files/vae/flux3_vae.safetensors'
+    })
+  })
+
+  it('lists the repository root for a file at the top, and reads an encoded name', () => {
+    expect(
+      huggingFaceFileListing(
+        'https://huggingface.co/o/r/resolve/v1/my%20model.safetensors?download=true'
+      )
+    ).toEqual({
+      url: 'https://huggingface.co/api/models/o/r/tree/v1',
+      path: 'my model.safetensors'
+    })
+  })
+
+  it('answers nothing for a URL that is not a downloadable file on huggingface.co', () => {
+    for (const url of [
+      'https://huggingface.co/o/r',
+      'https://huggingface.co/o/r/blob/main/m.safetensors',
+      'https://huggingface.co/o/r/resolve/main',
+      'https://huggingface.co/o/r/resolve/main/bad%zz.safetensors',
+      'https://cdn.example.test/o/r/resolve/main/m.safetensors'
+    ]) {
+      expect(huggingFaceFileListing(url), url).toBeNull()
     }
   })
 })

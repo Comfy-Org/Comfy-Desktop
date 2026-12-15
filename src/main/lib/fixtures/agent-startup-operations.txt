@@ -4,12 +4,15 @@ chmod
 close
 connect
 dial
+invalid_body
 listen
 mkdir
 open
+oversize
 read
 readdir
 readlink
+redirect
 remove
 rename
 resolve_attributes
@@ -18,5 +21,10 @@ resolve_open
 resolve_path
 socket
 stat
+status_404
+status_4xx
+status_5xx
+status_auth
+status_other
 truncate
 write

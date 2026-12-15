@@ -16,7 +16,9 @@ import {
   type HandleFirebasePopupOpts,
   isOnOrigin,
   originOf,
-  POST_SIGNIN_HOLD_MS
+  POST_SIGNIN_HOLD_MS,
+  SessionUnsavedError,
+  signsInWithoutReload
 } from './flowShared'
 import {
   beginFirebaseSessionInjection,
@@ -91,9 +93,12 @@ export async function handleFirebasePopup(
     if (signal.aborted || !isActiveBridgeFlow(flow) || comfyContents.isDestroyed()) return
     if (!startOrigin || !isOnOrigin(comfyContents, startOrigin)) return
     const injected = await abortable(
-      injectFirebaseSession(sessionInjection, startOrigin, user, apiKey),
+      injectFirebaseSession(sessionInjection, startOrigin, user, apiKey, {
+        signInWithoutReload: signsInWithoutReload(startOrigin)
+      }),
       signal
     )
+    if (injected === 'session_unsaved') throw new SessionUnsavedError()
     if (injected !== 'injected') return
     if (signal.aborted || !isActiveBridgeFlow(flow)) return
     bindSignedInUser(user, comfyContents)

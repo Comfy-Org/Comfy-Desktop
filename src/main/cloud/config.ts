@@ -11,7 +11,17 @@ export const BILLING_WRITE_SCOPE = 'comfy-cloud:billing:write'
 
 export const WEB_SESSION_SCOPE = 'comfy-cloud:web-session:mint'
 
-export const CLOUD_ISSUER = process.env.COMFY_CLOUD_ISSUER || DEFAULT_ISSUER
+export const STAGING_CLOUD_PREVIEW_ORIGIN =
+  typeof __STAGING_CLOUD_PREVIEW_ORIGIN__ === 'undefined' ? null : __STAGING_CLOUD_PREVIEW_ORIGIN__
+
+export const STAGING_CLOUD_PREVIEW_URL = STAGING_CLOUD_PREVIEW_ORIGIN
+  ? `${STAGING_CLOUD_PREVIEW_ORIGIN}/`
+  : null
+
+export const CLOUD_LAUNCH_URL = STAGING_CLOUD_PREVIEW_URL ?? `${DEFAULT_ISSUER}/`
+
+export const CLOUD_ISSUER =
+  STAGING_CLOUD_PREVIEW_ORIGIN ?? (process.env.COMFY_CLOUD_ISSUER || DEFAULT_ISSUER)
 
 export function revokeUrlOf(issuer: string): string {
   return `${issuer}/oauth/revoke`

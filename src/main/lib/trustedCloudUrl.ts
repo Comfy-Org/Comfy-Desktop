@@ -1,3 +1,5 @@
+import { STAGING_CLOUD_PREVIEW_ORIGIN } from '../cloud/config'
+
 const TRUSTED_CLOUD_HOSTS = new Set([
   'cloud.comfy.org',
   'stagingcloud.comfy.org',
@@ -20,4 +22,17 @@ export function isTrustedCloudUrl(value: string): boolean {
   } catch {
     return false
   }
+}
+
+export function isCloudHandoffUrl(value: string): boolean {
+  if (isTrustedCloudUrl(value)) return true
+  const url = URL.parse(value)
+  return (
+    STAGING_CLOUD_PREVIEW_ORIGIN !== null &&
+    url !== null &&
+    url.protocol === 'https:' &&
+    url.origin === STAGING_CLOUD_PREVIEW_ORIGIN &&
+    url.username === '' &&
+    url.password === ''
+  )
 }

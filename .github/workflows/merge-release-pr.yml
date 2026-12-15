@@ -1,0 +1,63 @@
+name: Merge generated Desktop release PR
+
+on:
+  workflow_call:
+    inputs:
+      number:
+        required: true
+        type: string
+      base:
+        required: true
+        type: string
+      base_sha:
+        required: true
+        type: string
+      head:
+        required: true
+        type: string
+      head_sha:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      notes:
+        type: string
+    secrets:
+      bot_key:
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  merge:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/create-github-app-token@v3
+        id: bot
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.bot_key }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Verify and merge the generated PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_TOKEN: ${{ steps.bot.outputs.token }}
+          PR: ${{ inputs.number }}
+          BASE: ${{ inputs.base }}
+          BASE_SHA: ${{ inputs.base_sha }}
+          HEAD: ${{ inputs.head }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          VERSION: ${{ inputs.version }}
+          NOTES: ${{ inputs.notes }}
+        run: python3 .github/scripts/merge-release-pr.py

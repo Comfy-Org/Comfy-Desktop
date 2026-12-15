@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { _electron as electron, type ElectronApplication } from 'playwright'
 
 import {
@@ -13,6 +13,13 @@ import {
 } from './appShutdown'
 import { evalWithRetry } from './evalRetry'
 import { FOREGROUND_PROJECTS, isBackgroundRun } from './focusMode'
+import {
+  guardRendererErrors,
+  rendererErrorSummary,
+  type RendererErrorExemption,
+  type RendererErrorRecord
+} from './rendererErrorGuard'
+import { isolatedElectronLaunch } from './isolatedElectron'
 import { recordVideoOptions } from './videoRecording'
 
 const HELPER_TRACKING_INTERVAL_MS = 5_000
@@ -20,6 +27,7 @@ const HELPER_TRACKING_INTERVAL_MS = 5_000
 export interface LauncherAppHandle {
   application: ElectronApplication
   homeDir: string
+  rendererErrors: () => RendererErrorRecord[]
   cleanup: () => Promise<void>
 }
 
@@ -27,10 +35,18 @@ export interface SeedOptions {
   posthogPort?: number
   installations?: SeedInstallation[]
   settings?: Record<string, unknown>
+  usePersistedSettings?: boolean
   onSetup?: (paths: { homeDir: string; appDataDir: string }) => Promise<void>
   opsFlags?: Record<string, unknown>
+  resetHostedWorkspaceCache?: boolean
   profileDir?: string
   userDataDir?: string
+  rendererUrl?: string
+  rendererErrorExemptions?: RendererErrorExemption[]
+  extraArgs?: string[]
+  extraEnv?: Record<string, string>
+  requires?: string[]
+  invisibleWindows?: boolean
 }
 
 export interface SeedInstallation {
@@ -68,36 +84,15 @@ function formatSeedTimestamp(date: Date): string {
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}_${pad(date.getMilliseconds(), 3)}`
 }
 
-function buildIsolatedEnv(
+export function buildTestLaunch(
   homeDir: string,
+  args: string[],
   settingsSeed?: Record<string, unknown>,
   opsFlagsSeed?: Record<string, unknown>
-): Record<string, string> {
-  const inheritedEnv = Object.fromEntries(
-    Object.entries(process.env).filter(
-      (entry): entry is [string, string] => typeof entry[1] === 'string'
-    )
-  )
-
-  const env: Record<string, string> = {
-    ...inheritedEnv,
-    HOME: homeDir,
-    USERPROFILE: homeDir,
-    XDG_CONFIG_HOME: path.join(homeDir, '.config'),
-    XDG_CACHE_HOME: path.join(homeDir, '.cache'),
-    XDG_DATA_HOME: path.join(homeDir, '.local', 'share'),
-    XDG_STATE_HOME: path.join(homeDir, '.local', 'state'),
-    E2E: '1'
-  }
-
-  if (process.platform === 'win32') {
-    env['APPDATA'] = path.join(homeDir, 'AppData', 'Roaming')
-    env['LOCALAPPDATA'] = path.join(homeDir, 'AppData', 'Local')
-  }
-
-  if (process.platform === 'darwin') {
-    env['CFFIXED_USER_HOME'] = homeDir
-  }
+) {
+  const launch = isolatedElectronLaunch(homeDir, args)
+  const { env } = launch
+  env['E2E'] = '1'
 
   const effectiveSeed: Record<string, unknown> = {
     firstUseCompleted: false,
@@ -109,7 +104,7 @@ function buildIsolatedEnv(
 
   if (opsFlagsSeed) env['E2E_OPS_FLAGS_SEED'] = JSON.stringify(opsFlagsSeed)
 
-  return env
+  return launch
 }
 
 async function showWindowAndLogAppEvents(application: ElectronApplication): Promise<void> {
@@ -249,6 +244,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
 
   const args = ['.']
+  for (const required of options?.requires ?? []) args.unshift('-r', required)
   if (options?.posthogPort !== undefined) {
     args.unshift('-r', path.resolve('e2e/support/blockExternalTelemetry.cjs'))
   }
@@ -260,10 +256,11 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
       '--disable-backgrounding-occluded-windows'
     )
   }
+  if (options?.resetHostedWorkspaceCache) args.push('--reset-hosted-workspace-cache')
   if (options?.userDataDir) {
     args.push(`--user-data-dir=${options.userDataDir}`)
-    if (process.platform === 'darwin') args.push('--use-mock-keychain')
   }
+  if (options?.extraArgs) args.push(...options.extraArgs)
   if (process.platform === 'linux') {
     args.push('--no-sandbox')
     const ozone = process.env['E2E_OZONE_PLATFORM']
@@ -271,7 +268,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
 
   let persistedSettings: Record<string, unknown> = {}
-  if (reuseDir) {
+  if (reuseDir && !options?.usePersistedSettings) {
     try {
       const parsed: unknown = JSON.parse(
         await readFile(path.join(appDataDir, 'settings.json'), 'utf-8')
@@ -282,26 +279,31 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     } catch {}
     delete persistedSettings['telemetryEnabled']
   }
-  const env = buildIsolatedEnv(
+  const { env, args: launchArgs } = buildTestLaunch(
     homeDir,
+    args,
     { ...persistedSettings, ...(options?.settings ?? {}) },
     options?.opsFlags
   )
-  if (options?.posthogPort) {
-    env['COMFY_DESKTOP_POSTHOG_HOST'] = `http://127.0.0.1:${options.posthogPort}`
-    env['COMFY_DESKTOP_POSTHOG_API_KEY'] = 'phc_desktop_e2e'
-    env['COMFY_DESKTOP_POSTHOG_ENABLED'] = '1'
-    env['POSTHOG_ENABLED'] = '1'
-  }
+  delete env['E2E_POSTHOG_PORT']
+  if (options?.usePersistedSettings) delete env['E2E_SETTINGS_SEED']
+  if (options?.posthogPort !== undefined) env['E2E_POSTHOG_PORT'] = String(options.posthogPort)
   if (seedRecords.length > 0) {
     env['E2E_INSTALLATIONS_SEED'] = JSON.stringify(seedRecords)
   }
+  if (options?.rendererUrl) env['ELECTRON_RENDERER_URL'] = options.rendererUrl
+  if (options?.invisibleWindows) env['E2E_INVISIBLE_WINDOWS'] = '1'
+  Object.assign(env, options?.extraEnv ?? {})
 
   const recordVideo = recordVideoOptions()
   const application = await electron.launch({
-    args,
+    args: launchArgs,
     env,
     ...(recordVideo ? { recordVideo } : {})
+  })
+  const rendererGuard = guardRendererErrors(application.context(), {
+    devServerOrigin: options?.rendererUrl ? new URL(options.rendererUrl).origin : undefined,
+    exemptions: options?.rendererErrorExemptions
   })
 
   let connectionClosed = false
@@ -329,6 +331,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     const appPid = await evalWithRetry(() => application.evaluate(() => globalThis.process.pid))
     shutdownHandle = createShutdown(shutdownTarget(appPid, startTimeOrUnknown(appPid)))
   } catch (error) {
+    rendererGuard.stop()
     await createShutdown(shutdownTarget())
       .shutdown()
       .catch((stopError: unknown) => {
@@ -348,13 +351,16 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
 
   const cleanup = async (): Promise<void> => {
     clearInterval(helperWatch)
+    rendererGuard.stop()
     await shutdown()
     if (!reuseDir) {
       await rm(homeDir, { recursive: true, force: true })
     }
+    const unexpected = rendererGuard.unexpected()
+    expect.soft(unexpected, rendererErrorSummary(unexpected)).toEqual([])
   }
 
-  return { application, homeDir, cleanup }
+  return { application, homeDir, rendererErrors: rendererGuard.records, cleanup }
 }
 
 function startTimeOrUnknown(appPid: number): string | undefined {

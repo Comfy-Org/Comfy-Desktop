@@ -1,5 +1,5 @@
-import '../assets/main.css'
-import { loadProprietaryFonts } from '../assets/proprietaryFonts'
+import '@renderer/assets/main.css'
+import { loadProprietaryFonts } from '@renderer/assets/proprietaryFonts'
 
 import { createApp } from 'vue'
 import TitleTooltipApp from './TitleTooltipApp.vue'

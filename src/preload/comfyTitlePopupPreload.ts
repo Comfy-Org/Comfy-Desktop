@@ -242,6 +242,9 @@ const bridge: ComfyTitlePopupBridge = {
     ipcRenderer.on('comfy-titlepopup:auth-changed', handler)
     return () => ipcRenderer.removeListener('comfy-titlepopup:auth-changed', handler)
   },
+  globalSettingsShellUiSource: () => ipcRenderer.invoke('comfy-titlepopup:shell-ui-source'),
+  globalSettingsSetShellUiSource: (source) =>
+    ipcRenderer.invoke('comfy-titlepopup:set-shell-ui-source', source),
   globalSettingsUpdateField: (fieldId, value) =>
     ipcRenderer.invoke('comfy-titlepopup:global-settings-update-field', { fieldId, value }),
   globalSettingsSetModelsDirs: (dirs) =>
@@ -260,6 +263,7 @@ const bridge: ComfyTitlePopupBridge = {
   globalSettingsOpenExternal: (url) => {
     ipcRenderer.send('comfy-titlepopup:global-settings-open-external', { url })
   },
+  globalSettingsRuntimeVersion: () => ipcRenderer.invoke('comfy-titlepopup:runtime-version'),
   globalSettingsCheckForUpdate: () =>
     ipcRenderer.invoke('comfy-titlepopup:global-settings-check-for-update'),
   globalSettingsDownloadUpdate: () =>

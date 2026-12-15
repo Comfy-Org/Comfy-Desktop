@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import zh from '../../locales/zh.json'
+import zh from '@comfyorg/shell-ui/locales/zh.json'
 
 const { setApplicationMenu, buildFromTemplate, i18nState } = vi.hoisted(() => ({
   setApplicationMenu: vi.fn(),
