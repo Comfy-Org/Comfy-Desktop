@@ -137,6 +137,37 @@ interface TemplateSearchBaseItemHit {
   editorialPinSlot: number | null
 }
 
+export interface TemplateSearchSubgraphPromptTarget {
+  nodeId: number
+  widgetName: string
+  widgetIndex: number
+}
+
+export interface TemplateSearchPromptTarget {
+  nodeId: number
+  nodeType: string
+  widgetName: string
+  widgetIndex: number
+  subgraphTarget?: TemplateSearchSubgraphPromptTarget
+}
+
+export interface TemplateSearchPromptPrefill {
+  text: string
+  target: TemplateSearchPromptTarget
+}
+
+export interface TemplateSearchSuggestion {
+  id: string
+  kind: 'workflow' | 'app'
+  title: string
+  subtitle: string | null
+  matchedText: string
+  templateName: string | null
+  resourceUid: string | null
+  appId: string | null
+  partner: boolean
+}
+
 export interface TemplateSearchWorkflowHit extends TemplateSearchBaseItemHit {
   kind: 'workflow'
   legalAction: 'open_workflow'
@@ -144,6 +175,10 @@ export interface TemplateSearchWorkflowHit extends TemplateSearchBaseItemHit {
   templateName: string | null
   templateId: string
   minComfyUIVersion?: string | null
+  worksOffline?: boolean
+  requiresUpdate?: boolean
+  autoSwappedForVram?: boolean
+  promptTarget?: TemplateSearchPromptTarget
   isAppModeTemplate: boolean
   launchKind: 'graph_workflow' | 'app_workflow'
   appId?: never

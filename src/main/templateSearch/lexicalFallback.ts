@@ -341,6 +341,7 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
       if (wf.canOpenLocal) supportedSurfaces.push('local_templates')
       if (wf.canOpenCloud) supportedSurfaces.push('cloud_templates')
 
+      const worksOffline = !partner && missingCount === 0
       const hit: TemplateSearchWorkflowHit = {
         kind: 'workflow',
         legalAction: 'open_workflow',
@@ -349,6 +350,7 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
         templateName: wf.templateName ?? null,
         templateId: wf.templateName ?? wf.id,
         minComfyUIVersion: wf.minComfyUIVersion ?? null,
+        ...(worksOffline ? { worksOffline: true } : {}),
         isAppModeTemplate: isAppMode,
         launchKind: isAppMode ? 'app_workflow' : 'graph_workflow',
         title: wf.title,

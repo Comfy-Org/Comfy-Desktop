@@ -23,6 +23,7 @@ export interface SidecarHardwareWire {
   ram_gb: number | null
   unified_ram_gb: number | null
   unified_memory: boolean
+  comfyui_version?: string | null
 }
 
 export interface SearchHostEnvironment {

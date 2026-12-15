@@ -12,8 +12,10 @@ import {
   type TemplateSearchItemHit,
   type TemplateSearchOfferReason,
   type TemplateSearchOpenMode,
+  type TemplateSearchPromptTarget,
   type TemplateSearchResult,
   type TemplateSearchShowMoreRelated,
+  type TemplateSearchSubgraphPromptTarget,
   type TemplateSearchSurface,
   type TemplateSearchWorkflowHit
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
@@ -67,6 +69,8 @@ export interface SearchRequestParams {
   query: string
   hostEnv: SearchHostEnvironment
   buildTemplates?: BuildTemplates | null
+  readyIds?: readonly string[]
+  comfyuiVersion?: string | null
   filterMode?: TemplateSearchFilterMode
   surface?: TemplateSearchSurface
   files?: readonly TemplateSearchInput[]
@@ -77,15 +81,41 @@ function wireSurfaceFor(surface: TemplateSearchSurface | undefined): string {
   return surface === 'desktop_explore' ? 'local_templates' : 'local_templates'
 }
 
+function collectReadyIds(
+  readyIds: readonly string[] | undefined,
+  buildTemplates: BuildTemplates | null | undefined
+): string[] {
+  const out = new Set<string>()
+  if (readyIds) {
+    for (const id of readyIds) {
+      const trimmed = id.trim()
+      if (trimmed) out.add(trimmed)
+    }
+  }
+  if (buildTemplates) {
+    for (const [templateName, missing] of buildTemplates.missingModelsByTemplate) {
+      if (missing === 0 && templateName.trim()) out.add(templateName.trim())
+    }
+  }
+  return [...out]
+}
+
 export function searchRequest({
   query,
   hostEnv,
   buildTemplates,
+  readyIds,
+  comfyuiVersion,
   filterMode = 'all',
   surface = 'desktop_home',
   files = [],
   partnersOff = false
 }: SearchRequestParams): object {
+  const readyIdsList = collectReadyIds(readyIds, buildTemplates)
+  const trimmedVersion = typeof comfyuiVersion === 'string' ? comfyuiVersion.trim() : ''
+  const hardware = trimmedVersion
+    ? { ...hostEnv.hardware, comfyui_version: trimmedVersion }
+    : hostEnv.hardware
   return {
     query,
     top_k: RESULT_LIMIT,
@@ -94,7 +124,8 @@ export function searchRequest({
     filter_mode: filterMode,
     hf_authenticated: hostEnv.hfAuthenticated,
     cloud_signed_in: hostEnv.cloudSignedIn,
-    hardware: hostEnv.hardware,
+    hardware,
+    ...(readyIdsList.length > 0 ? { ready_ids: readyIdsList } : {}),
     ...(files.length > 0 ? { files: [...files] } : {}),
     ...(buildTemplates?.templatesDir ? { templates: { dir: buildTemplates.templatesDir } } : {}),
     ...(buildTemplates?.models ? { models: buildTemplates.models } : {}),
@@ -129,6 +160,40 @@ function rawFitOf(value: unknown): number | null {
 
 function numOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+function intOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) ? value : null
+}
+
+function parseSubgraphPromptTarget(raw: unknown): TemplateSearchSubgraphPromptTarget | undefined {
+  const rec = asRecord(raw)
+  if (!rec) return undefined
+  const nodeId = intOrNull(rec.node_id ?? rec.nodeId)
+  const widgetName = optString(rec.widget_name ?? rec.widgetName)
+  const widgetIndex = intOrNull(rec.widget_index ?? rec.widgetIndex)
+  if (nodeId === null || !widgetName || widgetIndex === null || widgetIndex < 0) return undefined
+  return { nodeId, widgetName, widgetIndex }
+}
+
+function parsePromptTarget(raw: unknown): TemplateSearchPromptTarget | undefined {
+  const rec = asRecord(raw)
+  if (!rec) return undefined
+  const nodeId = intOrNull(rec.node_id ?? rec.nodeId)
+  const nodeType = optString(rec.node_type ?? rec.nodeType)
+  const widgetName = optString(rec.widget_name ?? rec.widgetName)
+  const widgetIndex = intOrNull(rec.widget_index ?? rec.widgetIndex)
+  if (nodeId === null || !nodeType || !widgetName || widgetIndex === null || widgetIndex < 0) {
+    return undefined
+  }
+  const subgraphTarget = parseSubgraphPromptTarget(rec.subgraph_target ?? rec.subgraphTarget)
+  return {
+    nodeId,
+    nodeType,
+    widgetName,
+    widgetIndex,
+    ...(subgraphTarget ? { subgraphTarget } : {})
+  }
 }
 
 function bytesOf(value: unknown): number | null {
@@ -370,6 +435,12 @@ function resolveWorkflowHit(
   if (workflow.canOpenLocal) supportedSurfaces.push('local_templates')
   if (workflow.canOpenCloud) supportedSurfaces.push('cloud_templates')
 
+  const worksOffline = !partner && (raw.works_offline === true || missingCount === 0)
+  const requiresUpdate = !partner && raw.requires_update === true
+  const autoSwappedForVram = raw.auto_swapped_for_vram === true
+  const promptTarget = parsePromptTarget(raw.prompt_target)
+  const minComfyUIVersion = optString(raw.min_comfyui_version) ?? workflow.minComfyUIVersion ?? null
+
   const hit: TemplateSearchWorkflowHit = {
     kind: 'workflow',
     legalAction: 'open_workflow',
@@ -377,7 +448,11 @@ function resolveWorkflowHit(
     resourceUid: workflow.id,
     templateName,
     templateId: templateName ?? workflow.id,
-    minComfyUIVersion: workflow.minComfyUIVersion ?? null,
+    minComfyUIVersion,
+    ...(worksOffline ? { worksOffline: true } : {}),
+    ...(requiresUpdate ? { requiresUpdate: true } : {}),
+    ...(autoSwappedForVram ? { autoSwappedForVram: true } : {}),
+    ...(promptTarget ? { promptTarget } : {}),
     isAppModeTemplate: isAppMode,
     launchKind: isAppMode ? 'app_workflow' : 'graph_workflow',
     title: workflow.title || buildLabel?.title || canonicalId,

@@ -565,4 +565,183 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       expect(lexHit && isWorkflowSearchHit(lexHit) ? lexHit.minComfyUIVersion : null).toBe('0.44.0')
     }
   })
+
+  it('forwards ready_ids and hardware.comfyui_version and maps Wave C wire fields into workflow hits', () => {
+    const fluxWf = makeWorkflow({
+      id: 'wf-flux-local',
+      templateName: 'image_flux2_fp8',
+      title: 'FLUX.2 Dev FP8',
+      minComfyUIVersion: null,
+      license: 'open-source'
+    })
+    const partnerWf = makeWorkflow({
+      id: 'wf-partner-api',
+      templateName: 'api_kling_t2v',
+      title: 'Kling Video',
+      license: 'partner'
+    })
+
+    const req = searchRequest({
+      query: 'cinematic portrait',
+      hostEnv: SIGNED_OUT_8GB_ENV,
+      comfyuiVersion: '0.3.20',
+      buildTemplates: {
+        templatesDir: '/templates',
+        models: [],
+        missingModelsByTemplate: new Map([
+          ['image_flux2_fp8', 0],
+          ['image_moss_t2i', 2]
+        ]),
+        labels: new Map()
+      }
+    }) as Record<string, unknown>
+
+    expect(req.ready_ids).toEqual(['image_flux2_fp8'])
+    expect(req.hardware).toMatchObject({
+      backend: 'cuda',
+      vram_gb: 8,
+      comfyui_version: '0.3.20'
+    })
+
+    const ctx: CatalogResolutionContext = {
+      workflowsByUid: new Map([
+        [fluxWf.id, fluxWf],
+        [partnerWf.id, partnerWf]
+      ]),
+      workflowsByTemplateName: new Map([
+        ['image_flux2_fp8', fluxWf],
+        ['api_kling_t2v', partnerWf]
+      ]),
+      appsById: new Map(),
+      appsByUid: new Map(),
+      cccSnapshotId: 'snap-wave-c',
+      hostEnv: SIGNED_OUT_8GB_ENV
+    }
+
+    const parsed = parseSearchReply(
+      {
+        answer: 'templates',
+        results: [
+          {
+            id: 'image_flux2_fp8',
+            resource_uid: fluxWf.id,
+            template_name: 'image_flux2_fp8',
+            fit: 0.94,
+            why: ['best_match'],
+            works_offline: true,
+            requires_update: true,
+            min_comfyui_version: '0.44.0',
+            auto_swapped_for_vram: true,
+            prompt_target: {
+              node_id: 6,
+              node_type: 'CLIPTextEncode',
+              widget_name: 'text',
+              widget_index: 0,
+              subgraph_target: {
+                node_id: 12,
+                widget_name: 'prompt',
+                widget_index: 1
+              }
+            }
+          },
+          {
+            id: 'api_kling_t2v',
+            resource_uid: partnerWf.id,
+            template_name: 'api_kling_t2v',
+            fit: 0.88,
+            open_source: false,
+            works_offline: true,
+            requires_update: true
+          }
+        ]
+      },
+      ctx,
+      { query: 'cinematic portrait' }
+    )
+
+    const localHit = parsed?.results[0]
+    expect(localHit && isWorkflowSearchHit(localHit)).toBe(true)
+    if (localHit && isWorkflowSearchHit(localHit)) {
+      expect(localHit.worksOffline).toBe(true)
+      expect(localHit.requiresUpdate).toBe(true)
+      expect(localHit.minComfyUIVersion).toBe('0.44.0')
+      expect(localHit.autoSwappedForVram).toBe(true)
+      expect(localHit.promptTarget).toEqual({
+        nodeId: 6,
+        nodeType: 'CLIPTextEncode',
+        widgetName: 'text',
+        widgetIndex: 0,
+        subgraphTarget: {
+          nodeId: 12,
+          widgetName: 'prompt',
+          widgetIndex: 1
+        }
+      })
+    }
+
+    const partnerHit = parsed?.results[1]
+    expect(partnerHit && isWorkflowSearchHit(partnerHit)).toBe(true)
+    if (partnerHit && isWorkflowSearchHit(partnerHit)) {
+      expect(partnerHit.worksOffline).toBeUndefined()
+      expect(partnerHit.requiresUpdate).toBeUndefined()
+    }
+  })
+
+  it('serves instant JS prefix suggestions from cached catalog without invoking the sidecar', async () => {
+    const sidecarSearch = vi.fn()
+    const workflows: CatalogWorkflow[] = [
+      makeWorkflow({
+        id: 'wf-zimage',
+        templateName: 'image_z_image_turbo',
+        title: 'Z-Image Turbo',
+        models: ['Z-Image'],
+        aliases: ['z image'],
+        uses: 9000
+      }),
+      makeWorkflow({
+        id: 'wf-hunyuan3d',
+        templateName: '3d_hunyuan3d_v2',
+        title: 'Hunyuan 3D 2.1',
+        models: ['Hunyuan3D'],
+        aliases: ['h3d'],
+        uses: 7000
+      }),
+      makeWorkflow({
+        id: 'wf-hidden',
+        templateName: 'z_hidden_internal',
+        title: 'Z Hidden Draft',
+        searchVisibility: 'hidden',
+        uses: 99999
+      })
+    ]
+
+    const search = createDesktopSearch({
+      process: {
+        search: sidecarSearch,
+        availability: async () => ({ kind: 'idle' })
+      },
+      isLocalInstallation: () => true,
+      terminalEnvOf: () => null,
+      isFlagEnabled: async () => true,
+      partnersOn: () => true,
+      catalog: {
+        getLocale: () => 'en',
+        loadWorkflows: async () => ({ workflows, snapshotId: 'snap-suggest' }),
+        loadApps: async () => [makeApp()],
+        loadHostEnv: async () => SIGNED_OUT_8GB_ENV
+      }
+    })
+
+    const zSuggestions = await search.suggest('z', 5)
+    expect(zSuggestions.map((s) => s.id)).toEqual(['image_z_image_turbo'])
+    expect(zSuggestions[0]?.title).toBe('Z-Image Turbo')
+
+    const h3Suggestions = await search.suggest('h3', 5)
+    expect(h3Suggestions.map((s) => s.id)).toEqual(['3d_hunyuan3d_v2'])
+    expect(h3Suggestions[0]?.matchedText).toBe('h3d')
+
+    const empty = await search.suggest('   ')
+    expect(empty).toEqual([])
+    expect(sidecarSearch).not.toHaveBeenCalled()
+  })
 })

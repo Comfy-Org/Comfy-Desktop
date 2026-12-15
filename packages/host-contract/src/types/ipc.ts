@@ -36,11 +36,15 @@ import type {
   TemplateSearchMetrics,
   TemplateSearchOfferReason,
   TemplateSearchOpenMode,
+  TemplateSearchPromptPrefill,
+  TemplateSearchPromptTarget,
   TemplateSearchQueryOptions,
   TemplateSearchResponse,
   TemplateSearchResult,
   TemplateSearchSessionOutcome,
   TemplateSearchShowMoreRelated,
+  TemplateSearchSubgraphPromptTarget,
+  TemplateSearchSuggestion,
   TemplateSearchSurface,
   TemplateSearchUnavailableReason,
   TemplateSearchWorkflowHit
@@ -73,11 +77,15 @@ export type {
   TemplateSearchMetrics,
   TemplateSearchOfferReason,
   TemplateSearchOpenMode,
+  TemplateSearchPromptPrefill,
+  TemplateSearchPromptTarget,
   TemplateSearchQueryOptions,
   TemplateSearchResponse,
   TemplateSearchResult,
   TemplateSearchSessionOutcome,
   TemplateSearchShowMoreRelated,
+  TemplateSearchSubgraphPromptTarget,
+  TemplateSearchSuggestion,
   TemplateSearchSurface,
   TemplateSearchUnavailableReason,
   TemplateSearchWorkflowHit
@@ -580,6 +588,7 @@ export interface CatalogWorkflowLaunchOptions {
   searchId?: string | null
   searchSessionId?: string | null
   openSource?: string | null
+  promptPrefill?: TemplateSearchPromptPrefill | null
 }
 
 export interface TemplateSearchElectronApi {
@@ -594,6 +603,7 @@ export interface TemplateSearchElectronApi {
     query: string,
     options?: TemplateSearchQueryOptions | string | null
   ): Promise<TemplateSearchResponse>
+  suggestTemplates?(prefix: string, limit?: number): Promise<TemplateSearchSuggestion[]>
 }
 
 export type CatalogWorkflowLaunch =
@@ -1773,6 +1783,7 @@ export interface ElectronApi {
     query: string,
     options?: TemplateSearchQueryOptions | string | null
   ): Promise<TemplateSearchResponse>
+  suggestTemplates?(prefix: string, limit?: number): Promise<TemplateSearchSuggestion[]>
   openTemplateInBuild?(
     installationId: string,
     templateId: string,
