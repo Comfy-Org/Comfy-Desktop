@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - name: Check release target
         env:
@@ -52,6 +53,13 @@ jobs:
                 exit 1
               }
           done
+      - name: Check for a pending shell-ui update
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=${GITHUB_REPOSITORY%/*}:bot/update-shell-ui" |
+            jq -e 'if length == 0 then true else "::error::Merge or close \(.[0].html_url) before retrying this job." | halt_error(1) end'
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         id: app
         with:

@@ -179,6 +179,8 @@ Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
 Preparation requires a stable `X.Y.Z` version in `package.json` on `main`. If `main` contains an RC, preparation stops before requesting a renderer. Choose a target newer than the stable version.
 
+Merge or close any open `bot/update-shell-ui` PR before starting. If one opens during renderer approval, resolve it and rerun the failed Desktop pin job. The scheduled updater waits while the preparation PR is open.
+
 1. Run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) from `main` with the target version, for example `1.4.0`. This requests a renderer for the selected Desktop commit. Leave the release branch uncreated.
 2. Review and merge the renderer approval PR. Compatibility checks and npm publication must succeed before the bot opens a shell-ui pin PR against Desktop `main`.
 3. Check the pin, lockfile and `.github/desktop-releases/1.4.0.json`. Merging that PR creates `release/1.4.0` at the merged commit and requests the `1.4.0-rc.1` version PR, even if `main` still reports `1.2.5`.

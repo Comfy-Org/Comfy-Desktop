@@ -48,8 +48,11 @@ jobs:
   pin:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     concurrency:
-      group: desktop-shell-pin-${{ inputs.branch }}
+      group: ${{ inputs.prepare && 'update-shell-ui-dependency' || format('desktop-shell-pin-{0}', inputs.branch) }}
       cancel-in-progress: false
       queue: max
     env:
@@ -65,6 +68,14 @@ jobs:
           [[ "$BRANCH" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$CUT" =~ ^[0-9a-f]{40}$ && "$VERSION" =~ ^[0-9]+\.[0-9]+\.0$ ]]
           [[ "$INTEGRITY" =~ ^sha512-[A-Za-z0-9+/]{86}==$ ]]
+      - name: Check for a pending shell-ui update
+        if: inputs.prepare
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=${GITHUB_REPOSITORY%/*}:bot/update-shell-ui" |
+            jq -e 'if length == 0 then true else "::error::Merge or close \(.[0].html_url) before retrying this job." | halt_error(1) end'
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.TARGET }}

@@ -63,6 +63,20 @@ class PrepareTest(unittest.TestCase):
         for ref in ["heads/release/1.4.0", "tags/v1.4.0", "tags/v1.4.0-rc.1"]:
             self.execute(api + preflight, False, REFS=json.dumps([{"ref": "refs/" + ref}]))
 
+    def test_open_bump_blocks_preparation_and_pin_until_resolved(self):
+        for workflow, job in [("prepare-release", "prepare"), ("desktop-shell-cut", "pin")]:
+            guard = step(workflow, job, "Check for a pending shell-ui update")
+            api = """
+            gh() {
+              [[ "$2" == "repos/org/desktop/pulls?state=open&base=main&head=org:bot/update-shell-ui" ]] || exit 2
+              echo "$PULLS"
+            }
+            """
+            self.execute(api + guard, PULLS="[]")
+            blocked = self.execute(api + guard, False, PULLS='[{"html_url":"https://example.org/pull/42"}]')
+            self.assertIn("https://example.org/pull/42", blocked)
+            self.execute("gh() { return 1; }\n" + guard, False)
+
     def test_record_maintenance_skips_branch_creation(self):
         verify = step("prepare-release", "cut", "Verify merged release pin")
         for content in ["{}", '{"updated":true}', None]:
