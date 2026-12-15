@@ -1,0 +1,217 @@
+import json
+import os
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+workflows = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows"
+
+
+def step(workflow, job, name):
+    return subprocess.check_output([
+        "ruby", "-ryaml", "-e",
+        'puts YAML.load_file(ARGV[0])["jobs"][ARGV[1]]["steps"].find { |s| s["name"] == ARGV[2] }.fetch("run")',
+        workflows / (workflow + ".yml"), job, name,
+    ], text=True)
+
+
+class PrepareTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = pathlib.Path(directory.name)
+        self.version = "1.4.0"
+        self.execute_git("init", "-q")
+        self.execute_git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                         "commit", "-qm", "base", "--allow-empty")
+        self.sha = self.execute_git("rev-parse", "HEAD")
+        self.record = self.root / ".github/desktop-releases/1.4.0.json"
+        self.record.parent.mkdir(parents=True)
+        self.record.write_text("{}")
+        self.env = dict(os.environ, GITHUB_OUTPUT=str(self.root / "output"),
+                        GITHUB_SHA=self.sha, PIN_SHA=self.sha, BEFORE="HEAD^", GITHUB_REPOSITORY="org/desktop",
+                        TARGET_BRANCH="release/" + self.version,
+                        BUMP_TYPE="patch", CHANNEL="rc", PREPARED_SHA=self.sha)
+
+    def execute_git(self, *args):
+        return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
+
+    def execute(self, script, success=True, **env):
+        result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=self.root,
+                                capture_output=True, text=True, env=dict(self.env, **env))
+        self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+        return result.stdout + result.stderr
+
+    def test_preflight_rejects_bad_sources_existing_refs_and_stale_targets(self):
+        preflight = step("prepare-release", "prepare", "Check release target")
+        api = """
+        gh() {
+          case "$2" in
+            *contents*) echo '{"version":"1.2.5"}' | base64 ;;
+            *) echo "$REFS" ;;
+          esac
+        }
+        """
+        self.env.update(VERSION="1.4.0", GITHUB_REF="refs/heads/main", REFS="[]")
+        self.execute(api + preflight)
+        self.assertIn("must be newer", self.execute(api + preflight, False, VERSION="1.2.5"))
+        self.assertIn("stable version on main", self.execute(api.replace("1.2.5", "1.2.6-rc.1") + preflight, False))
+        for bad in ["v1.2.3", "1.4", "01.4.0", "1.2.5", "1.2.4", "1.4.0; true"]:
+            self.execute(api + preflight, False, VERSION=bad)
+        self.execute(api + preflight, False, GITHUB_REF="refs/heads/other")
+        for ref in ["heads/release/1.4.0", "tags/v1.4.0", "tags/v1.4.0-rc.1"]:
+            self.execute(api + preflight, False, REFS=json.dumps([{"ref": "refs/" + ref}]))
+
+    def test_dependency_bump_requires_manual_dispatch(self):
+        events = subprocess.check_output([
+            "ruby", "-ryaml", "-rjson", "-e",
+            'puts YAML.load_file(ARGV[0]).fetch(true).keys.to_json',
+            workflows / "update-shell-ui.yml",
+        ], text=True)
+        self.assertEqual(json.loads(events), ["workflow_dispatch"])
+
+    def test_open_bump_blocks_preparation_and_pin_until_resolved(self):
+        for workflow, job in [("prepare-release", "prepare"), ("desktop-shell-cut", "pin")]:
+            guard = step(workflow, job, "Check for a pending shell-ui update")
+            api = """
+            gh() {
+              [[ "$2" == "repos/org/desktop/pulls?state=open&base=main&head=org:bot/update-shell-ui" ]] || exit 2
+              echo "$PULLS"
+            }
+            """
+            self.execute(api + guard, PULLS="[]")
+            blocked = self.execute(api + guard, False, PULLS='[{"html_url":"https://example.org/pull/42"}]')
+            self.assertIn("https://example.org/pull/42", blocked)
+            self.execute("gh() { return 1; }\n" + guard, False)
+
+    def test_record_maintenance_skips_branch_creation(self):
+        verify = step("prepare-release", "cut", "Verify merged release pin")
+        for content in ["{}", '{"updated":true}', None]:
+            if content is None:
+                self.record.unlink()
+            else:
+                self.record.write_text(content)
+            self.execute_git("add", "-A")
+            self.execute_git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                             "commit", "-qm", "record")
+            if content != "{}":
+                self.execute(verify)
+                self.assertFalse((self.root / "output").exists())
+
+    def test_branch_retry_refuses_other_commits_and_never_overwrites(self):
+        cut = step("prepare-release", "cut", "Create branch and request first RC")
+        api = """
+        gh() {
+          echo "$@" >> calls
+          if [[ "$2" == --method ]]; then return "$CREATE"; fi
+          if [[ "$1" == api ]]; then echo "$REFS"; fi
+        }
+        """
+        self.env.update(BRANCH="release/1.4.0", GITHUB_SHA="d" * 40, REFS="[]", CREATE="0")
+        calls = self.root / "calls"
+        self.execute(api + cut)
+        self.assertIn("ref=refs/heads/release/1.4.0 -f sha=" + self.sha, calls.read_text())
+        self.assertIn("prepared_sha=" + self.sha + " -f channel=rc", calls.read_text())
+        calls.write_text("")
+        self.execute(api + cut, False, CREATE="1")
+        self.assertNotIn("workflow run", calls.read_text())
+        for commit in ("b" * 40, self.sha):
+            calls.write_text("")
+            refs = [{"ref":"refs/heads/release/1.4.0", "object":{"sha":commit}}]
+            self.execute(api + cut, commit == self.sha, REFS=json.dumps(refs))
+            self.assertNotIn("POST", calls.read_text())
+            self.assertEqual("workflow run" in calls.read_text(), commit == self.sha)
+
+    def test_hotfix_requests_rc_only_for_a_matching_release_candidate(self):
+        request = step("prepare-release", "hotfix", "Request next RC")
+        api = """
+        gh() {
+          if [[ "$1" == api ]]; then
+            [[ "$2" == "repos/org/desktop/contents/package.json?ref=$MERGE_SHA" ]] || exit 2
+            echo "$MANIFEST"
+          else
+            echo "$@" >> calls
+          fi
+        }
+        """
+        calls = self.root / "calls"
+        for version, pin in [("1.4.0", "0.2.1"), ("1.3.0-rc.1", "0.2.1"),
+                             ("1.4.0-rc.1", "0.2.0"), ("1.4.0-rc.1", "0.2.1")]:
+            manifest = json.dumps({"version": version, "devDependencies": {"@comfyorg/shell-ui": pin}})
+            self.execute(api + request, MERGE_SHA=self.sha, MANIFEST=manifest)
+        self.assertEqual(calls.read_text().splitlines(), [
+            "workflow run version-bump.yml --repo org/desktop --ref main "
+            f"-f target_branch=release/1.4.0 -f hotfix_sha={self.sha} -f channel=rc"
+        ])
+
+    def test_hotfix_bump_requires_current_merge_and_next_patch(self):
+        bump = step("version-bump", "bump", "Bump package.json version")
+        manifest = self.root / "package.json"
+        self.env.update(PREPARED_SHA="")
+        for version in ["0.2.0", "0.2.2", "0.2.3"]:
+            manifest.write_text(json.dumps({"version": "1.4.0-rc.1", "dependencies": {"@comfyorg/shell-ui": version}}))
+            self.execute_git("add", "package.json")
+            self.execute_git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                             "commit", "-qm", version)
+            self.env.update(HOTFIX_SHA=self.execute_git("rev-parse", "HEAD"))
+            if version == "0.2.2":
+                self.execute(bump, False)
+        self.execute(bump, False, HOTFIX_SHA=self.sha)
+        self.execute(bump, False, CHANNEL="stable")
+        self.execute(bump, False, TARGET_BRANCH="release/1.5.0")
+        self.execute(bump, False, PREPARED_SHA=self.sha)
+        self.execute_git("tag", "v1.4.0")
+        self.execute(bump, False)
+        self.execute_git("tag", "-d", "v1.4.0")
+        self.execute_git("tag", "v1.4.0-rc.2")
+        self.execute(bump, False)
+        self.execute_git("tag", "-d", "v1.4.0-rc.2")
+        self.execute(bump)
+        self.assertEqual(json.loads(manifest.read_text())["version"], "1.4.0-rc.2")
+
+    def test_hotfix_preserves_existing_version_branch(self):
+        push = step("version-bump", "bump", "Commit and push version bump branch")
+        self.execute_git("config", "user.name", "Test")
+        self.execute_git("config", "user.email", "test@example.invalid")
+        self.execute_git("init", "--bare", "remote.git")
+        self.execute_git("remote", "add", "origin", "remote.git")
+        self.execute_git("push", "origin", "HEAD:refs/heads/release/1.4.0")
+        branch = "automation/version-bump/release-1.4.0/v1.4.0-rc.2"
+        self.env.update(PR_BRANCH=branch, NEW_VERSION="1.4.0-rc.2", HOTFIX_SHA=self.sha)
+        manifest = self.root / "package.json"
+        manifest.write_text("{}")
+        self.execute_git("add", "package.json")
+        self.execute_git("commit", "-qm", "manifest")
+        self.env.update(HOTFIX_SHA=self.execute_git("rev-parse", "HEAD"))
+        manifest.write_text('{"version":"1.4.0-rc.2"}')
+        self.execute(push, False)
+        self.execute_git("push", "origin", self.env["HOTFIX_SHA"] + ":refs/heads/release/1.4.0")
+        self.execute_git("checkout", "--detach", self.env["HOTFIX_SHA"])
+        manifest.write_text('{"version":"1.4.0-rc.2"}')
+        self.execute(push)
+        original = self.execute_git("ls-remote", "origin", branch)
+        self.assertTrue(original)
+        self.execute_git("checkout", "--detach", self.env["HOTFIX_SHA"])
+        manifest.write_text('{"version":"1.4.0-rc.2","reviewed":true}')
+        self.execute(push, False)
+        self.assertEqual(self.execute_git("ls-remote", "origin", branch), original)
+
+    def test_bump_from_stale_main(self):
+        bump = step("version-bump", "bump", "Bump package.json version")
+        manifest = self.root / "package.json"
+        manifest.write_text('{"version":"1.2.5"}')
+        self.execute(bump, False, PREPARED_SHA="f" * 40)
+        self.execute(bump, False, CHANNEL="stable")
+        self.execute(bump)
+        self.assertEqual(json.loads(manifest.read_text())["version"], "1.4.0-rc.1")
+        self.execute(bump, PREPARED_SHA="")
+        self.assertEqual(json.loads(manifest.read_text())["version"], "1.4.0-rc.2")
+        self.execute(bump, PREPARED_SHA="", CHANNEL="stable")
+        self.assertEqual(json.loads(manifest.read_text())["version"], "1.4.0")
+        self.execute(bump, False)
+        self.execute(bump, False, TARGET_BRANCH="main")
+
+
+if __name__ == "__main__":
+    unittest.main()

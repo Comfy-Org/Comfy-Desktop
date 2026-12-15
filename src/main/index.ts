@@ -232,6 +232,7 @@ import {
   sendToPanelDeferred,
   setActivePanel
 } from './host/panelView'
+import { registerHostedWorkspaceIpc, resetHostedWorkspaceCache } from './host/hostedWorkspace'
 
 export type { ComfyPanelKey } from './host/registry'
 
@@ -1183,6 +1184,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       createChooser: (dashboardPage) => openChooserHostWindow('comfy', { dashboardPage })
     })
     registerPanelViewIpc()
+    if (app.commandLine.hasSwitch('reset-hosted-workspace-cache')) await resetHostedWorkspaceCache()
+    registerHostedWorkspaceIpc()
     registerOutputFolderHandlers()
 
     migrateXdgPaths()

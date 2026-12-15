@@ -173,26 +173,50 @@ The videos land in `test-results/videos/` at 1280x800. Playwright writes one `.w
 
 ## Releasing
 
-> Production builds go through [ToDesktop](https://www.todesktop.com/) in CI — nothing is built locally. Any maintainer can cut a release; it's one workflow run plus a PR merge.
+Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
-**To ship a release:**
+**Prepare a new release**
 
-1. Open the **[Version Bump](../../actions/workflows/version-bump.yml)** workflow → **Run workflow**, and choose:
-   - **`channel`** — `stable` for a real release (promotes to **Latest**), or `rc` for a pre-release test build.
-   - **`bump`** — `patch` / `minor` / `major`.
-2. It opens a **`chore: bump version to vX.Y.Z`** PR, authored by **`cloud-code-bot`** and labeled **`Release`**.
-3. **Review, approve, and merge** that PR.
-4. The rest is automatic — merging tags `vX.Y.Z`, which triggers the ToDesktop build and ships the new version to Desktop users. No manual tagging, no draft to publish.
+Preparation requires a stable `X.Y.Z` version in `package.json` on `main`. If `main` contains an RC, preparation stops before requesting a renderer. Choose a target newer than the stable version.
+
+[Update shell-ui dependency](../../actions/workflows/update-shell-ui.yml) runs only on manual dispatch. Merge or close any open `bot/update-shell-ui` PR before preparation. Avoid manual updates until the release branch exists.
+
+1. Run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) from `main` with the target version, for example `1.4.0`. This requests a renderer for the selected Desktop commit. Leave the release branch uncreated.
+2. Review and merge the renderer approval PR. Compatibility checks and npm publication must succeed before the bot opens a shell-ui pin PR against Desktop `main`.
+3. Check the pin, lockfile and `.github/desktop-releases/1.4.0.json`. Merging that PR creates `release/1.4.0` at the merged commit and requests the `1.4.0-rc.1` version PR, even if `main` still reports `1.2.5`.
+4. Verify the version and base before merging the RC PR. Smoke-test the build before requesting a stable version on the same branch.
+
+If the RC request fails after branch creation, rerun the failed `cut` job in the **Prepare Desktop release** run triggered by the push to `main`. It reuses the branch only if it still points to the pin commit. A new manual run rejects an existing branch. If the branch has advanced, inspect the current version and open PRs before proceeding. Leave `prepared_sha` empty for manual Version Bump runs.
+
+**Shell UI hotfix during RC testing**
+
+Merge the bot's shell-ui patch PR into the active release branch. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. Review the pin and release notes before merging the version PR to build the next candidate. QA verifies that build before stable promotion.
+
+If the branch advanced or the version PR already exists, inspect the current pin, tags and open PRs before using Manual version bumps. Leave both SHA inputs empty for manual bumps.
+
+**Legacy branch-first releases**
+
+1. Run [Cut Desktop release branch](../../actions/workflows/cut-release-branch.yml) from `main`. Enter the target version, for example `1.3.0`. The workflow creates `release/1.3.0` at the commit selected when the run started. It cannot overwrite an existing branch.
+2. Follow [Desktop release branch shell-ui](../../actions/workflows/desktop-shell-cut.yml). Review and merge the renderer approval PR, then merge the generated shell-ui dependency PR on the Desktop release branch.
+
+**Manual version bumps**
+
+Version Bump reads `package.json` on the target branch. Cutting a branch copies the version from `main`. Releasing from that branch leaves `main` unchanged.
+
+If one bump cannot reach the target, first merge a version-only PR into the release branch to bring `package.json` up to the previous stable version. Leave the `Release` label off that PR so it does not trigger tagging. For example, if `release/1.4.0` starts at `1.2.5` and you already shipped `1.3.0`, set the branch to `1.3.0` first. A minor bump then produces `1.4.0-rc.1` for testing or `1.4.0` for stable. Promoting an RC to stable removes its suffix without another bump.
+
+1. Run [Version Bump PR](../../actions/workflows/version-bump.yml). Set `target_branch` to the release branch. Choose the bump that produces the target version and select `rc` for testing or `stable` for GitHub Latest.
+2. Before merging the bot's `Release` PR, check that the base branch is correct, the version matches the branch suffix apart from any RC suffix, and the tag is unused. The merge tags the commit and starts the ToDesktop build. The bot posts download links on the PR.
 
 <details>
 <summary><b>Pipeline &amp; config</b></summary>
 
 The flow runs through `version-bump.yml`, `release-from-pr-label.yml` and `build-release.yml` in [`.github/workflows/`](.github/workflows/).
 
-CLI equivalent of step 1:
+For a stable minor release, replace `release/1.3.0` with your prepared branch and choose the bump that produces its version.
 
 ```bash
-gh workflow run version-bump.yml -f channel=stable -f bump=patch
+gh workflow run version-bump.yml -f target_branch=release/1.3.0 -f channel=stable -f bump=minor
 ```
 
 **GitHub Actions config:**
@@ -233,6 +257,8 @@ On Linux the app follows the [XDG Base Directory Specification](https://specific
 
 <details>
 <summary><b>Reset / clean install</b></summary>
+
+To reset only hosted Home, quit Desktop and launch it once with `--reset-hosted-workspace-cache`. Desktop removes the hosted service worker, Cache Storage, and HTTP cache before opening a window. The next online visit can install a fresh worker.
 
 If a manual update leaves the app broken (no styling, dead dropdowns — usually a stale Chromium profile), the [`scripts/reset-*`](scripts/) helpers clear the regular Desktop profile. They **prompt before deleting** and **do not touch** your `~/ComfyUI-Installs`.
 

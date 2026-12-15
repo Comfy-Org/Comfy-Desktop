@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => {
   const loadHandlers = new Map<string, () => void>()
   const webContents = {
+    getURL: vi.fn(() => ''),
     once: vi.fn((event: string, handler: () => void) => {
       loadHandlers.set(event, handler)
     }),
@@ -13,7 +14,9 @@ const mocks = vi.hoisted(() => {
     isDestroyed: vi.fn(() => false),
     focus: vi.fn(),
     on: vi.fn(),
-    loadURL: vi.fn(async (_url: string) => {}),
+    loadURL: vi.fn(async (url: string) => {
+      webContents.getURL.mockReturnValue(url)
+    }),
     setTitle: vi.fn(),
     destroy: vi.fn()
   }
@@ -30,7 +33,11 @@ const mocks = vi.hoisted(() => {
 vi.mock('electron', () => ({ BrowserWindow: mocks.BrowserWindow }))
 vi.mock('../installations', () => ({ get: mocks.getInstallation }))
 
-import { closeAllLogsPopouts, openLogsPopout } from './logsPopoutWindow'
+import {
+  closeAllLogsPopouts,
+  findLogsPopoutInstallationIdBySender,
+  openLogsPopout
+} from './logsPopoutWindow'
 
 describe('logsPopoutWindow', () => {
   beforeEach(() => {
@@ -51,6 +58,16 @@ describe('logsPopoutWindow', () => {
     const html = decodeURIComponent(url.slice(url.indexOf(',') + 1))
     expect(html).toContain('<title>Comfy Logs</title>')
     expect(html).not.toContain(name)
+  })
+
+  it('only gives the original document in the registered window its own installation', async () => {
+    await openLogsPopout('install-a')
+    const contents = mocks.window.webContents
+    expect(findLogsPopoutInstallationIdBySender(contents as never)).toBe('install-a')
+    contents.getURL.mockReturnValue('data:text/html,other')
+    mocks.loadHandlers.get('did-finish-load')?.()
+    expect(findLogsPopoutInstallationIdBySender(contents as never)).toBeNull()
+    expect(contents.executeJavaScript).not.toHaveBeenCalled()
   })
 
   it('shows the build name in the window title once the page loads', async () => {
