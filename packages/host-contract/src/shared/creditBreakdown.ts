@@ -59,25 +59,44 @@ export function creditBreakdownOf(
   if (available === null) return null
   const overdrawn = available < 0
   const topUpCents = overdrawn ? 0 : Math.max(finite(balance['prepaid_balance_micros']) ?? 0, 0)
-  const tier = paidTierOf(status)
-  if (tier && !grantsCredits(status)) return { plan: null, topUpCents, planTier: tier }
-  if (!tier) {
-    const freeRuns = freeRunsOf(featuresBody)
-    return freeRuns ? { plan: null, topUpCents, freeRuns } : { plan: null, topUpCents }
-  }
-  const planCents =
+  const planCents = Math.max(
     overdrawn || status['billing_status'] === 'paused'
       ? 0
       : (finite(balance['cloud_credit_display_balance_cents']) ??
-        finite(balance['cloud_credit_balance_micros']) ??
-        0)
-  return {
-    plan: {
-      tier,
-      cents: Math.max(planCents, 0),
-      poolCredits: poolCreditsOf(fieldsOf(status['period_credit_grant'])),
-      refillsAt: refillsAtOf(status)
-    },
-    topUpCents
+          finite(balance['cloud_credit_balance_micros']) ??
+          0),
+    0
+  )
+  const tier = paidTierOf(status)
+  if (tier && grantsCredits(status)) {
+    return {
+      plan: {
+        tier,
+        cents: planCents,
+        poolCredits: poolCreditsOf(fieldsOf(status['period_credit_grant'])),
+        refillsAt: refillsAtOf(status)
+      },
+      topUpCents
+    }
   }
+  if (tier) {
+    return planCents > 0
+      ? {
+          plan: { tier, cents: planCents, poolCredits: null, refillsAt: refillsAtOf(status) },
+          topUpCents
+        }
+      : { plan: null, topUpCents, planTier: tier }
+  }
+  const freeRuns = freeRunsOf(featuresBody)
+  const plan =
+    planCents > 0
+      ? {
+          tier: text(status['subscription_tier']) ?? 'FREE',
+          cents: planCents,
+          poolCredits: null,
+          refillsAt: null,
+          inactive: true
+        }
+      : null
+  return { plan, topUpCents, ...(freeRuns ? { freeRuns } : {}) }
 }

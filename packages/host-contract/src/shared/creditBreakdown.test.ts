@@ -105,6 +105,35 @@ describe('creditBreakdownOf', () => {
     })
   })
 
+  it('lists plan credits left after a plan ends, so plan and top-up add up to the total', () => {
+    const balance = {
+      effective_balance_micros: 45416,
+      cloud_credit_balance_micros: 41416,
+      prepaid_balance_micros: 4000
+    }
+    expect(
+      creditBreakdownOf(balance, {
+        subscription_tier: 'STANDARD',
+        subscription_state: 'ended',
+        period_credit_grant: { state: 'unknown' }
+      })
+    ).toEqual({
+      plan: { tier: 'STANDARD', cents: 41416, poolCredits: null, refillsAt: null, inactive: true },
+      topUpCents: 4000
+    })
+    expect(
+      creditBreakdownOf(balance, { ...planStatus, period_credit_grant: { state: 'none' } })
+    ).toEqual({
+      plan: {
+        tier: 'STANDARD',
+        cents: 41416,
+        poolCredits: null,
+        refillsAt: '2027-01-07T00:00:00Z'
+      },
+      topUpCents: 4000
+    })
+  })
+
   it('falls back to the renewal date when Cloud sends no refill date', () => {
     const { next_credit_refill_at: _refill, ...annualStatus } = planStatus
     expect(

@@ -212,6 +212,7 @@ export interface PlanCredits {
   cents: number
   poolCredits: number | null
   refillsAt: string | null
+  inactive?: boolean
 }
 
 export interface FreeRuns {
