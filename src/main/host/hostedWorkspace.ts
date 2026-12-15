@@ -8,7 +8,7 @@ import { holdsWebSessionScope, isCurrentWebSessionToken } from '../cloud/claims'
 import { CLOUD_CONFIG } from '../cloud/config'
 import { getCloudSession } from '../devplatform/session'
 import sources from '../sources'
-import { emit, launchId } from '../lib/telemetry'
+import { emit, launchId, stageStartupEvent } from '../lib/telemetry'
 import { getFlag, getFlagAsync } from '../lib/experiments'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
@@ -102,7 +102,7 @@ function loadHostedWorkspace(entry: ComfyWindowEntry, url: URL, state: HomeState
 
   function fallback(reason: string, offline = false): void {
     if (workspaces.get(entry) !== workspace) return
-    emit(
+    stageStartupEvent(
       offline
         ? 'comfy.desktop.workspace.built_in_offline'
         : 'comfy.desktop.workspace.fallback_shown',

@@ -171,13 +171,13 @@ describe('packaged Home startup', () => {
     [-105, 'fallback_shown']
   ] as const)('classifies hosted load failure %s once', async (code, outcome) => {
     const { entry, webContents, loadURL } = setup()
-    const emit = vi.spyOn(telemetry, 'emit').mockImplementation(() => {})
+    const stage = vi.spyOn(telemetry, 'stageStartupEvent').mockImplementation(() => {})
     hostedWorkspace.attachHostedWorkspace(entry)
     await vi.waitFor(() => expect(loadURL).toHaveBeenCalled())
     webContents.emit('did-fail-load', {}, code, '', '', false)
     webContents.emit('did-fail-load', {}, code, '', '', true)
     webContents.emit('render-process-gone', {}, { reason: 'crashed' })
-    expect(emit.mock.calls).toEqual([
+    expect(stage.mock.calls).toEqual([
       ['comfy.desktop.workspace.' + outcome, { launch_id: expect.any(String) }]
     ])
   })
