@@ -443,6 +443,7 @@ jobs:
 
       - name: Print results
         env:
+          AUTOMATED_SHA: ${{ inputs.hotfix_sha || inputs.prepared_sha }}
           CHANNEL: ${{ inputs.channel }}
           NEW_VERSION: ${{ steps.bump.outputs.new_version }}
           PR_URL: ${{ steps.upsert_pr.outputs.pull_request_url }}
@@ -455,9 +456,11 @@ jobs:
           else
             echo "GitHub will mark v${NEW_VERSION} as Latest on tag push."
           fi
-          echo ""
-          echo "Tip: add the 'automerge' label to ${PR_URL} once you're"
-          echo "happy with the notes — the PR will merge as soon as CI is green."
+          if [[ -z "$AUTOMATED_SHA" ]]; then
+            echo ""
+            echo "Tip: add the 'automerge' label to ${PR_URL} once you're"
+            echo "happy with the notes — the PR will merge as soon as CI is green."
+          fi
 
   merge-rc:
     needs: bump

@@ -157,6 +157,11 @@ jobs:
           set -euo pipefail
           base=$(git rev-parse HEAD)
           gh auth setup-git
+          existing=$(git ls-remote --heads origin "refs/heads/$HEAD_BRANCH")
+          if [[ -n "$existing" ]]; then
+            echo "::error::$HEAD_BRANCH already exists. Check its PR. If closed without merging, verify the branch is unused and delete it before retrying."
+            exit 1
+          fi
           git add package.json pnpm-lock.yaml
           if [[ "$PREPARE" == true ]]; then
             git add ".github/desktop-releases/${BRANCH#release/}.json"

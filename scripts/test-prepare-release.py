@@ -208,8 +208,16 @@ class PrepareTest(unittest.TestCase):
         self.record.write_text("{}")
         (self.root / "package.json").write_text('{"other":true}')
         (self.root / "pnpm-lock.yaml").write_text("{}")
-        self.execute(script, False)
+        failure = self.execute(script, False)
+        self.assertIn("bot/prepare/release/1.4.0 already exists", failure)
+        self.assertIn("closed without merging", failure)
         self.assertEqual((self.root / "output").read_text().count("number=123"), 1)
+
+    def test_only_manual_rc_runs_suggest_the_automerge_label(self):
+        results = step("version-bump", "bump", "Print results")
+        self.env.update(PR_URL="https://example.org/pull/123", NEW_VERSION="1.4.0-rc.2")
+        self.assertNotIn("automerge", self.execute(results, AUTOMATED_SHA=self.sha))
+        self.assertIn("automerge", self.execute(results, AUTOMATED_SHA=""))
 
     def test_rc_public_body_is_deterministic_and_excludes_internal_notes(self):
         body = step("version-bump", "bump", "Build pull request body")
