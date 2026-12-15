@@ -40,7 +40,9 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$GITHUB_SHA" --jq .content |
             base64 --decode | jq -e --arg target "$VERSION" '
               def parts: split(".") | map(tonumber);
-              (.version | parts) < ($target | parts)'
+              if (.version | parts) < ($target | parts) then true
+              else "::error::Target \($target) must be newer than main (\(.version))." | halt_error(1)
+              end'
           for ref in "heads/release/$VERSION" "tags/v$VERSION" "tags/v$VERSION-rc.1"; do
             gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/$ref" |
               jq -e --arg ref "refs/$ref" 'all(.[]; .ref != $ref)' || {
@@ -79,6 +81,7 @@ jobs:
         id: pin
         run: |
           record=$(git diff --no-renames --diff-filter=A --name-only HEAD^ HEAD -- .github/desktop-releases/)
+          if [[ -z "$record" ]]; then exit 0; fi
           [[ "$record" =~ ^\.github/desktop-releases/([0-9]+\.[0-9]+\.[0-9]+)\.json$ ]]
           version=${BASH_REMATCH[1]}
           base=$(jq -er .base "$record")
@@ -98,6 +101,7 @@ jobs:
           ' "$record"
           echo "branch=release/$version" >> "$GITHUB_OUTPUT"
       - name: Create branch and request first RC
+        if: steps.pin.outputs.branch != ''
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ steps.pin.outputs.branch }}

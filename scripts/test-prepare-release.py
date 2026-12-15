@@ -41,7 +41,7 @@ class PrepareTest(unittest.TestCase):
         result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=self.root,
                                 capture_output=True, text=True, env=dict(self.env, **env))
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
-        return result.stdout
+        return result.stdout + result.stderr
 
     def test_preflight_rejects_bad_sources_existing_refs_and_stale_targets(self):
         preflight = step("prepare-release", "prepare", "Check release target")
@@ -55,11 +55,26 @@ class PrepareTest(unittest.TestCase):
         """
         self.env.update(VERSION="1.4.0", GITHUB_REF="refs/heads/main", REFS="[]")
         self.execute(api + preflight)
+        self.assertIn("must be newer", self.execute(api + preflight, False, VERSION="1.2.5"))
         for bad in ["v1.2.3", "1.4", "01.4.0", "1.2.5", "1.2.4", "1.4.0; true"]:
             self.execute(api + preflight, False, VERSION=bad)
         self.execute(api + preflight, False, GITHUB_REF="refs/heads/other")
         for ref in ["heads/release/1.4.0", "tags/v1.4.0", "tags/v1.4.0-rc.1"]:
             self.execute(api + preflight, False, REFS=json.dumps([{"ref": "refs/" + ref}]))
+
+    def test_record_maintenance_skips_branch_creation(self):
+        verify = step("prepare-release", "cut", "Verify merged release pin")
+        for content in ["{}", '{"updated":true}', None]:
+            if content is None:
+                self.record.unlink()
+            else:
+                self.record.write_text(content)
+            self.execute_git("add", "-A")
+            self.execute_git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                             "commit", "-qm", "record")
+            if content != "{}":
+                self.execute(verify)
+                self.assertFalse((self.root / "output").exists())
 
     def test_branch_retry_refuses_other_commits_and_never_overwrites(self):
         cut = step("prepare-release", "cut", "Create branch and request first RC")
