@@ -154,6 +154,28 @@ The preview uses the shared panel and locales from the exact `@comfyorg/shell-ui
 
 `pnpm test` loads every scenario on all three platforms and fails on a screen that does not draw or logs an error.
 
+### Testing principles
+
+Start with the behavior a user or caller depends on. Choose the lowest test level that can prove it.
+For example, test IPC payload validation at the handler. Use Electron E2E to prove that a sidebar
+click reaches the destination and emits the expected event.
+
+- **Exercise the supported entry point.** Use the visible control, menu item, or keyboard shortcut.
+  Choose a role, label, text, or test ID. Check that helpers in `e2e/support/` also drive the UI.
+- **Keep setup separate from the action.** You can seed a profile with telemetry enabled or use
+  `evaluate` to observe state the UI cannot show. To test consent withdrawal, click the switch
+  in Settings. Calling the preload API directly only exercises the bridge and what comes after it.
+- **Check the outcome.** Wait for the destination to appear, the setting to survive a restart, or
+  the event to arrive at the test collector. A successful internal call alone cannot prove delivery.
+
+When reviewing a UI test, ask yourself this question. **Would this test fail if we removed the control or disconnected its handler?**
+In [Desktop #2786](https://github.com/Comfy-Org/Comfy-Desktop/pull/2786), the old test called
+`window.__comfyTitleBar.clickFeedback()` directly. It kept passing after Desktop removed Send Feedback.
+The replacement clicks Assets in the sidebar and checks the navigation events.
+
+These rules follow the frontend's [testing principles](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/guidance/testing-principles.md)
+and [Playwright guidance](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/guidance/playwright.md#when-to-use-pageevaluate).
+
 ### Run tests
 
 ```bash
