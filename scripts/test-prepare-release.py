@@ -30,7 +30,7 @@ class PrepareTest(unittest.TestCase):
         self.record.parent.mkdir(parents=True)
         self.record.write_text("{}")
         self.env = dict(os.environ, GITHUB_OUTPUT=str(self.root / "output"),
-                        GITHUB_SHA=self.sha, GITHUB_REPOSITORY="org/desktop",
+                        GITHUB_SHA=self.sha, PIN_SHA=self.sha, BEFORE="HEAD^", GITHUB_REPOSITORY="org/desktop",
                         TARGET_BRANCH="release/" + self.version,
                         BUMP_TYPE="patch", CHANNEL="rc", PREPARED_SHA=self.sha)
 
@@ -56,6 +56,7 @@ class PrepareTest(unittest.TestCase):
         self.env.update(VERSION="1.4.0", GITHUB_REF="refs/heads/main", REFS="[]")
         self.execute(api + preflight)
         self.assertIn("must be newer", self.execute(api + preflight, False, VERSION="1.2.5"))
+        self.assertIn("stable version on main", self.execute(api.replace("1.2.5", "1.2.6-rc.1") + preflight, False))
         for bad in ["v1.2.3", "1.4", "01.4.0", "1.2.5", "1.2.4", "1.4.0; true"]:
             self.execute(api + preflight, False, VERSION=bad)
         self.execute(api + preflight, False, GITHUB_REF="refs/heads/other")
@@ -85,7 +86,7 @@ class PrepareTest(unittest.TestCase):
           if [[ "$1" == api ]]; then echo "$REFS"; fi
         }
         """
-        self.env.update(BRANCH="release/1.4.0", REFS="[]", CREATE="0")
+        self.env.update(BRANCH="release/1.4.0", GITHUB_SHA="d" * 40, REFS="[]", CREATE="0")
         calls = self.root / "calls"
         self.execute(api + cut)
         self.assertIn("ref=refs/heads/release/1.4.0 -f sha=" + self.sha, calls.read_text())

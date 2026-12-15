@@ -155,12 +155,16 @@ with tempfile.TemporaryDirectory() as tmp:
     workflow = repository / ".github/workflows/prepare-release.yml"
     check = shell_step("Verify merged release pin", "cut")
     output = root / "outputs"
-    run(check, GITHUB_OUTPUT=str(output))
-    assert output.read_text().strip() == "branch=" + branch
+    pin_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@localhost",
+                    "commit", "--allow-empty", "-qm", "unrelated"], check=True)
+    run(check, BEFORE=cut, GITHUB_OUTPUT=str(output))
+    assert output.read_text().splitlines() == ["sha=" + pin_sha, "branch=" + branch]
+    assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == pin_sha
     original = record.read_text()
     for changes in [dict(integrity="wrong"), dict(shell="0.3.0"), dict(base="a" * 40)]:
         record.write_text(json.dumps(dict(json.loads(original), **changes)))
-        run(check, False, GITHUB_OUTPUT=str(output))
+        run(check, False, BEFORE=cut, GITHUB_OUTPUT=str(output))
     record.write_text(original)
     run(verify, False, BRANCH="release/9.9.1")
     run(verify, False, INTEGRITY="wrong")
