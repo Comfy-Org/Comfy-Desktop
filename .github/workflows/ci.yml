@@ -69,6 +69,7 @@ jobs:
         run: |
           python3 scripts/test-desktop-shell-cut.py
           python3 scripts/test-prepare-release.py
+          python3 scripts/test-merge-release-pr.py
 
       - name: Install Chromium for browser tests
         if: matrix.needs_browser
@@ -108,6 +109,26 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+
+      - name: Verify queued Desktop release bases
+        if: github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$BASE_SHA" HEAD
+          git rev-list --first-parent "$BASE_SHA..HEAD" | while read -r commit; do
+            parent=$(git rev-parse "$commit^1")
+            git diff --no-renames --diff-filter=A --name-only -z "$parent" "$commit" -- .github/desktop-releases/ |
+              while IFS= read -r -d '' record; do
+                [[ "$record" == *.json ]] || continue
+                expected=$(git show "$commit:$record" | jq -er '.reviewed_base // .base')
+                if [[ "$expected" != "$parent" ]]; then
+                  echo "::error::Review changes through $parent and set reviewed_base in $record to that SHA before requeuing."
+                  exit 1
+                fi
+              done
+          done
 
       - name: Require a version bump when the contract changes
         env:
