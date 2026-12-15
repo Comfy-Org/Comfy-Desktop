@@ -1301,15 +1301,12 @@ function deliverException(error: unknown, properties: TelemetryContext, forward:
     }
     if (isPostHogExceptionCaptureEnabled()) {
       const { client: surface, $process_person_profile, ...context } = postHogProperties(properties)
-      client!.captureException(
-        safeError,
-        distinctId!,
-        normalizeExceptionContext({
-          client: surface,
-          $process_person_profile,
-          ...context
-        }) as TelemetryContext
-      )
+      const reserved = normalizeExceptionContext({ client: surface, $process_person_profile })
+      const maxKeys = 64 - Object.keys(reserved).length
+      client!.captureException(safeError, distinctId!, {
+        ...normalizeExceptionContext(context, { maxKeys }),
+        ...reserved
+      })
     }
     if (forward) forwardExceptionToRenderer(properties, safeError)
     return true

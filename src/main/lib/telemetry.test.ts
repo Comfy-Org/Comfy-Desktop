@@ -579,10 +579,13 @@ describe('telemetry default event properties', () => {
     })
   })
 
-  it('keeps Desktop attribution and anonymous profile policy when exception context is full', () => {
+  it.each([
+    ['named', 'field_'],
+    ['numeric', '']
+  ])('keeps Desktop attribution and anonymous profile policy with 64 %s keys', (_, prefix) => {
     setupTelemetry({ bind: 'id' })
     exceptions.length = 0
-    const context = Object.fromEntries(Array.from({ length: 64 }, (_, i) => [`field_${i}`, i]))
+    const context = Object.fromEntries(Array.from({ length: 64 }, (_, i) => [`${prefix}${i}`, i]))
 
     telemetry.captureException(new Error('boom'), context)
 
