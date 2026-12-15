@@ -159,6 +159,7 @@ import { startWithDesktopAndOpen } from './apps/autoStartOpen'
 import { opensInDesktopWindow, stopBuildsRunningForAppsOnly } from './apps/localComfy'
 import { initWorkspaceMintSwitchFlag } from './lib/workspaceMintSwitchFlag'
 import { initManagedBuildsFlag } from './lib/managedBuildsFlag'
+import { flushVault } from './cloud/tokenStore'
 import { getCloudSession } from './devplatform/session'
 import { initStaffFlagTargeting } from './lib/staffFlagTargeting'
 import { initUserTier } from './lib/userTier'
@@ -325,6 +326,7 @@ function quitApp(): void {
 
 const STARTUP_INSTALL_QUIT_BACKSTOP_MS = 4_000
 const STOP_STAMP_QUIT_WAIT_MS = 2_000
+const CLOUD_REFRESH_QUIT_WAIT_MS = 8_000
 
 async function openStartupSurface(): Promise<void> {
   const autoStartBuild = await pinAutoStartToALocalBuild().catch((err: unknown) => {
@@ -1917,6 +1919,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     }
     flushLastSessionSync()
     flushWindowStateSync()
+    flushVault()
     flushOperationOutput()
     cleanupTempDownloads()
     stopAgentPrefetches()
@@ -1931,7 +1934,10 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       hasPendingStopStamps: ipc.hasPendingStopStamps,
       settleStopStamps: ipc.settleStopStamps,
       stopStampWaitMs: STOP_STAMP_QUIT_WAIT_MS,
-      isUpdateInstallQuit
+      isUpdateInstallQuit,
+      hasCloudRefreshInFlight: () => getCloudSession().hasRefreshInFlight(),
+      settleCloudRefresh: (timeoutMs) => getCloudSession().settleInFlight(timeoutMs),
+      cloudRefreshWaitMs: CLOUD_REFRESH_QUIT_WAIT_MS
     })
   )
 
@@ -1940,6 +1946,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
   })
   powerMonitor.on('resume', () => {
     void resumeModelDownloadsAfterWake()
+    getCloudSession().refreshAfterResume()
   })
 
   app.on('window-all-closed', () => {

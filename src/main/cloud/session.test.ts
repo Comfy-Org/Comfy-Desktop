@@ -2678,6 +2678,122 @@ describe('CloudSession refresh telemetry', () => {
   })
 })
 
+describe('CloudSession at quit and after resume', () => {
+  const QUIT_WAIT_MS = 8_000
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+
+  it('waits at quit for a refresh in flight and keeps its rotation', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    const rotation = deferred<AuthTokens>()
+    mocked(refresh).mockReturnValue(rotation.promise)
+    const session = new CloudSession()
+    void session.getAccessToken()
+    expect(session.hasRefreshInFlight()).toBe(true)
+
+    let settled = false
+    const quitting = session.settleInFlight(QUIT_WAIT_MS).then(() => {
+      settled = true
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(settled).toBe(false)
+    rotation.resolve(fresh)
+    await quitting
+
+    expect(vaultOnDisk().grant).toEqual(fresh)
+    expect(session.hasRefreshInFlight()).toBe(false)
+  })
+
+  it('stops waiting at quit once the bound passes', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    mocked(refresh).mockReturnValue(new Promise<AuthTokens>(() => {}))
+    const session = new CloudSession()
+    void session.getAccessToken()
+
+    let settled = false
+    const quitting = session.settleInFlight(QUIT_WAIT_MS).then(() => {
+      settled = true
+    })
+    await vi.advanceTimersByTimeAsync(QUIT_WAIT_MS - 1)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    await quitting
+
+    expect(settled).toBe(true)
+  })
+
+  it('sends a waiting retry at once at quit instead of losing it', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    mocked(refresh).mockRejectedValueOnce(refreshFailure('timeout')).mockResolvedValueOnce(fresh)
+    const session = new CloudSession()
+    await session.getAccessToken()
+
+    await session.settleInFlight(QUIT_WAIT_MS)
+
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(vaultOnDisk().grant).toEqual(fresh)
+  })
+
+  it('writes a rotation the vault could not save once the refresh settles at quit', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    mocked(refresh).mockResolvedValue(fresh)
+    const diskFull = (): never => {
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+    }
+    mocked(storeFs.renameSync).mockImplementationOnce(diskFull).mockImplementationOnce(diskFull)
+    const session = new CloudSession()
+    const request = session.getAccessToken()
+
+    await session.settleInFlight(QUIT_WAIT_MS)
+    await request
+
+    expect(vaultOnDisk().grant).toEqual(fresh)
+  })
+
+  it('refreshes a stale grant exactly once after resume', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    mocked(refresh).mockResolvedValue(fresh)
+    const session = new CloudSession()
+
+    session.refreshAfterResume()
+    session.refreshAfterResume()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(vaultOnDisk().grant).toEqual(fresh)
+  })
+
+  it('sends nothing after resume while the grant is fresh or signed out', async () => {
+    const session = new CloudSession()
+    session.refreshAfterResume()
+    saveGrant(grantOn('w1'))
+    session.refreshAfterResume()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it('sends a retry that was waiting before sleep at once after resume', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    mocked(refresh).mockRejectedValueOnce(refreshFailure('network')).mockResolvedValueOnce(fresh)
+    const session = new CloudSession()
+    await session.getAccessToken()
+
+    session.refreshAfterResume()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(vaultOnDisk().grant).toEqual(fresh)
+  })
+})
+
 describe('CloudSession keeps a rotation it could not write to disk', () => {
   it('serves the rotated token and reports refreshed_unpersisted', async () => {
     saveGrant(grantOn('w1', { expiresAt: PAST }))

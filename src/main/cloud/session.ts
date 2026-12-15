@@ -20,6 +20,7 @@ import {
   clearTokens,
   dropWorkspaceToken,
   endGrant,
+  flushVault,
   getAuthStatus,
   getCachedWorkspaceName,
   isSecureStorageUnavailable,
@@ -90,27 +91,47 @@ interface RotationAttempt {
 interface RefreshFlight {
   attempt: Promise<GrantRefresh>
   settled: Promise<GrantRefresh>
+  retryWait: RetryWait | null
+  retryAtOnce: boolean
 }
 
-const pendingRetryWaits = new Set<() => void>()
+interface RetryWait {
+  done: Promise<boolean>
+  end: (retry: boolean) => void
+}
 
-function waitToRetry(ms: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const cancel = (): void => {
-      clearTimeout(timer)
-      pendingRetryWaits.delete(cancel)
-      resolve(false)
-    }
-    const timer = setTimeout(() => {
-      pendingRetryWaits.delete(cancel)
-      resolve(true)
-    }, ms)
-    pendingRetryWaits.add(cancel)
+const pendingRetryWaits = new Set<RetryWait>()
+
+function waitToRetry(ms: number): RetryWait {
+  let finish: (retry: boolean) => void = () => {}
+  const done = new Promise<boolean>((resolve) => {
+    finish = resolve
   })
+  const wait: RetryWait = {
+    done,
+    end: (retry) => {
+      clearTimeout(timer)
+      pendingRetryWaits.delete(wait)
+      finish(retry)
+    }
+  }
+  const timer = setTimeout(() => wait.end(true), ms)
+  pendingRetryWaits.add(wait)
+  return wait
+}
+
+function settledWithin(work: Promise<unknown>[], timeoutMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs)
+  })
+  return Promise.race([Promise.allSettled(work).then(() => undefined), deadline]).finally(() =>
+    clearTimeout(timer)
+  )
 }
 
 export function _resetForTest(): void {
-  for (const cancel of [...pendingRetryWaits]) cancel()
+  for (const wait of [...pendingRetryWaits]) wait.end(false)
 }
 
 type SettledMintOutcome = Exclude<WorkspaceMintOutcome, { kind: 'unauthorized' }>
@@ -413,7 +434,9 @@ export class CloudSession {
     if (inFlight) return inFlight.attempt
     const flight: RefreshFlight = {
       attempt: Promise.resolve('unavailable'),
-      settled: Promise.resolve('unavailable')
+      settled: Promise.resolve('unavailable'),
+      retryWait: null,
+      retryAtOnce: false
     }
     this.refreshing.set(refreshToken, flight)
     flight.settled = this.rotateGrantWithRetries(grant, refreshToken, flight).finally(() => {
@@ -439,8 +462,43 @@ export class CloudSession {
       if (!retryable || delay === undefined || !this.holdsUnretiredGrant(refreshToken)) {
         return outcome
       }
-      if (!(await waitToRetry(delay)) || !this.holdsUnretiredGrant(refreshToken)) return outcome
+      if (!flight.retryAtOnce) {
+        flight.retryWait = waitToRetry(delay)
+        const retry = await flight.retryWait.done
+        flight.retryWait = null
+        if (!retry) return outcome
+      }
+      if (!this.holdsUnretiredGrant(refreshToken)) return outcome
     }
+  }
+
+  hasRefreshInFlight(): boolean {
+    return this.refreshing.size > 0
+  }
+
+  async settleInFlight(timeoutMs: number): Promise<void> {
+    const flights = [...this.refreshing.values()]
+    for (const flight of flights) this.retryNow(flight, true)
+    await settledWithin(
+      flights.map((flight) => flight.settled),
+      timeoutMs
+    )
+    flushVault()
+  }
+
+  refreshAfterResume(): void {
+    const waiting = [...this.refreshing.values()]
+    if (waiting.length > 0) {
+      for (const flight of waiting) this.retryNow(flight, false)
+      return
+    }
+    const grant = loadGrant()
+    if (grant?.refreshToken && !isFresh(grant)) void this.refreshGrant(grant)
+  }
+
+  private retryNow(flight: RefreshFlight, untilSettled: boolean): void {
+    if (untilSettled) flight.retryAtOnce = true
+    flight.retryWait?.end(true)
   }
 
   private holdsUnretiredGrant(refreshToken: string): boolean {
