@@ -2999,6 +2999,34 @@ describe('CloudSession retries a lost refresh inside the grace window', () => {
 })
 
 describe('CloudSession refresh failure volume', () => {
+  it('counts rotations it could not write in a row and starts again after one is written', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const diskFull = (): never => {
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+    }
+    const session = new CloudSession()
+    const rotate = async (revision: string, written: boolean): Promise<void> => {
+      mocked(refresh).mockResolvedValueOnce(grantOn('w1', { revision, expiresAt: PAST }))
+      if (!written) {
+        mocked(storeFs.renameSync).mockImplementationOnce(diskFull).mockImplementationOnce(diskFull)
+      }
+      await session.getAccessToken()
+    }
+
+    await rotate('-a', false)
+    await rotate('-b', false)
+    await rotate('-c', false)
+    await rotate('-d', true)
+    await rotate('-e', false)
+
+    expect(refresh).toHaveBeenCalledTimes(5)
+    expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([
+      { outcome: 'refreshed_unpersisted', reason: 'write_failed', failure_count: 1 },
+      { outcome: 'refreshed_unpersisted', reason: 'write_failed', failure_count: 2 },
+      { outcome: 'refreshed_unpersisted', reason: 'write_failed', failure_count: 1 }
+    ])
+  })
+
   it('reports a long run of the same failure at counts 1, 2, 4, 8 and 16', async () => {
     saveGrant(grantOn('w1', { expiresAt: PAST }))
     mocked(refresh).mockRejectedValue(refreshFailure('http', 400))

@@ -87,6 +87,11 @@ interface RefreshFailureReport extends mainTelemetry.TelemetryContext {
   outcome: Exclude<GrantRefresh, 'refreshed'> | 'refreshed_unpersisted'
 }
 
+const UNPERSISTED_ROTATION: RefreshFailureReport = {
+  outcome: 'refreshed_unpersisted',
+  reason: 'write_failed'
+}
+
 function isReportedRepeat(count: number): boolean {
   return (count & (count - 1)) === 0
 }
@@ -530,11 +535,9 @@ export class CloudSession {
   private async rotateGrant(grant: AuthTokens, refreshToken: string): Promise<RotationAttempt> {
     try {
       const rotated = await refresh(refreshToken)
-      this.refreshFailureCounts.clear()
       const stored = replaceGrant(grant.accessToken, refreshToken, rotated)
-      if (stored === 'unpersisted') {
-        this.reportRefreshFailure({ outcome: 'refreshed_unpersisted', reason: 'write_failed' })
-      }
+      this.clearRefreshFailures(stored === 'unpersisted' ? UNPERSISTED_ROTATION : null)
+      if (stored === 'unpersisted') this.reportRefreshFailure(UNPERSISTED_ROTATION)
       if (stored !== 'refused') {
         this.rotatedTo.set(grant.accessToken, rotated.accessToken)
         const previous = identityOf(grant.accessToken)
@@ -576,6 +579,13 @@ export class CloudSession {
     if (loadGrant()?.accessToken !== signOut.accessToken) return
     this.logout(signOut.reason)
     signOut.notify?.()
+  }
+
+  private clearRefreshFailures(kept: RefreshFailureReport | null): void {
+    const keptReport = kept && JSON.stringify(kept)
+    for (const report of [...this.refreshFailureCounts.keys()]) {
+      if (report !== keptReport) this.refreshFailureCounts.delete(report)
+    }
   }
 
   private reportRefreshFailure(failure: RefreshFailureReport): void {
