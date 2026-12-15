@@ -86,7 +86,7 @@ export interface SafeWriteOptions {
   durable?: boolean
 }
 
-function writeTmpSync(tmpPath: string, data: string, durable: boolean): void {
+function writeTmpSync(tmpPath: string, data: string | Uint8Array, durable: boolean): void {
   if (!durable) {
     fs.writeFileSync(tmpPath, data, 'utf-8')
     return
@@ -102,7 +102,7 @@ function writeTmpSync(tmpPath: string, data: string, durable: boolean): void {
 
 export function writeFileSafe(
   filePath: string,
-  data: string,
+  data: string | Uint8Array,
   options: SafeWriteOptions = {}
 ): void {
   const tmpPath = filePath + '.tmp'

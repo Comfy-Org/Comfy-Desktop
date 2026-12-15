@@ -24,11 +24,14 @@ vi.mock('electron', () => ({
 
 vi.mock('fs', async (importOriginal) => {
   const actual = await importOriginal<typeof FsModule>()
-  return {
+  const spied = {
     ...actual,
     renameSync: vi.fn(actual.renameSync),
-    writeFileSync: vi.fn(actual.writeFileSync)
+    writeFileSync: vi.fn(actual.writeFileSync),
+    openSync: vi.fn(actual.openSync),
+    fsyncSync: vi.fn(actual.fsyncSync)
   }
+  return { ...spied, default: spied }
 })
 vi.mock('../lib/telemetry', () => ({ emit: vi.fn() }))
 
@@ -555,10 +558,45 @@ describe('grant vault', () => {
         .filter((name) => name.startsWith(path.basename(vaultPath())))
     }
 
+    function failRenameWith(code: string): void {
+      vi.mocked(storeFs.renameSync).mockImplementationOnce(() => {
+        throw Object.assign(new Error('file in use'), { code })
+      })
+    }
+
     beforeEach(() => {
       vi.mocked(storeFs.renameSync).mockClear()
       vi.mocked(storeFs.writeFileSync).mockClear()
+      vi.mocked(storeFs.openSync).mockClear()
+      vi.mocked(storeFs.fsyncSync).mockClear()
     })
+
+    it('syncs the temp file and the vault directory to disk', () => {
+      saveGrant(tokens('user-1', 'w1'))
+
+      expect(storeFs.openSync).toHaveBeenCalledWith(`${vaultPath()}.tmp`, 'w')
+      expect(storeFs.openSync).toHaveBeenCalledWith(electronState.userData, 'r')
+      expect(storeFs.fsyncSync).toHaveBeenCalledTimes(2)
+    })
+
+    it.each(['EPERM', 'EACCES', 'EBUSY'])(
+      'stores a rotation when another process holds the vault open with %s for a moment',
+      (code) => {
+        const grant = tokens('user-1', 'w1')
+        const rotated = tokens('user-1', 'w1', '-next')
+        saveGrant(grant)
+        vi.mocked(storeFs.renameSync).mockClear()
+        failRenameWith(code)
+        failRenameWith(code)
+
+        expect(replaceGrant(grant.accessToken, grant.refreshToken!, rotated)).toBe('stored')
+
+        expect(storeFs.renameSync).toHaveBeenCalledTimes(3)
+        expect(readVault().grant).toEqual(rotated)
+        expect(vaultDirEntries()).toEqual([path.basename(vaultPath())])
+        expect(eventsNamed(STORED_SESSION_FAILED_EVENT)).toEqual([])
+      }
+    )
 
     it('writes the vault to a temp file and renames it over the old one', () => {
       saveGrant(tokens('user-1', 'w1'))

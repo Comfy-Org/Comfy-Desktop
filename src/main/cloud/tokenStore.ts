@@ -3,6 +3,7 @@ import { app, safeStorage } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 
+import { writeFileSafe } from '../lib/safe-file'
 import * as mainTelemetry from '../lib/telemetry'
 import { statusFromAccessToken, subjectOf, workspaceIdOf } from './claims'
 import { CLOUD_CONFIG, CLOUD_REFRESH_TOKEN_LIFETIME_MS } from './config'
@@ -167,18 +168,10 @@ function migratedVault(legacy: LegacyVault): TokenVault | null {
 }
 
 function writeFileAtomically(target: string, contents: Buffer): void {
-  const temp = `${target}.tmp`
   try {
-    const fd = fs.openSync(temp, 'w')
-    try {
-      fs.writeFileSync(fd, contents)
-      fs.fsyncSync(fd)
-    } finally {
-      fs.closeSync(fd)
-    }
-    fs.renameSync(temp, target)
+    writeFileSafe(target, contents, { durable: true })
   } catch (error) {
-    removeQuietly(temp)
+    removeQuietly(`${target}.tmp`)
     throw error
   }
 }

@@ -11,7 +11,8 @@ const electronState = vi.hoisted(() => ({ userData: '' }))
 
 vi.mock('fs', async (importOriginal) => {
   const actual = await importOriginal<typeof FsModule>()
-  return { ...actual, rmSync: vi.fn(actual.rmSync), renameSync: vi.fn(actual.renameSync) }
+  const spied = { ...actual, rmSync: vi.fn(actual.rmSync), renameSync: vi.fn(actual.renameSync) }
+  return { ...spied, default: spied }
 })
 vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => electronState.userData) },
