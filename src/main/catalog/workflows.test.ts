@@ -549,6 +549,100 @@ describe('Home example workflows from the Comfy content catalog', () => {
   })
 })
 
+describe.each([
+  { list: 'Home', load: listHomeWorkflows },
+  { list: 'Workflows', load: listCatalogWorkflows }
+])('$list catalog locale', ({ load }) => {
+  const invalidQuery = { code: 'INVALID_REQUEST', message: 'invalid catalog query' }
+
+  it('keeps the requested language across pages and falls back to English per field', async () => {
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) return templateIndex()
+      const cursor = new URL(url).searchParams.get('cursor')
+      if (!cursor) return { items: [], has_more: true, next_cursor: 'second' }
+      return {
+        items: [
+          catalogItem({
+            data: {
+              translations: { 'zh-CN': { title: '放大图像', long_description: '更多信息' } }
+            }
+          })
+        ]
+      }
+    })
+
+    expect(await load('zh')).toMatchObject([
+      {
+        title: '放大图像',
+        description: 'Enlarge an image and restore fine detail.',
+        longDescription: '更多信息'
+      }
+    ])
+    expect(catalogRequests().map((url) => new URL(url).searchParams.get('locale'))).toEqual([
+      'zh-CN',
+      'zh-CN'
+    ])
+  })
+
+  it('retries the old server query once and keeps its shape for the rest of that list', async () => {
+    mockedFetchJSON.mockImplementation(async (url, options) => {
+      if (isTemplateIndexRequest(url)) return templateIndex()
+      const query = new URL(url).searchParams
+      if (query.has('locale')) {
+        throw Object.assign(new Error('HTTP 400'), {
+          status: 400,
+          matchedBadRequest: options?.matchBadRequest?.(invalidQuery)
+        })
+      }
+      expect(options?.matchBadRequest).toBeUndefined()
+      if (query.has('surface')) return { items: [] }
+      if (!query.has('cursor')) return { items: [], has_more: true, next_cursor: 'second' }
+      return { items: [catalogItem({})] }
+    })
+
+    expect(await load('zh')).toMatchObject([{ title: '放大图像并修复细节' }])
+    expect(catalogRequests().map((url) => new URL(url).searchParams.get('locale'))).toEqual([
+      'zh-CN',
+      null,
+      null,
+      null
+    ])
+  })
+
+  it('never drops the language from a cursor request', async () => {
+    const failure = Object.assign(new Error('HTTP 400'), { status: 400 })
+    mockedFetchJSON.mockImplementation(async (url, options) => {
+      if (isTemplateIndexRequest(url)) return templateIndex()
+      if (new URL(url).searchParams.has('cursor')) {
+        expect(options?.matchBadRequest).toBeUndefined()
+        throw failure
+      }
+      return { items: [], has_more: true, next_cursor: 'second' }
+    })
+
+    await expect(load('en')).rejects.toBe(failure)
+    expect(catalogRequests().map((url) => new URL(url).searchParams.get('locale'))).toEqual([
+      'en',
+      'en'
+    ])
+  })
+
+  it('does not retry unrelated bad requests with every language', async () => {
+    const failure = Object.assign(new Error('HTTP 400'), { status: 400 })
+    mockedFetchJSON.mockImplementation(async (url, options) => {
+      if (isTemplateIndexRequest(url)) return templateIndex()
+      expect(
+        options?.matchBadRequest?.({ ...invalidQuery, message: 'invalid catalog query or cursor' })
+      ).toBe(false)
+      expect(options?.matchBadRequest?.({ ...invalidQuery, code: 'INVALID_CURSOR' })).toBe(false)
+      throw failure
+    })
+
+    await expect(load('en')).rejects.toBe(failure)
+    expect(catalogRequests()).toHaveLength(1)
+  })
+})
+
 describe('opening an example workflow', () => {
   it('opens the Comfy Hub page of a workflow that Home is showing', async () => {
     serveCatalog({ desktop: [catalogItem({ uid: 'shown' })], everything: [] })
@@ -1419,6 +1513,7 @@ describe('the workflow catalog saved on disk', () => {
     expect(await savedItems()).toEqual({
       version: 3,
       issuer: CLOUD_CONFIG.issuer,
+      locale: 'en',
       loadedAt: expect.any(Number),
       items
     })
@@ -1731,6 +1826,55 @@ describe('the workflow catalog saved on disk', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('fetches missing translations after an English-only save and reuses English on switch back', async () => {
+    serveCatalog({ desktop: [catalogItem({ data: { translations: undefined } })], everything: [] })
+    const [original] = await listCatalogWorkflows('en')
+    const saved = JSON.stringify(await savedItems())
+
+    _resetCatalogWorkflowsForTest()
+    serveSavedFile(saved)
+    serveCatalog({ desktop: [catalogItem({})], everything: [] })
+    expect((await listCatalogWorkflows('zh'))[0]?.title).toBe('放大图像并修复细节')
+    expect((await listCatalogWorkflows('en'))[0]).toEqual(original)
+    expect(catalogRequests().map((url) => new URL(url).searchParams.get('locale'))).toEqual([
+      'en',
+      'zh-CN'
+    ])
+  })
+
+  it('keeps the newer Chinese catalog if the English warmup finishes last', async () => {
+    const delayed = Promise.withResolvers<unknown>()
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) return templateIndex()
+      if (new URL(url).searchParams.get('locale') === 'en') return delayed.promise
+      return { items: [catalogItem({ uid: 'chinese' })] }
+    })
+    warmCatalogWorkflows('en')
+    const english = listCatalogWorkflows('en')
+    await vi.waitFor(() => expect(catalogRequests()).toHaveLength(1))
+    expect((await listCatalogWorkflows('zh'))[0]?.id).toBe('chinese')
+    delayed.resolve({ items: [catalogItem({ uid: 'english', data: { translations: undefined } })] })
+    expect((await english)[0]?.id).toBe('english')
+    expect(await savedItems()).toMatchObject({ locale: 'zh-CN', items: [{ uid: 'chinese' }] })
+    expect(mockedWriteSaved).toHaveBeenCalledOnce()
+  })
+
+  it('offers English offline after a language change and retries the requested language when online', async () => {
+    serveSavedFile(
+      savedFile({
+        loadedAt: Date.now(),
+        locale: 'en',
+        items: [catalogItem({ data: { translations: undefined } })]
+      })
+    )
+    mockedFetchJSON.mockRejectedValue(new Error('offline'))
+    expect((await listCatalogWorkflows('zh'))[0]?.title).toBe(UPSCALE_TEMPLATE.title)
+
+    serveCatalog({ desktop: [catalogItem({})], everything: [] })
+    expect((await listCatalogWorkflows('zh'))[0]?.title).toBe('放大图像并修复细节')
+    expect(catalogRequests()).toHaveLength(2)
   })
 
   it('refreshes a restored list fetched while the template index was unavailable', async () => {
