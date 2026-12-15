@@ -223,6 +223,7 @@ export interface CreditBreakdown {
   plan: PlanCredits | null
   topUpCents: number
   freeRuns?: FreeRuns
+  planTier?: string
 }
 
 export type CreditBalanceState =

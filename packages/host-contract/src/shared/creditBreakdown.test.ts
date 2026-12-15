@@ -39,13 +39,22 @@ describe('creditBreakdownOf', () => {
   it.each([
     ['the free tier', { ...planStatus, subscription_tier: 'FREE' }],
     ['no tier at all', { subscription_state: 'never_subscribed' }],
-    ['an ended plan', { ...planStatus, subscription_state: 'ended' }],
-    ['a plan that grants no credits', { ...planStatus, period_credit_grant: { state: 'none' } }]
+    ['an ended plan', { ...planStatus, subscription_state: 'ended' }]
   ])('has no plan row for %s', (_what, status) => {
     expect(creditBreakdownOf({ amount_micros: 300, prepaid_balance_micros: 300 }, status)).toEqual({
       plan: null,
       topUpCents: 300
     })
+  })
+
+  it('names a paid plan that grants no monthly credits instead of calling it free', () => {
+    expect(
+      creditBreakdownOf(
+        { amount_micros: 300, prepaid_balance_micros: 300 },
+        { ...planStatus, period_credit_grant: { state: 'none' } },
+        { free_tier_balance: { allowance: 5, remaining: 5 } }
+      )
+    ).toEqual({ plan: null, topUpCents: 300, planTier: 'STANDARD' })
   })
 
   it('adds the free runs left on the free plan', () => {

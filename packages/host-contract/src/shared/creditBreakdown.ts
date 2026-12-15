@@ -23,9 +23,13 @@ function poolCreditsOf(grant: Fields | null): number | null {
   return credits !== null && credits > 0 ? credits : null
 }
 
-function hasPlan(status: Fields, tier: string | null): tier is string {
-  if (!tier || tier === 'FREE') return false
-  if (NO_PLAN_STATES.has(text(status['subscription_state']) ?? '')) return false
+function paidTierOf(status: Fields): string | null {
+  const tier = text(status['subscription_tier'])
+  if (!tier || tier === 'FREE') return null
+  return NO_PLAN_STATES.has(text(status['subscription_state']) ?? '') ? null : tier
+}
+
+function grantsCredits(status: Fields): boolean {
   return fieldsOf(status['period_credit_grant'])?.['state'] !== 'none'
 }
 
@@ -55,8 +59,9 @@ export function creditBreakdownOf(
   if (available === null) return null
   const overdrawn = available < 0
   const topUpCents = overdrawn ? 0 : Math.max(finite(balance['prepaid_balance_micros']) ?? 0, 0)
-  const tier = text(status['subscription_tier'])
-  if (!hasPlan(status, tier)) {
+  const tier = paidTierOf(status)
+  if (tier && !grantsCredits(status)) return { plan: null, topUpCents, planTier: tier }
+  if (!tier) {
     const freeRuns = freeRunsOf(featuresBody)
     return freeRuns ? { plan: null, topUpCents, freeRuns } : { plan: null, topUpCents }
   }
