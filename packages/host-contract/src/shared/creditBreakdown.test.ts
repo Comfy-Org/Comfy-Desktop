@@ -134,6 +134,22 @@ describe('creditBreakdownOf', () => {
     })
   })
 
+  it('leaves the plan unnamed when an ended plan has no tier, and calls a plain free one Free', () => {
+    const balance = {
+      amount_micros: 500,
+      cloud_credit_balance_micros: 400,
+      prepaid_balance_micros: 100
+    }
+    expect(creditBreakdownOf(balance, { subscription_state: 'ended' })?.plan).toMatchObject({
+      tier: '',
+      cents: 400,
+      inactive: true
+    })
+    expect(
+      creditBreakdownOf(balance, { subscription_state: 'never_subscribed' })?.plan
+    ).toMatchObject({ tier: 'FREE', cents: 400, inactive: true })
+  })
+
   it('falls back to the renewal date when Cloud sends no refill date', () => {
     const { next_credit_refill_at: _refill, ...annualStatus } = planStatus
     expect(

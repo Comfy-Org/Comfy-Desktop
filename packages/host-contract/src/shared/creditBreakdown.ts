@@ -29,6 +29,10 @@ function paidTierOf(status: Fields): string | null {
   return NO_PLAN_STATES.has(text(status['subscription_state']) ?? '') ? null : tier
 }
 
+function endedPlan(status: Fields): boolean {
+  return text(status['subscription_state']) === 'ended'
+}
+
 function grantsCredits(status: Fields): boolean {
   return fieldsOf(status['period_credit_grant'])?.['state'] !== 'none'
 }
@@ -91,7 +95,7 @@ export function creditBreakdownOf(
   const plan =
     planCents > 0
       ? {
-          tier: text(status['subscription_tier']) ?? 'FREE',
+          tier: text(status['subscription_tier']) ?? (endedPlan(status) ? '' : 'FREE'),
           cents: planCents,
           poolCredits: null,
           refillsAt: null,
