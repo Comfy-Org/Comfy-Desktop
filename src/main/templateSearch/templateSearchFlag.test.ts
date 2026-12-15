@@ -10,7 +10,7 @@ const opsState = vi.hoisted(() => ({
     enabled: false,
     mode: 'off',
     templateOpenMode: 'direct_no_download',
-    showMoreRelated: 'collapsed'
+    showMoreRelated: 'visible'
   } as TemplateSearchConfig,
   savedValue: undefined as TemplateSearchConfig | undefined
 }))
@@ -35,7 +35,7 @@ vi.mock('../lib/opsFlag', () => ({
         enabled: false,
         mode: 'off',
         templateOpenMode: 'direct_no_download',
-        showMoreRelated: 'collapsed'
+        showMoreRelated: 'visible'
       }
       opsState.savedValue = undefined
     })
@@ -76,7 +76,7 @@ beforeEach(() => {
     enabled: false,
     mode: 'off',
     templateOpenMode: 'direct_no_download',
-    showMoreRelated: 'collapsed'
+    showMoreRelated: 'visible'
   }
   opsState.savedValue = undefined
   delete process.env[TEMPLATE_SEARCH_FORCE_ENV]
@@ -98,24 +98,24 @@ afterEach(() => {
 })
 
 describe('templateSearchFlag (desktop_template_search_v1)', () => {
-  it('uses the canonical desktop_template_search_v1 PostHog key and defaults to disabled direct_no_download + collapsed', async () => {
+  it('uses the canonical desktop_template_search_v1 PostHog key and defaults to disabled direct_no_download + visible', async () => {
     expect(TEMPLATE_SEARCH_FLAG_KEY).toBe('desktop_template_search_v1')
     expect(DEFAULT_TEMPLATE_SEARCH_MODE).toBe('off')
     expect(DEFAULT_TEMPLATE_SEARCH_OPEN_MODE).toBe('direct_no_download')
-    expect(DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED).toBe('collapsed')
+    expect(DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED).toBe('visible')
     expect(await isTemplateSearchFlagEnabled()).toBe(false)
     expect(peekTemplateSearchFlagEnabled()).toBe(false)
     expect(await getTemplateSearchConfig()).toEqual({
       enabled: false,
       mode: 'off',
       templateOpenMode: 'direct_no_download',
-      showMoreRelated: 'collapsed'
+      showMoreRelated: 'visible'
     })
     expect(peekTemplateSearchConfig()).toEqual({
       enabled: false,
       mode: 'off',
       templateOpenMode: 'direct_no_download',
-      showMoreRelated: 'collapsed'
+      showMoreRelated: 'visible'
     })
   })
 
@@ -152,43 +152,43 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     )
     expect(parseTemplateSearchFlagPayload('{not-json')).toBe('direct_no_download')
 
-    expect(parseTemplateSearchShowMoreRelatedPayload(undefined)).toBe('collapsed')
-    expect(parseTemplateSearchShowMoreRelatedPayload({ show_more_related: 'visible' })).toBe(
-      'visible'
+    expect(parseTemplateSearchShowMoreRelatedPayload(undefined)).toBe('visible')
+    expect(parseTemplateSearchShowMoreRelatedPayload({ show_more_related: 'collapsed' })).toBe(
+      'collapsed'
     )
     expect(parseTemplateSearchShowMoreRelatedPayload({ show_more_related: 'hidden' })).toBe(
       'hidden'
     )
     expect(
-      parseTemplateSearchShowMoreRelatedPayload(JSON.stringify({ show_more_related: 'visible' }))
-    ).toBe('visible')
+      parseTemplateSearchShowMoreRelatedPayload(JSON.stringify({ show_more_related: 'collapsed' }))
+    ).toBe('collapsed')
     expect(parseTemplateSearchShowMoreRelatedPayload({ show_more_related: 'bogus' })).toBe(
-      'collapsed'
+      'visible'
     )
 
     expect(parseTemplateSearchConfig(true, undefined)).toEqual({
       enabled: true,
       mode: 'semantic',
       templateOpenMode: 'direct_no_download',
-      showMoreRelated: 'collapsed'
+      showMoreRelated: 'visible'
     })
     expect(parseTemplateSearchConfig(false, undefined)).toEqual({
       enabled: false,
       mode: 'off',
       templateOpenMode: 'direct_no_download',
-      showMoreRelated: 'collapsed'
+      showMoreRelated: 'visible'
     })
     expect(parseTemplateSearchConfig(false, { mode: 'lexical' })).toEqual({
       enabled: true,
       mode: 'lexical',
       templateOpenMode: 'direct_no_download',
-      showMoreRelated: 'collapsed'
+      showMoreRelated: 'visible'
     })
     expect(parseTemplateSearchConfig(true, { search_mode: 'lexical' })).toEqual({
       enabled: true,
       mode: 'lexical',
       templateOpenMode: 'direct_no_download',
-      showMoreRelated: 'collapsed'
+      showMoreRelated: 'visible'
     })
     expect(parseTemplateSearchMode('LEXICAL')).toBe('lexical')
     expect(parseTemplateSearchMode('bogus')).toBeNull()

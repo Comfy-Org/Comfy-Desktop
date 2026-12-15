@@ -184,7 +184,7 @@ describe('templateSearch shared host contract', () => {
     expect(parseTemplateSearchOpenMode('unknown_mode')).toBeNull()
     expect(parseTemplateSearchOpenMode(123)).toBeNull()
 
-    expect(DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED).toBe('collapsed')
+    expect(DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED).toBe('visible')
     expect(parseTemplateSearchShowMoreRelated('visible')).toBe('visible')
     expect(parseTemplateSearchShowMoreRelated('collapsed')).toBe('collapsed')
     expect(parseTemplateSearchShowMoreRelated('hidden')).toBe('hidden')

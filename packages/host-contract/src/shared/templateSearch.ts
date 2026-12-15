@@ -55,7 +55,7 @@ export const DEFAULT_TEMPLATE_SEARCH_OPEN_MODE: TemplateSearchOpenMode = 'direct
 
 export type TemplateSearchShowMoreRelated = 'visible' | 'collapsed' | 'hidden'
 
-export const DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED: TemplateSearchShowMoreRelated = 'collapsed'
+export const DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED: TemplateSearchShowMoreRelated = 'visible'
 
 export interface TemplateSearchConfig {
   enabled: boolean

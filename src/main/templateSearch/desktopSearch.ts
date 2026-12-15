@@ -368,7 +368,7 @@ export function createDesktopSearch({
     ] = await Promise.all([
       resolveMode(),
       getOpenMode().catch((): TemplateSearchOpenMode => 'direct_no_download'),
-      getShowMoreRelated().catch((): TemplateSearchShowMoreRelated => 'collapsed'),
+      getShowMoreRelated().catch((): TemplateSearchShowMoreRelated => 'visible'),
       loadWorkflows(locale),
       loadApps(),
       loadHostEnv(),
