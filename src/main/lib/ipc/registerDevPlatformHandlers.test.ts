@@ -385,11 +385,11 @@ describe('registerDevPlatformHandlers', () => {
     ],
     [
       'console',
-      'https://platform.comfy.org/?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=sidebar_workspace_settings'
+      'https://platform.comfy.org/?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=sidebar_comfy_console'
     ],
     [
       'apiKeys',
-      'https://platform.comfy.org/profile/api-keys?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=sidebar_workspace_settings'
+      'https://platform.comfy.org/profile/api-keys?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=sidebar_api_keys'
     ]
   ])('opens the Platform %s settings page for the workspace', async (page, url) => {
     await handler('comfybuilder:openSettingsPage')({}, page, 'w1')
