@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   listLiveDeployments: vi.fn(async (): Promise<unknown[]> => []),
   listCloudBuilds: vi.fn(async (): Promise<unknown[]> => [{ deploymentId: 'd1' }]),
   loadCloudBuildDetails: vi.fn(async (): Promise<unknown> => ({ deployment: {} })),
+  comfyTagOf: vi.fn(async () => undefined),
   loadCloudBuildContents: vi.fn(async (): Promise<unknown> => ({ customNodes: [], models: [] })),
   updateCloudBuild: vi.fn(async (): Promise<string> => 'updated')
 }))
@@ -60,6 +61,7 @@ vi.mock('../../devplatform/cloudBuildDetails', () => ({
   loadCloudBuildContents: mocks.loadCloudBuildContents,
   updateCloudBuild: mocks.updateCloudBuild
 }))
+vi.mock('../../devplatform/comfyTags', () => ({ comfyTagOf: mocks.comfyTagOf }))
 
 import {
   MANAGED_BUILDS_CHANNELS,
@@ -376,6 +378,17 @@ describe('registerManagedBuildsHandlers', () => {
     await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildDetails, 'd1')).resolves.toBeNull()
     await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildDetails, '')).resolves.toBeNull()
     expect(mocks.loadCloudBuildDetails).toHaveBeenCalledTimes(1)
+  })
+
+  it('names commit pins by their ComfyUI version tag', async () => {
+    await call(MANAGED_BUILDS_CHANNELS.cloudBuildDetails, 'd1')
+    expect(mocks.loadCloudBuildDetails).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'd1',
+      expect.any(Date),
+      mocks.comfyTagOf
+    )
   })
 
   it('drops details that land after the workspace changed', async () => {

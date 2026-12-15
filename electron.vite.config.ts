@@ -122,6 +122,7 @@ const config = defineConfig({
       }
     },
     resolve: {
+      dedupe: ['reka-ui'],
       alias: {
         '@renderer': resolve(rendererRoot, 'src'),
         '/@shell-src': resolve(rendererRoot, 'src'),

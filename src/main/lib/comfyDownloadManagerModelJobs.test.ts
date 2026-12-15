@@ -123,6 +123,10 @@ vi.mock('../host/registry', async (importOriginal) => {
   const actual = await importOriginal<typeof RegistryModule>()
   return {
     ...actual,
+    findEntryByComfySender: (wc: Electron.WebContents) =>
+      viewInstallations.has(wc)
+        ? { installationId: viewInstallations.get(wc), comfyUrl: 'https://install.example' }
+        : actual.findEntryByComfySender(wc),
     findInstallationIdByComfySender: (wc: Electron.WebContents) =>
       viewInstallations.get(wc) ?? actual.findInstallationIdByComfySender(wc)
   }
@@ -1770,6 +1774,7 @@ describe('renderer model-job snapshot', () => {
   }
 
   interface FakeContents {
+    getURL: () => string
     isDestroyed: () => boolean
     send: ReturnType<typeof vi.fn>
     once: (event: string, listener: () => void) => void
@@ -1787,6 +1792,7 @@ describe('renderer model-job snapshot', () => {
     const navigatedListeners: (() => void)[] = []
     let destroyed = opts.destroyed === true
     const contents: FakeContents = {
+      getURL: () => 'https://install.example/',
       isDestroyed: () => destroyed,
       send: vi.fn(),
       once: (event, listener) => {
@@ -1921,6 +1927,21 @@ describe('renderer model-job snapshot', () => {
     await first.completion
     await flush()
   })
+  it('stops delivering a listed job when a view leaves its installation site', async () => {
+    const installationId = uniqueInstallationId()
+    const job = await startJob(installationId)
+    const transfer = transfers.at(-1)!
+    const contents = fakeContents({ installationId })
+    mod.subscribeToInstallationModelJobs(installationId, contents as never)
+
+    contents.getURL = () => 'https://elsewhere.example/'
+    transfer.resolve({ outcome: 'completed', savePath: job.savePath })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+    await flush()
+
+    expect(progressEvents(contents)).toEqual([])
+  })
+
   it('stops delivering a listed job to a view re-attached to another installation', async () => {
     const installationId = uniqueInstallationId()
     const job = await startJob(installationId)

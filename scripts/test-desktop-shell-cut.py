@@ -18,15 +18,16 @@ package_manager = json.loads((repository / "package.json").read_text())[
 ]
 
 
-def shell_step(name):
+def shell_step(name, job="pin", path=workflow):
     return subprocess.check_output(
         [
             "ruby",
             "-ryaml",
             "-e",
-            'puts YAML.load_file(ARGV[0])["jobs"]["pin"]["steps"].find { |s| s["name"] == ARGV[1] }.fetch("run")',
-            workflow,
+            'puts YAML.load_file(ARGV[0])["jobs"][ARGV[2]]["steps"].find { |s| s["name"] == ARGV[1] }.fetch("run")',
+            path,
             name,
+            job,
         ],
         text=True,
     )
@@ -109,6 +110,7 @@ def exercise(tmp, version):
             }
         )
     )
+    (root / "pnpm-workspace.yaml").write_text("packages: [packages/*]\n")
     env = dict(
         os.environ,
         BRANCH=branch,
@@ -117,6 +119,7 @@ def exercise(tmp, version):
         INTEGRITY=integrity,
         RUNNER_TEMP=tmp,
         GITHUB_OUTPUT=str(root / "outputs"),
+        PREPARE="false",
     )
     verify = shell_step("Verify release lineage and public artifact").replace(
         "https://registry.npmjs.org", url
@@ -156,6 +159,33 @@ def exercise(tmp, version):
     if version == "0.2.1":
         run(pin, False, VERSION="0.2.0")
     run(pin, False, VERSION="0.1.0")
+    record = root / ".github/desktop-releases/9.9.0.json"
+    assert not record.exists()
+    if version == "0.2.1":
+        run(validate, False, PREPARE="true")
+    else:
+        run(validate, PREPARE="true")
+        run(verify, PREPARE="true")
+        run(pin, PREPARE="true")
+        assert outputs.read_text().strip() == "changed=true"
+        assert json.loads(record.read_text()) == dict(base=cut, shell=version, integrity=integrity)
+        run(verify, False, PREPARE="true")
+        subprocess.run(["git", "add", "."], check=True)
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@localhost",
+                        "commit", "-qm", "pin"], check=True)
+        check = shell_step("Verify merged release pin", "cut", repository / ".github/workflows/prepare-release.yml")
+        output = root / "cut-outputs"
+        pin_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@localhost",
+                        "commit", "--allow-empty", "-qm", "unrelated"], check=True)
+        run(check, BEFORE=cut, GITHUB_OUTPUT=str(output))
+        assert output.read_text().splitlines() == ["sha=" + pin_sha, "branch=" + branch]
+        assert subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == pin_sha
+        original = record.read_text()
+        for changes in [dict(integrity="wrong"), dict(shell="0.3.0"), dict(base="a" * 40)]:
+            record.write_text(json.dumps(dict(json.loads(original), **changes)))
+            run(check, False, BEFORE=cut, GITHUB_OUTPUT=str(output))
+        record.write_text(original)
     run(verify, False, BRANCH="release/9.9.1")
     run(verify, False, INTEGRITY="wrong")
     run(verify, False, CUT="a" * 40)

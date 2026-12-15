@@ -83,7 +83,9 @@ describe('renderer telemetry contract', () => {
       sentChannels.filter(
         (channel) =>
           !handlers.includes(`ipcMain.on('${channel}'`) &&
-          !handlers.includes(`ipcMain.handle('${channel}'`)
+          !handlers.includes(`ipcMain.handle('${channel}'`) &&
+          !handlers.includes(`onBridge('${channel}'`) &&
+          !handlers.includes(`handleBridge('${channel}'`)
       )
     ).toEqual([])
   })
