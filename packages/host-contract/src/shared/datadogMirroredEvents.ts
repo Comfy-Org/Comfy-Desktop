@@ -15,6 +15,10 @@ export const DATADOG_MIRRORED_EVENT_NAMES: ReadonlySet<string> = new Set([
   'comfy.desktop.auth.view_sign_in_required',
 
   'comfy.desktop.session.started',
+  'comfy.desktop.workspace.built_in_offline',
+  'comfy.desktop.workspace.fallback_shown',
+  'comfy.desktop.workspace.bridge_allowed',
+  'comfy.desktop.workspace.bridge_refused',
   'comfy.desktop.app.unclean_exit',
   'comfy.desktop.app.crash_dumps_found',
   'comfy.desktop.comfyui.boot_completed',

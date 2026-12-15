@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { app } from 'electron'
 import { PostHog } from 'posthog-node'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -588,11 +589,14 @@ export function initTelemetry(opts: InitOptions): void {
 
   pendingSessionStart = {
     ...opts.sessionStartProps,
+    launch_id: launchId,
     app_env: opts.appEnv,
     app_version: opts.appVersion,
     is_packaged: opts.isPackaged
   }
 }
+
+export const launchId = randomUUID()
 
 let pendingSessionStart: Record<string, TelemetryValue> | null = null
 let pendingStartupEvents: { event: string; properties: TelemetryContext }[] = []

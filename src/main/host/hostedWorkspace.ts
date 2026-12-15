@@ -8,6 +8,7 @@ import { holdsWebSessionScope, isCurrentWebSessionToken } from '../cloud/claims'
 import { CLOUD_CONFIG } from '../cloud/config'
 import { getCloudSession } from '../devplatform/session'
 import sources from '../sources'
+import { emit, launchId } from '../lib/telemetry'
 import { getFlag, getFlagAsync } from '../lib/experiments'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
@@ -23,6 +24,7 @@ import type { ComfyWindowEntry } from './registry'
 const PARTITION = 'persist:pre-comfyui'
 const HOSTED_WORKSPACE_FLAG = 'desktop_hosted_workspace'
 const READINESS_TIMEOUT_MS = 12_000
+const ERR_INTERNET_DISCONNECTED = -106
 const ERR_ABORTED = -3
 const localSourceIds = new Set(
   sources.filter(({ category }) => category === 'local').map(({ id }) => id)
@@ -98,7 +100,14 @@ function loadHostedWorkspace(entry: ComfyWindowEntry, url: URL, state: HomeState
   const contents = view.webContents
   const allows = (target: string): boolean => isHostedWorkspaceOrigin(target, workspace.origin)
 
-  function fallback(reason: string): void {
+  function fallback(reason: string, offline = false): void {
+    if (workspaces.get(entry) !== workspace) return
+    emit(
+      offline
+        ? 'comfy.desktop.workspace.built_in_offline'
+        : 'comfy.desktop.workspace.fallback_shown',
+      { launch_id: launchId }
+    )
     console.warn('[hosted-workspace] Falling back to bundled Home:', reason)
     destroyHostedWorkspace(entry)
   }
@@ -129,7 +138,8 @@ function loadHostedWorkspace(entry: ComfyWindowEntry, url: URL, state: HomeState
     entry.layoutViews()
   })
   contents.on('did-fail-load', (_event, code, _description, _target, isMainFrame) => {
-    if (isMainFrame && code !== ERR_ABORTED) fallback('load failure ' + code)
+    if (isMainFrame && code !== ERR_ABORTED)
+      fallback('load failure ' + code, code === ERR_INTERNET_DISCONNECTED)
   })
   contents.on('render-process-gone', (_event, details) => fallback(details.reason))
   entry.window.once('closed', () => destroyHostedWorkspace(entry))
@@ -206,6 +216,21 @@ function requireHostedSender(event: IpcMainInvokeEvent): {
   throw new Error('Refused hosted workspace sender')
 }
 
+function bridgeCaller(event: IpcMainInvokeEvent) {
+  let caller
+  try {
+    caller = requireHostedSender(event)
+  } catch (error) {
+    const allowlisted = Array.from(workspaces.values()).some(
+      (workspace) => workspace.origin === event.senderFrame?.origin
+    )
+    emit('comfy.desktop.workspace.bridge_refused', { allowlisted })
+    throw error
+  }
+  emit('comfy.desktop.workspace.bridge_allowed', { allowlisted: true })
+  return caller
+}
+
 export async function resetHostedWorkspaceCache(): Promise<void> {
   const partition = session.fromPartition(PARTITION)
   try {
@@ -219,7 +244,7 @@ export async function resetHostedWorkspaceCache(): Promise<void> {
 
 export function registerHostedWorkspaceIpc(): void {
   ipcMain.handle(channels.sessionToken, async (event): Promise<string | null> => {
-    const { workspace } = requireHostedSender(event)
+    const { workspace } = bridgeCaller(event)
     if (
       !allowsHostedSessionToken(
         workspace.origin,
@@ -244,11 +269,11 @@ export function registerHostedWorkspaceIpc(): void {
     return result.customToken
   })
   ipcMain.handle(channels.version, (event) => {
-    requireHostedSender(event)
+    bridgeCaller(event)
     return app.getVersion()
   })
   ipcMain.handle(channels.listBuilds, async (event): Promise<HostedWorkspaceBuild[]> => {
-    const { workspace } = requireHostedSender(event)
+    const { workspace } = bridgeCaller(event)
     const navigation = workspace.navigation
     const builds = await listInstallations()
     requireHostedSender(event)
@@ -258,7 +283,7 @@ export function registerHostedWorkspaceIpc(): void {
       .map(({ id, name }) => ({ id, name }))
   })
   ipcMain.handle(channels.panelReady, (event) => {
-    const { entry, workspace } = requireHostedSender(event)
+    const { entry, workspace } = bridgeCaller(event)
     if (workspace.ready) return
     clearTimeout(workspace.deadline)
     workspace.ready = true

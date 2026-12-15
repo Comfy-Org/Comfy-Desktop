@@ -23,6 +23,7 @@ vi.mock('electron', () => ({
 }))
 
 import { HOSTED_WORKSPACE_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
+import * as telemetry from '../lib/telemetry'
 import * as experiments from '../lib/experiments'
 import * as views from '../lib/webContentsViewLifetime'
 import { app, ipcMain, type WebContentsView } from 'electron'
@@ -163,6 +164,44 @@ describe('packaged Home startup', () => {
     Object.assign(app, { isPackaged: false })
     vi.restoreAllMocks()
     vi.useRealTimers()
+  })
+
+  it.each([
+    [-106, 'built_in_offline'],
+    [-105, 'fallback_shown']
+  ] as const)('classifies hosted load failure %s once', async (code, outcome) => {
+    const { entry, webContents, loadURL } = setup()
+    const emit = vi.spyOn(telemetry, 'emit').mockImplementation(() => {})
+    hostedWorkspace.attachHostedWorkspace(entry)
+    await vi.waitFor(() => expect(loadURL).toHaveBeenCalled())
+    webContents.emit('did-fail-load', {}, code, '', '', false)
+    webContents.emit('did-fail-load', {}, code, '', '', true)
+    webContents.emit('render-process-gone', {}, { reason: 'crashed' })
+    expect(emit.mock.calls).toEqual([
+      ['comfy.desktop.workspace.' + outcome, { launch_id: expect.any(String) }]
+    ])
+  })
+
+  it('counts one bridge result per call and classifies refused frames without reporting URLs', async () => {
+    const { entry, webContents, loadURL } = setup()
+    const emit = vi.spyOn(telemetry, 'emit').mockImplementation(() => {})
+    hostedWorkspace.registerHostedWorkspaceIpc()
+    const version = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === HOSTED_WORKSPACE_CHANNELS.version)?.[1]
+    hostedWorkspace.attachHostedWorkspace(entry)
+    await vi.waitFor(() => expect(loadURL).toHaveBeenCalled())
+    const invoke = (senderFrame: object) =>
+      version?.({ sender: webContents, senderFrame } as unknown as Electron.IpcMainInvokeEvent)
+    invoke(webContents.mainFrame)
+    expect(() => invoke({ ...webContents.mainFrame })).toThrow('Refused')
+    expect(() => invoke({ origin: 'https://example.org' })).toThrow('Refused')
+    hostedWorkspace.destroyHostedWorkspace(entry)
+    expect(emit.mock.calls).toEqual([
+      ['comfy.desktop.workspace.bridge_allowed', { allowlisted: true }],
+      ['comfy.desktop.workspace.bridge_refused', { allowlisted: true }],
+      ['comfy.desktop.workspace.bridge_refused', { allowlisted: false }]
+    ])
   })
 
   it('loads hosted Home when the first flag fetch enables it', async () => {
