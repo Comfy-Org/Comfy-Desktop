@@ -7,6 +7,9 @@ on:
         description: Desktop target version (X.Y.Z)
         required: true
         type: string
+  pull_request_target:
+    types: [closed]
+    branches: ['release/*']
   push:
     branches: [main]
     paths: ['.github/desktop-releases/*.json']
@@ -134,3 +137,29 @@ jobs:
           fi
           gh workflow run version-bump.yml --repo "$GITHUB_REPOSITORY" --ref main \
             -f target_branch="$BRANCH" -f prepared_sha="$PIN_SHA" -f channel=rc
+
+  hotfix:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'cloud-code-bot[bot]' &&
+      github.event.pull_request.head.ref == format('bot/shell-ui/{0}', github.event.pull_request.base.ref)
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Request next RC
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          [[ "$TARGET_BRANCH" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ && "$MERGE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          manifest=$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$MERGE_SHA" -H 'Accept: application/vnd.github.raw+json')
+          version=$(jq -er .version <<< "$manifest")
+          shell=$(jq -er '.devDependencies["@comfyorg/shell-ui"] // .dependencies["@comfyorg/shell-ui"]' <<< "$manifest")
+          [[ "$version" == "${TARGET_BRANCH#release/}-rc."* && "$shell" =~ ^[0-9]+\.[0-9]+\.[1-9][0-9]*$ ]] || exit 0
+          gh workflow run version-bump.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f target_branch="$TARGET_BRANCH" -f hotfix_sha="$MERGE_SHA" -f channel=rc

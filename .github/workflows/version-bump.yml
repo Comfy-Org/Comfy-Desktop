@@ -12,6 +12,10 @@ on:
         description: Exact merge SHA for the first prepared RC only
         type: string
         required: false
+      hotfix_sha:
+        description: Merged shell-ui patch commit for the next RC only
+        type: string
+        required: false
       bump:
         description: Which segment to bump (ignored when channel=rc and current version is already an rc)
         required: true
@@ -74,10 +78,24 @@ jobs:
         env:
           TARGET_BRANCH: ${{ inputs.target_branch }}
           PREPARED_SHA: ${{ inputs.prepared_sha }}
+          HOTFIX_SHA: ${{ inputs.hotfix_sha }}
           BUMP_TYPE: ${{ inputs.bump }}
           CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
+
+          if [[ -n "${HOTFIX_SHA:-}" ]]; then
+            [[ -z "$PREPARED_SHA" && "$CHANNEL" == rc && "$HOTFIX_SHA" == "$(git rev-parse HEAD)" ]]
+            [[ "$TARGET_BRANCH" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            target=${TARGET_BRANCH#release/}
+            git show HEAD^1:package.json | jq -es --arg target "$target" '
+              def pin: (.devDependencies["@comfyorg/shell-ui"] // .dependencies["@comfyorg/shell-ui"]) | split(".") | map(tonumber);
+              (.[0] | pin) as $from |
+              .[0].version == .[1].version and
+              (.[1].version | startswith($target + "-rc.")) and
+              (.[1] | pin) == [$from[0], $from[1], $from[2] + 1]
+            ' - package.json
+          fi
 
           if [[ -n "$PREPARED_SHA" ]]; then
             [[ "$TARGET_BRANCH" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ && "$CHANNEL" == rc ]]
@@ -151,6 +169,12 @@ jobs:
             throw new Error(`Unsupported channel: ${channel}`)
           }
 
+          if (process.env.HOTFIX_SHA) {
+            const { execFileSync } = require('node:child_process')
+            const stable = `v${major}.${minor}.${patch}`
+            const tags = execFileSync('git', ['tag', '--list', stable, `v${nextVersion}`], { encoding: 'utf8' }).trim()
+            if (tags) throw new Error(`Release tag already exists: ${tags}`)
+          }
           pkg.version = nextVersion
           fs.writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`)
           process.stdout.write(nextVersion)
@@ -179,6 +203,8 @@ jobs:
         env:
           NEW_VERSION: ${{ steps.bump.outputs.new_version }}
           PR_BRANCH: ${{ steps.prepare.outputs.pr_branch }}
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+          HOTFIX_SHA: ${{ inputs.hotfix_sha }}
         run: |
           set -euo pipefail
 
@@ -190,7 +216,12 @@ jobs:
           git checkout -B "${PR_BRANCH}"
           git add package.json
           git commit -m "chore: bump version to ${NEW_VERSION}"
-          git push --force origin "${PR_BRANCH}"
+          if [[ -n "$HOTFIX_SHA" ]]; then
+            [[ "$(git ls-remote --exit-code origin "refs/heads/$TARGET_BRANCH" | cut -f1)" == "$HOTFIX_SHA" ]]
+            git push origin "${PR_BRANCH}"
+          else
+            git push --force origin "${PR_BRANCH}"
+          fi
 
       - name: Draft release notes from commits since last tag
         id: notes
