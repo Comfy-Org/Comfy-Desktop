@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import * as storeFs from 'fs'
+import type * as FsModule from 'fs'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -20,6 +22,14 @@ vi.mock('electron', () => ({
   }
 }))
 
+vi.mock('fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof FsModule>()
+  return {
+    ...actual,
+    renameSync: vi.fn(actual.renameSync),
+    writeFileSync: vi.fn(actual.writeFileSync)
+  }
+})
 vi.mock('../lib/telemetry', () => ({ emit: vi.fn() }))
 
 import { app, safeStorage } from 'electron'
@@ -34,6 +44,7 @@ import {
   addPendingRevocation,
   clearTokens,
   dropWorkspaceToken,
+  flushVault,
   getAuthStatus,
   getCachedWorkspaceName,
   loadActiveWorkspaceId,
@@ -299,9 +310,9 @@ describe('grant vault', () => {
     const rotated = tokens('user-1', 'w1', '-rotated')
     saveGrant(grant)
 
-    expect(replaceGrant('other', grant.refreshToken!, rotated)).toBe(false)
-    expect(replaceGrant(grant.accessToken, 'other', rotated)).toBe(false)
-    expect(replaceGrant(grant.accessToken, grant.refreshToken!, rotated)).toBe(true)
+    expect(replaceGrant('other', grant.refreshToken!, rotated)).toBe('refused')
+    expect(replaceGrant(grant.accessToken, 'other', rotated)).toBe('refused')
+    expect(replaceGrant(grant.accessToken, grant.refreshToken!, rotated)).toBe('stored')
     expect(loadGrant()).toEqual(rotated)
   })
 
@@ -309,8 +320,12 @@ describe('grant vault', () => {
     const grant = tokens('user-1', 'w1')
     saveGrant(grant)
 
-    expect(replaceGrant(grant.accessToken, grant.refreshToken!, tokens('user-1', 'w2'))).toBe(false)
-    expect(replaceGrant(grant.accessToken, grant.refreshToken!, tokens('user-2', 'w1'))).toBe(false)
+    expect(replaceGrant(grant.accessToken, grant.refreshToken!, tokens('user-1', 'w2'))).toBe(
+      'refused'
+    )
+    expect(replaceGrant(grant.accessToken, grant.refreshToken!, tokens('user-2', 'w1'))).toBe(
+      'refused'
+    )
     expect(loadGrant()).toEqual(grant)
   })
 
@@ -525,6 +540,102 @@ describe('grant vault', () => {
 
     expect(loadGrant()).toBeNull()
     expect(getAuthStatus()).toEqual({ signedIn: false })
+  })
+
+  describe('atomic vault writes', () => {
+    function failRenameOnce(): void {
+      vi.mocked(storeFs.renameSync).mockImplementationOnce(() => {
+        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+      })
+    }
+
+    function vaultDirEntries(): string[] {
+      return fs
+        .readdirSync(electronState.userData)
+        .filter((name) => name.startsWith(path.basename(vaultPath())))
+    }
+
+    beforeEach(() => {
+      vi.mocked(storeFs.renameSync).mockClear()
+      vi.mocked(storeFs.writeFileSync).mockClear()
+    })
+
+    it('writes the vault to a temp file and renames it over the old one', () => {
+      saveGrant(tokens('user-1', 'w1'))
+
+      expect(storeFs.renameSync).toHaveBeenCalledExactlyOnceWith(`${vaultPath()}.tmp`, vaultPath())
+      expect(vi.mocked(storeFs.writeFileSync).mock.calls.map(([target]) => target)).not.toContain(
+        vaultPath()
+      )
+      expect(vaultDirEntries()).toEqual([path.basename(vaultPath())])
+    })
+
+    it('leaves the old vault readable and reports write_failed when a rotation cannot be written', () => {
+      const grant = tokens('user-1', 'w1')
+      const rotated = tokens('user-1', 'w1', '-next')
+      saveGrant(grant)
+      const before = fs.readFileSync(vaultPath())
+      failRenameOnce()
+      failRenameOnce()
+
+      expect(replaceGrant(grant.accessToken, grant.refreshToken!, rotated)).toBe('unpersisted')
+
+      expect(loadGrant()).toEqual(rotated)
+      expect(fs.readFileSync(vaultPath())).toEqual(before)
+      expect(vaultDirEntries()).toEqual([path.basename(vaultPath())])
+      expect(eventsNamed(STORED_SESSION_FAILED_EVENT)).toEqual([
+        { operation: 'save', reason: 'write_failed' }
+      ])
+      _resetForTest()
+      expect(loadGrant()).toEqual(grant)
+    })
+
+    it('retries a failed rotation write once', () => {
+      const grant = tokens('user-1', 'w1')
+      const rotated = tokens('user-1', 'w1', '-next')
+      saveGrant(grant)
+      failRenameOnce()
+
+      expect(replaceGrant(grant.accessToken, grant.refreshToken!, rotated)).toBe('stored')
+
+      expect(readVault().grant).toEqual(rotated)
+    })
+
+    it('writes a vault that could not be saved when flushed later', () => {
+      const grant = tokens('user-1', 'w1')
+      const rotated = tokens('user-1', 'w1', '-next')
+      saveGrant(grant)
+      failRenameOnce()
+      failRenameOnce()
+      replaceGrant(grant.accessToken, grant.refreshToken!, rotated)
+
+      expect(flushVault()).toBe(true)
+
+      expect(readVault().grant).toEqual(rotated)
+      vi.mocked(storeFs.renameSync).mockClear()
+      expect(flushVault()).toBe(true)
+      expect(storeFs.renameSync).not.toHaveBeenCalled()
+    })
+
+    it('reads the old vault after a crash left a partial temp file behind', () => {
+      const grant = tokens('user-1', 'w1')
+      saveGrant(grant)
+      fs.writeFileSync(`${vaultPath()}.tmp`, 'enc:partial')
+      _resetForTest()
+
+      expect(loadGrant()).toEqual(grant)
+      saveGrant(tokens('user-1', 'w1', '-next'))
+      expect(vaultDirEntries()).toEqual([path.basename(vaultPath())])
+    })
+
+    it('removes a leftover temp file on sign-out', () => {
+      saveGrant(tokens('user-1', 'w1'))
+      fs.writeFileSync(`${vaultPath()}.tmp`, 'enc:partial')
+
+      expect(clearTokens()).toBe(true)
+
+      expect(vaultDirEntries()).toEqual([])
+    })
   })
 
   describe('stored session telemetry', () => {

@@ -51,6 +51,7 @@ export interface PendingRevocation extends GrantOrigin {
 }
 
 let cachedVault: TokenVault | null = null
+let cachedVaultUnsaved = false
 const unsavedRevocations = new Map<string, PendingRevocation>()
 let authFilePath: string | null = null
 let secureStorageUnavailable = false
@@ -155,24 +156,50 @@ function migratedVault(legacy: LegacyVault): TokenVault | null {
   }
 }
 
+function writeFileAtomically(target: string, contents: Buffer): void {
+  const temp = `${target}.tmp`
+  try {
+    const fd = fs.openSync(temp, 'w')
+    try {
+      fs.writeFileSync(fd, contents)
+      fs.fsyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
+    }
+    fs.renameSync(temp, target)
+  } catch (error) {
+    removeQuietly(temp)
+    throw error
+  }
+}
+
 function persistVault(vault: TokenVault): boolean {
   cachedVault = vault
   if (!encryptionAvailable()) {
     reportStorageFailure({ operation: 'save', reason: 'secure_storage_unavailable' })
     try {
       fs.rmSync(filePath(), { force: true })
+      cachedVaultUnsaved = false
       return true
     } catch {
+      cachedVaultUnsaved = true
       return false
     }
   }
   try {
-    fs.writeFileSync(filePath(), safeStorage.encryptString(JSON.stringify(vault)))
+    writeFileAtomically(filePath(), safeStorage.encryptString(JSON.stringify(vault)))
+    cachedVaultUnsaved = false
     return true
   } catch {
+    cachedVaultUnsaved = true
     reportStorageFailure({ operation: 'save', reason: 'write_failed' })
     return false
   }
+}
+
+export function flushVault(): boolean {
+  if (!cachedVault || !cachedVaultUnsaved) return true
+  return persistVault(cachedVault)
 }
 
 type StoredVault =
@@ -321,11 +348,13 @@ export function activateWorkspace(workspaceId: string): boolean {
   return true
 }
 
+export type GrantReplacement = 'stored' | 'unpersisted' | 'refused'
+
 export function replaceGrant(
   expectedAccessToken: string,
   expectedRefreshToken: string,
   grant: AuthTokens
-): boolean {
+): GrantReplacement {
   const vault = loadVault()
   if (
     !vault ||
@@ -334,12 +363,11 @@ export function replaceGrant(
     workspaceIdOf(grant.accessToken) !== workspaceIdOf(expectedAccessToken) ||
     subjectOf(grant.accessToken) !== subjectOf(expectedAccessToken)
   ) {
-    return false
+    return 'refused'
   }
   vault.grant = grant
   Object.assign(vault, configuredOrigin())
-  persistVault(vault)
-  return true
+  return persistVault(vault) || persistVault(vault) ? 'stored' : 'unpersisted'
 }
 
 export function endGrant(expectedAccessToken: string): void {
@@ -352,12 +380,15 @@ export function endGrant(expectedAccessToken: string): void {
 
 export function clearTokens(): boolean {
   cachedVault = null
+  cachedVaultUnsaved = false
+  let removed = true
   try {
     fs.rmSync(filePath(), { force: true })
-    return true
   } catch {
-    return false
+    removed = false
   }
+  removeQuietly(`${filePath()}.tmp`)
+  return removed
 }
 
 function revocationsDir(): string {
@@ -492,6 +523,7 @@ export function getAuthStatus(): AuthStatus {
 
 export function _resetForTest(): void {
   cachedVault = null
+  cachedVaultUnsaved = false
   unsavedRevocations.clear()
   authFilePath = null
   secureStorageUnavailable = false

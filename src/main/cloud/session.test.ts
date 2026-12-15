@@ -11,7 +11,7 @@ const electronState = vi.hoisted(() => ({ userData: '' }))
 
 vi.mock('fs', async (importOriginal) => {
   const actual = await importOriginal<typeof FsModule>()
-  return { ...actual, rmSync: vi.fn(actual.rmSync) }
+  return { ...actual, rmSync: vi.fn(actual.rmSync), renameSync: vi.fn(actual.renameSync) }
 })
 vi.mock('electron', () => ({
   app: { getPath: vi.fn(() => electronState.userData) },
@@ -2675,6 +2675,28 @@ describe('CloudSession refresh telemetry', () => {
 
     expect(refresh).toHaveBeenCalledOnce()
     expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([])
+  })
+})
+
+describe('CloudSession keeps a rotation it could not write to disk', () => {
+  it('serves the rotated token and reports refreshed_unpersisted', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    mocked(refresh).mockResolvedValue(fresh)
+    const diskFull = (): never => {
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+    }
+    mocked(storeFs.renameSync).mockImplementationOnce(diskFull).mockImplementationOnce(diskFull)
+    const session = new CloudSession()
+
+    await expect(session.getAccessToken()).resolves.toBe(fresh.accessToken)
+
+    expect(vaultOnDisk().grant).not.toEqual(fresh)
+    expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([
+      { outcome: 'refreshed_unpersisted', reason: 'write_failed' }
+    ])
+    await expect(session.getAccessToken()).resolves.toBe(fresh.accessToken)
+    expect(refresh).toHaveBeenCalledOnce()
   })
 })
 

@@ -455,7 +455,13 @@ export class CloudSession {
       const rotated = await refresh(refreshToken)
       this.reportedRefreshFailures.clear()
       const stored = replaceGrant(grant.accessToken, refreshToken, rotated)
-      if (stored) {
+      if (stored === 'unpersisted') {
+        mainTelemetry.emit(GRANT_REFRESH_FAILED_EVENT, {
+          outcome: 'refreshed_unpersisted',
+          reason: 'write_failed'
+        })
+      }
+      if (stored !== 'refused') {
         this.rotatedTo.set(grant.accessToken, rotated.accessToken)
         const previous = identityOf(grant.accessToken)
         const current = identityOf(rotated.accessToken)
