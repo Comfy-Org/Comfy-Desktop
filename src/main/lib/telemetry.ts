@@ -1474,6 +1474,7 @@ const FORWARDED_TOKEN_KEYS = [
   'credential_rail',
   'failure_code',
   'mismatch_kind',
+  'slot_divergence',
   'surface',
   'upload_failure_cause',
   'widget_cause'

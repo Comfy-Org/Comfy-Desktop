@@ -9,6 +9,8 @@ export const CREDIT_BALANCE_MIN_INTERVAL_MS = 30_000
 
 const SIGNED_OUT: CreditBalanceState = { status: 'signed_out' }
 
+class BalanceRestrictedError extends Error {}
+
 function finite(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
@@ -72,6 +74,7 @@ export class CreditBalance {
 
   private async readBalance(accessToken: string): Promise<{ res: Response; body: unknown }> {
     const res = await this.getCloud('billing/balance', accessToken)
+    if (res.status === 403) throw new BalanceRestrictedError()
     const body: unknown = res.ok ? await res.json().catch(() => null) : null
     return { res, body }
   }
@@ -97,8 +100,13 @@ export class CreditBalance {
       const token = await this.session.getAccessToken()
       if (!token) throw new Error('No Cloud access token')
       next = { status: 'ready', ...(await this.fetchReady(token)) }
-    } catch {
-      next = this.state.status === 'ready' ? null : { status: 'error' }
+    } catch (error) {
+      if (error instanceof BalanceRestrictedError) next = { status: 'restricted' }
+      else
+        next =
+          this.state.status === 'ready' || this.state.status === 'restricted'
+            ? null
+            : { status: 'error' }
     }
     this.inFlight = null
     if (this.forceQueued) {

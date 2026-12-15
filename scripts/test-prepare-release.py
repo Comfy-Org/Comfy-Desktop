@@ -170,6 +170,107 @@ class PrepareTest(unittest.TestCase):
         self.execute(bump)
         self.assertEqual(json.loads(manifest.read_text())["version"], "1.4.0-rc.2")
 
+    def test_queued_pin_requires_the_compatibility_or_reviewed_parent(self):
+        check = step("ci", "bridge-types-version", "Verify queued Desktop release bases")
+        self.execute_git("config", "user.name", "Test")
+        self.execute_git("config", "user.email", "test@example.invalid")
+        self.env.update(BASE_SHA=self.sha)
+        self.execute_git("commit", "--allow-empty", "-qm", "intervening change")
+        parent = self.execute_git("rev-parse", "HEAD")
+        self.execute(check)
+        self.record.write_text(json.dumps({"base": self.sha}))
+        self.execute_git("add", ".")
+        self.execute_git("commit", "-qm", "pin")
+        self.execute(check, False)
+        for record in [{"base": parent}, {"base": self.sha, "reviewed_base": parent}]:
+            self.record.write_text(json.dumps(record))
+            self.execute_git("commit", "--amend", "-qam", "pin")
+            self.execute_git("commit", "--allow-empty", "-qm", "later change")
+            self.execute(check)
+            self.execute_git("checkout", "--detach", "HEAD^")
+
+    def test_rc_publishes_squash_snapshot_even_after_pr_edits(self):
+        publish = step("build-release", "release", "Create GitHub Release (gh CLI)")
+        script = """
+        gh() {
+          case "$1 $2" in
+            "release view") return 1 ;;
+            "api "*) echo "$MESSAGE" ;;
+            "pr view") echo "Edited later" ;;
+            "release create") cat "${@: -1}" > published ;;
+            *) exit 2 ;;
+          esac
+        }
+        """ + publish
+        self.env.update(PR_NUMBER="42", GITHUB_REF_NAME="v1.4.0-rc.2", GITHUB_SHA=self.sha)
+        self.execute(script, MESSAGE="title\n\nDesktop-RC-Notes-v1\n\nVerified text")
+        self.assertEqual((self.root / "published").read_text().strip(), "Verified text")
+        self.execute(script, False, MESSAGE="title\n\nDesktop-RC-Notes-v1")
+        self.execute(script, MESSAGE="manual")
+        self.assertEqual((self.root / "published").read_text().strip(), "Edited later")
+        self.execute(script, GITHUB_REF_NAME="v1.4.0", MESSAGE="manual")
+        self.assertEqual((self.root / "published").read_text().strip(), "Edited later")
+
+    def test_replaying_rc_tag_does_not_dispatch_another_build(self):
+        tag = step("release-from-pr-label", "tag", "Create and push tag for merged commit")
+        dispatch = step("release-from-pr-label", "tag", "Trigger build-release workflow")
+        self.execute_git("init", "--bare", "remote.git")
+        self.execute_git("remote", "add", "origin", "remote.git")
+        self.env.update(TAG="v1.4.0-rc.2", MERGE_SHA=self.sha, PR_NUMBER="123", SKIP_REAL_COMFY="false")
+        output = self.root / "output"
+        for _ in range(2):
+            output.write_text("")
+            self.execute(tag)
+            self.execute("gh() { echo \"$@\" >> calls; }\n" + dispatch,
+                         EXISTING_RC=str("existing_rc=true" in output.read_text()).lower())
+        self.assertEqual(len((self.root / "calls").read_text().splitlines()), 1)
+        self.execute(tag, False, MERGE_SHA="a"*40)
+
+    def test_pin_creation_never_replaces_an_existing_bot_branch(self):
+        opened = step("desktop-shell-cut", "pin", "Open a new pin PR")
+        self.execute_git("init", "--bare", "remote.git")
+        self.execute_git("remote", "add", "origin", "remote.git")
+        self.execute_git("push", "origin", "HEAD:refs/heads/main")
+        self.env.update(TARGET="main", PREPARE="true", CUT=self.sha, VERSION="0.2.0",
+                        BRANCH="release/1.4.0", HEAD_BRANCH="bot/prepare/release/1.4.0", INTEGRITY="sha512-fixture")
+        script = """
+        gh() {
+          if [[ "$1" == auth ]]; then return 0; fi
+          [[ "$1 $2" == "pr create" ]] || exit 2
+          echo "https://example.org/org/desktop/pull/123"
+        }
+        """ + opened
+        for name in ("package.json", "pnpm-lock.yaml"):
+            (self.root / name).write_text("{}")
+        self.execute(script)
+        self.assertIn("number=123", (self.root / "output").read_text())
+        self.execute_git("checkout", "--detach", self.sha)
+        self.record.parent.mkdir(exist_ok=True, parents=True)
+        self.record.write_text("{}")
+        (self.root / "package.json").write_text('{"other":true}')
+        (self.root / "pnpm-lock.yaml").write_text("{}")
+        failure = self.execute(script, False)
+        self.assertIn("bot/prepare/release/1.4.0 already exists", failure)
+        self.assertIn("closed without merging", failure)
+        self.assertEqual((self.root / "output").read_text().count("number=123"), 1)
+
+    def test_only_manual_rc_runs_suggest_the_automerge_label(self):
+        results = step("version-bump", "bump", "Print results")
+        self.env.update(PR_URL="https://example.org/pull/123", NEW_VERSION="1.4.0-rc.2")
+        self.assertNotIn("automerge", self.execute(results, AUTOMATED_SHA=self.sha))
+        self.assertIn("automerge", self.execute(results, AUTOMATED_SHA=""))
+
+    def test_rc_public_body_is_deterministic_and_excludes_internal_notes(self):
+        body = step("version-bump", "bump", "Build pull request body")
+        (self.root / "package.json").write_text('{"devDependencies":{"@comfyorg/shell-ui":"0.2.1"}}')
+        self.execute(body, AUTOMATED_SHA=self.sha, NEW_VERSION="1.4.0-rc.2", RUNNER_TEMP=str(self.root))
+        notes = (self.root / "version-bump-pr-body.md").read_text()
+        self.assertIn("Comfy Desktop 1.4.0-rc.2", notes)
+        self.assertIn("shell-ui 0.2.1", notes)
+        self.assertNotIn("Polish", notes)
+        self.assertNotIn(self.sha, notes)
+        self.execute(body, False, AUTOMATED_SHA=self.sha, NEW_VERSION="1.4.0", RUNNER_TEMP=str(self.root))
+
     def test_hotfix_preserves_existing_version_branch(self):
         push = step("version-bump", "bump", "Commit and push version bump branch")
         self.execute_git("config", "user.name", "Test")
@@ -178,7 +279,7 @@ class PrepareTest(unittest.TestCase):
         self.execute_git("remote", "add", "origin", "remote.git")
         self.execute_git("push", "origin", "HEAD:refs/heads/release/1.4.0")
         branch = "automation/version-bump/release-1.4.0/v1.4.0-rc.2"
-        self.env.update(PR_BRANCH=branch, NEW_VERSION="1.4.0-rc.2", HOTFIX_SHA=self.sha)
+        self.env.update(PREPARED_SHA="", PR_BRANCH=branch, NEW_VERSION="1.4.0-rc.2", HOTFIX_SHA=self.sha)
         manifest = self.root / "package.json"
         manifest.write_text("{}")
         self.execute_git("add", "package.json")
