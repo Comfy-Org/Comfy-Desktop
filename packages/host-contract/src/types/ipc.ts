@@ -214,9 +214,15 @@ export interface PlanCredits {
   refillsAt: string | null
 }
 
+export interface FreeRuns {
+  left: number
+  total: number
+}
+
 export interface CreditBreakdown {
   plan: PlanCredits | null
   topUpCents: number
+  freeRuns?: FreeRuns
 }
 
 export type CreditBalanceState =

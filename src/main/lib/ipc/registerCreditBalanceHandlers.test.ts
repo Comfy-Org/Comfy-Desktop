@@ -28,7 +28,9 @@ beforeEach(async () => {
   vi.clearAllMocks()
   vi.useFakeTimers()
   vi.stubGlobal('fetch', async (url: string) =>
-    url.endsWith('/billing/status') ? new Response('{}', { status: 404 }) : fetchMock()
+    url.endsWith('/billing/status') || url.endsWith('/features')
+      ? new Response('{}', { status: 404 })
+      : fetchMock()
   )
   vi.resetModules()
   handlers = await import('./registerCreditBalanceHandlers')

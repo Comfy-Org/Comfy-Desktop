@@ -55,8 +55,8 @@ export class CreditBalance {
     return Date.now() - this.lastFetchAt >= CREDIT_BALANCE_MIN_INTERVAL_MS
   }
 
-  private async getBilling(path: string, accessToken: string): Promise<Response> {
-    const res = await fetch(`${CLOUD_CONFIG.apiBase}/billing/${path}`, {
+  private async getCloud(path: string, accessToken: string): Promise<Response> {
+    const res = await fetch(`${CLOUD_CONFIG.apiBase}/${path}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.timeout(15_000)
     })
@@ -64,22 +64,23 @@ export class CreditBalance {
     return res
   }
 
-  private async readStatus(accessToken: string): Promise<unknown> {
-    const res = await this.getBilling('status', accessToken).catch(() => null)
+  private async readOptional(path: string, accessToken: string): Promise<unknown> {
+    const res = await this.getCloud(path, accessToken).catch(() => null)
     return res?.ok ? res.json().catch(() => null) : null
   }
 
   private async fetchReady(
     accessToken: string
   ): Promise<{ cents: number; breakdown?: CreditBreakdown }> {
-    const [res, status] = await Promise.all([
-      this.getBilling('balance', accessToken),
-      this.readStatus(accessToken)
+    const [res, status, features] = await Promise.all([
+      this.getCloud('billing/balance', accessToken),
+      this.readOptional('billing/status', accessToken),
+      this.readOptional('features', accessToken)
     ])
     const body: unknown = res.ok ? await res.json().catch(() => null) : null
     const cents = balanceCentsOf(body)
     if (cents === null) throw new Error(`Credit balance unreadable: HTTP ${res.status}`)
-    const breakdown = creditBreakdownOf(body, status)
+    const breakdown = creditBreakdownOf(body, status, features)
     return breakdown ? { cents, breakdown } : { cents }
   }
 

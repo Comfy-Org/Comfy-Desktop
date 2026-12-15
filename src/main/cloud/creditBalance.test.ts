@@ -6,7 +6,9 @@ import type { CreditBalanceState } from '@comfyorg/desktop-host-contract/src/typ
 
 const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
 const statusMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
+const featuresMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
 const STATUS_URL = `${CLOUD_CONFIG.apiBase}/billing/status`
+const FEATURES_URL = `${CLOUD_CONFIG.apiBase}/features`
 
 function balanceReply(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status })
@@ -26,9 +28,13 @@ beforeEach(() => {
   fetchMock.mockImplementation(async () => balanceReply({ amount_micros: 500, currency: 'usd' }))
   statusMock.mockReset()
   statusMock.mockImplementation(async () => balanceReply({}, 404))
-  vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
-    url === STATUS_URL ? statusMock(url, init) : fetchMock(url, init)
-  )
+  featuresMock.mockReset()
+  featuresMock.mockImplementation(async () => balanceReply({}, 404))
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    if (url === STATUS_URL) return statusMock(url, init)
+    if (url === FEATURES_URL) return featuresMock(url, init)
+    return fetchMock(url, init)
+  })
 })
 
 afterEach(() => {
@@ -219,6 +225,25 @@ describe('CreditBalance', () => {
     })
     expect(statusMock).toHaveBeenCalledExactlyOnceWith(
       STATUS_URL,
+      expect.objectContaining({ headers: { Authorization: 'Bearer ws-token' } })
+    )
+  })
+
+  it('sends the free runs left on the free plan', async () => {
+    fetchMock.mockResolvedValueOnce(balanceReply({ amount_micros: 0, prepaid_balance_micros: 0 }))
+    statusMock.mockResolvedValueOnce(balanceReply({ subscription_tier: 'FREE' }))
+    featuresMock.mockResolvedValueOnce(
+      balanceReply({ free_tier_balance: { allowance: 5, used: 2, remaining: 3 } })
+    )
+    const { balance } = setup()
+
+    await expect(balance.refresh()).resolves.toEqual({
+      status: 'ready',
+      cents: 0,
+      breakdown: { plan: null, topUpCents: 0, freeRuns: { left: 3, total: 5 } }
+    })
+    expect(featuresMock).toHaveBeenCalledExactlyOnceWith(
+      FEATURES_URL,
       expect.objectContaining({ headers: { Authorization: 'Bearer ws-token' } })
     )
   })

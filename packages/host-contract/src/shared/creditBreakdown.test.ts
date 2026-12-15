@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { creditBreakdownOf } from './creditBreakdown'
+import { creditBreakdownOf, freeRunsOf } from './creditBreakdown'
 
 const planStatus = {
   subscription_tier: 'STANDARD',
@@ -45,6 +45,37 @@ describe('creditBreakdownOf', () => {
     expect(creditBreakdownOf({ amount_micros: 300, prepaid_balance_micros: 300 }, status)).toEqual({
       plan: null,
       topUpCents: 300
+    })
+  })
+
+  it('adds the free runs left on the free plan', () => {
+    const features = { free_tier_balance: { allowance: 5, used: 5, remaining: 0 } }
+    expect(
+      creditBreakdownOf({ amount_micros: 0 }, { subscription_tier: 'FREE' }, features)
+    ).toEqual({ plan: null, topUpCents: 0, freeRuns: { left: 0, total: 5 } })
+    expect(creditBreakdownOf({ amount_micros: 600 }, planStatus, features)).not.toHaveProperty(
+      'freeRuns'
+    )
+  })
+
+  it.each([
+    ['no free runs answer', null],
+    ['free runs turned off', { free_tier_balance: { allowance: 0, remaining: 0 } }],
+    ['no runs left count', { free_tier_balance: { allowance: 5 } }]
+  ])('shows no free runs for %s', (_what, features) => {
+    expect(
+      creditBreakdownOf({ amount_micros: 0 }, { subscription_tier: 'FREE' }, features)
+    ).toEqual({ plan: null, topUpCents: 0 })
+  })
+
+  it('keeps the runs left between none and the allowance', () => {
+    expect(freeRunsOf({ free_tier_balance: { allowance: 5, remaining: 9 } })).toEqual({
+      left: 5,
+      total: 5
+    })
+    expect(freeRunsOf({ free_tier_balance: { allowance: 5, remaining: -1 } })).toEqual({
+      left: 0,
+      total: 5
     })
   })
 

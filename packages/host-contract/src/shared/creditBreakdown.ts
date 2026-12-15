@@ -1,4 +1,4 @@
-import type { CreditBreakdown } from '../types/ipc'
+import type { CreditBreakdown, FreeRuns } from '../types/ipc'
 
 type Fields = Record<string, unknown>
 
@@ -35,9 +35,18 @@ function refillsAtOf(status: Fields): string | null {
   return text(status['next_credit_refill_at'])
 }
 
+export function freeRunsOf(featuresBody: unknown): FreeRuns | null {
+  const balance = fieldsOf(fieldsOf(featuresBody)?.['free_tier_balance'])
+  const total = finite(balance?.['allowance'])
+  const left = finite(balance?.['remaining'])
+  if (total === null || total <= 0 || left === null) return null
+  return { left: Math.min(Math.max(Math.floor(left), 0), total), total }
+}
+
 export function creditBreakdownOf(
   balanceBody: unknown,
-  statusBody: unknown
+  statusBody: unknown,
+  featuresBody?: unknown
 ): CreditBreakdown | null {
   const balance = fieldsOf(balanceBody)
   const status = fieldsOf(statusBody)
@@ -47,7 +56,10 @@ export function creditBreakdownOf(
   const overdrawn = available < 0
   const topUpCents = overdrawn ? 0 : Math.max(finite(balance['prepaid_balance_micros']) ?? 0, 0)
   const tier = text(status['subscription_tier'])
-  if (!hasPlan(status, tier)) return { plan: null, topUpCents }
+  if (!hasPlan(status, tier)) {
+    const freeRuns = freeRunsOf(featuresBody)
+    return freeRuns ? { plan: null, topUpCents, freeRuns } : { plan: null, topUpCents }
+  }
   const planCents =
     overdrawn || status['billing_status'] === 'paused'
       ? 0
