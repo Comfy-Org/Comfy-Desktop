@@ -62,35 +62,46 @@ export function checkoutPlatform(root, url, clone = checkout) {
   }
 }
 
-function pnpm(cwd, ...args) {
+export function nodePackage(platform, arch) {
+  if (platform === 'darwin' && arch === 'arm64') return 'node-bin-darwin-arm64'
+  if (platform === 'win32') return 'node-win-' + (arch === 'ia32' ? 'x86' : arch)
+  return `node-${platform}-${arch}`
+}
+
+export function runPnpm(cwd, args, execute = execFileSync) {
   const { packageManager } = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8'))
   if (!/^pnpm@\d+\.\d+\.\d+$/.test(packageManager))
     throw new Error('Expected a pinned pnpm version')
   const node = readFileSync(join(cwd, '.nvmrc'), 'utf8').trim()
   if (!/^\d+(\.\d+){0,2}$/.test(node)) throw new Error('Expected a numeric Node version')
-  execFileSync(
-    'npm',
-    [
-      'exec',
-      '--yes',
-      '--prefer-offline',
-      '--package=node@' + node,
-      '--package=' + packageManager,
-      '--',
-      'pnpm',
-      ...args
-    ],
-    {
-      cwd,
-      stdio: 'inherit',
-      shell: process.platform === 'win32'
-    }
-  )
+  const packages = [
+    'exec',
+    '--yes',
+    '--prefer-offline',
+    `--package=${nodePackage(process.platform, process.arch)}@${node}`,
+    '--package=' + packageManager,
+    '--'
+  ]
+  const options = { cwd, shell: process.platform === 'win32' }
+  const version = execute('npm', [...packages, 'node', '--version'], {
+    ...options,
+    encoding: 'utf8',
+    stdio: ['inherit', 'pipe', 'inherit']
+  }).trim()
+  if (version !== 'v' + node && !version.startsWith('v' + node + '.')) {
+    throw new Error(`Expected Node ${node} in ${cwd}, but npm selected ${version}`)
+  }
+  console.log(`Using Node ${version} with ${packageManager}`)
+  execute('npm', [...packages, 'pnpm', ...args], { ...options, stdio: 'inherit' })
+}
+
+function pnpm(cwd, ...args) {
+  runPnpm(cwd, args)
 }
 
 export function install(cwd, run = pnpm) {
   const stamp = join(cwd, 'node_modules', '.latest-install')
-  const inputs = git(
+  const files = git(
     cwd,
     'ls-files',
     '-s',
@@ -102,6 +113,7 @@ export function install(cwd, run = pnpm) {
     '.npmrc',
     '.nvmrc'
   )
+  const inputs = nodePackage(process.platform, process.arch) + '\n' + files
   if (existsSync(stamp) && readFileSync(stamp, 'utf8') === inputs) return
   rmSync(stamp, { force: true })
   run(cwd, 'install', '--frozen-lockfile')

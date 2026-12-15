@@ -8,7 +8,9 @@ import {
   checkoutPlatform,
   install,
   linkShell,
+  nodePackage,
   prepareDesktop,
+  runPnpm,
   sameRepository
 } from './latest.mjs'
 
@@ -161,4 +163,39 @@ it('accepts both GitHub transports only for the same repository', () => {
   expect(sameRepository(https, ssh)).toBe(true)
   expect(sameRepository(ssh, 'https://github.com/other/platform.git')).toBe(false)
   expect(sameRepository(https, 'git@other.com:Comfy-Org/platform.git')).toBe(false)
+})
+
+it.each([
+  ['darwin', 'arm64', 'node-bin-darwin-arm64'],
+  ['darwin', 'x64', 'node-darwin-x64'],
+  ['win32', 'x64', 'node-win-x64'],
+  ['win32', 'arm64', 'node-win-arm64'],
+  ['linux', 'x64', 'node-linux-x64'],
+  ['linux', 'arm64', 'node-linux-arm64']
+])('selects the prebuilt Node package for %s %s', (platform, arch, name) => {
+  expect(nodePackage(platform, arch)).toBe(name)
+})
+
+it.each([
+  ['22', 'v22.24.0'],
+  ['24.22.3', 'v24.22.3']
+])('runs pnpm with the checked Node %s toolchain', (requested, actual) => {
+  writeFileSync(join(source, '.nvmrc'), requested)
+  writeFileSync(join(source, 'package.json'), '{"packageManager":"pnpm@10.28.1"}')
+  const execute = vi.fn().mockReturnValue(actual + '\n')
+  runPnpm(source, ['run', 'dev'], execute)
+  const [probe, launch] = execute.mock.calls.map((call) => call[1])
+  expect(probe).toContain(`--package=${nodePackage(process.platform, process.arch)}@${requested}`)
+  expect(launch).toEqual([...probe.slice(0, -2), 'pnpm', 'run', 'dev'])
+})
+
+it.each([
+  ['22', 'v220.0.0'],
+  ['24.22.3', 'v24.24.0']
+])('stops before installation if npm misses the Node %s pin', (requested, actual) => {
+  writeFileSync(join(source, '.nvmrc'), requested)
+  writeFileSync(join(source, 'package.json'), '{"packageManager":"pnpm@10.28.1"}')
+  const execute = vi.fn().mockReturnValue(actual)
+  expect(() => runPnpm(source, ['install'], execute)).toThrow('npm selected ' + actual)
+  expect(execute).toHaveBeenCalledTimes(1)
 })
