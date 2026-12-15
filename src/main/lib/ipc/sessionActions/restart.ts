@@ -10,7 +10,7 @@ import {
   MSG_CANCELLED,
   stopRunning
 } from '../shared'
-import { handleLaunch } from './launch'
+import { handleLaunch, isLocalSource } from './launch'
 import type { ActionContext, ActionResult } from './types'
 
 const MSG_BUSY = 'Another operation is already running for this installation.'
@@ -34,7 +34,7 @@ function isLeftMarkedLaunching(installationId: string): boolean {
 export async function handleRestart(ctx: ActionContext): Promise<ActionResult> {
   const { installationId, inst } = ctx
   if (isBusy(installationId)) return { ok: false, message: MSG_BUSY }
-  _markLaunching(installationId, inst.name)
+  _markLaunching(installationId, inst.name, { restartsLocalBuild: isLocalSource(inst.sourceId) })
   const abort = new AbortController()
   _operationAborts.set(installationId, abort)
   try {

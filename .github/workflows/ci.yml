@@ -66,7 +66,9 @@ jobs:
 
       - name: Exercise release branch shell-ui pin against a fixture registry
         if: matrix.name == 'Test'
-        run: python3 scripts/test-desktop-shell-cut.py
+        run: |
+          python3 scripts/test-desktop-shell-cut.py
+          python3 scripts/test-prepare-release.py
 
       - name: Install Chromium for browser tests
         if: matrix.needs_browser
@@ -203,9 +205,13 @@ jobs:
       - name: Bundle app
         run: pnpm exec electron-vite build
 
-      - name: Verify the Windows hardware UUID lookup
+      - name: Verify the Windows hardware UUID lookup and sparse staging files
         if: matrix.platform == 'windows' && matrix.shard == 1
-        run: pnpm exec vitest run --project node src/main/lib/deviceId.dependency.test.ts
+        run: pnpm exec vitest run --project node src/main/lib/deviceId.dependency.test.ts src/main/lib/modelDownloadSparse.dependency.test.ts
+
+      - name: Test model downloads on macOS and Windows
+        if: matrix.platform != 'linux' && matrix.shard == 1
+        run: pnpm exec vitest run --project node src/main/lib/modelDownloadTransport.test.ts
 
       - name: Run E2E (${{ matrix.platform }} ${{ matrix.shard }}/3)
         run: ${{ format('{0}pnpm run test:e2e:{1} --shard={2}/3', matrix.platform == 'linux' && 'xvfb-run --auto-servernum ' || '', matrix.platform, matrix.shard) }}

@@ -133,10 +133,12 @@ export interface DevPlatformCloudBuildDetails {
   updateChecked: boolean
   pendingUpdate?: DevPlatformCloudBuildPendingUpdate
   comfyuiVersion?: string
+  comfyuiCommit?: string
   torchVersion?: string
   cudaVersion?: string
   pythonVersion?: string
   spendCredits7d?: number
+  canReadSpend?: boolean
   deployment: DevPlatformCloudBuildDeploymentSettings
   update?: DevPlatformCloudBuildUpdate
 }
@@ -303,6 +305,17 @@ export type DraftAppRequest =
 
 export type DraftAppPasteAnswer =
   { kind: 'asked' } | { kind: 'refused'; title: string; message: string }
+
+export type AppRequestUsage = 'personal' | 'freelance' | 'inHouse' | 'building' | 'learning'
+
+export type AppRequestTeam = 'aiStudio' | 'brand' | 'agency' | 'film' | 'game' | 'design' | 'other'
+
+export interface AppRequest {
+  usage: AppRequestUsage
+  team: AppRequestTeam
+  teamOther: string
+  app: string
+}
 
 export interface AppRun {
   appId: string
@@ -1645,7 +1658,7 @@ export interface ElectronApi {
   acceptDraftApp(token: string): Promise<DraftAppRequest | null>
   onAppOutputs(callback: (appId: string, outputs: AppOutputs | null) => void): () => void
   sendAppOutputAction(action: AppOutputAction): void
-  sendAppRequest(text: string): Promise<boolean>
+  sendAppRequest(request: AppRequest | string): Promise<boolean>
   getBuildStorageSnapshot(): Promise<BuildStorageSnapshot>
   openGlobalSettings(
     tab?: 'general' | 'updates' | 'storage' | 'advanced' | 'logs',
@@ -1872,6 +1885,7 @@ export interface ElectronApi {
     properties?: Record<string, unknown>
   }): void
   registerTelemetryProperties(properties: Record<string, unknown>): void
+  telemetryRelayReady?(): void
   telemetryGetExperimentFlag(key: string): Promise<string | boolean | null>
   telemetryRecordExposure(payload: {
     experimentKey: string

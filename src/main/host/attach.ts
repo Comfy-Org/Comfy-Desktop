@@ -1,4 +1,6 @@
 import { app } from 'electron'
+import { COMFY_BRIDGE_CALLERS } from '../lib/ipc/comfyBridge'
+import { showsInstallSite } from './installSite'
 import * as ipc from '../lib/ipc'
 import { getAppVersion } from '../lib/ipc'
 import { attachSessionDownloadHandler } from '../lib/comfyDownloadManager'
@@ -8,7 +10,7 @@ import { hasRunGate, runGateState } from '../catalog/runGate'
 import { getComfyTerminalContentScript } from '../lib/comfyTerminalContentScript'
 import { closeInstallPopouts } from '../lib/popoutWindows'
 import {
-  _hasActiveLaunch,
+  _isStartingBuild,
   _operationAborts,
   keepsComfyRunningWhenWindowCloses,
   noteWindowClosed,
@@ -21,7 +23,7 @@ import { refreshStaffFlagTargeting } from '../lib/staffFlagTargeting'
 import { noteCloudEntered } from '../lib/cloudEntry'
 import { cloudReloadUrl } from '../lib/cloudWorkspace'
 import { noteCanvasRendered } from '../lib/canvasEntry'
-import { forwardDatadogError } from '../lib/processErrorHandlers'
+import { claimRenderCrashReporting, forwardDatadogError } from '../lib/processErrorHandlers'
 import { recordInstanceSurface } from '../lib/lastSession'
 import {
   activateFirebaseAuthReporter,
@@ -36,7 +38,7 @@ import {
   isInstallHost,
   setLastFocusedInstallationId
 } from './registry'
-import type { ComfyWindowEntry } from './registry'
+import type { ComfyWindowEntry, ZoomResetSource } from './registry'
 import { navigatorFor } from './buildNavigator'
 import { createUserAttention } from './userAttention'
 import { reconcileCloudViewSession } from '../auth/cloudViewSession'
@@ -45,7 +47,7 @@ const APP_VERSION = getAppVersion()
 
 const TERMINAL_INJECTION_SOURCE_IDS = new Set(['standalone', 'portable', 'git'])
 
-export type ZoomResetSource = 'titlebar' | 'menu' | 'shortcut'
+export type { ZoomResetSource }
 
 export interface AttachFactories {
   comfyZoomResets: Map<string, (source: ZoomResetSource) => void>
@@ -72,6 +74,7 @@ export interface AttachInstallOpts {
   installation: InstallationRecord
   comfyUrl: string
   isLocal: boolean
+  cloudDeploymentId?: string
 }
 
 export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts): boolean {
@@ -95,6 +98,8 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   }
   const fx = getFactories()
   const { installation, comfyUrl, isLocal } = opts
+  const cloudDeploymentId = opts.cloudDeploymentId ?? null
+  const isDeploymentWindow = cloudDeploymentId !== null
   const installationId = installation.id
   const comfyContents = entry.comfyView.webContents
   const comfyWindow = entry.window
@@ -107,9 +112,10 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   entry.titleBarOverride = null
   entry.sourceCategory = sourceMap[installation.sourceId]?.category ?? null
   entry.previewInstallationId = null
-  indexInstallationId(installationId, entry.windowKey)
+  entry.cloudDeploymentId = cloudDeploymentId
+  if (!isDeploymentWindow) indexInstallationId(installationId, entry.windowKey)
 
-  if (comfyWindow.isFocused()) {
+  if (comfyWindow.isFocused() && !isDeploymentWindow) {
     setLastFocusedInstallationId(installationId)
     recordInstanceSurface(installationId)
   }
@@ -183,14 +189,16 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   const onDidNavigate = (): void => userAttention.setNeeded(false)
   comfyContents.on('did-navigate', onDidNavigate)
   const onIpcMessage = (
-    _event: Electron.IpcMainEvent,
+    event: Electron.IpcMainEvent,
     channel: string,
     ...args: unknown[]
   ): void => {
+    if (channel !== 'desktop2-theme-report' && channel !== 'desktop2-attention-needed') return
+    if (!COMFY_BRIDGE_CALLERS[channel](event)) return
     if (channel === 'desktop2-theme-report') {
       const { bg } = (args[0] || {}) as { bg?: string; text?: string }
       if (bg) applyComfyTheme(bg)
-    } else if (channel === 'desktop2-attention-needed') {
+    } else {
       userAttention.setNeeded(args[0] === true)
     }
   }
@@ -296,6 +304,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
     `})()`
 
   const onDomReady = (): void => {
+    if (!showsInstallSite(entry, comfyContents.getURL())) return
     comfyContents.executeJavaScript(COMFY_THEME_OBSERVER_JS).catch(() => {})
     comfyContents.executeJavaScript(getModelDownloadContentScript()).catch(() => {})
     if (isLocal && hasRunGate(installationId)) {
@@ -377,14 +386,16 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
     })
   }
 
-  fx.comfyZoomResets.set(installationId, (source) => {
+  const resetZoom = (source: ZoomResetSource): void => {
     if (comfyContents.isDestroyed()) return
     const previousLevel = comfyContents.getZoomLevel()
     if (previousLevel === 0) return
     comfyContents.setZoomLevel(0)
     pushZoom()
     emitZoomReset(source, previousLevel)
-  })
+  }
+  entry.resetZoom = resetZoom
+  if (!isDeploymentWindow) fx.comfyZoomResets.set(installationId, resetZoom)
   const onDidFailLoad = (
     _e: Electron.Event,
     code: number,
@@ -418,9 +429,23 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
       }
     })
     userAttention.setNeeded(false)
-    navigator.refresh()
+    if (navigator.reloadAfterCrash() === 'gave-up') reportCrashReloadsStopped(details)
+  }
+  const reportCrashReloadsStopped = (details: Electron.RenderProcessGoneDetails): void => {
+    forwardDatadogError({
+      source: 'comfy-window-crash-reloads-stopped',
+      message: 'Comfy window stopped reloading after repeated renderer crashes',
+      level: 'critical',
+      context: {
+        origin: 'main-process',
+        installationId: entry.installationId ?? '(detached)',
+        reason: details.reason,
+        exitCode: details.exitCode
+      }
+    })
   }
   comfyContents.on('render-process-gone', onRenderProcessGone)
+  const releaseRenderCrashReporting = claimRenderCrashReporting(comfyContents)
 
   attachSessionDownloadHandler(comfyContents.session)
 
@@ -440,14 +465,19 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
       comfyContents.off('dom-ready', onDomReady)
       comfyContents.off('did-fail-load', onDidFailLoad)
       comfyContents.off('render-process-gone', onRenderProcessGone)
+      releaseRenderCrashReporting()
       comfyContents.off('before-input-event', onBeforeInputEvent)
       comfyContents.off('zoom-changed', onZoomChanged)
     }
     const id = entry.installationId
-    if (id !== null) {
+    entry.resetZoom = undefined
+    if (id !== null && isDeploymentWindow) {
+      entry.cloudDeploymentId = null
+      entry.installationId = null
+    } else if (id !== null) {
       const keepsRunning = isLocal && keepsComfyRunningWhenWindowCloses()
       const inFlight = _operationAborts.get(id)
-      if (inFlight && !(keepsRunning && _hasActiveLaunch(id))) {
+      if (inFlight && !(keepsRunning && _isStartingBuild(id))) {
         inFlight.abort()
         _operationAborts.delete(id)
       }

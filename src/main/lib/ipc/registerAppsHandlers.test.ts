@@ -49,9 +49,7 @@ const mocks = vi.hoisted(() => ({
   appSwitchStopsRun: vi.fn(() => ({ appTitle: 'Remove Background', otherRuns: 3 })),
   closeAppPage: vi.fn(),
   openRunningAppsMenu: vi.fn(),
-  sendSurveyResponse: vi.fn(
-    async (_surveyId: string, _questionId: string, _response: string) => true
-  )
+  sendSurveyResponse: vi.fn(async (_properties: Record<string, unknown>) => true)
 }))
 
 vi.mock('electron', () => ({
@@ -129,13 +127,23 @@ import { cloudAuthEvents } from '../cloudAuthEvents'
 import { registerAppsHandlers } from './registerAppsHandlers'
 import { OPEN_RUNNING_APP_CHANNEL } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
-const SURVEY_ID = '01a1f22e-d672-0000-a5ce-85d8a1d81406'
-const QUESTION_ID = '0f16a789-5c8e-4871-b44e-ec11c54b8c9b'
+const SURVEY_ID = '01a2343d-1c38-0000-a548-a72573a062c2'
+const APP_ANSWER = '$survey_response_77137191-24e3-48d7-aeed-763e74313f21'
+const REQUEST = {
+  usage: 'building',
+  team: 'aiStudio',
+  teamOther: '',
+  app: '  An app that colors line art  '
+}
 
-function sendRequest(text: unknown): Promise<unknown> {
+function sentProperties(): Record<string, unknown> | undefined {
+  return mocks.sendSurveyResponse.mock.calls[0]?.[0]
+}
+
+function sendRequest(request: unknown): Promise<unknown> {
   const handler = mocks.handlers.get('apps:send-request')
   if (!handler) throw new Error('No handler for apps:send-request')
-  return Promise.resolve(handler({ sender: {} }, text))
+  return Promise.resolve(handler({ sender: {} }, request))
 }
 
 describe('apps:send-request', () => {
@@ -148,36 +156,58 @@ describe('apps:send-request', () => {
     registerAppsHandlers()
   })
 
-  it('sends the trimmed request as the app request survey answer', async () => {
+  it('sends the three answers to the app request survey', async () => {
+    expect(await sendRequest(REQUEST)).toBe(true)
+
+    expect(mocks.sendSurveyResponse).toHaveBeenCalledOnce()
+    expect(sentProperties()).toMatchObject({
+      $survey_id: SURVEY_ID,
+      $survey_completed: true,
+      '$survey_response_ea390e65-0dda-447a-a5e8-4ba88bb4c4a9':
+        'Building products or tools on top of ComfyUI',
+      '$survey_response_e7b133fb-2a15-475e-a585-3c9ab8079214':
+        'AI-first studio or startup (building tools or making content)',
+      [APP_ANSWER]: 'An app that colors line art',
+      q1_usage: 'work'
+    })
+  })
+
+  it('gives each send its own submission id', async () => {
+    await sendRequest(REQUEST)
+    await sendRequest(REQUEST)
+
+    const [first, second] = mocks.sendSurveyResponse.mock.calls.map(
+      ([properties]) => properties.$survey_submission_id
+    )
+    expect(first).toEqual(expect.any(String))
+    expect(second).toEqual(expect.any(String))
+    expect(first).not.toBe(second)
+  })
+
+  it('sends a plain text request from an older Apps page as the app answer', async () => {
     expect(await sendRequest('  An app that colors line art  ')).toBe(true)
 
-    expect(mocks.sendSurveyResponse).toHaveBeenCalledExactlyOnceWith(
-      SURVEY_ID,
-      QUESTION_ID,
-      'An app that colors line art'
-    )
+    expect(sentProperties()).toMatchObject({
+      $survey_id: SURVEY_ID,
+      [APP_ANSWER]: 'An app that colors line art'
+    })
   })
 
   it('reports that PostHog did not take the answer', async () => {
     mocks.sendSurveyResponse.mockResolvedValue(false)
 
-    expect(await sendRequest('An app that colors line art')).toBe(false)
-  })
-
-  it('cuts the request to 500 characters', async () => {
-    await sendRequest('x'.repeat(800))
-
-    expect(mocks.sendSurveyResponse).toHaveBeenCalledWith(SURVEY_ID, QUESTION_ID, 'x'.repeat(500))
+    expect(await sendRequest(REQUEST)).toBe(false)
   })
 
   it.each([
     ['an empty string', ''],
     ['only spaces', '   \n\t'],
     ['a number', 42],
-    ['an object', { text: 'An app' }],
+    ['an empty app', { ...REQUEST, app: ' ' }],
+    ['an unknown usage', { ...REQUEST, usage: 'hobby' }],
     ['nothing', undefined]
-  ])('returns false and sends nothing for %s', async (_label, text) => {
-    expect(await sendRequest(text)).toBe(false)
+  ])('returns false and sends nothing for %s', async (_label, request) => {
+    expect(await sendRequest(request)).toBe(false)
 
     expect(mocks.sendSurveyResponse).not.toHaveBeenCalled()
   })
@@ -185,7 +215,7 @@ describe('apps:send-request', () => {
   it('ignores requests from outside the Desktop panel', async () => {
     mocks.isPanel = false
 
-    expect(await sendRequest('An app that colors line art')).toBe(false)
+    expect(await sendRequest(REQUEST)).toBe(false)
     expect(mocks.sendSurveyResponse).not.toHaveBeenCalled()
   })
 })

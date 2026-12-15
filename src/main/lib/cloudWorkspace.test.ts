@@ -8,7 +8,7 @@ import type { DesktopDeploymentPicks } from '../cloud/deploymentPick'
 const state = vi.hoisted(() => ({
   status: { signedIn: true, workspaceId: 'personal-id', workspaceType: 'personal' } as AuthStatus,
   selected: 'personal' as string | undefined,
-  subject: 'user-1',
+  subject: 'user-1' as string | null,
   listWorkspaces: vi.fn<() => Promise<Workspace[]>>(),
   getInstallation: vi.fn<() => Promise<InstallationRecord | null>>(),
   undoDesktopPick: vi.fn<(installation: InstallationRecord) => Promise<DesktopDeploymentPicks>>(),
@@ -177,19 +177,27 @@ describe('reopening a Cloud window', () => {
         sessionStorage: { getItem: (key: string) => storage.get(key) ?? null }
       })
     )
+    const fetchSession = vi.fn(async () => Response.json({ user: { id: 'user-1' } }))
     const entry = {
       sourceCategory: 'cloud',
       installationId: CLOUD.id,
       comfyUrl: `${CLOUD_URL}&workspace=personal-id`,
       window: { isDestroyed: () => false },
       comfyView: {
-        webContents: { isDestroyed: () => false, loadURL, getURL: () => pageUrl, executeJavaScript }
+        webContents: {
+          isDestroyed: () => false,
+          loadURL,
+          getURL: () => pageUrl,
+          executeJavaScript,
+          session: { fetch: fetchSession }
+        }
       }
     } as unknown as ComfyWindowEntry
     return {
       entry,
       loadURL,
       executeJavaScript,
+      fetchSession,
       setActiveWorkspace,
       storage,
       setPageUrl: (url: string) => {
@@ -197,6 +205,45 @@ describe('reopening a Cloud window', () => {
       }
     }
   }
+
+  it('asks Cloud to confirm a different account even in the same workspace', async () => {
+    const { entry, loadURL, fetchSession } = openWindow()
+    fetchSession.mockResolvedValueOnce(Response.json({ user: { id: 'different-account' } }))
+
+    await expect(syncCloudWindowWorkspace(entry, { confirmAccount: true })).resolves.toBe(true)
+
+    expect(loadURL).toHaveBeenCalledExactlyOnceWith(entry.comfyUrl)
+    const opened = new URL(entry.comfyUrl)
+    expect(opened.searchParams.get('desktop_open_cloud')).toBe('1')
+    expect(opened.searchParams.get('workspace')).toBe('personal-id')
+  })
+
+  it('keeps the current editor when the Cloud account and workspace match', async () => {
+    const { entry, loadURL } = openWindow()
+
+    await expect(syncCloudWindowWorkspace(entry, { confirmAccount: true })).resolves.toBe(true)
+
+    expect(loadURL).not.toHaveBeenCalled()
+  })
+
+  it.each([null, 'user-2'])(
+    'opens Cloud with account confirmation when the Desktop subject becomes %s during the workspace read',
+    async (subject) => {
+      const { entry, executeJavaScript, loadURL } = openWindow()
+      executeJavaScript.mockImplementationOnce(async () => {
+        state.subject = subject
+        if (subject === null) state.status = { signedIn: false }
+        return 'personal-id'
+      })
+
+      await expect(syncCloudWindowWorkspace(entry, { confirmAccount: true })).resolves.toBe(true)
+
+      expect(loadURL).toHaveBeenCalledExactlyOnceWith(entry.comfyUrl)
+      const opened = new URL(entry.comfyUrl)
+      expect(opened.searchParams.get('desktop_open_cloud')).toBe('1')
+      expect(opened.searchParams.get('workspace')).toBe('personal-id')
+    }
+  )
 
   it('retargets the existing window across team and Personal selections', async () => {
     const { entry, loadURL } = openWindow()
@@ -514,6 +561,17 @@ describe('refreshing a Cloud tab', () => {
   ])('reopens the requested workspace when the tab %s', (_state, pageUrl) => {
     expect(cloudReloadUrl(launchUrl, pageUrl)).toBe(launchUrl)
   })
+
+  it.each(['/cloud/login', '/cloud/workspace-account'])(
+    'keeps the requested workspace while waiting for sign-in at %s',
+    (authPath) => {
+      const launch = new URL(launchUrl)
+      const auth = new URL(authPath, launch.origin)
+      auth.searchParams.set('previousFullPath', encodeURIComponent(launch.pathname + launch.search))
+
+      expect(cloudReloadUrl(launchUrl, auth.href)).toBe(launchUrl)
+    }
+  )
 
   it('reloads a local build at its own address', () => {
     const localUrl = 'http://127.0.0.1:8188'

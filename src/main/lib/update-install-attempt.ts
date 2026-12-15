@@ -14,7 +14,13 @@ export interface InstallAttemptRecord {
   triggeredAt: string
   exitedAt?: string
   exitQuitReason?: string
+  exitProcesses?: StartedProcess[]
   reportedOutcome?: string
+}
+
+export interface StartedProcess {
+  pid: number
+  startTime: string
 }
 
 export type AppLocationKind =
@@ -83,10 +89,55 @@ export function clearInstallAttempt(): boolean {
   }
 }
 
-export function markInstallAttemptExit(quitReason: string, now: Date = new Date()): void {
+let updateQuitAtMs: number | null = null
+let updateQuitProcesses: StartedProcess[] = []
+
+function startedProcessesOf(value: unknown): StartedProcess[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(
+    (p): p is StartedProcess =>
+      !!p &&
+      typeof p === 'object' &&
+      Number.isInteger((p as StartedProcess).pid) &&
+      (p as StartedProcess).pid > 0 &&
+      typeof (p as StartedProcess).startTime === 'string' &&
+      (p as StartedProcess).startTime !== ''
+  )
+}
+
+export function rememberUpdateQuit(record: InstallAttemptRecord, installed: boolean): void {
+  if (!installed || record.exitQuitReason !== 'update-install' || !record.exitedAt) return
+  const ms = Date.parse(record.exitedAt)
+  updateQuitAtMs = Number.isFinite(ms) ? ms : null
+  updateQuitProcesses = updateQuitAtMs === null ? [] : startedProcessesOf(record.exitProcesses)
+}
+
+export function previousUpdateQuitAt(): number | null {
+  return updateQuitAtMs
+}
+
+export function previousUpdateQuitProcesses(): readonly StartedProcess[] {
+  return updateQuitProcesses
+}
+
+export function _resetUpdateQuitForTest(): void {
+  updateQuitAtMs = null
+  updateQuitProcesses = []
+}
+
+export function markInstallAttemptExit(
+  quitReason: string,
+  now: Date = new Date(),
+  processes: readonly StartedProcess[] = []
+): void {
   const record = readInstallAttempt()
   if (!record || record.exitedAt || record.reportedOutcome) return
-  writeInstallAttempt({ ...record, exitedAt: now.toISOString(), exitQuitReason: quitReason })
+  writeInstallAttempt({
+    ...record,
+    exitedAt: now.toISOString(),
+    exitQuitReason: quitReason,
+    ...(processes.length > 0 ? { exitProcesses: [...processes] } : {})
+  })
 }
 
 export function appBundlePath(exePath: string, platform: NodeJS.Platform): string {

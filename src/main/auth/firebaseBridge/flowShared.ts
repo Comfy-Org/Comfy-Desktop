@@ -1,19 +1,25 @@
 import type { BrowserWindow, WebContents } from 'electron'
 
 import { bindMainVerifiedFirebaseUser } from '../../lib/firebaseAuthIdentity'
-import { isTrustedCloudUrl } from '../../lib/trustedCloudUrl'
+import { isCloudHandoffUrl } from '../../lib/trustedCloudUrl'
 import * as mainTelemetry from '../../lib/telemetry'
 import { extractErrorClass } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 
 export type FirebaseAuthFlow = 'desktop_login_code' | 'loopback_bridge'
 
-export interface SignInFailureContext extends mainTelemetry.TelemetryContext {
+interface LoginCodeFailureDetails {
+  retried_poll_errors: number
+  outcome: 'timed_out' | 'error'
+  elapsed_ms: number
+}
+
+export interface SignInFailureContext
+  extends mainTelemetry.TelemetryContext, Partial<LoginCodeFailureDetails> {
   provider: string
   error_class: string
   error_bucket: string
   flow: FirebaseAuthFlow
   error_status?: number
-  retried_poll_errors?: number
 }
 
 export function originOf(url: string): string | null {
@@ -25,7 +31,7 @@ export function originOf(url: string): string | null {
 }
 
 export function signsInWithoutReload(origin: string): boolean {
-  return !isTrustedCloudUrl(origin)
+  return !isCloudHandoffUrl(origin)
 }
 
 export function isOnOrigin(contents: WebContents, expectedOrigin: string): boolean {
@@ -37,7 +43,7 @@ export function emitSignInFailure(
   provider: string,
   flow: FirebaseAuthFlow,
   error: Error,
-  extra: Partial<Pick<SignInFailureContext, 'retried_poll_errors'>> = {}
+  extra?: LoginCodeFailureDetails
 ): SignInFailureContext {
   const failure: SignInFailureContext = {
     provider,

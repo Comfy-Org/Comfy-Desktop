@@ -114,12 +114,14 @@ export async function signInViaDesktopLoginCode(
     return 'handled'
   }
 
+  const startedAtMs = Date.now()
   mainTelemetry.capture('comfy.desktop.auth.sign_in_started', {
     provider,
     flow: DESKTOP_LOGIN_CODE_FLOW
   })
 
   let retriedPollErrors = 0
+  let timedOut = false
   try {
     const loginUrl = new URL('/cloud/login', cloudOrigin)
     loginUrl.searchParams.set('desktop_login_code', grant.code)
@@ -128,6 +130,7 @@ export async function signInViaDesktopLoginCode(
 
     const deadlineMs = Date.now() + grant.expires_in * 1000
     const retryDeadlineMs = deadlineMs + POST_REDEEM_RETRY_GRACE_MS
+    let previousPollPending = false
     let customToken: string | null = null
     while (customToken === null) {
       await abortableSleep(
@@ -145,15 +148,24 @@ export async function signInViaDesktopLoginCode(
           { code: grant.code, code_verifier: codeVerifier },
           { signal: controller.signal }
         )
+        if (exchange.status === 'cancelled') return 'handled'
+        previousPollPending = exchange.status === 'pending'
         if (exchange.status === 'complete') customToken = exchange.custom_token
       } catch (err) {
         if (Date.now() < retryDeadlineMs && err instanceof DesktopLoginCodeError && err.retryable) {
+          previousPollPending = false
           retriedPollErrors += 1
           continue
         }
+        timedOut =
+          previousPollPending &&
+          err instanceof DesktopLoginCodeError &&
+          err.status === 404 &&
+          Date.now() >= deadlineMs
         throw err
       }
       if (customToken === null && pastCodeDeadline) {
+        timedOut = true
         throw new Error('desktop login code expired before sign-in completed')
       }
     }
@@ -195,6 +207,8 @@ export async function signInViaDesktopLoginCode(
     if (controller.signal.aborted) return 'handled'
     const error = err instanceof Error ? err : new Error(String(err))
     const failure = emitSignInFailure(provider, DESKTOP_LOGIN_CODE_FLOW, error, {
+      outcome: timedOut ? 'timed_out' : 'error',
+      elapsed_ms: Math.max(0, Date.now() - startedAtMs),
       retried_poll_errors: retriedPollErrors
     })
     opts.onError?.(failure)

@@ -23,6 +23,7 @@ export interface BaseImage {
   cuda?: string
   python?: string
   torch?: string
+  isDefault?: boolean
 }
 
 export interface ReleaseContents {

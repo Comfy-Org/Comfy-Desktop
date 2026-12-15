@@ -246,7 +246,8 @@ export class ComfyBuilderClient {
           id: image.id,
           ...(cuda ? { cuda } : {}),
           ...(python ? { python } : {}),
-          ...(torch ? { torch } : {})
+          ...(torch ? { torch } : {}),
+          ...(image.default === true ? { isDefault: true } : {})
         }
       ]
     })

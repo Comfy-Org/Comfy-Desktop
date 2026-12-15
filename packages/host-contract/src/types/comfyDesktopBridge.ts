@@ -118,6 +118,7 @@ export type ComfyDesktop2AuthState =
       /** Comfy user id (the access token's `sub`), not a Firebase uid. */
       userId: string
       email?: string
+      name?: string
       workspaceId?: string
     }
 
@@ -132,6 +133,7 @@ export type ComfyDesktop2BillingHandoff =
   | { status: 'disabled' }
 
 export interface ComfyDesktop2AuthBridge {
+  getCloudLaunchAccount?(): Promise<string | null>
   getState(): Promise<ComfyDesktop2AuthState>
   /** The workspace credential, only for an exact workspace Desktop's session
    *  is scoped to; null when signed out, disabled, or the scope is missing,
@@ -157,7 +159,8 @@ export interface ComfyDesktop2AuthBridge {
    *  unless the grant has ended, and a request for a workspace Desktop is already
    *  switching to shares that switch's result. */
   switchWorkspace(workspaceId: string): Promise<ComfyDesktop2AuthState>
-  /** Fires when Desktop signs in, signs out or switches workspace. */
+  /** Fires when Desktop signs in, signs out, switches workspace or receives an
+   *  updated account name or email on refresh. */
   onChanged(callback: (state: ComfyDesktop2AuthState) => void): () => void
   /** Issues a billing handoff with Desktop's credential and resolves with only its https entry URL; `intent` picks the landing page and `amountCents` the top-up amount. Absent on older Desktop builds. */
   issueBillingHandoff?(
@@ -788,6 +791,30 @@ export interface ComfyDesktop2LogsBridge {
 }
 
 export interface ComfyDesktop2TelemetryBridge {
+  isLocalRunImageOutputEnabled?(): Promise<boolean>
+  captureRunImageOutput?(
+    ...args:
+      | [
+          name: 'app:workflow_run_image_output_started',
+          properties: { started_at_unix_ms: number; duration_ms: 1; outcome?: never }
+        ]
+      | [
+          name: 'app:workflow_run_image_output_resolved',
+          properties: {
+            started_at_unix_ms: number
+            duration_ms: number
+            outcome:
+              | 'visible'
+              | 'cache_only'
+              | 'freshness_unknown'
+              | 'submission_failed'
+              | 'execution_failed'
+              | 'cancelled'
+              | 'timed_out'
+              | 'queue_status_unknown'
+          }
+        ]
+  ): void
   capture(event: string, properties?: ComfyDesktop2TelemetryProperties): void
   /** Capture a hosted-frontend exception through Desktop's privacy and release-context boundary. */
   captureException?(error: ComfyDesktop2Error, properties?: ComfyDesktop2TelemetryProperties): void

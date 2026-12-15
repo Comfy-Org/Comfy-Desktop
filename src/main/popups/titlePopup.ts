@@ -16,6 +16,8 @@ import type {
   TitlePopupMenuItem
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { TITLEBAR_HEIGHT } from '../lib/titleBarOverlay'
+import { isChromeLockedMode } from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
+import { hasSystemModal } from './systemModal'
 import { blurContentsBehindBackdrop, type BlurrableContents } from './backdropBlur'
 import {
   cancelModelDownload,
@@ -35,6 +37,7 @@ import * as settings from '../settings'
 import { defaultInstallDir } from '../lib/paths'
 import { convertLevelToZoomPercent } from '../lib/zoom'
 import { getAppLogDir } from '../lib/appLog'
+import { handleBridge } from '../lib/ipc/comfyBridge'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import {
   openPath as openPathHelper,
@@ -53,6 +56,7 @@ import {
 } from '../lib/ipc/registerSettingsHandlers'
 import { globalSettingsEvents } from '../lib/globalSettingsEvents'
 import { cloudAuthEvents } from '../lib/cloudAuthEvents'
+import { selectShellPreview, shellPreviewStatus } from '../shellPreview/source'
 import { getCachedGithubStarCount, getGithubStarCount } from '../lib/githubStars'
 import {
   comfyWindows,
@@ -585,6 +589,39 @@ function broadcastDownloadsToTitlePopups(): void {
   }
 }
 
+let pendingDiskSpaceWarning: string | undefined
+
+function requestDiskSpaceWarning(id: string): void {
+  pendingDiskSpaceWarning = id
+  const focused = BrowserWindow.getFocusedWindow()
+  const host = focused && findEntryByHostWindow(focused)
+  if (host) showPendingDiskSpaceWarning(host)
+}
+
+export function showPendingDiskSpaceWarning(host: ComfyWindowEntry): void {
+  if (!pendingDiskSpaceWarning || host.window.isDestroyed() || !host.window.isFocused()) return
+  if (isChromeLockedMode(host.firstUseMode) || hasSystemModal(host.window)) return
+  const popup = titlePopupsByParent.get(host.window.id)
+  if (popup && (popup.view.isOpen || popup.view.pendingShowTimer !== null)) {
+    if (popup.kind === POPUP_KIND.downloads || popup.kind === POPUP_KIND.downloadsFull) {
+      pendingDiskSpaceWarning = undefined
+    }
+    return
+  }
+  const id = pendingDiskSpaceWarning
+  pendingDiskSpaceWarning = undefined
+  const { active, recent } = getDownloadsTrayState()
+  if (![...active, ...recent].some((row) => row.id === id && row.needsDiskSpace)) return
+  openTitlePopup({
+    parent: host.window,
+    parentEntryId: host.windowKey,
+    kind: POPUP_KIND.downloads,
+    anchor: { x: host.window.getContentBounds().width, y: TITLEBAR_HEIGHT + POPUP_EDGE_GUTTER },
+    theme: host.lastTheme,
+    titleBarSender: host.titleBarView.webContents
+  })
+}
+
 let pickerSnapshotBroadcastSeq = 0
 
 async function broadcastInstancePickerSnapshotToTitlePopups(
@@ -706,6 +743,10 @@ function ensureTitlePopup(parent: BrowserWindow): TitlePopupEntry {
         downloadsHiddenAtByParent.set(view.parentWindow.id, Date.now())
       }
       if (!view.parentWindow.isDestroyed()) hidePopupBackdrop(view.parentWindow)
+      if (pendingDiskSpaceWarning) {
+        const host = comfyWindows.get(entry.parentEntryId)
+        if (host) setImmediate(() => showPendingDiskSpaceWarning(host))
+      }
     }
   })
   const entry: TitlePopupEntry = {
@@ -1144,7 +1185,7 @@ export interface TitlePopupHostBindings {
   setActivePanel: (windowKey: number, panel: ComfyPanelKey) => void
   triggerOpenFeedback: (entryId: number, source: 'titlebar' | 'menu') => void
   startHomeTour: (fromWindowKey: number) => void
-  resetComfyZoom: (installationId: string) => void
+  resetComfyZoom: (entry: ComfyWindowEntry) => void
   sendToPanelDeferred: (panelView: WebContentsView, channel: string, payload: unknown) => void
   ensurePanelViewForEntry: (entry: ComfyWindowEntry) => WebContentsView
   getInstancePickerInstalls: () => Promise<InstancePickerInstall[]>
@@ -1403,7 +1444,7 @@ export function activateTitlePopupMenuItem(
     bindings.startHomeTour(entry.parentEntryId)
   } else if (id === 'reset-zoom') {
     if (parentEntry != null && parentEntry.installationId !== null) {
-      bindings.resetComfyZoom(parentEntry.installationId)
+      bindings.resetComfyZoom(parentEntry)
     }
   }
   hideTitlePopup(entry, { releaseFocusToParent })
@@ -1552,7 +1593,7 @@ export function registerTitlePopupIpc(bindings: TitlePopupHostBindings): void {
 
   ipcMain.handle('comfy-window:build-storage-snapshot', () => buildPickerStorageSlice())
 
-  ipcMain.handle('desktop2-open-terminal', (event): boolean => {
+  handleBridge('desktop2-open-terminal', false, (event): boolean => {
     const parentEntry = findEntryByComfySender(event.sender)
     if (!isLocalInstall(parentEntry)) return false
     void openInstancePickerForHost(parentEntry, parentEntry.installationId, 'console')
@@ -1568,7 +1609,16 @@ export function registerTitlePopupIpc(bindings: TitlePopupHostBindings): void {
       entry.pendingConfig ??
       (entry.lastConfigJson ? (JSON.parse(entry.lastConfigJson) as TitlePopupConfig) : null)
     if (queuedConfig && !entry.view.popup.webContents.isDestroyed()) {
-      const flushed = queuedConfig
+      const flushed =
+        queuedConfig.kind === POPUP_KIND.globalSettings
+          ? {
+              ...queuedConfig,
+              snapshot: buildGlobalSettingsSnapshot(
+                queuedConfig.snapshot.initialTab,
+                queuedConfig.snapshot.highlightFieldId
+              )
+            }
+          : queuedConfig
       entry.lastConfigJson = JSON.stringify(flushed)
       entry.view.popup.webContents.send('comfy-titlepopup:set-config', flushed)
       entry.pendingConfig = null
@@ -2175,6 +2225,12 @@ export function registerTitlePopupIpc(bindings: TitlePopupHostBindings): void {
     }
   )
 
+  ipcMain.handle('comfy-titlepopup:shell-ui-source', (event) =>
+    isGlobalSettingsSender(event.sender) ? shellPreviewStatus() : null
+  )
+  ipcMain.handle('comfy-titlepopup:set-shell-ui-source', (event, source: unknown) =>
+    isGlobalSettingsSender(event.sender) ? selectShellPreview(source) : 'unavailable'
+  )
   ipcMain.handle('comfy-titlepopup:runtime-version', (event) => {
     if (!isGlobalSettingsSender(event.sender)) throw new Error('Settings popup required')
     return `Electron ${process.versions.electron} · ${process.platform} ${process.arch}`
@@ -2234,6 +2290,7 @@ export function registerTitlePopupIpc(bindings: TitlePopupHostBindings): void {
   )
 
   downloadEvents.on('tray-state-changed', broadcastDownloadsToTitlePopups)
+  downloadEvents.on('disk-space-required', requestDiskSpaceWarning)
   installationEvents.on('changed', () => {
     void refreshCachedInstallsForPicker()
     void broadcastInstancePickerSnapshotToTitlePopups(bindings)

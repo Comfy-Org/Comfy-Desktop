@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({
   events: [] as string[],
   launching: new Set<string>(),
+  restartsLocalBuild: undefined as boolean | undefined,
   running: new Map<string, { installationName: string }>(),
   activeLaunches: new Set<string>(),
   operationAborts: new Map<string, AbortController>(),
@@ -14,7 +15,12 @@ const state = vi.hoisted(() => ({
 }))
 
 vi.mock('../shared', () => ({
-  _markLaunching: (installationId: string) => {
+  _markLaunching: (
+    installationId: string,
+    _name: string,
+    options?: { restartsLocalBuild?: boolean }
+  ) => {
+    state.restartsLocalBuild = options?.restartsLocalBuild
     state.launching.add(installationId)
     state.events.push('instance-launching')
   },
@@ -45,18 +51,21 @@ vi.mock('../shared', () => ({
   }
 }))
 
-vi.mock('./launch', () => ({ handleLaunch: (ctx: unknown) => state.launch(ctx) }))
+vi.mock('./launch', () => ({
+  handleLaunch: (ctx: unknown) => state.launch(ctx),
+  isLocalSource: (sourceId: string) => sourceId !== 'cloud'
+}))
 
 import { handleRestart } from './restart'
 import type { ActionContext } from './types'
 
 const BUILD = 'inst-1'
 
-function ctx(): ActionContext {
+function ctx(sourceId = 'standalone'): ActionContext {
   return {
     event: {} as ActionContext['event'],
     installationId: BUILD,
-    inst: { id: BUILD, name: 'My Build' } as ActionContext['inst']
+    inst: { id: BUILD, name: 'My Build', sourceId } as ActionContext['inst']
   }
 }
 
@@ -72,6 +81,7 @@ describe('handleRestart', () => {
   beforeEach(() => {
     state.events.length = 0
     state.launching.clear()
+    state.restartsLocalBuild = undefined
     state.running.clear()
     state.activeLaunches.clear()
     state.operationAborts.clear()
@@ -187,4 +197,19 @@ describe('handleRestart', () => {
     expect(state.launching.has(BUILD)).toBe(true)
     expect(state.events).not.toContain('instance-launch-failed')
   })
+
+  it.each([
+    ['standalone', true],
+    ['cloud', false]
+  ] as const)(
+    'marks a restart of a %s build as restarting a local build: %s',
+    async (sourceId, local) => {
+      state.running.set(BUILD, { installationName: 'My Build' })
+      state.launch.mockResolvedValue({ ok: true })
+
+      await handleRestart(ctx(sourceId))
+
+      expect(state.restartsLocalBuild).toBe(local)
+    }
+  )
 })

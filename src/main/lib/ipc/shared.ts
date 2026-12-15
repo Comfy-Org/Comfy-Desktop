@@ -373,7 +373,14 @@ export { _runningSessions }
 export type { SessionInfo }
 export const _pendingPorts = new Map<number, string>()
 
-const _launchingInstances = new Map<string, { installationName: string; startedAt: number }>()
+interface StartingMark {
+  installationName: string
+  startedAt: number
+  windowClosed?: boolean
+  restartsLocalBuild?: boolean
+}
+
+const _launchingInstances = new Map<string, StartingMark>()
 
 interface ActiveLaunch {
   abort: AbortController
@@ -399,6 +406,7 @@ export function _beginLaunch(
     _resolveSettled: resolveSettled,
     local
   }
+  if (_launchingInstances.get(installationId)?.windowClosed) launch.hadWindow = true
   _activeLaunches.set(installationId, launch)
   return launch
 }
@@ -426,6 +434,10 @@ export function _getActiveLaunchIds(): string[] {
 
 export function _hasActiveLocalLaunch(): boolean {
   return [..._activeLaunches.values()].some((launch) => launch.local)
+}
+
+export function _isRestartingLocalBuild(): boolean {
+  return [..._launchingInstances.values()].some((mark) => mark.restartsLocalBuild === true)
 }
 
 export const sessionLifecycleEvents = new EventEmitter()
@@ -505,12 +517,18 @@ export function _getLaunchingInstances(): { installationId: string; installation
   )
 }
 
-export function _markLaunching(installationId: string, installationName: string): void {
+export function _markLaunching(
+  installationId: string,
+  installationName: string,
+  { restartsLocalBuild }: { restartsLocalBuild?: boolean } = {}
+): void {
   const known = _launchingInstances.get(installationId)
   const wasNew = known === undefined
   _launchingInstances.set(installationId, {
     installationName,
-    startedAt: known?.startedAt ?? Date.now()
+    startedAt: known?.startedAt ?? Date.now(),
+    windowClosed: known?.windowClosed,
+    restartsLocalBuild: restartsLocalBuild ?? known?.restartsLocalBuild
   })
   _broadcastToRenderer('instance-launching', { installationId, installationName })
   if (wasNew) sessionLifecycleEvents.emit('changed')
@@ -520,6 +538,10 @@ export function _clearLaunchingFailed(installationId: string): void {
   const had = _launchingInstances.delete(installationId)
   _broadcastToRenderer('instance-launch-failed', { installationId })
   if (had) sessionLifecycleEvents.emit('changed')
+}
+
+export function _isStartingBuild(installationId: string): boolean {
+  return _hasActiveLaunch(installationId) || _launchingInstances.has(installationId)
 }
 
 export const _stoppingInstallationIds = new Set<string>()
@@ -1561,7 +1583,12 @@ export function noteWindowClosed(installationId: string): void {
 
 export function noteStartHadWindow(installationId: string): void {
   const launch = _activeLaunches.get(installationId)
-  if (launch) launch.hadWindow = true
+  if (launch) {
+    launch.hadWindow = true
+    return
+  }
+  const mark = _launchingInstances.get(installationId)
+  if (mark) mark.windowClosed = true
 }
 
 export function launchHadWindow(installationId: string): boolean {

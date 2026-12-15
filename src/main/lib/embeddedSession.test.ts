@@ -56,6 +56,7 @@ import {
   _resetForTest as resetEmbeddedSession,
   billingHandoffForSender,
   cloudOriginForSender,
+  cloudLaunchAccountForSender,
   EMBEDDED_SESSION_CHANNELS,
   partnerNodeTokenForSender,
   signInForSender,
@@ -152,7 +153,43 @@ beforeEach(() => {
   vi.mocked(rejectAccessToken).mockClear()
 })
 
+describe('Cloud launch account', () => {
+  const launch = new URL('/?desktop_open_cloud=1', CLOUD_CONFIG.issuer).href
+
+  it('identifies the Desktop account to an explicit Cloud launch', () => {
+    const { event } = view(launch, { sourceCategory: 'cloud' })
+    expect(cloudLaunchAccountForSender(event)).toBe('user-1')
+  })
+
+  it.each([
+    ['a passive Cloud load', new URL('/', CLOUD_CONFIG.issuer).href, {}],
+    ['a subframe', launch, { subframe: true }],
+    ['an untrusted page', 'https://example.com/?desktop_open_cloud=1', {}]
+  ] as const)('does not disclose the Desktop account to %s', (_name, url, options) => {
+    const { event } = view(url, { sourceCategory: 'cloud', ...options })
+    expect(cloudLaunchAccountForSender(event)).toBeNull()
+  })
+})
+
 describe('embeddedSession', () => {
+  it('shares the account name with local ComfyUI on load and on session changes', async () => {
+    const { event, webContents } = view('http://127.0.0.1:8000')
+    mocks.getGrantAccessToken.mockResolvedValue(
+      jwt({ sub: 'user-1', email: 'a@example.com', name: 'Ada Lovelace', workspace_id: 'ws-1' })
+    )
+    const state = {
+      status: 'signed_in',
+      userId: 'user-1',
+      email: 'a@example.com',
+      name: 'Ada Lovelace',
+      workspaceId: 'ws-1'
+    }
+
+    await expect(stateForSender(event)).resolves.toEqual(state)
+    await broadcastEmbeddedSessionChanged()
+    expect(webContents.send).toHaveBeenCalledWith(EMBEDDED_SESSION_CHANNELS.changed, state)
+  })
+
   it.each([
     ['local ComfyUI on 127.0.0.1', 'http://127.0.0.1:8000', {}],
     ['local ComfyUI on localhost', 'http://localhost:8188', {}],

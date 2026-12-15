@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as UpdaterModule from './updater'
-import type { InstallAttemptRecord, ShipItReport } from './update-install-attempt'
+import type { InstallAttemptRecord, ShipItReport, StartedProcess } from './update-install-attempt'
 import type * as UpdateInstallAttemptModule from './update-install-attempt'
+import type * as ComfyProcessRecordModule from './comfyProcessRecord'
 
 let mockPlatform = 'linux'
 let mockAppImage: string | undefined
@@ -84,10 +85,20 @@ vi.mock('./startup-attempt-marker', () => ({
   })
 }))
 
+const runMarker = vi.hoisted(() => ({ endRunCleanly: vi.fn(), resumeRun: vi.fn() }))
+vi.mock('./runMarker', () => runMarker)
+
 let installAttempt: InstallAttemptRecord | null = null
 let installAttemptClears = true
 let installAttemptWrites = true
 let shipItReport: ShipItReport = { logFound: false, ranAfterTrigger: null, errorTail: null }
+
+let knownProcesses: StartedProcess[] = []
+
+vi.mock('./comfyProcessRecord', async (importOriginal) => ({
+  ...(await importOriginal<typeof ComfyProcessRecordModule>()),
+  knownComfyProcesses: vi.fn(() => knownProcesses)
+}))
 
 vi.mock('./update-install-attempt', async (importOriginal) => {
   const actual = await importOriginal<typeof UpdateInstallAttemptModule>()
@@ -104,14 +115,17 @@ vi.mock('./update-install-attempt', async (importOriginal) => {
       installAttempt = null
       return true
     }),
-    markInstallAttemptExit: vi.fn((quitReason: string) => {
-      if (!installAttempt || installAttempt.exitedAt || installAttempt.reportedOutcome) return
-      installAttempt = {
-        ...installAttempt,
-        exitedAt: new Date().toISOString(),
-        exitQuitReason: quitReason
+    markInstallAttemptExit: vi.fn(
+      (quitReason: string, _now?: Date, processes: readonly StartedProcess[] = []) => {
+        if (!installAttempt || installAttempt.exitedAt || installAttempt.reportedOutcome) return
+        installAttempt = {
+          ...installAttempt,
+          exitedAt: new Date().toISOString(),
+          exitQuitReason: quitReason,
+          ...(processes.length > 0 ? { exitProcesses: [...processes] } : {})
+        }
       }
-    }),
+    ),
     readMacBundleId: vi.fn(() => 'com.example.desktop'),
     readShipItReport: vi.fn(() => shipItReport)
   }
@@ -895,6 +909,30 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     })
   })
 
+  it('re-arms the run marker when the install fails after the run was marked clean', async () => {
+    const updater = await bootUpdater()
+    for (const cb of listeners['update-downloaded'] || []) cb({ version: '1.0.1' })
+    runMarker.endRunCleanly.mockClear()
+    runMarker.resumeRun.mockClear()
+    updater.installUpdate()
+    expect(runMarker.endRunCleanly).toHaveBeenCalledTimes(1)
+    expect(runMarker.resumeRun).not.toHaveBeenCalled()
+
+    for (const cb of listeners.error || []) cb(new Error('installer apply failed'))
+
+    expect(runMarker.resumeRun).toHaveBeenCalledTimes(1)
+    expect(runMarker.resumeRun.mock.invocationCallOrder[0]!).toBeGreaterThan(
+      runMarker.endRunCleanly.mock.invocationCallOrder[0]!
+    )
+  })
+
+  it('leaves the run marker alone for check and download errors', async () => {
+    await bootUpdater()
+    runMarker.resumeRun.mockClear()
+    for (const cb of listeners.error || []) cb(new Error('release feed unavailable'))
+    expect(runMarker.resumeRun).not.toHaveBeenCalled()
+  })
+
   it('reports rejected periodic checks even without an updater error event', async () => {
     const updater = await bootUpdater()
     fakeUpdater.checkForUpdates.mockRejectedValueOnce(new Error('request timed out'))
@@ -1195,6 +1233,32 @@ describe('startup update install + session-end guard (issue #1065)', () => {
       update_attempt_id: available.update_attempt_id
     })
   })
+
+  it.each([
+    ['an update quit keeps them', 'update-install', [{ pid: 41, startTime: 'tok-41' }]],
+    ['a user quit does not', 'user-quit', undefined]
+  ])(
+    'records the ComfyUI processes Desktop started on exit: %s',
+    async (_label, reason, expected) => {
+      const updater = await bootUpdater()
+      knownProcesses = [{ pid: 41, startTime: 'tok-41' }]
+      installAttempt = {
+        attemptId: 'a',
+        targetVersion: '1.0.1',
+        fromVersion: '1.0.0',
+        source: 'install_call',
+        triggeredAt: new Date().toISOString()
+      }
+      quitReason = reason as typeof quitReason
+      try {
+        updater.recordProcessExit()
+        expect(installAttempt?.exitProcesses).toEqual(expected)
+      } finally {
+        knownProcesses = []
+        installAttempt = null
+      }
+    }
+  )
 
   it('records the accepted quit once with the final quit reason', async () => {
     const updater = await bootUpdater()

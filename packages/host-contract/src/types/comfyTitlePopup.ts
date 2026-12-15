@@ -121,6 +121,7 @@ export interface PopupDownloadEntry {
   totalBytes?: number
   speedBytesPerSec?: number
   etaSeconds?: number
+  needsDiskSpace?: boolean
   status: 'pending' | 'downloading' | 'paused' | 'completed' | 'error' | 'cancelled'
   error?: string
   createdAt?: number
@@ -143,6 +144,13 @@ export type PopupDownloadAction =
   | { action: 'clear-finished' }
 
 export type PopupSettingsTab = 'comfy' | 'directories' | 'downloads' | 'global' | 'global-storage'
+
+export type ShellUiSource = 'bundled' | 'main'
+
+export interface ShellUiSourceStatus {
+  source: ShellUiSource
+  commit?: string
+}
 
 export interface ComfyTitlePopupBridge {
   platform: NodeJS.Platform
@@ -178,6 +186,10 @@ export interface ComfyTitlePopupBridge {
   onDidHide(cb: () => void): () => void
   onGlobalSettingsSnapshot(cb: (snapshot: PopupGlobalSettingsSnapshot) => void): () => void
   onGlobalSettingsAuthChanged(cb: () => void): () => void
+  globalSettingsShellUiSource?(): Promise<ShellUiSourceStatus | null>
+  globalSettingsSetShellUiSource?(
+    source: ShellUiSource
+  ): Promise<'ready' | 'no-build' | 'unavailable'>
   globalSettingsUpdateField(
     fieldId: string,
     value: unknown

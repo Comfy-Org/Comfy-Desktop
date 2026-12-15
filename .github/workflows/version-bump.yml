@@ -8,6 +8,10 @@ on:
         required: true
         type: string
         default: main
+      prepared_sha:
+        description: Exact merge SHA for the first prepared RC only
+        type: string
+        required: false
       bump:
         description: Which segment to bump (ignored when channel=rc and current version is already an rc)
         required: true
@@ -93,13 +97,19 @@ jobs:
       - name: Bump package.json version
         id: bump
         env:
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+          PREPARED_SHA: ${{ inputs.prepared_sha }}
           BUMP_TYPE: ${{ inputs.bump }}
           CHANNEL: ${{ inputs.channel }}
           OVERRIDE_VERSION: ${{ inputs.override_version }}
         run: |
           set -euo pipefail
 
-          if [ -n "${OVERRIDE_VERSION}" ]; then
+          if [ -n "${OVERRIDE_VERSION:-}" ]; then
+            if [ -n "${PREPARED_SHA:-}" ]; then
+              echo "::error title=Invalid override_version::override_version cannot be combined with prepared_sha."
+              exit 1
+            fi
             if ! printf '%s' "${OVERRIDE_VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
               echo "::error title=Invalid override_version::${OVERRIDE_VERSION} is not X.Y.Z or X.Y.Z-rc.N (no leading v)."
               exit 1
@@ -114,6 +124,16 @@ jobs:
             esac
           fi
 
+          if [[ -n "$PREPARED_SHA" ]]; then
+            [[ "$TARGET_BRANCH" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ && "$CHANNEL" == rc ]]
+            [[ "$PREPARED_SHA" == "$(git rev-parse HEAD)" ]]
+            target=${TARGET_BRANCH#release/}
+            test -f ".github/desktop-releases/$target.json"
+            if git show-ref --quiet --verify "refs/tags/v$target-rc.1" || git show-ref --quiet --verify "refs/tags/v$target"; then
+              echo "::error::Version $target already has a release tag."
+              exit 1
+            fi
+          fi
           OLD_VERSION="$(node -p "require('./package.json').version")"
           NEW_VERSION="$(node <<'NODE'
           const fs = require('node:fs')
@@ -155,6 +175,15 @@ jobs:
               throw new Error(`override_version ${override} equals the current version`)
             }
             nextVersion = override
+          } else if (process.env.PREPARED_SHA) {
+            const target = process.env.TARGET_BRANCH.slice('release/'.length)
+            const current = [major, minor, patch]
+            const desired = target.split('.').map(Number)
+            const firstChange = desired.findIndex((part, index) => part !== current[index])
+            if (currentRc !== null || firstChange === -1 || desired[firstChange] < current[firstChange]) {
+              throw new Error('The prepared version must advance the stable Desktop version')
+            }
+            nextVersion = target + '-rc.1'
           } else if (channel === 'stable') {
             if (currentRc !== null) {
               nextVersion = `${major}.${minor}.${patch}`
