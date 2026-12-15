@@ -3427,6 +3427,39 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(rejected).not.toHaveProperty('widget_cause')
   })
 
+  it('forwards the agent slot divergence class token and drops a non-token one', () => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+
+    telemetry.forwardExceptionToRenderer(
+      {
+        origin: 'renderer',
+        error_type: 'agent_crdt_link_slot_not_in_doc',
+        slot_divergence: 'any_type_rename'
+      },
+      new Error('agent_crdt_link_slot_not_in_doc')
+    )
+    telemetry.forwardExceptionToRenderer({
+      origin: 'renderer',
+      slot_divergence: 'SetNode LATENT'
+    })
+
+    expect(target.sends[0]).toMatchObject({
+      channel: 'dd-error',
+      data: {
+        context: {
+          error_type: 'agent_crdt_link_slot_not_in_doc',
+          slot_divergence: 'any_type_rename'
+        }
+      }
+    })
+    const rejected = (target.sends[1]!.data as Record<string, unknown>)['context'] as Record<
+      string,
+      unknown
+    >
+    expect(rejected).not.toHaveProperty('slot_divergence')
+  })
+
   it('forwards the agent attachment upload failure cause, file type and size', () => {
     const target = makeStubWebContents()
     registerReadyRelayTarget(target.wc)
