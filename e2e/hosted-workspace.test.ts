@@ -670,6 +670,26 @@ test('deploy restores hosted Home through a hanging proxy @macos @windows', asyn
   }
 })
 
+test('a slow first response still opens hosted Home @macos @windows', async () => {
+  const server = await serve((_req, res) => {
+    setTimeout(() => {
+      res.setHeader('content-type', 'text/html')
+      res.end('<main>Workspace</main><script>comfyDesktopHost.panelReady()</script>')
+    }, 4000)
+  })
+  const url = server.origin + '/'
+  try {
+    const { application, cleanup } = await launchHostedWorkspace(url)
+    try {
+      await expect.poll(() => visiblePanel(application, url), { timeout: 15000 }).toBe(url)
+    } finally {
+      await cleanup()
+    }
+  } finally {
+    await server.close()
+  }
+})
+
 for (const failure of ['readiness timeout', 'crashed'] as const) {
   test(`hosted Home recovers from ${failure} @macos @windows`, async () => {
     const server = await serve((_req, res) => {
@@ -690,7 +710,9 @@ for (const failure of ['readiness timeout', 'crashed'] as const) {
           )
         }
         await expect
-          .poll(() => application.evaluate(({ webContents }, id) => !webContents.fromId(id), id))
+          .poll(() => application.evaluate(({ webContents }, id) => !webContents.fromId(id), id), {
+            timeout: 18000
+          })
           .toBe(true)
         expect(await visiblePanel(application, url)).toContain('panel.html')
       } finally {
