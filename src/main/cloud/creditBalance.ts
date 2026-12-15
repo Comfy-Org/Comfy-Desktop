@@ -70,15 +70,20 @@ export class CreditBalance {
     return res?.ok ? res.json().catch(() => null) : null
   }
 
+  private async readBalance(accessToken: string): Promise<{ res: Response; body: unknown }> {
+    const res = await this.getCloud('billing/balance', accessToken)
+    const body: unknown = res.ok ? await res.json().catch(() => null) : null
+    return { res, body }
+  }
+
   private async fetchReady(
     accessToken: string
   ): Promise<{ cents: number; breakdown?: CreditBreakdown }> {
-    const [res, status, features] = await Promise.all([
-      this.getCloud('billing/balance', accessToken),
+    const [{ res, body }, status, features] = await Promise.all([
+      this.readBalance(accessToken),
       this.readOptional('billing/status', accessToken),
       this.readOptional('features', accessToken)
     ])
-    const body: unknown = res.ok ? await res.json().catch(() => null) : null
     const cents = balanceCentsOf(body)
     if (cents === null) throw new Error(`Credit balance unreadable: HTTP ${res.status}`)
     const breakdown = creditBreakdownOf(body, status, features)

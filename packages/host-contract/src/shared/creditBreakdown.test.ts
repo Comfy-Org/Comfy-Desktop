@@ -150,14 +150,14 @@ describe('creditBreakdownOf', () => {
     ).toMatchObject({ tier: 'FREE', cents: 400, inactive: true })
   })
 
-  it('falls back to the renewal date when Cloud sends no refill date', () => {
+  it('shows no refill date when Cloud sends none, even with a renewal date', () => {
     const { next_credit_refill_at: _refill, ...annualStatus } = planStatus
     expect(
       creditBreakdownOf(
         { amount_micros: 600, cloud_credit_balance_micros: 0 },
         { ...annualStatus, renewal_date: '2027-01-05T19:11:51Z' }
       )?.plan?.refillsAt
-    ).toBe('2027-01-05T19:11:51Z')
+    ).toBeNull()
   })
 
   it('shows no refill date for a plan that ends or is paused', () => {

@@ -263,4 +263,28 @@ describe('CreditBalance', () => {
 
     await expect(balance.refresh()).resolves.toEqual({ status: 'ready', cents: 500 })
   })
+
+  it('still shows the total when the plan status answers after the balance request timed out', async () => {
+    let balanceTimedOut = false
+    fetchMock.mockImplementationOnce(async () => {
+      const reply = balanceReply({ amount_micros: 500, currency: 'usd' })
+      const readBody = reply.json.bind(reply)
+      return Object.assign(reply, {
+        json: () =>
+          balanceTimedOut
+            ? Promise.reject(new DOMException('The operation was aborted.', 'AbortError'))
+            : readBody()
+      })
+    })
+    const slowStatus = deferred()
+    statusMock.mockReturnValueOnce(slowStatus.promise)
+    const { balance } = setup()
+
+    const read = balance.refresh()
+    await vi.advanceTimersByTimeAsync(15_000)
+    balanceTimedOut = true
+    slowStatus.resolve(balanceReply({}, 404))
+
+    await expect(read).resolves.toEqual({ status: 'ready', cents: 500 })
+  })
 })
