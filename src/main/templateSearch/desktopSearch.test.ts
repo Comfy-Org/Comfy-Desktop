@@ -21,14 +21,7 @@ import {
 import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { createDesktopSearch } from './desktopSearch'
 import type { SearchHostEnvironment } from './hostEnvironment'
-import {
-  _resetPendingTemplateOpensForTest,
-  buildTemplateDeeplink,
-  claimTemplateOpen,
-  isWorkflowTemplateOpenTarget,
-  queueTemplateOpen,
-  takeLaunchUrl
-} from './openTemplate'
+import { parseSearchReply, type CatalogResolutionContext } from './searchApi'
 
 function makeWorkflow(over: Partial<CatalogWorkflow> = {}): CatalogWorkflow {
   return {
@@ -300,28 +293,173 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     }
   })
 
-  it('prevents app:* IDs from ever entering openTemplate workflow deeplinks (BE-27512)', () => {
-    _resetPendingTemplateOpensForTest()
-    expect(isWorkflowTemplateOpenTarget('image_rmbg_birefnet')).toBe(true)
-    expect(isWorkflowTemplateOpenTarget('app:remove-background')).toBe(false)
-    expect(isWorkflowTemplateOpenTarget('agent_create')).toBe(false)
+  it('enforces strict short model-name lookup, catalog downloadBytes before local scan, and badge-free handoff_to_agent fallback cards', () => {
+    const wanWf = makeWorkflow({
+      id: '11111111-1111-4111-8111-111111111111',
+      templateName: 'video_wan2_2_14B_t2v',
+      title: 'Wan 2.2 14B Text to Video',
+      downloadBytes: 28_000_000_000
+    })
+    const fluxWf = makeWorkflow({
+      id: '22222222-2222-4222-8222-222222222222',
+      templateName: 'image_flux2',
+      title: 'FLUX.2 Dev Text to Image',
+      downloadBytes: 12_000_000_000
+    })
+    const upscaleWf = makeWorkflow({
+      id: '33333333-3333-4333-8333-333333333333',
+      templateName: 'utility_video_upscale',
+      title: 'Video Upscale: Wan 2.2 Creative',
+      canOpenLocal: false,
+      canOpenCloud: true,
+      downloadBytes: 14_000_000_000
+    })
 
-    expect(queueTemplateOpen('inst-1', 'app:remove-background')).toBe(false)
-    expect(
-      buildTemplateDeeplink('http://127.0.0.1:8188', 'app:remove-background', {
-        searchId: 's-1'
-      })
-    ).toBe('http://127.0.0.1:8188')
+    const ctx: CatalogResolutionContext = {
+      workflowsByUid: new Map([
+        [wanWf.id, wanWf],
+        [fluxWf.id, fluxWf],
+        [upscaleWf.id, upscaleWf]
+      ]),
+      workflowsByTemplateName: new Map([
+        [wanWf.templateName!, wanWf],
+        [fluxWf.templateName!, fluxWf],
+        [upscaleWf.templateName!, upscaleWf]
+      ]),
+      appsById: new Map(),
+      appsByUid: new Map(),
+      buildTemplates: null,
+      hostEnv: SIGNED_OUT_8GB_ENV,
+      cccSnapshotId: 'snap-1'
+    }
 
-    expect(
-      queueTemplateOpen('inst-1', 'image_rmbg_birefnet', {
-        searchId: 'search-123',
-        searchSessionId: 'sess-456'
-      })
-    ).toBe(true)
-    claimTemplateOpen('inst-1')
-    expect(takeLaunchUrl('inst-1', 'http://127.0.0.1:8188')).toBe(
-      'http://127.0.0.1:8188/?template=image_rmbg_birefnet&source=default&open_source=launcher_search&search_id=search-123&search_session_id=sess-456'
+    const weather = parseSearchReply(
+      {
+        answer: 'templates',
+        results: [
+          {
+            id: 'image_flux2',
+            resource_uid: fluxWf.id,
+            template_name: 'image_flux2',
+            fit: 0.4032,
+            why: ['best_match']
+          }
+        ]
+      },
+      ctx,
+      { query: "what's the weather" }
     )
+    expect(weather?.lookup).toBe(false)
+    expect(weather?.results[0]?.downloadBytes).toBe(12_000_000_000)
+    expect(weather?.results[0]?.downloadSizeEstimated).toBe(true)
+    expect(weather?.results[0]?.needsDownload).toBe(false)
+
+    const upscale = parseSearchReply(
+      {
+        answer: 'templates',
+        results: [
+          {
+            id: 'utility_video_upscale',
+            resource_uid: upscaleWf.id,
+            template_name: 'utility_video_upscale',
+            fit: 0.5841,
+            why: ['best_match']
+          }
+        ]
+      },
+      ctx,
+      { query: 'upscale a video to 4k' }
+    )
+    expect(upscale?.lookup).toBe(false)
+
+    const longProseModel = parseSearchReply(
+      {
+        answer: 'templates',
+        results: [
+          {
+            id: 'image_flux2',
+            resource_uid: fluxWf.id,
+            template_name: 'image_flux2',
+            fit: 0.89,
+            why: ['named_model', 'best_match']
+          }
+        ]
+      },
+      ctx,
+      { query: 'i want to generate a picture using flux 2 dev model on my mac' }
+    )
+    expect(longProseModel?.lookup).toBe(false)
+
+    const shortModel = parseSearchReply(
+      {
+        answer: 'templates',
+        results: [
+          {
+            id: 'video_wan2_2_14B_t2v',
+            resource_uid: wanWf.id,
+            template_name: 'video_wan2_2_14B_t2v',
+            fit: 0.94,
+            why: ['named_model', 'best_match']
+          }
+        ]
+      },
+      ctx,
+      { query: 'wan 2.2 14b' }
+    )
+    expect(shortModel?.lookup).toBe(true)
+    expect(shortModel?.results[0]?.best).toBe(false)
+    expect(shortModel?.results[0]?.fit).toBeNull()
+
+    const agentRefusal = parseSearchReply(
+      {
+        answer: 'agent',
+        offer_agent: true,
+        results: [],
+        fallback_templates: [
+          {
+            id: 'image_flux2',
+            resource_uid: fluxWf.id,
+            template_name: 'image_flux2',
+            fit: 0.5333,
+            why: ['best_match']
+          }
+        ]
+      },
+      ctx,
+      { query: 'write a python script to sort a list' }
+    )
+    expect(agentRefusal?.answer).toBe('agent')
+    expect(agentRefusal?.handoffToAgent).toBe(true)
+    expect(agentRefusal?.alsoTry).toHaveLength(1)
+    expect(agentRefusal?.alsoTry[0]?.best).toBe(false)
+    expect(agentRefusal?.alsoTry[0]?.fit).toBeNull()
+
+    const scannedZeroMissingCtx: CatalogResolutionContext = {
+      ...ctx,
+      buildTemplates: {
+        templatesDir: '/templates',
+        models: [],
+        missingModelsByTemplate: new Map([['image_flux2', 0]]),
+        labels: new Map()
+      }
+    }
+    const alreadyOnDisk = parseSearchReply(
+      {
+        answer: 'templates',
+        results: [
+          {
+            id: 'image_flux2',
+            resource_uid: fluxWf.id,
+            template_name: 'image_flux2',
+            fit: 0.91,
+            why: ['best_match']
+          }
+        ]
+      },
+      scannedZeroMissingCtx,
+      { query: 'generate a portrait photo' }
+    )
+    expect(alreadyOnDisk?.results[0]?.needsDownload).toBe(false)
+    expect(alreadyOnDisk?.results[0]?.downloadBytes).toBeNull()
   })
 })

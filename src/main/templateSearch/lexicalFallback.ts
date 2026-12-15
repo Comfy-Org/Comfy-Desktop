@@ -11,7 +11,9 @@ import {
   type TemplateSearchHardwareBadge,
   type TemplateSearchInput,
   type TemplateSearchItemHit,
+  type TemplateSearchOpenMode,
   type TemplateSearchResult,
+  type TemplateSearchShowMoreRelated,
   type TemplateSearchSurface,
   type TemplateSearchWorkflowHit
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
@@ -179,6 +181,8 @@ export interface LexicalFallbackParams {
   searchEngine: TemplateSearchEngine
   degradedReason: TemplateSearchFallbackReason
   availability: TemplateSearchAvailability
+  templateOpenMode?: TemplateSearchOpenMode
+  showMoreRelated?: TemplateSearchShowMoreRelated
 }
 
 export function runLexicalFallbackSearch(params: LexicalFallbackParams): TemplateSearchResult {
@@ -321,6 +325,8 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
         ? params.buildTemplates?.missingModelsByTemplate.get(wf.templateName)
         : undefined
       const needsDownload = !partner && (missingCount !== undefined ? missingCount > 0 : false)
+      const downloadBytes = !partner && missingCount !== 0 ? (wf.downloadBytes ?? null) : null
+      const downloadSizeEstimated = downloadBytes !== null && !needsDownload
       const isAppMode = wf.isApp === true
       const canonicalId = wf.templateName ?? `wf:${wf.id}`
 
@@ -360,7 +366,8 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
         minVramGb: hardwareSpec?.minVramGb ?? null,
         recVramGb: hardwareSpec?.recVramGb ?? null,
         minRamGb: hardwareSpec?.minRamGb ?? null,
-        downloadBytes: needsDownload ? (wf.downloadBytes ?? null) : null,
+        downloadBytes,
+        ...(downloadBytes !== null && { downloadSizeEstimated }),
         needs,
         badges: collectBadges({
           partner,
@@ -420,6 +427,8 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
     matchedRegion: null,
     shownIds: buildShownIds([...effectiveResults, ...effectiveAlsoTry]),
     partnerSwitch: false,
-    partnersShown: params.partnersShown
+    partnersShown: params.partnersShown,
+    ...(params.templateOpenMode && { templateOpenMode: params.templateOpenMode }),
+    ...(params.showMoreRelated && { showMoreRelated: params.showMoreRelated })
   }
 }

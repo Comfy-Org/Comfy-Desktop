@@ -90,8 +90,10 @@ export interface BundleStoreDeps {
     sha256: string
     onProgress: (received: number) => void
   }) => Promise<TransferResult>
-  supports: () => Promise<Supported | null>
+  supports?: () => Promise<Supported | null>
   check: (bundleDir: string) => Promise<BundleCheckOutcome | boolean>
+  activeBundleVersion?: () => string | null
+  onBundlePromoted?: (version: string) => void
   onAvailability: (availability: TemplateSearchAvailability) => void
   onDownloaded?: (download: BundleDownload) => void
   now?: () => number
@@ -339,6 +341,7 @@ type Fetched =
 export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
   hasBase(): boolean
   download(options?: { quietly?: boolean; trigger?: DownloadTrigger }): Promise<void>
+  prune(): Promise<void>
 } {
   const now = deps.now ?? Date.now
   const bundlesDir = path.join(deps.root, BUNDLES_DIR)
@@ -409,6 +412,7 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
     if (!version || version.includes('/') || version.includes('\\') || version.startsWith('.')) {
       return
     }
+    if (deps.activeBundleVersion?.() === version) return
     await fs.promises.rm(path.join(bundlesDir, version), { recursive: true, force: true })
     const state = await readState()
     if (state?.bundleKey === version) {
@@ -429,17 +433,42 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
     }
   }
 
-  async function pruneOldArtifacts(keepKey: string, keepShas: ReadonlySet<string>): Promise<void> {
+  async function pruneOldArtifacts(
+    primaryKeepKey?: string,
+    extraKeepShas?: ReadonlySet<string>
+  ): Promise<void> {
+    const state = await readState()
+    const activeKey = deps.activeBundleVersion?.() ?? null
+    const keepKeys = new Set<string>()
+    if (primaryKeepKey) keepKeys.add(primaryKeepKey)
+    if (state?.bundleKey) keepKeys.add(state.bundleKey)
+    if (activeKey) keepKeys.add(activeKey)
+    if (keepKeys.size === 0) return
+
+    const keepShas = new Set<string>(extraKeepShas ?? [])
+    for (const key of keepKeys) {
+      const manifest = parseLocalManifest(
+        await readJson(path.join(bundlesDir, key, LOCAL_MANIFEST))
+      )
+      if (manifest) {
+        for (const file of manifest.files) keepShas.add(file.sha256)
+      }
+    }
+
     for (const entry of await fs.promises
       .readdir(bundlesDir, { withFileTypes: true })
       .catch(() => [] as fs.Dirent[])) {
-      if (entry.name !== keepKey) {
+      if (entry.name.startsWith('.')) continue
+      if (!keepKeys.has(entry.name)) {
         await fs.promises
           .rm(path.join(bundlesDir, entry.name), { recursive: true, force: true })
           .catch(() => {})
       }
     }
+
+    if (keepShas.size === 0) return
     for (const name of await fs.promises.readdir(blobsDir).catch(() => [] as string[])) {
+      if (name.startsWith('.')) continue
       if (!keepShas.has(name)) {
         await fs.promises.rm(path.join(blobsDir, name), { force: true }).catch(() => {})
       }
@@ -469,6 +498,12 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
 
     for (const file of missing) {
       const blobPath = path.join(blobsDir, file.sha256)
+      if (await verifiedBlobExists(blobPath, file.bytes, file.sha256)) {
+        completedBytes += file.bytes
+        progress.received = completedBytes
+        reportProgress(true)
+        continue
+      }
       const candidates = orderedFileUrls(file, preferMirror)
       let succeeded = false
       let lastError = 'transfer failed'
@@ -566,8 +601,10 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
   async function syncNewest(endpoint: string): Promise<Fetched> {
     progress = { received: 0, total: 0 }
     await clearTempArtifacts()
-    const supported = await deps.supports()
-    if (!supported || supported.major < 2) return { kind: 'none_readable' }
+    const supported = await deps.supports?.()
+    if (supported !== undefined && supported !== null && supported.major < 2) {
+      return { kind: 'none_readable' }
+    }
 
     const state = await readState()
     const currentLocal = await newest()
@@ -693,7 +730,10 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
             usedMirror: outcome.usedMirror
           })
           waitingForRetry = false
-          deps.onAvailability({ kind: 'idle' })
+          deps.onBundlePromoted?.(outcome.version)
+          if (!deps.activeBundleVersion?.()) {
+            deps.onAvailability({ kind: 'idle' })
+          }
           return
         }
         if (outcome.kind === 'current') {
@@ -705,7 +745,9 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
             usedMirror: false
           })
           waitingForRetry = false
-          deps.onAvailability({ kind: 'idle' })
+          if (!deps.activeBundleVersion?.()) {
+            deps.onAvailability({ kind: 'idle' })
+          }
           return
         }
         if (outcome.kind === 'deferred') {
@@ -724,6 +766,10 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
         report(UPDATE_DESKTOP)
       })
       .catch(async (err: unknown) => {
+        console.warn(
+          '[template-search] bundle download failed:',
+          err instanceof Error ? err.message : String(err)
+        )
         reportDownload({
           result: 'failed',
           bytes: progress.received,
@@ -762,9 +808,8 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
       return { kind: 'downloading', ...progress }
     }
     if (waitingForRetry) return DOWNLOAD_FAILED
-    const supported = await deps.supports()
-    if (!supported) return { kind: 'no_local_build' }
-    if (supported.major < 2) return UPDATE_DESKTOP
+    const supported = await deps.supports?.()
+    if (supported !== undefined && supported !== null && supported.major < 2) return UPDATE_DESKTOP
     void download({ trigger: 'bar' })
     return { kind: 'downloading', ...progress }
   }
@@ -774,6 +819,7 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
     newest,
     discard,
     prepare,
-    download
+    download,
+    prune: () => pruneOldArtifacts()
   }
 }

@@ -27,6 +27,7 @@ export interface BundleSource {
   newest(): Promise<LocalBundle | null>
   discard(version: string): Promise<void>
   prepare(): Promise<TemplateSearchAvailability>
+  prune?(): Promise<void>
 }
 
 export interface SearchServiceDeps {
@@ -100,9 +101,12 @@ export function createSearchService(deps: SearchServiceDeps) {
   let starting: Promise<Ensure> | null = null
   let spawning: {
     installationId: string
+    bundleVersion: string
     abort: AbortController
     settled: Promise<unknown>
   } | null = null
+  let activeSearches = 0
+  let cycleWhenIdle = false
   let idleTrimTimer: ReturnType<typeof setTimeout> | undefined
   let idleStopTimer: ReturnType<typeof setTimeout> | undefined
   let verifyNext = false
@@ -135,13 +139,17 @@ export function createSearchService(deps: SearchServiceDeps) {
 
   async function stop(): Promise<void> {
     clearIdleTimers()
+    cycleWhenIdle = false
     if (spawning) {
       spawning.abort.abort()
       await spawning.settled
     }
     const current = running
     running = null
-    if (current) await current.sidecar.stop()
+    if (current) {
+      await current.sidecar.stop()
+      await deps.bundles.prune?.().catch(() => {})
+    }
   }
 
   function watchExit(current: Running): void {
@@ -150,7 +158,23 @@ export function createSearchService(deps: SearchServiceDeps) {
       running = null
       clearIdleTimers()
       verifyNext = true
+      void deps.bundles.prune?.().catch(() => {})
       announce({ kind: 'idle' })
+    })
+  }
+
+  function activeBundleVersion(): string | null {
+    return running?.bundle.version ?? spawning?.bundleVersion ?? null
+  }
+
+  function onBundlePromoted(newVersion: string): void {
+    if (!running || running.bundle.version === newVersion) return
+    if (activeSearches > 0) {
+      cycleWhenIdle = true
+      return
+    }
+    void stop().then(() => {
+      if (!running) announce({ kind: 'idle' })
     })
   }
 
@@ -199,6 +223,7 @@ export function createSearchService(deps: SearchServiceDeps) {
       )
       spawning = {
         installationId: candidate.installationId,
+        bundleVersion: bundle.version,
         abort,
         settled: attempt.catch(() => null)
       }
@@ -232,6 +257,15 @@ export function createSearchService(deps: SearchServiceDeps) {
   }
 
   async function launch(pyz: string): Promise<Ensure> {
+    let bundle = await deps.bundles.newest()
+    if (!bundle) {
+      const prepared = await deps.bundles.prepare()
+      bundle = await deps.bundles.newest()
+      if (!bundle && prepared.kind === 'downloading') {
+        return { ok: false, availability: prepared }
+      }
+    }
+
     const allPythons = await deps.pythons()
     if (allPythons.length === 0) return { ok: false, availability: { kind: 'no_local_build' } }
     const unblocked = allPythons.filter((p) => !unsupportedPythons.has(p.python))
@@ -239,7 +273,6 @@ export function createSearchService(deps: SearchServiceDeps) {
     const candidates = unblocked.filter((p) => !deps.isBusy(p.installationId))
     if (candidates.length === 0) return waitForBuild()
 
-    let bundle = await deps.bundles.newest()
     if (!bundle) {
       const prepared = await deps.bundles.prepare()
       bundle = await deps.bundles.newest()
@@ -286,8 +319,16 @@ export function createSearchService(deps: SearchServiceDeps) {
       return { ok: false, availability: { kind: 'off' } }
     }
     if (running) {
-      armIdleTimers()
-      return { ok: true, running }
+      const newestBundle = await deps.bundles.newest()
+      if (newestBundle && newestBundle.version !== running.bundle.version && activeSearches === 0) {
+        await stop()
+      } else {
+        if (newestBundle && newestBundle.version !== running.bundle.version) {
+          cycleWhenIdle = true
+        }
+        armIdleTimers()
+        return { ok: true, running }
+      }
     }
     if (!starting) {
       starting = launch(pyz).finally(() => {
@@ -324,6 +365,7 @@ export function createSearchService(deps: SearchServiceDeps) {
       const ensured = await ensureRunning()
       if (!ensured.ok) return { kind: 'unavailable', availability: ensured.availability }
       const { sidecar, bundle } = ensured.running
+      activeSearches += 1
       try {
         const postedAt = now()
         const answer = await deps.post(sidecar, request(sidecar.ready))
@@ -345,6 +387,15 @@ export function createSearchService(deps: SearchServiceDeps) {
           clearIdleTimers()
           verifyNext = true
           await ensured.running.sidecar.stop()
+          await deps.bundles.prune?.().catch(() => {})
+        }
+      } finally {
+        activeSearches = Math.max(0, activeSearches - 1)
+        if (activeSearches === 0 && cycleWhenIdle && running) {
+          cycleWhenIdle = false
+          void stop().then(() => {
+            if (!running) announce({ kind: 'idle' })
+          })
         }
       }
     }
@@ -358,13 +409,31 @@ export function createSearchService(deps: SearchServiceDeps) {
       return { kind: 'off' }
     }
     if (running) {
-      const readyState: TemplateSearchAvailability = {
-        kind: 'ready',
-        snapshotId: running.sidecar.ready.catalogSnapshotId ?? running.bundle.snapshotId ?? null,
-        modelVersion: running.bundle.modelVersion ?? null
+      void deps.bundles.prepare().catch(() => {})
+      if (running) {
+        const readyState: TemplateSearchAvailability = {
+          kind: 'ready',
+          snapshotId: running.sidecar.ready.catalogSnapshotId ?? running.bundle.snapshotId ?? null,
+          modelVersion: running.bundle.modelVersion ?? null
+        }
+        announce(readyState)
+        return readyState
       }
-      announce(readyState)
-      return readyState
+    }
+    const existingBundle = await deps.bundles.newest()
+    if (!existingBundle) {
+      const prepared = await deps.bundles.prepare()
+      if (prepared.kind !== 'ready') {
+        if (prepared.kind === 'off') {
+          const allPythons = await deps.pythons()
+          if (allPythons.length === 0) {
+            announce({ kind: 'no_local_build' })
+            return { kind: 'no_local_build' }
+          }
+        }
+        announce(prepared)
+        return prepared
+      }
     }
     const allPythons = await deps.pythons()
     if (allPythons.length === 0) {
@@ -430,6 +499,8 @@ export function createSearchService(deps: SearchServiceDeps) {
     stop,
     freePythons,
     markUnsupported,
+    activeBundleVersion,
+    onBundlePromoted,
     onBuildAction,
     onBuildActionEnd
   }

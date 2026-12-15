@@ -37,6 +37,7 @@ import {
   listedWorkflow,
   listHomeWorkflows,
   onCatalogWorkflowsArriving,
+  readCloudTemplatesOverlay,
   readLocalTemplatesOverlay,
   savedCatalogWorkflows,
   warmCatalogWorkflows
@@ -2068,5 +2069,147 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
     })
     expect(listedWorkflow('wf-hidden')).toBeUndefined()
     expect(listedWorkflow('wf-custom-node')).toBeUndefined()
+  })
+
+  it('merges cloud_templates&view=full with ETag caching, marks dual-surface open-source workflows canOpenCloud: true, and registers cloud-only custom-node workflows with canOpenLocal: false, canOpenCloud: true', async () => {
+    const fetchLocal = vi.fn().mockResolvedValue({
+      status: 200,
+      etag: '"local-etag-1"',
+      snapshotId: 'snap-cloud-merge',
+      body: JSON.stringify({
+        categories: [
+          {
+            title: 'Video',
+            type: 'video',
+            templates: [
+              {
+                uid: 'wf-wan22',
+                name: 'video_wan2_2_14B_t2v',
+                title: 'Wan 2.2 14B Text to Video',
+                openSource: true,
+                size: 28_000_000_000,
+                workflowUrl: '/api/v1/catalog/media/wf12/slot34',
+                searchVisibility: 'generic'
+              }
+            ]
+          }
+        ]
+      })
+    })
+    const fetchCloud = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 200,
+        etag: '"cloud-etag-1"',
+        snapshotId: 'snap-cloud-merge',
+        body: JSON.stringify({
+          categories: [
+            {
+              title: 'Video & Audio',
+              type: 'video',
+              templates: [
+                {
+                  uid: 'wf-wan22',
+                  name: 'video_wan2_2_14B_t2v',
+                  title: 'Wan 2.2 14B Text to Video',
+                  openSource: true,
+                  size: 28_000_000_000,
+                  workflowUrl: '/api/v1/catalog/media/wf12/slot34',
+                  searchVisibility: 'generic'
+                },
+                {
+                  uid: 'wf-video-upscale',
+                  name: 'utility_video_upscale',
+                  title: 'Video Upscale: Wan 2.2 Creative',
+                  openSource: true,
+                  requiresCustomNodes: ['ComfyUI-WanVideoWrapper'],
+                  workflowUrl: '/api/v1/catalog/media/up12/slot56',
+                  searchVisibility: 'generic'
+                },
+                {
+                  uid: 'wf-vocal-sep',
+                  name: 'audio_melbandroformer_audio_separation',
+                  title: 'MelBandRoFormer Vocal Separation',
+                  openSource: true,
+                  requiresCustomNodes: ['ComfyUI-MelBandRoFormer'],
+                  workflowUrl: '/api/v1/catalog/media/au12/slot78',
+                  searchVisibility: 'generic'
+                },
+                {
+                  uid: 'wf-liveportrait',
+                  name: 'templates_liveportrait.app',
+                  title: 'LivePortrait for Facial Expression',
+                  openSource: true,
+                  requiresCustomNodes: ['comfyui-liveportraitkj'],
+                  workflowUrl: '/api/v1/catalog/media/lp12/slot90',
+                  searchVisibility: 'generic'
+                }
+              ]
+            }
+          ]
+        })
+      })
+      .mockResolvedValueOnce({
+        status: 304,
+        etag: '"cloud-etag-1"',
+        snapshotId: 'snap-cloud-merge',
+        body: ''
+      })
+
+    const localOverlay = await readLocalTemplatesOverlay({
+      force: true,
+      fetchOverlay: fetchLocal,
+      now: 300_000
+    })
+    const cloudOverlay = await readCloudTemplatesOverlay({
+      force: true,
+      fetchOverlay: fetchCloud,
+      now: 300_000
+    })
+    await readCloudTemplatesOverlay({
+      force: true,
+      fetchOverlay: fetchCloud,
+      now: 400_000
+    })
+    expect(fetchCloud).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining('/api/v1/catalog/templates?surface=cloud_templates&view=full'),
+      expect.objectContaining({ headers: { 'if-none-match': '"cloud-etag-1"' } })
+    )
+
+    const merged = mergeSearchableCatalogWorkflows([], localOverlay, cloudOverlay)
+    expect(merged.map((c) => c.id)).toEqual([
+      'wf-wan22',
+      'wf-video-upscale',
+      'wf-vocal-sep',
+      'wf-liveportrait'
+    ])
+
+    expect(merged[0]).toMatchObject({
+      id: 'wf-wan22',
+      canOpenLocal: true,
+      canOpenCloud: true,
+      hubUrl: 'https://comfy.org/hub/workflows/video-wan2-2-14b-t2v'
+    })
+    expect(listedWorkflow('wf-wan22')?.card).toMatchObject({
+      canOpenLocal: true,
+      canOpenCloud: true
+    })
+
+    expect(merged[3]).toMatchObject({
+      id: 'wf-liveportrait',
+      templateName: 'templates_liveportrait.app',
+      canOpenLocal: false,
+      canOpenCloud: true,
+      hubUrl: 'https://comfy.org/hub/workflows/templates-liveportrait-app'
+    })
+    expect(listedWorkflow('wf-liveportrait')).toMatchObject({
+      templateName: 'templates_liveportrait.app',
+      editorGraphUrl: `${CLOUD_CONFIG.issuer}/api/v1/catalog/media/lp12/slot90`,
+      card: {
+        canOpenLocal: false,
+        canOpenCloud: true
+      }
+    })
   })
 })

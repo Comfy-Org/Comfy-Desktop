@@ -296,4 +296,99 @@ describe('streamTransferToTemp via Electron net.request', () => {
       await proc.stopAll()
     }
   })
+
+  it('starts downloading and caching SHA-256 verified blobs at launch even with 0 Python runtimes, then promotes with 0 re-transfers once Python is ready', async () => {
+    const { createSearchProcess } = await import('./searchProcess')
+    const bundlePayloads = new Map<string, Buffer>(
+      ['weights.bin', 'tokenizer.model', 'search_bank.npz', 'GEMMA_TERMS_OF_USE.txt', 'NOTICE'].map(
+        (name) => [name, Buffer.from(`early-launch-${name}-payload`)]
+      )
+    )
+    const shasByUrl = new Map<string, { sha: string; data: Buffer }>()
+    const manifestFiles = [...bundlePayloads.entries()].map(([filePath, data]) => {
+      const sha = crypto.createHash('sha256').update(data).digest('hex')
+      const url = `https://catalog-assets.comfy.org/search/${filePath}`
+      shasByUrl.set(url, { sha, data })
+      return {
+        path: filePath,
+        url,
+        mirror_url: null,
+        sha256: sha,
+        bytes: data.byteLength
+      }
+    })
+    const manifestBody = JSON.stringify({
+      snapshot_id: 'snap-zero-python-launch',
+      model_version: 'v1',
+      files: manifestFiles
+    })
+
+    const fakePyz = path.join(tempRoot, 'fake-sidecar.pyz')
+    await fs.promises.writeFile(fakePyz, 'sidecar')
+
+    const storeRoot = path.join(tempRoot, 'early-store')
+    const transferred: string[] = []
+    let pythonReady = false
+
+    const spawnHelper = vi.fn(() => {
+      const child = new EventEmitter() as EventEmitter & {
+        stdout: EventEmitter
+        stderr: EventEmitter
+        kill: ReturnType<typeof vi.fn>
+      }
+      child.stdout = new EventEmitter()
+      child.stderr = new EventEmitter()
+      child.kill = vi.fn()
+      queueMicrotask(() => child.emit('close', 0))
+      return child as never
+    })
+
+    const proc = createSearchProcess({
+      isLocalInstallation: () => false,
+      terminalEnvOf: () => null,
+      broadcast: () => {},
+      isFlagEnabled: async () => true,
+      resolvePyz: () => fakePyz,
+      catalogBaseUrl: () => 'https://cloud.comfy.org',
+      fetchManifest: async () => ({
+        kind: 'ok',
+        body: manifestBody,
+        etag: '"e-zero-py"',
+        snapshotId: 'snap-zero-python-launch'
+      }),
+      transferFile: async (file) => {
+        transferred.push(file.url)
+        await fs.promises.mkdir(path.dirname(file.tempPath), { recursive: true })
+        await fs.promises.writeFile(file.tempPath, shasByUrl.get(file.url)!.data)
+        return { ok: true }
+      },
+      spawnHelper,
+      extraPythons: () =>
+        pythonReady ? [{ installationId: 'inst-ready', python: '/fake/python' }] : [],
+      storeRoot,
+      cacheRoot: path.join(tempRoot, 'early-cache'),
+      isOnline: () => true
+    })
+
+    try {
+      const promotedWithoutPython = await proc.downloadInBackground('launch')
+      expect(promotedWithoutPython).toBe(false)
+      expect(transferred).toHaveLength(5)
+      for (const { sha } of shasByUrl.values()) {
+        expect(fs.existsSync(path.join(storeRoot, 'blobs', sha))).toBe(true)
+      }
+      expect(spawnHelper).not.toHaveBeenCalled()
+
+      transferred.length = 0
+      pythonReady = true
+      const promotedOnceReady = await proc.downloadInBackground('build_ready')
+      expect(promotedOnceReady).toBe(true)
+      expect(transferred).toEqual([])
+      expect(await fs.promises.readdir(path.join(storeRoot, 'bundles'))).toEqual([
+        'v1-snap-zero-python-launch'
+      ])
+    } finally {
+      await proc.stopAll()
+    }
+  })
 })

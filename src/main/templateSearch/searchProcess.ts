@@ -19,9 +19,12 @@ import type { TerminalEnv } from '../types/sources'
 import {
   BOOTSTRAP_INSTALLATION_ID,
   DEV_PYTHON_INSTALLATION_ID,
+  SEARCH_VENV_DIRNAME,
+  SEARCH_VENV_INSTALLATION_ID,
   bootstrapPythonExecutable,
   buildRuntime,
-  devOverridePythonExecutable
+  devOverridePythonExecutable,
+  ensureSearchVenv
 } from './buildRuntime'
 import {
   Unreachable,
@@ -60,6 +63,7 @@ export function changesBuildEnv(actionId: string): boolean {
 
 export function isBuildBusy(installationId: string): boolean {
   if (
+    installationId === SEARCH_VENV_INSTALLATION_ID ||
     installationId === BOOTSTRAP_INSTALLATION_ID ||
     installationId === DEV_PYTHON_INSTALLATION_ID
   ) {
@@ -569,12 +573,24 @@ export function sidecarPythons(
   for (const candidate of extraCandidates) {
     if (candidate.installationId === DEV_PYTHON_INSTALLATION_ID) push(candidate)
   }
+  for (const candidate of extraCandidates) {
+    if (candidate.installationId === SEARCH_VENV_INSTALLATION_ID) push(candidate)
+  }
+  for (const candidate of extraCandidates) {
+    if (candidate.installationId === BOOTSTRAP_INSTALLATION_ID) push(candidate)
+  }
   for (const build of builds.filter(isLocalInstallation).sort(byLastLaunch)) {
     const runtime = buildRuntime(build, terminalEnvOf(build))
     if (runtime) push({ installationId: build.id, python: runtime.python })
   }
   for (const candidate of extraCandidates) {
-    if (candidate.installationId !== DEV_PYTHON_INSTALLATION_ID) push(candidate)
+    if (
+      candidate.installationId !== DEV_PYTHON_INSTALLATION_ID &&
+      candidate.installationId !== SEARCH_VENV_INSTALLATION_ID &&
+      candidate.installationId !== BOOTSTRAP_INSTALLATION_ID
+    ) {
+      push(candidate)
+    }
   }
   return out
 }
@@ -604,8 +620,10 @@ export interface SearchProcessOptions {
   transferFile?: typeof streamTransferToTemp
   spawnHelper?: SpawnHelper
   extraPythons?: () => SidecarPython[]
+  ensureVenv?: () => Promise<string | null>
   storeRoot?: string
   cacheRoot?: string
+  venvRoot?: string
   isOnline?: () => boolean
 }
 
@@ -622,36 +640,46 @@ export function createSearchProcess({
   transferFile = streamTransferToTemp,
   spawnHelper = spawnHelperProcess,
   extraPythons,
+  ensureVenv,
   storeRoot = path.join(cacheDir(), 'template-search'),
   cacheRoot = path.join(cacheDir(), 'template-search-cache'),
+  venvRoot = path.join(cacheDir(), SEARCH_VENV_DIRNAME),
   isOnline = () => (Boolean(app) && typeof net?.isOnline === 'function' ? net.isOnline() : true)
 }: SearchProcessOptions) {
   const helpers = new Map<string, Set<ChildProcess>>()
   const cancelled = new WeakSet<ChildProcess>()
 
-  function defaultExtraPythons(): SidecarPython[] {
+  const resolveSearchVenv: () => Promise<string | null> =
+    ensureVenv ??
+    (extraPythons ? async () => null : () => ensureSearchVenv({ isFlagEnabled, venvDir: venvRoot }))
+
+  function defaultExtraPythons(searchVenvPython: string | null): SidecarPython[] {
     const out: SidecarPython[] = []
     const devPython = devOverridePythonExecutable()
     if (devPython) out.push({ installationId: DEV_PYTHON_INSTALLATION_ID, python: devPython })
+    if (searchVenvPython) {
+      out.push({ installationId: SEARCH_VENV_INSTALLATION_ID, python: searchVenvPython })
+    }
     const bootstrap = bootstrapPythonExecutable()
     if (bootstrap) out.push({ installationId: BOOTSTRAP_INSTALLATION_ID, python: bootstrap })
     return out
   }
 
   async function pythons(): Promise<SidecarPython[]> {
+    const flagOn = await isFlagEnabled()
+    const venvPy = flagOn ? await resolveSearchVenv() : null
+    const extra = extraPythons ? extraPythons() : defaultExtraPythons(venvPy)
+    const injectedVenv: SidecarPython[] =
+      extraPythons && venvPy
+        ? [{ installationId: SEARCH_VENV_INSTALLATION_ID, python: venvPy }, ...extra]
+        : extra
     return sidecarPythons(
       await listInstallations(),
       isLocalInstallation,
       terminalEnvOf,
-      (extraPythons ?? defaultExtraPythons)()
+      injectedVenv
     )
   }
-
-  const supports = rememberOnceFound(async () => {
-    if (!(await isFlagEnabled())) return null
-    const out = await withPyz(['--supports'])
-    return out ? parseSupports(out.stdout) : null
-  })
 
   function runHelper(candidate: SidecarPython, args: string[]): Promise<HelperResult | null> {
     const active = helpers.get(candidate.installationId) ?? new Set<ChildProcess>()
@@ -677,6 +705,8 @@ export function createSearchProcess({
     return null
   }
 
+  let serviceRef: ReturnType<typeof createSearchService> | null = null
+
   const store = createBundleStore({
     root: storeRoot,
     base: catalogBaseUrl,
@@ -684,7 +714,6 @@ export function createSearchProcess({
     useChineseMirrors,
     fetchManifest,
     transfer: (file) => transferFile(file),
-    supports,
     check: async (dir): Promise<BundleCheckOutcome> => {
       const out = await withPyz(['check', dir, '--cache-dir', cacheRoot])
       if (out === null) return 'deferred'
@@ -692,6 +721,8 @@ export function createSearchProcess({
       if (out.code === 4) return 'incompatible'
       return 'invalid'
     },
+    activeBundleVersion: () => serviceRef?.activeBundleVersion() ?? null,
+    onBundlePromoted: (version) => serviceRef?.onBundlePromoted(version),
     onAvailability: broadcast,
     onDownloaded: reportBundleDownload
   })
@@ -710,6 +741,7 @@ export function createSearchProcess({
     onAvailability: broadcast,
     onStartAttempt: reportStartAttempt
   })
+  serviceRef = service
 
   async function onBuildAction(installationId: string): Promise<void> {
     const active = [...(helpers.get(installationId) ?? [])]
@@ -736,15 +768,22 @@ export function createSearchProcess({
       await stopAll()
       return { kind: 'off' }
     }
+    const venvTask = resolveSearchVenv().catch(() => null)
     await store.download()
+    if ((await store.newest()) === null && (await venvTask) !== null) {
+      await store.download({ quietly: true, trigger: 'build_ready' })
+    }
     return service.availability()
   }
 
   async function downloadInBackground(trigger: BackgroundTrigger): Promise<boolean> {
     if (!(await isFlagEnabled())) return false
     if (!resolvePyz() || !store.hasBase() || !isOnline()) return false
-    if ((await service.freePythons()).length === 0 || !(await supports())) return false
+    const venvTask = resolveSearchVenv().catch(() => null)
     await store.download({ quietly: true, trigger })
+    if ((await store.newest()) === null && (await venvTask) !== null) {
+      await store.download({ quietly: true, trigger })
+    }
     return (await store.newest()) !== null
   }
 

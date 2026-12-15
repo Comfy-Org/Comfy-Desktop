@@ -2601,7 +2601,15 @@ describe('an app with a page_test', () => {
             searchArm: 'treatment',
             searchEngine: 'semantic_v1',
             openSource: 'launcher_search',
-            rank: 0
+            position: 0,
+            rank: 0,
+            resourceUid: 'bc34aa12-781e-41d1-8c21-5505e78f046e',
+            templateId: 'bc34aa12-781e-41d1-8c21-5505e78f046e',
+            recordType: 'app',
+            fromPage: 'home',
+            inputMethod: 'typed',
+            resultsToPickMs: 842.4,
+            sessionMs: 1930.8
           }
         }
       )
@@ -2630,7 +2638,15 @@ describe('an app with a page_test', () => {
           search_arm: 'treatment',
           search_engine: 'semantic_v1',
           open_source: 'launcher_search',
-          rank: 0
+          position: 0,
+          rank: 0,
+          resource_uid: 'bc34aa12-781e-41d1-8c21-5505e78f046e',
+          template_id: 'bc34aa12-781e-41d1-8c21-5505e78f046e',
+          record_type: 'app',
+          from_page: 'home',
+          input_method: 'typed',
+          results_to_pick_ms: 842,
+          session_ms: 1931
         }
       ]
     ])

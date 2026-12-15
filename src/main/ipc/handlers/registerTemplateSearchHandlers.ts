@@ -1,41 +1,28 @@
 import { ipcMain } from 'electron'
 import {
   TEMPLATE_SEARCH_MAX_QUERY,
-  opensInAWindow,
-  type OpenTemplateOptions,
-  type OpenTemplateOutcome,
   type TemplateSearchAvailability,
+  type TemplateSearchConfig,
   type TemplateSearchQueryOptions,
   type TemplateSearchResponse
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
-import { navigatorFor } from '../../host/buildNavigator'
-import { getEntryByInstallationId, type ComfyWindowEntry } from '../../host/registry'
-import { get as getInstallation, type InstallationRecord } from '../../installations'
+import type { InstallationRecord } from '../../installations'
 import { _broadcastToRenderer } from '../../lib/ipc/broadcast'
 import { setSessionActionObserver } from '../../lib/ipc/sessionActions'
-import {
-  _runningSessions,
-  registerCancelAllHook,
-  sessionLifecycleEvents
-} from '../../lib/ipc/shared'
+import { registerCancelAllHook, sessionLifecycleEvents } from '../../lib/ipc/shared'
 import { createDesktopSearch, type DesktopSearch } from '../../templateSearch/desktopSearch'
 import type { BackgroundTrigger } from '../../templateSearch/bundles'
 import { asRecord } from '../../templateSearch/json'
 import {
-  buildTemplateDeeplink,
-  claimTemplateOpen,
-  dropTemplateOpen,
-  isWorkflowTemplateOpenTarget,
-  queueTemplateOpen
-} from '../../templateSearch/openTemplate'
-import {
   changesBuildEnv,
   createSearchProcess,
-  isBuildBusy,
   templateSearchPartnersOn,
   type SearchProcess
 } from '../../templateSearch/searchProcess'
-import { isTemplateSearchFlagEnabled } from '../../templateSearch/templateSearchFlag'
+import {
+  getTemplateSearchConfig,
+  isTemplateSearchFlagEnabled
+} from '../../templateSearch/templateSearchFlag'
 import type { TerminalEnv } from '../../types/sources'
 
 type SearchProcessApi = Pick<
@@ -58,6 +45,7 @@ export interface TemplateSearchHandlerOptions {
   terminalEnvOf: (installation: InstallationRecord) => TerminalEnv | null
   settled: Promise<unknown>
   isFlagEnabled?: () => Promise<boolean>
+  getConfig?: () => Promise<TemplateSearchConfig>
   process?: SearchProcessApi
   search?: SearchApi
 }
@@ -104,30 +92,12 @@ function parseQueryOptionsArg(raw: unknown): TemplateSearchQueryOptions | string
   return out
 }
 
-function parseOpenOptionsArg(raw: unknown): OpenTemplateOptions | undefined {
-  const rec = asRecord(raw)
-  if (!rec) return undefined
-  const searchId =
-    typeof rec.searchId === 'string' && rec.searchId.trim() ? rec.searchId.trim() : null
-  const searchSessionId =
-    typeof rec.searchSessionId === 'string' && rec.searchSessionId.trim()
-      ? rec.searchSessionId.trim()
-      : null
-  return searchId || searchSessionId ? { searchId, searchSessionId } : undefined
-}
-
-function buildWindow(installationId: string): ComfyWindowEntry | null {
-  const entry = getEntryByInstallationId(installationId)
-  const contents = entry?.comfyView.webContents
-  if (!entry?.comfyUrl || !contents || contents.isDestroyed()) return null
-  return entry
-}
-
 export function registerTemplateSearchHandlers({
   isLocalInstallation,
   terminalEnvOf,
   settled,
   isFlagEnabled = isTemplateSearchFlagEnabled,
+  getConfig = getTemplateSearchConfig,
   process = createSearchProcess({
     isLocalInstallation,
     terminalEnvOf,
@@ -139,6 +109,8 @@ export function registerTemplateSearchHandlers({
     isLocalInstallation,
     terminalEnvOf,
     isFlagEnabled,
+    getOpenMode: async () => (await getConfig()).templateOpenMode,
+    getShowMoreRelated: async () => (await getConfig()).showMoreRelated,
     partnersOn: templateSearchPartnersOn
   })
 }: TemplateSearchHandlerOptions): void {
@@ -166,13 +138,11 @@ export function registerTemplateSearchHandlers({
 
   setSessionActionObserver({
     async before(installationId, actionId) {
-      if (actionId === 'launch') claimTemplateOpen(installationId)
       if (!changesBuildEnv(actionId)) return
       search.forget(installationId)
       await process.onBuildAction(installationId)
     },
     after(installationId, actionId) {
-      if (actionId === 'launch') dropTemplateOpen(installationId)
       if (changesBuildEnv(actionId)) search.forget(installationId)
       onBuildActionEnd()
     }
@@ -188,6 +158,7 @@ export function registerTemplateSearchHandlers({
     timer.unref?.()
   })
 
+  ipcMain.handle('template-search:config', () => getConfig())
   ipcMain.handle('template-search:availability', () => process.availability())
   ipcMain.handle('template-search:prepare', () => process.prepare())
   ipcMain.handle('template-search:download', () => process.download())
@@ -202,37 +173,6 @@ export function registerTemplateSearchHandlers({
       } catch (err) {
         console.warn('[template-search] search failed:', (err as Error).message)
         return { kind: 'failed' }
-      }
-    }
-  )
-
-  ipcMain.handle(
-    'template-search:open',
-    async (
-      _event,
-      installationId: unknown,
-      templateId: unknown,
-      rawOptions: unknown
-    ): Promise<OpenTemplateOutcome> => {
-      if (typeof installationId !== 'string' || !installationId) return 'refused'
-      if (!isWorkflowTemplateOpenTarget(templateId)) return 'refused'
-      const installation = await getInstallation(installationId)
-      if (!installation || !isLocalInstallation(installation)) return 'refused'
-      if (!opensInAWindow(installation.launchMode) || isBuildBusy(installationId)) {
-        return 'refused'
-      }
-      const openOpts = parseOpenOptionsArg(rawOptions)
-      const session = _runningSessions.get(installationId)
-      if (!session) {
-        return queueTemplateOpen(installationId, templateId, openOpts) ? 'launch' : 'refused'
-      }
-      const entry = session.mode === 'window' ? buildWindow(installationId) : null
-      if (!entry) return 'refused'
-      try {
-        const deeplink = buildTemplateDeeplink(entry.comfyUrl, templateId, openOpts)
-        return (await navigatorFor(entry).open(deeplink)) === 'loaded' ? 'opened' : 'refused'
-      } catch {
-        return 'refused'
       }
     }
   )

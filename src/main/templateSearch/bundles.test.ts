@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TemplateSearchAvailability } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import {
   Unreachable,
@@ -272,8 +272,10 @@ describe('lean C2 flat files[] bundle downloader', () => {
       onAvailability: (a) => availabilities.push(a)
     })
 
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     await store.download({ trigger: 'bar' })
     expect(availabilities.at(-1)).toEqual({ kind: 'unavailable', reason: 'offline' })
+    expect(warn).toHaveBeenCalledWith('[template-search] bundle download failed:', 'ENOTFOUND')
     expect(await store.newest()).toBeNull()
 
     mode = 'corrupt_bytes'
@@ -290,6 +292,7 @@ describe('lean C2 flat files[] bundle downloader', () => {
     await store.download({ trigger: 'retry' })
     expect(availabilities.at(-1)).toEqual({ kind: 'unavailable', reason: 'bundle_corrupt' })
     expect(await store.newest()).toBeNull()
+    warn.mockRestore()
   })
 
   it('does not promote an unverified bundle when sidecar check is deferred while builds are busy, and promotes with zero re-transfers once ready', async () => {
@@ -335,5 +338,55 @@ describe('lean C2 flat files[] bundle downloader', () => {
       version: 'v1-snap-deferred',
       snapshotId: 'snap-deferred'
     })
+  })
+
+  it('downloads blobs immediately without supports() and preserves active running bundle dir across background update_check until prune()', async () => {
+    const payloadsBySha = new Map<string, Buffer>([
+      [sha256Hex(WEIGHTS_BYTES), WEIGHTS_BYTES],
+      [sha256Hex(TOKENIZER_BYTES), TOKENIZER_BYTES],
+      [sha256Hex(BANK_V1_BYTES), BANK_V1_BYTES],
+      [sha256Hex(BANK_V2_BYTES), BANK_V2_BYTES]
+    ])
+
+    let activeVersion: string | null = null
+    const promoted: string[] = []
+    let currentManifest = makeManifestJson('snap-win-1', BANK_V1_BYTES)
+
+    const store = createBundleStore({
+      root: tempRoot,
+      base: () => 'https://cloud.comfy.org',
+      fetchManifest: async () => ({
+        kind: 'ok',
+        body: JSON.stringify(currentManifest),
+        etag: `"${currentManifest.snapshot_id}"`,
+        snapshotId: currentManifest.snapshot_id
+      }),
+      transfer: async (file) => {
+        await fs.promises.writeFile(file.tempPath, payloadsBySha.get(file.sha256)!)
+        return { ok: true }
+      },
+      check: async () => 'ok',
+      activeBundleVersion: () => activeVersion,
+      onBundlePromoted: (v) => promoted.push(v),
+      onAvailability: () => {}
+    })
+
+    await store.download({ trigger: 'launch' })
+    expect((await store.newest())?.version).toBe('v1-snap-win-1')
+
+    activeVersion = 'v1-snap-win-1'
+    currentManifest = makeManifestJson('snap-win-2', BANK_V2_BYTES)
+    await store.download({ quietly: true, trigger: 'update_check' })
+
+    expect(promoted).toEqual(['v1-snap-win-1', 'v1-snap-win-2'])
+    expect((await store.newest())?.version).toBe('v1-snap-win-2')
+    expect(fs.existsSync(path.join(tempRoot, 'bundles', 'v1-snap-win-1', 'weights.bin'))).toBe(true)
+    expect(fs.existsSync(path.join(tempRoot, 'blobs', sha256Hex(BANK_V1_BYTES)))).toBe(true)
+
+    activeVersion = null
+    await store.prune()
+    expect(fs.existsSync(path.join(tempRoot, 'bundles', 'v1-snap-win-1'))).toBe(false)
+    expect(fs.existsSync(path.join(tempRoot, 'blobs', sha256Hex(BANK_V1_BYTES)))).toBe(false)
+    expect(fs.existsSync(path.join(tempRoot, 'bundles', 'v1-snap-win-2', 'weights.bin'))).toBe(true)
   })
 })

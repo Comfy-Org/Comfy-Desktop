@@ -11,7 +11,9 @@ import {
   type TemplateSearchInput,
   type TemplateSearchItemHit,
   type TemplateSearchOfferReason,
+  type TemplateSearchOpenMode,
   type TemplateSearchResult,
+  type TemplateSearchShowMoreRelated,
   type TemplateSearchSurface,
   type TemplateSearchWorkflowHit
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
@@ -22,7 +24,7 @@ import { asRecord } from './json'
 
 export const RESULT_LIMIT = 24
 export const ALSO_TRY_LIMIT = 4
-const LOOKUP_FIT_CEILING = 0.6
+const MAX_MODEL_LOOKUP_TOKENS = 4
 
 const ANSWERS = new Set<TemplateSearchAnswer>([
   'templates',
@@ -335,12 +337,15 @@ function resolveWorkflowHit(
     : undefined
   const needsDownload =
     !partner && (missingCount !== undefined ? missingCount > 0 : tags.has('needs_download'))
+  const wireDownloadBytes = bytesOf(raw.download_bytes)
   const diskGb = numOrNull(raw.disk_gb)
-  const downloadBytes = needsDownload
-    ? (bytesOf(raw.download_bytes) ??
-      workflow.downloadBytes ??
-      (diskGb !== null && diskGb > 0 ? Math.round(diskGb * 1024 ** 3) : null))
-    : null
+  const catalogDownloadBytes =
+    workflow.downloadBytes ??
+    (diskGb !== null && diskGb > 0 ? Math.round(diskGb * 1024 ** 3) : null)
+  const downloadBytes =
+    !partner && missingCount !== 0 ? (wireDownloadBytes ?? catalogDownloadBytes) : null
+  const downloadSizeEstimated =
+    downloadBytes !== null && (wireDownloadBytes === null || !needsDownload)
 
   const buildLabel = templateName ? ctx.buildTemplates?.labels.get(templateName) : undefined
   const isAppMode =
@@ -385,6 +390,7 @@ function resolveWorkflowHit(
     recVramGb: hardwareSpec?.recVramGb ?? numOrNull(raw.rec_vram_gb),
     minRamGb: hardwareSpec?.minRamGb ?? numOrNull(raw.min_ram_gb),
     downloadBytes,
+    ...(downloadBytes !== null && { downloadSizeEstimated }),
     needs: inputsFromHit(raw.inputs, tags, workflow.inputKinds),
     badges: collectBadges({
       partner,
@@ -431,15 +437,24 @@ function answerOf(value: unknown): TemplateSearchAnswer {
     : 'nothing_fits'
 }
 
-function isModelLookup(answer: TemplateSearchAnswer, ranked: RankedHit[]): boolean {
+function isShortModelLookupQuery(query: string | null | undefined): boolean {
+  if (typeof query !== 'string') return false
+  const trimmed = query.trim()
+  if (!trimmed) return false
+  const tokens = trimmed.split(/\s+/u).filter(Boolean)
+  return tokens.length > 0 && tokens.length <= MAX_MODEL_LOOKUP_TOKENS
+}
+
+function isModelLookup(
+  answer: TemplateSearchAnswer,
+  ranked: RankedHit[],
+  query: string | null | undefined
+): boolean {
+  if (!isShortModelLookupQuery(query)) return false
   const scored = ranked.filter(({ why }) => !why.has('name_match'))
   if (answer !== 'templates' || scored.length === 0) return false
   if (scored.some(({ why }) => why.has('near_match'))) return false
-  const lead = scored[0]!.hit.fit
-  return (
-    (lead !== null && lead < LOOKUP_FIT_CEILING) ||
-    scored.every(({ why }) => why.has('named_model'))
-  )
+  return scored.every(({ why }) => why.has('named_model'))
 }
 
 function asLookupCard<T extends TemplateSearchItemHit>(hit: T): T {
@@ -485,12 +500,15 @@ export function parseSearchReply(
   body: unknown,
   ctx: CatalogResolutionContext,
   options?: {
+    query?: string
     surface?: TemplateSearchSurface
     filterMode?: TemplateSearchFilterMode
     partnersShown?: boolean
     partnerSwitch?: boolean
     availability?: TemplateSearchAvailability
     bundleVersion?: string | null
+    templateOpenMode?: TemplateSearchOpenMode
+    showMoreRelated?: TemplateSearchShowMoreRelated
   }
 ): TemplateSearchResult | null {
   const reply = asRecord(body)
@@ -529,15 +547,21 @@ export function parseSearchReply(
   const answer: TemplateSearchAnswer =
     rawAnswer === 'templates' && ranked.length === 0 ? 'nothing_fits' : rawAnswer
 
-  const lookup = isModelLookup(answer, ranked)
+  const lookup = isModelLookup(answer, ranked, options?.query ?? optString(reply.query))
   const split = lookup
     ? { results: ranked.map(({ hit }) => asLookupCard(hit)), alsoTry: [] }
     : splitAlsoTry(ranked)
 
-  const alsoTry =
+  const rawAlsoTry =
     split.alsoTry.length > 0
       ? split.alsoTry
       : fallbackRanked.slice(0, ALSO_TRY_LIMIT).map(({ hit }) => hit)
+
+  const stripFallbackScores =
+    answer === 'agent' || answer !== 'templates' || split.results.length === 0
+  const alsoTry = rawAlsoTry.map((hit) =>
+    stripFallbackScores ? asLookupCard(hit) : { ...hit, best: false }
+  )
 
   const offerAgent =
     reply.offer_agent === true ||
@@ -580,6 +604,8 @@ export function parseSearchReply(
     matchedRegion,
     shownIds: buildShownIds([...split.results, ...alsoTry]),
     partnerSwitch: options?.partnerSwitch ?? false,
-    partnersShown
+    partnersShown,
+    ...(options?.templateOpenMode && { templateOpenMode: options.templateOpenMode }),
+    ...(options?.showMoreRelated && { showMoreRelated: options.showMoreRelated })
   }
 }

@@ -119,4 +119,86 @@ describe('createSearchService flag gating, idle trim/stop, and Windows unlock', 
     expect(stopped).toBe(2)
     expect(availabilities.at(-1)).toEqual({ kind: 'waiting_for_build' })
   })
+
+  it('waits for an in-flight search before stopping an outdated bundle worker and pruning its bundle dir', async () => {
+    let stoppedV1 = 0
+    const pruned = vi.fn(async () => {})
+    let currentNewest: LocalBundle = {
+      dir: '/cache/bundles/v1-snap-1',
+      version: 'v1-snap-1',
+      snapshotId: 'snap-1',
+      modelVersion: 'v1'
+    }
+    let finishPost: (() => void) | null = null
+
+    const sidecarV1: RunningSidecar = {
+      ready: fakeReady(),
+      exited: new Promise<void>(() => {}),
+      stop: async () => {
+        stoppedV1++
+      }
+    }
+    const sidecarV2: RunningSidecar = {
+      ready: { ...fakeReady(), catalogSnapshotId: 'snap-2' },
+      exited: new Promise<void>(() => {}),
+      stop: async () => {}
+    }
+
+    const start = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: true, sidecar: sidecarV1 })
+      .mockResolvedValueOnce({ ok: true, sidecar: sidecarV2 })
+
+    const service = createSearchService({
+      pyz: () => '/lib/fta-sidecar.pyz',
+      isFlagEnabled: async () => true,
+      cacheDir: '/cache/search',
+      pythons: async () => [{ installationId: 'inst-1', python: '/venv/bin/python3' }],
+      isBusy: () => false,
+      bundles: {
+        newest: async () => currentNewest,
+        discard: async () => {},
+        prepare: async () => ({ kind: 'ready' }),
+        prune: pruned
+      },
+      start,
+      post: async () => {
+        await new Promise<void>((resolve) => {
+          finishPost = resolve
+        })
+        return { answer: 'templates', results: [] }
+      },
+      onAvailability: () => {}
+    })
+
+    const inFlight = service.search(() => ({ query: 'flux' }))
+    await vi.waitFor(() => expect(finishPost).not.toBeNull())
+    expect(service.activeBundleVersion()).toBe('v1-snap-1')
+
+    currentNewest = {
+      dir: '/cache/bundles/v1-snap-2',
+      version: 'v1-snap-2',
+      snapshotId: 'snap-2',
+      modelVersion: 'v1'
+    }
+    service.onBundlePromoted('v1-snap-2')
+    expect(stoppedV1).toBe(0)
+    expect(pruned).not.toHaveBeenCalled()
+
+    finishPost!()
+    const firstAns = await inFlight
+    expect(firstAns.kind).toBe('answer')
+    await vi.waitFor(() => expect(stoppedV1).toBe(1))
+    expect(pruned).toHaveBeenCalledOnce()
+
+    finishPost = null
+    const secondSearch = service.search(() => ({ query: 'wan' }))
+    await vi.waitFor(() => expect(finishPost).not.toBeNull())
+    finishPost!()
+    const secondAns = await secondSearch
+    expect(secondAns.kind).toBe('answer')
+    if (secondAns.kind === 'answer') {
+      expect(secondAns.snapshotId).toBe('snap-2')
+    }
+  })
 })

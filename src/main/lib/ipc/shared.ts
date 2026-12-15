@@ -70,7 +70,9 @@ import {
   checkAmdDriver,
   selectPrimaryGpu,
   vendorMatches,
-  getWindowsGpuDriverVersions
+  getWindowsGpuDriverVersions,
+  querySystemGpus,
+  normalizeLinuxDiscreteVramMb
 } from '../gpu'
 import { detectDesktopInstall } from '../desktopDetect'
 import { performLocalMigration, stageLocalSnapshot } from '../localMigration'
@@ -208,6 +210,8 @@ export {
   selectPrimaryGpu,
   vendorMatches,
   getWindowsGpuDriverVersions,
+  querySystemGpus,
+  normalizeLinuxDiscreteVramMb,
   detectDesktopInstall,
   performLocalMigration,
   stageLocalSnapshot,

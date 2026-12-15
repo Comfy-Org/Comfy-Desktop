@@ -21,6 +21,7 @@ import type {
   TemplateSearchAvailability,
   TemplateSearchBadgeId,
   TemplateSearchCandidate,
+  TemplateSearchConfig,
   TemplateSearchEngine,
   TemplateSearchEventName,
   TemplateSearchFallbackReason,
@@ -34,10 +35,12 @@ import type {
   TemplateSearchLegalAction,
   TemplateSearchMetrics,
   TemplateSearchOfferReason,
+  TemplateSearchOpenMode,
   TemplateSearchQueryOptions,
   TemplateSearchResponse,
   TemplateSearchResult,
   TemplateSearchSessionOutcome,
+  TemplateSearchShowMoreRelated,
   TemplateSearchSurface,
   TemplateSearchUnavailableReason,
   TemplateSearchWorkflowHit
@@ -55,6 +58,7 @@ export type {
   TemplateSearchAvailability,
   TemplateSearchBadgeId,
   TemplateSearchCandidate,
+  TemplateSearchConfig,
   TemplateSearchEngine,
   TemplateSearchEventName,
   TemplateSearchFallbackReason,
@@ -68,10 +72,12 @@ export type {
   TemplateSearchLegalAction,
   TemplateSearchMetrics,
   TemplateSearchOfferReason,
+  TemplateSearchOpenMode,
   TemplateSearchQueryOptions,
   TemplateSearchResponse,
   TemplateSearchResult,
   TemplateSearchSessionOutcome,
+  TemplateSearchShowMoreRelated,
   TemplateSearchSurface,
   TemplateSearchUnavailableReason,
   TemplateSearchWorkflowHit
@@ -201,10 +207,12 @@ export interface DevPlatformCloudBuildDetails {
   updateChecked: boolean
   pendingUpdate?: DevPlatformCloudBuildPendingUpdate
   comfyuiVersion?: string
+  comfyuiCommit?: string
   torchVersion?: string
   cudaVersion?: string
   pythonVersion?: string
   spendCredits7d?: number
+  canReadSpend?: boolean
   deployment: DevPlatformCloudBuildDeploymentSettings
   update?: DevPlatformCloudBuildUpdate
 }
@@ -422,7 +430,15 @@ export interface AppOpenSearchAttribution {
   searchArm?: 'control' | 'treatment'
   searchEngine?: string
   openSource?: string
+  position?: number
   rank?: number
+  resourceUid?: string
+  templateId?: string
+  recordType?: 'app' | 'workflow'
+  fromPage?: string
+  inputMethod?: string
+  resultsToPickMs?: number
+  sessionMs?: number
 }
 
 export interface ShowAppPageOptions {
@@ -567,6 +583,7 @@ export interface CatalogWorkflowLaunchOptions {
 }
 
 export interface TemplateSearchElectronApi {
+  getTemplateSearchConfig(): Promise<TemplateSearchConfig>
   getTemplateSearchAvailability(): Promise<TemplateSearchAvailability>
   prepareTemplateSearch(): Promise<TemplateSearchAvailability>
   downloadTemplateSearch(): Promise<TemplateSearchAvailability>
@@ -577,11 +594,6 @@ export interface TemplateSearchElectronApi {
     query: string,
     options?: TemplateSearchQueryOptions | string | null
   ): Promise<TemplateSearchResponse>
-  openTemplateInBuild(
-    installationId: string,
-    templateId: string,
-    options?: OpenTemplateOptions
-  ): Promise<OpenTemplateOutcome>
 }
 
 export type CatalogWorkflowLaunch =
@@ -1750,6 +1762,7 @@ export interface ElectronApi {
     workspaceId: string,
     options?: CatalogWorkflowLaunchOptions
   ): Promise<CatalogWorkflowLaunch>
+  getTemplateSearchConfig?(): Promise<TemplateSearchConfig>
   getTemplateSearchAvailability?(): Promise<TemplateSearchAvailability>
   prepareTemplateSearch?(): Promise<TemplateSearchAvailability>
   downloadTemplateSearch?(): Promise<TemplateSearchAvailability>

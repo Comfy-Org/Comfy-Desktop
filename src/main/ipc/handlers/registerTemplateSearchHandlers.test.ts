@@ -20,7 +20,6 @@ const ipcState = vi.hoisted(() => {
         for (const fn of listeners.get(event) ?? []) fn(...args)
       }
     },
-    runningSessions: new Map<string, { mode: string }>(),
     capturedEvents: [] as { name: string; props: Record<string, unknown> }[]
   }
 })
@@ -44,20 +43,6 @@ vi.mock('electron', () => ({
   }
 }))
 
-vi.mock('../../installations', () => ({
-  get: vi.fn(async (id: string) =>
-    id === 'local-1' ? { id: 'local-1', sourceId: 'standalone', launchMode: 'window' } : null
-  )
-}))
-
-vi.mock('../../host/registry', () => ({
-  getEntryByInstallationId: vi.fn(() => null)
-}))
-
-vi.mock('../../host/buildNavigator', () => ({
-  navigatorFor: vi.fn()
-}))
-
 vi.mock('../../lib/ipc/broadcast', () => ({
   _broadcastToRenderer: vi.fn()
 }))
@@ -70,7 +55,6 @@ vi.mock('../../lib/ipc/sessionActions', () => ({
 }))
 
 vi.mock('../../lib/ipc/shared', () => ({
-  _runningSessions: ipcState.runningSessions,
   _operationAborts: new Map(),
   _hasActiveLaunch: () => false,
   sessionLifecycleEvents: ipcState.lifecycle,
@@ -99,7 +83,6 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
     ipcState.handlers.clear()
     ipcState.cancelHooks.clear()
     ipcState.observer = null
-    ipcState.runningSessions.clear()
     ipcState.capturedEvents.length = 0
   })
 
@@ -107,7 +90,7 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
     vi.useRealTimers()
   })
 
-  it('registers all template-search:* channels, refuses app:* in open, and never mutes control-arm telemetry', async () => {
+  it('registers template-search:* channels including config, omits dead template-search:open, and never mutes control-arm telemetry', async () => {
     const processMock = {
       search: vi.fn(),
       prepare: vi.fn(async () => ({ kind: 'off' as const })),
@@ -142,6 +125,7 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
           shownIds: [],
           partnerSwitch: false,
           partnersShown: true,
+          templateOpenMode: 'direct_no_download' as const,
           echoed: query
         }
       })),
@@ -153,6 +137,11 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
       terminalEnvOf: () => null,
       settled: Promise.resolve(),
       isFlagEnabled: async () => false,
+      getConfig: async () => ({
+        enabled: true,
+        templateOpenMode: 'confirm_download_size',
+        showMoreRelated: 'hidden'
+      }),
       process: processMock,
       search: searchMock
     })
@@ -177,6 +166,15 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
     await vi.advanceTimersByTimeAsync(STARTUP_SETTLE_MS + 50)
     expect(processMock.downloadInBackground).toHaveBeenCalledWith('launch')
 
+    const configHandler = ipcState.handlers.get('template-search:config')!
+    expect(await configHandler({})).toEqual({
+      enabled: true,
+      templateOpenMode: 'confirm_download_size',
+      showMoreRelated: 'hidden'
+    })
+
+    expect(ipcState.handlers.has('template-search:open')).toBe(false)
+
     const availHandler = ipcState.handlers.get('template-search:availability')!
     expect(await availHandler({})).toEqual({ kind: 'off' })
 
@@ -190,12 +188,6 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
       surface: 'desktop_explore'
     })
     expect((res as { kind: string }).kind).toBe('result')
-
-    const openHandler = ipcState.handlers.get('template-search:open')!
-    expect(await openHandler({}, 'local-1', 'app:remove-background', undefined)).toBe('refused')
-    expect(await openHandler({}, 'local-1', 'image_rmbg_birefnet', { searchId: 's-1' })).toBe(
-      'launch'
-    )
 
     await ipcState.observer?.before('local-1', 'update-comfyui')
     expect(processMock.onBuildAction).toHaveBeenCalledWith('local-1')

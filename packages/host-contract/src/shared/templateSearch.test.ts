@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_TEMPLATE_SEARCH_OPEN_MODE,
+  DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED,
   TEMPLATE_SEARCH_EVENTS,
   TEMPLATE_SEARCH_FLAG_KEY,
   buildShownIds,
@@ -8,6 +10,8 @@ import {
   isWorkflowSearchHit,
   opensInAWindow,
   parseCatalogHardware,
+  parseTemplateSearchOpenMode,
+  parseTemplateSearchShowMoreRelated,
   shownIdForSearchHit,
   type TemplateSearchAgentCreateHit,
   type TemplateSearchAppHit,
@@ -169,5 +173,22 @@ describe('templateSearch shared host contract', () => {
     expect(opensInAWindow('window')).toBe(true)
     expect(opensInAWindow('browser')).toBe(false)
     expect(opensInAWindow('headless')).toBe(false)
+  })
+
+  it('validates PostHog templateOpenMode variants and default mode', () => {
+    expect(DEFAULT_TEMPLATE_SEARCH_OPEN_MODE).toBe('direct_no_download')
+    expect(parseTemplateSearchOpenMode('direct_no_download')).toBe('direct_no_download')
+    expect(parseTemplateSearchOpenMode('confirm_download_size')).toBe('confirm_download_size')
+    expect(parseTemplateSearchOpenMode('options_sidebar')).toBe('options_sidebar')
+    expect(parseTemplateSearchOpenMode('  CONFIRM_DOWNLOAD_SIZE ')).toBe('confirm_download_size')
+    expect(parseTemplateSearchOpenMode('unknown_mode')).toBeNull()
+    expect(parseTemplateSearchOpenMode(123)).toBeNull()
+
+    expect(DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED).toBe('collapsed')
+    expect(parseTemplateSearchShowMoreRelated('visible')).toBe('visible')
+    expect(parseTemplateSearchShowMoreRelated('collapsed')).toBe('collapsed')
+    expect(parseTemplateSearchShowMoreRelated('hidden')).toBe('hidden')
+    expect(parseTemplateSearchShowMoreRelated(' HIDDEN ')).toBe('hidden')
+    expect(parseTemplateSearchShowMoreRelated('invalid')).toBeNull()
   })
 })

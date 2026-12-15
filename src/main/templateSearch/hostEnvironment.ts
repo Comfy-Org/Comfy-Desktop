@@ -12,6 +12,8 @@ export const APPLE_SILICON_UNIFIED_MEMORY_RATIO = 0.75
 
 const HARDWARE_PROBE_WAIT_MS = 1500
 const WINDOWS_32_BIT_FIELD_MB = 4096
+const LINUX_PCIE_BAR_CEILING_MB = 1024
+const LINUX_PCIE_BAR_CEILING_GB = 1
 const HUGGING_FACE_COOKIE_URL = 'https://huggingface.co'
 const HF_AUTH_COOKIE_NAMES: ReadonlySet<string> = new Set(['token', 'hf-chat', 'logged_in'])
 
@@ -102,16 +104,25 @@ export function buildHardwareProfile(
   const model = typeof probed?.gpu_model === 'string' ? probed.gpu_model : null
   const mb = typeof probed?.gpu_vram_mb === 'number' ? probed.gpu_vram_mb : null
   const gb = typeof probed?.gpu_vram_gb === 'number' ? probed.gpu_vram_gb : null
+  const backend = backendFromVendor(probed?.gpu_vendor, platform, arch, noGpu)
 
   let vramGb: number | null = null
-  if (model && !isVirtualGpu(model) && mb && mb > 0 && gb && gb > 0) {
-    if (!(platform === 'win32' && fillsWindows32BitField(mb))) {
+  if (model && !isVirtualGpu(model) && ((mb !== null && mb > 0) || (gb !== null && gb > 0))) {
+    const winOverflow = platform === 'win32' && mb !== null && fillsWindows32BitField(mb)
+    const linuxNonNvidiaBar =
+      platform === 'linux' &&
+      backend !== 'cuda' &&
+      ((mb !== null && mb <= LINUX_PCIE_BAR_CEILING_MB) ||
+        (mb === null && gb !== null && gb <= LINUX_PCIE_BAR_CEILING_GB))
+    if (!winOverflow && !linuxNonNvidiaBar && gb !== null && gb > 0) {
       vramGb = roundGb(gb)
+    } else if (!winOverflow && !linuxNonNvidiaBar && mb !== null && mb > 0) {
+      vramGb = roundGb(mb / 1024)
     }
   }
 
   return {
-    backend: backendFromVendor(probed?.gpu_vendor, platform, arch, noGpu),
+    backend,
     vram_gb: vramGb,
     ram_gb: ramGb > 0 ? ramGb : null,
     unified_ram_gb: null,

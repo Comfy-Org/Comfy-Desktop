@@ -152,6 +152,7 @@ export function buildElectronApi(): ElectronApi & TemplateSearchElectronApi {
     catalogMachine: () => ipcRenderer.invoke('catalog:machine'),
     launchCatalogWorkflow: (id, target, workspaceId, options) =>
       ipcRenderer.invoke('catalog:launch-workflow', id, target, workspaceId, options),
+    getTemplateSearchConfig: () => ipcRenderer.invoke('template-search:config'),
     getTemplateSearchAvailability: () => ipcRenderer.invoke('template-search:availability'),
     prepareTemplateSearch: () => ipcRenderer.invoke('template-search:prepare'),
     downloadTemplateSearch: () => ipcRenderer.invoke('template-search:download'),
@@ -163,8 +164,6 @@ export function buildElectronApi(): ElectronApi & TemplateSearchElectronApi {
     },
     searchTemplates: (query, options) =>
       ipcRenderer.invoke('template-search:search', query, options),
-    openTemplateInBuild: (installationId, templateId, options) =>
-      ipcRenderer.invoke('template-search:open', installationId, templateId, options),
     downloadCatalogWorkflowFile: (id, build, workspaceId, file) =>
       ipcRenderer.invoke('catalog:download-workflow-file', id, build, workspaceId, file),
     cancelCatalogWorkflowFile: (id, build, file) =>

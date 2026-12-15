@@ -41,6 +41,8 @@ const MAX_CATALOG_PAGES = 100
 const MAX_HOME_CATALOG_PAGES = 3
 const TEMPLATE_INDEX_PATH = '/templates/index.json'
 const CATALOG_TEMPLATES_FULL_PATH = '/api/v1/catalog/templates?surface=local_templates&view=full'
+const CATALOG_CLOUD_TEMPLATES_FULL_PATH =
+  '/api/v1/catalog/templates?surface=cloud_templates&view=full'
 const WORKFLOW_FILE_KEYS = ['$.workflow_files[0].file', '$.workflow_versions[0].download'] as const
 const CATALOG_MEDIA_PATH_PREFIX = '/catalog-media/'
 const CATALOG_MEDIA_API_PATH_PREFIX = '/api/v1/catalog/media/'
@@ -153,6 +155,10 @@ function templateIndexUrl(): string {
 
 export function localTemplatesOverlayUrl(): string {
   return new URL(CATALOG_TEMPLATES_FULL_PATH, currentCatalogUrl()).toString()
+}
+
+export function cloudTemplatesOverlayUrl(): string {
+  return new URL(CATALOG_CLOUD_TEMPLATES_FULL_PATH, currentCatalogUrl()).toString()
 }
 
 const DESKTOP_CUSTOM_NODE_PACKAGES: ReadonlySet<string> = new Set([
@@ -1098,23 +1104,63 @@ export function savedCatalogWorkflows(locale: string): Promise<CatalogWorkflow[]
 }
 
 export function listedWorkflow(id: string): ResolvedWorkflow | undefined {
-  const overlay = cachedOverlay?.issuer === currentCatalogUrl() ? cachedOverlay : null
+  const issuer = currentCatalogUrl()
+  const overlay = cachedOverlay?.issuer === issuer ? cachedOverlay : null
+  const cloudOverlay = cachedCloudOverlay?.issuer === issuer ? cachedCloudOverlay : null
   const overlayById = overlay ? (overlay.byUid.get(id) ?? overlay.byName.get(id)) : undefined
-  if (overlayById?.searchVisibility === 'hidden') return undefined
+  const cloudById = cloudOverlay
+    ? (cloudOverlay.byUid.get(id) ?? cloudOverlay.byName.get(id))
+    : undefined
+  if (overlayById?.searchVisibility === 'hidden' || cloudById?.searchVisibility === 'hidden') {
+    return undefined
+  }
+  const eligibleLocal = Boolean(overlayById && isEligibleOverlayWorkflow(overlayById))
+  const eligibleCloud = Boolean(cloudById && isEligibleCloudOverlayWorkflow(cloudById))
   const direct = listedById.get(id)
   if (direct) {
     if (
       direct.templateName &&
-      overlay?.byName.get(direct.templateName)?.searchVisibility === 'hidden'
+      (overlay?.byName.get(direct.templateName)?.searchVisibility === 'hidden' ||
+        cloudOverlay?.byName.get(direct.templateName)?.searchVisibility === 'hidden')
     ) {
       return undefined
     }
+    const matchingCloud =
+      cloudById ?? (direct.templateName ? cloudOverlay?.byName.get(direct.templateName) : undefined)
+    if (matchingCloud && isEligibleCloudOverlayWorkflow(matchingCloud)) {
+      const nextGraphUrl = direct.editorGraphUrl ?? overlayEditorGraphUrl(matchingCloud.workflowUrl)
+      if (!direct.card.canOpenCloud && (nextGraphUrl !== null || direct.cloudPrompt !== null)) {
+        const upgraded: ResolvedWorkflow = {
+          ...direct,
+          editorGraphUrl: nextGraphUrl,
+          card: {
+            ...direct.card,
+            canOpenCloud: true
+          }
+        }
+        listedById.set(direct.card.id, upgraded)
+        return upgraded
+      }
+    }
     return direct
   }
-  if (!overlayById || !isEligibleOverlayWorkflow(overlayById)) return undefined
-  const resolved = overlayItemToResolvedWorkflow(overlayById)
-  listedById.set(resolved.card.id, resolved)
-  return resolved
+  if (eligibleLocal && overlayById) {
+    const resolved = overlayItemToResolvedWorkflow(overlayById, {
+      inLocal: true,
+      inCloud: eligibleCloud
+    })
+    listedById.set(resolved.card.id, resolved)
+    return resolved
+  }
+  if (eligibleCloud && cloudById) {
+    const resolved = overlayItemToResolvedWorkflow(cloudById, {
+      inLocal: false,
+      inCloud: true
+    })
+    listedById.set(resolved.card.id, resolved)
+    return resolved
+  }
+  return undefined
 }
 
 export function hubUrlForListedWorkflow(id: string): string | null {
@@ -1123,6 +1169,7 @@ export function hubUrlForListedWorkflow(id: string): string | null {
 
 export interface LocalTemplateOverlayItem {
   uid: string | null
+  slug: string | null
   templateName: string
   title: string | null
   description: string | null
@@ -1178,6 +1225,11 @@ export type OverlayFetchFn = (
 let cachedOverlay: LocalTemplatesOverlay | null = null
 let inFlightOverlay: { issuer: string; request: Promise<LocalTemplatesOverlay | null> } | null =
   null
+let cachedCloudOverlay: LocalTemplatesOverlay | null = null
+let inFlightCloudOverlay: {
+  issuer: string
+  request: Promise<LocalTemplatesOverlay | null>
+} | null = null
 
 function defaultOverlayFetch(
   url: string,
@@ -1256,6 +1308,7 @@ export function parseLocalTemplatesOverlay(
             : null
       const item: LocalTemplateOverlayItem = {
         uid,
+        slug: text(template.slug),
         templateName,
         title: text(template.title),
         description: text(template.description),
@@ -1368,6 +1421,57 @@ export async function readLocalTemplatesOverlay(options?: {
   return request
 }
 
+export async function readCloudTemplatesOverlay(options?: {
+  force?: boolean
+  fetchOverlay?: OverlayFetchFn
+  now?: number
+}): Promise<LocalTemplatesOverlay | null> {
+  const issuer = currentCatalogUrl()
+  const now = options?.now ?? Date.now()
+  const previous = cachedCloudOverlay?.issuer === issuer ? cachedCloudOverlay : null
+  if (!options?.force && previous && now - previous.loadedAt < OVERLAY_TTL_MS) {
+    return previous
+  }
+  if (!options?.force && inFlightCloudOverlay?.issuer === issuer) {
+    return inFlightCloudOverlay.request
+  }
+  const fetchOverlay = options?.fetchOverlay ?? defaultOverlayFetch
+  const url = cloudTemplatesOverlayUrl()
+  const headers: Record<string, string> = {}
+  if (previous?.etag) headers['if-none-match'] = previous.etag
+  const request = withinTimeout(async (signal) => {
+    const response = await fetchOverlay(url, { headers, signal })
+    if (response.status === 304 && previous) {
+      const refreshed: LocalTemplatesOverlay = {
+        ...previous,
+        snapshotId: response.snapshotId ?? previous.snapshotId,
+        etag: response.etag ?? previous.etag,
+        loadedAt: now
+      }
+      cachedCloudOverlay = refreshed
+      return refreshed
+    }
+    if (response.status !== 200) return previous
+    const parsed = parseLocalTemplatesOverlay(JSON.parse(response.body), {
+      issuer,
+      snapshotId: response.snapshotId,
+      etag: response.etag,
+      loadedAt: now
+    })
+    if (parsed) {
+      cachedCloudOverlay = parsed
+      rememberCloudOverlayWorkflows(parsed)
+    }
+    return parsed ?? previous
+  }, 'Catalog cloud templates overlay')
+    .catch(() => previous)
+    .finally(() => {
+      if (inFlightCloudOverlay?.request === request) inFlightCloudOverlay = null
+    })
+  inFlightCloudOverlay = { issuer, request }
+  return request
+}
+
 function allowsDesktopDistribution(distributions: readonly string[] | null): boolean {
   if (!distributions || distributions.length === 0) return true
   return distributions.some((dist) => {
@@ -1376,35 +1480,83 @@ function allowsDesktopDistribution(distributions: readonly string[] | null): boo
   })
 }
 
+function allowsCloudDistribution(distributions: readonly string[] | null): boolean {
+  if (!distributions || distributions.length === 0) return true
+  return distributions.some((dist) => dist.toLowerCase() === 'cloud')
+}
+
 export function applyLocalTemplatesOverlay(
   cards: readonly CatalogWorkflow[],
-  overlay: LocalTemplatesOverlay | null
+  overlay: LocalTemplatesOverlay | null,
+  cloudOverlay: LocalTemplatesOverlay | null = null
 ): CatalogWorkflow[] {
-  if (!overlay) return [...cards]
+  if (!overlay && !cloudOverlay) return [...cards]
   const out: CatalogWorkflow[] = []
   for (const card of cards) {
-    const entry =
-      overlay.byUid.get(card.id) ??
-      (card.templateName ? overlay.byName.get(card.templateName) : undefined)
-    if (!entry) {
-      if (!overlay.migrated || !card.templateName || card.canOpenCloud) {
-        out.push(card)
+    const localEntry = overlay
+      ? (overlay.byUid.get(card.id) ??
+        (card.templateName ? overlay.byName.get(card.templateName) : undefined))
+      : undefined
+    const cloudEntry = cloudOverlay
+      ? (cloudOverlay.byUid.get(card.id) ??
+        (card.templateName ? cloudOverlay.byName.get(card.templateName) : undefined))
+      : undefined
+    if (localEntry?.searchVisibility === 'hidden' || cloudEntry?.searchVisibility === 'hidden') {
+      continue
+    }
+    const inCloud = Boolean(cloudEntry && isEligibleCloudOverlayWorkflow(cloudEntry))
+    const canOpenCloud =
+      card.canOpenCloud ||
+      (inCloud && (card.canOpenLocal || overlayEditorGraphUrl(cloudEntry?.workflowUrl) !== null))
+    if (!localEntry) {
+      if (!overlay || !overlay.migrated || !card.templateName || canOpenCloud) {
+        const metaEntry = inCloud ? cloudEntry : undefined
+        out.push({
+          ...card,
+          canOpenCloud,
+          ...(metaEntry?.templateName &&
+            !card.templateName && { templateName: metaEntry.templateName }),
+          ...(metaEntry?.templateKind !== undefined &&
+            metaEntry.templateKind !== null && { templateKind: metaEntry.templateKind }),
+          ...(metaEntry?.searchVisibility !== undefined &&
+            metaEntry.searchVisibility !== null && {
+              searchVisibility: metaEntry.searchVisibility
+            }),
+          ...(metaEntry?.taskCategory !== undefined &&
+            metaEntry.taskCategory !== null && { taskCategory: metaEntry.taskCategory }),
+          ...(metaEntry && metaEntry.aliases.length > 0 && { aliases: metaEntry.aliases }),
+          ...(metaEntry &&
+            metaEntry.sampleSearches.length > 0 && { sampleSearches: metaEntry.sampleSearches }),
+          ...(metaEntry?.requiresHfAuth !== undefined &&
+            metaEntry.requiresHfAuth !== null && { requiresHfAuth: metaEntry.requiresHfAuth }),
+          ...(metaEntry?.reliabilityDemoted !== undefined &&
+            metaEntry.reliabilityDemoted !== null && {
+              reliabilityDemoted: metaEntry.reliabilityDemoted
+            }),
+          ...(metaEntry?.hardware !== undefined &&
+            metaEntry.hardware !== null && { hardware: metaEntry.hardware })
+        })
       }
       continue
     }
-    if (entry.searchVisibility === 'hidden') continue
-    if (!allowsDesktopDistribution(entry.includeOnDistributions)) continue
+    if (!allowsDesktopDistribution(localEntry.includeOnDistributions) && !canOpenCloud) continue
     out.push({
       ...card,
-      ...(entry.templateName && !card.templateName && { templateName: entry.templateName }),
-      ...(entry.templateKind !== null && { templateKind: entry.templateKind }),
-      ...(entry.searchVisibility !== null && { searchVisibility: entry.searchVisibility }),
-      ...(entry.taskCategory !== null && { taskCategory: entry.taskCategory }),
-      ...(entry.aliases.length > 0 && { aliases: entry.aliases }),
-      ...(entry.sampleSearches.length > 0 && { sampleSearches: entry.sampleSearches }),
-      ...(entry.requiresHfAuth !== null && { requiresHfAuth: entry.requiresHfAuth }),
-      ...(entry.reliabilityDemoted !== null && { reliabilityDemoted: entry.reliabilityDemoted }),
-      ...(entry.hardware !== null && { hardware: entry.hardware })
+      canOpenCloud,
+      ...(localEntry.templateName &&
+        !card.templateName && { templateName: localEntry.templateName }),
+      ...(localEntry.templateKind !== null && { templateKind: localEntry.templateKind }),
+      ...(localEntry.searchVisibility !== null && {
+        searchVisibility: localEntry.searchVisibility
+      }),
+      ...(localEntry.taskCategory !== null && { taskCategory: localEntry.taskCategory }),
+      ...(localEntry.aliases.length > 0 && { aliases: localEntry.aliases }),
+      ...(localEntry.sampleSearches.length > 0 && { sampleSearches: localEntry.sampleSearches }),
+      ...(localEntry.requiresHfAuth !== null && { requiresHfAuth: localEntry.requiresHfAuth }),
+      ...(localEntry.reliabilityDemoted !== null && {
+        reliabilityDemoted: localEntry.reliabilityDemoted
+      }),
+      ...(localEntry.hardware !== null && { hardware: localEntry.hardware })
     })
   }
   return out
@@ -1429,10 +1581,32 @@ function isEligibleOverlayWorkflow(entry: LocalTemplateOverlayItem): boolean {
   )
 }
 
-function overlayItemToResolvedWorkflow(entry: LocalTemplateOverlayItem): ResolvedWorkflow {
+function isEligibleCloudOverlayWorkflow(entry: LocalTemplateOverlayItem): boolean {
+  return (
+    entry.searchVisibility !== 'hidden' && allowsCloudDistribution(entry.includeOnDistributions)
+  )
+}
+
+function overlaySlugForName(templateName: string): string {
+  return templateName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+function overlayItemToResolvedWorkflow(
+  entry: LocalTemplateOverlayItem,
+  options?: { inLocal?: boolean; inCloud?: boolean }
+): ResolvedWorkflow {
+  const inLocal = options?.inLocal ?? true
+  const inCloud = options?.inCloud ?? false
   const id = entry.uid ?? entry.templateName
+  const fallbackSlug = overlaySlugForName(entry.templateName)
   const hubUrl =
-    hubUrlFor(`${HUB_WORKFLOW_PATH_PREFIX}${encodeURIComponent(entry.templateName)}`) ??
+    hubUrlFor(entry.slug) ??
+    hubUrlFor(
+      `${HUB_WORKFLOW_PATH_PREFIX}${fallbackSlug || encodeURIComponent(entry.templateName)}`
+    ) ??
     `${HUB_ORIGIN}${HUB_WORKFLOW_PATH_PREFIX}${encodeURIComponent(entry.templateName)}`
   const editorGraphUrl = overlayEditorGraphUrl(entry.workflowUrl)
   const license: CatalogWorkflowLicense | null =
@@ -1441,7 +1615,8 @@ function overlayItemToResolvedWorkflow(entry: LocalTemplateOverlayItem): Resolve
       : entry.openSource === false || entry.tags.includes('API')
         ? 'partner'
         : null
-  const canOpenLocal = editorGraphUrl !== null
+  const canOpenLocal = inLocal && editorGraphUrl !== null
+  const canOpenCloud = (inCloud || license === 'partner') && editorGraphUrl !== null
   const card: CatalogWorkflow = {
     id,
     templateName: entry.templateName,
@@ -1461,7 +1636,7 @@ function overlayItemToResolvedWorkflow(entry: LocalTemplateOverlayItem): Resolve
     media: [],
     tutorialUrl: entry.tutorialUrl,
     canOpenLocal,
-    canOpenCloud: license === 'partner' && editorGraphUrl !== null,
+    canOpenCloud,
     ...(entry.makes !== null && { makes: entry.makes }),
     ...(entry.inputKinds !== null && { inputKinds: entry.inputKinds }),
     ...(entry.downloadBytes !== null && { downloadBytes: entry.downloadBytes }),
@@ -1493,6 +1668,7 @@ function overlayItemToResolvedWorkflow(entry: LocalTemplateOverlayItem): Resolve
 }
 
 function rememberOverlayWorkflows(overlay: LocalTemplatesOverlay): void {
+  const cloudOverlay = cachedCloudOverlay?.issuer === overlay.issuer ? cachedCloudOverlay : null
   for (const entry of overlay.byName.values()) {
     if (entry.searchVisibility === 'hidden') {
       if (entry.uid) listedById.delete(entry.uid)
@@ -1500,24 +1676,79 @@ function rememberOverlayWorkflows(overlay: LocalTemplatesOverlay): void {
       continue
     }
     if (!isEligibleOverlayWorkflow(entry)) continue
-    const resolved = overlayItemToResolvedWorkflow(entry)
+    const cloudMatch = cloudOverlay
+      ? ((entry.uid ? cloudOverlay.byUid.get(entry.uid) : undefined) ??
+        cloudOverlay.byName.get(entry.templateName))
+      : undefined
+    const inCloud = Boolean(cloudMatch && isEligibleCloudOverlayWorkflow(cloudMatch))
+    const resolved = overlayItemToResolvedWorkflow(entry, { inLocal: true, inCloud })
     const existing = listedById.get(resolved.card.id)
     if (!existing) {
       listedById.set(resolved.card.id, resolved)
       continue
     }
-    if (!existing.templateName || (!existing.editorGraphUrl && resolved.editorGraphUrl)) {
+    const nextGraphUrl = existing.editorGraphUrl ?? resolved.editorGraphUrl
+    const nextCanOpenLocal = existing.card.canOpenLocal || nextGraphUrl !== null
+    const nextCanOpenCloud = existing.card.canOpenCloud || resolved.card.canOpenCloud
+    if (
+      !existing.templateName ||
+      (!existing.editorGraphUrl && resolved.editorGraphUrl) ||
+      nextCanOpenLocal !== existing.card.canOpenLocal ||
+      nextCanOpenCloud !== existing.card.canOpenCloud
+    ) {
       listedById.set(resolved.card.id, {
         ...existing,
         templateName: existing.templateName ?? resolved.templateName,
-        editorGraphUrl: existing.editorGraphUrl ?? resolved.editorGraphUrl,
+        editorGraphUrl: nextGraphUrl,
         card: {
           ...existing.card,
           ...(resolved.templateName &&
             !existing.card.templateName && { templateName: resolved.templateName }),
-          canOpenLocal:
-            existing.card.canOpenLocal ||
-            (existing.editorGraphUrl ?? resolved.editorGraphUrl) !== null
+          canOpenLocal: nextCanOpenLocal,
+          canOpenCloud: nextCanOpenCloud
+        }
+      })
+    }
+  }
+}
+
+function rememberCloudOverlayWorkflows(cloudOverlay: LocalTemplatesOverlay): void {
+  const localOverlay = cachedOverlay?.issuer === cloudOverlay.issuer ? cachedOverlay : null
+  for (const entry of cloudOverlay.byName.values()) {
+    if (entry.searchVisibility === 'hidden') {
+      if (entry.uid) listedById.delete(entry.uid)
+      listedById.delete(entry.templateName)
+      continue
+    }
+    if (!isEligibleCloudOverlayWorkflow(entry)) continue
+    const localMatch = localOverlay
+      ? ((entry.uid ? localOverlay.byUid.get(entry.uid) : undefined) ??
+        localOverlay.byName.get(entry.templateName))
+      : undefined
+    const inLocal = Boolean(localMatch && isEligibleOverlayWorkflow(localMatch))
+    const resolved = overlayItemToResolvedWorkflow(entry, { inLocal, inCloud: true })
+    const existing = listedById.get(resolved.card.id)
+    if (!existing) {
+      listedById.set(resolved.card.id, resolved)
+      continue
+    }
+    const nextGraphUrl = existing.editorGraphUrl ?? resolved.editorGraphUrl
+    const nextCanOpenCloud =
+      existing.card.canOpenCloud || nextGraphUrl !== null || existing.cloudPrompt !== null
+    if (
+      !existing.templateName ||
+      (!existing.editorGraphUrl && resolved.editorGraphUrl) ||
+      nextCanOpenCloud !== existing.card.canOpenCloud
+    ) {
+      listedById.set(resolved.card.id, {
+        ...existing,
+        templateName: existing.templateName ?? resolved.templateName,
+        editorGraphUrl: nextGraphUrl,
+        card: {
+          ...existing.card,
+          ...(resolved.templateName &&
+            !existing.card.templateName && { templateName: resolved.templateName }),
+          canOpenCloud: nextCanOpenCloud
         }
       })
     }
@@ -1526,29 +1757,59 @@ function rememberOverlayWorkflows(overlay: LocalTemplatesOverlay): void {
 
 export function mergeSearchableCatalogWorkflows(
   cards: readonly CatalogWorkflow[],
-  overlay: LocalTemplatesOverlay | null
+  overlay: LocalTemplatesOverlay | null,
+  cloudOverlay: LocalTemplatesOverlay | null = null
 ): CatalogWorkflow[] {
-  const merged = applyLocalTemplatesOverlay(cards, overlay)
-  if (!overlay) return merged
-  rememberOverlayWorkflows(overlay)
+  const merged = applyLocalTemplatesOverlay(cards, overlay, cloudOverlay)
+  if (!overlay && !cloudOverlay) return merged
+  if (overlay) rememberOverlayWorkflows(overlay)
+  if (cloudOverlay) rememberCloudOverlayWorkflows(cloudOverlay)
   const seenIds = new Set(merged.map((card) => card.id))
   const seenNames = new Set(
     merged.flatMap((card) => (card.templateName ? [card.templateName] : []))
   )
-  for (const entry of overlay.byName.values()) {
-    if (!isEligibleOverlayWorkflow(entry)) continue
-    if ((entry.uid && seenIds.has(entry.uid)) || seenNames.has(entry.templateName)) continue
-    const { card } = overlayItemToResolvedWorkflow(entry)
-    seenIds.add(card.id)
-    seenNames.add(entry.templateName)
-    merged.push(card)
+  if (overlay) {
+    for (const entry of overlay.byName.values()) {
+      if (!isEligibleOverlayWorkflow(entry)) continue
+      if ((entry.uid && seenIds.has(entry.uid)) || seenNames.has(entry.templateName)) continue
+      const cloudMatch = cloudOverlay
+        ? ((entry.uid ? cloudOverlay.byUid.get(entry.uid) : undefined) ??
+          cloudOverlay.byName.get(entry.templateName))
+        : undefined
+      const inCloud = Boolean(cloudMatch && isEligibleCloudOverlayWorkflow(cloudMatch))
+      const resolved = overlayItemToResolvedWorkflow(entry, { inLocal: true, inCloud })
+      listedById.set(resolved.card.id, resolved)
+      seenIds.add(resolved.card.id)
+      seenNames.add(entry.templateName)
+      merged.push(resolved.card)
+    }
+  }
+  if (cloudOverlay) {
+    for (const entry of cloudOverlay.byName.values()) {
+      if (!isEligibleCloudOverlayWorkflow(entry)) continue
+      if ((entry.uid && seenIds.has(entry.uid)) || seenNames.has(entry.templateName)) continue
+      const localMatch = overlay
+        ? ((entry.uid ? overlay.byUid.get(entry.uid) : undefined) ??
+          overlay.byName.get(entry.templateName))
+        : undefined
+      const inLocal = Boolean(localMatch && isEligibleOverlayWorkflow(localMatch))
+      const resolved = overlayItemToResolvedWorkflow(entry, { inLocal, inCloud: true })
+      listedById.set(resolved.card.id, resolved)
+      seenIds.add(resolved.card.id)
+      seenNames.add(entry.templateName)
+      merged.push(resolved.card)
+    }
   }
   return merged
 }
 
 export function currentCatalogSnapshotId(): string | null {
   const issuer = currentCatalogUrl()
-  return cachedOverlay?.issuer === issuer ? cachedOverlay.snapshotId : null
+  if (cachedOverlay?.issuer === issuer && cachedOverlay.snapshotId) return cachedOverlay.snapshotId
+  if (cachedCloudOverlay?.issuer === issuer && cachedCloudOverlay.snapshotId) {
+    return cachedCloudOverlay.snapshotId
+  }
+  return null
 }
 
 export function _resetCatalogWorkflowsForTest(): void {
@@ -1562,4 +1823,6 @@ export function _resetCatalogWorkflowsForTest(): void {
   arrivingListeners.clear()
   cachedOverlay = null
   inFlightOverlay = null
+  cachedCloudOverlay = null
+  inFlightCloudOverlay = null
 }

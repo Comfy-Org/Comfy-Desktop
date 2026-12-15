@@ -5,8 +5,10 @@ import type {
   TemplateSearchFallbackReason,
   TemplateSearchFilterMode,
   TemplateSearchInput,
+  TemplateSearchOpenMode,
   TemplateSearchQueryOptions,
   TemplateSearchResponse,
+  TemplateSearchShowMoreRelated,
   TemplateSearchSurface
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { listSearchableApps } from '../apps/appsCatalog'
@@ -14,6 +16,7 @@ import {
   currentCatalogSnapshotId,
   listCatalogWorkflows,
   mergeSearchableCatalogWorkflows,
+  readCloudTemplatesOverlay,
   readLocalTemplatesOverlay,
   savedCatalogWorkflows
 } from '../catalog/workflows'
@@ -27,6 +30,7 @@ import { readSearchHostEnvironment, type SearchHostEnvironment } from './hostEnv
 import { runLexicalFallbackSearch } from './lexicalFallback'
 import { parseSearchReply, searchRequest, type CatalogResolutionContext } from './searchApi'
 import type { SearchProcess } from './searchProcess'
+import { getTemplateSearchConfig } from './templateSearchFlag'
 
 const TEMPLATES_TTL_MS = 60_000
 
@@ -45,6 +49,8 @@ export interface DesktopSearchOptions {
   isLocalInstallation: (installation: InstallationRecord) => boolean
   terminalEnvOf: (installation: InstallationRecord) => TerminalEnv | null
   isFlagEnabled: () => Promise<boolean>
+  getOpenMode?: () => Promise<TemplateSearchOpenMode>
+  getShowMoreRelated?: () => Promise<TemplateSearchShowMoreRelated>
   partnersOn: () => boolean
   catalog?: Partial<DesktopSearchCatalogSource>
   readTemplates?: typeof readBuildTemplates
@@ -118,13 +124,14 @@ function fallbackReasonOf(availability: TemplateSearchAvailability): TemplateSea
 async function defaultLoadWorkflows(
   locale: string
 ): Promise<{ workflows: CatalogWorkflow[]; snapshotId: string | null }> {
-  const [baseWorkflows, overlay] = await Promise.all([
+  const [baseWorkflows, localOverlay, cloudOverlay] = await Promise.all([
     listCatalogWorkflows(locale).catch(async () => (await savedCatalogWorkflows(locale)) ?? []),
-    readLocalTemplatesOverlay().catch(() => null)
+    readLocalTemplatesOverlay().catch(() => null),
+    readCloudTemplatesOverlay().catch(() => null)
   ])
   return {
-    workflows: mergeSearchableCatalogWorkflows(baseWorkflows, overlay),
-    snapshotId: overlay?.snapshotId ?? currentCatalogSnapshotId()
+    workflows: mergeSearchableCatalogWorkflows(baseWorkflows, localOverlay, cloudOverlay),
+    snapshotId: localOverlay?.snapshotId ?? cloudOverlay?.snapshotId ?? currentCatalogSnapshotId()
   }
 }
 
@@ -133,6 +140,8 @@ export function createDesktopSearch({
   isLocalInstallation,
   terminalEnvOf,
   isFlagEnabled,
+  getOpenMode = async () => (await getTemplateSearchConfig()).templateOpenMode,
+  getShowMoreRelated = async () => (await getTemplateSearchConfig()).showMoreRelated,
   partnersOn,
   catalog,
   readTemplates = readBuildTemplates,
@@ -202,8 +211,18 @@ export function createDesktopSearch({
   ): Promise<TemplateSearchResponse> {
     const startedAt = now()
     const opts = normalizeQueryOptions(rawOptions, partnersOn())
-    const [flagEnabled, workflowPayload, apps, hostEnv, buildTemplates] = await Promise.all([
+    const [
+      flagEnabled,
+      templateOpenMode,
+      showMoreRelated,
+      workflowPayload,
+      apps,
+      hostEnv,
+      buildTemplates
+    ] = await Promise.all([
       isFlagEnabled(),
+      getOpenMode().catch((): TemplateSearchOpenMode => 'direct_no_download'),
+      getShowMoreRelated().catch((): TemplateSearchShowMoreRelated => 'collapsed'),
       loadWorkflows(currentLocale()),
       loadApps(),
       loadHostEnv(),
@@ -224,7 +243,9 @@ export function createDesktopSearch({
         searchArm: 'control',
         searchEngine: 'legacy_client',
         degradedReason: 'flag_off',
-        availability: { kind: 'off' }
+        availability: { kind: 'off' },
+        templateOpenMode,
+        showMoreRelated
       })
       return {
         kind: 'result',
@@ -270,7 +291,9 @@ export function createDesktopSearch({
         searchArm: 'treatment',
         searchEngine: 'lexical_fallback',
         degradedReason,
-        availability: fallbackAvailability
+        availability: fallbackAvailability,
+        templateOpenMode,
+        showMoreRelated
       })
       return {
         kind: 'result',
@@ -287,11 +310,14 @@ export function createDesktopSearch({
       sidecarOutcome.snapshotId ?? workflowPayload.snapshotId
     )
     const parsed = parseSearchReply(sidecarOutcome.body, ctx, {
+      query,
       surface: opts.surface,
       filterMode: opts.filterMode,
       partnersShown: opts.partnersShown,
       partnerSwitch: sidecarOutcome.partnerSwitch,
       bundleVersion: sidecarOutcome.bundleVersion,
+      templateOpenMode,
+      showMoreRelated,
       availability: {
         kind: 'ready',
         snapshotId: sidecarOutcome.snapshotId ?? workflowPayload.snapshotId,
@@ -312,7 +338,9 @@ export function createDesktopSearch({
         searchArm: 'treatment',
         searchEngine: 'lexical_fallback',
         degradedReason: 'failed',
-        availability: { kind: 'lexical_fallback', reason: 'failed' }
+        availability: { kind: 'lexical_fallback', reason: 'failed' },
+        templateOpenMode,
+        showMoreRelated
       })
       return {
         kind: 'result',

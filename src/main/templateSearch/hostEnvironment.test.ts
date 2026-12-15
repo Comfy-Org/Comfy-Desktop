@@ -100,6 +100,36 @@ describe('hostEnvironment hardware & auth context', () => {
       { platform: 'win32', arch: 'x64', systemRamGb: 64 }
     )
     expect(winOverflow.vram_gb).toBeNull()
+
+    const linuxAmdSmallBar256 = buildHardwareProfile(
+      {
+        gpu_vendor: 'amd',
+        gpu_model: 'AMD Radeon RX 7900 XTX',
+        gpu_vram_mb: 256,
+        gpu_vram_gb: 0
+      },
+      { platform: 'linux', arch: 'x64', systemRamGb: 64 }
+    )
+    expect(linuxAmdSmallBar256.backend).toBe('rocm')
+    expect(linuxAmdSmallBar256.vram_gb).toBeNull()
+
+    const linuxAmdSmallBar512 = buildHardwareProfile(
+      {
+        gpu_vendor: 'amd',
+        gpu_model: 'AMD Radeon RX 7800 XT',
+        gpu_vram_mb: 512,
+        gpu_vram_gb: 1
+      },
+      { platform: 'linux', arch: 'x64', systemRamGb: 32 }
+    )
+    expect(linuxAmdSmallBar512.backend).toBe('rocm')
+    expect(linuxAmdSmallBar512.vram_gb).toBeNull()
+    expect(
+      evaluateHardwareFit(
+        { minVramGb: 12, recVramGb: 16, provenance: 'measured' },
+        linuxAmdSmallBar512
+      )
+    ).toBe('ok')
   })
 
   it('reads HuggingFace cookie auth and Cloud sign-in status with zero network requests', async () => {

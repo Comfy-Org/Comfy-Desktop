@@ -44,6 +44,21 @@ export type TemplateSearchFilterMode = 'all' | 'apps' | 'workflows'
 
 export type TemplateSearchSurface = 'desktop_home' | 'desktop_explore'
 
+export type TemplateSearchOpenMode =
+  'direct_no_download' | 'confirm_download_size' | 'options_sidebar'
+
+export const DEFAULT_TEMPLATE_SEARCH_OPEN_MODE: TemplateSearchOpenMode = 'direct_no_download'
+
+export type TemplateSearchShowMoreRelated = 'visible' | 'collapsed' | 'hidden'
+
+export const DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED: TemplateSearchShowMoreRelated = 'collapsed'
+
+export interface TemplateSearchConfig {
+  enabled: boolean
+  templateOpenMode: TemplateSearchOpenMode
+  showMoreRelated: TemplateSearchShowMoreRelated
+}
+
 export type TemplateSearchArm = 'treatment' | 'control'
 
 export type TemplateSearchEngine = 'semantic_v1' | 'lexical_fallback' | 'legacy_client'
@@ -111,6 +126,7 @@ interface TemplateSearchBaseItemHit {
   recVramGb: number | null
   minRamGb: number | null
   downloadBytes: number | null
+  downloadSizeEstimated?: boolean
   needs: TemplateSearchInput[]
   badges: TemplateSearchBadgeId[]
   fit: number | null
@@ -178,6 +194,8 @@ export interface TemplateSearchResult {
   shownIds: string[]
   partnerSwitch: boolean
   partnersShown: boolean
+  templateOpenMode?: TemplateSearchOpenMode
+  showMoreRelated?: TemplateSearchShowMoreRelated
 }
 
 export interface TemplateSearchMetrics {
@@ -207,6 +225,30 @@ export type OpenTemplateOutcome = 'opened' | 'launch' | 'refused'
 
 export function opensInAWindow(launchMode: unknown): boolean {
   return (launchMode ?? 'window') === 'window'
+}
+
+export function parseTemplateSearchOpenMode(raw: unknown): TemplateSearchOpenMode | null {
+  if (typeof raw !== 'string') return null
+  const normalized = raw.trim().toLowerCase()
+  if (
+    normalized === 'direct_no_download' ||
+    normalized === 'confirm_download_size' ||
+    normalized === 'options_sidebar'
+  ) {
+    return normalized
+  }
+  return null
+}
+
+export function parseTemplateSearchShowMoreRelated(
+  raw: unknown
+): TemplateSearchShowMoreRelated | null {
+  if (typeof raw !== 'string') return null
+  const normalized = raw.trim().toLowerCase()
+  if (normalized === 'visible' || normalized === 'collapsed' || normalized === 'hidden') {
+    return normalized
+  }
+  return null
 }
 
 export function isWorkflowSearchHit(hit: TemplateSearchHit): hit is TemplateSearchWorkflowHit {
