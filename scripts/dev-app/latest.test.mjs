@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { checkout, checkoutPlatform, install, linkShell, prepareDesktop } from './latest.mjs'
+import {
+  checkout,
+  checkoutPlatform,
+  install,
+  linkShell,
+  prepareDesktop,
+  sameRepository
+} from './latest.mjs'
 
 let root
 let source
@@ -145,4 +152,13 @@ it('reinstalls after a failed update even if the lockfile reverts', () => {
   commit('package.json', '{}')
   install(source, run)
   expect(run).toHaveBeenCalledTimes(3)
+})
+
+it('accepts both GitHub transports only for the same repository', () => {
+  const ssh = 'git@github.com:Comfy-Org/platform.git'
+  const https = 'https://github.com/Comfy-Org/platform.git'
+  expect(sameRepository(ssh, https)).toBe(true)
+  expect(sameRepository(https, ssh)).toBe(true)
+  expect(sameRepository(ssh, 'https://github.com/other/platform.git')).toBe(false)
+  expect(sameRepository(https, 'git@other.com:Comfy-Org/platform.git')).toBe(false)
 })

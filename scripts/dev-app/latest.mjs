@@ -22,6 +22,11 @@ function git(cwd, ...args) {
   }).trim()
 }
 
+export function sameRepository(current, requested) {
+  const canonical = (url) => url.replace(/^git@github\.com:/, 'https://github.com/')
+  return canonical(current) === canonical(requested)
+}
+
 export function checkout(root, name, url) {
   const cwd = join(root, name)
   if (!existsSync(cwd)) {
@@ -30,7 +35,7 @@ export function checkout(root, name, url) {
   } else {
     if (
       !existsSync(join(cwd, '.git')) ||
-      git(cwd, 'config', '--get', 'remote.origin.url') !== url ||
+      !sameRepository(git(cwd, 'config', '--get', 'remote.origin.url'), url) ||
       git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD') !== 'HEAD' ||
       git(cwd, 'status', '--porcelain')
     ) {
@@ -38,7 +43,7 @@ export function checkout(root, name, url) {
         `Expected a clean detached checkout of ${url} in ${cwd}. Move it aside and retry.`
       )
     }
-    git(cwd, 'fetch', '--depth=1', 'origin', 'main')
+    git(cwd, 'fetch', '--depth=1', url, 'refs/heads/main')
     git(cwd, 'switch', '--detach', 'FETCH_HEAD')
   }
   console.log(name, git(cwd, 'rev-parse', '--short', 'HEAD'))
