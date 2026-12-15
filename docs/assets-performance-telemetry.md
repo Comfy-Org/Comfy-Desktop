@@ -27,6 +27,9 @@ Each `comfy.desktop.comfyui.boot_started`, `boot_completed`, and `boot_failed` e
   because Core could not open an asset database migrated by a newer ComfyUI, else 0. Such a
   launch sends `boot_started` with `assets_enabled` true and then false under one `boot_id`, and
   ends in the false cohort. Count it in the cohort of its final attempt, or filter on this field.
+- `db_lock_retry_count`: 1 when Desktop stopped a ComfyUI from the same installation that was
+  still holding its database after a Desktop update (started before the old Desktop quit for the
+  update, at most 15 minutes ago) and launched again, else 0.
 - `session_kind`: `performance_test` for a launch from File → Performance Tests, else `normal`.
   Filter Performance Test runs out of (or into) rollout metrics on this. The same field is on
   `comfyui.exited`, `comfyui.boot_log`, `session.instance_started`, and the execution, hardware

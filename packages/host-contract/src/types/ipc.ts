@@ -133,10 +133,12 @@ export interface DevPlatformCloudBuildDetails {
   updateChecked: boolean
   pendingUpdate?: DevPlatformCloudBuildPendingUpdate
   comfyuiVersion?: string
+  comfyuiCommit?: string
   torchVersion?: string
   cudaVersion?: string
   pythonVersion?: string
   spendCredits7d?: number
+  canReadSpend?: boolean
   deployment: DevPlatformCloudBuildDeploymentSettings
   update?: DevPlatformCloudBuildUpdate
 }
@@ -1586,6 +1588,7 @@ export interface ElectronApi {
   closeHostWindow(): Promise<boolean>
   returnToDashboard(): Promise<boolean>
   closeCurrentPanel(): void
+  setNativeDialogOpen(open: boolean): void
   signalOverlayReady(): void
   navigatePanel(page: DashboardPage): void
   openPageInNewWindow(page: NewWindowDashboardPage): void

@@ -1,4 +1,6 @@
 import { app } from 'electron'
+import { COMFY_BRIDGE_CALLERS } from '../lib/ipc/comfyBridge'
+import { showsInstallSite } from './installSite'
 import * as ipc from '../lib/ipc'
 import { getAppVersion } from '../lib/ipc'
 import { attachSessionDownloadHandler } from '../lib/comfyDownloadManager'
@@ -21,7 +23,7 @@ import { refreshStaffFlagTargeting } from '../lib/staffFlagTargeting'
 import { noteCloudEntered } from '../lib/cloudEntry'
 import { cloudReloadUrl } from '../lib/cloudWorkspace'
 import { noteCanvasRendered } from '../lib/canvasEntry'
-import { forwardDatadogError } from '../lib/processErrorHandlers'
+import { claimRenderCrashReporting, forwardDatadogError } from '../lib/processErrorHandlers'
 import { recordInstanceSurface } from '../lib/lastSession'
 import {
   activateFirebaseAuthReporter,
@@ -34,11 +36,13 @@ import {
   dropInstallationIndex,
   indexInstallationId,
   isInstallHost,
+  openOrFocusHomeHostWindow,
   setLastFocusedInstallationId
 } from './registry'
 import type { ComfyWindowEntry, ZoomResetSource } from './registry'
 import { navigatorFor } from './buildNavigator'
 import { createUserAttention } from './userAttention'
+import { isFirstUseLockdownMode } from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
 import { reconcileCloudViewSession } from '../auth/cloudViewSession'
 
 const APP_VERSION = getAppVersion()
@@ -187,15 +191,24 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   const onDidNavigate = (): void => userAttention.setNeeded(false)
   comfyContents.on('did-navigate', onDidNavigate)
   const onIpcMessage = (
-    _event: Electron.IpcMainEvent,
+    event: Electron.IpcMainEvent,
     channel: string,
     ...args: unknown[]
   ): void => {
+    if (
+      channel !== 'desktop2-theme-report' &&
+      channel !== 'desktop2-attention-needed' &&
+      channel !== 'desktop2-show-home'
+    )
+      return
+    if (!COMFY_BRIDGE_CALLERS[channel](event)) return
     if (channel === 'desktop2-theme-report') {
       const { bg } = (args[0] || {}) as { bg?: string; text?: string }
       if (bg) applyComfyTheme(bg)
     } else if (channel === 'desktop2-attention-needed') {
       userAttention.setNeeded(args[0] === true)
+    } else {
+      if (!isFirstUseLockdownMode(entry.firstUseMode)) openOrFocusHomeHostWindow('home')
     }
   }
   comfyContents.on('ipc-message', onIpcMessage)
@@ -300,6 +313,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
     `})()`
 
   const onDomReady = (): void => {
+    if (!showsInstallSite(entry, comfyContents.getURL())) return
     comfyContents.executeJavaScript(COMFY_THEME_OBSERVER_JS).catch(() => {})
     comfyContents.executeJavaScript(getModelDownloadContentScript()).catch(() => {})
     if (isLocal && hasRunGate(installationId)) {
@@ -424,9 +438,23 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
       }
     })
     userAttention.setNeeded(false)
-    navigator.refresh()
+    if (navigator.reloadAfterCrash() === 'gave-up') reportCrashReloadsStopped(details)
+  }
+  const reportCrashReloadsStopped = (details: Electron.RenderProcessGoneDetails): void => {
+    forwardDatadogError({
+      source: 'comfy-window-crash-reloads-stopped',
+      message: 'Comfy window stopped reloading after repeated renderer crashes',
+      level: 'critical',
+      context: {
+        origin: 'main-process',
+        installationId: entry.installationId ?? '(detached)',
+        reason: details.reason,
+        exitCode: details.exitCode
+      }
+    })
   }
   comfyContents.on('render-process-gone', onRenderProcessGone)
+  const releaseRenderCrashReporting = claimRenderCrashReporting(comfyContents)
 
   attachSessionDownloadHandler(comfyContents.session)
 
@@ -446,6 +474,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
       comfyContents.off('dom-ready', onDomReady)
       comfyContents.off('did-fail-load', onDidFailLoad)
       comfyContents.off('render-process-gone', onRenderProcessGone)
+      releaseRenderCrashReporting()
       comfyContents.off('before-input-event', onBeforeInputEvent)
       comfyContents.off('zoom-changed', onZoomChanged)
     }

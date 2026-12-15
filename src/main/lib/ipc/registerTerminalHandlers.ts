@@ -1,3 +1,4 @@
+import { handleBridge } from './comfyBridge'
 import { ipcMain } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 import { isLocalInstall } from '../../host/localInstall'
@@ -35,7 +36,7 @@ function resolveInstallationId(
 }
 
 export function registerTerminalHandlers(): void {
-  ipcMain.handle('desktop2-open-terminal-popout', async (event): Promise<void> => {
+  handleBridge('desktop2-open-terminal-popout', undefined, async (event): Promise<void> => {
     const entry = findEntryByComfySender(event.sender)
     if (!isLocalInstall(entry)) return
     await openTerminalPopout(entry.installationId)

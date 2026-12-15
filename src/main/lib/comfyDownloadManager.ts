@@ -6,7 +6,8 @@ import path from 'path'
 import { pathToFileURL } from 'url'
 import * as settings from '../settings'
 import * as installations from '../installations'
-import { findInstallationIdByComfySender } from '../host/registry'
+import { findEntryByComfySender, findInstallationIdByComfySender } from '../host/registry'
+import { showsInstallSite } from '../host/installSite'
 import { expectedPartitionFor } from '../host/partition'
 import { downloadSessionByName, downloadSessionName } from './huggingFaceSession'
 import { TEMP_DIR_NAME } from './models'
@@ -538,6 +539,13 @@ function discardTempFile(tempPath: string): void {
   } catch {}
 }
 
+function sendDownloadProgress(contents: Electron.WebContents, progress: DownloadProgress): void {
+  if (contents.isDestroyed()) return
+  const entry = findEntryByComfySender(contents)
+  if (entry && !showsInstallSite(entry, contents.getURL())) return
+  contents.send('desktop2-download-progress', progress)
+}
+
 function broadcastProgress(progress: DownloadProgress): void {
   const pending = progress.id !== undefined ? pendingDownloads.get(progress.id) : undefined
   if (pending) {
@@ -548,12 +556,10 @@ function broadcastProgress(progress: DownloadProgress): void {
     const target =
       pending.senderContents ||
       (pending.window && !pending.window.isDestroyed() ? pending.window.webContents : undefined)
-    if (target && !target.isDestroyed()) {
-      target.send('desktop2-download-progress', progress)
-    }
+    if (target) sendDownloadProgress(target, progress)
     for (const sub of pending.subscriberWindows) {
       if (!sub.isDestroyed()) {
-        sub.webContents.send('desktop2-download-progress', progress)
+        sendDownloadProgress(sub.webContents, progress)
       } else {
         pending.subscriberWindows.delete(sub)
       }
@@ -562,14 +568,14 @@ function broadcastProgress(progress: DownloadProgress): void {
       if (contents.isDestroyed()) {
         pending.subscriberContents.delete(contents)
       } else if (contents !== target) {
-        contents.send('desktop2-download-progress', progress)
+        sendDownloadProgress(contents, progress)
       }
     }
     for (const [contents, installationId] of pending.installationSubscribers ?? []) {
       if (contents.isDestroyed() || resolveSenderInstallationId(contents) !== installationId) {
         pending.installationSubscribers?.delete(contents)
       } else if (!reachesContentsDirectly(pending, contents, target)) {
-        contents.send('desktop2-download-progress', forNonOwnerView(progress))
+        sendDownloadProgress(contents, forNonOwnerView(progress))
       }
     }
   }
@@ -792,7 +798,7 @@ function joinModelJob(
     opts.window && !opts.window.isDestroyed() ? opts.window.webContents : undefined
   if (opts.window && opts.window !== existing.window && windowContents) {
     existing.subscriberWindows.add(opts.window)
-    windowContents.send('desktop2-download-progress', existing.lastProgress)
+    sendDownloadProgress(windowContents, existing.lastProgress)
   }
   const joiner = opts.senderContents
   if (
@@ -803,8 +809,8 @@ function joinModelJob(
   ) {
     const isOwner = joiner === existing.senderContents
     if (!isOwner) addInstallationSubscriber(existing, joiner, installationId)
-    joiner.send(
-      'desktop2-download-progress',
+    sendDownloadProgress(
+      joiner,
       isOwner ? existing.lastProgress : forNonOwnerView(existing.lastProgress)
     )
   }
@@ -1393,7 +1399,7 @@ function joinActiveAssetDownload(
   const joiner = senderContents ?? (win.isDestroyed() ? undefined : win.webContents)
   if (joiner && !joiner.isDestroyed()) {
     if (joiner !== existing.senderContents) existing.subscriberContents.add(joiner)
-    joiner.send('desktop2-download-progress', existing.lastProgress)
+    sendDownloadProgress(joiner, existing.lastProgress)
   }
   return existing
 }
