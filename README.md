@@ -186,7 +186,7 @@ Merge or close any open `bot/update-shell-ui` PR before starting. If one opens d
 3. Check the pin, lockfile and `.github/desktop-releases/1.4.0.json`. Merging that PR creates `release/1.4.0` at the merged commit and requests the `1.4.0-rc.1` version PR, even if `main` still reports `1.2.5`.
 4. Verify the version and base before merging the RC PR. Smoke-test the build before requesting a stable version on the same branch.
 
-If dispatch fails after branch creation, rerun the failed preparation job. It accepts an existing ref only at the same commit. If the branch has advanced, inspect the current version and open PRs before proceeding. Leave `prepared_sha` empty for manual Version Bump runs.
+If the RC request fails after branch creation, rerun the failed `cut` job in the **Prepare Desktop release** run triggered by the push to `main`. It reuses the branch only if it still points to the pin commit. A new manual run rejects an existing branch. If the branch has advanced, inspect the current version and open PRs before proceeding. Leave `prepared_sha` empty for manual Version Bump runs.
 
 **Legacy branch-first releases**
 
