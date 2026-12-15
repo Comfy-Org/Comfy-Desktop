@@ -36,7 +36,7 @@ function grantsCredits(status: Fields): boolean {
 function refillsAtOf(status: Fields): string | null {
   if (status['billing_status'] === 'paused') return null
   if (NO_REFILL_STATES.has(text(status['subscription_state']) ?? '')) return null
-  return text(status['next_credit_refill_at'])
+  return text(status['next_credit_refill_at']) ?? text(status['renewal_date'])
 }
 
 export function freeRunsOf(featuresBody: unknown): FreeRuns | null {
