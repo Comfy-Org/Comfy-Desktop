@@ -1,4 +1,8 @@
-import type { CreditBalanceState } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type {
+  CreditBalanceState,
+  CreditBreakdown
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { creditBreakdownOf } from '@comfyorg/desktop-host-contract/src/shared/creditBreakdown'
 import { CLOUD_CONFIG } from './config'
 
 export const CREDIT_BALANCE_MIN_INTERVAL_MS = 30_000
@@ -51,15 +55,32 @@ export class CreditBalance {
     return Date.now() - this.lastFetchAt >= CREDIT_BALANCE_MIN_INTERVAL_MS
   }
 
-  private async fetchCents(accessToken: string): Promise<number> {
-    const res = await fetch(`${CLOUD_CONFIG.apiBase}/billing/balance`, {
+  private async getBilling(path: string, accessToken: string): Promise<Response> {
+    const res = await fetch(`${CLOUD_CONFIG.apiBase}/billing/${path}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
       signal: AbortSignal.timeout(15_000)
     })
     if (res.status === 401) this.session.rejectAccessToken(accessToken)
-    const cents = res.ok ? balanceCentsOf(await res.json().catch(() => null)) : null
+    return res
+  }
+
+  private async readStatus(accessToken: string): Promise<unknown> {
+    const res = await this.getBilling('status', accessToken).catch(() => null)
+    return res?.ok ? res.json().catch(() => null) : null
+  }
+
+  private async fetchReady(
+    accessToken: string
+  ): Promise<{ cents: number; breakdown?: CreditBreakdown }> {
+    const [res, status] = await Promise.all([
+      this.getBilling('balance', accessToken),
+      this.readStatus(accessToken)
+    ])
+    const body: unknown = res.ok ? await res.json().catch(() => null) : null
+    const cents = balanceCentsOf(body)
     if (cents === null) throw new Error(`Credit balance unreadable: HTTP ${res.status}`)
-    return cents
+    const breakdown = creditBreakdownOf(body, status)
+    return breakdown ? { cents, breakdown } : { cents }
   }
 
   private async fetchOnce(): Promise<void> {
@@ -68,7 +89,7 @@ export class CreditBalance {
     try {
       const token = await this.session.getAccessToken()
       if (!token) throw new Error('No Cloud access token')
-      next = { status: 'ready', cents: await this.fetchCents(token) }
+      next = { status: 'ready', ...(await this.fetchReady(token)) }
     } catch {
       next = this.state.status === 'ready' ? null : { status: 'error' }
     }

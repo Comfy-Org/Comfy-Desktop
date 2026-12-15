@@ -5,6 +5,8 @@ import { CLOUD_CONFIG } from './config'
 import type { CreditBalanceState } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
+const statusMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
+const STATUS_URL = `${CLOUD_CONFIG.apiBase}/billing/status`
 
 function balanceReply(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status })
@@ -22,7 +24,11 @@ beforeEach(() => {
   vi.useFakeTimers()
   fetchMock.mockReset()
   fetchMock.mockImplementation(async () => balanceReply({ amount_micros: 500, currency: 'usd' }))
-  vi.stubGlobal('fetch', fetchMock)
+  statusMock.mockReset()
+  statusMock.mockImplementation(async () => balanceReply({}, 404))
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+    url === STATUS_URL ? statusMock(url, init) : fetchMock(url, init)
+  )
 })
 
 afterEach(() => {
@@ -179,5 +185,48 @@ describe('CreditBalance', () => {
 
     await expect(balance.refresh()).resolves.toEqual({ status: 'error' })
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it('sends the plan and top-up split along with the total when Cloud answers both', async () => {
+    fetchMock.mockResolvedValueOnce(
+      balanceReply({
+        amount_micros: 900,
+        prepaid_balance_micros: 300,
+        cloud_credit_balance_micros: 600
+      })
+    )
+    statusMock.mockResolvedValueOnce(
+      balanceReply({
+        subscription_tier: 'STANDARD',
+        subscription_state: 'active',
+        period_credit_grant: { state: 'amount', credits: 4200 },
+        next_credit_refill_at: '2027-01-07T00:00:00Z'
+      })
+    )
+    const { balance } = setup()
+
+    await expect(balance.refresh()).resolves.toEqual({
+      status: 'ready',
+      cents: 900,
+      breakdown: {
+        plan: {
+          tier: 'STANDARD',
+          cents: 600,
+          poolCredits: 4200,
+          refillsAt: '2027-01-07T00:00:00Z'
+        },
+        topUpCents: 300
+      }
+    })
+    expect(statusMock).toHaveBeenCalledExactlyOnceWith(
+      STATUS_URL,
+      expect.objectContaining({ headers: { Authorization: 'Bearer ws-token' } })
+    )
+  })
+
+  it('still shows the total when the plan status cannot be read', async () => {
+    statusMock.mockRejectedValueOnce(new TypeError('offline'))
+    const { balance } = setup()
+
+    await expect(balance.refresh()).resolves.toEqual({ status: 'ready', cents: 500 })
   })
 })
