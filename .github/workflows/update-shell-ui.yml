@@ -11,6 +11,7 @@ permissions:
 concurrency:
   group: update-shell-ui-dependency
   cancel-in-progress: false
+  queue: max
 
 jobs:
   bump:
@@ -54,12 +55,15 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
-      - name: Keep an open shell-ui PR on its reviewed candidate
+      - name: Wait for open shell-ui updates and release preparations
         id: pending
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
-          count=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=Comfy-Org:bot/update-shell-ui" --jq length)
+          set -o pipefail
+          count=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --paginate --slurp |
+            jq -r '[.[][] | select(.head.repo.id == .base.repo.id) | .head.ref |
+              select(. == "bot/update-shell-ui" or startswith("bot/prepare/release/"))] | length')
           echo "count=$count" >> "$GITHUB_OUTPUT"
 
       - name: Open shell-ui dependency PR
