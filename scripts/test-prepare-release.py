@@ -162,6 +162,43 @@ class PrepareTest(unittest.TestCase):
         self.execute(bump)
         self.assertEqual(json.loads(manifest.read_text())["version"], "1.4.0-rc.2")
 
+    def test_pin_creation_never_replaces_an_existing_bot_branch(self):
+        opened = step("desktop-shell-cut", "pin", "Open a new pin PR")
+        self.execute_git("init", "--bare", "remote.git")
+        self.execute_git("remote", "add", "origin", "remote.git")
+        self.execute_git("push", "origin", "HEAD:refs/heads/main")
+        self.env.update(TARGET="main", PREPARE="true", CUT=self.sha, VERSION="0.2.0",
+                        BRANCH="release/1.4.0", HEAD_BRANCH="bot/prepare/release/1.4.0", INTEGRITY="sha512-fixture")
+        script = """
+        gh() {
+          if [[ "$1" == auth ]]; then return 0; fi
+          [[ "$1 $2" == "pr create" ]] || exit 2
+          echo "https://example.org/org/desktop/pull/123"
+        }
+        """ + opened
+        for name in ("package.json", "pnpm-lock.yaml"):
+            (self.root / name).write_text("{}")
+        self.execute(script)
+        self.assertIn("number=123", (self.root / "output").read_text())
+        self.execute_git("checkout", "--detach", self.sha)
+        self.record.parent.mkdir(exist_ok=True, parents=True)
+        self.record.write_text("{}")
+        (self.root / "package.json").write_text('{"other":true}')
+        (self.root / "pnpm-lock.yaml").write_text("{}")
+        self.execute(script, False)
+        self.assertEqual((self.root / "output").read_text().count("number=123"), 1)
+
+    def test_rc_public_body_is_deterministic_and_excludes_internal_notes(self):
+        body = step("version-bump", "bump", "Build pull request body")
+        (self.root / "package.json").write_text('{"devDependencies":{"@comfyorg/shell-ui":"0.2.1"}}')
+        self.execute(body, AUTOMATED_SHA=self.sha, NEW_VERSION="1.4.0-rc.2", RUNNER_TEMP=str(self.root))
+        notes = (self.root / "version-bump-pr-body.md").read_text()
+        self.assertIn("Comfy Desktop 1.4.0-rc.2", notes)
+        self.assertIn("shell-ui 0.2.1", notes)
+        self.assertNotIn("Polish", notes)
+        self.assertNotIn(self.sha, notes)
+        self.execute(body, False, AUTOMATED_SHA=self.sha, NEW_VERSION="1.4.0", RUNNER_TEMP=str(self.root))
+
     def test_hotfix_preserves_existing_version_branch(self):
         push = step("version-bump", "bump", "Commit and push version bump branch")
         self.execute_git("config", "user.name", "Test")
@@ -170,7 +207,7 @@ class PrepareTest(unittest.TestCase):
         self.execute_git("remote", "add", "origin", "remote.git")
         self.execute_git("push", "origin", "HEAD:refs/heads/release/1.4.0")
         branch = "automation/version-bump/release-1.4.0/v1.4.0-rc.2"
-        self.env.update(PR_BRANCH=branch, NEW_VERSION="1.4.0-rc.2", HOTFIX_SHA=self.sha)
+        self.env.update(PREPARED_SHA="", PR_BRANCH=branch, NEW_VERSION="1.4.0-rc.2", HOTFIX_SHA=self.sha)
         manifest = self.root / "package.json"
         manifest.write_text("{}")
         self.execute_git("add", "package.json")

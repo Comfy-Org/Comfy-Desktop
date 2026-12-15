@@ -46,6 +46,12 @@ jobs:
           gh workflow run desktop-shell-approval.yml --repo Comfy-Org/platform --ref main -f branch="$BRANCH" -f cut="$GITHUB_SHA"
 
   pin:
+    outputs:
+      number: ${{ steps.opened.outputs.number }}
+      base: ${{ steps.opened.outputs.base }}
+      base_sha: ${{ steps.opened.outputs.base_sha }}
+      head: ${{ steps.opened.outputs.head }}
+      head_sha: ${{ steps.opened.outputs.head_sha }}
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -141,23 +147,51 @@ jobs:
           private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1
+      - name: Open a new pin PR
         if: steps.pin.outputs.changed == 'true'
-        with:
-          token: ${{ steps.app.outputs.token }}
-          base: ${{ env.TARGET }}
-          branch: bot/${{ inputs.prepare && 'prepare' || 'shell-ui' }}/${{ inputs.branch }}
-          reviewers: huang47
-          delete-branch: true
-          add-paths: |
-            package.json
-            pnpm-lock.yaml
-            ${{ inputs.prepare && '.github/desktop-releases/' || '' }}
-          commit-message: 'chore(deps): pin shell-ui ${{ inputs.version }} for ${{ inputs.branch }}'
-          title: 'chore(deps): pin shell-ui ${{ inputs.version }} for ${{ inputs.branch }}'
-          body: |
-            Pins the renderer for `${{ inputs.branch }}` (validated against `${{ inputs.cut }}`) to `@comfyorg/shell-ui@${{ inputs.version }}`.
+        id: opened
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          HEAD_BRANCH: bot/${{ inputs.prepare && 'prepare' || 'shell-ui' }}/${{ inputs.branch }}
+        run: |
+          set -euo pipefail
+          base=$(git rev-parse HEAD)
+          gh auth setup-git
+          git add package.json pnpm-lock.yaml
+          if [[ "$PREPARE" == true ]]; then
+            git add ".github/desktop-releases/${BRANCH#release/}.json"
+          fi
+          title="chore(deps): pin shell-ui $VERSION for $BRANCH"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "$title"
+          [[ "$(git ls-remote --exit-code origin "refs/heads/$TARGET" | cut -f1)" == "$base" ]]
+          git push --force-with-lease="refs/heads/$HEAD_BRANCH:" origin "HEAD:refs/heads/$HEAD_BRANCH"
+          url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$TARGET" --head "$HEAD_BRANCH" --reviewer huang47 \
+            --title "$title" --body "Pin @comfyorg/shell-ui $VERSION for $BRANCH. Verified npm integrity and lockfile against $INTEGRITY. Compatibility commit: $CUT.")
+          {
+            echo "number=${url##*/}"
+            echo "base=$TARGET"
+            echo "base_sha=$base"
+            echo "head=$HEAD_BRANCH"
+            echo "head_sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
 
-            ${{ inputs.prepare && 'Merging into main creates the release branch at this merge commit and requests an RC version PR.' || '' }}
-
-            Verified npm tarball and lockfile integrity: `${{ inputs.integrity }}`.
+  merge-pin:
+    needs: pin
+    if: >-
+      needs.pin.outputs.number != '' &&
+      ((inputs.prepare && needs.pin.outputs.base_sha == inputs.cut) ||
+       (!inputs.prepare && !endsWith(inputs.version, '.0')))
+    uses: ./.github/workflows/merge-release-pr.yml
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    secrets:
+      bot_key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+    with:
+      number: ${{ needs.pin.outputs.number }}
+      base: ${{ needs.pin.outputs.base }}
+      base_sha: ${{ needs.pin.outputs.base_sha }}
+      head: ${{ needs.pin.outputs.head }}
+      head_sha: ${{ needs.pin.outputs.head_sha }}
+      version: ${{ inputs.version }}

@@ -69,6 +69,7 @@ jobs:
         run: |
           python3 scripts/test-desktop-shell-cut.py
           python3 scripts/test-prepare-release.py
+          python3 scripts/test-merge-release-pr.py
 
       - name: Install Chromium for browser tests
         if: matrix.needs_browser
