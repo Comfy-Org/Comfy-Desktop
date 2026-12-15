@@ -74,7 +74,11 @@ export class CreditBalance {
       next = { status: 'ready', cents: await this.fetchCents(token) }
     } catch (error) {
       if (error instanceof BalanceRestrictedError) next = { status: 'restricted' }
-      else next = this.state.status === 'ready' ? null : { status: 'error' }
+      else
+        next =
+          this.state.status === 'ready' || this.state.status === 'restricted'
+            ? null
+            : { status: 'error' }
     }
     this.inFlight = null
     if (this.forceQueued) {

@@ -185,6 +185,17 @@ describe('CreditBalance', () => {
     expect(rejectAccessToken).not.toHaveBeenCalled()
   })
 
+  it('keeps the balance restricted when a later read fails for another reason', async () => {
+    const { balance } = setup()
+    fetchMock.mockResolvedValueOnce(balanceReply({ code: 'FORBIDDEN' }, 403))
+    await expect(balance.refresh()).resolves.toEqual({ status: 'restricted' })
+
+    vi.advanceTimersByTime(CREDIT_BALANCE_MIN_INTERVAL_MS)
+    fetchMock.mockResolvedValueOnce(balanceReply({}, 503))
+
+    await expect(balance.refresh()).resolves.toEqual({ status: 'restricted' })
+  })
+
   it('shows an error when Desktop has no Cloud token to read with', async () => {
     const { balance } = setup({ token: null })
 
