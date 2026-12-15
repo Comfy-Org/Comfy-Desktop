@@ -160,6 +160,7 @@ export class CloudSession {
   private loginAbort: AbortController | null = null
   private viewConsentOpen = false
   private returnedToAnchorHandler: (() => void) | null = null
+  private signedOutHandler: (() => void) | null = null
   private readonly revocations = new Revocations()
   private readonly retiredRefreshTokens = new Set<string>()
   private readonly reportedRefreshFailures = new Set<string>()
@@ -175,6 +176,10 @@ export class CloudSession {
 
   setReturnedToAnchorHandler(handler: () => void): void {
     this.returnedToAnchorHandler = handler
+  }
+
+  setSignedOutHandler(handler: () => void): void {
+    this.signedOutHandler = handler
   }
 
   login(): Promise<AuthStatus> {
@@ -315,7 +320,8 @@ export class CloudSession {
     if (!grant) return null
     if (isFresh(grant) || !grant.refreshToken) return grant.accessToken
     const subject = subjectOf(grant.accessToken)
-    await this.refreshGrant(grant)
+    const refreshed = await this.refreshGrant(grant)
+    if (refreshed === 'ended') return null
     return this.currentSubject() === subject ? (loadGrant()?.accessToken ?? null) : null
   }
 
@@ -332,7 +338,7 @@ export class CloudSession {
     if (!workspaceId || workspaceId === workspaceIdOf(grant.accessToken)) {
       if (isFresh(grant) || !grant.refreshToken) return grant.accessToken
       const refreshed = await this.refreshGrant(grant)
-      if (!unchanged()) return null
+      if (!unchanged() || refreshed === 'ended') return null
       if (refreshed === 'unavailable' && isExpired(grant)) return null
       return loadGrant()?.accessToken ?? null
     }
@@ -374,6 +380,7 @@ export class CloudSession {
   }
 
   private async rotateGrant(grant: AuthTokens, refreshToken: string): Promise<GrantRefresh> {
+    const generation = this.authGeneration
     try {
       const rotated = await refresh(refreshToken)
       this.reportedRefreshFailures.clear()
@@ -392,10 +399,21 @@ export class CloudSession {
     } catch (error) {
       const outcome = isDefinitiveRefreshRefusal(error) ? 'ended' : 'unavailable'
       this.reportRefreshFailure(outcome, error)
+      if (outcome === 'ended') this.endRefusedGrant(grant, refreshToken, generation)
       return outcome
     } finally {
       this.retiredRefreshTokens.delete(refreshToken)
     }
+  }
+
+  private endRefusedGrant(grant: AuthTokens, refreshToken: string, generation: number): void {
+    if (generation !== this.authGeneration || loadGrant()?.refreshToken !== refreshToken) return
+    if (this.switching || this.loginInFlight) {
+      endGrant(grant.accessToken)
+      return
+    }
+    this.logout('refresh_refused')
+    this.signedOutHandler?.()
   }
 
   private reportRefreshFailure(outcome: Exclude<GrantRefresh, 'refreshed'>, error: unknown): void {
@@ -673,7 +691,7 @@ export class CloudSession {
         const grant = loadGrant()
         if (grant?.accessToken !== rejectedAccessToken) return
         if (isExpired(grant) && grant.refreshToken) {
-          void this.signOutIfGrantEnded(grant, onSignedOut)
+          void this.refreshRejectedGrant(grant)
           return
         }
         this.logout('grant_rejected')
@@ -682,13 +700,8 @@ export class CloudSession {
     }
   }
 
-  private async signOutIfGrantEnded(grant: AuthTokens, onSignedOut?: () => void): Promise<void> {
-    const generation = this.authGeneration
+  private async refreshRejectedGrant(grant: AuthTokens): Promise<void> {
     const refreshed = await this.refreshGrant(grant)
     mainTelemetry.emit(EXPIRED_GRANT_REJECTED_EVENT, { refresh: refreshed })
-    if (refreshed !== 'ended' || generation !== this.authGeneration) return
-    if (loadGrant()?.accessToken !== grant.accessToken) return
-    this.logout('refresh_refused')
-    onSignedOut?.()
   }
 }

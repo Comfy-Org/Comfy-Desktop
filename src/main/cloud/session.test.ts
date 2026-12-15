@@ -366,12 +366,11 @@ describe('CloudSession access tokens', () => {
     await expect(new CloudSession().getAccessToken()).resolves.toBeNull()
   })
 
-  it('returns the stale grant token after a definitive refusal so the 401 ends the session', async () => {
-    const stale = grantOn('w1', { expiresAt: PAST })
-    saveGrant(stale)
+  it('returns no token for API calls once Cloud refuses the refresh', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
     mocked(refresh).mockRejectedValue(refreshRefused())
 
-    await expect(new CloudSession().getAccessToken()).resolves.toBe(stale.accessToken)
+    await expect(new CloudSession().getAccessToken()).resolves.toBeNull()
   })
 
   it('re-mints a minted token near expiry once for concurrent callers, with no browser', async () => {
@@ -2741,6 +2740,129 @@ describe('CloudSession workspace mint telemetry', () => {
   })
 })
 
+describe('CloudSession ends a grant Cloud refuses to refresh', () => {
+  const NEARLY_EXPIRED = Date.now() + 30_000
+
+  function signedOutSession(): { session: CloudSession; signedOut: ReturnType<typeof vi.fn> } {
+    const session = new CloudSession()
+    const signedOut = vi.fn()
+    session.setSignedOutHandler(signedOut)
+    return { session, signedOut }
+  }
+
+  it.each<[string, () => SignInFailure]>([
+    ['invalid_grant', () => refreshRefused('invalid_grant')],
+    ['invalid_client', () => refreshRefused('invalid_client')],
+    ['invalid_grant with 401', () => refreshRefused('invalid_grant', 401)]
+  ])(
+    'a %s refusal clears the vault, signs out once and never resends the token',
+    async (_name, failure) => {
+      const grant = grantOn('w1', { expiresAt: NEARLY_EXPIRED })
+      saveGrant(grant)
+      mocked(refresh).mockRejectedValue(failure())
+      const { session, signedOut } = signedOutSession()
+
+      await expect(session.getGrantAccessToken()).resolves.toBeNull()
+      await expect(session.getAccessToken()).resolves.toBeNull()
+      await expect(session.getGrantAccessToken()).resolves.toBeNull()
+
+      expect(refresh).toHaveBeenCalledExactlyOnceWith(grant.refreshToken)
+      expect(session.isSignedIn()).toBe(false)
+      expect(fs.existsSync(path.join(electronState.userData, 'comfy-cloud-auth.bin'))).toBe(false)
+      expect(signedOut).toHaveBeenCalledOnce()
+      expect(eventsNamed(SIGNED_OUT_EVENT)).toEqual([
+        { reason: 'refresh_refused', stored_session_removed: true }
+      ])
+      expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toHaveLength(1)
+    }
+  )
+
+  it('signs out once when concurrent callers share one refused refresh', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    mocked(refresh).mockRejectedValue(refreshRefused())
+    const { session, signedOut } = signedOutSession()
+
+    await expect(
+      Promise.all([session.getAccessToken(), session.getGrantAccessToken()])
+    ).resolves.toEqual([null, null])
+
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(signedOut).toHaveBeenCalledOnce()
+    expect(eventsNamed(SIGNED_OUT_EVENT)).toHaveLength(1)
+  })
+
+  it.each<[string, () => SignInFailure]>([
+    ['a timeout', () => refreshFailure('timeout')],
+    ['a network error', () => refreshFailure('network')],
+    ['a 500', () => refreshFailure('http', 500)],
+    ['a 503', () => refreshFailure('http', 503)]
+  ])('keeps the grant after %s', async (_name, failure) => {
+    const grant = grantOn('w1', { expiresAt: NEARLY_EXPIRED })
+    saveGrant(grant)
+    mocked(refresh).mockRejectedValue(failure())
+    const { session, signedOut } = signedOutSession()
+
+    await expect(session.getGrantAccessToken()).resolves.toBe(grant.accessToken)
+
+    expect(session.isSignedIn()).toBe(true)
+    expect(vaultOnDisk().grant).toEqual(grant)
+    expect(signedOut).not.toHaveBeenCalled()
+    expect(eventsNamed(SIGNED_OUT_EVENT)).toEqual([])
+  })
+
+  it('keeps a sign-in that completes while the refused refresh is out', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    let refuse: (reason: unknown) => void = () => {}
+    mocked(refresh).mockReturnValue(
+      new Promise<AuthTokens>((_resolve, reject) => {
+        refuse = reject
+      })
+    )
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    mocked(signIn).mockResolvedValue(signedInResult(fresh))
+    const { session, signedOut } = signedOutSession()
+
+    const request = session.getAccessToken()
+    await session.login()
+    refuse(refreshRefused())
+
+    await expect(request).resolves.toBeNull()
+    expect(vaultOnDisk().grant).toEqual(fresh)
+    expect(session.isSignedIn()).toBe(true)
+    expect(signedOut).not.toHaveBeenCalled()
+    expect(eventsNamed(SIGNED_OUT_EVENT)).toEqual([])
+  })
+
+  it('stops resending the refused token but keeps a sign-in that is still open', async () => {
+    const grant = grantOn('w1', { expiresAt: PAST })
+    saveGrant(grant)
+    const refusal = deferred<void>()
+    mocked(refresh).mockImplementation(async () => {
+      await refusal.promise
+      throw refreshRefused()
+    })
+    const signingIn = deferred<Awaited<ReturnType<typeof signIn>>>()
+    mocked(signIn).mockReturnValue(signingIn.promise)
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    const { session, signedOut } = signedOutSession()
+
+    const login = session.login()
+    const request = session.getAccessToken()
+    refusal.resolve()
+
+    await expect(request).resolves.toBeNull()
+    expect(vaultOnDisk().grant).toEqual({ accessToken: grant.accessToken, expiresAt: PAST })
+    await expect(session.getAccessToken()).resolves.toBe(grant.accessToken)
+    expect(refresh).toHaveBeenCalledOnce()
+
+    signingIn.resolve(signedInResult(fresh))
+    await login
+
+    expect(vaultOnDisk().grant).toEqual(fresh)
+    expect(signedOut).not.toHaveBeenCalled()
+  })
+})
+
 describe('CloudSession token provider', () => {
   it('logs out when the grant token is rejected', () => {
     const grant = grantOn('w1')
@@ -2787,8 +2909,9 @@ describe('CloudSession token provider', () => {
     mocked(refresh).mockRejectedValue(refreshRefused())
     const session = new CloudSession()
     const onSignedOut = vi.fn()
+    session.setSignedOutHandler(onSignedOut)
 
-    session.asTokenProvider(onSignedOut).onUnauthorized?.(grant.accessToken)
+    session.asTokenProvider(vi.fn()).onUnauthorized?.(grant.accessToken)
 
     await vi.waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce())
     expect(refresh).toHaveBeenCalledOnce()
@@ -2805,7 +2928,8 @@ describe('CloudSession token provider', () => {
     mocked(refresh).mockRejectedValue(refreshRefused())
     const session = new CloudSession()
     const onSignedOut = vi.fn()
-    const provider = session.asTokenProvider(onSignedOut)
+    session.setSignedOutHandler(onSignedOut)
+    const provider = session.asTokenProvider(vi.fn())
 
     provider.onUnauthorized?.(grant.accessToken)
     provider.onUnauthorized?.(grant.accessToken)
@@ -2836,6 +2960,7 @@ describe('CloudSession token provider', () => {
     const fresh = grantOn('w1', { revision: '-fresh' })
     const session = new CloudSession()
     const onSignedOut = vi.fn()
+    session.setSignedOutHandler(onSignedOut)
 
     session.asTokenProvider(onSignedOut).onUnauthorized?.(grant.accessToken)
     const login = session.login()
