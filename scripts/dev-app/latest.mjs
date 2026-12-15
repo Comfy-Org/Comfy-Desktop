@@ -5,15 +5,21 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   unlinkSync,
   writeFileSync
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 
 function git(cwd, ...args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0' },
+    stdio: 'pipe'
+  }).trim()
 }
 
 export function checkout(root, name, url) {
@@ -37,6 +43,18 @@ export function checkout(root, name, url) {
   }
   console.log(name, git(cwd, 'rev-parse', '--short', 'HEAD'))
   return cwd
+}
+
+export function checkoutPlatform(root, url, clone = checkout) {
+  try {
+    return clone(root, 'platform', url)
+  } catch (error) {
+    const denied =
+      /repository not found|authentication failed|permission denied \(publickey|could not read (username|password).*terminal prompts disabled|requested URL returned error: (401|403)\b|access to repository not granted/i
+    if (!denied.test(error.stderr ?? '')) throw error
+    console.warn('Platform access unavailable. Using the published Shell UI pinned by Desktop.')
+    return null
+  }
 }
 
 function pnpm(cwd, ...args) {
@@ -80,6 +98,7 @@ export function install(cwd, run = pnpm) {
     '.nvmrc'
   )
   if (existsSync(stamp) && readFileSync(stamp, 'utf8') === inputs) return
+  rmSync(stamp, { force: true })
   run(cwd, 'install', '--frozen-lockfile')
   writeFileSync(stamp, inputs)
 }
@@ -98,6 +117,33 @@ export function linkShell(desktop, platform) {
   symlinkSync(source, link, 'junction')
 }
 
+export function prepareDesktop(desktop, platform, run = pnpm) {
+  const link = join(desktop, 'node_modules', '@comfyorg', 'shell-ui')
+  if (platform) {
+    install(platform, run)
+    install(desktop, run)
+    linkShell(desktop, platform)
+    console.log('Shell UI', realpathSync(link))
+    return
+  }
+
+  const pinned = JSON.parse(readFileSync(join(desktop, 'package.json'), 'utf8')).devDependencies[
+    '@comfyorg/shell-ui'
+  ]
+  const modules = realpathSync(desktop) + sep + 'node_modules' + sep
+  const isPinned = () =>
+    existsSync(join(link, 'package.json')) &&
+    realpathSync(link).startsWith(modules) &&
+    JSON.parse(readFileSync(join(link, 'package.json'), 'utf8')).version === pinned
+  if (!isPinned()) {
+    rmSync(join(desktop, 'node_modules', '.latest-install'), { force: true })
+    if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()) unlinkSync(link)
+  }
+  install(desktop, run)
+  if (!isPinned()) throw new Error(`Expected published Shell UI ${pinned} in ${link}`)
+  console.log('Shell UI', pinned)
+}
+
 if (import.meta.main) {
   const root = join(homedir(), '.comfy-dev', 'latest')
   mkdirSync(root, { recursive: true })
@@ -106,10 +152,7 @@ if (import.meta.main) {
     ? 'git@github.com:Comfy-Org/'
     : 'https://github.com/Comfy-Org/'
   const desktop = checkout(root, 'Comfy-Desktop', base + 'Comfy-Desktop.git')
-  const platform = checkout(root, 'platform', base + 'platform.git')
-  install(platform)
-  install(desktop)
-  linkShell(desktop, platform)
-  console.log('Shell UI', realpathSync(join(desktop, 'node_modules', '@comfyorg', 'shell-ui')))
+  const platform = checkoutPlatform(root, base + 'platform.git')
+  prepareDesktop(desktop, platform)
   pnpm(desktop, 'run', 'dev')
 }

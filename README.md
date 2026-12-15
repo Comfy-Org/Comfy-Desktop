@@ -116,13 +116,18 @@ pnpm run dev               # Windows / macOS
 
 On Windows/macOS, set up a fresh clone and start the app in one command with `pnpm run init:dev`.
 
-To try the latest `main` from both Desktop and [Platform](https://github.com/Comfy-Org/platform), run this from Desktop with Git access to both repositories and npm on your PATH.
+To try the latest Desktop `main`, run this from a Desktop clone with Git and npm on your PATH.
 
 ```bash
 pnpm dev:latest
 ```
 
-The first run makes shallow clones in `~/.comfy-dev/latest`. Each run prints both revisions, uses npm to run each project's Node and pnpm versions, installs dependencies when the install inputs change, and links Platform's Shell UI into the isolated Desktop copy. Quit the app and rerun to update. Your working branches and the published Shell UI pin stay untouched. Use `pnpm dev` to test your current checkout.
+The command keeps shallow clones in `~/.comfy-dev/latest` and leaves your working branches and any sibling Platform checkout untouched. It uses npm to run each project's Node and pnpm versions and installs dependencies when needed.
+
+- With Git access to [Platform](https://github.com/Comfy-Org/platform), it links Shell UI from Platform's latest `main` and prints both revisions.
+- If GitHub denies Platform access, it prints a warning and uses the published Shell UI version pinned by Desktop. Network and installation failures stop the launch.
+
+Quit the app and rerun to update. Use `pnpm dev` to test your current checkout.
 
 A development copy opens `comfy://` links, taking them over from an installed Comfy Desktop.
 

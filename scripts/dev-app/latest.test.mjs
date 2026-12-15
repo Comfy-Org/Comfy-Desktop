@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { checkout, install, linkShell } from './latest.mjs'
+import { checkout, checkoutPlatform, install, linkShell, prepareDesktop } from './latest.mjs'
 
 let root
 let source
@@ -72,4 +72,77 @@ it('reads the current Platform renderer through the Desktop package on repeated 
   linkShell(root, source)
   linkShell(root, source)
   expect(readFileSync(join(modules, 'shell-ui', 'renderer', 'panel.html'), 'utf8')).toBe('latest')
+})
+
+it.each([
+  'ERROR: Repository not found.',
+  "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+  'fatal: Authentication failed',
+  'fatal: The requested URL returned error: 403',
+  'Permission denied (publickey).'
+])('warns and selects the published UI for %s', (stderr) => {
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    expect(
+      checkoutPlatform(root, source, () => {
+        throw Object.assign(new Error(), { stderr })
+      })
+    ).toBeNull()
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('pinned by Desktop'))
+  } finally {
+    warning.mockRestore()
+  }
+})
+
+it.each([
+  'Could not resolve host: github.com',
+  'Connection timed out',
+  'The requested URL returned error: 503'
+])('propagates %s', (stderr) => {
+  const error = Object.assign(new Error(stderr), { stderr })
+  expect(() =>
+    checkoutPlatform(root, source, () => {
+      throw error
+    })
+  ).toThrow(error)
+})
+
+it('restores the published pin after a linked launch even when the version matches', () => {
+  commit('package.json', JSON.stringify({ devDependencies: { '@comfyorg/shell-ui': '1.0.0' } }))
+  const platform = checkout(root, 'platform', source)
+  const shell = join(platform, 'packages', 'shell-ui')
+  mkdirSync(join(shell, 'renderer'), { recursive: true })
+  writeFileSync(join(shell, 'renderer', 'panel.html'), 'platform')
+  writeFileSync(join(shell, 'package.json'), '{"version":"1.0.0"}')
+  const link = join(source, 'node_modules', '@comfyorg', 'shell-ui')
+  const run = vi.fn((cwd) => {
+    mkdirSync(join(cwd, 'node_modules'), { recursive: true })
+    if (cwd === source) {
+      mkdirSync(link, { recursive: true })
+      writeFileSync(join(link, 'package.json'), '{"version":"1.0.0","published":true}')
+    }
+  })
+  mkdirSync(join(source, 'node_modules', '@comfyorg'), { recursive: true })
+  prepareDesktop(source, platform, (cwd) =>
+    mkdirSync(join(cwd, 'node_modules'), { recursive: true })
+  )
+  expect(readFileSync(join(link, 'renderer', 'panel.html'), 'utf8')).toBe('platform')
+  prepareDesktop(source, null, run)
+  prepareDesktop(source, null, run)
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(readFileSync(join(link, 'package.json'), 'utf8')).toContain('published')
+})
+
+it('reinstalls after a failed update even if the lockfile reverts', () => {
+  mkdirSync(join(source, 'node_modules'))
+  const run = vi.fn()
+  install(source, run)
+  commit('package.json', '{"version":"2.0.0"}')
+  run.mockImplementationOnce(() => {
+    throw new Error('postinstall failed')
+  })
+  expect(() => install(source, run)).toThrow('postinstall failed')
+  commit('package.json', '{}')
+  install(source, run)
+  expect(run).toHaveBeenCalledTimes(3)
 })
