@@ -584,7 +584,8 @@ describe('grant vault', () => {
       expect(fs.readFileSync(vaultPath())).toEqual(before)
       expect(vaultDirEntries()).toEqual([path.basename(vaultPath())])
       expect(eventsNamed(STORED_SESSION_FAILED_EVENT)).toEqual([
-        { operation: 'save', reason: 'write_failed' }
+        { operation: 'save', reason: 'write_failed', failure_count: 1 },
+        { operation: 'save', reason: 'write_failed', failure_count: 2 }
       ])
       _resetForTest()
       expect(loadGrant()).toEqual(grant)
@@ -745,7 +746,7 @@ describe('grant vault', () => {
       ])
     })
 
-    it('reports once a session that could not be written to disk', () => {
+    it('reports a session that could not be written to disk with a running count', () => {
       const keychainLocked = (): never => {
         throw new Error('keychain locked')
       }
@@ -763,7 +764,8 @@ describe('grant vault', () => {
       expect(fs.existsSync(vaultPath())).toBe(false)
       expect(loadGrant()).toEqual(grant)
       expect(eventsNamed(STORED_SESSION_FAILED_EVENT)).toEqual([
-        { operation: 'save', reason: 'write_failed' }
+        { operation: 'save', reason: 'write_failed', failure_count: 1 },
+        { operation: 'save', reason: 'write_failed', failure_count: 2 }
       ])
     })
 
@@ -783,7 +785,7 @@ describe('grant vault', () => {
       expect(fs.readFileSync(vaultPath())).toEqual(stored)
       expect(eventsNamed(STORED_SESSION_RESTORED_EVENT)).toEqual([{ format: 'legacy' }])
       expect(eventsNamed(STORED_SESSION_FAILED_EVENT)).toEqual([
-        { operation: 'save', reason: 'write_failed' }
+        { operation: 'save', reason: 'write_failed', failure_count: 1 }
       ])
     })
   })

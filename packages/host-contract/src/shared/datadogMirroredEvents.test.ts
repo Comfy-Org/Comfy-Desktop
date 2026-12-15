@@ -54,6 +54,7 @@ describe('isDatadogMirroredEvent', () => {
     ['comfy.desktop.auth.partner_node_token_issued', false],
     ['comfy.desktop.auth.session_sign_in', true],
     ['comfy.desktop.auth.grant_refresh_failed', true],
+    ['comfy.desktop.auth.grant_refresh_recovered', true],
     ['comfy.desktop.auth.workspace_token_mint_failed', true],
     ['comfy.desktop.auth.stored_session_failed', true],
     ['comfy.desktop.auth.stored_session_restored', false],

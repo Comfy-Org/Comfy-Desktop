@@ -9,6 +9,7 @@ export const DATADOG_MIRRORED_EVENT_NAMES: ReadonlySet<string> = new Set([
   'comfy.desktop.auth.partner_node_token_failed',
   'comfy.desktop.auth.session_sign_in',
   'comfy.desktop.auth.grant_refresh_failed',
+  'comfy.desktop.auth.grant_refresh_recovered',
   'comfy.desktop.auth.workspace_token_mint_failed',
   'comfy.desktop.auth.stored_session_failed',
   'comfy.desktop.auth.view_token_refused',

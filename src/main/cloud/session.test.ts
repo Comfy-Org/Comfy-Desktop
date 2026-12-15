@@ -2604,10 +2604,10 @@ describe('CloudSession refresh telemetry', () => {
 
     await new CloudSession().getGrantAccessToken()
 
-    expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([reported])
+    expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([{ ...reported, failure_count: 1 }])
   })
 
-  it('reports a refresh that keeps failing the same way once, and again after one works', async () => {
+  it('reports a refresh that keeps failing the same way at counts 1, 2, 4…, and afresh after one works', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     saveGrant(grantOn('w1', { expiresAt: NEARLY_EXPIRED }))
     const session = new CloudSession()
@@ -2618,7 +2618,10 @@ describe('CloudSession refresh telemetry', () => {
     await vi.advanceTimersByTimeAsync(10_000)
 
     expect(refresh).toHaveBeenCalledTimes(3)
-    expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toHaveLength(1)
+    expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([
+      { outcome: 'unavailable', reason: 'network', failure_count: 1 },
+      { outcome: 'unavailable', reason: 'network', failure_count: 2 }
+    ])
 
     mocked(refresh).mockResolvedValueOnce(
       grantOn('w1', { expiresAt: NEARLY_EXPIRED, revision: 'b' })
@@ -2627,12 +2630,13 @@ describe('CloudSession refresh telemetry', () => {
     await session.getGrantAccessToken()
 
     expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([
-      { outcome: 'unavailable', reason: 'network' },
-      { outcome: 'unavailable', reason: 'network' }
+      { outcome: 'unavailable', reason: 'network', failure_count: 1 },
+      { outcome: 'unavailable', reason: 'network', failure_count: 2 },
+      { outcome: 'unavailable', reason: 'network', failure_count: 1 }
     ])
   })
 
-  it('reports each way a refresh fails once while none works, even when they alternate', async () => {
+  it('counts each way a refresh fails separately while none works, even when they alternate', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     saveGrant(grantOn('w1', { expiresAt: NEARLY_EXPIRED }))
     const session = new CloudSession()
@@ -2647,8 +2651,10 @@ describe('CloudSession refresh telemetry', () => {
 
     expect(refresh).toHaveBeenCalledTimes(4)
     expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([
-      { outcome: 'unavailable', reason: 'network' },
-      { outcome: 'unavailable', reason: 'server_error', http_status: 503 }
+      { outcome: 'unavailable', reason: 'network', failure_count: 1 },
+      { outcome: 'unavailable', reason: 'server_error', http_status: 503, failure_count: 1 },
+      { outcome: 'unavailable', reason: 'network', failure_count: 2 },
+      { outcome: 'unavailable', reason: 'server_error', http_status: 503, failure_count: 2 }
     ])
   })
 
@@ -2809,7 +2815,7 @@ describe('CloudSession keeps a rotation it could not write to disk', () => {
 
     expect(vaultOnDisk().grant).not.toEqual(fresh)
     expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([
-      { outcome: 'refreshed_unpersisted', reason: 'write_failed' }
+      { outcome: 'refreshed_unpersisted', reason: 'write_failed', failure_count: 1 }
     ])
     await expect(session.getAccessToken()).resolves.toBe(fresh.accessToken)
     expect(refresh).toHaveBeenCalledOnce()
@@ -2980,6 +2986,23 @@ describe('CloudSession retries a lost refresh inside the grace window', () => {
 
     expect(refresh).toHaveBeenCalledOnce()
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('CloudSession refresh failure volume', () => {
+  it('reports a long run of the same failure at counts 1, 2, 4, 8 and 16', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    mocked(refresh).mockRejectedValue(refreshFailure('http', 400))
+    const session = new CloudSession()
+
+    for (let call = 0; call < 20; call += 1) await session.getAccessToken()
+
+    expect(refresh).toHaveBeenCalledTimes(20)
+    expect(
+      eventsNamed(GRANT_REFRESH_FAILED_EVENT).map(
+        (context) => (context as { failure_count: number }).failure_count
+      )
+    ).toEqual([1, 2, 4, 8, 16])
   })
 })
 

@@ -83,6 +83,14 @@ type SwitchReason = ReauthorizeReason | 'scope_not_granted'
 
 type GrantRefresh = 'refreshed' | 'ended' | 'unavailable'
 
+interface RefreshFailureReport extends mainTelemetry.TelemetryContext {
+  outcome: Exclude<GrantRefresh, 'refreshed'> | 'refreshed_unpersisted'
+}
+
+function isReportedRepeat(count: number): boolean {
+  return (count & (count - 1)) === 0
+}
+
 interface RotationAttempt {
   outcome: GrantRefresh
   retryable: boolean
@@ -223,7 +231,7 @@ export class CloudSession {
   private signedOutHandler: (() => void) | null = null
   private readonly revocations = new Revocations()
   private readonly retiredRefreshTokens = new Set<string>()
-  private readonly reportedRefreshFailures = new Set<string>()
+  private readonly refreshFailureCounts = new Map<string, number>()
 
   private authGeneration = 0
   private grantGeneration = 0
@@ -290,7 +298,7 @@ export class CloudSession {
     const replaced = loadGrant()?.refreshToken
     const origin = loadGrantOrigin()
     this.mintBlockedUntil = 0
-    this.reportedRefreshFailures.clear()
+    this.refreshFailureCounts.clear()
     const saved = saveGrant(tokens)
     this.grantGeneration += 1
     cloudAuthEvents.emit('grant-changed')
@@ -511,13 +519,10 @@ export class CloudSession {
     const generation = this.authGeneration
     try {
       const rotated = await refresh(refreshToken)
-      this.reportedRefreshFailures.clear()
+      this.refreshFailureCounts.clear()
       const stored = replaceGrant(grant.accessToken, refreshToken, rotated)
       if (stored === 'unpersisted') {
-        mainTelemetry.emit(GRANT_REFRESH_FAILED_EVENT, {
-          outcome: 'refreshed_unpersisted',
-          reason: 'write_failed'
-        })
+        this.reportRefreshFailure({ outcome: 'refreshed_unpersisted', reason: 'write_failed' })
       }
       if (stored !== 'refused') {
         this.rotatedTo.set(grant.accessToken, rotated.accessToken)
@@ -532,7 +537,7 @@ export class CloudSession {
       return { outcome: 'refreshed', retryable: false }
     } catch (error) {
       const outcome = isDefinitiveRefreshRefusal(error) ? 'ended' : 'unavailable'
-      this.reportRefreshFailure(outcome, error)
+      this.reportRefreshFailure({ outcome, ...signInFailureReport(error) })
       if (outcome === 'ended') this.endRefusedGrant(grant, refreshToken, generation)
       return { outcome, retryable: outcome === 'unavailable' && isRetryableRefreshFailure(error) }
     }
@@ -548,12 +553,13 @@ export class CloudSession {
     this.signedOutHandler?.()
   }
 
-  private reportRefreshFailure(outcome: Exclude<GrantRefresh, 'refreshed'>, error: unknown): void {
-    const failure = { outcome, ...signInFailureReport(error) }
+  private reportRefreshFailure(failure: RefreshFailureReport): void {
     const report = JSON.stringify(failure)
-    if (this.reportedRefreshFailures.has(report)) return
-    this.reportedRefreshFailures.add(report)
-    mainTelemetry.emit(GRANT_REFRESH_FAILED_EVENT, failure)
+    const count = (this.refreshFailureCounts.get(report) ?? 0) + 1
+    this.refreshFailureCounts.set(report, count)
+    if (isReportedRepeat(count)) {
+      mainTelemetry.emit(GRANT_REFRESH_FAILED_EVENT, { ...failure, failure_count: count })
+    }
   }
 
   private mintForWorkspace(workspaceId: string, generation: number): Promise<SettledMintOutcome> {

@@ -56,6 +56,7 @@ const unsavedRevocations = new Map<string, PendingRevocation>()
 let authFilePath: string | null = null
 let secureStorageUnavailable = false
 const reportedStoredSessions = new Set<string>()
+const storedSessionSaveFailures = new Map<string, number>()
 
 function reportOncePerProcess(event: string, context: mainTelemetry.TelemetryContext): void {
   const report = JSON.stringify([event, context])
@@ -69,7 +70,16 @@ function reportRestored(format: StoredSessionFormat): void {
 }
 
 function reportStorageFailure(failure: StoredSessionFailure): void {
-  reportOncePerProcess(STORED_SESSION_FAILED_EVENT, failure)
+  if (failure.reason !== 'write_failed') {
+    reportOncePerProcess(STORED_SESSION_FAILED_EVENT, failure)
+    return
+  }
+  const key = failure.reason
+  const count = (storedSessionSaveFailures.get(key) ?? 0) + 1
+  storedSessionSaveFailures.set(key, count)
+  if ((count & (count - 1)) === 0) {
+    mainTelemetry.emit(STORED_SESSION_FAILED_EVENT, { ...failure, failure_count: count })
+  }
 }
 
 export function isSecureStorageUnavailable(): boolean {
@@ -528,4 +538,5 @@ export function _resetForTest(): void {
   authFilePath = null
   secureStorageUnavailable = false
   reportedStoredSessions.clear()
+  storedSessionSaveFailures.clear()
 }
