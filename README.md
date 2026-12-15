@@ -183,16 +183,24 @@ Preparation requires a stable `X.Y.Z` version in `package.json` on `main`. If `m
 
 1. Run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) from `main` with the target version, for example `1.4.0`. This requests a renderer for the selected Desktop commit. Leave the release branch uncreated.
 2. Review and merge the renderer approval PR. Compatibility checks and npm publication must succeed before the bot opens a shell-ui pin PR against Desktop `main`.
-3. Check the pin, lockfile and `.github/desktop-releases/1.4.0.json`. Merging that PR creates `release/1.4.0` at the merged commit and requests the `1.4.0-rc.1` version PR, even if `main` still reports `1.2.5`.
-4. Verify the version and base before merging the RC PR. Smoke-test the build before requesting a stable version on the same branch.
+3. Review the pin, lockfile and `.github/desktop-releases/1.4.0.json`. Once checks and required approvals pass, the bot queues the PR. Merging it creates `release/1.4.0` at the merged commit and requests the `1.4.0-rc.1` version PR, even if `main` still reports `1.2.5`.
+4. The bot checks the generated RC notes and version, waits for CI and merges the RC PR to start the build. QA validates the packaged candidate. The DRI decides whether to request stable promotion on that branch.
 
 If the RC request fails after branch creation, rerun the failed `cut` job in the **Prepare Desktop release** run triggered by the push to `main`. It reuses the branch only if it still points to the pin commit. A new manual run rejects an existing branch. If the branch has advanced, inspect the current version and open PRs before proceeding. Leave `prepared_sha` empty for manual Version Bump runs.
 
 **Shell UI hotfix during RC testing**
 
-Merge the bot's shell-ui patch PR into the active release branch. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. Review the pin and release notes before merging the version PR to build the next candidate. QA verifies that build before stable promotion.
+The bot merges its verified shell-ui patch PR into the active release branch after CI. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. The bot merges that version PR only if the generated public notes and commit remain unchanged. QA verifies that build before stable promotion.
 
-If the branch advanced or the version PR already exists, inspect the current pin, tags and open PRs before using Manual version bumps. Leave both SHA inputs empty for manual bumps.
+If a pin branch already exists, check its PR. If the PR was closed without merging, confirm no one needs the branch before deleting it and retrying. The bot never overwrites an existing branch.
+
+If main advances before the queued pin lands, review the intervening commits. Add `reviewed_base` with the full reviewed main SHA to the release JSON in the pin PR, get the updated PR approved and queue it manually. The queue checks the actual parent of the pin.
+
+Automated RCs publish the verified notes saved in the squash commit. Older release branches without snapshot support require a manual RC merge and a check of the PR notes through publication.
+
+The bot waits up to 40 minutes for checks and reviews. Rerun the failed merge job if only the wait expired. If the branch advanced or the version PR already exists, inspect the current pin, tags and open PRs before using Manual version bumps. Leave both SHA inputs empty for manual bumps.
+
+Replaying a merged RC version PR skips dispatch if the RC tag already exists. Check the original build first. If dispatch failed after tagging, run `build-release.yml` on the exact RC tag with the version PR number.
 
 **Legacy branch-first releases**
 

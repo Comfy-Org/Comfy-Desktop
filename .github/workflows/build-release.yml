@@ -499,7 +499,17 @@ jobs:
           fi
 
           notes_file=""
-          if [[ -n "${PR_NUMBER}" ]]; then
+          if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+            message=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.commit.message')
+            body=${message#*$'\n\n'}
+            if [[ "$body" == Desktop-RC-Notes-v1* ]]; then
+              notes=${body#Desktop-RC-Notes-v1$'\n\n'}
+              [[ "$notes" != "$body" && -n "$notes" ]]
+              notes_file=$(mktemp)
+              printf '%s\n' "$notes" > "$notes_file"
+            fi
+          fi
+          if [[ -z "$notes_file" && -n "${PR_NUMBER}" ]]; then
             notes_file="$(mktemp)"
             if gh pr view "${PR_NUMBER}" \
               --repo "${GITHUB_REPOSITORY}" \
