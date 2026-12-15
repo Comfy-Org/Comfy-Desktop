@@ -1,9 +1,11 @@
+import os from 'os'
+import path from 'path'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({
   app: {
     isPackaged: false,
-    getPath: () => '/tmp/d1-desktop-search-test',
+    getPath: () => path.join(os.tmpdir(), 'd1-desktop-search-test'),
     getLocale: () => 'en'
   },
   net: { fetch: vi.fn(), isOnline: () => true },
@@ -499,5 +501,68 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     )
     expect(alreadyOnDisk?.results[0]?.needsDownload).toBe(false)
     expect(alreadyOnDisk?.results[0]?.downloadBytes).toBeNull()
+  })
+
+  it('propagates minComfyUIVersion on both semantic and lexical workflow hits', async () => {
+    const versionGatedWf = makeWorkflow({
+      id: 'wf-moss-044',
+      templateName: 'image_moss_t2i',
+      title: 'MOSS-Image: Text to Image',
+      minComfyUIVersion: '0.44.0',
+      downloadBytes: 12_100_000_000
+    })
+    const ctx: CatalogResolutionContext = {
+      workflowsByUid: new Map([[versionGatedWf.id, versionGatedWf]]),
+      workflowsByTemplateName: new Map([['image_moss_t2i', versionGatedWf]]),
+      appsById: new Map(),
+      appsByUid: new Map(),
+      cccSnapshotId: 'snap-vgate',
+      hostEnv: SIGNED_OUT_8GB_ENV
+    }
+
+    const semantic = parseSearchReply(
+      {
+        answer: 'templates',
+        results: [
+          {
+            id: 'image_moss_t2i',
+            resource_uid: versionGatedWf.id,
+            template_name: 'image_moss_t2i',
+            fit: 0.92,
+            why: ['best_match']
+          }
+        ]
+      },
+      ctx,
+      { query: 'image of moss' }
+    )
+    const semHit = semantic?.results[0]
+    expect(semHit && isWorkflowSearchHit(semHit) ? semHit.minComfyUIVersion : null).toBe('0.44.0')
+
+    const search = createDesktopSearch({
+      process: {
+        search: async () => ({
+          kind: 'unavailable',
+          availability: { kind: 'unavailable', reason: 'offline' }
+        }),
+        availability: async () => ({ kind: 'unavailable', reason: 'offline' })
+      },
+      isLocalInstallation: () => true,
+      terminalEnvOf: () => null,
+      isFlagEnabled: async () => true,
+      partnersOn: () => true,
+      catalog: {
+        getLocale: () => 'en',
+        loadWorkflows: async () => ({ workflows: [versionGatedWf], snapshotId: 'snap-vgate' }),
+        loadApps: async () => [],
+        loadHostEnv: async () => SIGNED_OUT_8GB_ENV
+      }
+    })
+    const lexical = await search.search('moss text to image', { filterMode: 'all' })
+    expect(lexical.kind).toBe('result')
+    if (lexical.kind === 'result') {
+      const lexHit = lexical.result.results[0]
+      expect(lexHit && isWorkflowSearchHit(lexHit) ? lexHit.minComfyUIVersion : null).toBe('0.44.0')
+    }
   })
 })

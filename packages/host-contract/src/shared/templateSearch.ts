@@ -143,6 +143,7 @@ export interface TemplateSearchWorkflowHit extends TemplateSearchBaseItemHit {
   resourceUid: string
   templateName: string | null
   templateId: string
+  minComfyUIVersion?: string | null
   isAppModeTemplate: boolean
   launchKind: 'graph_workflow' | 'app_workflow'
   appId?: never

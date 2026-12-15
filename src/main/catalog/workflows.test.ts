@@ -21,6 +21,7 @@ vi.mock('../lib/i18n', () => ({
 vi.mock('../lib/safe-file', () => ({ readFileSafeAsync: vi.fn(), writeFileSafeAsync: vi.fn() }))
 
 import path from 'path'
+import type { CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { CLOUD_CONFIG } from '../cloud/config'
 import { fetchJSON, forgetCachedResponses } from '../lib/fetch'
 import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
@@ -2211,5 +2212,178 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
         canOpenCloud: true
       }
     })
+  })
+
+  it('never re-inserts a workflow hidden in either local or cloud overlay across merge and listedWorkflow', async () => {
+    const fetchLocal = vi.fn().mockResolvedValue({
+      status: 200,
+      etag: '"local-hidden-etag"',
+      snapshotId: 'snap-hidden-test',
+      body: JSON.stringify({
+        categories: [
+          {
+            title: 'Mixed',
+            type: 'image',
+            templates: [
+              {
+                uid: 'wf-hidden-local',
+                name: 'hidden_in_local_tpl',
+                title: 'Hidden In Local',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/hl12/slot11',
+                searchVisibility: 'hidden'
+              },
+              {
+                uid: 'wf-hidden-cloud',
+                name: 'hidden_in_cloud_tpl',
+                title: 'Hidden In Cloud',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/hc12/slot22',
+                searchVisibility: 'generic'
+              },
+              {
+                uid: 'wf-visible-both',
+                name: 'visible_both_tpl',
+                title: 'Visible Everywhere',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/vb12/slot33',
+                searchVisibility: 'generic'
+              }
+            ]
+          }
+        ]
+      })
+    })
+    const fetchCloud = vi.fn().mockResolvedValue({
+      status: 200,
+      etag: '"cloud-hidden-etag"',
+      snapshotId: 'snap-hidden-test',
+      body: JSON.stringify({
+        categories: [
+          {
+            title: 'Mixed',
+            type: 'image',
+            templates: [
+              {
+                uid: 'wf-hidden-local',
+                name: 'hidden_in_local_tpl',
+                title: 'Hidden In Local',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/hl12/slot11',
+                searchVisibility: 'generic'
+              },
+              {
+                uid: 'wf-hidden-cloud',
+                name: 'hidden_in_cloud_tpl',
+                title: 'Hidden In Cloud',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/hc12/slot22',
+                searchVisibility: 'hidden'
+              },
+              {
+                uid: 'wf-visible-both',
+                name: 'visible_both_tpl',
+                title: 'Visible Everywhere',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/vb12/slot33',
+                searchVisibility: 'generic'
+              }
+            ]
+          }
+        ]
+      })
+    })
+
+    const localOverlay = await readLocalTemplatesOverlay({
+      force: true,
+      fetchOverlay: fetchLocal,
+      now: 500_000
+    })
+    const cloudOverlay = await readCloudTemplatesOverlay({
+      force: true,
+      fetchOverlay: fetchCloud,
+      now: 500_000
+    })
+
+    const baseCards: CatalogWorkflow[] = [
+      {
+        id: 'wf-hidden-local',
+        templateName: 'hidden_in_local_tpl',
+        title: 'Hidden In Local',
+        description: '',
+        thumbnailUrl: null,
+        canOpenLocal: true,
+        canOpenCloud: true,
+        minComfyUIVersion: null,
+        hubUrl: 'https://comfy.org/hub/workflows/hidden-in-local-tpl',
+        tutorialUrl: null,
+        longDescription: null,
+        author: null,
+        generationType: 'image',
+        useCases: [],
+        models: [],
+        uses: null,
+        license: 'open-source',
+        publishedAt: null,
+        media: []
+      },
+      {
+        id: 'wf-hidden-cloud',
+        templateName: 'hidden_in_cloud_tpl',
+        title: 'Hidden In Cloud',
+        description: '',
+        thumbnailUrl: null,
+        canOpenLocal: true,
+        canOpenCloud: true,
+        minComfyUIVersion: null,
+        hubUrl: 'https://comfy.org/hub/workflows/hidden-in-cloud-tpl',
+        tutorialUrl: null,
+        longDescription: null,
+        author: null,
+        generationType: 'image',
+        useCases: [],
+        models: [],
+        uses: null,
+        license: 'open-source',
+        publishedAt: null,
+        media: []
+      },
+      {
+        id: 'wf-visible-both',
+        templateName: 'visible_both_tpl',
+        title: 'Visible Everywhere',
+        description: '',
+        thumbnailUrl: null,
+        canOpenLocal: true,
+        canOpenCloud: true,
+        minComfyUIVersion: null,
+        hubUrl: 'https://comfy.org/hub/workflows/visible-both-tpl',
+        tutorialUrl: null,
+        longDescription: null,
+        author: null,
+        generationType: 'image',
+        useCases: [],
+        models: [],
+        uses: null,
+        license: 'open-source',
+        publishedAt: null,
+        media: []
+      }
+    ]
+
+    const applied = applyLocalTemplatesOverlay(baseCards, localOverlay, cloudOverlay)
+    expect(applied.map((c) => c.id)).toEqual(['wf-visible-both'])
+
+    const mergedFromCards = mergeSearchableCatalogWorkflows(baseCards, localOverlay, cloudOverlay)
+    expect(mergedFromCards.map((c) => c.id)).toEqual(['wf-visible-both'])
+
+    const mergedOverlayOnly = mergeSearchableCatalogWorkflows([], localOverlay, cloudOverlay)
+    expect(mergedOverlayOnly.map((c) => c.id)).toEqual(['wf-visible-both'])
+
+    expect(listedWorkflow('wf-hidden-local')).toBeUndefined()
+    expect(listedWorkflow('hidden_in_local_tpl')).toBeUndefined()
+    expect(listedWorkflow('wf-hidden-cloud')).toBeUndefined()
+    expect(listedWorkflow('hidden_in_cloud_tpl')).toBeUndefined()
+    expect(listedWorkflow('wf-visible-both')?.card.id).toBe('wf-visible-both')
   })
 })

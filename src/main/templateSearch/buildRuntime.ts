@@ -189,7 +189,7 @@ const verifiedVenvs = new Set<string>()
 const failedVenvAt = new Map<string, number>()
 
 function uvEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, UV_NO_PROGRESS: '1' }
+  const env: NodeJS.ProcessEnv = { ...process.env, UV_NO_PROGRESS: '1', UV_NO_CONFIG: '1' }
   delete env.PYTHONHOME
   delete env.PYTHONPATH
   return env
@@ -278,7 +278,7 @@ export async function ensureSearchVenv(options?: EnsureSearchVenvOptions): Promi
 
     const installed = await runCommand(
       uvBin,
-      ['pip', 'install', '--python', createdPy, '--only-binary', ':all:', 'numpy'],
+      ['pip', 'install', '--python', createdPy, '--only-binary', ':all:', 'numpy>=2.0,<3.0'],
       {
         env: uvEnv(),
         timeoutMs: UV_INSTALL_TIMEOUT_MS

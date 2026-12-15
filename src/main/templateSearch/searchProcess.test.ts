@@ -290,7 +290,7 @@ describe('streamTransferToTemp via Electron net.request', () => {
       const doneAfterIdle = await proc.downloadInBackground('build_ready')
       expect(doneAfterIdle).toBe(true)
       const bundlesAfter = await fs.promises.readdir(path.join(storeRoot, 'bundles'))
-      expect(bundlesAfter).toEqual(['v1-snap-busy-check'])
+      expect(bundlesAfter).toEqual([expect.stringMatching(/^v1-snap-busy-check-[0-9a-f]{8}$/)])
     } finally {
       _operationAborts.delete('inst-1')
       await proc.stopAll()
@@ -385,7 +385,7 @@ describe('streamTransferToTemp via Electron net.request', () => {
       expect(promotedOnceReady).toBe(true)
       expect(transferred).toEqual([])
       expect(await fs.promises.readdir(path.join(storeRoot, 'bundles'))).toEqual([
-        'v1-snap-zero-python-launch'
+        expect.stringMatching(/^v1-snap-zero-python-launch-[0-9a-f]{8}$/)
       ])
     } finally {
       await proc.stopAll()

@@ -140,10 +140,17 @@ describe('ensureSearchVenv isolated numpy-only search runtime', () => {
       ['/bootstrap/bin/uv', ['venv', '--python', '/bootstrap/bin/python3', venvDir]],
       [
         '/bootstrap/bin/uv',
-        ['pip', 'install', '--python', expectedPy, '--only-binary', ':all:', 'numpy']
+        ['pip', 'install', '--python', expectedPy, '--only-binary', ':all:', 'numpy>=2.0,<3.0']
       ],
       [expectedPy, ['-I', '-c', 'import numpy']]
     ])
+    expect(runCommand).toHaveBeenCalledWith(
+      '/bootstrap/bin/uv',
+      ['pip', 'install', '--python', expectedPy, '--only-binary', ':all:', 'numpy>=2.0,<3.0'],
+      expect.objectContaining({
+        env: expect.objectContaining({ UV_NO_CONFIG: '1', UV_NO_PROGRESS: '1' })
+      })
+    )
 
     commands.length = 0
     const cached = await ensureSearchVenv({

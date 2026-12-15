@@ -1,3 +1,5 @@
+import os from 'os'
+import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TEMPLATE_SEARCH_EVENTS } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 
@@ -27,7 +29,7 @@ const ipcState = vi.hoisted(() => {
 vi.mock('electron', () => ({
   app: {
     isPackaged: false,
-    getPath: () => '/tmp/d1-ipc-test',
+    getPath: () => path.join(os.tmpdir(), 'd1-ipc-test'),
     getLocale: () => 'en'
   },
   net: { fetch: vi.fn(), isOnline: () => true },

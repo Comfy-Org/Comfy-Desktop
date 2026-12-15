@@ -348,6 +348,7 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
         resourceUid: wf.id,
         templateName: wf.templateName ?? null,
         templateId: wf.templateName ?? wf.id,
+        minComfyUIVersion: wf.minComfyUIVersion ?? null,
         isAppModeTemplate: isAppMode,
         launchKind: isAppMode ? 'app_workflow' : 'graph_workflow',
         title: wf.title,

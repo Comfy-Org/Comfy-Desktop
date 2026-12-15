@@ -377,6 +377,7 @@ function resolveWorkflowHit(
     resourceUid: workflow.id,
     templateName,
     templateId: templateName ?? workflow.id,
+    minComfyUIVersion: workflow.minComfyUIVersion ?? null,
     isAppModeTemplate: isAppMode,
     launchKind: isAppMode ? 'app_workflow' : 'graph_workflow',
     title: workflow.title || buildLabel?.title || canonicalId,

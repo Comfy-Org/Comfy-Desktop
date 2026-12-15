@@ -101,6 +101,7 @@ export interface BundleStoreDeps {
 
 interface SavedBundleState {
   bundleKey: string
+  previousBundleKey?: string | null
   snapshotId: string
   modelVersion: string
   etag: string | null
@@ -205,9 +206,24 @@ export function parseSearchBundleManifest(
   return { snapshotId, modelVersion, files, totalBytes }
 }
 
-export function bundleKeyFor(modelVersion: string, snapshotId: string): string {
+export function manifestFilesDigest(
+  files: readonly Pick<BundleManifestFile, 'path' | 'sha256' | 'bytes'>[]
+): string {
+  const canonical = [...files]
+    .map((file) => `${file.path}\0${file.sha256.toLowerCase()}\0${file.bytes}`)
+    .sort()
+    .join('\n')
+  return crypto.createHash('sha256').update(canonical).digest('hex').slice(0, 8)
+}
+
+export function bundleKeyFor(
+  modelVersion: string,
+  snapshotId: string,
+  files?: readonly Pick<BundleManifestFile, 'path' | 'sha256' | 'bytes'>[]
+): string {
   const safeSnap = snapshotId.replace(/[^A-Za-z0-9._-]/g, '_')
-  return `${modelVersion}-${safeSnap}`
+  if (!files || files.length === 0) return `${modelVersion}-${safeSnap}`
+  return `${modelVersion}-${safeSnap}-${manifestFilesDigest(files)}`
 }
 
 export async function sha256OfFile(filePath: string): Promise<string | null> {
@@ -252,7 +268,7 @@ function normalizeCheckOutcome(value: BundleCheckOutcome | boolean): BundleCheck
 function parseSavedState(raw: unknown): SavedBundleState | null {
   const doc = asRecord(raw)
   if (!doc) return null
-  const { bundleKey, snapshotId, modelVersion, etag, updatedAt } = doc
+  const { bundleKey, previousBundleKey, snapshotId, modelVersion, etag, updatedAt } = doc
   if (
     typeof bundleKey !== 'string' ||
     !bundleKey ||
@@ -263,8 +279,13 @@ function parseSavedState(raw: unknown): SavedBundleState | null {
   ) {
     return null
   }
+  const prev =
+    typeof previousBundleKey === 'string' && previousBundleKey && previousBundleKey !== bundleKey
+      ? previousBundleKey
+      : null
   return {
     bundleKey,
+    previousBundleKey: prev,
     snapshotId,
     modelVersion,
     etag: typeof etag === 'string' && etag ? etag : null,
@@ -395,10 +416,20 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
       })
     }
     if (state) {
-      const preferred = found.find((b) => b.version === state.bundleKey)
-      if (preferred) {
-        return [preferred, ...found.filter((b) => b.version !== state.bundleKey)]
+      const ordered: LocalBundle[] = []
+      const seen = new Set<string>()
+      for (const key of [state.bundleKey, state.previousBundleKey]) {
+        if (!key || seen.has(key)) continue
+        const match = found.find((b) => b.version === key)
+        if (match) {
+          ordered.push(match)
+          seen.add(key)
+        }
       }
+      for (const bundle of found) {
+        if (!seen.has(bundle.version)) ordered.push(bundle)
+      }
+      return ordered
     }
     return found
   }
@@ -415,8 +446,30 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
     if (deps.activeBundleVersion?.() === version) return
     await fs.promises.rm(path.join(bundlesDir, version), { recursive: true, force: true })
     const state = await readState()
-    if (state?.bundleKey === version) {
+    if (!state) return
+    if (state.bundleKey === version) {
+      if (state.previousBundleKey) {
+        const rollbackManifest = await isBundleDirectoryIntact(
+          path.join(bundlesDir, state.previousBundleKey)
+        )
+        if (rollbackManifest) {
+          await writeJsonAtomic(statePath, {
+            bundleKey: state.previousBundleKey,
+            previousBundleKey: null,
+            snapshotId: rollbackManifest.snapshotId,
+            modelVersion: rollbackManifest.modelVersion,
+            etag: null,
+            updatedAt: now()
+          } satisfies SavedBundleState).catch(() => {})
+          return
+        }
+      }
       await fs.promises.rm(statePath, { force: true }).catch(() => {})
+    } else if (state.previousBundleKey === version) {
+      await writeJsonAtomic(statePath, {
+        ...state,
+        previousBundleKey: null
+      } satisfies SavedBundleState).catch(() => {})
     }
   }
 
@@ -442,6 +495,7 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
     const keepKeys = new Set<string>()
     if (primaryKeepKey) keepKeys.add(primaryKeepKey)
     if (state?.bundleKey) keepKeys.add(state.bundleKey)
+    if (state?.previousBundleKey) keepKeys.add(state.previousBundleKey)
     if (activeKey) keepKeys.add(activeKey)
     if (keepKeys.size === 0) return
 
@@ -560,6 +614,13 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
   ): Promise<'assembled' | 'deferred'> {
     const partialDir = path.join(bundlesDir, `.${bundleKey}.partial`)
     const targetDir = path.join(bundlesDir, bundleKey)
+    const existingTarget = await isBundleDirectoryIntact(targetDir)
+    if (existingTarget && manifestFilesMatch(existingTarget, parsed.files)) {
+      return 'assembled'
+    }
+    if (deps.activeBundleVersion?.() === bundleKey) {
+      return 'assembled'
+    }
     await fs.promises.rm(partialDir, { recursive: true, force: true })
     try {
       await fs.promises.mkdir(partialDir, { recursive: true })
@@ -589,6 +650,10 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
       if (checkOutcome !== 'ok') {
         throw new BundleCorruptError(`bundle ${bundleKey} failed integrity check`)
       }
+      if (deps.activeBundleVersion?.() === bundleKey) {
+        await fs.promises.rm(partialDir, { recursive: true, force: true }).catch(() => {})
+        return 'assembled'
+      }
       await fs.promises.rm(targetDir, { recursive: true, force: true })
       await fs.promises.rename(partialDir, targetDir)
       return 'assembled'
@@ -596,6 +661,38 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
       await fs.promises.rm(partialDir, { recursive: true, force: true }).catch(() => {})
       throw err
     }
+  }
+
+  function manifestFilesMatch(
+    existing: LocalManifestDoc,
+    wantedFiles: readonly BundleManifestFile[]
+  ): boolean {
+    return (
+      existing.files.length === wantedFiles.length &&
+      wantedFiles.every((wanted) =>
+        existing.files.some(
+          (have) =>
+            have.path === wanted.path &&
+            have.sha256 === wanted.sha256 &&
+            have.bytes === wanted.bytes
+        )
+      )
+    )
+  }
+
+  async function nextPreviousBundleKey(
+    state: SavedBundleState | null,
+    nextKey: string
+  ): Promise<string | null> {
+    if (state?.bundleKey && state.bundleKey !== nextKey) {
+      const intact = await isBundleDirectoryIntact(path.join(bundlesDir, state.bundleKey))
+      if (intact) return state.bundleKey
+    }
+    if (state?.previousBundleKey && state.previousBundleKey !== nextKey) {
+      const intact = await isBundleDirectoryIntact(path.join(bundlesDir, state.previousBundleKey))
+      if (intact) return state.previousBundleKey
+    }
+    return null
   }
 
   async function syncNewest(endpoint: string): Promise<Fetched> {
@@ -644,24 +741,16 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
       throw new BundleCorruptError('search bundle manifest failed schema validation')
     }
 
-    const bundleKey = bundleKeyFor(parsed.modelVersion, parsed.snapshotId)
+    const bundleKey = bundleKeyFor(parsed.modelVersion, parsed.snapshotId, parsed.files)
     const targetDir = path.join(bundlesDir, bundleKey)
     const existing = await isBundleDirectoryIntact(targetDir)
-    const sameFiles =
-      existing !== null &&
-      existing.files.length === parsed.files.length &&
-      parsed.files.every((wanted) =>
-        existing.files.some(
-          (have) =>
-            have.path === wanted.path &&
-            have.sha256 === wanted.sha256 &&
-            have.bytes === wanted.bytes
-        )
-      )
+    const sameFiles = existing !== null && manifestFilesMatch(existing, parsed.files)
 
     if (sameFiles) {
+      const previousBundleKey = await nextPreviousBundleKey(state, bundleKey)
       await writeJsonAtomic(statePath, {
         bundleKey,
+        previousBundleKey,
         snapshotId: parsed.snapshotId,
         modelVersion: parsed.modelVersion,
         etag: fetched.etag,
@@ -675,8 +764,10 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
     if (assembled === 'deferred') {
       return { kind: 'deferred' }
     }
+    const previousBundleKey = await nextPreviousBundleKey(state, bundleKey)
     await writeJsonAtomic(statePath, {
       bundleKey,
+      previousBundleKey,
       snapshotId: parsed.snapshotId,
       modelVersion: parsed.modelVersion,
       etag: fetched.etag,

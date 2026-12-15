@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TemplateSearchAvailability } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import {
   Unreachable,
+  bundleKeyFor,
   createBundleStore,
   isBundlePath,
   orderedFileUrls,
@@ -73,8 +74,8 @@ describe('lean C2 flat files[] bundle downloader', () => {
     expect(searchBundleUrl('https://cloud.comfy.org')).toBe(
       'https://cloud.comfy.org/api/v1/catalog/search-bundle'
     )
-    expect(searchBundleUrl('http://100.64.0.42:18495/extra?ignored=1')).toBe(
-      'http://100.64.0.42:18495/api/v1/catalog/search-bundle'
+    expect(searchBundleUrl('http://catalog.example.com:18495/extra?ignored=1')).toBe(
+      'http://catalog.example.com:18495/api/v1/catalog/search-bundle'
     )
 
     const httpsManifest = makeManifestJson('snap-1')
@@ -83,8 +84,8 @@ describe('lean C2 flat files[] bundle downloader', () => {
     const httpManifest = makeManifestJson(
       'snap-dev',
       BANK_V1_BYTES,
-      'http://100.64.0.42:18495',
-      'http://100.64.0.42:18495'
+      'http://catalog.example.com:18495',
+      'http://cdn.example.com:18495'
     )
     expect(parseSearchBundleManifest(httpManifest, { allowHttp: false })).toBeNull()
     expect(parseSearchBundleManifest(httpManifest, { allowHttp: true })?.snapshotId).toBe(
@@ -230,7 +231,9 @@ describe('lean C2 flat files[] bundle downloader', () => {
     expect(attempted.some((u) => u.startsWith('https://catalog-assets.comfy.org'))).toBe(true)
     expect(attempted.some((u) => u.startsWith('https://cn-mirror.comfy.org'))).toBe(true)
 
-    await store.discard('v1-snap-cn')
+    const cnNewest = await store.newest()
+    expect(cnNewest?.version).toMatch(/^v1-snap-cn-[0-9a-f]{8}$/)
+    await store.discard(cnNewest!.version)
     attempted.length = 0
     chineseMirrors = true
     await store.download({ trigger: 'retry' })
@@ -335,22 +338,25 @@ describe('lean C2 flat files[] bundle downloader', () => {
     await store.download({ quietly: true, trigger: 'build_ready' })
     expect(transferred).toEqual([])
     expect(await store.newest()).toMatchObject({
-      version: 'v1-snap-deferred',
+      version: expect.stringMatching(/^v1-snap-deferred-[0-9a-f]{8}$/),
       snapshotId: 'snap-deferred'
     })
   })
 
-  it('downloads blobs immediately without supports() and preserves active running bundle dir across background update_check until prune()', async () => {
+  it('assembles immutable digest-keyed dirs without touching an active bundle even on same snapshot_id, retains 1 rollback bundle, and prunes older retired dirs after stop', async () => {
+    const bankV3Bytes = Buffer.from('fake-search-bank-rev3-latest')
     const payloadsBySha = new Map<string, Buffer>([
       [sha256Hex(WEIGHTS_BYTES), WEIGHTS_BYTES],
       [sha256Hex(TOKENIZER_BYTES), TOKENIZER_BYTES],
       [sha256Hex(BANK_V1_BYTES), BANK_V1_BYTES],
-      [sha256Hex(BANK_V2_BYTES), BANK_V2_BYTES]
+      [sha256Hex(BANK_V2_BYTES), BANK_V2_BYTES],
+      [sha256Hex(bankV3Bytes), bankV3Bytes]
     ])
 
     let activeVersion: string | null = null
     const promoted: string[] = []
-    let currentManifest = makeManifestJson('snap-win-1', BANK_V1_BYTES)
+    let currentManifest = makeManifestJson('snap-win', BANK_V1_BYTES)
+    let etagCounter = 1
 
     const store = createBundleStore({
       root: tempRoot,
@@ -358,7 +364,7 @@ describe('lean C2 flat files[] bundle downloader', () => {
       fetchManifest: async () => ({
         kind: 'ok',
         body: JSON.stringify(currentManifest),
-        etag: `"${currentManifest.snapshot_id}"`,
+        etag: `"etag-${etagCounter}"`,
         snapshotId: currentManifest.snapshot_id
       }),
       transfer: async (file) => {
@@ -371,22 +377,41 @@ describe('lean C2 flat files[] bundle downloader', () => {
       onAvailability: () => {}
     })
 
+    const key1 = bundleKeyFor('v1', 'snap-win', currentManifest.files)
     await store.download({ trigger: 'launch' })
-    expect((await store.newest())?.version).toBe('v1-snap-win-1')
+    expect((await store.newest())?.version).toBe(key1)
 
-    activeVersion = 'v1-snap-win-1'
-    currentManifest = makeManifestJson('snap-win-2', BANK_V2_BYTES)
+    activeVersion = key1
+    etagCounter = 2
+    currentManifest = makeManifestJson('snap-win', BANK_V2_BYTES)
+    const key2 = bundleKeyFor('v1', 'snap-win', currentManifest.files)
+    expect(key2).not.toBe(key1)
     await store.download({ quietly: true, trigger: 'update_check' })
 
-    expect(promoted).toEqual(['v1-snap-win-1', 'v1-snap-win-2'])
-    expect((await store.newest())?.version).toBe('v1-snap-win-2')
-    expect(fs.existsSync(path.join(tempRoot, 'bundles', 'v1-snap-win-1', 'weights.bin'))).toBe(true)
-    expect(fs.existsSync(path.join(tempRoot, 'blobs', sha256Hex(BANK_V1_BYTES)))).toBe(true)
+    expect(promoted).toEqual([key1, key2])
+    expect((await store.newest())?.version).toBe(key2)
+    expect(fs.existsSync(path.join(tempRoot, 'bundles', key1, 'weights.bin'))).toBe(true)
+    expect(fs.existsSync(path.join(tempRoot, 'bundles', key2, 'weights.bin'))).toBe(true)
+
+    etagCounter = 3
+    currentManifest = makeManifestJson('snap-win-3', bankV3Bytes)
+    const key3 = bundleKeyFor('v1', 'snap-win-3', currentManifest.files)
+    await store.download({ quietly: true, trigger: 'update_check' })
+
+    expect((await store.newest())?.version).toBe(key3)
+    expect(fs.existsSync(path.join(tempRoot, 'bundles', key1, 'weights.bin'))).toBe(true)
+    expect(fs.existsSync(path.join(tempRoot, 'bundles', key2, 'weights.bin'))).toBe(true)
+    expect(fs.existsSync(path.join(tempRoot, 'bundles', key3, 'weights.bin'))).toBe(true)
 
     activeVersion = null
     await store.prune()
-    expect(fs.existsSync(path.join(tempRoot, 'bundles', 'v1-snap-win-1'))).toBe(false)
+    expect(fs.existsSync(path.join(tempRoot, 'bundles', key1))).toBe(false)
     expect(fs.existsSync(path.join(tempRoot, 'blobs', sha256Hex(BANK_V1_BYTES)))).toBe(false)
-    expect(fs.existsSync(path.join(tempRoot, 'bundles', 'v1-snap-win-2', 'weights.bin'))).toBe(true)
+    expect(fs.existsSync(path.join(tempRoot, 'bundles', key2, 'weights.bin'))).toBe(true)
+    expect(fs.existsSync(path.join(tempRoot, 'blobs', sha256Hex(BANK_V2_BYTES)))).toBe(true)
+    expect(fs.existsSync(path.join(tempRoot, 'bundles', key3, 'weights.bin'))).toBe(true)
+
+    await store.discard(key3)
+    expect((await store.newest())?.version).toBe(key2)
   })
 })
