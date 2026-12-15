@@ -17,6 +17,13 @@ Most Desktop screens are not in this repo. They come from the npm package `@comf
 - A merged shell-ui change reaches Desktop only after two more PRs merge. First, platform's release PR (`chore: release shell-ui X.Y.Z`) publishes the version. Desktop's `update-shell-ui.yml` checks twice an hour and opens `chore(deps): bump @comfyorg/shell-ui to X.Y.Z` for the stable version tagged `latest` on public npm. The bot leaves an open bump PR untouched. Review the pin and lockfile, then approve it for the merge queue once satisfied. If auto-merge failed, queue it manually after approval and CI. To skip a candidate, turn off auto-merge. Close the PR only after `@comfyorg/shell-ui@latest` points to a newer stable version. Otherwise the bot can propose the same version again.
 - A release branch gets shell-ui by a separate route. Platform's `desktop-shell-approval.yml` opens a PR there that adds `.github/desktop-cuts/<desktop version>.json`. Merging it publishes the version, and this repo's `desktop-shell-cut.yml` then opens a PR that pins it on that release branch. Merge that PR before building the release.
 
+## Isolated Desktop tests
+
+For packaged smoke tests and one-off probes, use both `args` and `env` from
+`isolatedElectronLaunch(homeDir, args)` in `e2e/support/isolatedElectron.ts`.
+On macOS a temporary home without `--use-mock-keychain` can trigger a system
+keychain reset prompt. Cancel it. Never reset the user's keychain for a test.
+
 ## No code comments
 
 This repository does not allow code comments.
