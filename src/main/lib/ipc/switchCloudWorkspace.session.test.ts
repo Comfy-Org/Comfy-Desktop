@@ -64,7 +64,7 @@ vi.mock('../workspaceMintSwitchFlag', () => ({ isWorkspaceMintSwitchEnabled: asy
 
 import { CLOUD_CONFIG } from '../../cloud/config'
 import { refresh, revoke, signIn } from '../../cloud/oauth'
-import { CloudSession } from '../../cloud/session'
+import { _resetForTest as resetSessionForTest, CloudSession } from '../../cloud/session'
 import { SignInFailure } from '../../cloud/signInFailure'
 import { _resetForTest, clearTokens, saveGrant } from '../../cloud/tokenStore'
 import type { AuthTokens } from '../../cloud/types'
@@ -125,6 +125,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  resetSessionForTest()
   clearTokens()
   _resetForTest()
   fs.rmSync(state.userData, { recursive: true, force: true })

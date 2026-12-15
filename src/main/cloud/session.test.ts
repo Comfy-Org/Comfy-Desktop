@@ -51,10 +51,13 @@ import { CLOUD_CONFIG } from './config'
 import { refresh, signIn } from './oauth'
 import type * as OAuthModule from './oauth'
 import {
+  _resetForTest as resetSessionForTest,
   CloudSession,
   EXPIRED_GRANT_REJECTED_EVENT,
   GRANT_REFRESH_FAILED_EVENT,
+  GRANT_REFRESH_RECOVERED_EVENT,
   MINT_SCOPE_NOT_GRANTED_EVENT,
+  REFRESH_RETRY_DELAYS_MS,
   SESSION_SIGN_IN_EVENT,
   SIGNED_OUT_EVENT,
   WORKSPACE_RETURNED_TO_ANCHOR_EVENT,
@@ -256,6 +259,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  resetSessionForTest()
   vi.useRealTimers()
   clearTokens()
   _resetForTest()
@@ -2604,13 +2608,14 @@ describe('CloudSession refresh telemetry', () => {
   })
 
   it('reports a refresh that keeps failing the same way once, and again after one works', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     saveGrant(grantOn('w1', { expiresAt: NEARLY_EXPIRED }))
     const session = new CloudSession()
     mocked(refresh).mockRejectedValue(refreshFailure('network'))
 
     await session.getGrantAccessToken()
-    await session.getGrantAccessToken()
-    await session.getGrantAccessToken()
+    await vi.advanceTimersByTimeAsync(2_000)
+    await vi.advanceTimersByTimeAsync(10_000)
 
     expect(refresh).toHaveBeenCalledTimes(3)
     expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toHaveLength(1)
@@ -2618,7 +2623,7 @@ describe('CloudSession refresh telemetry', () => {
     mocked(refresh).mockResolvedValueOnce(
       grantOn('w1', { expiresAt: NEARLY_EXPIRED, revision: 'b' })
     )
-    await session.getGrantAccessToken()
+    await vi.advanceTimersByTimeAsync(60_000)
     await session.getGrantAccessToken()
 
     expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([
@@ -2628,6 +2633,7 @@ describe('CloudSession refresh telemetry', () => {
   })
 
   it('reports each way a refresh fails once while none works, even when they alternate', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     saveGrant(grantOn('w1', { expiresAt: NEARLY_EXPIRED }))
     const session = new CloudSession()
     mocked(refresh)
@@ -2637,9 +2643,7 @@ describe('CloudSession refresh telemetry', () => {
       .mockRejectedValueOnce(refreshFailure('http', 503))
 
     await session.getGrantAccessToken()
-    await session.getGrantAccessToken()
-    await session.getGrantAccessToken()
-    await session.getGrantAccessToken()
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
 
     expect(refresh).toHaveBeenCalledTimes(4)
     expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([
@@ -2671,6 +2675,173 @@ describe('CloudSession refresh telemetry', () => {
 
     expect(refresh).toHaveBeenCalledOnce()
     expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([])
+  })
+})
+
+describe('CloudSession retries a lost refresh inside the grace window', () => {
+  const GRACE_WINDOW_MS = 5 * 60_000
+  const TOKEN_REQUEST_TIMEOUT_MS = 15_000
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+
+  it('resends the same refresh token at 2 s, 10 s and 60 s after a timeout, then stops', async () => {
+    const grant = grantOn('w1', { expiresAt: PAST })
+    saveGrant(grant)
+    mocked(refresh).mockRejectedValue(refreshFailure('timeout'))
+    const session = new CloudSession()
+
+    await expect(session.getAccessToken()).resolves.toBeNull()
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1_999)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(refresh).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(refresh).toHaveBeenCalledTimes(4)
+    await vi.advanceTimersByTimeAsync(GRACE_WINDOW_MS)
+
+    expect(refresh).toHaveBeenCalledTimes(4)
+    expect(mocked(refresh).mock.calls.every(([token]) => token === grant.refreshToken)).toBe(true)
+    expect(vaultOnDisk().grant).toEqual(grant)
+    expect(session.isSignedIn()).toBe(true)
+  })
+
+  it('finishes every retry well inside the grace window even when each attempt times out', () => {
+    const attempts = REFRESH_RETRY_DELAYS_MS.length + 1
+    const worstCase =
+      REFRESH_RETRY_DELAYS_MS.reduce((sum, delay) => sum + delay, 0) +
+      attempts * TOKEN_REQUEST_TIMEOUT_MS
+
+    expect(worstCase).toBeLessThan(4 * 60_000)
+  })
+
+  it.each<[string, () => SignInFailure]>([
+    ['a timeout', () => refreshFailure('timeout')],
+    ['a network error', () => refreshFailure('network')],
+    ['a 500', () => refreshFailure('http', 500)],
+    ['a 502', () => refreshFailure('http', 502)]
+  ])('stores the rotation a retry gets after %s', async (_name, failure) => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    mocked(refresh).mockRejectedValueOnce(failure()).mockResolvedValueOnce(fresh)
+    const session = new CloudSession()
+
+    await expect(session.getAccessToken()).resolves.toBeNull()
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    expect(refresh).toHaveBeenCalledTimes(2)
+    expect(vaultOnDisk().grant).toEqual(fresh)
+    await expect(session.getAccessToken()).resolves.toBe(fresh.accessToken)
+    expect(eventsNamed(GRANT_REFRESH_RECOVERED_EVENT)).toEqual([{ retries: 1 }])
+    await vi.advanceTimersByTimeAsync(GRACE_WINDOW_MS)
+    expect(refresh).toHaveBeenCalledTimes(2)
+  })
+
+  it.each<[string, () => SignInFailure]>([
+    ['a plain 400', () => refreshFailure('http', 400)],
+    ['a plain 401', () => refreshFailure('http', 401)],
+    ['a 400 with another OAuth error', () => refreshRefused('invalid_request')],
+    ['a 429', () => refreshFailure('http', 429)],
+    ['invalid_grant', () => refreshRefused('invalid_grant')]
+  ])('never retries after %s', async (_name, failure) => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    mocked(refresh).mockRejectedValue(failure())
+    const session = new CloudSession()
+
+    await session.getAccessToken()
+    await vi.advanceTimersByTimeAsync(GRACE_WINDOW_MS)
+
+    expect(refresh).toHaveBeenCalledOnce()
+  })
+
+  it('stops retrying when a later retry gets a 400', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    mocked(refresh)
+      .mockRejectedValueOnce(refreshFailure('timeout'))
+      .mockRejectedValueOnce(refreshFailure('http', 400))
+    const session = new CloudSession()
+
+    await session.getAccessToken()
+    await vi.advanceTimersByTimeAsync(GRACE_WINDOW_MS)
+
+    expect(refresh).toHaveBeenCalledTimes(2)
+  })
+
+  it('shares one request among concurrent callers and sends none while a retry waits', async () => {
+    const stale = grantOn('w1', { expiresAt: PAST })
+    saveGrant(stale)
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    mocked(refresh).mockRejectedValueOnce(refreshFailure('timeout')).mockResolvedValueOnce(fresh)
+    const session = new CloudSession()
+
+    await expect(
+      Promise.all([session.getAccessToken(), session.getGrantAccessToken()])
+    ).resolves.toEqual([null, stale.accessToken])
+    await expect(session.getAccessToken()).resolves.toBeNull()
+    expect(refresh).toHaveBeenCalledOnce()
+
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    expect(refresh).toHaveBeenCalledTimes(2)
+    await expect(session.getAccessToken()).resolves.toBe(fresh.accessToken)
+  })
+
+  it('lets a caller during a retry request wait for that request', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    const rotation = deferred<AuthTokens>()
+    mocked(refresh)
+      .mockRejectedValueOnce(refreshFailure('timeout'))
+      .mockReturnValueOnce(rotation.promise)
+    const session = new CloudSession()
+
+    await session.getAccessToken()
+    await vi.advanceTimersByTimeAsync(2_000)
+    const waiting = session.getAccessToken()
+    rotation.resolve(fresh)
+
+    await expect(waiting).resolves.toBe(fresh.accessToken)
+    expect(refresh).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops retrying once the user signs out', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    mocked(refresh).mockRejectedValue(refreshFailure('network'))
+    const session = new CloudSession()
+
+    await session.getAccessToken()
+    session.logout()
+    await vi.advanceTimersByTimeAsync(GRACE_WINDOW_MS)
+
+    expect(refresh).toHaveBeenCalledOnce()
+  })
+
+  it('stops retrying once a new sign-in replaces the grant', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    mocked(refresh).mockRejectedValue(refreshFailure('network'))
+    mocked(signIn).mockResolvedValue(signedInResult(grantOn('w1', { revision: '-new' })))
+    const session = new CloudSession()
+
+    await session.getAccessToken()
+    await session.login()
+    await vi.advanceTimersByTimeAsync(GRACE_WINDOW_MS)
+
+    expect(refresh).toHaveBeenCalledOnce()
+  })
+
+  it('sends one request and schedules no retry when the refresh works', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    mocked(refresh).mockResolvedValue(grantOn('w1', { revision: '-fresh' }))
+    const session = new CloudSession()
+
+    await session.getAccessToken()
+
+    expect(refresh).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 

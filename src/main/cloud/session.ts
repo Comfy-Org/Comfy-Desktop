@@ -52,6 +52,7 @@ import type { ReauthorizeReason, WorkspaceMintOutcome } from './workspaceToken'
 import { listWorkspaceMembers, listWorkspaces } from './workspaces'
 
 const REFRESH_SKEW_MS = 60_000
+export const REFRESH_RETRY_DELAYS_MS: readonly number[] = [2_000, 10_000, 60_000]
 const MAX_MINT_BLOCK_MS = 5 * 60_000
 
 export const WORKSPACE_SWITCH_EVENT = 'comfy.desktop.auth.workspace_switch'
@@ -62,6 +63,7 @@ export const SIGNED_OUT_EVENT = 'comfy.desktop.auth.signed_out'
 export const EXPIRED_GRANT_REJECTED_EVENT = 'comfy.desktop.auth.expired_grant_rejected'
 export const SESSION_SIGN_IN_EVENT = 'comfy.desktop.auth.session_sign_in'
 export const GRANT_REFRESH_FAILED_EVENT = 'comfy.desktop.auth.grant_refresh_failed'
+export const GRANT_REFRESH_RECOVERED_EVENT = 'comfy.desktop.auth.grant_refresh_recovered'
 export const WORKSPACE_TOKEN_MINT_FAILED_EVENT = 'comfy.desktop.auth.workspace_token_mint_failed'
 
 type SignOutReason = 'user' | 'grant_rejected' | 'refresh_refused'
@@ -79,6 +81,37 @@ type SwitchTelemetryOutcome =
 type SwitchReason = ReauthorizeReason | 'scope_not_granted'
 
 type GrantRefresh = 'refreshed' | 'ended' | 'unavailable'
+
+interface RotationAttempt {
+  outcome: GrantRefresh
+  retryable: boolean
+}
+
+interface RefreshFlight {
+  attempt: Promise<GrantRefresh>
+  settled: Promise<GrantRefresh>
+}
+
+const pendingRetryWaits = new Set<() => void>()
+
+function waitToRetry(ms: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const cancel = (): void => {
+      clearTimeout(timer)
+      pendingRetryWaits.delete(cancel)
+      resolve(false)
+    }
+    const timer = setTimeout(() => {
+      pendingRetryWaits.delete(cancel)
+      resolve(true)
+    }, ms)
+    pendingRetryWaits.add(cancel)
+  })
+}
+
+export function _resetForTest(): void {
+  for (const cancel of [...pendingRetryWaits]) cancel()
+}
 
 type SettledMintOutcome = Exclude<WorkspaceMintOutcome, { kind: 'unauthorized' }>
 
@@ -101,6 +134,12 @@ function isDefinitiveRefreshRefusal(error: unknown): boolean {
     error.oauthError !== undefined &&
     ENDED_GRANT_OAUTH_ERRORS.has(error.oauthError)
   )
+}
+
+function isRetryableRefreshFailure(error: unknown): boolean {
+  if (!(error instanceof SignInFailure)) return false
+  if (error.reason === 'timeout' || error.reason === 'network') return true
+  return error.reason === 'server_error' && (error.httpStatus ?? 0) >= 500
 }
 
 function refreshFailureOutcome(refreshed: GrantRefresh): SettledMintOutcome {
@@ -150,7 +189,7 @@ async function reportedSignIn(
 }
 
 export class CloudSession {
-  private readonly refreshing = new Map<string, Promise<GrantRefresh>>()
+  private readonly refreshing = new Map<string, RefreshFlight>()
   private readonly rotatedTo = new Map<string, string>()
   private readonly minting = new Map<string, Promise<SettledMintOutcome>>()
   private switching: { workspaceId: string; result: Promise<SessionSwitchReply> } | null = null
@@ -371,15 +410,46 @@ export class CloudSession {
     const refreshToken = grant.refreshToken
     if (!refreshToken) return Promise.resolve('ended')
     const inFlight = this.refreshing.get(refreshToken)
-    if (inFlight) return inFlight
-    const refreshing = this.rotateGrant(grant, refreshToken).finally(() => {
-      if (this.refreshing.get(refreshToken) === refreshing) this.refreshing.delete(refreshToken)
+    if (inFlight) return inFlight.attempt
+    const flight: RefreshFlight = {
+      attempt: Promise.resolve('unavailable'),
+      settled: Promise.resolve('unavailable')
+    }
+    this.refreshing.set(refreshToken, flight)
+    flight.settled = this.rotateGrantWithRetries(grant, refreshToken, flight).finally(() => {
+      if (this.refreshing.get(refreshToken) === flight) this.refreshing.delete(refreshToken)
+      this.retiredRefreshTokens.delete(refreshToken)
     })
-    this.refreshing.set(refreshToken, refreshing)
-    return refreshing
+    return flight.attempt
   }
 
-  private async rotateGrant(grant: AuthTokens, refreshToken: string): Promise<GrantRefresh> {
+  private async rotateGrantWithRetries(
+    grant: AuthTokens,
+    refreshToken: string,
+    flight: RefreshFlight
+  ): Promise<GrantRefresh> {
+    for (let retry = 0; ; retry += 1) {
+      const attempt = this.rotateGrant(grant, refreshToken)
+      flight.attempt = attempt.then(({ outcome }) => outcome)
+      const { outcome, retryable } = await attempt
+      if (outcome === 'refreshed' && retry > 0) {
+        mainTelemetry.emit(GRANT_REFRESH_RECOVERED_EVENT, { retries: retry })
+      }
+      const delay = REFRESH_RETRY_DELAYS_MS[retry]
+      if (!retryable || delay === undefined || !this.holdsUnretiredGrant(refreshToken)) {
+        return outcome
+      }
+      if (!(await waitToRetry(delay)) || !this.holdsUnretiredGrant(refreshToken)) return outcome
+    }
+  }
+
+  private holdsUnretiredGrant(refreshToken: string): boolean {
+    return (
+      loadGrant()?.refreshToken === refreshToken && !this.retiredRefreshTokens.has(refreshToken)
+    )
+  }
+
+  private async rotateGrant(grant: AuthTokens, refreshToken: string): Promise<RotationAttempt> {
     const generation = this.authGeneration
     try {
       const rotated = await refresh(refreshToken)
@@ -395,14 +465,12 @@ export class CloudSession {
       } else if (this.retiredRefreshTokens.has(refreshToken)) {
         this.revokeUnstored(rotated.refreshToken)
       }
-      return 'refreshed'
+      return { outcome: 'refreshed', retryable: false }
     } catch (error) {
       const outcome = isDefinitiveRefreshRefusal(error) ? 'ended' : 'unavailable'
       this.reportRefreshFailure(outcome, error)
       if (outcome === 'ended') this.endRefusedGrant(grant, refreshToken, generation)
-      return outcome
-    } finally {
-      this.retiredRefreshTokens.delete(refreshToken)
+      return { outcome, retryable: outcome === 'unavailable' && isRetryableRefreshFailure(error) }
     }
   }
 
