@@ -1,3 +1,4 @@
+import { shellUiEventName } from '@comfyorg/desktop-host-contract/src/shared/shellUiEventName'
 import { describe, expect, it } from 'vitest'
 import fs from 'fs'
 import path from 'path'
@@ -58,9 +59,11 @@ describe('renderer telemetry contract', () => {
 
   it('keeps every PostHog event name the renderer sends', async () => {
     const eventLiterals = source.matchAll(
-      /(['"`])(comfy\.platform\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)\1/g
+      /(['"`])(comfy\.(?:platform|desktop)\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)\1/g
     )
-    const eventNames = [...new Set(Array.from(eventLiterals, (match) => match[2]))].sort()
+    const eventNames = [
+      ...new Set(Array.from(eventLiterals, (match) => shellUiEventName(match[2])))
+    ].sort()
 
     await expect(`${JSON.stringify(eventNames, null, 2)}\n`).toMatchFileSnapshot(
       './telemetryEvents.snapshot.json'

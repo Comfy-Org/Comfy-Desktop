@@ -552,6 +552,18 @@ describe('registerTelemetryHandlers', () => {
     expect(mocks.captureExceptionAndForward).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['comfy.desktop.first_use.consent_decision', 'comfy.platform.first_use.consent_decision'],
+    ['comfy.desktop.feedback.submitted', 'comfy.platform.feedback.submitted'],
+    ['comfy.platform.feedback.submitted', 'comfy.platform.feedback.submitted'],
+    ['execution_start', 'execution_start'],
+    ['other.comfy.desktop.event', 'other.comfy.desktop.event']
+  ])('delivers renderer event %s once as %s', (event, expected) => {
+    listener('telemetry:capture')(FROM_PANEL, { event, properties: { client: 'web', count: 1 } })
+
+    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(expected, { count: 1 })
+  })
+
   it('strips a payload client so the SDK default (desktop) applies', () => {
     listener('telemetry:capture')(FROM_PANEL, {
       event: 'execution_start',

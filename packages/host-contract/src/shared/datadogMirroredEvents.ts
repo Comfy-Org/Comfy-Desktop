@@ -1,3 +1,5 @@
+import { shellUiEventName } from './shellUiEventName'
+
 export const DATADOG_MIRRORED_EVENT_NAMES: ReadonlySet<string> = new Set([
   'comfy.platform.auth.view_token_mint_failed',
   'comfy.platform.auth.workspace_switch_browser',
@@ -76,7 +78,7 @@ export const DATADOG_MIRRORED_EVENT_NAMES: ReadonlySet<string> = new Set([
 ])
 
 export function isDatadogMirroredEvent(eventName: string): boolean {
-  return DATADOG_MIRRORED_EVENT_NAMES.has(eventName)
+  return DATADOG_MIRRORED_EVENT_NAMES.has(shellUiEventName(eventName))
 }
 
 export const DATADOG_DROPPED_CONTEXT_KEYS: ReadonlySet<string> = new Set([
