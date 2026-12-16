@@ -205,6 +205,23 @@ and prints the event names and UUIDs. Allow several minutes for ingestion.
 When adding a critical event, exercise its control and add the exact wire name,
 expected count and distinguishing properties in [the live tests](e2e/telemetry.live.ts).
 
+The [nightly workflow](.github/workflows/telemetry-nightly.yml) packages `main`
+at 09:47 UTC and retries each failed journey once. A failed scheduled run alerts
+`#epd-desktop`. A manual run on `main` uses the same tests without posting to Slack.
+Pull requests that change the telemetry harness or workflows check packaging,
+CPU startup, test discovery and rejection of missing credentials without querying
+PostHog.
+
+The [release workflow](.github/workflows/build-release.yml) runs the same tests
+on the verified ToDesktop Linux x64 AppImage for `vX.Y.Z-rc.N` tags. A failure
+blocks GitHub Release publication even when `skip_real_comfy` is set. Stable tags
+keep their existing checks.
+
+Before enabling these checks, set the Actions variable `POSTHOG_STAGING_PROJECT_ID`
+and secret `POSTHOG_PERSONAL_API_KEY` using a dedicated account restricted to
+the staging project. The existing `SLACK_BOT_TOKEN` is used only in the alert job.
+Missing staging configuration fails the live test.
+
 ### Run tests
 
 ```bash
