@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import pathlib
 import unittest
 from unittest.mock import patch
@@ -41,6 +42,25 @@ class Promotion(unittest.TestCase):
     def test_cli_output(self):
         with patch.object(stable, "run", return_value='Loading...\n[{"id":"build42"}]\nDone'):
             self.assertEqual(stable.builds(), [dict(id="build42")])
+
+    def test_release_requires_complete_history(self):
+        target = dict(id="good", appVersion="1.4.0", status="succeeded")
+        newer = dict(id="newer", appVersion="1.5.0", releasedAt="yesterday")
+        builds = [target] + [dict(id=str(i)) for i in range(1599)]
+
+        def cli(command, action, *args):
+            self.assertEqual(action, "builds", "Attempted release without safe history")
+            count = int(args[args.index("--count") + 1])
+            return json.dumps(history[:count])
+
+        for history, error in [
+            (builds[:99] + [newer], "Already released"),
+            (builds[:100] + [newer], "Already released"),
+            (builds, "history may be incomplete"),
+        ]:
+            with self.subTest(size=len(history)), patch.object(stable, "run", side_effect=cli):
+                with self.assertRaisesRegex(ValueError, error):
+                    stable.publish("good", "1.4.0")
 
     def test_publish(self):
         build = dict(id="good", appVersion="1.4.0", status="succeeded")

@@ -43,8 +43,12 @@ def approved(reviews, head, reviewers):
 
 
 def builds():
-    output = run("todesktop", "builds", "--count", "100", "--format=json", "--exit")
-    return json.loads(output[output.index("["):output.rindex("]") + 1])
+    for count in (100, 200, 400, 800, 1600):
+        output = run("todesktop", "builds", "--count", str(count), "--format=json", "--exit")
+        items = json.loads(output[output.index("["):output.rindex("]") + 1])
+        if len(items) < count:
+            return items
+    raise ValueError("ToDesktop build history may be incomplete. Check release history manually.")
 
 
 def publish(build_id, version):
