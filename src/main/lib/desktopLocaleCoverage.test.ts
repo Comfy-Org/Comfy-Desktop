@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'fs'
 import path from 'path'
+import desktopEn from '../../renderer/src/locales/en.json'
+import desktopZh from '../../renderer/src/locales/zh.json'
 import { init, getMessages } from './i18n'
 
 type Tree = Record<string, unknown>
@@ -9,13 +11,14 @@ const SOURCE_ROOT = path.resolve(__dirname, '../..')
 const STATIC_KEY = String.raw`([A-Za-z_][\w-]*(?:\.[\w-]+)+)`
 const KEY_REFERENCES = [
   new RegExp(
-    String.raw`(?<![\w.$])(?:\$t|t|tm|i18n\.global\.t)\(\s*(['"\x60])${STATIC_KEY}\1`,
+    String.raw`(?<![\w.$])(?:\$t|t|tm|i18n\.(?:global\.)?t)\(\s*(['"\x60])${STATIC_KEY}\1`,
     'g'
   ),
+  new RegExp(String.raw`\btForLocale\(\s*[^,\n]+,\s*(['"\x60])${STATIC_KEY}\1`, 'g'),
   new RegExp(String.raw`\bkeypath=(["'])${STATIC_KEY}\1`, 'g')
 ]
 const INLINE_DEFAULT_MESSAGE = new RegExp(
-  String.raw`(?<![\w.$])(?:\$t|t|i18n\.global\.t)\(\s*(['"\x60])${STATIC_KEY}\1\s*,\s*['"\x60]`,
+  String.raw`(?<![\w.$])(?:\$t|t|i18n\.(?:global\.)?t)\(\s*(['"\x60])${STATIC_KEY}\1\s*,\s*['"\x60]`,
   'g'
 )
 
@@ -72,6 +75,10 @@ describe('locale coverage', () => {
   const zh = getMessages()
   const enKeys = flatten(en as Tree)
   const zhKeys = flatten(zh as Tree)
+
+  it('checks Desktop keys before an English fallback or a shell translation can fill a gap', () => {
+    expect(new Set(flatten(desktopZh).keys())).toEqual(new Set(flatten(desktopEn).keys()))
+  })
 
   it('en defines every key the source code references', () => {
     const missing = sourceMatches(KEY_REFERENCES, (key) => !hasMessage(en as Tree, key))

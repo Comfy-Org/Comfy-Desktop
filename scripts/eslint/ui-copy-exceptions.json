@@ -1,0 +1,75 @@
+{
+  "src/main/index.ts": {
+    "message: Installation not found.": 2,
+    "message: Unknown source.": 2,
+    "message: Field '{}' is not editable.": 1,
+    "message: Update failed.": 1,
+    "message: Action failed.": 1
+  },
+  "src/main/lib/agentRequirementsLaunch.ts": {
+    "label: frontend restore": 1
+  },
+  "src/main/lib/desktopAdopt.ts": {
+    "message: aborted": 2
+  },
+  "src/main/lib/desktopDetect.ts": {
+    "label: Legacy Desktop migration": 1
+  },
+  "src/main/lib/ipc/sessionActions/launch.ts": {
+    "message: Launch cancelled": 1
+  },
+  "src/main/lib/localMigration.ts": {
+    "label: {} migration": 1
+  },
+  "src/main/popups/titlePopup.ts": {
+    "message: Picker not active.": 2,
+    "message: Invalid payload.": 2,
+    "message: Action '{}' is not available from the picker.": 1,
+    "message: Global Settings popup not active.": 1,
+    "message: Invalid field id.": 1
+  },
+  "src/main/sources/comfybuilder/index.ts": {
+    "description: Install a ComfyUI build created with ComfyBuilder.": 1
+  },
+  "src/main/sources/common/launchSettingsFields.ts": {
+    "label: modelDirsPrimary": 1,
+    "label: extraModelPaths": 1
+  },
+  "src/main/sources/common/urlSource.ts": {
+    "title: Actions": 1
+  },
+  "src/main/sources/desktop.ts": {
+    "title: Actions": 1
+  },
+  "src/main/sources/git.ts": {
+    "label: Git Repository": 1,
+    "label: Update": 1,
+    "label: Branch": 1,
+    "label: Commit": 1,
+    "title: Actions": 1,
+    "label: {} (default)": 1
+  },
+  "src/main/sources/portable.ts": {
+    "title: Actions": 1,
+    "label: {}  ({} MB)": 1
+  },
+  "src/main/sources/standalone/index.ts": {
+    "description: ComfyUI {}  ·  Python {}  ·  {} MB": 1
+  },
+  "src/main/sources/standalone/torchRepair.ts": {
+    "message: no trusted index serves torch {}": 1,
+    "message: no bundle download info on the installation record": 1,
+    "message: could not locate the bundle PyTorch packages": 1,
+    "message: could not locate the installation venv": 1,
+    "message: bundle contains no PyTorch package": 1,
+    "message: PyTorch is \"{}\" after copy, expected \"{}\"": 1
+  },
+  "src/main/sources/standalone/torchSeriesLabel.ts": {
+    "label: CUDA {}.{} ({})": 1,
+    "label: ROCm {}": 1
+  },
+  "src/main/sources/standalone/updateSections.ts": {
+    "label: PyTorch {}": 2,
+    "title: Actions": 1
+  }
+}
