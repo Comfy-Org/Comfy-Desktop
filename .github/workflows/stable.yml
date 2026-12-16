@@ -1,6 +1,16 @@
 name: Desktop release schedule and QA
 
 on:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Stable PR number
+        type: string
+        required: true
+      reviewed_sha:
+        description: QA-reviewed commit
+        type: string
+        required: true
   schedule:
     - cron: '15 17 * * 1'
   pull_request_review:
@@ -56,8 +66,23 @@ jobs:
       startsWith(github.event.pull_request.base.ref, 'release/') &&
       vars.DESKTOP_QA_REVIEWERS != ''
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Check the promotion outside the PR check suite
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REVIEW_SHA: ${{ github.event.review.commit_id }}
+        run: |
+          gh workflow run stable.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f number="$PR_NUMBER" -f reviewed_sha="$REVIEW_SHA"
+
+  merge:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.DESKTOP_QA_REVIEWERS != ''
+    runs-on: ubuntu-latest
     timeout-minutes: 45
-    concurrency: desktop-qa-${{ github.event.pull_request.number }}
+    concurrency: desktop-qa-${{ inputs.number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -75,7 +100,7 @@ jobs:
       - name: Merge the QA-approved candidate after CI
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REVIEW_SHA: ${{ github.event.review.commit_id }}
+          PR_NUMBER: ${{ inputs.number }}
+          REVIEW_SHA: ${{ inputs.reviewed_sha }}
           QA_REVIEWERS: ${{ vars.DESKTOP_QA_REVIEWERS }}
         run: python3 .github/scripts/stable.py merge

@@ -124,6 +124,8 @@ def validate(pr, parent, commit):
 
 def merge():
     number = env["PR_NUMBER"]
+    if not number.isdigit() or not re.fullmatch("[0-9a-f]{40}", env["REVIEW_SHA"]):
+        raise ValueError("Expected a PR number and reviewed commit")
     for _ in range(80):
         pr = api(f"pulls/{number}")
         if pr["state"] != "open":
