@@ -721,6 +721,43 @@ describe('the stage of each app', () => {
   })
 })
 
+describe('badges from the staff catalog', () => {
+  const crown = { id: 'pro', style: 'crown', text: { en: 'Pro' } }
+  const chip = { id: 'new', style: 'chip', text: { en: 'New' } }
+
+  it('keeps the draft crown and chip even when app.json says paid is false', async () => {
+    catalogPages.set('', pageOf([row('explore-worlds', { badges: [crown, chip] })]))
+    livePages.add(pageUrl('explore-worlds'))
+    appJsons.set(appJsonUrl('explore-worlds'), () => Response.json({ paid: false }))
+
+    const { apps } = await listHiddenApps(deps())
+
+    expect(apps[0]?.tags.paid).toBe(false)
+    expect(apps[0]?.badges).toEqual([crown, chip])
+  })
+
+  it('drops malformed badges and preserves an empty list', async () => {
+    const relight = row('relight', { badges: [null, chip, { id: 'bad' }] })
+    const reshoot = row('reshoot', { badges: [] })
+    catalogPages.set('', pageOf([relight, reshoot]))
+
+    const { apps } = await listHiddenApps(deps())
+
+    expect(apps.map((app) => app.badges)).toEqual([[chip], []])
+  })
+
+  it.each([
+    ['missing', {}],
+    ['not a list', { badges: crown }]
+  ])('omits badges when the field is %s', async (_label, fields) => {
+    catalogPages.set('', pageOf([row('relight', fields)]))
+
+    const { apps } = await listHiddenApps(deps())
+
+    expect(apps[0]).not.toHaveProperty('badges')
+  })
+})
+
 describe('the tags from app.json', () => {
   const PREVIEW = 'https://comfy-website-preview-pr-445.vercel.app'
   const DRAFT = `${PREVIEW}/apps/compose-scene/desktop.html`

@@ -6,7 +6,9 @@ import {
   isInAppsScope
 } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
 import type { AppsLocation } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
+import { badgesFrom } from '@comfyorg/desktop-host-contract/src/shared/catalogBadges'
 import type {
+  AppBadge,
   HiddenAppCard,
   HiddenAppOpening,
   HiddenAppPage,
@@ -64,6 +66,7 @@ interface CatalogRow {
   slug: string
   title: string
   description: string
+  badges: AppBadge[] | null
   reasons: HiddenAppReason[]
   picturePath: string | null
   draft: DraftLink | null
@@ -148,6 +151,7 @@ function toCatalogRow(entry: unknown, onAppsTab: ReadonlySet<string>): CatalogRo
     slug,
     title: text(row.title) || slug,
     description: text(row.description),
+    badges: badgesFrom(row.badges),
     reasons,
     picturePath: pictureOf(row),
     draft: parseStaffDraftPage(row.draft_page, slug),
@@ -319,6 +323,7 @@ async function hiddenAppOf(
         title: row.title,
         description: row.description,
         covers: still ? [{ url: still, stillUrl: still }] : [],
+        ...(row.badges && { badges: row.badges }),
         reasons: row.reasons,
         page,
         stage,
