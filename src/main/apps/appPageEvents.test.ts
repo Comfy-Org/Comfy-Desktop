@@ -298,8 +298,16 @@ describe('trackAppPageEvent through Desktop telemetry', () => {
     expect(trackAppPageEvent('run_finished', end, APP)).toBe(false)
     expect(trackAppPageEvent('run_finished', end, 'product-ads')).toBe(false)
 
-    expect(appCaptures().map((c) => c.properties)).toEqual([
-      expect.objectContaining({ app_id: APP, where: 'local', outcome: 'failed' })
+    expect(appCaptures()).toEqual([
+      expect.objectContaining({
+        event: 'comfy.platform.apps.run_finished',
+        properties: expect.objectContaining({
+          app_id: APP,
+          where: 'local',
+          outcome: 'failed',
+          telemetry_origin: 'app_page'
+        })
+      })
     ])
     expect(JSON.stringify(sdkCaptures)).not.toContain(promptId)
     _resetRunsForTest()

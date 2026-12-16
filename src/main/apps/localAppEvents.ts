@@ -1,4 +1,5 @@
 import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
+import { withTelemetryOrigin } from '@comfyorg/desktop-host-contract/src/shared/telemetryOrigin'
 import * as mainTelemetry from '../lib/telemetry'
 import type { TelemetryContext } from '../lib/telemetry'
 import { pageTestPropertiesOf } from './pageTest'
@@ -137,7 +138,12 @@ function captureRunFinished(properties: TelemetryContext): boolean {
 }
 
 function sendPageEnd(run: RunLabels, outcome: RunOutcome): boolean {
-  return captureRunFinished({ ...appIdOf(run.appId, run.pageTest), where: 'local', outcome })
+  const properties: TelemetryContext = {
+    ...appIdOf(run.appId, run.pageTest),
+    where: 'local',
+    outcome
+  }
+  return captureRunFinished(withTelemetryOrigin(properties, 'app_page'))
 }
 
 function sendRunFinished(promptId: string, run: Run, end: RunEnd): void {
