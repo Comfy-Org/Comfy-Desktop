@@ -1083,6 +1083,24 @@ describe('grant vault', () => {
       expect(loadGrant()).toBeNull()
     })
 
+    it('keeps the refusal when a copy that cached the refused grant saves it again', () => {
+      const grant = tokens('user-1', 'w1')
+      saveGrant(grant)
+      const unlock = lockVaultFile()
+      clearTokens()
+      const marker = fs.readFileSync(refusedVaultPath(), 'utf-8')
+      unlock()
+      expect(clearTokens()).toBe(true)
+      saveGrant(grant)
+      fs.writeFileSync(refusedVaultPath(), marker)
+
+      saveWorkspaceNames(grant.accessToken, [])
+
+      expect(fs.existsSync(refusedVaultPath())).toBe(true)
+      restartProcess()
+      expect(loadGrant()).toBeNull()
+    })
+
     it('writes no refusal when the vault is deleted', () => {
       saveGrant(tokens('user-1', 'w1'))
 

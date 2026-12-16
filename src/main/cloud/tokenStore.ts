@@ -232,7 +232,7 @@ function persistVault(vault: TokenVault, attempts = 1): VaultSave {
     if (!failed) {
       cachedVaultUnsaved = false
       vaultSaves += 1
-      forgetRefusedVault()
+      if (!isRefusedGrant(vault.grant)) forgetRefusedVault()
       storedSessionSaveFailures.clear()
       removeQuietly(legacyStagingPath())
       return 'saved'
