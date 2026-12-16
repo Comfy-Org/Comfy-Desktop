@@ -38,9 +38,9 @@ def open_repo(repo_path):
     repo_path = os.path.abspath(repo_path.rstrip("/\\"))
     git_dir = os.path.join(repo_path, ".git")
 
-    for sub in ["refs/heads", "refs/tags", "refs/remotes"]:
+    for sub in ["refs", "refs/heads", "refs/tags", "refs/remotes"]:
         try:
-            os.makedirs(os.path.join(git_dir, sub), exist_ok=True)
+            os.mkdir(os.path.join(git_dir, sub))
         except OSError:
             pass
 

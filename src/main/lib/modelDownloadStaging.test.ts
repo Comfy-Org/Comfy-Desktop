@@ -627,6 +627,22 @@ describe('ensureStagedPlaceholder', () => {
     expect(readStagedMeta(stagingMetaPathFor(finalPath))).toEqual({ ...existing, sha256 })
   })
 
+  it('records the Hugging Face session name on an existing sidecar, keeping its resume identity', () => {
+    const finalPath = path.join(tmpDir, 'model.safetensors')
+    fs.writeFileSync(stagingPathFor(finalPath), 'staged-bytes')
+    const existing = validMeta({ expectedSize: 999, etag: '"keep-me"' })
+    writeStagedMeta(stagingMetaPathFor(finalPath), existing)
+
+    expect(
+      ensureStagedPlaceholder(finalPath, validMeta({ expectedSize: 0, sessionName: 'huggingface' }))
+    ).toBe(true)
+    expect(readStagedMeta(stagingMetaPathFor(finalPath))).toEqual({
+      ...existing,
+      sessionName: 'huggingface'
+    })
+    expect(fs.readFileSync(stagingPathFor(finalPath), 'utf-8')).toBe('staged-bytes')
+  })
+
   it('keeps a persisted hash when the new caller has none', () => {
     const finalPath = path.join(tmpDir, 'model.safetensors')
     fs.writeFileSync(stagingPathFor(finalPath), 'staged-bytes')

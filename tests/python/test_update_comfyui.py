@@ -162,6 +162,24 @@ class UpdateComfyUITest(unittest.TestCase):
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
         self.assertEqual(read_tree(self.repo), files)
 
+    def test_late_tag_lookup_does_not_recreate_an_uninstalled_build(self):
+        installs = os.path.join(self.tmp, "ComfyUI-Installs")
+        os.mkdir(installs)
+        build = os.path.join(installs, "ComfyUI (3)")
+        repo = os.path.join(build, "ComfyUI")
+        r = subprocess.run([sys.executable, GIT_OPS, "tag-list", repo],
+                           capture_output=True, text=True, env=GIT_ENV)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(os.path.exists(build))
+
+    def test_tag_lookup_repairs_missing_refs_in_an_extracted_repository(self):
+        git(self.repo, "pack-refs", "--all")
+        shutil.rmtree(os.path.join(self.repo, ".git", "refs"))
+        r = subprocess.run([sys.executable, GIT_OPS, "tag-list", self.repo],
+                           capture_output=True, text=True, env=GIT_ENV)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("v0.2.0", r.stdout.splitlines())
+
     def test_stable_lands_on_the_latest_tag(self):
         r = self.update("--stable")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

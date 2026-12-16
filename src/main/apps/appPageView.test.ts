@@ -1839,7 +1839,7 @@ function eventFrom(contents: FakeContents): IpcMainEvent {
 }
 
 function runsSent(): unknown[][] {
-  return mocks.capture.mock.calls.filter(([name]) => name === 'comfy.desktop.apps.run_started')
+  return mocks.capture.mock.calls.filter(([name]) => name === 'comfy.platform.apps.run_started')
 }
 
 describe('the app a hosted page has loaded', () => {
@@ -1935,7 +1935,7 @@ describe('the app a hosted page has loaded', () => {
     await trackFromAppsPage(eventFrom(page), RUN)
     expect(runsSent()).toEqual([
       [
-        'comfy.desktop.apps.run_started',
+        'comfy.platform.apps.run_started',
         { where: 'cloud', telemetry_origin: 'app_page', app_id: UPSCALE }
       ]
     ])
@@ -1988,7 +1988,7 @@ describe('usage events from a hosted page that switches apps', () => {
     await trackFromAppsPage(eventFrom(page), RUN)
     expect(runsSent()).toEqual([
       [
-        'comfy.desktop.apps.run_started',
+        'comfy.platform.apps.run_started',
         { where: 'cloud', telemetry_origin: 'app_page', app_id: CUTOUT }
       ]
     ])
@@ -2001,11 +2001,11 @@ describe('usage events from a hosted page that switches apps', () => {
     await trackFromAppsPage(eventFrom(page), RUN)
     expect(runsSent()).toEqual([
       [
-        'comfy.desktop.apps.run_started',
+        'comfy.platform.apps.run_started',
         { where: 'cloud', telemetry_origin: 'app_page', app_id: CUTOUT }
       ],
       [
-        'comfy.desktop.apps.run_started',
+        'comfy.platform.apps.run_started',
         { where: 'cloud', telemetry_origin: 'app_page', app_id: HDR }
       ]
     ])
@@ -2030,7 +2030,7 @@ describe('usage events from a hosted page that switches apps', () => {
     await trackFromAppsPage(eventFrom(page), RUN)
     expect(runsSent()).toEqual([
       [
-        'comfy.desktop.apps.run_started',
+        'comfy.platform.apps.run_started',
         { where: 'cloud', telemetry_origin: 'app_page', app_id: UPSCALE }
       ]
     ])
@@ -2368,7 +2368,7 @@ describe('an app with a page_test', () => {
 
     expect(runsSent()).toEqual([
       [
-        'comfy.desktop.apps.run_started',
+        'comfy.platform.apps.run_started',
         {
           where: 'cloud',
           telemetry_origin: 'app_page',
@@ -2388,7 +2388,7 @@ describe('an app with a page_test', () => {
 
     expect(runsSent()).toEqual([
       [
-        'comfy.desktop.apps.run_started',
+        'comfy.platform.apps.run_started',
         { where: 'cloud', telemetry_origin: 'app_page', app_id: CUTOUT }
       ]
     ])
@@ -2405,7 +2405,7 @@ describe('an app with a page_test', () => {
 
     expect(runsSent()).toEqual([
       [
-        'comfy.desktop.apps.run_started',
+        'comfy.platform.apps.run_started',
         { where: 'cloud', telemetry_origin: 'app_page', app_id: CUTOUT }
       ]
     ])

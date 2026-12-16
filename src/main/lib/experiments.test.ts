@@ -230,12 +230,12 @@ describe('experiments', () => {
   })
 
   describe('recordExposure', () => {
-    it('fires comfy.desktop.experiment.exposed once per (experiment, variant) per session', () => {
+    it('fires comfy.platform.experiment.exposed once per (experiment, variant) per session', () => {
       experiments.recordExposure('auth_banner_smoketest_v1', 'treatment', 'cache')
       experiments.recordExposure('auth_banner_smoketest_v1', 'treatment', 'cache')
       experiments.recordExposure('auth_banner_smoketest_v1', 'treatment', 'remote')
 
-      const events = captured.filter((c) => c.event === 'comfy.desktop.experiment.exposed')
+      const events = captured.filter((c) => c.event === 'comfy.platform.experiment.exposed')
       expect(events).toHaveLength(1)
       expect(events[0]?.properties).toMatchObject({
         experiment_key: 'auth_banner_smoketest_v1',
@@ -248,7 +248,7 @@ describe('experiments', () => {
       experiments.recordExposure('auth_banner_smoketest_v1', 'control', 'cache')
       experiments.recordExposure('auth_banner_smoketest_v1', 'treatment', 'cache')
 
-      const events = captured.filter((c) => c.event === 'comfy.desktop.experiment.exposed')
+      const events = captured.filter((c) => c.event === 'comfy.platform.experiment.exposed')
       expect(events).toHaveLength(2)
     })
 
@@ -256,7 +256,7 @@ describe('experiments', () => {
       experiments.recordExposure('t2i-2026-12', 'comfy', 'shard')
       experiments.recordExposure('t2i-2026-12', 'comfy', 'shard')
 
-      const events = captured.filter((c) => c.event === 'comfy.desktop.experiment.exposed')
+      const events = captured.filter((c) => c.event === 'comfy.platform.experiment.exposed')
       expect(events.map((event) => event.properties)).toEqual([
         expect.objectContaining({
           experiment_key: 't2i-2026-12',

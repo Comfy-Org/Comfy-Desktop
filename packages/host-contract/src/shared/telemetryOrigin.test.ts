@@ -39,7 +39,13 @@ describe('attribution result types', () => {
 
 describe('asTelemetryOrigin', () => {
   it('accepts each known origin', () => {
-    for (const origin of ['desktop_main', 'desktop_renderer', 'hosted_frontend', 'app_page']) {
+    for (const origin of [
+      'desktop_main',
+      'desktop_renderer',
+      'hosted_frontend',
+      'app_page',
+      'unknown'
+    ]) {
       expect(asTelemetryOrigin(origin)).toBe(origin)
     }
   })
@@ -91,6 +97,15 @@ describe('withDefaultTelemetryOrigin', () => {
   it('keeps an origin that is already valid', () => {
     const properties = { telemetry_origin: 'hosted_frontend', a: 1 }
     expect(withDefaultTelemetryOrigin(properties, 'desktop_main')).toBe(properties)
+  })
+
+  it('removes a role that does not belong to the reporting component', () => {
+    expect(
+      withDefaultTelemetryOrigin(
+        { telemetry_origin: 'hosted_frontend', origin_role: 'panel' },
+        'desktop_main'
+      )
+    ).toEqual({ telemetry_origin: 'hosted_frontend' })
   })
 
   it('applies the default when the origin is missing or unknown', () => {

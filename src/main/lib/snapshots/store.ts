@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import fs from 'fs'
 import path from 'path'
 import { readGitHead } from '../git'
@@ -37,6 +38,18 @@ async function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 export function snapshotsDir(installPath: string): string {
   return path.join(installPath, SNAPSHOTS_DIR)
+}
+
+export async function ensureSnapshotsDir(installPath: string): Promise<string> {
+  const dir = snapshotsDir(installPath)
+  for (const folder of [path.dirname(dir), dir]) {
+    try {
+      await fs.promises.mkdir(folder)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+    }
+  }
+  return dir
 }
 
 function resolveSnapshotPath(installPath: string, filename: string): string | null {
@@ -182,8 +195,7 @@ async function writeSnapshot(
     torchStack: data.torchStack
   }
 
-  const dir = snapshotsDir(installPath)
-  await fs.promises.mkdir(dir, { recursive: true })
+  const dir = await ensureSnapshotsDir(installPath)
   const suffix = Math.random().toString(16).slice(2, 8)
   const filename = `${formatTimestamp(now)}-${data.trigger}-${suffix}.json`
   const filePath = path.join(dir, filename)
@@ -281,7 +293,7 @@ function emitSnapshotCreated(opts: {
   deduplicatedPrevious: boolean
 }): void {
   if (opts.trigger === 'boot') return
-  telemetry.emit('comfy.desktop.snapshot.created', {
+  telemetry.emit(EVENTS.SNAPSHOT.CREATED, {
     installation_id: opts.installation.id,
     trigger: opts.trigger,
     custom_nodes_count: opts.customNodesCount,

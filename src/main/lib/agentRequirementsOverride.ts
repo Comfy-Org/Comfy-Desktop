@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import type { InstallationRecord } from '../installations'
 import * as telemetry from './telemetry'
 import { createStreamLineBuffer, stripAnsi } from './stderrTail'
@@ -316,14 +317,29 @@ export interface AgentOverrideState {
   signature: string
   failures: number
   startFailures?: number
+  desktopVersion?: string
 }
 
-export function readOverrideState(installation: InstallationRecord): AgentOverrideState | null {
+export function readOverrideState(
+  installation: InstallationRecord,
+  desktopVersion?: string
+): AgentOverrideState | null {
   const state = installation.agentRequirementsOverride
   if (!state || typeof state !== 'object') return null
-  const { signature, failures, startFailures } = state as Record<string, unknown>
+  const {
+    signature,
+    failures,
+    startFailures,
+    desktopVersion: savedBy
+  } = state as Record<string, unknown>
   if (typeof signature !== 'string' || typeof failures !== 'number') return null
-  return { signature, failures, ...(typeof startFailures === 'number' && { startFailures }) }
+  if (desktopVersion !== undefined && savedBy !== desktopVersion) return null
+  return {
+    signature,
+    failures,
+    ...(typeof startFailures === 'number' && { startFailures }),
+    ...(typeof savedBy === 'string' && { desktopVersion: savedBy })
+  }
 }
 
 export function isRevertedFor(state: AgentOverrideState | null, pins: OverridePins): boolean {
@@ -483,7 +499,7 @@ export function reportOverrideDecision(
     const pins = d.pins ? overrideSignature(d.pins) : null
     const install = 'install' in d ? d.install : undefined
     const kept = 'kept' in d ? (d.kept ?? null) : null
-    telemetry.emit('comfy.desktop.agent_requirements_override', {
+    telemetry.emit(EVENTS.AGENT_REQUIREMENTS.OVERRIDE, {
       installation_id: installationId,
       decision: d.decision,
       reason: 'reason' in d ? (d.reason ?? null) : null,
@@ -508,7 +524,7 @@ export function reportAgentCoreFailure(
   index: IndexKind
 ): void {
   try {
-    telemetry.emit('comfy.desktop.agent_requirements_core', {
+    telemetry.emit(EVENTS.AGENT_REQUIREMENTS.CORE, {
       installation_id: installationId,
       install_outcome: r.outcome,
       exit_code: r.exitCode,
@@ -526,7 +542,7 @@ export function reportCacheRescued(
   index: IndexKind
 ): void {
   try {
-    telemetry.emit('comfy.desktop.agent_requirements_cache_rescued', {
+    telemetry.emit(EVENTS.AGENT_REQUIREMENTS.CACHE_RESCUED, {
       installation_id: installationId,
       step,
       index
@@ -589,7 +605,8 @@ export function nextOverrideState(
   previous: AgentOverrideState | null,
   pins: OverridePins,
   outcome: AgentStartOutcome,
-  agentStart = true
+  agentStart = true,
+  desktopVersion?: string
 ): { state: AgentOverrideState; reverted: boolean } | null {
   if (outcome === 'inconclusive') return null
   const signature = overrideSignature(pins)
@@ -599,7 +616,7 @@ export function nextOverrideState(
   const startBase = same ? (previous.startFailures ?? previous.failures) : 0
   const startFailures = outcome === 'started' ? 0 : startBase + (agentStart ? 1 : 0)
   return {
-    state: { signature, failures, startFailures },
+    state: { signature, failures, startFailures, ...(desktopVersion && { desktopVersion }) },
     reverted: failures === START_FAILURES_TO_REVERT
   }
 }
@@ -641,6 +658,8 @@ export interface PrefetchReport {
   fetchMs: number
   errorTail: string | null
   uvVersion: string | null
+  wheelsStaged: number
+  wheelsNotStaged: number
 }
 
 export function reportAgentPrefetch(
@@ -650,7 +669,7 @@ export function reportAgentPrefetch(
   r: PrefetchReport
 ): void {
   try {
-    telemetry.emit('comfy.desktop.agent_requirements_prefetch', {
+    telemetry.emit(EVENTS.AGENT_REQUIREMENTS.PREFETCH, {
       installation_id: installationId,
       target: signature === 'core' ? 'core' : 'override',
       pins: signature === 'core' ? null : signature,
@@ -663,7 +682,9 @@ export function reportAgentPrefetch(
       fetch_ms: r.fetchMs,
       error_tail: r.errorTail,
       index,
-      uv_version: r.uvVersion
+      uv_version: r.uvVersion,
+      wheels_staged: r.wheelsStaged,
+      wheels_not_staged: r.wheelsNotStaged
     })
   } catch {}
 }

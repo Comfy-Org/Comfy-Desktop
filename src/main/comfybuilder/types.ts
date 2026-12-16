@@ -13,6 +13,25 @@ export interface Build {
   updatedAt?: string
 }
 
+export interface BuildDefinitionFacts {
+  baseImage?: string
+  baseComfyVersion?: string
+}
+
+export interface BaseImage {
+  id: string
+  cuda?: string
+  python?: string
+  torch?: string
+  isDefault?: boolean
+}
+
+export interface ReleaseContents {
+  comfyuiCommit?: string
+  models: { type: string; filename: string }[]
+  customNodes: { name: string; version?: string; commit?: string }[]
+}
+
 export interface BuildDraft {
   buildId: string
   workspaceId: string
@@ -23,6 +42,7 @@ export interface BuildVersion {
   id: string
   version: number
   status: string
+  deployable?: boolean
   createdAt?: string
 }
 

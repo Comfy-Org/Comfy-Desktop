@@ -1,0 +1,48 @@
+name: Cut Desktop release branch
+run-name: Cut release/${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Desktop version (X.Y.Z, without v)
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  cut:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Validate release branch source and version
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Run this workflow from main."
+            exit 1
+          fi
+
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Enter a version like 1.3.0 without a prefix or suffix."
+            exit 1
+          fi
+
+      - name: Mint Desktop branch token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Create release branch at the dispatched main commit
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          branch="release/$VERSION"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/heads/$branch" -f sha="$GITHUB_SHA"
+          echo "Created [$branch]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$branch) at $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+          echo "Follow [Desktop release branch shell-ui]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/desktop-shell-cut.yml) for the approval request." >> "$GITHUB_STEP_SUMMARY"

@@ -25,17 +25,13 @@ const INSTALL_NAME = 'Restart Beta Fixture'
 const ARGS_FIELD = '[data-field-id="launchArgs"]'
 const PILL = `${ARGS_FIELD} .beta-args button`
 const RESTART_TAG = `${ARGS_FIELD} .settings-v2-restart-tag`
-const UNREACHABLE_POSTHOG_HOST = 'http://127.0.0.1:1'
 
 let ctx: AppContext
 let installPath: string
 let port: number
-let previousPosthogHost: string | undefined
 
 test.beforeAll(async () => {
   test.setTimeout(120_000)
-  previousPosthogHost = process.env['POSTHOG_HOST']
-  process.env['POSTHOG_HOST'] = UNREACHABLE_POSTHOG_HOST
   installPath = await mkdtemp(path.join(os.tmpdir(), 'comfyui-beta-args-restart-'))
   port = await reserveFreePort()
   await writeFakeComfyInstall({ installPath, port })
@@ -78,8 +74,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await ctx?.cleanup()
   if (installPath) await rm(installPath, { recursive: true, force: true })
-  if (previousPosthogHost === undefined) delete process.env['POSTHOG_HOST']
-  else process.env['POSTHOG_HOST'] = previousPosthogHost
 })
 
 async function openStartupArgs(): Promise<WebContentsPage> {

@@ -25,13 +25,11 @@ test.describe.configure({ mode: 'serial' })
 const INSTALL_ID = 'inst-beta-args-commit'
 const ARGS_FIELD = '[data-field-id="launchArgs"]'
 const PILL = `${ARGS_FIELD} .beta-args button`
-const UNREACHABLE_POSTHOG_HOST = 'http://127.0.0.1:1'
 
 let ctx: AppContext
 let installPath: string
 let repo: string
 const sha: Record<string, string> = {}
-let previousPosthogHost: string | undefined
 
 const INHERITED_GIT_STATE = [
   'GIT_DIR',
@@ -69,8 +67,6 @@ function commit(message: string): string {
 
 test.beforeAll(async () => {
   test.setTimeout(120_000)
-  previousPosthogHost = process.env['POSTHOG_HOST']
-  process.env['POSTHOG_HOST'] = UNREACHABLE_POSTHOG_HOST
   installPath = await mkdtemp(path.join(os.tmpdir(), 'comfyui-beta-args-commit-'))
   const port = await reserveFreePort()
   await writeFakeComfyInstall({ installPath, port })
@@ -116,8 +112,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await ctx?.cleanup()
   if (installPath) await rm(installPath, { recursive: true, force: true })
-  if (previousPosthogHost === undefined) delete process.env['POSTHOG_HOST']
-  else process.env['POSTHOG_HOST'] = previousPosthogHost
 })
 
 async function openStartupArgs(): Promise<WebContentsPage> {

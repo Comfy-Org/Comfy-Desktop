@@ -71,7 +71,7 @@ const alive = (pid: number): boolean => {
 const reapedEvents = (): unknown[] =>
   vi
     .mocked(telemetry.emit)
-    .mock.calls.filter(([event]) => event === 'comfy.desktop.agent_requirements_orphan_reaped')
+    .mock.calls.filter(([event]) => event === 'comfy.platform.agent_requirements_orphan_reaped')
     .map(([, props]) => props)
 
 const comm = (pid: number): string => {

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   buildPersistedUserFromCustomToken,
   lookupAccount,
+  refreshFirebaseIdToken,
   signInWithCustomToken
 } from './customTokenSignIn'
 import { hangingFetch, jsonResponse } from './testHelpers'
@@ -170,5 +171,36 @@ describe('custom-token sign-in', () => {
     )
 
     await expect(lookupAccount('api-key', 'id-token')).rejects.toThrow(/no user/)
+  })
+
+  it('trades a refresh token for a fresh ID token without asking Cloud', async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(200, {
+        id_token: 'fresh-id',
+        refresh_token: 'refresh-token',
+        expires_in: '3600'
+      })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const refreshed = await refreshFirebaseIdToken('api-key', 'refresh-token')
+
+    expect(refreshed).toEqual({
+      idToken: 'fresh-id',
+      refreshToken: 'refresh-token',
+      expiresIn: '3600'
+    })
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('https://securetoken.googleapis.com/v1/token?key=api-key')
+    expect(String(init.body)).toBe('grant_type=refresh_token&refresh_token=refresh-token')
+  })
+
+  it('fails a refresh Firebase refuses', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(400, { error: { message: 'TOKEN_EXPIRED' } }))
+    )
+
+    await expect(refreshFirebaseIdToken('api-key', 'old')).rejects.toThrow(/securetoken 400/)
   })
 })

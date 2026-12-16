@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import type * as SystemModalModule from '../popups/systemModal'
 import type * as SettingsModule from '../settings'
-import zh from '../../../locales/zh.json'
+import zh from '@comfyorg/shell-ui/locales/zh.json'
 
 const mocks = vi.hoisted(() => ({
   confirmBeforeClosing: false,
@@ -70,6 +70,7 @@ vi.mock('../settings', async (importOriginal) => {
   }
 })
 
+import * as ipc from '../lib/ipc'
 import { _beginLaunch, _endLaunch, _runningSessions, type SessionInfo } from '../lib/ipc/shared'
 import {
   comfyWindows,
@@ -466,6 +467,30 @@ describe('quitting while a ComfyUI runs with no window', () => {
       mode: 'window',
       installationName: 'Studio'
     } as SessionInfo)
+  })
+
+  it('translates the untitled build and all three detail groups when quitting', async () => {
+    mocks.locale = 'zh'
+    const details = vi.spyOn(ipc, 'getActiveDetails').mockResolvedValue([
+      { type: 'operation', name: 'Studio' },
+      { type: 'download', name: 'model.safetensors' }
+    ])
+    onTestFinished(() => {
+      details.mockRestore()
+      mocks.locale = 'en'
+    })
+    const entry = makeEntry(makeWindow())
+    entry.installationId = 'studio'
+    entry.sourceCategory = 'local'
+    comfyWindows.set(entry.windowKey, entry)
+
+    await confirmAndCloseAllHostWindows(null, vi.fn())
+
+    expect(mocks.asked[0]?.spec.details).toEqual([
+      { label: zh.quitDesktop.openBuilds, items: [zh.quitDesktop.untitled] },
+      { label: zh.quitDesktop.operations, items: ['Studio'] },
+      { label: zh.quitDesktop.downloads, items: ['model.safetensors'] }
+    ])
   })
 
   it('with keepComfyRunningWhenWindowCloses off, quits without asking, as only windows are counted', async () => {

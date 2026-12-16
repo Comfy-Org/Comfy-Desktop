@@ -10,6 +10,7 @@ export interface FileProgress {
   done: boolean
   failed: boolean
   cancelled?: boolean
+  gated?: boolean
 }
 
 export type { TemplateDownloadStatus }
@@ -35,6 +36,7 @@ export interface TemplateDownloadSummary {
   etaSecs: number
   percent: number
   cancelledInDownloads: boolean
+  gated: boolean
   error?: string
 }
 
@@ -146,6 +148,7 @@ export function summarizeTemplateState(state: TemplateDownloadState): TemplateDo
     percent,
     cancelledInDownloads:
       state.files.some((f) => f.cancelled) && state.files.every((f) => f.done || f.cancelled),
+    gated: state.files.some((f) => f.gated),
     error: state.error
   }
 }

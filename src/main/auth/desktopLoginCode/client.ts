@@ -36,7 +36,7 @@ export interface DesktopLoginCodeGrant {
 }
 
 export type DesktopLoginCodeExchange =
-  { status: 'pending' } | { status: 'complete'; custom_token: string }
+  { status: 'pending' } | { status: 'cancelled' } | { status: 'complete'; custom_token: string }
 
 export interface RequestOpts {
   signal?: AbortSignal
@@ -148,6 +148,15 @@ export async function exchangeDesktopLoginCode(
     request,
     opts
   )
+  if (
+    resp.status === 410 &&
+    typeof resp.data === 'object' &&
+    resp.data !== null &&
+    'code' in resp.data &&
+    resp.data.code === 'DESKTOP_LOGIN_CANCELLED'
+  ) {
+    return { status: 'cancelled' }
+  }
   if (!resp.ok) {
     throw new DesktopLoginCodeError(`desktop login code exchange failed: ${resp.status}`, {
       status: resp.status,

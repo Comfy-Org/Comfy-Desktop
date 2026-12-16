@@ -69,7 +69,7 @@ describe('emitInstanceStartedTelemetry — first_local_instance_started_at guard
 
       expect(telemetry.registerPersonPropertiesOnce).not.toHaveBeenCalled()
       expect(telemetry.capture).toHaveBeenCalledWith(
-        'comfy.desktop.session.instance_started',
+        'comfy.platform.session.instance_started',
         expect.anything()
       )
     }
@@ -85,7 +85,7 @@ describe('emitInstanceStartedTelemetry — session kind', () => {
     await emitInstanceStartedTelemetry({ ...info, sessionKind: kind })
 
     expect(telemetry.capture).toHaveBeenCalledWith(
-      'comfy.desktop.session.instance_started',
+      'comfy.platform.session.instance_started',
       expect.objectContaining({ session_kind: kind })
     )
   })

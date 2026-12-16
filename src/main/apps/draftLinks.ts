@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { app } from 'electron'
 import type { BrowserWindow, WebContents } from 'electron'
 
@@ -26,8 +27,8 @@ import {
 } from './draftApps'
 import type { DraftLink, SignedInAccount } from './draftApps'
 
-export const DRAFT_OPENED_EVENT = 'comfy.desktop.apps.draft_opened'
-export const DRAFT_REFUSED_EVENT = 'comfy.desktop.apps.draft_refused'
+export const DRAFT_OPENED_EVENT = EVENTS.APPS.DRAFT_OPENED
+export const DRAFT_REFUSED_EVENT = EVENTS.APPS.DRAFT_REFUSED
 
 export type DraftRefusal = 'bad_link' | 'signed_out' | 'not_staff' | 'account_changed'
 

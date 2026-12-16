@@ -6,6 +6,7 @@ import {
   type ModelJobReleaseIntent
 } from '../../lib/comfyDownloadManager'
 import { isSecurePublicDownloadUrl } from '../../lib/downloadUrlPolicy'
+import { isGatedDownloadError, isTrustedHuggingFaceUrl } from '../../lib/huggingFaceGate'
 import {
   areModelsPresent,
   getModelsBaseDir,
@@ -13,7 +14,10 @@ import {
 } from '../../lib/modelDownloadPaths'
 import { STAGING_META_SUFFIX, STAGING_META_TMP_SUFFIX } from '../../lib/modelDownloadStaging'
 import { getDiskSpace } from '../../lib/disk'
-import { resolveTemplateModelsFromJson, type TemplateModelDownload } from './templateModels'
+import {
+  resolveTemplateModelsFromJson,
+  type TemplateModelDownload
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import { downloadTemplateInputAssets } from './templateInputAssets'
 import {
   isTerminal,
@@ -69,6 +73,7 @@ interface StartOpts {
   sendOutput: (text: string) => void
   models?: TemplateModelDownload[]
   skipInputAssets?: boolean
+  huggingFaceSession?: Electron.Session
 }
 
 export function startTemplateDownloadTask(
@@ -102,7 +107,8 @@ export function startTemplateDownloadTask(
   const taskOpts: StartOpts = {
     sendOutput: log,
     models: opts.models,
-    skipInputAssets: opts.skipInputAssets
+    skipInputAssets: opts.skipInputAssets,
+    huggingFaceSession: opts.huggingFaceSession
   }
 
   log(
@@ -205,7 +211,7 @@ async function runTask(
   templateId: string,
   state: TemplateDownloadState,
   signal: AbortSignal,
-  { sendOutput, models: chosenModels, skipInputAssets }: StartOpts,
+  { sendOutput, models: chosenModels, skipInputAssets, huggingFaceSession }: StartOpts,
   workflowJson: unknown
 ): Promise<void> {
   if (!skipInputAssets) {
@@ -319,6 +325,9 @@ async function runTask(
               directory: f.directory,
               installationId: installation.id,
               source: 'template',
+              ...(huggingFaceSession && isTrustedHuggingFaceUrl(model.url)
+                ? { session: huggingFaceSession }
+                : {}),
               validateUrl: isSecurePublicDownloadUrl,
               isRetry: attemptCount++ > 0,
               onProgress: (receivedBytes, totalBytes) => {
@@ -378,6 +387,7 @@ async function runTask(
           f.cancelled = true
           sendOutput(`[templates] ${f.name} was cancelled in Downloads.\n`)
         } else {
+          f.gated = isGatedDownloadError((err as Error).message)
           sendOutput(describeDownloadFailure(f.name, (err as Error).message))
         }
       }

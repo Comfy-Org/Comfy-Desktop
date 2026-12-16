@@ -35,13 +35,15 @@ export function localBuildsWillStop(
   return launchingCategories.includes('local')
 }
 
+const STARTS_A_BUILD: ReadonlySet<string> = new Set(['launch', 'restart'])
+
 export function installsWillStop(
   activeOperations: Iterable<{ actionId: string }>,
   installRunning: boolean
 ): boolean {
   if (installRunning) return true
   for (const operation of activeOperations) {
-    if (operation.actionId !== 'launch' && occupiesInstall(operation.actionId)) return true
+    if (!STARTS_A_BUILD.has(operation.actionId) && occupiesInstall(operation.actionId)) return true
   }
   return false
 }

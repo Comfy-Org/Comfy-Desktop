@@ -5,7 +5,8 @@ export const TELEMETRY_ORIGINS = [
   'desktop_main',
   'desktop_renderer',
   'hosted_frontend',
-  'app_page'
+  'app_page',
+  'unknown'
 ] as const
 
 export type TelemetryOrigin = (typeof TELEMETRY_ORIGINS)[number]
@@ -59,6 +60,7 @@ export function withDefaultTelemetryOrigin<T extends Record<string, unknown>>(
   properties: T,
   origin: TelemetryOrigin
 ): T | Attributed<T> {
-  if (asTelemetryOrigin(properties[TELEMETRY_ORIGIN_KEY]) !== null) return properties
-  return withTelemetryOrigin(properties, origin, properties[ORIGIN_ROLE_KEY])
+  const current = asTelemetryOrigin(properties[TELEMETRY_ORIGIN_KEY])
+  if (current !== null && !(ORIGIN_ROLE_KEY in properties)) return properties
+  return withTelemetryOrigin(properties, current ?? origin, properties[ORIGIN_ROLE_KEY])
 }

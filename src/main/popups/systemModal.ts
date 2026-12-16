@@ -20,6 +20,11 @@ export interface SystemModalEntry {
 const systemModalsByParent = new Map<number, SystemModalEntry>()
 const systemModalsByWebContents = new Map<number, SystemModalEntry>()
 
+export function hasSystemModal(parent: BrowserWindow): boolean {
+  const entry = systemModalsByParent.get(parent.id)
+  return !!(entry?.currentSpec || entry?.pendingSpec || entry?.nativeRequest)
+}
+
 function cancelEntry(entry: SystemModalEntry): void {
   const current = entry.currentCallback
   const pending = entry.pendingSpec?.callback
@@ -236,9 +241,9 @@ export function registerSystemModalIpc(): void {
       entry.pendingSpec = null
       entry.currentSpec = spec
       entry.currentCallback = callback
-      if (!entry.view.popup.webContents.isDestroyed()) {
-        entry.view.popup.webContents.send('comfy-systemmodal:set-modal', spec)
-      }
+    }
+    if (entry.currentSpec && !entry.view.popup.webContents.isDestroyed()) {
+      entry.view.popup.webContents.send('comfy-systemmodal:set-modal', entry.currentSpec)
       entry.view.scheduleShowFallback(200, () => showSystemModalNow(entry))
     }
   })

@@ -6,7 +6,7 @@ import {
   downloadCatalogWorkflowFile,
   launchCatalogWorkflow
 } from '../../catalog/launchWorkflow'
-import { catalogWorkflowNeeds } from '../../catalog/workflowNeeds'
+import { catalogWorkflowNeeds, forgetGatedLookups } from '../../catalog/workflowNeeds'
 import {
   hubUrlForListedWorkflow,
   listCatalogWorkflows,
@@ -17,6 +17,7 @@ import {
 } from '../../catalog/workflows'
 import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
 import { getLocale } from '../i18n'
+import { openWorkflowModelAccessWindow } from '../modelAccessPage'
 import { tryOpenExternalUrl } from '../openExternal'
 
 export function registerCatalogHandlers(): void {
@@ -63,6 +64,12 @@ export function registerCatalogHandlers(): void {
 
   ipcMain.handle('catalog:workflow-needs', (_event, id: unknown) => catalogWorkflowNeeds(id))
   ipcMain.handle('catalog:machine', () => machine())
+
+  ipcMain.handle('catalog:open-model-access', async (event, url: unknown) => {
+    const opened = await openWorkflowModelAccessWindow(event.sender, url)
+    if (opened) forgetGatedLookups()
+    return opened
+  })
 
   ipcMain.handle('catalog:open-workflow', (_event, id: unknown) => {
     const hubUrl = typeof id === 'string' ? hubUrlForListedWorkflow(id) : null

@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import type { WebContents } from 'electron'
 import type { ComfyDesktop2FirebaseAuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import * as mainTelemetry from './telemetry'
@@ -243,7 +244,7 @@ function requestPendingIdentity(): void {
       reconcile()
       if (pendingConsensusDeadline === null && mainTelemetry.isFirebaseConsensusPending()) {
         mainTelemetry.releaseFirebasePendingConsensus()
-        mainTelemetry.capture('comfy.desktop.identity.pending_consensus_expired')
+        mainTelemetry.capture(EVENTS.IDENTITY.PENDING_CONSENSUS_EXPIRED)
       }
     }, PENDING_CONSENSUS_DEADLINE_MS)
     pendingConsensusDeadline.unref()

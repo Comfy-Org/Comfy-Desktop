@@ -1,7 +1,12 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import path from 'node:path'
 import { BrowserWindow, ipcMain } from 'electron'
 
-import { reconcileCloudViewSession } from '../../auth/cloudViewSession'
+import {
+  forgetHeldSignInNotForDesktopUser,
+  reconcileCloudViewSession
+} from '../../auth/cloudViewSession'
+import { forgetHeldWebSessionsNotForDesktopUser } from '../../cloud/deploymentSignIn'
 import { comfyWindows, isPanelSender } from '../../host/registry'
 import type { ComfyWindowEntry } from '../../host/registry'
 import { broadcastEmbeddedSessionChanged } from '../embeddedSession'
@@ -84,6 +89,15 @@ export const DEVPLATFORM_CHANNELS = {
 
 const SIGNED_OUT: AuthStatus = { signedIn: false }
 
+const SETTINGS_PAGE_CAMPAIGNS: Partial<Record<PlatformSettingsPage, string>> = {
+  console: 'sidebar_comfy_console',
+  apiKeys: 'sidebar_api_keys'
+}
+
+function settingsPageCampaign(page: PlatformSettingsPage): string {
+  return SETTINGS_PAGE_CAMPAIGNS[page] ?? 'sidebar_workspace_settings'
+}
+
 const COMFYBUILDER_SOURCE_ID = 'comfybuilder'
 const COMFYBUILDER_SOURCE_LABEL = 'ComfyBuilder'
 
@@ -108,6 +122,8 @@ export function broadcastAuthChanged(status: AuthStatus): void {
   void broadcastEmbeddedSessionChanged()
   creditBalanceAuthChanged()
   cloudAuthEvents.emit('changed')
+  forgetHeldSignInNotForDesktopUser()
+  void forgetHeldWebSessionsNotForDesktopUser()
   for (const entry of comfyWindows.values()) {
     const contents = entry.comfyView.webContents
     if (!contents.isDestroyed()) void reconcileCloudViewSession(contents)
@@ -278,7 +294,9 @@ export function registerDevPlatformHandlers(): void {
         PLATFORM_WEB_BASE_URL
       )
       url.searchParams.set('workspace', workspaceId)
-      await openExternalUrl(productLink(url.toString(), 'sidebar_workspace_settings'))
+      await openExternalUrl(
+        productLink(url.toString(), settingsPageCampaign(page as PlatformSettingsPage))
+      )
     }
   )
 
@@ -474,7 +492,7 @@ export function registerDevPlatformHandlers(): void {
         )
         url.searchParams.set('workspace', workspaceId)
         await openExternalUrl(productLink(url.toString(), 'promote_to_workspace'))
-        mainTelemetry.emit('comfy.desktop.deploy_to_cloud.draft_created', {
+        mainTelemetry.emit(EVENTS.DEPLOY_TO_CLOUD.DRAFT_CREATED, {
           distribution_id: draft.buildId,
           custom_node_count: customNodeCount(snapshot),
           model_count: modelList.models.length,

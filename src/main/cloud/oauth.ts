@@ -1,6 +1,6 @@
 import { openExternalUrl } from '../lib/openExternal'
 import { statusFromAccessToken } from './claims'
-import { CLOUD_CONFIG } from './config'
+import { CLOUD_CONFIG, STAGING_CLOUD_PREVIEW_ORIGIN } from './config'
 import { startLoopbackListener } from './loopback'
 import {
   buildAuthorizeUrl,
@@ -10,9 +10,10 @@ import {
 } from './pkce'
 import { SignInFailure } from './signInFailure'
 import type { AuthStatus, AuthTokens } from './types'
+import { cloudOAuthUserAgent } from './userAgent'
 
 const DEFAULT_SIGN_IN_TIMEOUT_MS = 600_000
-const TOKEN_REQUEST_TIMEOUT_MS = 15_000
+export const TOKEN_REQUEST_TIMEOUT_MS = 15_000
 
 const PERMANENT_REVOKE_ERRORS: ReadonlySet<string> = new Set([
   'invalid_request',
@@ -52,6 +53,59 @@ function resolveConfig(
   }
 }
 
+async function verifyStagingPreviewIssuer(
+  authorizeUrl: string,
+  tokenUrl: string,
+  signal?: AbortSignal
+): Promise<void> {
+  const issuer = STAGING_CLOUD_PREVIEW_ORIGIN
+  if (!issuer) return
+  if (authorizeUrl !== CLOUD_CONFIG.authorizeUrl || tokenUrl !== CLOUD_CONFIG.tokenUrl) {
+    throw new SignInFailure(
+      'Staging preview OAuth endpoints must match the configured issuer',
+      'server_error'
+    )
+  }
+
+  const timeout = AbortSignal.timeout(TOKEN_REQUEST_TIMEOUT_MS)
+  const reportDiscoveryFailure = (cause: unknown): never => {
+    signal?.throwIfAborted()
+    throw new SignInFailure(
+      'Could not verify the staging preview OAuth issuer',
+      timeout.aborted ? 'timeout' : 'network',
+      { cause }
+    )
+  }
+  const response = await fetch(`${issuer}/.well-known/oauth-authorization-server`, {
+    redirect: 'error',
+    headers: { 'User-Agent': cloudOAuthUserAgent() },
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout
+  }).catch(reportDiscoveryFailure)
+  signal?.throwIfAborted()
+  if (!response.ok) {
+    throw new SignInFailure(
+      `Staging preview OAuth discovery returned HTTP ${response.status}`,
+      'server_error'
+    )
+  }
+  const metadata: unknown = await response.json().catch((cause: unknown) => {
+    if (cause instanceof SyntaxError && !timeout.aborted && !signal?.aborted) return null
+    return reportDiscoveryFailure(cause)
+  })
+  signal?.throwIfAborted()
+  const expected = { issuer, authorization_endpoint: authorizeUrl, token_endpoint: tokenUrl }
+  if (
+    !metadata ||
+    typeof metadata !== 'object' ||
+    Object.entries(expected).some(([key, value]) => Reflect.get(metadata, key) !== value)
+  ) {
+    throw new SignInFailure(
+      'Staging preview OAuth metadata does not match the configured issuer',
+      'server_error'
+    )
+  }
+}
+
 function toTokens(r: TokenResponse, fallbackRefresh?: string): AuthTokens {
   return {
     accessToken: r.access_token,
@@ -72,12 +126,22 @@ function oauthErrorOf(body: string): string | undefined {
 }
 
 async function requestToken(tokenUrl: string, body: URLSearchParams): Promise<TokenResponse> {
+  if (STAGING_CLOUD_PREVIEW_ORIGIN && tokenUrl !== CLOUD_CONFIG.tokenUrl) {
+    throw new SignInFailure(
+      'Staging preview token endpoint must match the configured issuer',
+      'server_error'
+    )
+  }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TOKEN_REQUEST_TIMEOUT_MS)
   try {
     const resp = await fetch(tokenUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      ...(STAGING_CLOUD_PREVIEW_ORIGIN ? { redirect: 'error' } : {}),
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': cloudOAuthUserAgent()
+      },
       body: body.toString(),
       signal: controller.signal
     }).catch((cause: unknown) => {
@@ -96,10 +160,20 @@ async function requestToken(tokenUrl: string, body: URLSearchParams): Promise<To
       )
     }
     const data = (await resp.json().catch((cause: unknown) => {
+      if (controller.signal.aborted) {
+        throw new SignInFailure('OAuth token response timed out', 'timeout', { cause })
+      }
+      if (cause instanceof SyntaxError) {
+        throw new SignInFailure('OAuth token response was not valid JSON', 'server_error', {
+          cause
+        })
+      }
       throw new SignInFailure(
-        'OAuth token response was not valid JSON',
-        controller.signal.aborted ? 'timeout' : 'server_error',
-        { cause }
+        `OAuth token response could not be read: ${String(cause)}`,
+        'network',
+        {
+          cause
+        }
       )
     })) as Partial<TokenResponse> | null
     if (typeof data !== 'object' || data === null) {
@@ -125,6 +199,7 @@ export async function signIn(
   options: OAuthOptions = {}
 ): Promise<{ tokens: AuthTokens; status: AuthStatus }> {
   const cfg = resolveConfig(options)
+  await verifyStagingPreviewIssuer(cfg.authorizeUrl, cfg.tokenUrl, options.signal)
   const codeVerifier = generateCodeVerifier()
   const codeChallenge = codeChallengeFromVerifier(codeVerifier)
   const state = generateState()
@@ -206,7 +281,10 @@ export async function revoke(
   try {
     const resp = await fetch(revokeUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': cloudOAuthUserAgent()
+      },
       body: new URLSearchParams({ token: refreshToken, client_id: clientId }).toString(),
       redirect: 'manual',
       signal: controller.signal

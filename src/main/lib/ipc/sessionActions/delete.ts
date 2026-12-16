@@ -14,6 +14,16 @@ import {
 import type { ActionContext, ActionResult } from './types'
 import { withAbortableSessionAction } from './withAbortable'
 import { holdAgentPrefetch } from '../../agentRequirementsLaunch'
+import { canDeleteFailedInstall, canTryInstallAgain } from '../../installRetryRecovery'
+import { ownsInstallFolder } from '../../failedInstallFolder'
+
+function failedInstallChanged(): ActionResult {
+  return {
+    ok: false,
+    message:
+      'Desktop could not verify this failed installation. Use Forget to keep its files and remove it from the list.'
+  }
+}
 
 function removeInstanceModelPathsYaml(installationId: string): void {
   try {
@@ -55,6 +65,14 @@ async function cleanupAdoptedLegacyDir(
 
 export async function handleDelete(ctx: ActionContext): Promise<ActionResult> {
   const { event, installationId, inst } = ctx
+  const failedInstallPath = ctx.actionData?.failedInstallPath
+  if (failedInstallPath !== undefined) {
+    if (failedInstallPath !== inst.installPath || !ownsInstallFolder(inst.installPath, inst.id)) {
+      return failedInstallChanged()
+    }
+  } else if (canTryInstallAgain(inst)) {
+    return failedInstallChanged()
+  }
   const adopted = inst.adopted === true
   const adoptedBaseDir = adopted ? (inst.adoptedBaseDir as string | undefined) : undefined
   if (!fs.existsSync(inst.installPath)) {
@@ -95,6 +113,25 @@ export async function handleDelete(ctx: ActionContext): Promise<ActionResult> {
   return withAbortableSessionAction(ctx, async (signal) => {
     const release = await holdAgentPrefetch(inst.installPath)
     try {
+      if (failedInstallPath !== undefined) {
+        const all = await installations.list()
+        const current = all.find((build) => build.id === installationId)
+        if (
+          !current ||
+          current.installPath !== failedInstallPath ||
+          !canDeleteFailedInstall(current, all)
+        ) {
+          return failedInstallChanged()
+        }
+      }
+      return await removeFiles(signal, markerContent)
+    } finally {
+      release()
+    }
+  })
+
+  async function removeFiles(signal: AbortSignal, marker: string): Promise<ActionResult> {
+    try {
       await deleteDir(
         inst.installPath,
         (p) => {
@@ -108,7 +145,7 @@ export async function handleDelete(ctx: ActionContext): Promise<ActionResult> {
     } catch (err) {
       try {
         fs.mkdirSync(inst.installPath, { recursive: true })
-        fs.writeFileSync(markerPath, markerContent)
+        fs.writeFileSync(markerPath, marker)
       } catch {}
       await installations.update(installationId, { status: 'partial-delete' })
       const raw = err as NodeJS.ErrnoException
@@ -141,12 +178,10 @@ export async function handleDelete(ctx: ActionContext): Promise<ActionResult> {
         throw new Error(i18n.t('errors.deleteLocked', { path: raw.path ?? '' }), { cause: err })
       }
       throw err
-    } finally {
-      release()
     }
     removeInstanceModelPathsYaml(installationId)
     await installations.remove(installationId)
     await deleteBrowserPartition(inst.id, inst.browserPartition as string | undefined)
     return { ok: true, navigate: 'list' }
-  })
+  }
 }

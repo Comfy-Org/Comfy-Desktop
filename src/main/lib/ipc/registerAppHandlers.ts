@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import {
   ipcMain,
   dialog,
@@ -92,6 +93,8 @@ export function registerAppHandlers(): void {
 
   ipcMain.handle('get-cloud-free-runs-enabled', () => getCloudFreeRunsEnabledAsync())
 
+  ipcMain.handle('get-managed-builds-enabled', () => true)
+
   ipcMain.handle('get-sources', () =>
     sources
       .filter((s) => s.category !== 'cloud' && !s.hidden)
@@ -133,7 +136,7 @@ export function registerAppHandlers(): void {
 
   ipcMain.handle('validate-hardware', async () => {
     const result = await validateHardware()
-    mainTelemetry.emit('comfy.desktop.install.validation', {
+    mainTelemetry.emit(EVENTS.INSTALL.VALIDATION, {
       passed: result.supported,
       platform: process.platform,
       arch: process.arch,

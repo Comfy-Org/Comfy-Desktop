@@ -17,7 +17,7 @@ export {
 }
 export type { InjectWriteOptions }
 
-export type InjectOutcome = 'injected' | 'kept' | 'marker_unsaved'
+export type InjectOutcome = 'injected' | 'kept' | 'marker_unsaved' | 'session_unsaved'
 
 export interface FirebaseSessionInjection {
   contents: WebContents
@@ -26,6 +26,7 @@ export interface FirebaseSessionInjection {
 }
 
 let activeInjection: FirebaseSessionInjection | null = null
+const injectionIdleWaiters = new Set<() => void>()
 
 function setInjectionOwnerScript(token: string | null): string {
   return `globalThis[${JSON.stringify(INJECTION_OWNER_KEY)}] = ${JSON.stringify(token)}`
@@ -67,6 +68,14 @@ export function releaseFirebaseSessionInjection(injection: FirebaseSessionInject
   if (activeInjection !== injection) return
   activeInjection = null
   invalidateInjection(injection)
+  const waiters = [...injectionIdleWaiters]
+  injectionIdleWaiters.clear()
+  for (const resolve of waiters) resolve()
+}
+
+export function whenNoFirebaseSessionInjection(): Promise<void> {
+  if (activeInjection === null) return Promise.resolve()
+  return new Promise((resolve) => injectionIdleWaiters.add(resolve))
 }
 
 export function hasActiveFirebaseSessionInjection(): boolean {
@@ -122,5 +131,6 @@ async function injectOnPartition(
     true
   )
   if (result === 'marker_unsaved') return 'marker_unsaved'
+  if (result === 'session_unsaved') return 'session_unsaved'
   return result === true && activeInjection === injection ? 'injected' : 'kept'
 }

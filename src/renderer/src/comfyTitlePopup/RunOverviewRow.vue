@@ -48,9 +48,9 @@ const statusId = `run-overview-status-${useId()}`
       <AppWindow v-else :size="16" data-testid="run-overview-app-icon" />
     </span>
     <span class="flex min-w-0 flex-auto flex-col">
-      <span class="truncate text-[14px] leading-5" :title="appTitle">{{ appTitle }}</span>
+      <span class="truncate text-sm leading-5" :title="appTitle">{{ appTitle }}</span>
       <span
-        class="flex min-w-0 items-center gap-1.5 text-[12px] leading-4 text-muted-foreground"
+        class="flex min-w-0 items-center gap-1.5 text-xs leading-4 text-muted-foreground"
         :title="fullStatus"
       >
         <slot name="icon" />
