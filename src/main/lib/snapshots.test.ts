@@ -94,9 +94,9 @@ function makeEnvelope(snapshots?: Snapshot[]): SnapshotExportEnvelope {
   }
 }
 
-describe('validateExportEnvelope', () => {
-  beforeEach(() => init('en'))
+beforeEach(() => init('en'))
 
+describe('validateExportEnvelope', () => {
   it('names the unsupported version and snapshot index in Simplified Chinese', () => {
     init('zh')
     expect(() => validateExportEnvelope({ ...makeEnvelope(), version: 3 })).toThrow(
@@ -1011,7 +1011,11 @@ describe('restoreComfyUIVersion', () => {
     expect(result.commit).toBeNull()
   })
 
-  it('returns error when .git directory does not exist', async () => {
+  it.each([
+    ['en', 'The ComfyUI .git folder is missing.'],
+    ['zh', '找不到 ComfyUI 的 .git 文件夹。']
+  ])('reports a missing .git folder in %s', async (lang, expected) => {
+    init(lang)
     const snapshot = makeSnapshot({
       comfyui: {
         ref: 'v0.3.10',
@@ -1023,8 +1027,8 @@ describe('restoreComfyUIVersion', () => {
     const output: string[] = []
     const result = await restoreComfyUIVersion(restoreTmpDir, snapshot, (t) => output.push(t))
     expect(result.changed).toBe(false)
-    expect(result.error).toContain('.git directory not found')
-    expect(output.some((l) => l.includes('.git directory not found'))).toBe(true)
+    expect(result.error).toContain(expected)
+    expect(output.some((l) => l.includes(expected))).toBe(true)
   })
 })
 
@@ -1192,8 +1196,7 @@ describe('restorePipPackages', () => {
       ac.signal
     )
 
-    expect(result.errors.length).toBeGreaterThan(0)
-    expect(result.errors[0]).toContain('Restore reverted')
+    expect(result.revert).toMatchObject({ reason: 'cancelled', complete: true })
     expect(result.installed).toHaveLength(0)
 
     const uninstallCall = uvCalls.find((args) => args.includes('uninstall'))

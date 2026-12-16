@@ -1,5 +1,6 @@
 import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import fs from 'fs'
+import { t } from '../i18n'
 import path from 'path'
 import { readGitHead } from '../git'
 import { scanCustomNodes, nodeKey } from '../nodes'
@@ -231,14 +232,14 @@ export async function listSnapshots(installPath: string): Promise<SnapshotEntry[
 
 export async function loadSnapshot(installPath: string, filename: string): Promise<Snapshot> {
   const filePath = resolveSnapshotPath(installPath, filename)
-  if (!filePath) throw new Error(`Invalid snapshot filename: ${filename}`)
+  if (!filePath) throw new Error(t('snapshotRestore.invalidFile', { filename }))
   const content = await fs.promises.readFile(filePath, 'utf-8')
   return JSON.parse(content) as Snapshot
 }
 
 export async function deleteSnapshot(installPath: string, filename: string): Promise<void> {
   const filePath = resolveSnapshotPath(installPath, filename)
-  if (!filePath) throw new Error(`Invalid snapshot filename: ${filename}`)
+  if (!filePath) throw new Error(t('snapshotRestore.invalidFile', { filename }))
   await fs.promises.unlink(filePath)
 }
 

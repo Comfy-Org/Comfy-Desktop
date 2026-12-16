@@ -302,7 +302,7 @@ export async function handleAction(
           sendOutput(`\nCancelled; ComfyUI source was rolled back.${note ? ` ${note}` : ''}\n`)
           return { ok: false, cancelled: true, message: MSG_CANCELLED }
         }
-        const message = `Cancelled, but ComfyUI source rollback failed — it will be retried on the next launch.${note ? ` ${note}` : ''}`
+        const message = [t('snapshotRestore.cancelRollbackFailed'), note].filter(Boolean).join('\n')
         sendOutput(`\n${message}\n`)
         return { ok: false, message }
       }
@@ -316,7 +316,7 @@ export async function handleAction(
       )
       sendProgress('restore-comfyui', {
         percent: 100,
-        status: comfyResult.changed ? 'Restored' : 'Up to date'
+        status: comfyResult.changed ? t('standalone.snapshotPostRestore') : 'Up to date'
       })
 
       if (signal?.aborted) {
@@ -325,7 +325,10 @@ export async function handleAction(
 
       if (comfyResult.error) {
         await ensureLiveStateOnTop({ incomplete: true })
-        return { ok: false, message: `ComfyUI restore failed: ${comfyResult.error}` }
+        return {
+          ok: false,
+          message: t('snapshotRestore.sourceFailed', { detail: comfyResult.error })
+        }
       }
 
       sendOutput('\n── Restore Nodes ──\n')
@@ -340,7 +343,7 @@ export async function handleAction(
       )
 
       if (signal?.aborted) {
-        return await cancelledResult('Custom node changes may be partial.')
+        return await cancelledResult(t('snapshotRestore.partialNodes'))
       }
 
       let pipResult: snapshots.RestoreResult = {
@@ -354,7 +357,7 @@ export async function handleAction(
       let pipError: string | null = null
       if (targetSnapshot.skipPipSync) {
         sendOutput('\n── Restore Packages (skipped: snapshot has skipPipSync) ──\n')
-        sendProgress('restore-pip', { percent: 100, status: 'Skipped' })
+        sendProgress('restore-pip', { percent: 100, status: t('snapshotRestore.skipped') })
       } else {
         sendOutput('\n── Restore Packages ──\n')
         try {
@@ -374,33 +377,41 @@ export async function handleAction(
 
       if (pipError || pipResult.failed.length > 0 || signal?.aborted) {
         const packageNote = targetSnapshot.skipPipSync
-          ? 'The package sync was skipped for this snapshot.'
+          ? t('snapshotRestore.packagesSkipped')
           : snapshots.describePackageRevert(pipResult.revert)
         if (signal?.aborted) {
           if (pipResult.revert?.complete === false) {
-            await revertSourceIfMoved()
+            const rolledBack = await revertSourceIfMoved()
             await ensureLiveStateOnTop({ incomplete: true })
-            const message = `Snapshot restore cancelled, but the package changes could not be fully reverted. ${packageNote}`
+            const message = [
+              t('snapshotRestore.cancelPackages'),
+              packageNote,
+              rolledBack ? '' : t('snapshotRestore.sourceRevertFailed')
+            ]
+              .filter(Boolean)
+              .join('\n')
             sendOutput(`\n${message}\n`)
             return { ok: false, message }
           }
           return await cancelledResult(packageNote)
         }
         const rolledBack = await revertSourceIfMoved()
-        const headline = pipError
-          ? `Snapshot package restore failed: ${pipError}`
-          : 'Snapshot package restore failed.'
-        const tail = rolledBack
-          ? `ComfyUI source was rolled back to the pre-restore version. ${packageNote}`
-          : `${packageNote} ComfyUI source rollback failed.`
+        const headline = [t('snapshotRestore.packagesFailed'), pipError].filter(Boolean).join('\n')
+        const tail = [packageNote]
+        if (preRestoreHead)
+          tail.push(
+            rolledBack
+              ? t('snapshotRestore.sourceReverted')
+              : t('snapshotRestore.sourceRevertFailed')
+          )
         const shownErrors = pipResult.errors.slice(0, 20)
         const omittedErrors = pipResult.errors.length - shownErrors.length
         const pkgDetail =
           shownErrors.length > 0
-            ? `\n\n${shownErrors.join('\n')}${omittedErrors > 0 ? `\n…and ${omittedErrors} more. See logs for full output.` : ''}`
+            ? `\n\n${shownErrors.join('\n')}${omittedErrors > 0 ? `\n${t('snapshotRestore.omitted', { count: omittedErrors })}` : ''}`
             : ''
         await ensureLiveStateOnTop({ incomplete: true })
-        return { ok: false, message: `${headline}${pkgDetail}\n\n${tail}` }
+        return { ok: false, message: `${headline}${pkgDetail}\n\n${tail.join('\n')}` }
       }
 
       await completeOpMarker(installation.installPath)
@@ -546,9 +557,10 @@ export async function handleAction(
         (protectedDriftForImport ? 1 : 0)
 
       const failureDetails: string[] = []
-      for (const f of nodeResult.failed) failureDetails.push(`Node ${f.id}: ${f.error}`)
+      for (const f of nodeResult.failed)
+        failureDetails.push(t('snapshotRestore.nodeFailed', { node: f.id, detail: f.error }))
       for (const id of nodeResult.unreportable)
-        failureDetails.push(`Standalone node ${id}: source file is unavailable`)
+        failureDetails.push(t('snapshotRestore.nodeMissing', { node: id }))
       for (const e of pipResult.errors) failureDetails.push(e)
       if (torchFailure) failureDetails.push(`PyTorch: ${torchFailure}`)
       if (protectedDriftForImport) {
@@ -557,7 +569,11 @@ export async function handleAction(
         }
         for (const d of protectedDrift) {
           failureDetails.push(
-            `${d.name}: installed ${d.live ?? '(absent)'}, snapshot records ${d.target ?? '(absent)'}`
+            t('snapshotRestore.drift', {
+              name: d.name,
+              live: d.live ?? t('snapshotRestore.absent'),
+              target: d.target ?? t('snapshotRestore.absent')
+            })
           )
         }
       }
@@ -622,7 +638,7 @@ export async function handleAction(
           await ensureLiveStateOnTop()
           return {
             ok: false,
-            message: `Snapshot was restored, but its history could not be saved: ${(err as Error).message}`
+            message: t('snapshotRestore.historyFailed', { detail: (err as Error).message })
           }
         }
 
@@ -646,7 +662,7 @@ export async function handleAction(
           console.warn('Post-restore snapshot failed:', err)
           return {
             ok: false,
-            message: `Snapshot was restored with adaptations, but the resulting state could not be saved: ${(err as Error).message}`
+            message: t('snapshotRestore.adaptedFailed', { detail: (err as Error).message })
           }
         }
         try {
@@ -704,7 +720,7 @@ export async function handleAction(
         ok: totalFailures === 0,
         navigate: 'detail',
         ...(totalFailures > 0
-          ? { message: failMessage(`${totalFailures} operation(s) failed`) }
+          ? { message: failMessage(t('snapshotRestore.failedCount', { count: totalFailures })) }
           : adaptations.length > 0
             ? { message: adaptations.join(' ') }
             : {})
@@ -760,11 +776,11 @@ export async function handleAction(
         const versionChanged = fromVer !== toVer
         if (enabledChanged && versionChanged) {
           lines.push(
-            `  ~ ${n.id}: ${fromVer} → ${toVer}, ${n.from.enabled ? 'enabled' : 'disabled'} → ${n.to.enabled ? 'enabled' : 'disabled'}`
+            `  ~ ${n.id}: ${fromVer} → ${toVer}, ${n.from.enabled ? t('snapshots.enabled') : t('snapshots.disabled')} → ${n.to.enabled ? t('snapshots.enabled') : t('snapshots.disabled')}`
           )
         } else if (enabledChanged) {
           lines.push(
-            `  ~ ${n.id}: ${n.from.enabled ? 'enabled' : 'disabled'} → ${n.to.enabled ? 'enabled' : 'disabled'}`
+            `  ~ ${n.id}: ${n.from.enabled ? t('snapshots.enabled') : t('snapshots.disabled')} → ${n.to.enabled ? t('snapshots.enabled') : t('snapshots.disabled')}`
           )
         } else {
           lines.push(`  ~ ${n.id}: ${fromVer} → ${toVer}`)

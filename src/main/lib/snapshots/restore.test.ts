@@ -1,4 +1,5 @@
-import { afterEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { init } from '../i18n'
 
 vi.mock('../git', () => ({
   readGitHead: vi.fn(),
@@ -234,6 +235,7 @@ describe('protectedPackageDrift', () => {
 })
 
 describe('describePackageRevert', () => {
+  beforeEach(() => init('en'))
   const outcome = (over: Partial<RestoreRevertOutcome> = {}): RestoreRevertOutcome => ({
     reason: 'failures',
     uninstalled: [],
@@ -245,13 +247,20 @@ describe('describePackageRevert', () => {
 
   it('reports an unknown outcome when nothing was recorded', () => {
     expect(describePackageRevert(undefined)).toBe(
-      'The state of the package changes is unknown — see the log for details.'
+      'Desktop couldn’t verify the package changes. Check the log for details.'
     )
+  })
+
+  it('distinguishes an unknown outcome, a partial revert and no changes in Chinese', () => {
+    init('zh')
+    expect(describePackageRevert(undefined)).toContain('无法确认包的更改情况')
+    expect(describePackageRevert(outcome({ complete: false }))).toContain('部分包的更改无法撤销')
+    expect(describePackageRevert(outcome())).toBe('未更改任何包。')
   })
 
   it('does not claim nothing was applied when packages were kept', () => {
     expect(describePackageRevert(outcome({ keptPreexisting: ['aiohttp'] }))).toBe(
-      'The package changes this restore made were reverted.'
+      'Desktop reverted the package changes made by this restore.'
     )
   })
 
@@ -267,10 +276,10 @@ describe('describePackageRevert', () => {
 
   it('claims a revert only when there was something to revert', () => {
     expect(describePackageRevert(outcome({ uninstalled: ['brand-new'] }))).toBe(
-      'The package changes this restore made were reverted.'
+      'Desktop reverted the package changes made by this restore.'
     )
     expect(describePackageRevert(outcome({ restoredFromBackup: true }))).toBe(
-      'The package changes this restore made were reverted.'
+      'Desktop reverted the package changes made by this restore.'
     )
   })
 })
