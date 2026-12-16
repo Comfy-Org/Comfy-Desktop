@@ -339,6 +339,7 @@ export const DEFAULT_EVENT_PROPERTY_NAMES: ReadonlySet<string> = new Set([
   'app_version',
   'app_channel',
   'app_env',
+  'env',
   'is_packaged',
   'platform',
   'arch',
@@ -439,7 +440,14 @@ function _bypassRateLimit(event: string): boolean {
 }
 
 function postHogProperties(context: TelemetryContext): TelemetryContext {
-  const properties = { ...defaultEventProperties, ...context, client: 'desktop' }
+  const appEnv = defaultEventProperties.app_env
+  const properties = {
+    ...defaultEventProperties,
+    ...context,
+    client: 'desktop',
+    env: defaultEventProperties.env,
+    app_env: appEnv
+  }
   if (boundUserId) return properties
   return { ...properties, $process_person_profile: false }
 }
@@ -545,6 +553,7 @@ export function isInitialized(): boolean {
 export interface InitOptions {
   appVersion: string
   appEnv: string
+  deploymentEnv?: 'prod' | 'staging' | 'test' | undefined
   isPackaged: boolean
   sessionStartProps?: Record<string, TelemetryValue>
 }
@@ -559,6 +568,7 @@ export function initTelemetry(opts: InitOptions): void {
     app_version: opts.appVersion,
     app_channel: deriveAppChannel(opts.appVersion),
     app_env: opts.appEnv,
+    env: opts.deploymentEnv,
     is_packaged: opts.isPackaged,
     platform: process.platform,
     arch: process.arch
@@ -1300,8 +1310,19 @@ function deliverException(error: unknown, properties: TelemetryContext, forward:
       }
     }
     if (isPostHogExceptionCaptureEnabled()) {
-      const { client: surface, $process_person_profile, ...context } = postHogProperties(properties)
-      const reserved = normalizeExceptionContext({ client: surface, $process_person_profile })
+      const {
+        client: surface,
+        env,
+        app_env,
+        $process_person_profile,
+        ...context
+      } = postHogProperties(properties)
+      const reserved = normalizeExceptionContext({
+        client: surface,
+        env,
+        app_env,
+        $process_person_profile
+      })
       const maxKeys = 64 - Object.keys(reserved).length
       client!.captureException(safeError, distinctId!, {
         ...normalizeExceptionContext(context, { maxKeys }),

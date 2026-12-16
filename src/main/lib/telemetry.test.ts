@@ -312,6 +312,7 @@ interface SetupTelemetryOptions {
   bind?: string | null
   appVersion?: string
   appEnv?: string
+  deploymentEnv?: 'prod' | 'staging' | 'test'
   isPackaged?: boolean
   env?: Partial<Record<PostHogEnvName, string | undefined>>
 }
@@ -356,6 +357,7 @@ function setupTelemetry(options: SetupTelemetryOptions = {}): void {
     bind = 'test-distinct-id',
     appVersion = '0.0.0',
     appEnv = 'test',
+    deploymentEnv = 'test',
     isPackaged = true,
     env = {}
   } = options
@@ -375,7 +377,7 @@ function setupTelemetry(options: SetupTelemetryOptions = {}): void {
     else process.env[name] = value
   }
   telemetry._resetForTest()
-  telemetry.initTelemetry({ appVersion, appEnv, isPackaged })
+  telemetry.initTelemetry({ appVersion, appEnv, deploymentEnv, isPackaged })
   if (consent) telemetry.setConsentState(consent)
   if (bind) bindTestAnonymous(bind)
   telemetry._resetTelemetryRelayTargets()
@@ -507,6 +509,17 @@ describe('telemetry default event properties', () => {
     expect(captured[0]!.properties).toHaveProperty('installation_id')
   })
 
+  it.each(['prod', 'staging', 'test'] as const)('reserves %s attribution on the wire', (env) => {
+    setupTelemetry({ appEnv: 'prod-v2', deploymentEnv: env, bind: 'id' })
+    captured.length = 0
+    telemetry.capture('comfy.desktop.sidebar.page_opened', { env: 'wrong', app_env: 'wrong' })
+    expect(captured[0]?.properties).toMatchObject({
+      client: 'desktop',
+      env,
+      app_env: 'prod-v2'
+    })
+  })
+
   it('injects app_version, app_channel, app_env, platform, arch, client on every capture', () => {
     setupTelemetry({ appVersion: '0.7.0-beta.3', appEnv: 'prod', bind: 'id' })
     captured.length = 0
@@ -591,7 +604,12 @@ describe('telemetry default event properties', () => {
 
     const properties = exceptions[0]!.properties!
     expect(Object.keys(properties)).toHaveLength(64)
-    expect(properties).toMatchObject({ client: 'desktop', $process_person_profile: false })
+    expect(properties).toMatchObject({
+      client: 'desktop',
+      env: 'test',
+      app_env: 'test',
+      $process_person_profile: false
+    })
   })
 
   it('scrubs exception messages, stacks, and properties at the SDK boundary', () => {

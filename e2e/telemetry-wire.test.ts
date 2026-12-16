@@ -263,7 +263,8 @@ function expectWireInvariants(collector: Collector, localPaths: string[]): void 
         arch: process.arch,
         is_packaged: false,
         app_version: expect.stringMatching(/.+/),
-        app_env: expect.stringMatching(/.+/)
+        app_env: 'dev',
+        env: 'test'
       })
     )
   }
