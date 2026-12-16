@@ -100,6 +100,24 @@ function writeTmpSync(tmpPath: string, data: string | Uint8Array, durable: boole
   }
 }
 
+function renameWithRetrySync(tmpPath: string, filePath: string): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(tmpPath, filePath)
+      return
+    } catch (err) {
+      if (isTransientFsError(err) && attempt < RENAME_RETRIES) {
+        sleepSync(RENAME_DELAY_MS * (attempt + 1))
+        continue
+      }
+      try {
+        fs.unlinkSync(tmpPath)
+      } catch {}
+      throw err
+    }
+  }
+}
+
 export function writeFileSafe(
   filePath: string,
   data: string | Uint8Array,
@@ -114,21 +132,42 @@ export function writeFileSafe(
       fs.copyFileSync(filePath, bakPath)
     } catch {}
   }
-  for (let attempt = 0; ; attempt++) {
+  renameWithRetrySync(tmpPath, filePath)
+  if (options.durable) fsyncDirBestEffort(path.dirname(filePath))
+}
+
+export type DurableWrite = 'synced' | 'directory_unsynced'
+
+function directorySyncIsSupported(): boolean {
+  return process.platform !== 'win32'
+}
+
+export function writeFileDurablySync(
+  filePath: string,
+  data: string | Uint8Array,
+  tmpPath: string
+): DurableWrite {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  try {
+    writeTmpSync(tmpPath, data, true)
+  } catch (err) {
     try {
-      fs.renameSync(tmpPath, filePath)
-      if (options.durable) fsyncDirBestEffort(path.dirname(filePath))
-      return
-    } catch (err) {
-      if (isTransientFsError(err) && attempt < RENAME_RETRIES) {
-        sleepSync(RENAME_DELAY_MS * (attempt + 1))
-        continue
-      }
-      try {
-        fs.unlinkSync(tmpPath)
-      } catch {}
-      throw err
+      fs.unlinkSync(tmpPath)
+    } catch {}
+    throw err
+  }
+  renameWithRetrySync(tmpPath, filePath)
+  if (!directorySyncIsSupported()) return 'synced'
+  try {
+    const fd = fs.openSync(path.dirname(filePath), 'r')
+    try {
+      fs.fsyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
     }
+    return 'synced'
+  } catch {
+    return 'directory_unsynced'
   }
 }
 

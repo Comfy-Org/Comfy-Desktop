@@ -87,9 +87,11 @@ interface RefreshFailureReport extends mainTelemetry.TelemetryContext {
   outcome: Exclude<GrantRefresh, 'refreshed'> | 'refreshed_unpersisted'
 }
 
-const UNPERSISTED_ROTATION: RefreshFailureReport = {
-  outcome: 'refreshed_unpersisted',
-  reason: 'write_failed'
+function unpersistedRotation(): RefreshFailureReport {
+  return {
+    outcome: 'refreshed_unpersisted',
+    reason: isSecureStorageUnavailable() ? 'secure_storage_unavailable' : 'write_failed'
+  }
 }
 
 function isReportedRepeat(count: number): boolean {
@@ -544,8 +546,9 @@ export class CloudSession {
     try {
       const rotated = await refresh(refreshToken)
       const stored = replaceGrant(grant.accessToken, refreshToken, rotated)
-      this.clearRefreshFailures(stored === 'unpersisted' ? UNPERSISTED_ROTATION : null)
-      if (stored === 'unpersisted') this.reportRefreshFailure(UNPERSISTED_ROTATION)
+      const unpersisted = stored === 'unpersisted' ? unpersistedRotation() : null
+      this.clearRefreshFailures(unpersisted)
+      if (unpersisted) this.reportRefreshFailure(unpersisted)
       if (stored !== 'refused') {
         this.rotatedTo.set(grant.accessToken, rotated.accessToken)
         const previous = identityOf(grant.accessToken)

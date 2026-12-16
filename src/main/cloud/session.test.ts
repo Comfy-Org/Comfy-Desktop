@@ -2866,6 +2866,27 @@ describe('CloudSession keeps a rotation it could not write to disk', () => {
     return { session, fresh }
   }
 
+  it('keeps a rotation in memory while secure storage is unavailable and writes it once it is back', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    mocked(refresh).mockResolvedValue(fresh)
+    mocked(safeStorage.isEncryptionAvailable).mockReturnValue(false)
+    onTestFinished(() => {
+      mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true)
+    })
+    const session = new CloudSession()
+
+    await expect(session.getAccessToken()).resolves.toBe(fresh.accessToken)
+
+    expect(fs.existsSync(path.join(electronState.userData, 'comfy-cloud-auth.bin'))).toBe(false)
+    expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([
+      { outcome: 'refreshed_unpersisted', reason: 'secure_storage_unavailable', failure_count: 1 }
+    ])
+    mocked(safeStorage.isEncryptionAvailable).mockReturnValue(true)
+    expect(flushVault()).toBe(true)
+    expect(vaultOnDisk().grant).toEqual(fresh)
+  })
+
   it('writes the rotation with the next ordinary vault write', async () => {
     const { fresh } = await unpersistedRotation()
 

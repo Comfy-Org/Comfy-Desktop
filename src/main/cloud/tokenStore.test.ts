@@ -571,13 +571,93 @@ describe('grant vault', () => {
       vi.mocked(storeFs.fsyncSync).mockClear()
     })
 
-    it('syncs the temp file and the vault directory to disk', () => {
-      saveGrant(tokens('user-1', 'w1'))
+    function stagingPaths(): string[] {
+      return vi
+        .mocked(storeFs.openSync)
+        .mock.calls.map(([target]) => String(target))
+        .filter((target) => target !== electronState.userData)
+    }
 
-      expect(storeFs.openSync).toHaveBeenCalledWith(`${vaultPath()}.tmp`, 'w')
-      expect(storeFs.openSync).toHaveBeenCalledWith(electronState.userData, 'r')
-      expect(storeFs.fsyncSync).toHaveBeenCalledTimes(2)
+    const realOpenSync = vi.mocked(storeFs.openSync).getMockImplementation()!
+
+    function failDirectorySyncOnce(): void {
+      vi.mocked(storeFs.openSync)
+        .mockImplementationOnce(realOpenSync)
+        .mockImplementationOnce(() => {
+          throw Object.assign(new Error('directory sync not allowed'), { code: 'EINVAL' })
+        })
+    }
+
+    it.skipIf(process.platform === 'win32')(
+      'syncs the staged file before the rename and the vault directory after it',
+      () => {
+        saveGrant(tokens('user-1', 'w1'))
+
+        const opens = vi.mocked(storeFs.openSync).mock
+        const stagedOpen = opens.calls.findIndex(([, flags]) => flags === 'w')
+        const directoryOpen = opens.calls.findIndex(
+          ([target, flags]) => target === electronState.userData && flags === 'r'
+        )
+        const stagedFd = opens.results[stagedOpen]!.value as number
+        const directoryFd = opens.results[directoryOpen]!.value as number
+        const syncs = vi.mocked(storeFs.fsyncSync).mock
+        const rename = vi.mocked(storeFs.renameSync).mock.invocationCallOrder[0]!
+        expect(syncs.calls.map(([fd]) => fd)).toEqual([stagedFd, directoryFd])
+        expect(syncs.invocationCallOrder[0]).toBeLessThan(rename)
+        expect(syncs.invocationCallOrder[1]).toBeGreaterThan(rename)
+      }
+    )
+
+    it('stages each save under its own name', () => {
+      saveGrant(tokens('user-1', 'w1'))
+      saveGrant(tokens('user-1', 'w1', '-next'))
+
+      const [first, second] = stagingPaths()
+      expect(first?.startsWith(`${vaultPath()}.`)).toBe(true)
+      expect(first?.endsWith('.tmp')).toBe(true)
+      expect(first).not.toBe(`${vaultPath()}.tmp`)
+      expect(second).not.toBe(first)
     })
+
+    it("removes only its own staged file when a write fails, leaving another clone's alone", () => {
+      const grant = tokens('user-1', 'w1')
+      saveGrant(grant)
+      const otherClone = `${vaultPath()}.other-clone.tmp`
+      fs.writeFileSync(otherClone, 'enc:in-progress')
+      vi.mocked(storeFs.openSync).mockClear()
+      failRenameOnce()
+      failRenameOnce()
+
+      replaceGrant(grant.accessToken, grant.refreshToken!, tokens('user-1', 'w1', '-next'))
+
+      expect(stagingPaths()).toHaveLength(2)
+      expect(stagingPaths()).not.toContain(otherClone)
+      expect(vaultDirEntries().sort()).toEqual(
+        [path.basename(vaultPath()), path.basename(otherClone)].sort()
+      )
+    })
+
+    it.skipIf(process.platform === 'win32')(
+      'keeps a rotation pending and reports sync_failed when the directory cannot be synced',
+      () => {
+        const grant = tokens('user-1', 'w1')
+        const rotated = tokens('user-1', 'w1', '-next')
+        saveGrant(grant)
+        failDirectorySyncOnce()
+        failDirectorySyncOnce()
+
+        expect(replaceGrant(grant.accessToken, grant.refreshToken!, rotated)).toBe('unpersisted')
+
+        expect(readVault().grant).toEqual(rotated)
+        expect(eventsNamed(STORED_SESSION_FAILED_EVENT)).toEqual([
+          { operation: 'save', reason: 'sync_failed', failure_count: 1 }
+        ])
+        vi.mocked(storeFs.renameSync).mockClear()
+        expect(flushVault()).toBe(true)
+        expect(storeFs.renameSync).toHaveBeenCalledOnce()
+        expect(readVault().grant).toEqual(rotated)
+      }
+    )
 
     it.each(['EPERM', 'EACCES', 'EBUSY'])(
       'stores a rotation when another process holds the vault open with %s for a moment',
@@ -601,7 +681,7 @@ describe('grant vault', () => {
     it('writes the vault to a temp file and renames it over the old one', () => {
       saveGrant(tokens('user-1', 'w1'))
 
-      expect(storeFs.renameSync).toHaveBeenCalledExactlyOnceWith(`${vaultPath()}.tmp`, vaultPath())
+      expect(storeFs.renameSync).toHaveBeenCalledExactlyOnceWith(stagingPaths()[0], vaultPath())
       expect(vi.mocked(storeFs.writeFileSync).mock.calls.map(([target]) => target)).not.toContain(
         vaultPath()
       )
@@ -667,6 +747,21 @@ describe('grant vault', () => {
       expect(vaultDirEntries()).toEqual([])
     })
 
+    it('keeps a rotation in memory only, and writes it once secure storage is back, when secure storage is unavailable', () => {
+      const grant = tokens('user-1', 'w1')
+      const rotated = tokens('user-1', 'w1', '-next')
+      saveGrant(grant)
+      electronState.encryptionAvailable = false
+
+      expect(replaceGrant(grant.accessToken, grant.refreshToken!, rotated)).toBe('unpersisted')
+
+      expect(fs.existsSync(vaultPath())).toBe(false)
+      expect(loadGrant()).toEqual(rotated)
+      electronState.encryptionAvailable = true
+      expect(flushVault()).toBe(true)
+      expect(readVault().grant).toEqual(rotated)
+    })
+
     it('retries a failed rotation write once', () => {
       const grant = tokens('user-1', 'w1')
       const rotated = tokens('user-1', 'w1', '-next')
@@ -705,9 +800,10 @@ describe('grant vault', () => {
       expect(vaultDirEntries()).toEqual([path.basename(vaultPath())])
     })
 
-    it('removes a leftover temp file on sign-out', () => {
+    it('removes leftover temp files on sign-out', () => {
       saveGrant(tokens('user-1', 'w1'))
       fs.writeFileSync(`${vaultPath()}.tmp`, 'enc:partial')
+      fs.writeFileSync(`${vaultPath()}.crashed-save.tmp`, 'enc:partial')
 
       expect(clearTokens()).toBe(true)
 
