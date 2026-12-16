@@ -507,6 +507,17 @@ describe('telemetry default event properties', () => {
     expect(captured[0]!.properties).toHaveProperty('installation_id')
   })
 
+  it.each(['prod', 'staging', 'test'])('reserves %s attribution on the wire', (appEnv) => {
+    setupTelemetry({ appEnv, bind: 'id' })
+    captured.length = 0
+    telemetry.capture('comfy.desktop.sidebar.page_opened', { env: 'wrong', app_env: 'wrong' })
+    expect(captured[0]?.properties).toMatchObject({
+      client: 'desktop',
+      env: appEnv,
+      app_env: appEnv
+    })
+  })
+
   it('injects app_version, app_channel, app_env, platform, arch, client on every capture', () => {
     setupTelemetry({ appVersion: '0.7.0-beta.3', appEnv: 'prod', bind: 'id' })
     captured.length = 0
@@ -591,7 +602,12 @@ describe('telemetry default event properties', () => {
 
     const properties = exceptions[0]!.properties!
     expect(Object.keys(properties)).toHaveLength(64)
-    expect(properties).toMatchObject({ client: 'desktop', $process_person_profile: false })
+    expect(properties).toMatchObject({
+      client: 'desktop',
+      env: 'test',
+      app_env: 'test',
+      $process_person_profile: false
+    })
   })
 
   it('scrubs exception messages, stacks, and properties at the SDK boundary', () => {

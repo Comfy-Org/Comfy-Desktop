@@ -18,6 +18,7 @@ import { isShownDashboardPage } from '@comfyorg/desktop-host-contract/src/shared
 import { execFile } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import todesktop from '@todesktop/runtime'
+import { CLOUD_ISSUER, cloudEnvironment } from './cloud/config'
 import * as ipc from './lib/ipc'
 import { getAppVersion } from './lib/ipc'
 import { recordHomeTourAudience } from './lib/homeTourAudience'
@@ -1216,7 +1217,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     }
     mainTelemetry.initTelemetry({
       appVersion: APP_VERSION,
-      appEnv: app.isPackaged ? 'prod-v2' : 'dev',
+      appEnv: app.isPackaged ? cloudEnvironment(CLOUD_ISSUER) : 'test',
       isPackaged: app.isPackaged,
       sessionStartProps: {
         prior_session_unclean: priorSessionUnclean
