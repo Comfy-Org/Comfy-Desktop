@@ -227,7 +227,8 @@ test.beforeAll(async () => {
   inheritedEnv = {
     COMFY_APPS_URL: process.env['COMFY_APPS_URL'],
     COMFY_CLOUD_ISSUER: process.env['COMFY_CLOUD_ISSUER'],
-    COMFY_BUILDER_BASE_URL: process.env['COMFY_BUILDER_BASE_URL']
+    COMFY_BUILDER_BASE_URL: process.env['COMFY_BUILDER_BASE_URL'],
+    COMFY_DEPLOY_BASE_URL: process.env['COMFY_DEPLOY_BASE_URL']
   }
   promptBearers = []
   cloud = new FakeCloud((req, res, url) => {
@@ -283,6 +284,7 @@ test.beforeAll(async () => {
   process.env['COMFY_APPS_URL'] = `${site.url}/apps/`
   process.env['COMFY_CLOUD_ISSUER'] = cloud.url
   process.env['COMFY_BUILDER_BASE_URL'] = cloud.url
+  process.env['COMFY_DEPLOY_BASE_URL'] = cloud.url
   userDataDir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'comfy-apps-e2e-')))
   ctx = await launchApp(
     {

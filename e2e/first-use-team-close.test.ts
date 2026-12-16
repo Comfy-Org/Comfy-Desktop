@@ -7,7 +7,7 @@ import { getIpcInvocations } from './support/devHooks'
 import { pickFromSetupDropdown, SOURCE_DROPDOWN } from './support/chooserHelpers'
 import { FakeCloud } from './support/fakeCloud'
 
-const CLOUD_ENV = ['COMFY_CLOUD_ISSUER', 'COMFY_BUILDER_BASE_URL'] as const
+const CLOUD_ENV = ['COMFY_CLOUD_ISSUER', 'COMFY_BUILDER_BASE_URL', 'COMFY_DEPLOY_BASE_URL'] as const
 
 let cloud: FakeCloud
 let ctx: AppContext | null = null
