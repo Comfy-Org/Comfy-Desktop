@@ -360,6 +360,26 @@ describe('listUpdateVersions', () => {
     })
     expect(await listUpdateVersions(client as never, 'd1', HOST)).toEqual([])
   })
+
+  it('reads at most the newest five finished versions', async () => {
+    const versions = Array.from({ length: 8 }, (_, index) => version(index + 1, 'complete'))
+    const otherOs = [artifact({ os: 'windows' })]
+    const client = stubClient({
+      versionsByBuild: { d1: versions },
+      artifactsByVersion: {
+        v8: otherOs,
+        v7: otherOs,
+        v6: otherOs,
+        v5: otherOs,
+        v4: otherOs,
+        v3: [artifact()],
+        v2: [artifact()],
+        v1: [artifact()]
+      }
+    })
+    expect(await listUpdateVersions(client as never, 'd1', HOST)).toEqual([])
+    expect(client.getVersion).toHaveBeenCalledTimes(5)
+  })
 })
 
 describe('stopped update eligibility', () => {

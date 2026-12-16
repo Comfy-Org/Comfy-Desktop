@@ -217,6 +217,8 @@ export async function resolveHostArtifactForVersion(
   return artifact ? { artifact, version: target.version } : null
 }
 
+const UPDATE_SCAN_LIMIT = 5
+
 async function updateVersions(
   versions: BuildVersion[],
   host: Host,
@@ -225,6 +227,7 @@ async function updateVersions(
   const newestFirst = versions
     .filter((version) => isTerminalRelease(version.status))
     .sort((a, b) => b.version - a.version)
+    .slice(0, UPDATE_SCAN_LIMIT)
   for (const version of newestFirst) {
     if (selectArtifactForHost(await loadArtifacts(version.id), host)) return [version.version]
   }
