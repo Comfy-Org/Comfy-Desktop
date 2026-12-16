@@ -543,7 +543,7 @@ export interface ComfyDesktopHostedRunsBridge {
 /**
  * Usage events from a Comfy page hosted in Desktop's Apps view. Desktop
  * exposes it to that page as `window.comfyDesktopTelemetry` and sends an event
- * as `comfy.desktop.apps.<name>` only when the person allows telemetry.
+ * as `comfy.platform.apps.<name>` only when the person allows telemetry.
  * `name` matches `^[a-z][a-z0-9_]{0,47}$`. Desktop sends these app events
  * itself and refuses them from a page: `app_opened`, `app_page_failed`,
  * `run_finished` (how a run on this computer ended, as `outcome`: `success`,
