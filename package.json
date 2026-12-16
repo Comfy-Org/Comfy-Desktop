@@ -53,6 +53,7 @@
     "test": "vitest run",
     "test:browser:install": "playwright install --only-shell chromium",
     "test:e2e": "playwright test",
+    "test:telemetry:live": "playwright test --config e2e/playwright.telemetry.config.ts",
     "test:e2e:macos": "playwright test --project=macos",
     "test:e2e:macos:focus": "playwright test --project=macos-focus --pass-with-no-tests",
     "test:e2e:windows": "playwright test --project=windows",
