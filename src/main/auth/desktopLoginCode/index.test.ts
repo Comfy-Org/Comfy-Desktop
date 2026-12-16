@@ -202,7 +202,7 @@ describe('signInViaDesktopLoginCode', () => {
     const outcome = await promise
 
     expect(outcome).toBe('handled')
-    expect(h.capture).toHaveBeenCalledWith('comfy.desktop.auth.sign_in_started', {
+    expect(h.capture).toHaveBeenCalledWith('comfy.platform.auth.sign_in_started', {
       provider: 'google.com',
       flow: 'desktop_login_code'
     })
@@ -323,7 +323,7 @@ describe('signInViaDesktopLoginCode', () => {
     await vi.runAllTimersAsync()
 
     expect(await promise).toBe('handled')
-    expect(h.capture).toHaveBeenCalledWith('comfy.desktop.auth.sign_in_started', {
+    expect(h.capture).toHaveBeenCalledWith('comfy.platform.auth.sign_in_started', {
       provider: 'cloud',
       flow: 'desktop_login_code'
     })
@@ -375,7 +375,7 @@ describe('signInViaDesktopLoginCode', () => {
     expect(await promise).toBe('handled')
     expect(h.bindSignedInUser).not.toHaveBeenCalled()
     expect(h.emit).toHaveBeenCalledWith(
-      'comfy.desktop.auth.sign_in_failed',
+      'comfy.platform.auth.sign_in_failed',
       expect.objectContaining({ flow: 'desktop_login_code' })
     )
     expect(onError).toHaveBeenCalledOnce()
@@ -484,7 +484,7 @@ describe('signInViaDesktopLoginCode', () => {
     )
     expect(h.bindSignedInUser).not.toHaveBeenCalled()
     expect(h.emit).toHaveBeenCalledWith(
-      'comfy.desktop.auth.sign_in_failed',
+      'comfy.platform.auth.sign_in_failed',
       expect.objectContaining({ flow: 'desktop_login_code' })
     )
   })
@@ -508,7 +508,7 @@ describe('signInViaDesktopLoginCode', () => {
     expect(await promise).toBe('handled')
     expect(h.bindSignedInUser).not.toHaveBeenCalled()
     expect(h.emit).toHaveBeenCalledWith(
-      'comfy.desktop.auth.sign_in_failed',
+      'comfy.platform.auth.sign_in_failed',
       expect.objectContaining({ flow: 'desktop_login_code', outcome: 'error', elapsed_ms: 3500 })
     )
   })
@@ -537,7 +537,7 @@ describe('signInViaDesktopLoginCode', () => {
       elapsed_ms: 3000,
       retried_poll_errors: 0
     }
-    expect(h.emit).toHaveBeenCalledWith('comfy.desktop.auth.sign_in_failed', failure)
+    expect(h.emit).toHaveBeenCalledWith('comfy.platform.auth.sign_in_failed', failure)
     expect(onError).toHaveBeenCalledWith(failure)
     expect(h.bindSignedInUser).not.toHaveBeenCalled()
   })
@@ -559,7 +559,7 @@ describe('signInViaDesktopLoginCode', () => {
     expect(await promise).toBe('handled')
     expect(h.exchangeDesktopLoginCode).toHaveBeenCalledTimes(3)
     expect(h.emit).toHaveBeenCalledWith(
-      'comfy.desktop.auth.sign_in_failed',
+      'comfy.platform.auth.sign_in_failed',
       expect.objectContaining({
         flow: 'desktop_login_code',
         outcome: 'timed_out',
@@ -593,7 +593,7 @@ describe('signInViaDesktopLoginCode', () => {
 
       expect(await promise).toBe('handled')
       expect(h.emit).toHaveBeenCalledWith(
-        'comfy.desktop.auth.sign_in_failed',
+        'comfy.platform.auth.sign_in_failed',
         expect.objectContaining({ outcome, error_status: 404, elapsed_ms: 6000 })
       )
     }
@@ -613,7 +613,7 @@ describe('signInViaDesktopLoginCode', () => {
 
     expect(await promise).toBe('handled')
     expect(h.emit).toHaveBeenCalledWith(
-      'comfy.desktop.auth.sign_in_failed',
+      'comfy.platform.auth.sign_in_failed',
       expect.objectContaining({
         outcome: 'error',
         error_status: 404,
