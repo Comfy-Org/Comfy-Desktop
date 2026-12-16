@@ -11,11 +11,11 @@ const ASSETS_SEEDER_SAMPLE_RATE = 0.025
 const AGENT_STARTUP_SAMPLE_RATE = 0.1
 
 export const SAMPLED_EVENT_RATES: ReadonlyMap<string, number> = new Map([
-  ['comfy.desktop.comfyui.assets.seeder.scan_started', ASSETS_SEEDER_SAMPLE_RATE],
-  ['comfy.desktop.comfyui.assets.seeder.scan_completed', ASSETS_SEEDER_SAMPLE_RATE],
-  ['comfy.desktop.comfyui.assets.seeder.scan_cancelled', ASSETS_SEEDER_SAMPLE_RATE],
-  ['comfy.desktop.comfyui.assets.seeder.marked_missing', ASSETS_SEEDER_SAMPLE_RATE],
-  ['comfy.desktop.comfyui.agent.startup_step', AGENT_STARTUP_SAMPLE_RATE]
+  ['comfy.platform.comfyui.assets.seeder.scan_started', ASSETS_SEEDER_SAMPLE_RATE],
+  ['comfy.platform.comfyui.assets.seeder.scan_completed', ASSETS_SEEDER_SAMPLE_RATE],
+  ['comfy.platform.comfyui.assets.seeder.scan_cancelled', ASSETS_SEEDER_SAMPLE_RATE],
+  ['comfy.platform.comfyui.assets.seeder.marked_missing', ASSETS_SEEDER_SAMPLE_RATE],
+  ['comfy.platform.comfyui.agent.startup_step', AGENT_STARTUP_SAMPLE_RATE]
 ])
 
 const SAMPLE_BUCKET_SALT = 'comfy.desktop.telemetry.sample.v1:'

@@ -156,7 +156,7 @@ export class ModelDownloadTelemetry {
 
   private send(event: 'started' | 'result', extra: TelemetryContext = {}): void {
     try {
-      capture(`comfy.desktop.model_download.${event}`, {
+      capture(`comfy.platform.model_download.${event}`, {
         ...this.properties,
         received_bytes: this.receivedBytes,
         total_bytes: this.totalBytes,
