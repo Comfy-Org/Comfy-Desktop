@@ -1,4 +1,4 @@
-import { shellUiEventName } from '@comfyorg/desktop-host-contract/src/shared/shellUiEventName'
+import { shellUiEventName } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { handleBridge, onBridge } from './comfyBridge'
 import {
   app,

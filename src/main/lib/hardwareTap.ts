@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import * as telemetry from './telemetry'
 import type { SessionKind } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import { createModelUsageSummary } from './modelUsageSummary'
@@ -95,7 +96,7 @@ export function createHardwareTap(opts: {
   function emitModelUsage(): void {
     const properties = modelUsage.drainProperties()
     if (!properties) return
-    telemetry.emit('comfy.platform.comfyui.model_usage_summary', {
+    telemetry.emit(EVENTS.COMFYUI.MODEL_USAGE_SUMMARY, {
       ...baseContext,
       model_summary_interval_seconds: MODEL_USAGE_FLUSH_INTERVAL_MS / 1000,
       ...properties
@@ -117,7 +118,7 @@ export function createHardwareTap(opts: {
       primary.deviceName ??
       (primary.deviceType !== 'cpu' && primary.deviceType !== 'mps' ? directmlDeviceName : null)
     const gpuModels = devices.map((d, i) => (i === 0 ? primaryName : d.deviceName))
-    telemetry.emit('comfy.platform.comfyui.accelerator_detected', {
+    telemetry.emit(EVENTS.COMFYUI.ACCELERATOR_DETECTED, {
       ...baseContext,
       device_type: primary.deviceType,
       device_index: primary.deviceIndex,
@@ -177,7 +178,7 @@ export function createHardwareTap(opts: {
       const key = `${scanPhase}:${errorType}`
       if (!emittedAssetScanErrors.has(key)) {
         emittedAssetScanErrors.add(key)
-        telemetry.emit('comfy.platform.comfyui.asset_scan_error', {
+        telemetry.emit(EVENTS.COMFYUI.ASSET_SCAN_ERROR, {
           ...baseContext,
           scan_phase: scanPhase,
           error_type: errorType

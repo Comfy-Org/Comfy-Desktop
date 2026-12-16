@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { ipcMain, shell, dialog, BrowserWindow } from 'electron'
 import type { WebContentsView } from 'electron'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
@@ -1389,7 +1390,7 @@ export function activateTitlePopupMenuItem(
   id: string,
   bindings: TitlePopupHostBindings
 ): void {
-  mainTelemetry.emit('comfy.platform.title_menu.item_clicked', {
+  mainTelemetry.emit(EVENTS.TITLE_MENU.ITEM_CLICKED, {
     item_id: id,
     menu_kind: entry.kind,
     parent_entry_id: entry.parentEntryId

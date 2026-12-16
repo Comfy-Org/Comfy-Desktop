@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import type { WebContentsView } from 'electron'
 import path from 'path'
@@ -756,7 +757,7 @@ export function buildComfyView(
       return { action: 'deny' }
     }
     if (isCheckoutUrl(childUrl)) {
-      mainTelemetry.capture('comfy.platform.billing.checkout_opened', {
+      mainTelemetry.capture(EVENTS.BILLING.CHECKOUT_OPENED, {
         source: 'system_browser',
         user_tier: getUserTier()
       })

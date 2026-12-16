@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import fs from 'fs'
 import path from 'path'
 import { configDir } from './paths'
@@ -91,7 +92,7 @@ export function recordExposure(
   const dedupKey = `${experimentKey}:${variant}`
   if (exposedThisSession.has(dedupKey)) return
   exposedThisSession.add(dedupKey)
-  mainTelemetry.capture('comfy.platform.experiment.exposed', {
+  mainTelemetry.capture(EVENTS.EXPERIMENT.EXPOSED, {
     experiment_key: experimentKey,
     variant,
     source

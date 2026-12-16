@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import type { WebContents } from 'electron'
 
 import { detectFirebaseEnv } from './config'
@@ -56,7 +57,7 @@ export async function handleFirebasePopup(
     opts.onError?.(failure)
     return
   }
-  mainTelemetry.capture('comfy.platform.auth.sign_in_started', {
+  mainTelemetry.capture(EVENTS.AUTH.SIGN_IN_STARTED, {
     provider: providerId,
     flow: LEGACY_AUTH_FLOW
   })

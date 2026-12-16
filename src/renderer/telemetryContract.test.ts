@@ -1,4 +1,7 @@
-import { shellUiEventName } from '@comfyorg/desktop-host-contract/src/shared/shellUiEventName'
+import {
+  EVENTS,
+  shellUiEventName
+} from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { describe, expect, it } from 'vitest'
 import fs from 'fs'
 import path from 'path'
@@ -61,9 +64,14 @@ describe('renderer telemetry contract', () => {
     const eventLiterals = source.matchAll(
       /(['"`])(comfy\.(?:platform|desktop)\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)\1/g
     )
-    const eventNames = [
-      ...new Set(Array.from(eventLiterals, (match) => shellUiEventName(match[2])))
-    ].sort()
+    const names = new Set(Array.from(eventLiterals, (match) => shellUiEventName(match[2])))
+    const references = new Set(matches(source, /\bEVENTS\.([A-Z0-9_]+\.[A-Z0-9_]+)\b/g))
+    for (const [domain, actions] of Object.entries(EVENTS)) {
+      for (const [key, name] of Object.entries(actions)) {
+        if (references.has(`${domain}.${key}`)) names.add(name)
+      }
+    }
+    const eventNames = [...names].sort()
 
     await expect(`${JSON.stringify(eventNames, null, 2)}\n`).toMatchFileSnapshot(
       './telemetryEvents.snapshot.json'

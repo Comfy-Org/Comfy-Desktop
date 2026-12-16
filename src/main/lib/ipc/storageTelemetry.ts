@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import * as telemetry from '../telemetry'
 import * as settings from '../../settings'
 import * as installations from '../../installations'
@@ -117,7 +118,7 @@ export async function emitStorageTelemetry(installationId: string): Promise<void
     const allStorageKnown = models.every((m) => m !== undefined && m.storageClass !== 'unknown')
     const allExternalKnown = models.every((m) => m !== undefined && m.external !== null)
 
-    telemetry.capture('comfy.platform.session.storage_detected', {
+    telemetry.capture(EVENTS.SESSION.STORAGE_DETECTED, {
       install_id: inst.id,
 
       install_storage_class: install?.storageClass ?? 'unknown',

@@ -1,3 +1,7 @@
+import {
+  EVENTS,
+  TELEMETRY_DIAGNOSTIC_PREFIX
+} from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { randomUUID } from 'node:crypto'
 import { app } from 'electron'
 import { PostHog } from 'posthog-node'
@@ -55,7 +59,7 @@ interface RelayMessage {
 
 export const RELAY_BUFFER_CAP = 200
 export const RELAY_READY_FALLBACK_MS = 2_000
-const RELAY_DROPPED_EVENT = 'comfy.platform.telemetry.relay_dropped'
+const RELAY_DROPPED_EVENT = EVENTS.TELEMETRY.RELAY_DROPPED
 
 const _telemetryRelayTargets = new Set<Electron.WebContents>()
 const _readyTelemetryRelayTargets = new Set<Electron.WebContents>()
@@ -414,9 +418,7 @@ function opsFlagPersonProperties(): Record<string, string> {
   return properties
 }
 
-const PRE_CONSENT_ALLOWED_EVENTS: ReadonlySet<string> = new Set([
-  'comfy.platform.first_use.consent_decision'
-])
+const PRE_CONSENT_ALLOWED_EVENTS: ReadonlySet<string> = new Set([EVENTS.FIRST_USE.CONSENT_DECISION])
 
 function isAllowedToFire(event: string): boolean {
   if (PRE_CONSENT_ALLOWED_EVENTS.has(event)) return true
@@ -436,7 +438,7 @@ let _eventsCapturedThisProcess = 0
 let _sessionCapWarned = false
 
 function _bypassRateLimit(event: string): boolean {
-  return event.endsWith('.error') || event.startsWith('comfy.platform.telemetry.')
+  return event.endsWith('.error') || event.startsWith(TELEMETRY_DIAGNOSTIC_PREFIX)
 }
 
 function postHogProperties(context: TelemetryContext): TelemetryContext {
@@ -472,7 +474,7 @@ function _checkRateLimit(event: string): boolean {
   if (_eventsCapturedThisProcess >= SESSION_EVENT_CAP) {
     if (!_sessionCapWarned) {
       _sessionCapWarned = true
-      _emitWarning('comfy.platform.telemetry.session_cap_hit', {
+      _emitWarning(EVENTS.TELEMETRY.SESSION_CAP_HIT, {
         cap: SESSION_EVENT_CAP,
         last_event: event
       })
@@ -492,7 +494,7 @@ function _checkRateLimit(event: string): boolean {
   if (stamps.length >= RATE_LIMIT_COUNT) {
     if (!_rateLimitWarned.has(event)) {
       _rateLimitWarned.add(event)
-      _emitWarning('comfy.platform.telemetry.rate_limited', {
+      _emitWarning(EVENTS.TELEMETRY.RATE_LIMITED, {
         event_name: event,
         limit: RATE_LIMIT_COUNT,
         window_ms: RATE_LIMIT_WINDOW_MS
@@ -629,7 +631,7 @@ interface PendingUserBinding {
 
 let pendingUserBinding: PendingUserBinding | null = null
 
-const FIREBASE_LOGIN_ATTRIBUTION_EVENT = 'comfy.platform.identity.login_attributed'
+const FIREBASE_LOGIN_ATTRIBUTION_EVENT = EVENTS.IDENTITY.LOGIN_ATTRIBUTED
 
 let pendingLoginAttribution: { userId: string; context: TelemetryContext } | null = null
 
@@ -784,10 +786,7 @@ function tryFlushDeferred(): void {
       pendingPersonSetOnce = null
     }
   }
-  if (
-    pendingSessionStart &&
-    captureEvent('comfy.platform.session.started', pendingSessionStart, true)
-  ) {
+  if (pendingSessionStart && captureEvent(EVENTS.SESSION.STARTED, pendingSessionStart, true)) {
     pendingSessionStart = null
   }
   if (pendingStartupEvents.length > 0) {
@@ -796,7 +795,7 @@ function tryFlushDeferred(): void {
       ({ event, properties }) => !captureEvent(event, properties, true)
     )
   }
-  if (pendingFirstLaunch && capture('comfy.platform.app.first_launch', pendingFirstLaunch)) {
+  if (pendingFirstLaunch && capture(EVENTS.APP.FIRST_LAUNCH, pendingFirstLaunch)) {
     pendingFirstLaunch = null
   }
   if (pendingUserBinding && !firebaseConsensusPending) {
@@ -1063,7 +1062,7 @@ function capturePersonProperties(
       setOnce as TelemetryContext
     )
   }
-  return capture('comfy.platform.person.set', properties)
+  return capture(EVENTS.PERSON.SET, properties)
 }
 
 export function capture(event: string, properties: TelemetryContext = {}): boolean {
@@ -1186,7 +1185,7 @@ export function captureFirstLaunch(properties: TelemetryContext = {}): void {
     !canEmit() ||
     !distinctId ||
     consentState !== 'granted' ||
-    !capture('comfy.platform.app.first_launch', properties)
+    !capture(EVENTS.APP.FIRST_LAUNCH, properties)
   ) {
     pendingFirstLaunch = { ...(pendingFirstLaunch || {}), ...properties }
   }
@@ -1217,7 +1216,7 @@ export function captureInstallCompleted(opts: {
   method: InstallMethod
   express: boolean
 }): void {
-  emit('comfy.platform.install.completed', {
+  emit(EVENTS.INSTALL.COMPLETED, {
     installation_id: opts.installationId,
     method: opts.method,
     express: opts.express
@@ -1243,7 +1242,7 @@ function captureExceptionWrite(
 ): boolean {
   if (!canEmit() || !distinctId) return false
   if (consentState !== 'granted') return false
-  if (!_checkRateLimit('comfy.platform.exception.error')) return false
+  if (!_checkRateLimit(EVENTS.EXCEPTION.ERROR)) return false
   const repeatKey = exceptionRepeatKey(error)
   if (!_checkExceptionRepeatCap(repeatKey, properties)) return false
   if (firebaseWritesQuarantined()) {
@@ -1276,7 +1275,7 @@ function _checkExceptionRepeatCap(key: string, properties: TelemetryContext): bo
   if ((_exceptionRepeatCounts.get(key) ?? 0) < EXCEPTION_REPEAT_CAP) return true
   if (!_exceptionRepeatCapWarned.has(key)) {
     _exceptionRepeatCapWarned.add(key)
-    _emitWarning('comfy.platform.telemetry.exception_repeats_capped', {
+    _emitWarning(EVENTS.TELEMETRY.EXCEPTION_REPEATS_CAPPED, {
       cap: EXCEPTION_REPEAT_CAP,
       source: typeof properties['source'] === 'string' ? properties['source'] : null
     })
@@ -1285,7 +1284,7 @@ function _checkExceptionRepeatCap(key: string, properties: TelemetryContext): bo
 }
 
 function _recordCapturedException(key: string): void {
-  _recordCapturedEvent('comfy.platform.exception.error')
+  _recordCapturedEvent(EVENTS.EXCEPTION.ERROR)
   _exceptionRepeatCounts.set(key, (_exceptionRepeatCounts.get(key) ?? 0) + 1)
 }
 
@@ -1367,7 +1366,7 @@ function toOpsFlagValue(
 
 type LateOpsFlagOutcome = 'value' | 'no_result' | 'rejected'
 
-const OPS_FLAG_LATE_RESULT_EVENT = 'comfy.platform.ops_flag.late_result'
+const OPS_FLAG_LATE_RESULT_EVENT = EVENTS.OPS_FLAG.LATE_RESULT
 
 interface AbandonedOpsFlagFetch {
   key: string
@@ -1576,7 +1575,7 @@ export async function shutdown(reason: string): Promise<void> {
         capture(FIREBASE_LOGIN_ATTRIBUTION_EVENT, context)
       }
     }
-    capture('comfy.platform.session.ended', {
+    capture(EVENTS.SESSION.ENDED, {
       reason,
       uptime_ms: uptimeMs,
       uptime_seconds: Math.round(uptimeMs / 1000)

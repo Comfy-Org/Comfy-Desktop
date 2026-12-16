@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { cloudAuthEvents } from '../lib/cloudAuthEvents'
 import type { TokenProvider } from '../comfybuilder'
 import * as mainTelemetry from '../lib/telemetry'
@@ -57,16 +58,16 @@ const REFRESH_SKEW_MS = 60_000
 export const REFRESH_RETRY_DELAYS_MS: readonly number[] = [2_000, 10_000, 60_000]
 const MAX_MINT_BLOCK_MS = 5 * 60_000
 
-export const WORKSPACE_SWITCH_EVENT = 'comfy.platform.auth.workspace_switch'
-export const WORKSPACE_SWITCH_BROWSER_EVENT = 'comfy.platform.auth.workspace_switch_browser'
-export const MINT_SCOPE_NOT_GRANTED_EVENT = 'comfy.platform.auth.mint_scope_not_granted'
-export const WORKSPACE_RETURNED_TO_ANCHOR_EVENT = 'comfy.platform.auth.workspace_returned_to_anchor'
-export const SIGNED_OUT_EVENT = 'comfy.platform.auth.signed_out'
-export const EXPIRED_GRANT_REJECTED_EVENT = 'comfy.platform.auth.expired_grant_rejected'
-export const SESSION_SIGN_IN_EVENT = 'comfy.platform.auth.session_sign_in'
-export const GRANT_REFRESH_FAILED_EVENT = 'comfy.platform.auth.grant_refresh_failed'
-export const GRANT_REFRESH_RECOVERED_EVENT = 'comfy.platform.auth.grant_refresh_recovered'
-export const WORKSPACE_TOKEN_MINT_FAILED_EVENT = 'comfy.platform.auth.workspace_token_mint_failed'
+export const WORKSPACE_SWITCH_EVENT = EVENTS.AUTH.WORKSPACE_SWITCH
+export const WORKSPACE_SWITCH_BROWSER_EVENT = EVENTS.AUTH.WORKSPACE_SWITCH_BROWSER
+export const MINT_SCOPE_NOT_GRANTED_EVENT = EVENTS.AUTH.MINT_SCOPE_NOT_GRANTED
+export const WORKSPACE_RETURNED_TO_ANCHOR_EVENT = EVENTS.AUTH.WORKSPACE_RETURNED_TO_ANCHOR
+export const SIGNED_OUT_EVENT = EVENTS.AUTH.SIGNED_OUT
+export const EXPIRED_GRANT_REJECTED_EVENT = EVENTS.AUTH.EXPIRED_GRANT_REJECTED
+export const SESSION_SIGN_IN_EVENT = EVENTS.AUTH.SESSION_SIGN_IN
+export const GRANT_REFRESH_FAILED_EVENT = EVENTS.AUTH.GRANT_REFRESH_FAILED
+export const GRANT_REFRESH_RECOVERED_EVENT = EVENTS.AUTH.GRANT_REFRESH_RECOVERED
+export const WORKSPACE_TOKEN_MINT_FAILED_EVENT = EVENTS.AUTH.WORKSPACE_TOKEN_MINT_FAILED
 
 type SignOutReason = 'user' | 'grant_rejected' | 'refresh_refused'
 

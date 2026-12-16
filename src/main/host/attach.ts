@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { app } from 'electron'
 import { COMFY_BRIDGE_CALLERS } from '../lib/ipc/comfyBridge'
 import { showsInstallSite } from './installSite'
@@ -386,7 +387,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   comfyContents.on('zoom-changed', onZoomChanged)
 
   const emitZoomReset = (source: ZoomResetSource, previousLevel: number): void => {
-    mainTelemetry.emit('comfy.platform.zoom.reset', {
+    mainTelemetry.emit(EVENTS.ZOOM.RESET, {
       source,
       parent_entry_id: entry.windowKey,
       installation_id: entry.installationId,

@@ -360,10 +360,22 @@ export type PlatformEvent = {
   [Domain in keyof Domains]: Domains[Domain][keyof Domains[Domain]]
 }[keyof Domains]
 
+export const TELEMETRY_DIAGNOSTIC_PREFIX = 'comfy.platform.telemetry.'
+
 const hostOnly = new Set(['app_opened', 'app_page_failed', 'setup', 'error'])
 
-export function appPageEventName(name: unknown): `comfy.platform.apps.${string}` | null {
+export type AppPageEventName = `comfy.platform.apps.${string}`
+
+export function appPageEventName(name: unknown): AppPageEventName | null {
   if (typeof name !== 'string' || !/^[a-z][a-z0-9_]{0,47}$/.test(name) || hostOnly.has(name))
     return null
   return `comfy.platform.apps.${name}`
+}
+
+const LEGACY_SHELL_PREFIX = 'comfy.desktop.'
+
+export function shellUiEventName(name: string): string {
+  return name.startsWith(LEGACY_SHELL_PREFIX)
+    ? `comfy.platform.${name.slice(LEGACY_SHELL_PREFIX.length)}`
+    : name
 }

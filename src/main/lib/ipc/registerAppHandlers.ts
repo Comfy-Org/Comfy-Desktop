@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import {
   ipcMain,
   dialog,
@@ -136,7 +137,7 @@ export function registerAppHandlers(): void {
 
   ipcMain.handle('validate-hardware', async () => {
     const result = await validateHardware()
-    mainTelemetry.emit('comfy.platform.install.validation', {
+    mainTelemetry.emit(EVENTS.INSTALL.VALIDATION, {
       passed: result.supported,
       platform: process.platform,
       arch: process.arch,
