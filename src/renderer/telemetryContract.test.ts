@@ -1,5 +1,6 @@
 import {
   EVENTS,
+  isPlatformEvent,
   shellUiEventName
 } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { describe, expect, it } from 'vitest'
@@ -72,6 +73,7 @@ describe('renderer telemetry contract', () => {
       }
     }
     const eventNames = [...names].sort()
+    expect(eventNames.filter((name) => !isPlatformEvent(name))).toEqual([])
 
     await expect(`${JSON.stringify(eventNames, null, 2)}\n`).toMatchFileSnapshot(
       './telemetryEvents.snapshot.json'
