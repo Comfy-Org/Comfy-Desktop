@@ -482,10 +482,27 @@ function recordRefusedVault(refused: string): void {
   }
 }
 
+function syncRefusedVaultDir(): boolean {
+  if (process.platform === 'win32') return true
+  try {
+    const fd = fs.openSync(path.dirname(refusedVaultPath()), 'r')
+    try {
+      fs.fsyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
 function forgetRefusedVault(): boolean {
   const staging = `${refusedVaultPath()}.${randomUUID()}.tmp`
+  const persisted = fs.existsSync(refusedVaultPath())
   try {
     fs.rmSync(refusedVaultPath(), { force: true })
+    if (persisted && !syncRefusedVaultDir()) return false
   } catch {
     try {
       if (writeFileDurablySync(refusedVaultPath(), NO_VAULT, staging) !== 'synced') return false
