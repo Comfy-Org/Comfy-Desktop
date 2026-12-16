@@ -40,7 +40,8 @@ describe('ComfyDeployClient', () => {
     await expect(client().stopDeployment('d1')).rejects.toMatchObject({
       kind: 'server',
       status: 503,
-      message: 'Comfy Cloud 无法完成此操作（HTTP 503）。'
+      message:
+        'Comfy Cloud 无法完成此请求（HTTP 503）。请先在“构建”中检查部署状态，再决定是否重试。'
     })
   })
 

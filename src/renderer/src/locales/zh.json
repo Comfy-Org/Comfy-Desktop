@@ -268,7 +268,7 @@
       "signInAgain": "请重新登录 Comfy Cloud 以更改此部署。",
       "noAccess": "你无权访问此部署。",
       "deploymentMissing": "此部署已不存在。",
-      "cloudStatus": "Comfy Cloud 无法完成此操作（HTTP {status}）。"
+      "cloudStatus": "Comfy Cloud 无法完成此请求（HTTP {status}）。请先在“构建”中检查部署状态，再决定是否重试。"
     }
   }
 }
