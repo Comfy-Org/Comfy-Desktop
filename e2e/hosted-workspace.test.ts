@@ -122,9 +122,9 @@ test('Home stays bundled and makes no Workspace request when disabled @macos @wi
     try {
       const native = new WebContentsPage(application, 'panel.html')
       await native.waitForVisible('[data-testid="home-view"]')
-      await native.click('[data-testid="home-all-builds"]')
+      expect(await native.click('[data-testid="home-all-builds"]')).toBe(true)
       await native.waitForVisible('.chooser-view')
-      await native.click('[data-testid="app-sidebar-home"]')
+      expect(await native.click('[data-testid="app-sidebar-home"]')).toBe(true)
       await native.waitForVisible('[data-testid="home-view"]')
       expect(await visiblePanel(application, url)).toContain('panel.html')
       expect(requests).toBe(0)
