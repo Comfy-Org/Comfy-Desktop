@@ -364,12 +364,26 @@ export const TELEMETRY_DIAGNOSTIC_PREFIX = 'comfy.platform.telemetry.'
 
 const hostOnly = new Set(['app_opened', 'app_page_failed', 'setup', 'error'])
 
-export type AppPageEventName = `comfy.platform.apps.${string}`
+const appPrefix = 'comfy.platform.apps.'
+export type AppPageEventName = `${typeof appPrefix}${string}`
+
+function isAppAction(name: unknown): name is string {
+  return typeof name === 'string' && /^[a-z][a-z0-9_]{0,47}$/.test(name) && !hostOnly.has(name)
+}
 
 export function appPageEventName(name: unknown): AppPageEventName | null {
-  if (typeof name !== 'string' || !/^[a-z][a-z0-9_]{0,47}$/.test(name) || hostOnly.has(name))
-    return null
-  return `comfy.platform.apps.${name}`
+  return isAppAction(name) ? `${appPrefix}${name}` : null
+}
+
+const registered: ReadonlySet<string> = new Set(
+  Object.values(EVENTS).flatMap((group) => Object.values(group))
+)
+
+export function isPlatformEvent(name: string): name is PlatformEvent | AppPageEventName {
+  return (
+    registered.has(name) ||
+    (name.startsWith(appPrefix) && isAppAction(name.slice(appPrefix.length)))
+  )
 }
 
 const LEGACY_SHELL_PREFIX = 'comfy.desktop.'
