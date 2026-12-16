@@ -6,7 +6,7 @@ import {
   SAMPLED_EVENT_RATES
 } from './telemetryVolumePolicy'
 
-const SEEDER_SCAN_COMPLETED = 'comfy.desktop.comfyui.assets.seeder.scan_completed'
+const SEEDER_SCAN_COMPLETED = 'comfy.platform.comfyui.assets.seeder.scan_completed'
 
 function installationIds(count: number): string[] {
   return Array.from({ length: count }, (_, index) => `installation-${index}`)
@@ -30,7 +30,7 @@ describe('installationSampleBucket', () => {
 
 describe('decideTelemetryVolume', () => {
   it('sends events outside the policy untouched', () => {
-    expect(decideTelemetryVolume('comfy.desktop.session.started', 'installation-a')).toEqual({
+    expect(decideTelemetryVolume('comfy.platform.session.started', 'installation-a')).toEqual({
       send: true,
       sampleRate: null
     })
@@ -86,7 +86,7 @@ describe('decideTelemetryVolume', () => {
 
   it('keeps seeder failures whole', () => {
     expect(
-      decideTelemetryVolume('comfy.desktop.comfyui.assets.seeder.scan_failed', 'installation-a')
+      decideTelemetryVolume('comfy.platform.comfyui.assets.seeder.scan_failed', 'installation-a')
     ).toEqual({ send: true, sampleRate: null })
   })
 })

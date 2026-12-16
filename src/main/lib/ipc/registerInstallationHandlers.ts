@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import {
   path,
   fs,
@@ -456,7 +457,7 @@ export function registerInstallationHandlers(): void {
         if (abort.signal.aborted) {
           if (retry) return { ok: false, cancelled: true }
           if (isComfyUpdate) {
-            mainTelemetry.emit('comfy.desktop.comfyui.update.applied', {
+            mainTelemetry.emit(EVENTS.COMFYUI.UPDATE_APPLIED, {
               installation_id: installationId,
               from_version: formatComfyVersion(priorComfyVersion, 'short'),
               to_version: null,
@@ -515,7 +516,7 @@ export function registerInstallationHandlers(): void {
           saveInstallFailure(installationId, failureTracker.failure((err as Error).message))
         }
         if (isComfyUpdate) {
-          mainTelemetry.emit('comfy.desktop.comfyui.update.applied', {
+          mainTelemetry.emit(EVENTS.COMFYUI.UPDATE_APPLIED, {
             installation_id: installationId,
             from_version: formatComfyVersion(priorComfyVersion, 'short'),
             to_version: null,
@@ -532,7 +533,7 @@ export function registerInstallationHandlers(): void {
       if (isComfyUpdate) {
         const freshInst = await installations.get(installationId)
         const newComfyVersion = freshInst?.comfyVersion as ComfyVersion | undefined
-        mainTelemetry.emit('comfy.desktop.comfyui.update.applied', {
+        mainTelemetry.emit(EVENTS.COMFYUI.UPDATE_APPLIED, {
           installation_id: installationId,
           from_version: formatComfyVersion(priorComfyVersion, 'short'),
           to_version: newComfyVersion ? formatComfyVersion(newComfyVersion, 'short') : null,

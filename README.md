@@ -176,6 +176,35 @@ The replacement clicks Assets in the sidebar and checks the navigation events.
 These rules follow the frontend's [testing principles](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/guidance/testing-principles.md)
 and [Playwright guidance](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/guidance/playwright.md#when-to-use-pageevaluate).
 
+### Check packaged telemetry in staging
+
+Run this opt-in smoke test on Linux with a trusted Desktop build. It sends real
+events from disposable, opted-in profiles. It needs a staging PostHog project
+in the US region with “staging” in its name. Provide `POSTHOG_STAGING_PROJECT_ID`
+and `POSTHOG_PERSONAL_API_KEY` through your secret manager. The runner needs
+permission to read that project and query events. It passes the project's
+ingestion token to Desktop and removes the personal key from the app environment.
+
+```bash
+pnpm run build:unpack
+export DESKTOP_EXECUTABLE="$PWD/dist/linux-unpacked/comfyui-desktop-2"
+export COMFYUI_SMOKE_DIR=/absolute/path/to/disposable/ComfyUI
+xvfb-run -a pnpm run test:telemetry:live
+```
+
+Adjust the executable path for your architecture. Use a separate ComfyUI Git
+checkout with its dependencies and frontend installed in `.venv`. The test
+launches it on CPU and runs EmptyImage → PreviewImage without model weights.
+It can write to that checkout. To run only setup and navigation, pass
+`--grep-invert "local CPU"` to the test command.
+
+The suite checks first use and installer cancellation, sidebar and Settings
+navigation, and local startup through a completed prompt and shutdown. Each
+test looks up its own anonymous ID in staging, waits for two matching reads,
+and prints the event names and UUIDs. Allow several minutes for ingestion.
+When adding a critical event, exercise its control and add the exact wire name,
+expected count and distinguishing properties in [the live tests](e2e/telemetry.live.ts).
+
 ### Run tests
 
 ```bash

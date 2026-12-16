@@ -440,7 +440,7 @@ describe('firebaseAuthIdentity consensus', () => {
       expect(telemetry.releaseFirebasePendingConsensus).toHaveBeenCalledTimes(1)
       expect(telemetry.applyFirebaseAnonymousConsensus).not.toHaveBeenCalled()
       expect(telemetry.capture).toHaveBeenCalledWith(
-        'comfy.desktop.identity.pending_consensus_expired'
+        'comfy.platform.identity.pending_consensus_expired'
       )
     })
 

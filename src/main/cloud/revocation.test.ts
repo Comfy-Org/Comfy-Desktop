@@ -16,7 +16,11 @@ vi.mock('fs', async (importOriginal) => {
 vi.mock('../lib/telemetry', () => ({ emit: vi.fn() }))
 
 vi.mock('electron', () => ({
-  app: { getPath: vi.fn(() => electronState.userData), isPackaged: false },
+  app: {
+    getPath: vi.fn(() => electronState.userData),
+    getVersion: () => '1.3.7',
+    isPackaged: false
+  },
   safeStorage: {
     isEncryptionAvailable: vi.fn(() => true),
     encryptString: vi.fn((value: string) =>

@@ -239,7 +239,7 @@ describe('saveSnapshot telemetry', () => {
     mockedReadGitHead.mockReturnValue('abc1234')
   })
 
-  it('emits comfy.desktop.snapshot.created with installation_id, trigger, counts, and dedup flag', async () => {
+  it('emits comfy.platform.snapshot.created with installation_id, trigger, counts, and dedup flag', async () => {
     const installation = {
       id: 'install-42',
       name: 'Test',
@@ -251,7 +251,7 @@ describe('saveSnapshot telemetry', () => {
     await saveSnapshot('/test/install', installation, 'manual', 'my label')
 
     expect(mockedTelemetryEmit).toHaveBeenCalledTimes(1)
-    expect(mockedTelemetryEmit).toHaveBeenCalledWith('comfy.desktop.snapshot.created', {
+    expect(mockedTelemetryEmit).toHaveBeenCalledWith('comfy.platform.snapshot.created', {
       installation_id: 'install-42',
       trigger: 'manual',
       custom_nodes_count: 2,
@@ -273,7 +273,7 @@ describe('saveSnapshot telemetry', () => {
     await saveSnapshot('/test/install', installation, 'pre-update')
 
     expect(mockedTelemetryEmit).toHaveBeenCalledWith(
-      'comfy.desktop.snapshot.created',
+      'comfy.platform.snapshot.created',
       expect.objectContaining({ trigger: 'pre-update', has_label: false })
     )
   })
@@ -357,7 +357,7 @@ describe('captureSnapshotIfChanged telemetry', () => {
     expect(result.saved).toBe(true)
     expect(result.deduplicated).toBe(intermediateFilename)
     expect(mockedTelemetryEmit).toHaveBeenCalledTimes(1)
-    expect(mockedTelemetryEmit).toHaveBeenCalledWith('comfy.desktop.snapshot.created', {
+    expect(mockedTelemetryEmit).toHaveBeenCalledWith('comfy.platform.snapshot.created', {
       installation_id: 'install-9',
       trigger: 'restart',
       custom_nodes_count: 0,
@@ -435,7 +435,7 @@ describe('ensureCurrentSnapshotOnTop', () => {
     expect(written.comfyui.commit).toBe('abc1234')
     expect(written.trigger).toBe('post-restore')
     expect(mockedTelemetryEmit).toHaveBeenCalledWith(
-      'comfy.desktop.snapshot.created',
+      'comfy.platform.snapshot.created',
       expect.objectContaining({ trigger: 'post-restore' })
     )
   })

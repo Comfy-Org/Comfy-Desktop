@@ -75,7 +75,7 @@ describe('usage events from the hosted Apps page', () => {
     listener?.(EVENT, RUN)
 
     await vi.waitFor(() =>
-      expect(mocks.capture).toHaveBeenCalledWith('comfy.desktop.apps.run_started', {
+      expect(mocks.capture).toHaveBeenCalledWith('comfy.platform.apps.run_started', {
         where: 'cloud',
         app_id: 'remove-background'
       })
@@ -92,9 +92,9 @@ describe('usage events from the hosted Apps page', () => {
     ).toBe(true)
 
     expect(mocks.capture.mock.calls).toEqual([
-      ['comfy.desktop.apps.click', { target: 'run', app_id: 'remove-background' }],
+      ['comfy.platform.apps.click', { target: 'run', app_id: 'remove-background' }],
       [
-        'comfy.desktop.apps.example_used',
+        'comfy.platform.apps.example_used',
         { example: 'dance-1', first: true, index: 2, app_id: 'remove-background' }
       ]
     ])
@@ -108,7 +108,7 @@ describe('usage events from the hosted Apps page', () => {
       props: { app: 'remove-background', app_id: 'remove-background', target: 'run' }
     })
 
-    expect(mocks.capture).toHaveBeenCalledWith('comfy.desktop.apps.click', {
+    expect(mocks.capture).toHaveBeenCalledWith('comfy.platform.apps.click', {
       target: 'run',
       app_id: 'upscale'
     })
@@ -171,7 +171,7 @@ describe('usage events from the hosted Apps page', () => {
       }
     })
 
-    expect(mocks.capture).toHaveBeenCalledWith('comfy.desktop.apps.run_started', {
+    expect(mocks.capture).toHaveBeenCalledWith('comfy.platform.apps.run_started', {
       where: 'cloud',
       app_id: 'remove-background'
     })

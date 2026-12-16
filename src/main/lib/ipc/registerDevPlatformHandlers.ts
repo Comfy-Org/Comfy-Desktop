@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import path from 'node:path'
 import { BrowserWindow, ipcMain } from 'electron'
 
@@ -491,7 +492,7 @@ export function registerDevPlatformHandlers(): void {
         )
         url.searchParams.set('workspace', workspaceId)
         await openExternalUrl(productLink(url.toString(), 'promote_to_workspace'))
-        mainTelemetry.emit('comfy.desktop.deploy_to_cloud.draft_created', {
+        mainTelemetry.emit(EVENTS.DEPLOY_TO_CLOUD.DRAFT_CREATED, {
           distribution_id: draft.buildId,
           custom_node_count: customNodeCount(snapshot),
           model_count: modelList.models.length,

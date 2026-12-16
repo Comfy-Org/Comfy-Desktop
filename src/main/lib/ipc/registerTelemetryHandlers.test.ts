@@ -327,7 +327,10 @@ describe('registerTelemetryHandlers', () => {
     }
     for (let i = 0; i < 200; i++) properties[`key_${i}`] = i
 
-    listener('telemetry:capture')(FROM_PANEL, { event: 'comfy.desktop.test', properties })
+    listener('telemetry:capture')(FROM_PANEL, {
+      event: 'comfy.platform.sidebar.page_opened',
+      properties
+    })
 
     const sent = mocks.capture.mock.calls[0]![1] as Record<string, unknown>
     expect(Object.keys(sent)).toHaveLength(128)
@@ -347,7 +350,7 @@ describe('registerTelemetryHandlers', () => {
       { vendor: '', model: 'Microsoft Basic Render Driver', vram_mb: null }
     ]
     listener('telemetry:capture')(FROM_PANEL, {
-      event: 'comfy.desktop.session.system_info',
+      event: 'comfy.platform.session.system_info',
       properties: {
         gpu_count: gpus.length,
         gpus,
@@ -365,7 +368,7 @@ describe('registerTelemetryHandlers', () => {
     const big = JSON.stringify(Array.from({ length: 500 }, (_, i) => ({ id: i, name: `n${i}` })))
     expect(big.length).toBeGreaterThan(2048)
     listener('telemetry:capture')(FROM_PANEL, {
-      event: 'comfy.desktop.session.installs_inventory',
+      event: 'comfy.platform.session.installs_inventory',
       properties: {
         installs_json: big,
         sneaky_json: 'q'.repeat(3000),
@@ -552,6 +555,28 @@ describe('registerTelemetryHandlers', () => {
     expect(mocks.captureExceptionAndForward).not.toHaveBeenCalled()
   })
 
+  it.each(['comfy.platform.sidebar.typo', 'comfy.desktop.sidebar.typo'])(
+    'rejects unregistered renderer event %s',
+    (event) => {
+      listener('telemetry:capture')(FROM_PANEL, { event })
+      expect(mocks.capture).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    ['comfy.desktop.sidebar.page_opened', 'comfy.platform.sidebar.page_opened'],
+    ['comfy.platform.apps.example_used', 'comfy.platform.apps.example_used'],
+    ['comfy.desktop.first_use.consent_decision', 'comfy.platform.first_use.consent_decision'],
+    ['comfy.desktop.feedback.submitted', 'comfy.platform.feedback.submitted'],
+    ['comfy.platform.feedback.submitted', 'comfy.platform.feedback.submitted'],
+    ['execution_start', 'execution_start'],
+    ['other.comfy.desktop.event', 'other.comfy.desktop.event']
+  ])('delivers renderer event %s once as %s', (event, expected) => {
+    listener('telemetry:capture')(FROM_PANEL, { event, properties: { client: 'web', count: 1 } })
+
+    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(expected, { count: 1 })
+  })
+
   it('strips a payload client so the SDK default (desktop) applies', () => {
     listener('telemetry:capture')(FROM_PANEL, {
       event: 'execution_start',
@@ -598,5 +623,17 @@ describe('registerTelemetryHandlers', () => {
     ]
     expect(sent.detail).toBe('password=[REDACTED]')
     expect(sent.nested).toBeUndefined()
+  })
+
+  it('drops the benign ResizeObserver loop warning instead of reporting it', () => {
+    listener('telemetry:captureException')(
+      { sender: { id: 8 } },
+      {
+        message: 'ResizeObserver loop completed with undelivered notifications.',
+        properties: { forwarded_source: 'renderer-window-error' }
+      }
+    )
+
+    expect(mocks.captureExceptionAndForward).not.toHaveBeenCalled()
   })
 })

@@ -1,3 +1,7 @@
+import {
+  isPlatformEvent,
+  shellUiEventName
+} from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { handleBridge, onBridge } from './comfyBridge'
 import {
   app,
@@ -15,6 +19,7 @@ import {
   type ExperimentExposureSource
 } from '../experiments'
 import { normalizeExceptionContext } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
+import { isBenignBrowserErrorMessage } from '@comfyorg/desktop-host-contract/src/shared/benignBrowserErrors'
 import { reportFirebaseAuthState } from '../firebaseAuthIdentity'
 import type { ComfyDesktop2FirebaseAuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { normalizePostHogUserId } from '../opaqueIdentifier'
@@ -249,13 +254,16 @@ export function registerTelemetryHandlers(): void {
   onBridge('telemetry:runImageOutput', forwardRunImageOutput)
   handleBridge('telemetry:localRunImageOutputEnabled', false, isLocalRunImageOutputEnabled)
   onBridge('telemetry:capture', (event, payload: CapturePayload) => {
-    const eventName = asString(payload?.event)
-    if (!eventName) return
+    const name = asString(payload?.event)
+    if (!name) return
+    const eventName = shellUiEventName(name)
+    if (eventName.startsWith('comfy.platform.') && !isPlatformEvent(eventName)) return
     mainTelemetry.emit(eventName, withPlatformAxes(asProps(payload.properties), event?.sender))
   })
 
   onBridge('telemetry:captureException', (event, payload: CaptureExceptionPayload) => {
     const message = asString(payload?.message) ?? 'Unknown renderer error'
+    if (isBenignBrowserErrorMessage(message)) return
     const stackStr = asString(payload?.stack)
     const err = new Error(message)
     if (stackStr) err.stack = stackStr

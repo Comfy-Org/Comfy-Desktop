@@ -184,7 +184,6 @@ let ctx: AppContext
 let userDataDir: string
 let promptBearers: BearerClaims[]
 let stopBrowser: () => Promise<void> = async () => {}
-let inheritedEnv: Record<string, string | undefined>
 
 function cutoutPage(): WebContentsPage {
   return new WebContentsPage(ctx.app, CUTOUT_PAGE)
@@ -224,11 +223,6 @@ test.describe.configure({ mode: 'serial' })
 test.setTimeout(120_000)
 
 test.beforeAll(async () => {
-  inheritedEnv = {
-    COMFY_APPS_URL: process.env['COMFY_APPS_URL'],
-    COMFY_CLOUD_ISSUER: process.env['COMFY_CLOUD_ISSUER'],
-    COMFY_BUILDER_BASE_URL: process.env['COMFY_BUILDER_BASE_URL']
-  }
   promptBearers = []
   cloud = new FakeCloud((req, res, url) => {
     if (url.pathname === CLOUD_EDITOR_PATH) {
@@ -280,13 +274,11 @@ test.beforeAll(async () => {
   await cloud.start()
   site = new FakeAppsSite(() => cloud.url)
   await site.start()
-  process.env['COMFY_APPS_URL'] = `${site.url}/apps/`
-  process.env['COMFY_CLOUD_ISSUER'] = cloud.url
-  process.env['COMFY_BUILDER_BASE_URL'] = cloud.url
   userDataDir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'comfy-apps-e2e-')))
   ctx = await launchApp(
     {
       userDataDir,
+      extraEnv: { ...cloud.electronEnv(), COMFY_APPS_URL: `${site.url}/apps/` },
       settings: { firstUseCompleted: true, telemetryEnabled: false },
       installations: [
         {
@@ -309,10 +301,6 @@ test.afterAll(async () => {
   await site?.stop()
   await cloud?.stop()
   if (userDataDir) await rm(userDataDir, { recursive: true, force: true })
-  for (const [key, value] of Object.entries(inheritedEnv ?? {})) {
-    if (value === undefined) delete process.env[key]
-    else process.env[key] = value
-  }
 })
 
 test("Apps lists the website's apps as cards, without the one that opens another site @macos @windows @linux", async () => {

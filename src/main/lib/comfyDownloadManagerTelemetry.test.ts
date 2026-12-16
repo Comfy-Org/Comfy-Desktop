@@ -57,14 +57,14 @@ let telemetry: typeof Telemetry
 let server: Server
 let baseUrl: string
 let requestPaths: string[]
+const downloadStarted = 'comfy.platform.model_download.started'
+const downloadResult = 'comfy.platform.model_download.result'
+const downloadAttempt = [downloadStarted, downloadResult]
+const firstExecution = 'comfy.platform.execution.first_completed'
 const content = Buffer.from('model weights')
 
-function events(): typeof captured {
-  return captured.filter(({ event }) => event.startsWith('comfy.desktop.model_download.'))
-}
-
 function eventNames(): string[] {
-  return events().map(({ event }) => event.replace('comfy.desktop.model_download.', ''))
+  return captured.map(({ event }) => event)
 }
 
 function options(
@@ -162,8 +162,8 @@ describe('model download events through the real manager and transfer', () => {
     const job = await manager.startManagedModelJob(opts)
     await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
     expect(fs.readFileSync(path.join(modelsDir, opts.directory, opts.filename))).toEqual(content)
-    expect(eventNames()).toEqual(['started', 'result'])
-    const [started, result] = events()
+    expect(eventNames()).toEqual(downloadAttempt)
+    const [started, result] = captured
     const context = {
       installation_id: buildId,
       source: 'app',
@@ -180,12 +180,12 @@ describe('model download events through the real manager and transfer', () => {
       size_bucket: 'lt_10mb',
       duration_ms: expect.any(Number)
     })
-    expect(JSON.stringify(events())).not.toMatch(/private|127\.0\.0\.1/)
-    expect(JSON.stringify(events())).not.toContain(modelsDir)
+    expect(JSON.stringify(captured)).not.toMatch(/private|127\.0\.0\.1/)
+    expect(JSON.stringify(captured)).not.toContain(modelsDir)
 
     const cached = await manager.startManagedModelJob(opts)
     await expect(cached.completion).resolves.toMatchObject({ alreadyPresent: true })
-    expect(eventNames()).toEqual(['started', 'result'])
+    expect(eventNames()).toEqual(downloadAttempt)
   })
 
   it('records a cancelled attempt with the bytes received so far', async () => {
@@ -194,8 +194,8 @@ describe('model download events through the real manager and transfer', () => {
     await vi.waitFor(() => expect(onProgress).toHaveBeenCalledWith(3, content.length))
     expect(manager.cancelModelDownload(job.id)).toBe(true)
     await expect(job.completion).resolves.toEqual({ status: 'cancelled' })
-    expect(eventNames()).toEqual(['started', 'result'])
-    expect(events().at(-1)!.properties).toMatchObject({ result: 'cancelled', received_bytes: 3 })
+    expect(eventNames()).toEqual(downloadAttempt)
+    expect(captured.at(-1)!.properties).toMatchObject({ result: 'cancelled', received_bytes: 3 })
   })
 
   it('does not count a rejected destination as a download attempt', async () => {
@@ -205,7 +205,7 @@ describe('model download events through the real manager and transfer', () => {
     })
     await expect(job.completion).resolves.toMatchObject({ status: 'error' })
     expect(requestPaths).toHaveLength(0)
-    expect(events()).toEqual([])
+    expect(captured).toEqual([])
   })
 
   it('records install, download and first successful run with the same build ID', async () => {
@@ -222,12 +222,7 @@ describe('model download events through the real manager and transfer', () => {
         captured
           .filter(({ properties }) => properties.installation_id === buildId)
           .map(({ event }) => event)
-      ).toEqual([
-        'comfy.desktop.install.completed',
-        'comfy.desktop.model_download.started',
-        'comfy.desktop.model_download.result',
-        'comfy.desktop.execution.first_completed'
-      ])
+      ).toEqual(['comfy.platform.install.completed', ...downloadAttempt, firstExecution])
     )
   })
 
@@ -242,7 +237,7 @@ describe('model download events through the real manager and transfer', () => {
       const job = await manager.startManagedModelJob({ ...opts, installationId })
       await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
       expect(fs.readFileSync(path.join(modelsDir, opts.directory, opts.filename))).toEqual(content)
-      expect(events()).toEqual([])
+      expect(captured).toEqual([])
     }
   )
 
@@ -253,25 +248,23 @@ describe('model download events through the real manager and transfer', () => {
     const joined = await manager.startManagedModelJob(opts)
     expect(joined.id).toBe(first.id)
     await vi.waitFor(() => expect(onProgress).toHaveBeenCalledWith(3, content.length))
-    expect(eventNames()).toEqual(['started'])
+    expect(eventNames()).toEqual([downloadStarted])
     expect(manager.pauseModelDownload(first.id)).toBe(true)
     expect(manager.pauseModelDownload(first.id)).toBe(true)
-    expect(eventNames()).toEqual(['started'])
+    expect(eventNames()).toEqual([downloadStarted])
     createExecutionTap({ installationId: buildId }).ingest(
       'got prompt\nPrompt executed in 0.5 seconds\n',
       'stdout'
     )
-    await vi.waitFor(() =>
-      expect(captured.map(({ event }) => event)).toContain(
-        'comfy.desktop.execution.first_completed'
-      )
-    )
+    await vi.waitFor(() => expect(eventNames()).toContain(firstExecution))
     expect(manager.resumeModelDownload(first.id)).toBe(true)
     expect(manager.resumeModelDownload(first.id)).toBe(true)
     await expect(joined.completion).resolves.toMatchObject({ status: 'completed' })
-    expect(eventNames()).toEqual(['started', 'result'])
-    expect(new Set(events().map(({ properties }) => properties.download_id)).size).toBe(1)
-    expect(events().at(-1)!.properties).toMatchObject({
+    expect(eventNames()).toEqual([downloadStarted, firstExecution, downloadResult])
+    const [started, , result] = captured
+    expect(started!.properties.download_id).toEqual(expect.any(String))
+    expect(result!.properties).toMatchObject({
+      download_id: started!.properties.download_id,
       received_bytes: content.length,
       resume_count: 1
     })
@@ -282,22 +275,22 @@ describe('model download events through the real manager and transfer', () => {
     opts.url = `${opts.url}&X-Amz-Credential=private-credential&X-Amz-Signature=private-signature`
     const job = await manager.startManagedModelJob(opts)
     await expect(job.completion).resolves.toMatchObject({ status: 'error' })
-    expect(eventNames()).toEqual(['started', 'result'])
-    expect(events().at(-1)!.properties).toMatchObject({
+    expect(eventNames()).toEqual(downloadAttempt)
+    expect(captured.at(-1)!.properties).toMatchObject({
       result: 'error',
       error_bucket: 'access_denied',
       http_status: 403
     })
-    expect(JSON.stringify(events())).not.toMatch(/private|127\.0\.0\.1/)
-    expect(JSON.stringify(events())).not.toContain(modelsDir)
+    expect(JSON.stringify(captured)).not.toMatch(/private|127\.0\.0\.1/)
+    expect(JSON.stringify(captured)).not.toContain(modelsDir)
   })
 
   it('names the app that asked for an app download on both events', async () => {
     const job = await manager.startManagedModelJob({ ...options('success'), appId: 'product-ads' })
     await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
 
-    expect(eventNames()).toEqual(['started', 'result'])
-    for (const { properties } of events()) {
+    expect(eventNames()).toEqual(downloadAttempt)
+    for (const { properties } of captured) {
       expect(properties).toMatchObject({ source: 'app', app_id: 'product-ads' })
     }
   })
@@ -309,33 +302,33 @@ describe('model download events through the real manager and transfer', () => {
     const job = await manager.startManagedModelJob({ ...options('success'), ...extra })
     await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
 
-    expect(eventNames()).toEqual(['started', 'result'])
-    for (const { properties } of events()) expect(properties).not.toHaveProperty('app_id')
+    expect(eventNames()).toEqual(downloadAttempt)
+    for (const { properties } of captured) expect(properties).not.toHaveProperty('app_id')
   })
 
   it('keeps the app on a retry of an app download', async () => {
     const job = await manager.startManagedModelJob({ ...options('retry'), appId: 'product-ads' })
     await expect(job.completion).resolves.toMatchObject({ status: 'error' })
     expect(manager.retryDownload(job.id)).toBe(true)
-    await vi.waitFor(() => expect(eventNames()).toEqual(['started', 'result', 'started', 'result']))
+    await vi.waitFor(() => expect(eventNames()).toEqual([...downloadAttempt, ...downloadAttempt]))
 
-    expect(events()[2]!.properties).toMatchObject({ is_retry: true, app_id: 'product-ads' })
-    expect(events()[3]!.properties).toMatchObject({ result: 'completed', app_id: 'product-ads' })
+    expect(captured[2]!.properties).toMatchObject({ is_retry: true, app_id: 'product-ads' })
+    expect(captured[3]!.properties).toMatchObject({ result: 'completed', app_id: 'product-ads' })
   })
 
   it('records a retry as a new attempt with the original source', async () => {
     const job = await manager.startManagedModelJob({ ...options('retry'), source: 'template' })
     await expect(job.completion).resolves.toMatchObject({ status: 'error' })
     expect(manager.retryDownload(job.id)).toBe(true)
-    await vi.waitFor(() => expect(eventNames()).toEqual(['started', 'result', 'started', 'result']))
-    expect(events()[0]!.properties.is_retry).toBe(false)
-    expect(events()[1]!.properties.result).toBe('error')
-    expect(events()[2]!.properties).toMatchObject({
+    await vi.waitFor(() => expect(eventNames()).toEqual([...downloadAttempt, ...downloadAttempt]))
+    expect(captured[0]!.properties.is_retry).toBe(false)
+    expect(captured[1]!.properties.result).toBe('error')
+    expect(captured[2]!.properties).toMatchObject({
       installation_id: buildId,
       is_retry: true,
       source: 'template'
     })
-    expect(events()[3]!.properties.result).toBe('completed')
-    expect(events()[2]!.properties.download_id).not.toBe(events()[0]!.properties.download_id)
+    expect(captured[3]!.properties.result).toBe('completed')
+    expect(captured[2]!.properties.download_id).not.toBe(captured[0]!.properties.download_id)
   })
 })

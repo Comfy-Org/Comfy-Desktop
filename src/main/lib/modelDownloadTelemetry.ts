@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { randomUUID } from 'crypto'
 import { bucketError } from '@comfyorg/desktop-host-contract/src/shared/errorBucket'
 import { ALLOWED_EXTENSIONS } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
@@ -156,7 +157,7 @@ export class ModelDownloadTelemetry {
 
   private send(event: 'started' | 'result', extra: TelemetryContext = {}): void {
     try {
-      capture(`comfy.desktop.model_download.${event}`, {
+      capture(event === 'started' ? EVENTS.MODEL_DOWNLOAD.STARTED : EVENTS.MODEL_DOWNLOAD.RESULT, {
         ...this.properties,
         received_bytes: this.receivedBytes,
         total_bytes: this.totalBytes,

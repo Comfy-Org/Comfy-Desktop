@@ -1,19 +1,19 @@
+import { EVENTS } from './telemetryEvents'
+
 export const TEMPLATE_SEARCH_FLAG_KEY = 'desktop_template_search_v1'
 
 export const TEMPLATE_SEARCH_MAX_QUERY = 2000
 
-export const TEMPLATE_SEARCH_EVENT_PREFIX = 'comfy.desktop.template_search.'
-
 export const TEMPLATE_SEARCH_EVENTS = {
-  view: 'comfy.desktop.templates.view',
-  search: 'comfy.desktop.templates.search',
-  open: 'comfy.desktop.templates.open',
-  abandoned: 'comfy.desktop.templates.search_abandoned',
-  appOpened: 'comfy.desktop.apps.app_opened',
-  offerAccepted: 'comfy.desktop.search.offer_accepted',
-  sessionEnd: 'comfy.desktop.search.session_end',
-  processStarted: 'comfy.desktop.template_search.process_started',
-  bundleDownloaded: 'comfy.desktop.template_search.bundle_downloaded'
+  view: EVENTS.TEMPLATES.VIEW,
+  search: EVENTS.TEMPLATES.SEARCH,
+  open: EVENTS.TEMPLATES.OPEN,
+  abandoned: EVENTS.TEMPLATES.SEARCH_ABANDONED,
+  appOpened: EVENTS.APPS.APP_OPENED,
+  offerAccepted: EVENTS.SEARCH.OFFER_ACCEPTED,
+  sessionEnd: EVENTS.SEARCH.SESSION_END,
+  processStarted: EVENTS.TEMPLATE_SEARCH.PROCESS_STARTED,
+  bundleDownloaded: EVENTS.TEMPLATE_SEARCH.BUNDLE_DOWNLOADED
 } as const
 
 export type TemplateSearchEventName =

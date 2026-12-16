@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import type { WebContents, WebFrameMain } from 'electron'
 
 import { canMintWorkspaceTokens, identityOf } from '../cloud/claims'
@@ -20,7 +21,7 @@ import * as mainTelemetry from './telemetry'
 import { isCloudHandoffUrl } from './trustedCloudUrl'
 import { getViewWorkspaceGrants } from './viewWorkspaceGrants'
 
-export const VIEW_SIGN_IN_REQUIRED_EVENT = 'comfy.desktop.auth.view_sign_in_required'
+export const VIEW_SIGN_IN_REQUIRED_EVENT = EVENTS.AUTH.VIEW_SIGN_IN_REQUIRED
 
 export const EMBEDDED_SESSION_CHANNELS = {
   getState: 'desktop2-auth:get-state',

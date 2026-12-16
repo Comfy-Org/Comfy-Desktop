@@ -1839,7 +1839,7 @@ function eventFrom(contents: FakeContents): IpcMainEvent {
 }
 
 function runsSent(): unknown[][] {
-  return mocks.capture.mock.calls.filter(([name]) => name === 'comfy.desktop.apps.run_started')
+  return mocks.capture.mock.calls.filter(([name]) => name === 'comfy.platform.apps.run_started')
 }
 
 describe('the app a hosted page has loaded', () => {
@@ -1934,7 +1934,7 @@ describe('the app a hosted page has loaded', () => {
     expect(loadedAppPage(page as unknown as WebContents)).toEqual({ appId: UPSCALE, document: 1 })
     await trackFromAppsPage(eventFrom(page), RUN)
     expect(runsSent()).toEqual([
-      ['comfy.desktop.apps.run_started', { where: 'cloud', app_id: UPSCALE }]
+      ['comfy.platform.apps.run_started', { where: 'cloud', app_id: UPSCALE }]
     ])
   })
 
@@ -1984,7 +1984,7 @@ describe('usage events from a hosted page that switches apps', () => {
 
     await trackFromAppsPage(eventFrom(page), RUN)
     expect(runsSent()).toEqual([
-      ['comfy.desktop.apps.run_started', { where: 'cloud', app_id: CUTOUT }]
+      ['comfy.platform.apps.run_started', { where: 'cloud', app_id: CUTOUT }]
     ])
 
     await showAppPage(panelContents(), HDR, PLACEMENT)
@@ -1994,8 +1994,8 @@ describe('usage events from a hosted page that switches apps', () => {
     finishLoading(HDR_URL)
     await trackFromAppsPage(eventFrom(page), RUN)
     expect(runsSent()).toEqual([
-      ['comfy.desktop.apps.run_started', { where: 'cloud', app_id: CUTOUT }],
-      ['comfy.desktop.apps.run_started', { where: 'cloud', app_id: HDR }]
+      ['comfy.platform.apps.run_started', { where: 'cloud', app_id: CUTOUT }],
+      ['comfy.platform.apps.run_started', { where: 'cloud', app_id: HDR }]
     ])
   })
 
@@ -2017,7 +2017,7 @@ describe('usage events from a hosted page that switches apps', () => {
 
     await trackFromAppsPage(eventFrom(page), RUN)
     expect(runsSent()).toEqual([
-      ['comfy.desktop.apps.run_started', { where: 'cloud', app_id: UPSCALE }]
+      ['comfy.platform.apps.run_started', { where: 'cloud', app_id: UPSCALE }]
     ])
   })
 
@@ -2353,7 +2353,7 @@ describe('an app with a page_test', () => {
 
     expect(runsSent()).toEqual([
       [
-        'comfy.desktop.apps.run_started',
+        'comfy.platform.apps.run_started',
         { where: 'cloud', app_id: CUTOUT, page_test_key: KEY, page_test_variant: 'comfy' }
       ]
     ])
@@ -2366,7 +2366,7 @@ describe('an app with a page_test', () => {
     await trackFromAppsPage(eventFrom(hostedPage().webContents), RUN)
 
     expect(runsSent()).toEqual([
-      ['comfy.desktop.apps.run_started', { where: 'cloud', app_id: CUTOUT }]
+      ['comfy.platform.apps.run_started', { where: 'cloud', app_id: CUTOUT }]
     ])
   })
 
@@ -2380,7 +2380,7 @@ describe('an app with a page_test', () => {
     })
 
     expect(runsSent()).toEqual([
-      ['comfy.desktop.apps.run_started', { where: 'cloud', app_id: CUTOUT }]
+      ['comfy.platform.apps.run_started', { where: 'cloud', app_id: CUTOUT }]
     ])
   })
 

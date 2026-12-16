@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import fs from 'fs'
 import path from 'path'
 import { readGitHead } from '../git'
@@ -292,7 +293,7 @@ function emitSnapshotCreated(opts: {
   deduplicatedPrevious: boolean
 }): void {
   if (opts.trigger === 'boot') return
-  telemetry.emit('comfy.desktop.snapshot.created', {
+  telemetry.emit(EVENTS.SNAPSHOT.CREATED, {
     installation_id: opts.installation.id,
     trigger: opts.trigger,
     custom_nodes_count: opts.customNodesCount,

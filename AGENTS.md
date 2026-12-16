@@ -50,3 +50,12 @@ This repository does not allow code comments.
 ## Design review
 
 - When reviewing a change a user can see, also run the [design-os](https://github.com/Comfy-Org/design-os) design review (`/comfydesign-design-review <PR link>`).
+
+## Shared telemetry
+
+Follow [the telemetry recipe](docs/guidance/telemetry.md). Reuse `EVENTS` from
+`@comfyorg/desktop-host-contract/src/shared/telemetryEvents`. Register new
+`comfy.platform.<domain>.<past_tense_action>` names there and review the baseline
+diff. Never construct names inline, rewrite on send or set `client` at the call
+site. Use the validated factory for app-page events. Test the action and exact
+wire name. Run `pnpm exec eslint --fix <file>`.

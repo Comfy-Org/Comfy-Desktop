@@ -19,6 +19,9 @@ function setup(overrides: Partial<QuitWorkSources> = {}) {
     settleStopStamps: vi.fn(async () => {}),
     stopStampWaitMs: 2_000,
     isUpdateInstallQuit: vi.fn(() => false),
+    hasCloudRefreshInFlight: vi.fn(() => false),
+    settleCloudRefresh: vi.fn(async () => {}),
+    cloudRefreshWaitMs: 8_000,
     ...overrides
   }
   const onWillQuit = createWillQuitHandler(sources)
@@ -60,6 +63,42 @@ describe('the will-quit wait', () => {
     write.resolve()
     await settle()
     expect(sources.quit).toHaveBeenCalledTimes(1)
+  })
+
+  it('holds the quit until an in-flight Cloud refresh settles, bounded by its wait', async () => {
+    const refresh = deferred()
+    const settleCloudRefresh = vi.fn(() => refresh.promise)
+    const { sources, willQuit } = setup({
+      hasCloudRefreshInFlight: () => true,
+      settleCloudRefresh
+    })
+
+    expect(willQuit().preventDefault).toHaveBeenCalled()
+    expect(settleCloudRefresh).toHaveBeenCalledExactlyOnceWith(8_000)
+    await settle()
+    expect(sources.quit).not.toHaveBeenCalled()
+
+    refresh.resolve()
+    await settle()
+    expect(sources.quit).toHaveBeenCalledTimes(1)
+  })
+
+  it('also holds an update-install quit for an in-flight Cloud refresh', () => {
+    const { sources, willQuit } = setup({
+      hasCloudRefreshInFlight: () => true,
+      isUpdateInstallQuit: () => true
+    })
+
+    expect(willQuit().preventDefault).toHaveBeenCalled()
+    expect(sources.settleCloudRefresh).toHaveBeenCalledOnce()
+  })
+
+  it('does not wait on Cloud when no refresh is in flight', () => {
+    const { sources, willQuit } = setup()
+
+    willQuit()
+
+    expect(sources.settleCloudRefresh).not.toHaveBeenCalled()
   })
 
   it('does not hold a quit that installs an app update for the stop times', () => {

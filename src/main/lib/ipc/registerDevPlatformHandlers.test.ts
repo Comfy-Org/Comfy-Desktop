@@ -1337,7 +1337,7 @@ describe('registerDevPlatformHandlers', () => {
     await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
     expect(mocks.emitTelemetry).toHaveBeenCalledExactlyOnceWith(
-      'comfy.desktop.deploy_to_cloud.draft_created',
+      'comfy.platform.deploy_to_cloud.draft_created',
       {
         distribution_id: 'build-1',
         custom_node_count: 2,
@@ -1355,7 +1355,7 @@ describe('registerDevPlatformHandlers', () => {
     })
 
     expect(mocks.emitTelemetry).toHaveBeenCalledWith(
-      'comfy.desktop.deploy_to_cloud.draft_created',
+      'comfy.platform.deploy_to_cloud.draft_created',
       expect.objectContaining({ custom_node_count: 0 })
     )
     expect(mocks.openExternal).toHaveBeenCalledOnce()
@@ -1379,7 +1379,7 @@ describe('registerDevPlatformHandlers', () => {
     await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
     expect(mocks.emitTelemetry).not.toHaveBeenCalledWith(
-      'comfy.desktop.deploy_to_cloud.draft_created',
+      'comfy.platform.deploy_to_cloud.draft_created',
       expect.anything()
     )
   })
@@ -1390,7 +1390,7 @@ describe('registerDevPlatformHandlers', () => {
     await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
     expect(mocks.emitTelemetry).not.toHaveBeenCalledWith(
-      'comfy.desktop.deploy_to_cloud.draft_created',
+      'comfy.platform.deploy_to_cloud.draft_created',
       expect.anything()
     )
   })

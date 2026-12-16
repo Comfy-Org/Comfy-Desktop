@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import fs from 'fs'
 import os from 'os'
 import crypto from 'crypto'
@@ -188,7 +189,7 @@ export async function importSnapshots(
     }
     filenames.push(filename)
 
-    telemetry.emit('comfy.desktop.snapshot.imported', {
+    telemetry.emit(EVENTS.SNAPSHOT.IMPORTED, {
       installation_id: installationId,
       original_trigger: snapshot.trigger,
       custom_nodes_count: snapshot.customNodes.length,

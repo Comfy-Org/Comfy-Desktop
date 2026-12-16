@@ -6,6 +6,9 @@ export interface QuitWorkSources {
   settleStopStamps: (timeoutMs: number) => Promise<unknown>
   stopStampWaitMs: number
   isUpdateInstallQuit: () => boolean
+  hasCloudRefreshInFlight: () => boolean
+  settleCloudRefresh: (timeoutMs: number) => Promise<unknown>
+  cloudRefreshWaitMs: number
 }
 
 export function createWillQuitHandler(
@@ -25,6 +28,9 @@ export function createWillQuitHandler(
   function pendingWork(): Promise<unknown>[] {
     const work = stopStampWork()
     if (sources.hasActiveModelTransfers()) work.push(sources.suspendActiveModelDownloadsForQuit())
+    if (sources.hasCloudRefreshInFlight()) {
+      work.push(sources.settleCloudRefresh(sources.cloudRefreshWaitMs))
+    }
     return work
   }
 

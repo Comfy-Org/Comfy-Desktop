@@ -1941,8 +1941,8 @@ describe('a ComfyUI whose window the person closed', () => {
 })
 
 const APP = 'product-ads'
-const RUN_FINISHED = 'comfy.desktop.apps.run_finished'
-const SETUP = 'comfy.desktop.apps.setup'
+const RUN_FINISHED = 'comfy.platform.apps.run_finished'
+const SETUP = 'comfy.platform.apps.setup'
 
 function captured(event: string): Record<string, unknown>[] {
   return mocks.captured.filter((one) => one.event === event).map((one) => one.properties)

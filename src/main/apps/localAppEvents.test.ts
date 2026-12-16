@@ -47,16 +47,16 @@ import {
   onRunLost,
   onRunsChanged,
   pageEndedRun,
-  RUN_FINISHED_EVENT,
   runAccepted,
   runEndFromHistory,
   runsOn,
-  SETUP_EVENT,
   settleRun,
   setupStarted,
   unstartedRunsOn
 } from './localAppEvents'
 
+const RUN_FINISHED_EVENT = 'comfy.platform.apps.run_finished'
+const SETUP_EVENT = 'comfy.platform.apps.setup'
 const APP = 'product-ads'
 const BUILD = 'studio'
 const RUN = '0b1c2d3e-aaaa-bbbb-cccc-0123456789ab'

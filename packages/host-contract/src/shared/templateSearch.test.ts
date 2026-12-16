@@ -98,11 +98,11 @@ function appHit(over: Partial<TemplateSearchAppHit> = {}): TemplateSearchAppHit 
 describe('templateSearch shared host contract', () => {
   it('exposes the canonical PostHog flag key and dashboard event names', () => {
     expect(TEMPLATE_SEARCH_FLAG_KEY).toBe('desktop_template_search_v1')
-    expect(TEMPLATE_SEARCH_EVENTS.view).toBe('comfy.desktop.templates.view')
-    expect(TEMPLATE_SEARCH_EVENTS.search).toBe('comfy.desktop.templates.search')
-    expect(TEMPLATE_SEARCH_EVENTS.open).toBe('comfy.desktop.templates.open')
-    expect(TEMPLATE_SEARCH_EVENTS.abandoned).toBe('comfy.desktop.templates.search_abandoned')
-    expect(TEMPLATE_SEARCH_EVENTS.appOpened).toBe('comfy.desktop.apps.app_opened')
+    expect(TEMPLATE_SEARCH_EVENTS.view).toBe('comfy.platform.templates.view')
+    expect(TEMPLATE_SEARCH_EVENTS.search).toBe('comfy.platform.templates.search')
+    expect(TEMPLATE_SEARCH_EVENTS.open).toBe('comfy.platform.templates.open')
+    expect(TEMPLATE_SEARCH_EVENTS.abandoned).toBe('comfy.platform.templates.search_abandoned')
+    expect(TEMPLATE_SEARCH_EVENTS.appOpened).toBe('comfy.platform.apps.app_opened')
   })
 
   it('discriminates BE-27512 workflow, app, and agent_create legal actions cleanly', () => {

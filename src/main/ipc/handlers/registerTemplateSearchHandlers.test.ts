@@ -159,11 +159,11 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
       emitTemplateSearchTelemetry(eventName, { search_arm: 'control' })
     }
     expect(ipcState.capturedEvents.map((e) => e.name)).toEqual([
-      'comfy.desktop.templates.view',
-      'comfy.desktop.templates.search',
-      'comfy.desktop.templates.open',
-      'comfy.desktop.templates.search_abandoned',
-      'comfy.desktop.apps.app_opened'
+      'comfy.platform.templates.view',
+      'comfy.platform.templates.search',
+      'comfy.platform.templates.open',
+      'comfy.platform.templates.search_abandoned',
+      'comfy.platform.apps.app_opened'
     ])
 
     await vi.advanceTimersByTimeAsync(STARTUP_SETTLE_MS + 50)

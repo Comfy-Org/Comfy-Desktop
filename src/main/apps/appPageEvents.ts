@@ -1,3 +1,4 @@
+import { appPageEventName } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { APP_ID_PATTERN } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
 import * as mainTelemetry from '../lib/telemetry'
 import type { TelemetryContext } from '../lib/telemetry'
@@ -6,24 +7,15 @@ import type { PageTestGroup } from './pageTest'
 import { pageEndedRun, RUN_FINISHED_EVENT } from './localAppEvents'
 import type { RunOutcome } from './localAppEvents'
 
-export const APP_PAGE_EVENT_PREFIX = 'comfy.desktop.apps.'
 export const MAX_PAGE_EVENT_PROPERTIES = 16
 export const PAGE_EVENTS_PER_MINUTE = 60
 export const PAGE_EVENTS_PER_SESSION = 1_000
 export const PAGE_RUN_FINISHED_PER_MINUTE = 20
 const MINUTE_MS = 60_000
 
-const EVENT_NAME = /^[a-z][a-z0-9_]{0,47}$/
 const PROPERTY_NAME = /^[a-z][a-z0-9_]{0,31}$/
 const SLUG = /^[a-z0-9][a-z0-9._-]{0,63}$/
 
-export const DESKTOP_APP_EVENTS: ReadonlySet<string> = new Set([
-  'app_opened',
-  'app_page_failed',
-  'run_finished',
-  'setup'
-])
-export const UNLIMITED_EVENT_NAMES: ReadonlySet<string> = new Set(['error'])
 const RUN_OUTCOMES: ReadonlySet<string> = new Set<RunOutcome>([
   'success',
   'failed',
@@ -90,11 +82,6 @@ function endLocalRequest(props: Record<string, unknown>, appId: string | null): 
   )
 }
 
-function pageEventPropertiesOf(name: string, props: unknown): TelemetryContext | null {
-  if (name === 'run_finished') return cloudRunFinishedOf(props)
-  return DESKTOP_APP_EVENTS.has(name) ? null : pagePropertiesOf(props)
-}
-
 export interface CheckedPageEvent {
   event: string
   properties: TelemetryContext
@@ -106,15 +93,14 @@ export function checkAppPageEvent(
   appId: string | null,
   pageTest: PageTestGroup | null = null
 ): CheckedPageEvent | null {
-  if (typeof name !== 'string' || !EVENT_NAME.test(name) || UNLIMITED_EVENT_NAMES.has(name)) {
-    return null
-  }
+  const event = appPageEventName(name)
+  if (!event) return null
   if (appId === null || !APP_ID_PATTERN.test(appId)) return null
-  const properties = pageEventPropertiesOf(name, props)
+  const properties = name === 'run_finished' ? cloudRunFinishedOf(props) : pagePropertiesOf(props)
   if (!properties) return null
   properties['app_id'] = appId
   Object.assign(properties, pageTestPropertiesOf(pageTest))
-  return { event: `${APP_PAGE_EVENT_PREFIX}${name}`, properties }
+  return { event, properties }
 }
 
 const sentThisMinute = new Map<string, number[]>()

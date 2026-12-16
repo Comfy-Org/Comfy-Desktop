@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -172,7 +173,7 @@ export async function reapOrphanedAgentUv(installPath: string): Promise<void> {
   const killed = reaped.filter(Boolean).length
   if (killed === 0) return
   try {
-    telemetry.emit('comfy.desktop.agent_requirements_orphan_reaped', { killed })
+    telemetry.emit(EVENTS.AGENT_REQUIREMENTS.ORPHAN_REAPED, { killed })
   } catch {}
 }
 
@@ -438,7 +439,7 @@ async function purgeCachedPackage(
     ({ code }) => code === 0,
     () => false
   )
-  telemetry.emit('comfy.desktop.agent_requirements_cache_purged', { package: pkg, cleaned })
+  telemetry.emit(EVENTS.AGENT_REQUIREMENTS.CACHE_PURGED, { package: pkg, cleaned })
   return cleaned && !signal?.aborted
 }
 
