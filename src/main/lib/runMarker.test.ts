@@ -149,7 +149,7 @@ describe('previousRunEvents', () => {
       )
     ).toEqual([
       {
-        event: 'comfy.desktop.app.unclean_exit',
+        event: 'comfy.platform.app.unclean_exit',
         properties: {
           previous_app_version: '1.2.3',
           previous_run_age_s: 90,
@@ -166,8 +166,8 @@ describe('previousRunEvents', () => {
     )
 
     expect(events.map((e) => e.event)).toEqual([
-      'comfy.desktop.app.unclean_exit',
-      'comfy.desktop.app.crash_dumps_found'
+      'comfy.platform.app.unclean_exit',
+      'comfy.platform.app.crash_dumps_found'
     ])
     expect(events[1]!.properties).toEqual({ crash_dump_count: 3, unclean_exit: true })
   })

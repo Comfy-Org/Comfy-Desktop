@@ -73,7 +73,7 @@ function emitInstallPhase(
     if (status === 'error') {
       Object.assign(props, buildErrorFields(info.error))
     }
-    mainTelemetry.emit('comfy.desktop.install.phase', props)
+    mainTelemetry.emit('comfy.platform.install.phase', props)
   } catch (err) {
     console.warn('Install phase telemetry emission failed:', err)
   }

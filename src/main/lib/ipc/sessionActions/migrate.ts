@@ -276,7 +276,7 @@ export async function handleMigrateToStandalone({
     let adopted: InstallationRecord | null = null
     try {
       adopted = await telemetry.trackedStep(
-        'comfy.desktop.migrate.flow',
+        'comfy.platform.migrate.flow',
         flowContext,
         async () => {
           return adoptDesktopInstall({
@@ -323,7 +323,7 @@ export async function handleMigrateToStandalone({
       uniqueName
     }
     const result = await telemetry.trackedStep(
-      'comfy.desktop.migrate.flow',
+      'comfy.platform.migrate.flow',
       flowContext,
       async () => {
         return performLocalMigration(inst, actionData, migrationTools)

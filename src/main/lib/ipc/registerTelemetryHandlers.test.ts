@@ -327,7 +327,7 @@ describe('registerTelemetryHandlers', () => {
     }
     for (let i = 0; i < 200; i++) properties[`key_${i}`] = i
 
-    listener('telemetry:capture')(FROM_PANEL, { event: 'comfy.desktop.test', properties })
+    listener('telemetry:capture')(FROM_PANEL, { event: 'comfy.platform.test', properties })
 
     const sent = mocks.capture.mock.calls[0]![1] as Record<string, unknown>
     expect(Object.keys(sent)).toHaveLength(128)
@@ -347,7 +347,7 @@ describe('registerTelemetryHandlers', () => {
       { vendor: '', model: 'Microsoft Basic Render Driver', vram_mb: null }
     ]
     listener('telemetry:capture')(FROM_PANEL, {
-      event: 'comfy.desktop.session.system_info',
+      event: 'comfy.platform.session.system_info',
       properties: {
         gpu_count: gpus.length,
         gpus,
@@ -365,7 +365,7 @@ describe('registerTelemetryHandlers', () => {
     const big = JSON.stringify(Array.from({ length: 500 }, (_, i) => ({ id: i, name: `n${i}` })))
     expect(big.length).toBeGreaterThan(2048)
     listener('telemetry:capture')(FROM_PANEL, {
-      event: 'comfy.desktop.session.installs_inventory',
+      event: 'comfy.platform.session.installs_inventory',
       properties: {
         installs_json: big,
         sneaky_json: 'q'.repeat(3000),

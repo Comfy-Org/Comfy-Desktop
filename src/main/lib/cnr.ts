@@ -94,7 +94,7 @@ export async function installCnrNode(
       await fs.promises.writeFile(path.join(installPath, TRACKING_FILE), files.join('\n') + '\n')
 
       sendOutput(`Installed ${nodeId}@${info.version}\n`)
-      telemetry.capture('comfy.desktop.node.installed', {
+      telemetry.capture('comfy.platform.node.installed', {
         node_id: nodeId,
         version: info.version,
         action: 'install',
@@ -109,7 +109,7 @@ export async function installCnrNode(
       } catch {}
     }
   } catch (err) {
-    telemetry.capture('comfy.desktop.node.installed', {
+    telemetry.capture('comfy.platform.node.installed', {
       node_id: nodeId,
       version: resolvedVersion,
       action: 'install',
@@ -195,7 +195,7 @@ export async function switchCnrVersion(
       await fs.promises.writeFile(path.join(nodePath, TRACKING_FILE), newFiles.join('\n') + '\n')
 
       sendOutput(`Switched ${nodeId} to ${info.version}\n`)
-      telemetry.capture('comfy.desktop.node.installed', {
+      telemetry.capture('comfy.platform.node.installed', {
         node_id: nodeId,
         version: info.version,
         action: 'switch',
@@ -213,7 +213,7 @@ export async function switchCnrVersion(
       } catch {}
     }
   } catch (err) {
-    telemetry.capture('comfy.desktop.node.installed', {
+    telemetry.capture('comfy.platform.node.installed', {
       node_id: nodeId,
       version: resolvedVersion,
       action: 'switch',
