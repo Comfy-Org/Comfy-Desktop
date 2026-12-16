@@ -25,7 +25,9 @@ def scheduled(plan, today):
     date, _, version = plan.partition("=")
     if not re.fullmatch(version_pattern, version):
         raise ValueError("Expected YYYY-MM-DD=X.Y.Z")
-    return version if datetime.date.fromisoformat(date).isoformat() == today else ""
+    if datetime.date.fromisoformat(date).weekday() != 0:
+        raise ValueError("Choose a Monday for scheduled preparation")
+    return version if date == today else ""
 
 
 def approved(reviews, head, reviewers):
@@ -56,7 +58,9 @@ def publish(build_id, version):
         return
     for item in items:
         if item.get("releasedAt"):
-            previous = item["appVersion"].split("-")[0]
+            previous, separator, _ = item["appVersion"].partition("-")
+            if previous == version and separator:
+                continue
             if tuple(map(int, previous.split("."))) >= tuple(map(int, version.split("."))):
                 raise ValueError("Already released this version or newer")
     run("todesktop", "release", build_id, "--force")

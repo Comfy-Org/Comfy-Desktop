@@ -16,6 +16,17 @@ class Promotion(unittest.TestCase):
         with self.assertRaises(ValueError):
             stable.scheduled("2026-12-21=1.4.0-rc.1", "2026-12-21")
 
+    def test_non_monday(self):
+        with self.assertRaises(ValueError):
+            stable.scheduled("2026-12-22=1.4.0", "2026-12-21")
+
+    def test_published_rc_precedes_stable(self):
+        rc = dict(id="rc", appVersion="1.4.0-rc.2", releasedAt="yesterday")
+        build = dict(id="good", appVersion="1.4.0", status="succeeded")
+        with patch.object(stable, "builds", side_effect=[[rc, build], [dict(build, releasedAt="today")]]), patch.object(stable, "run") as run:
+            stable.publish("good", "1.4.0")
+            run.assert_called_once_with("todesktop", "release", "good", "--force")
+
     def test_reviews(self):
         approval = dict(user=dict(login="QA"), state="APPROVED", commit_id="head")
         for reviews, expected in [
