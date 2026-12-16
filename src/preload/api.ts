@@ -378,6 +378,7 @@ export function buildElectronApi(): ElectronApi {
       promoteLocalInstance: (installationId) =>
         ipcRenderer.invoke('comfybuilder:promoteLocalInstance', installationId),
       openAgentApp: (app, prompt) => ipcRenderer.invoke('comfybuilder:openAgentApp', app, prompt),
+      connectCursor: () => ipcRenderer.invoke('comfybuilder:connectCursor'),
       prepareDeployHandoff: (installationId) =>
         ipcRenderer.invoke('comfybuilder:prepareDeployHandoff', installationId),
       listCloudBuilds: () => ipcRenderer.invoke('comfybuilder:listCloudBuilds'),

@@ -477,6 +477,27 @@ describe('registerDevPlatformHandlers', () => {
     expect(mocks.openExternal).not.toHaveBeenCalled()
   })
 
+  it('makes no Cursor key when the ask comes from outside a panel', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const stranger = { mainFrame: {} }
+
+    await expect(
+      handler('comfybuilder:connectCursor')({ sender: stranger, senderFrame: stranger.mainFrame })
+    ).resolves.toBe('open-failed')
+    await expect(
+      handler('comfybuilder:connectCursor')({ sender: panelEvent().sender, senderFrame: {} })
+    ).resolves.toBe('open-failed')
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('asks the panel to sign in before it makes a Cursor key', async () => {
+    mocks.isSignedIn.mockReturnValue(false)
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+
+    await expect(handler('comfybuilder:connectCursor')(panelEvent())).resolves.toBe('signed-out')
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
   it('broadcasts when the builder API invalidates the active token', () => {
     mocks.getAllWindows.mockReturnValue([])
     const panel = registerHostWithPanel(1)

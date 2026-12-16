@@ -13,7 +13,8 @@ import { broadcastEmbeddedSessionChanged } from '../embeddedSession'
 import { cloudAuthEvents } from '../cloudAuthEvents'
 import { creditBalanceAuthChanged } from './registerCreditBalanceHandlers'
 import { getViewWorkspaceGrants } from '../viewWorkspaceGrants'
-import { isAgentApp, openAgentApp, openExternalUrl } from '../openExternal'
+import { isAgentApp, openAgentApp, openCursorMcpInstall, openExternalUrl } from '../openExternal'
+import { CursorConnector } from '../../cloud/cursorMcp'
 import { openSystemModalAsync } from '../../popups/systemModal'
 import { normalizeSha256 } from '../../comfybuilder/integrity'
 import { PLATFORM_SETTINGS_PATHS, PLATFORM_WEB_BASE_URL } from '../../devplatform/config'
@@ -24,6 +25,7 @@ import { deployFailureReasonOf } from '@comfyorg/desktop-host-contract/src/share
 import {
   getBuilderClient,
   getCloudSession,
+  rejectAccessToken,
   setUnauthorizedHandler
 } from '../../devplatform/session'
 import {
@@ -60,6 +62,7 @@ import { listInstallModels } from '../installModelList'
 import { COMFYBUILDER_INSTALL_DEFAULTS } from '../../sources/comfybuilder/constants'
 import type { InstallationRecord } from '../../installations'
 import type {
+  CursorConnectResult,
   DeployHandoffResult,
   InstallBuildRequest,
   InstallBuildResult,
@@ -84,6 +87,7 @@ export const DEVPLATFORM_CHANNELS = {
   installBuild: 'comfybuilder:installBuild',
   promoteLocalInstance: 'comfybuilder:promoteLocalInstance',
   openAgentApp: 'comfybuilder:openAgentApp',
+  connectCursor: 'comfybuilder:connectCursor',
   prepareDeployHandoff: 'comfybuilder:prepareDeployHandoff'
 } as const
 
@@ -325,6 +329,27 @@ export function registerDevPlatformHandlers(): void {
         console.warn(`[dev-platform] Could not open ${app}:`, (err as Error)?.name ?? 'Error')
         return false
       }
+    }
+  )
+
+  const cursor = new CursorConnector(
+    {
+      isSignedIn: () => getCloudSession().isSignedIn(),
+      currentSubject: () => getCloudSession().currentSubject(),
+      currentWorkspaceId: () => getCloudSession().currentWorkspaceId(),
+      getAccessToken: () => getCloudSession().getAccessToken(),
+      rejectAccessToken: (accessToken) => rejectAccessToken(accessToken)
+    },
+    openCursorMcpInstall
+  )
+
+  ipcMain.handle(
+    DEVPLATFORM_CHANNELS.connectCursor,
+    async (event): Promise<CursorConnectResult> => {
+      if (!isPanelSender(event.sender) || event.senderFrame !== event.sender.mainFrame) {
+        return 'open-failed'
+      }
+      return cursor.connect()
     }
   )
 

@@ -12,6 +12,7 @@ import {
   isAgentApp,
   isOpenableExternalUrl,
   openAgentApp,
+  openCursorMcpInstall,
   openExternalUrl,
   tryOpenExternalUrl,
   tryOpenExternalUrlOrAgentApp
@@ -253,5 +254,26 @@ describe('starting an agent app from a prompt Desktop wrote', () => {
     [undefined, false]
   ])('knows whether %j is an agent app', (candidate, known) => {
     expect(isAgentApp(candidate)).toBe(known)
+  })
+})
+
+describe('opening Cursor to install an MCP server', () => {
+  it('hands the OS a Cursor MCP install link', async () => {
+    const link = 'cursor://anysphere.cursor-deeplink/mcp/install?name=comfy&config=e30%3D'
+
+    await openCursorMcpInstall(link)
+
+    expect(handedToTheOs()).toEqual([link])
+  })
+
+  it.each([
+    'cursor://anysphere.cursor-deeplink/prompt?text=hi',
+    'https://cursor.com/en/install-mcp?name=comfy&config=e30%3D',
+    'evil://anysphere.cursor-deeplink/mcp/install?name=comfy'
+  ])('refuses %s', async (link) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await expect(openCursorMcpInstall(link)).rejects.toThrow()
+    expect(handedToTheOs()).toEqual([])
   })
 })

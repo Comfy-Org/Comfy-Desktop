@@ -169,6 +169,8 @@ export interface InstallBuildRequest {
 
 export type AgentApp = 'claude' | 'codex'
 
+export type CursorConnectResult = 'opened' | 'signed-out' | 'key-failed' | 'open-failed'
+
 export interface DeployHandoff {
   workspace: { id: string; name: string }
   snapshotPath: string
@@ -1830,6 +1832,7 @@ export interface ElectronApi {
     cloudBuildContents?(deploymentId: string): Promise<DevPlatformCloudBuildContents | null>
     updateCloudBuild?(deploymentId: string, releaseId: string): Promise<CloudBuildActionResult>
     hasWorkspaceBuilds?(): Promise<boolean>
+    connectCursor?(): Promise<CursorConnectResult>
   }
 
   checkForUpdate(): Promise<{ available: boolean; version?: string; error?: string }>

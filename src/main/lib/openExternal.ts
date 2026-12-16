@@ -69,6 +69,16 @@ async function handToTheOs(href: string): Promise<void> {
   await shell.openExternal(href)
 }
 
+const CURSOR_MCP_INSTALL = 'cursor://anysphere.cursor-deeplink/mcp/install?'
+
+export async function openCursorMcpInstall(href: string): Promise<void> {
+  if (!href.startsWith(CURSOR_MCP_INSTALL)) {
+    warnOfRefusedLink(href)
+    throw new Error('Refused to open a Cursor link that does not install an MCP server.')
+  }
+  await handToTheOs(href)
+}
+
 export function isOpenableExternalUrl(candidate: unknown): candidate is string {
   return openableHref(candidate) !== null
 }
