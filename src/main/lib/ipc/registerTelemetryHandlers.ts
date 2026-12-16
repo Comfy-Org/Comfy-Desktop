@@ -1,3 +1,4 @@
+import { shellUiEventName } from '@comfyorg/desktop-host-contract/src/shared/shellUiEventName'
 import { handleBridge, onBridge } from './comfyBridge'
 import {
   app,
@@ -252,7 +253,10 @@ export function registerTelemetryHandlers(): void {
   onBridge('telemetry:capture', (event, payload: CapturePayload) => {
     const eventName = asString(payload?.event)
     if (!eventName) return
-    mainTelemetry.emit(eventName, withPlatformAxes(asProps(payload.properties), event?.sender))
+    mainTelemetry.emit(
+      shellUiEventName(eventName),
+      withPlatformAxes(asProps(payload.properties), event?.sender)
+    )
   })
 
   onBridge('telemetry:captureException', (event, payload: CaptureExceptionPayload) => {

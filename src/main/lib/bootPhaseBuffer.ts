@@ -44,7 +44,7 @@ export function flushBootPhasesOnFailure(installationId: string): string | null 
   let lastPhase: string | null = null
   for (const entry of buf.entries) {
     lastPhase = entry.phase
-    telemetry.emit('comfy.desktop.comfyui.boot_phase', {
+    telemetry.emit('comfy.platform.comfyui.boot_phase', {
       installation_id: buf.installationId,
       variant: buf.variant,
       phase: entry.phase,

@@ -91,7 +91,7 @@ export function recordExposure(
   const dedupKey = `${experimentKey}:${variant}`
   if (exposedThisSession.has(dedupKey)) return
   exposedThisSession.add(dedupKey)
-  mainTelemetry.capture('comfy.desktop.experiment.exposed', {
+  mainTelemetry.capture('comfy.platform.experiment.exposed', {
     experiment_key: experimentKey,
     variant,
     source

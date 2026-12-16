@@ -1389,7 +1389,7 @@ export function activateTitlePopupMenuItem(
   id: string,
   bindings: TitlePopupHostBindings
 ): void {
-  mainTelemetry.emit('comfy.desktop.title_menu.item_clicked', {
+  mainTelemetry.emit('comfy.platform.title_menu.item_clicked', {
     item_id: id,
     menu_kind: entry.kind,
     parent_entry_id: entry.parentEntryId

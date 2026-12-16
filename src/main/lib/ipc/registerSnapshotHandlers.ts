@@ -249,7 +249,7 @@ export function registerSnapshotHandlers(): void {
     })
     if (canceled || !filePath) return { ok: false }
     await fs.promises.writeFile(filePath, JSON.stringify(envelope, null, 2))
-    telemetry.emit('comfy.desktop.snapshot.shared', {
+    telemetry.emit('comfy.platform.snapshot.shared', {
       installation_id: installationId,
       scope: 'latest',
       trigger: snapshot.trigger
@@ -273,7 +273,7 @@ export function registerSnapshotHandlers(): void {
     })
     if (canceled || !filePath) return { ok: false }
     await fs.promises.writeFile(filePath, JSON.stringify(envelope, null, 2))
-    telemetry.emit('comfy.desktop.snapshot.shared', {
+    telemetry.emit('comfy.platform.snapshot.shared', {
       installation_id: installationId,
       scope: 'all',
       count: entries.length

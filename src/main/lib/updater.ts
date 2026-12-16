@@ -236,8 +236,8 @@ function isStrictlyNewerVersion(offered: string | null | undefined, current: str
 
 function shouldIgnoreNonNewerVersion(version: string, stage: string): boolean {
   if (isStrictlyNewerVersion(version, app.getVersion())) return false
-  if (_shouldEmitAppUpdateOnce('comfy.desktop.app_update.ignored_not_newer', version)) {
-    emitUpdateTelemetry('comfy.desktop.app_update.ignored_not_newer', version, {
+  if (_shouldEmitAppUpdateOnce('comfy.platform.app_update.ignored_not_newer', version)) {
+    emitUpdateTelemetry('comfy.platform.app_update.ignored_not_newer', version, {
       version,
       current: app.getVersion(),
       stage
@@ -307,7 +307,7 @@ function emitDesktopUpdateError(
     : error instanceof Error
       ? error
       : null
-  emitUpdateTelemetry('comfy.desktop.app_update.error', targetVersion, {
+  emitUpdateTelemetry('comfy.platform.app_update.error', targetVersion, {
     component: 'desktop_application',
     operation,
     stage: operation === 'apply_restart' ? 'install' : operation,
@@ -340,10 +340,10 @@ function bindUpdaterEvents(): void {
     }
     releaseInstallOnQuitForNewerBuild()
     const autoInstall = isAutoInstallEnabled()
-    if (_shouldEmitAppUpdateOnce('comfy.desktop.app_update.available', version)) {
+    if (_shouldEmitAppUpdateOnce('comfy.platform.app_update.available', version)) {
       logUpdate('info', `update ${version} available (auto install ${autoInstall ? 'on' : 'off'})`)
       emitUpdateTelemetry(
-        'comfy.desktop.app_update.available',
+        'comfy.platform.app_update.available',
         version,
         {
           version,
@@ -361,9 +361,9 @@ function bindUpdaterEvents(): void {
       }
       if (_autoDownloadTriggeredFor !== version) {
         _autoDownloadTriggeredFor = version
-        if (_shouldEmitAppUpdateOnce('comfy.desktop.app_update.download_started', version)) {
+        if (_shouldEmitAppUpdateOnce('comfy.platform.app_update.download_started', version)) {
           emitUpdateTelemetry(
-            'comfy.desktop.app_update.download_started',
+            'comfy.platform.app_update.download_started',
             version,
             { version, initiator: 'auto' },
             true
@@ -384,9 +384,9 @@ function bindUpdaterEvents(): void {
     }
     releaseInstallOnQuitForNewerBuild()
     _autoDownloadTriggeredFor = null
-    if (_shouldEmitAppUpdateOnce('comfy.desktop.app_update.download_complete', version)) {
+    if (_shouldEmitAppUpdateOnce('comfy.platform.app_update.download_complete', version)) {
       logUpdate('info', `update ${version} downloaded`)
-      emitUpdateTelemetry('comfy.desktop.app_update.download_complete', version, { version }, true)
+      emitUpdateTelemetry('comfy.platform.app_update.download_complete', version, { version }, true)
     }
     try {
       settings.set('pendingDownloadedUpdateVersion', version)
@@ -479,7 +479,7 @@ async function checkForUpdate(
     const updater = getAutoUpdater()
     if (!updater) {
       if (USER_INITIATED_CHECK_TRIGGERS.has(source)) {
-        emitUpdateTelemetry('comfy.desktop.app_update.checked', null, {
+        emitUpdateTelemetry('comfy.platform.app_update.checked', null, {
           trigger: source,
           result: 'updater_unavailable'
         })
@@ -500,10 +500,10 @@ async function checkForUpdate(
     if (
       version &&
       USER_INITIATED_CHECK_TRIGGERS.has(source) &&
-      _shouldEmitAppUpdateOnce('comfy.desktop.app_update.checked', version)
+      _shouldEmitAppUpdateOnce('comfy.platform.app_update.checked', version)
     ) {
       emitUpdateTelemetry(
-        'comfy.desktop.app_update.checked',
+        'comfy.platform.app_update.checked',
         version,
         {
           trigger: source,
@@ -545,7 +545,7 @@ export function onUpdateStateChanged(cb: (state: AppUpdateState) => void): () =>
 export async function downloadUpdate(): Promise<void> {
   _userInitiatedDownload = true
   emitUpdateTelemetry(
-    'comfy.desktop.app_update.download_started',
+    'comfy.platform.app_update.download_started',
     _appUpdateState.version,
     {
       version: _appUpdateState.version,
@@ -592,7 +592,7 @@ export function installUpdate(userInitiated = true): void {
   const targetVersion = _appUpdateState.version
   const location = currentAppLocation()
   const isSilent = !isInstallerUIEnabled()
-  emitUpdateTelemetry('comfy.desktop.app_update.install_triggered', targetVersion, {
+  emitUpdateTelemetry('comfy.platform.app_update.install_triggered', targetVersion, {
     version: targetVersion,
     auto_update_setting: isAutoInstallEnabled() ? 'on' : 'off',
     app_location: location.kind,
@@ -648,7 +648,7 @@ export function _test_setUpdateState(next: AppUpdateState): void {
 
 export function recordStartupInstallBackstopRecovered(): void {
   emitUpdateTelemetry(
-    'comfy.desktop.app_update.startup_install_backstop_recovered',
+    'comfy.platform.app_update.startup_install_backstop_recovered',
     _appUpdateState.version ?? settings.get('pendingDownloadedUpdateVersion') ?? null
   )
 }
@@ -666,7 +666,7 @@ export function recordProcessExit(): void {
   const targetVersion = _appUpdateState.version ?? _autoDownloadTriggeredFor
   if (!targetVersion && !_activeUpdateOperation) return
   _processExitRecorded = true
-  emitUpdateTelemetry('comfy.desktop.app_update.process_exit', targetVersion, {
+  emitUpdateTelemetry('comfy.platform.app_update.process_exit', targetVersion, {
     quit_reason: getQuitReason(),
     download_in_progress:
       _activeUpdateOperation?.operation === 'download' ||
@@ -796,7 +796,7 @@ function reportPreviousInstallAttempt(): void {
     process.platform === 'darwin' && !installed
       ? readShipItReport(macShipItLogPath(location.bundlePath), triggeredAt)
       : null
-  emitUpdateTelemetry('comfy.desktop.app_update.install_outcome', record.targetVersion, {
+  emitUpdateTelemetry('comfy.platform.app_update.install_outcome', record.targetVersion, {
     update_attempt_id: record.attemptId,
     outcome,
     install_source: record.source,
@@ -837,7 +837,7 @@ export async function applyPendingUpdateOnStartup(hooks?: StartupInstallHooks): 
           : 'unknown'
     if (sidecar.marker.reportedOutcome !== outcome) {
       emitUpdateTelemetry(
-        'comfy.desktop.app_update.previous_attempt_outcome',
+        'comfy.platform.app_update.previous_attempt_outcome',
         previousAttemptVersion,
         {
           update_attempt_id: previousAttemptId,
@@ -878,7 +878,7 @@ export async function applyPendingUpdateOnStartup(hooks?: StartupInstallHooks): 
   const decision = evaluateStartupInstall(sidecar)
   if (pendingVersion && isStrictlyNewerVersion(pendingVersion, running)) {
     emitUpdateTelemetry(
-      'comfy.desktop.app_update.startup_decision',
+      'comfy.platform.app_update.startup_decision',
       pendingVersion,
       {
         decision: decision.attempt ? 'install' : 'skip',
@@ -899,7 +899,7 @@ export async function applyPendingUpdateOnStartup(hooks?: StartupInstallHooks): 
       decision.reason === 'marker_unavailable'
     ) {
       emitUpdateTelemetry(
-        'comfy.desktop.app_update.startup_install_skipped',
+        'comfy.platform.app_update.startup_install_skipped',
         settings.get('pendingDownloadedUpdateVersion') ?? null,
         {
           reason: decision.reason,
@@ -936,7 +936,7 @@ export async function applyPendingUpdateOnStartup(hooks?: StartupInstallHooks): 
         settings.set('startupInstallNotReadyCount', undefined)
       }
     } catch {}
-    emitUpdateTelemetry('comfy.desktop.app_update.startup_install_skipped', decision.version, {
+    emitUpdateTelemetry('comfy.platform.app_update.startup_install_skipped', decision.version, {
       reason: 'not_ready',
       version: decision.version,
       wait_outcome:
@@ -952,7 +952,7 @@ export async function applyPendingUpdateOnStartup(hooks?: StartupInstallHooks): 
   } catch {}
 
   if (isSessionEnding()) {
-    emitUpdateTelemetry('comfy.desktop.app_update.startup_install_skipped', state.version, {
+    emitUpdateTelemetry('comfy.platform.app_update.startup_install_skipped', state.version, {
       reason: 'session_ending',
       version: state.version
     })
@@ -965,7 +965,7 @@ export async function applyPendingUpdateOnStartup(hooks?: StartupInstallHooks): 
   }
 
   if (isSessionEnding()) {
-    emitUpdateTelemetry('comfy.desktop.app_update.startup_install_skipped', state.version, {
+    emitUpdateTelemetry('comfy.platform.app_update.startup_install_skipped', state.version, {
       reason: 'session_ending',
       version: state.version
     })
@@ -974,7 +974,7 @@ export async function applyPendingUpdateOnStartup(hooks?: StartupInstallHooks): 
 
   const attemptId = updateAttemptId(state.version, true)
   if (!attemptId || !recordStartupAttempt(state.version, attemptId)) {
-    emitUpdateTelemetry('comfy.desktop.app_update.startup_install_skipped', state.version, {
+    emitUpdateTelemetry('comfy.platform.app_update.startup_install_skipped', state.version, {
       reason: 'marker_not_durable',
       version: state.version,
       bakFallbacks: getSafeFileDiagnostics().bakFallbacks
@@ -984,7 +984,7 @@ export async function applyPendingUpdateOnStartup(hooks?: StartupInstallHooks): 
   try {
     settings.set('lastStartupUpdateAttemptVersion', decision.version)
   } catch {}
-  emitUpdateTelemetry('comfy.desktop.app_update.startup_install', state.version, {
+  emitUpdateTelemetry('comfy.platform.app_update.startup_install', state.version, {
     version: state.version,
     bakFallbacks: getSafeFileDiagnostics().bakFallbacks
   })

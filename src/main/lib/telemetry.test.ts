@@ -461,8 +461,8 @@ describe('telemetry default event properties', () => {
   it('sends each action once with the Desktop client and preserves unrelated event names', () => {
     setupTelemetry({ bind: 'id' })
     captured.length = 0
-    telemetry.capture('comfy.desktop.apps.app_opened', { app_id: 'video', client: 'web' })
-    telemetry.capture('comfy.desktop.session.started')
+    telemetry.capture('comfy.platform.apps.app_opened', { app_id: 'video', client: 'web' })
+    telemetry.capture('comfy.platform.session.started')
     telemetry.capture('app:user_logged_in')
     expect(captured.map(({ event }) => event)).toEqual([
       'comfy.platform.apps.app_opened',
@@ -503,7 +503,7 @@ describe('telemetry default event properties', () => {
     telemetry.setSmartAppControlState('off')
     captured.length = 0
 
-    telemetry.capture('comfy.desktop.test.event', {})
+    telemetry.capture('comfy.platform.test.event', {})
 
     expect(captured[0]!.properties).toMatchObject({ sac_state: 'off', platform: process.platform })
     expect(captured[0]!.properties).toHaveProperty('installation_id')
@@ -512,7 +512,7 @@ describe('telemetry default event properties', () => {
   it.each(['prod', 'staging', 'test'] as const)('reserves %s attribution on the wire', (env) => {
     setupTelemetry({ appEnv: 'prod-v2', deploymentEnv: env, bind: 'id' })
     captured.length = 0
-    telemetry.capture('comfy.desktop.sidebar.page_opened', { env: 'wrong', app_env: 'wrong' })
+    telemetry.capture('comfy.platform.sidebar.page_opened', { env: 'wrong', app_env: 'wrong' })
     expect(captured[0]?.properties).toMatchObject({
       client: 'desktop',
       env,
@@ -524,7 +524,7 @@ describe('telemetry default event properties', () => {
     setupTelemetry({ appVersion: '0.7.0-beta.3', appEnv: 'prod', bind: 'id' })
     captured.length = 0
 
-    telemetry.capture('comfy.desktop.test.event', { foo: 'bar' })
+    telemetry.capture('comfy.platform.test.event', { foo: 'bar' })
 
     expect(captured).toHaveLength(1)
     expect(captured[0]!.properties).toMatchObject({
@@ -631,8 +631,8 @@ describe('telemetry default event properties', () => {
     setupTelemetry({ appVersion: '1.0.0', appEnv: 'prod', bind: 'install-abc123' })
     captured.length = 0
 
-    telemetry.capture('comfy.desktop.execution.session_summary', { foo: 'bar' })
-    telemetry.capture('comfy.desktop.template.fork', { template_id: 't1' })
+    telemetry.capture('comfy.platform.execution.session_summary', { foo: 'bar' })
+    telemetry.capture('comfy.platform.template.fork', { template_id: 't1' })
 
     expect(captured).toHaveLength(2)
     expect(captured[0]!.properties).toMatchObject({ installation_id: 'install-abc123' })
@@ -647,7 +647,7 @@ describe('telemetry default event properties', () => {
 })
 
 describe('telemetry volume policy', () => {
-  const SAMPLED_EVENT = 'comfy.desktop.comfyui.assets.seeder.scan_completed'
+  const SAMPLED_EVENT = 'comfy.platform.comfyui.assets.seeder.scan_completed'
   const candidates = Array.from({ length: 200 }, (_, index) => `volume-install-${index}`)
   const sampledIn = candidates.find((id) => installationSampleBucket(id) < 0.025)!
   const sampledOut = candidates.find((id) => installationSampleBucket(id) >= 0.025)!
@@ -689,7 +689,7 @@ describe('telemetry volume policy', () => {
     setupTelemetry({ bind: sampledOut })
     captured.length = 0
 
-    telemetry.capture('comfy.desktop.test.event', {})
+    telemetry.capture('comfy.platform.test.event', {})
 
     expect(captured[0]!.properties).not.toHaveProperty('telemetry_sample_rate')
   })
@@ -815,7 +815,7 @@ describe('telemetry PostHog client options', () => {
       }
     })
 
-    telemetry.capture('comfy.desktop.sidebar.page_opened', { from_page: 'home', page: 'apps' })
+    telemetry.capture('comfy.platform.sidebar.page_opened', { from_page: 'home', page: 'apps' })
 
     expect(posthogConstructorCalls[0]).toMatchObject({
       apiKey: 'phc_desktop_e2e',
@@ -842,7 +842,7 @@ describe('telemetry PostHog client options', () => {
       }
     })
 
-    telemetry.capture('comfy.desktop.sidebar.page_opened', { from_page: 'home', page: 'apps' })
+    telemetry.capture('comfy.platform.sidebar.page_opened', { from_page: 'home', page: 'apps' })
 
     expect(captured.some((call) => call.event === 'comfy.platform.sidebar.page_opened')).toBe(false)
   })
@@ -1760,7 +1760,7 @@ describe('telemetry.captureInstallCompleted', () => {
     captured.length = 0
   })
 
-  it('fires comfy.desktop.install.completed exactly once with method + express + installation_id', () => {
+  it('fires comfy.platform.install.completed exactly once with method + express + installation_id', () => {
     telemetry.captureInstallCompleted({
       installationId: 'install-xyz',
       method: 'express',
@@ -1803,7 +1803,7 @@ describe('telemetry.captureInstallCompleted', () => {
   })
 
   it('boot_completed is a distinct success event carrying the boot_id join key', () => {
-    telemetry.capture('comfy.desktop.comfyui.boot_completed', {
+    telemetry.capture('comfy.platform.comfyui.boot_completed', {
       installation_id: 'install-xyz',
       boot_id: 'boot-1',
       boot_time_ms: 1234
@@ -1817,7 +1817,7 @@ describe('telemetry.captureInstallCompleted', () => {
   })
 
   it('does NOT fire on boot — boot_started is a distinct, separately-emitted event', () => {
-    telemetry.capture('comfy.desktop.comfyui.boot_started', { installation_id: 'install-xyz' })
+    telemetry.capture('comfy.platform.comfyui.boot_started', { installation_id: 'install-xyz' })
     expect(captured.map((c) => c.event)).toEqual(['comfy.platform.comfyui.boot_started'])
     expect(captured.some((c) => c.event === 'comfy.platform.install.completed')).toBe(false)
   })
@@ -1837,7 +1837,7 @@ describe('telemetry.captureInstallCompleted', () => {
 
     expect(target.sends).toHaveLength(1)
     expect(target.sends[0]!.data).toMatchObject({
-      event: 'comfy.desktop.install.completed',
+      event: 'comfy.platform.install.completed',
       context: { installation_id: 'i1', method: 'manual', express: false }
     })
   })
@@ -1855,19 +1855,19 @@ describe('telemetry health denominators and startup events', () => {
     registerReadyRelayTarget(target.wc)
 
     const started = target.sends.filter(
-      (send) => (send.data as { event?: string }).event === 'comfy.desktop.session.started'
+      (send) => (send.data as { event?: string }).event === 'comfy.platform.session.started'
     )
     expect(started).toHaveLength(1)
     expect(started[0]?.data).toMatchObject({ context: { launch_id: telemetry.launchId } })
-    telemetry.emit('comfy.desktop.workspace.fallback_shown', { launch_id: telemetry.launchId })
+    telemetry.emit('comfy.platform.workspace.fallback_shown', { launch_id: telemetry.launchId })
     expect(target.sends.at(-1)?.data).toMatchObject({
-      event: 'comfy.desktop.workspace.fallback_shown',
+      event: 'comfy.platform.workspace.fallback_shown',
       context: { launch_id: telemetry.launchId }
     })
   })
 
   it('sends a staged startup event to PostHog and Datadog once identity is bound', () => {
-    telemetry.stageStartupEvent('comfy.desktop.app.unclean_exit', { previous_run_age_s: 60 })
+    telemetry.stageStartupEvent('comfy.platform.app.unclean_exit', { previous_run_age_s: 60 })
     expect(captured.some((c) => c.event === 'comfy.platform.app.unclean_exit')).toBe(false)
 
     bindTestAnonymous('startup-id')
@@ -1879,7 +1879,7 @@ describe('telemetry health denominators and startup events', () => {
     ).toMatchObject({ previous_run_age_s: 60 })
     expect(
       target.sends.some(
-        (send) => (send.data as { event?: string }).event === 'comfy.desktop.app.unclean_exit'
+        (send) => (send.data as { event?: string }).event === 'comfy.platform.app.unclean_exit'
       )
     ).toBe(true)
   })
@@ -1887,7 +1887,7 @@ describe('telemetry health denominators and startup events', () => {
   it('holds a staged startup event while consent is undecided and sends it once granted', () => {
     telemetry.setConsentState('undecided')
     bindTestAnonymous('undecided-id')
-    telemetry.stageStartupEvent('comfy.desktop.app.crash_dumps_found', { crash_dump_count: 2 })
+    telemetry.stageStartupEvent('comfy.platform.app.crash_dumps_found', { crash_dump_count: 2 })
     expect(captured.some((c) => c.event === 'comfy.platform.app.crash_dumps_found')).toBe(false)
 
     telemetry.setConsentState('granted')
@@ -1900,7 +1900,7 @@ describe('telemetry health denominators and startup events', () => {
   it('discards a staged startup event when consent is denied', () => {
     telemetry.setConsentState('undecided')
     bindTestAnonymous('denied-id')
-    telemetry.stageStartupEvent('comfy.desktop.app.unclean_exit', {})
+    telemetry.stageStartupEvent('comfy.platform.app.unclean_exit', {})
 
     telemetry.setConsentState('denied')
     telemetry.setConsentState('granted')
@@ -1910,7 +1910,7 @@ describe('telemetry health denominators and startup events', () => {
 
   it('does not stage a startup event after consent is denied', () => {
     telemetry.setConsentState('denied')
-    telemetry.stageStartupEvent('comfy.desktop.app.unclean_exit', {})
+    telemetry.stageStartupEvent('comfy.platform.app.unclean_exit', {})
     telemetry.setConsentState('granted')
     bindTestAnonymous('late-id')
 
@@ -2028,14 +2028,14 @@ describe('telemetry SDK-level privacy safety nets', () => {
 
   it('does not strip $ip: PostHog needs it to derive country (GeoIP enabled)', () => {
     captured.length = 0
-    telemetry.capture('comfy.desktop.session.started', { foo: 'bar' })
+    telemetry.capture('comfy.platform.session.started', { foo: 'bar' })
     expect(captured).toHaveLength(1)
     expect(captured[0]!.properties).not.toHaveProperty('$ip')
   })
 
   it('scrubs string properties as a last-resort safety net for emit sites that forget', () => {
     captured.length = 0
-    telemetry.capture('comfy.desktop.execution.error', {
+    telemetry.capture('comfy.platform.execution.error', {
       error_class: 'FileNotFoundError',
       error_message: "ENOENT 'C:\\Users\\64911\\Documents\\workflow.json'"
     })
@@ -2047,7 +2047,7 @@ describe('telemetry SDK-level privacy safety nets', () => {
 
   it('scrubs string array entries as a last-resort safety net', () => {
     captured.length = 0
-    telemetry.capture('comfy.desktop.execution.error', {
+    telemetry.capture('comfy.platform.execution.error', {
       model_paths: ['C:\\Users\\64911\\Documents\\model.safetensors', 'LoadImage']
     })
     expect(captured).toHaveLength(1)
@@ -2059,7 +2059,7 @@ describe('telemetry SDK-level privacy safety nets', () => {
 
   it('leaves non-string property types untouched', () => {
     captured.length = 0
-    telemetry.capture('comfy.desktop.execution.session_summary', {
+    telemetry.capture('comfy.platform.execution.session_summary', {
       completed_count: 7,
       crashed: false
     })
@@ -2079,7 +2079,7 @@ describe('telemetry consent state (3-state)', () => {
     bindTestAnonymous('test-distinct-id')
     captured.length = 0
 
-    telemetry.capture('comfy.desktop.session.started', { foo: 'bar' })
+    telemetry.capture('comfy.platform.session.started', { foo: 'bar' })
     telemetry.capture('comfy.platform.first_use.consent_decision', { accepted: false })
 
     const events = captured.map((c) => c.event)
@@ -2091,8 +2091,8 @@ describe('telemetry consent state (3-state)', () => {
     bindTestAnonymous('test-distinct-id')
     captured.length = 0
 
-    telemetry.capture('comfy.desktop.session.started', {})
-    telemetry.capture('comfy.desktop.first_use.consent_decision', {
+    telemetry.capture('comfy.platform.session.started', {})
+    telemetry.capture('comfy.platform.first_use.consent_decision', {
       decision: 'decline',
       telemetry_enabled: false
     })
@@ -2192,7 +2192,7 @@ describe('telemetry.sendSurveyResponse', () => {
       bindTestAnonymous('test-distinct-id')
       captured.length = 0
 
-      telemetry.capture('comfy.desktop.session.started', {})
+      telemetry.capture('comfy.platform.session.started', {})
       const sent = await telemetry.sendSurveyResponse(SURVEY_KEYS)
 
       expect(sent).toBe(true)
@@ -2759,7 +2759,7 @@ describe('telemetry Firebase consensus identity lifecycle', () => {
     captured.length = 0
 
     telemetry.applyFirebasePendingConsensus()
-    telemetry.emit('comfy.desktop.execution.error', { variant: 'standalone' })
+    telemetry.emit('comfy.platform.execution.error', { variant: 'standalone' })
     expect(sends).toHaveLength(0)
 
     telemetry.applyFirebaseUserConsensus('user-123')
@@ -3024,13 +3024,13 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     registerReadyRelayTarget(a.wc)
     registerReadyRelayTarget(b.wc)
 
-    telemetry.forwardToRenderer('comfy.desktop.execution.error', { foo: 'bar' })
+    telemetry.forwardToRenderer('comfy.platform.execution.error', { foo: 'bar' })
 
     expect(a.sends).toHaveLength(1)
     expect(a.sends[0]).toMatchObject({
       channel: 'telemetry-action-from-main',
       data: {
-        event: 'comfy.desktop.execution.error',
+        event: 'comfy.platform.execution.error',
         context: { foo: 'bar' },
         mainAlreadyCaptured: true
       }
@@ -3057,7 +3057,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     registerReadyRelayTarget(b.wc)
 
     a.destroy()
-    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+    telemetry.forwardToRenderer('comfy.platform.execution.error', {})
 
     expect(b.sends).toHaveLength(1)
   })
@@ -3066,7 +3066,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     const target = makeStubWebContents()
     telemetry.registerTelemetryRelayTarget(target.wc)
 
-    telemetry.forwardToRenderer('comfy.desktop.execution.error', { i: 1 })
+    telemetry.forwardToRenderer('comfy.platform.execution.error', { i: 1 })
     telemetry.forwardExceptionToRenderer({ origin: 'main-process' }, new Error('early crash'))
     expect(target.sends).toHaveLength(0)
     expect(telemetry._relayBufferLength()).toBe(2)
@@ -3091,7 +3091,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     const resolved = 'app:workflow_run_image_output_resolved'
     telemetry.relayRunImageOutput(target.wc, started, { duration_ms: 1 })
     telemetry.relayRunImageOutput(target.wc, resolved, { duration_ms: 30 })
-    telemetry.forwardToRenderer('comfy.desktop.execution.error')
+    telemetry.forwardToRenderer('comfy.platform.execution.error')
 
     expect(target.sends).toEqual([])
     expect(other.sends).toHaveLength(1)
@@ -3131,7 +3131,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
   })
 
   it('holds forwarded signals while no relay target is registered at all', () => {
-    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+    telemetry.forwardToRenderer('comfy.platform.execution.error', {})
     expect(telemetry._relayBufferLength()).toBe(1)
 
     const target = makeStubWebContents()
@@ -3142,7 +3142,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
 
   it('ignores a ready report from a WebContents that is not a registered relay target', () => {
     const stranger = makeStubWebContents()
-    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+    telemetry.forwardToRenderer('comfy.platform.execution.error', {})
 
     expect(telemetry.markTelemetryRelayTargetReady(stranger.wc)).toBe(false)
 
@@ -3163,7 +3163,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(errors).toHaveLength(telemetry.RELAY_BUFFER_CAP)
     expect((errors[0]!.data as { message: string }).message).toBe('e5')
     const dropped = target.sends.filter(
-      (send) => (send.data as { event?: string }).event === 'comfy.desktop.telemetry.relay_dropped'
+      (send) => (send.data as { event?: string }).event === 'comfy.platform.telemetry.relay_dropped'
     )
     expect(dropped).toHaveLength(1)
     expect(dropped[0]!.data).toMatchObject({
@@ -3185,11 +3185,11 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
       realSend(channel, data)
     }) as typeof target.wc.send
 
-    telemetry.forwardToRenderer('comfy.desktop.execution.error', { i: 1 })
+    telemetry.forwardToRenderer('comfy.platform.execution.error', { i: 1 })
     expect(target.sends).toHaveLength(0)
     expect(telemetry._relayBufferLength()).toBe(1)
 
-    telemetry.forwardToRenderer('comfy.desktop.execution.error', { i: 2 })
+    telemetry.forwardToRenderer('comfy.platform.execution.error', { i: 2 })
 
     expect(target.sends.map((send) => (send.data as { context: { i: number } }).context.i)).toEqual(
       [1, 2]
@@ -3210,7 +3210,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     const droppedSends = (): { channel: string; data: unknown }[] =>
       target.sends.filter(
         (send) =>
-          (send.data as { event?: string }).event === 'comfy.desktop.telemetry.relay_dropped'
+          (send.data as { event?: string }).event === 'comfy.platform.telemetry.relay_dropped'
       )
     expect(droppedSends()).toHaveLength(0)
     expect(captured.map((call) => call.event)).not.toContain(
@@ -3218,8 +3218,8 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     )
 
     telemetry.releaseFirebasePendingConsensus()
-    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
-    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+    telemetry.forwardToRenderer('comfy.platform.execution.error', {})
+    telemetry.forwardToRenderer('comfy.platform.execution.error', {})
 
     expect(droppedSends()).toHaveLength(1)
     expect(droppedSends()[0]!.data).toMatchObject({
@@ -3231,7 +3231,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
   })
 
   it('discards held signals when consent is denied', () => {
-    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+    telemetry.forwardToRenderer('comfy.platform.execution.error', {})
     expect(telemetry._relayBufferLength()).toBe(1)
 
     telemetry.setConsentState('denied')
@@ -3626,7 +3626,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     const a = makeStubWebContents()
     registerReadyRelayTarget(a.wc)
 
-    telemetry.emit('comfy.desktop.execution.error', { variant: 'standalone' })
+    telemetry.emit('comfy.platform.execution.error', { variant: 'standalone' })
 
     expect(captured.map((c) => c.event)).toEqual(['comfy.platform.execution.error'])
     expect(captured[0]!.properties).toMatchObject({ variant: 'standalone' })
@@ -3634,7 +3634,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     expect(a.sends[0]).toMatchObject({
       channel: 'telemetry-action-from-main',
       data: {
-        event: 'comfy.desktop.execution.error',
+        event: 'comfy.platform.execution.error',
         context: { variant: 'standalone' },
         mainAlreadyCaptured: true
       }
@@ -3646,20 +3646,20 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     registerReadyRelayTarget(target.wc)
     telemetry._test_resetVolumeGuards()
     for (let i = 0; i < 5000; i++) {
-      telemetry.capture('comfy.desktop.execution.error', { i })
+      telemetry.capture('comfy.platform.execution.error', { i })
     }
 
-    telemetry.emit('comfy.desktop.execution.error', { i: 5001 })
+    telemetry.emit('comfy.platform.execution.error', { i: 5001 })
 
     expect(target.sends).toHaveLength(1)
     expect(target.sends[0]).toMatchObject({
-      data: { event: 'comfy.desktop.telemetry.session_cap_hit', mainAlreadyCaptured: true }
+      data: { event: 'comfy.platform.telemetry.session_cap_hit', mainAlreadyCaptured: true }
     })
   })
 
   it('forwards with no relay targets is a no-op (event still captured by PostHog Node)', () => {
     expect(telemetry._telemetryRelayTargetCount()).toBe(0)
-    telemetry.emit('comfy.desktop.execution.error', {})
+    telemetry.emit('comfy.platform.execution.error', {})
     expect(captured.map((c) => c.event)).toEqual(['comfy.platform.execution.error'])
   })
 
@@ -3667,7 +3667,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     const a = makeStubWebContents()
     registerReadyRelayTarget(a.wc)
 
-    telemetry.emit('comfy.desktop.install.flow.opened', { variant: 'standalone' })
+    telemetry.emit('comfy.platform.install.flow.opened', { variant: 'standalone' })
 
     expect(captured.map((c) => c.event)).toEqual(['comfy.platform.install.flow.opened'])
     expect(a.sends).toHaveLength(0)
@@ -3677,7 +3677,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     const a = makeStubWebContents()
     registerReadyRelayTarget(a.wc)
     telemetry.setConsent(false)
-    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+    telemetry.forwardToRenderer('comfy.platform.execution.error', {})
     expect(a.sends).toHaveLength(0)
   })
 
@@ -3688,7 +3688,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     registerReadyRelayTarget(b.wc)
     a.destroy()
 
-    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+    telemetry.forwardToRenderer('comfy.platform.execution.error', {})
 
     expect(a.sends).toHaveLength(0)
     expect(b.sends).toHaveLength(1)
@@ -3711,7 +3711,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     telemetry.unregisterTelemetryRelayTarget(a.wc)
     expect(telemetry._telemetryRelayTargetCount()).toBe(0)
 
-    telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+    telemetry.forwardToRenderer('comfy.platform.execution.error', {})
     expect(a.sends).toHaveLength(0)
   })
 
@@ -3727,7 +3727,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     it('treats a loaded title bar that never reports ready as ready after the fallback delay', () => {
       const target = makeStubWebContents()
       telemetry.registerTelemetryRelayTarget(target.wc)
-      telemetry.forwardToRenderer('comfy.desktop.execution.error', { i: 1 })
+      telemetry.forwardToRenderer('comfy.platform.execution.error', { i: 1 })
 
       target.emit('did-finish-load')
       vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS - 1)
@@ -3741,7 +3741,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     it('sends as soon as a loaded title bar reports ready, without waiting for the fallback', () => {
       const target = makeStubWebContents()
       telemetry.registerTelemetryRelayTarget(target.wc)
-      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      telemetry.forwardToRenderer('comfy.platform.execution.error', {})
       target.emit('did-finish-load')
 
       telemetry.markTelemetryRelayTargetReady(target.wc)
@@ -3752,7 +3752,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     it('never treats a title bar as ready before it has finished loading', () => {
       const target = makeStubWebContents()
       telemetry.registerTelemetryRelayTarget(target.wc)
-      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      telemetry.forwardToRenderer('comfy.platform.execution.error', {})
 
       vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS * 10)
 
@@ -3763,7 +3763,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     it('does not mark a closed title bar ready when its fallback would have fired', () => {
       const target = makeStubWebContents()
       telemetry.registerTelemetryRelayTarget(target.wc)
-      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      telemetry.forwardToRenderer('comfy.platform.execution.error', {})
       target.emit('did-finish-load')
 
       telemetry.unregisterTelemetryRelayTarget(target.wc)
@@ -3780,7 +3780,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
       registerReadyRelayTarget(b.wc)
 
       a.emit('render-process-gone')
-      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      telemetry.forwardToRenderer('comfy.platform.execution.error', {})
 
       expect(a.sends).toHaveLength(0)
       expect(b.sends).toHaveLength(1)
@@ -3791,7 +3791,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
       registerReadyRelayTarget(target.wc)
 
       target.emit('render-process-gone')
-      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      telemetry.forwardToRenderer('comfy.platform.execution.error', {})
       vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS * 10)
 
       expect(target.sends).toHaveLength(0)
@@ -3803,7 +3803,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
       registerReadyRelayTarget(target.wc)
 
       target.emit('did-start-loading')
-      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      telemetry.forwardToRenderer('comfy.platform.execution.error', {})
       expect(target.sends).toHaveLength(0)
 
       target.emit('did-finish-load')
@@ -3814,7 +3814,7 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     it('restarts the fallback when a title bar starts loading again before it fires', () => {
       const target = makeStubWebContents()
       telemetry.registerTelemetryRelayTarget(target.wc)
-      telemetry.forwardToRenderer('comfy.desktop.execution.error', {})
+      telemetry.forwardToRenderer('comfy.platform.execution.error', {})
 
       target.emit('did-finish-load')
       vi.advanceTimersByTime(telemetry.RELAY_READY_FALLBACK_MS - 1)
@@ -3837,14 +3837,14 @@ describe('telemetry SDK-level volume guards', () => {
 
   it('per-event sliding window caps at 60/window and emits exactly one rate_limited warning', () => {
     for (let i = 0; i < 100; i++) {
-      telemetry.capture('comfy.desktop.test.event', { i })
+      telemetry.capture('comfy.platform.test.event', { i })
     }
     const product = captured.filter((c) => c.event === 'comfy.platform.test.event')
     const warnings = captured.filter((c) => c.event === 'comfy.platform.telemetry.rate_limited')
     expect(product).toHaveLength(60)
     expect(warnings).toHaveLength(1)
     expect(warnings[0]?.properties).toMatchObject({
-      event_name: 'comfy.desktop.test.event',
+      event_name: 'comfy.platform.test.event',
       limit: 60,
       window_ms: 60_000,
       $process_person_profile: false
@@ -3853,12 +3853,12 @@ describe('telemetry SDK-level volume guards', () => {
 
   it('does not consume the event or process budget when the SDK capture throws', () => {
     posthogClientMock.failNextCaptures = 1
-    expect(telemetry.capture('comfy.desktop.test.event', { attempt: 0 })).toBe(false)
+    expect(telemetry.capture('comfy.platform.test.event', { attempt: 0 })).toBe(false)
 
     for (let i = 0; i < 60; i++) {
-      expect(telemetry.capture('comfy.desktop.test.event', { attempt: i + 1 })).toBe(true)
+      expect(telemetry.capture('comfy.platform.test.event', { attempt: i + 1 })).toBe(true)
     }
-    expect(telemetry.capture('comfy.desktop.test.event', { attempt: 61 })).toBe(false)
+    expect(telemetry.capture('comfy.platform.test.event', { attempt: 61 })).toBe(false)
 
     const product = captured.filter((c) => c.event === 'comfy.platform.test.event')
     const warnings = captured.filter((c) => c.event === 'comfy.platform.telemetry.rate_limited')
@@ -3868,7 +3868,7 @@ describe('telemetry SDK-level volume guards', () => {
 
   it('warning fires once per (event-name, process) — no warning spam', () => {
     for (let i = 0; i < 200; i++) {
-      telemetry.capture('comfy.desktop.test.event', { i })
+      telemetry.capture('comfy.platform.test.event', { i })
     }
     const warnings = captured.filter((c) => c.event === 'comfy.platform.telemetry.rate_limited')
     expect(warnings).toHaveLength(1)
@@ -3876,8 +3876,8 @@ describe('telemetry SDK-level volume guards', () => {
 
   it('different event names have independent windows', () => {
     for (let i = 0; i < 100; i++) {
-      telemetry.capture('comfy.desktop.test.a', { i })
-      telemetry.capture('comfy.desktop.test.b', { i })
+      telemetry.capture('comfy.platform.test.a', { i })
+      telemetry.capture('comfy.platform.test.b', { i })
     }
     const a = captured.filter((c) => c.event === 'comfy.platform.test.a')
     const b = captured.filter((c) => c.event === 'comfy.platform.test.b')
@@ -3887,7 +3887,7 @@ describe('telemetry SDK-level volume guards', () => {
 
   it('*.error events bypass the per-event rate limit', () => {
     for (let i = 0; i < 200; i++) {
-      telemetry.capture('comfy.desktop.execution.error', { i })
+      telemetry.capture('comfy.platform.execution.error', { i })
     }
     const errors = captured.filter((c) => c.event === 'comfy.platform.execution.error')
     expect(errors).toHaveLength(200)
@@ -3897,7 +3897,7 @@ describe('telemetry SDK-level volume guards', () => {
 
   it('telemetry-self events bypass the rate limit (no recursion when warning fires)', () => {
     for (let i = 0; i < 200; i++) {
-      telemetry.capture('comfy.desktop.telemetry.rate_limited', { i })
+      telemetry.capture('comfy.platform.telemetry.rate_limited', { i })
     }
     const selfEvents = captured.filter((c) => c.event === 'comfy.platform.telemetry.rate_limited')
     expect(selfEvents).toHaveLength(200)
@@ -3905,7 +3905,7 @@ describe('telemetry SDK-level volume guards', () => {
 
   it('per-process cap at 5000 stops everything (including *.error) and warns once', () => {
     for (let i = 0; i < 6000; i++) {
-      telemetry.capture('comfy.desktop.execution.error', { i })
+      telemetry.capture('comfy.platform.execution.error', { i })
     }
     const productEvents = captured.filter(
       (c) => c.event !== 'comfy.platform.telemetry.session_cap_hit'
@@ -3921,7 +3921,7 @@ describe('telemetry SDK-level volume guards', () => {
   it('counts captured exceptions toward the per-process cap', () => {
     exceptions.length = 0
     for (let i = 0; i < 4999; i++) {
-      telemetry.capture('comfy.desktop.execution.error', { i })
+      telemetry.capture('comfy.platform.execution.error', { i })
     }
 
     telemetry.captureException(new Error('accepted'))

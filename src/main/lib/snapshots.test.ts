@@ -892,7 +892,7 @@ describe('snapshot storage', () => {
     expect(result.imported).toBe(2)
   })
 
-  it('emits comfy.desktop.snapshot.imported once per imported snapshot with batch context', async () => {
+  it('emits comfy.platform.snapshot.imported once per imported snapshot with batch context', async () => {
     mockedTelemetryEmit.mockClear()
     const envelope = makeEnvelope([
       makeSnapshot({
@@ -913,7 +913,7 @@ describe('snapshot storage', () => {
     await importSnapshots(tmpDir, envelope, 'install-99')
 
     expect(mockedTelemetryEmit).toHaveBeenCalledTimes(2)
-    expect(mockedTelemetryEmit).toHaveBeenNthCalledWith(1, 'comfy.desktop.snapshot.imported', {
+    expect(mockedTelemetryEmit).toHaveBeenNthCalledWith(1, 'comfy.platform.snapshot.imported', {
       installation_id: 'install-99',
       original_trigger: 'manual',
       custom_nodes_count: 1,
@@ -922,7 +922,7 @@ describe('snapshot storage', () => {
       batch_size: 2,
       batch_index: 0
     })
-    expect(mockedTelemetryEmit).toHaveBeenNthCalledWith(2, 'comfy.desktop.snapshot.imported', {
+    expect(mockedTelemetryEmit).toHaveBeenNthCalledWith(2, 'comfy.platform.snapshot.imported', {
       installation_id: 'install-99',
       original_trigger: 'boot',
       custom_nodes_count: 0,

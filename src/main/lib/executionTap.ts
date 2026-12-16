@@ -115,7 +115,7 @@ export function createExecutionTap(opts: {
     if (telemetry.getConsentState() === 'granted') {
       reportsBySignature.set(fields.error_signature, reports + 1)
     }
-    telemetry.emit('comfy.desktop.execution.error', {
+    telemetry.emit('comfy.platform.execution.error', {
       ...baseContext,
       ...fields,
       error_count: state.errorCount
@@ -130,7 +130,7 @@ export function createExecutionTap(opts: {
         if (!inst || (inst as Record<string, unknown>)['firstRunAt']) return
         const firstRunAt = new Date().toISOString()
         await installationsApi.update(state.installationId, { firstRunAt })
-        telemetry.emit('comfy.desktop.execution.first_completed', {
+        telemetry.emit('comfy.platform.execution.first_completed', {
           ...baseContext,
           first_run_at: firstRunAt
         })
@@ -312,7 +312,7 @@ export function createExecutionTap(opts: {
       ) {
         emitTracebackError()
       }
-      telemetry.emit('comfy.desktop.execution.session_summary', {
+      telemetry.emit('comfy.platform.execution.session_summary', {
         ...baseContext,
         started_count: state.startedCount,
         completed_count: state.completedCount,

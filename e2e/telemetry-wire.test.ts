@@ -1,9 +1,11 @@
+import {
+  startPostHogCollector,
+  type Collector,
+  type PostHogEvent
+} from './support/postHogCollector'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buffer } from 'node:stream/consumers'
-import { gunzipSync } from 'node:zlib'
 import { expect, test } from '@playwright/test'
 import { launchApp, type AppContext } from './launchApp'
 import { closeTitlePopupIfOpen } from './support/cdpPages'
@@ -17,13 +19,6 @@ import {
 import { getIpcInvocations } from './support/devHooks'
 import { waitForAppExit } from './support/electronHarness'
 import { byTestId, TID } from './support/testIds'
-
-interface PostHogEvent {
-  uuid: string
-  event: string
-  distinct_id: string
-  properties: Record<string, unknown>
-}
 
 type ExpectedEvent = readonly [event: string, properties: Record<string, unknown>]
 
@@ -74,46 +69,6 @@ const FIRST_USE_FUNNEL: readonly ExpectedEvent[] = [
   [FIRST_USE_STEP_VIEWED, { step: 'setup' }]
 ]
 
-async function startPostHogCollector() {
-  const events: PostHogEvent[] = []
-  const payloads: unknown[] = []
-  const errors: unknown[] = []
-  const server = createServer(async (request, response) => {
-    response.setHeader('Content-Type', 'application/json')
-    try {
-      if (request.method === 'POST' && request.url === '/batch/') {
-        const body = await buffer(request)
-        const json = request.headers['content-encoding'] === 'gzip' ? gunzipSync(body) : body
-        const payload = JSON.parse(json.toString()) as {
-          api_key: string
-          batch: PostHogEvent[]
-        }
-        expect(payload.api_key).toBe('phc_desktop_e2e')
-        payloads.push(payload)
-        events.push(...payload.batch)
-      }
-      response.end('{}')
-    } catch (error) {
-      errors.push(error)
-      response.writeHead(400).end('{}')
-    }
-  })
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject).listen(0, '127.0.0.1', resolve)
-  })
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('PostHog collector has no TCP port')
-  return {
-    port: address.port,
-    events,
-    payloads,
-    errors,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve()))
-  }
-}
-
-type Collector = Awaited<ReturnType<typeof startPostHogCollector>>
-
 async function launchWithCollector(settings: Parameters<typeof launchApp>[0]): Promise<AppContext> {
   return launchApp(settings, { stayOnHome: true })
 }
@@ -142,12 +97,7 @@ async function exerciseShellActions({ panel }: AppContext): Promise<void> {
 }
 
 async function capturedInMain(ctx: AppContext, event: string): Promise<number> {
-  return (
-    await getIpcInvocations(
-      ctx.app,
-      `telemetry:${event.replace('comfy.platform.', 'comfy.desktop.')}`
-    )
-  ).length
+  return (await getIpcInvocations(ctx.app, `telemetry:${event}`)).length
 }
 
 async function deleteSeededBuild(ctx: AppContext): Promise<void> {
@@ -167,12 +117,12 @@ async function sendCheckpoint(
 ): Promise<void> {
   await ctx.panel.evaluate(`(() => {
     const properties = { e2e_checkpoint: ${JSON.stringify(checkpoint)} }
-    window.api.captureTelemetry('comfy.desktop.sidebar.page_opened', {
+    window.api.captureTelemetry('comfy.platform.sidebar.page_opened', {
       ...properties,
       from_page: 'home',
       page: 'apps'
     })
-    window.api.captureTelemetry('comfy.desktop.first_use.consent_decision', properties)
+    window.api.captureTelemetry('comfy.platform.first_use.consent_decision', properties)
   })()`)
   await expect
     .poll(

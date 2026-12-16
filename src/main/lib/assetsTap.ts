@@ -7,7 +7,7 @@ import { createStreamLineBuffer, stripAnsi, stripLogLevelPrefix } from './stderr
 export const ASSETS_EVENT_LINE =
   /^\[assets-event\] ([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*)((?: [a-z_]+=[^ =]+)*)$/
 
-const EVENT_PREFIX = 'comfy.desktop.comfyui.assets.'
+const EVENT_PREFIX = 'comfy.platform.comfyui.assets.'
 
 export const ALLOWED_EVENTS: ReadonlySet<string> = new Set([
   'assets.enabled',

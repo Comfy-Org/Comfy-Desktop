@@ -104,8 +104,8 @@ function loadHostedWorkspace(entry: ComfyWindowEntry, url: URL, state: HomeState
     if (workspaces.get(entry) !== workspace) return
     stageStartupEvent(
       offline
-        ? 'comfy.desktop.workspace.built_in_offline'
-        : 'comfy.desktop.workspace.fallback_shown',
+        ? 'comfy.platform.workspace.built_in_offline'
+        : 'comfy.platform.workspace.fallback_shown',
       { launch_id: launchId }
     )
     console.warn('[hosted-workspace] Falling back to bundled Home:', reason)
@@ -224,10 +224,10 @@ function bridgeCaller(event: IpcMainInvokeEvent) {
     const allowlisted = Array.from(workspaces.values()).some(
       (workspace) => workspace.origin === event.senderFrame?.origin
     )
-    emit('comfy.desktop.workspace.bridge_refused', { allowlisted })
+    emit('comfy.platform.workspace.bridge_refused', { allowlisted })
     throw error
   }
-  emit('comfy.desktop.workspace.bridge_allowed', { allowlisted: true })
+  emit('comfy.platform.workspace.bridge_allowed', { allowlisted: true })
   return caller
 }
 
