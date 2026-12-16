@@ -207,7 +207,6 @@ jobs:
       contents: read
       pull-requests: read
     secrets:
-      reviewer_key: ${{ secrets.DESKTOP_REVIEWER_PRIVATE_KEY }}
       bot_key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
     with:
       number: ${{ needs.pin.outputs.number }}

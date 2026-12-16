@@ -29,8 +29,6 @@ on:
       notes:
         type: string
     secrets:
-      reviewer_key:
-        required: false
       bot_key:
         required: true
 
@@ -52,6 +50,7 @@ jobs:
   merge:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    environment: desktop-reviewer
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -70,7 +69,7 @@ jobs:
         id: reviewer
         with:
           app-id: ${{ vars.DESKTOP_REVIEWER_APP_ID }}
-          private-key: ${{ secrets.reviewer_key }}
+          private-key: ${{ secrets.DESKTOP_REVIEWER_PRIVATE_KEY }}
           permission-pull-requests: write
       - name: Verify and merge the generated PR
         env:
