@@ -184,6 +184,14 @@ in the US region with “staging” in its name. Provide `POSTHOG_STAGING_PROJEC
 and `POSTHOG_PERSONAL_API_KEY` through your secret manager. The runner needs
 permission to read that project and query events. It passes the project's
 ingestion token to Desktop and removes the personal key from the app environment.
+Before launching, the runner checks the SHA-256 fingerprint of the staging
+project ID and ingestion token. When that token rotates, verify the project
+independently and update `stagingProjectFingerprint` in
+[`isolatedElectron.ts`](e2e/support/isolatedElectron.ts) using the UTF-8 string
+`<project ID>:<ingestion token>` without a trailing newline. Never commit the token.
+The smoke profile uses staging service URLs and blocks external Chromium
+hostnames, including Datadog RUM. The main process sends events to staging
+PostHog through the Node SDK.
 
 ```bash
 pnpm run build:unpack

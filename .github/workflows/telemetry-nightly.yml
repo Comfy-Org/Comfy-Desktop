@@ -11,6 +11,7 @@ on:
       - .github/workflows/build-release.yml
       - e2e/telemetry.live.ts
       - e2e/support/livePostHog.ts
+      - e2e/support/isolatedElectron.ts
       - e2e/playwright.telemetry.config.ts
 
 permissions:

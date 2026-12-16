@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { FakeCloud } from './fakeCloud'
-import { isolatedElectronLaunch } from './isolatedElectron'
+import { isolatedElectronLaunch, stagingTelemetryLaunch } from './isolatedElectron'
 
 it.each([
   ['packaged', ['--user-data-dir=/tmp/profile']],
@@ -30,4 +30,9 @@ it('keeps deployment discovery on the same fake server as Cloud and Builder', as
     vi.unstubAllEnvs()
     await cloud.stop()
   }
+})
+
+it('refuses an unrelated project even if its name contains staging', () => {
+  const project = { id: 42, name: 'Production staging copy', api_token: 'phc_untrusted' }
+  expect(() => stagingTelemetryLaunch('home', project)).toThrow(/staging/i)
 })
