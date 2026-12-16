@@ -38,10 +38,7 @@ function isProducer(callee, source) {
 }
 
 function isImportedProducer(callee, source) {
-  const variable = source
-    .getScope(callee)
-    .references.find((ref) => ref.identifier === callee)?.resolved
-  const definition = variable?.defs[0]
+  const definition = findBinding(source, callee, callee.name)
   return (
     definition?.type === 'ImportBinding' &&
     definition.parent.source.value.endsWith('/telemetry') &&
@@ -59,10 +56,10 @@ function isNonEvent(parent, value) {
   return parent.type === 'CallExpression' && parent.callee.name === 'useLocalStorage'
 }
 
-function eventsBinding(source, node) {
+function findBinding(source, node, name) {
   const binding = source.getScope(node)
   for (let scope = binding; scope; scope = scope.upper) {
-    const variable = scope.set.get('EVENTS')
+    const variable = scope.set.get(name)
     if (!variable) continue
     return variable.defs[0]
   }
@@ -70,16 +67,18 @@ function eventsBinding(source, node) {
 
 function isRegistryImport(definition) {
   return (
-    definition.parent?.source?.value === registry &&
+    definition.type === 'ImportBinding' &&
+    definition.node.type === 'ImportSpecifier' &&
+    definition.parent.source.value === registry &&
     definition.parent.importKind !== 'type' &&
     definition.node.importKind !== 'type' &&
-    definition.node.imported?.name === 'EVENTS'
+    definition.node.imported.name === 'EVENTS'
   )
 }
 
 function fixName(source, node, key) {
   if (node.parent.type === 'TSLiteralType' || node.parent.key === node) return null
-  const definition = eventsBinding(source, node)
+  const definition = findBinding(source, node, 'EVENTS')
   if (definition) {
     if (!isRegistryImport(definition)) return null
     return (fixer) => fixer.replaceText(node, key)

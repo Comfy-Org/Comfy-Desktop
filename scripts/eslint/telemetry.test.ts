@@ -31,6 +31,7 @@ describe('authoring shared telemetry', () => {
     "telemetry.capture('apps.bad_name')",
     "const prefix = 'comfy.platform.'",
     "telemetry.capture('comfy.platform.')",
+    "captureTelemetry('comfy.platform.')",
     "event.startsWith('comfy.desktop.')",
     "emitTelemetryAction('comfy.platfrom.apps.opened')",
     "import { emit as send } from './lib/telemetry'; send('app_opened')",
@@ -84,6 +85,7 @@ describe('safe telemetry fixes', () => {
     "bus.emit('ready', { client: 'local' })",
     "telemetry.flush('ready')",
     "getBus()('ready')",
+    "import { emit as send } from './telemetry'; function f(send: Function) { send('ready') }",
     "import send from './telemetry'; send('ready')",
     "telemetry.capture(EVENTS.APPS.APP_OPENED, { ...props, app_id: 'a' })"
   ])('preserves %s', (input) => {
