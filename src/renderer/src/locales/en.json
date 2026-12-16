@@ -221,7 +221,9 @@
     "external": "This is not a Comfy address.",
     "description": "Draft from {source}",
     "badge": "Draft",
-    "badgeDescription": "Not published. From {source}."
+    "badgeDescription": "Not published. From {source}.",
+    "devCopyStopped": "The development copy of Comfy Desktop isn’t running",
+    "startDevCopy": "Start Desktop with pnpm run dev in the folder below, then open the draft link again.\n\n{path}"
   },
   "snapshots": {
     "noneToExport": "There are no snapshots to export. Start the build to create one.",

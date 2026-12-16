@@ -146,7 +146,7 @@ import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/a
 import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
-import { openDraftLink } from './apps/draftLinks'
+import { devCopyNotRunningPrompt, openDraftLink } from './apps/draftLinks'
 import {
   DEV_SERVER_START_DATA,
   devCopyLockDir,
@@ -1097,15 +1097,15 @@ function registerDraftLinkScheme({ registration, desktopEntry }: DraftLinkStartu
   }
 }
 
+function startupLocale(): string | undefined {
+  return (settings.get('language') as string | undefined) || app.getLocale().split('-')[0]
+}
+
 async function explainDevCopyNotRunning(): Promise<void> {
   app.releaseSingleInstanceLock()
   await app.whenReady()
-  await dialog.showMessageBox({
-    type: 'info',
-    buttons: ['OK'],
-    message: 'Comfy Desktop is not running from source',
-    detail: `This link opens the development copy in ${app.getAppPath()}. Start it there with pnpm run dev, then open the link again.`
-  })
+  i18n.init(startupLocale())
+  await dialog.showMessageBox(devCopyNotRunningPrompt(app.getAppPath()))
   app.quit()
 }
 
@@ -1196,7 +1196,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     const previousRun = beginRun({ appVersion: APP_VERSION })
     pruneCrashDumps()
 
-    const locale = (settings.get('language') as string | undefined) || app.getLocale().split('-')[0]
+    const locale = startupLocale()
     i18n.init(locale)
 
     installTranslatedAppMenu()
