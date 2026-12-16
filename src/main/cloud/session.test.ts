@@ -2805,6 +2805,30 @@ describe('CloudSession at quit and after resume', () => {
     expect(refresh).toHaveBeenCalledTimes(2)
     expect(vaultOnDisk().grant).toEqual(fresh)
   })
+
+  it('refreshes the grant a sign-in stored during sleep, not the one whose retry was waiting', async () => {
+    const replaced = grantOn('w1', { expiresAt: PAST })
+    saveGrant(replaced)
+    mocked(refresh).mockRejectedValueOnce(refreshFailure('network'))
+    const session = new CloudSession()
+    await session.getAccessToken()
+    const signedIn = grantOn('w1', { revision: '-new', expiresAt: FUTURE })
+    mocked(signIn).mockResolvedValue(signedInResult(signedIn))
+    await session.login()
+    const stale = { ...signedIn, expiresAt: PAST }
+    saveGrant(stale)
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    mocked(refresh).mockResolvedValueOnce(fresh)
+
+    session.refreshAfterResume()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(mocked(refresh).mock.calls.map(([token]) => token)).toEqual([
+      replaced.refreshToken,
+      stale.refreshToken
+    ])
+    expect(vaultOnDisk().grant).toEqual(fresh)
+  })
 })
 
 describe('CloudSession keeps a rotation it could not write to disk', () => {

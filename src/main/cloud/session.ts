@@ -513,13 +513,12 @@ export class CloudSession {
   }
 
   refreshAfterResume(): void {
-    const waiting = [...this.refreshing.values()]
-    if (waiting.length > 0) {
-      for (const flight of waiting) this.retryNow(flight, false)
-      return
-    }
     const grant = loadGrant()
-    if (grant?.refreshToken && !isFresh(grant)) void this.refreshGrant(grant)
+    const refreshToken = grant?.refreshToken
+    if (!grant || !refreshToken) return
+    const flight = this.refreshing.get(refreshToken)
+    if (flight) this.retryNow(flight, false)
+    else if (!isFresh(grant)) void this.refreshGrant(grant)
   }
 
   private retryNow(flight: RefreshFlight, untilSettled: boolean): void {
