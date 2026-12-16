@@ -433,12 +433,20 @@ describe('comfyPreload auth bridge', () => {
 
     expect(mocks.invoke.mock.calls).toEqual([
       ['desktop2-auth:get-state'],
-      ['desktop2-auth:get-workspace-token', 'ws-1'],
+      ['desktop2-auth:get-workspace-token', 'ws-1', undefined],
       ['desktop2-auth:get-partner-node-token', 'ws-1'],
       ['desktop2-auth:request-sign-in'],
       ['desktop2-auth:sign-out'],
       ['desktop2-auth:switch-workspace', 'ws-2']
     ])
+  })
+
+  it('passes the refused workspace token so Desktop mints a new one', async () => {
+    await hostedBridge().Auth.getWorkspaceToken('ws-1', { rejectedToken: 'refused' })
+
+    expect(mocks.invoke).toHaveBeenCalledWith('desktop2-auth:get-workspace-token', 'ws-1', {
+      rejectedToken: 'refused'
+    })
   })
 
   it('asks Desktop for a billing handoff with the workspace, receiver, intent and amount in order', async () => {
