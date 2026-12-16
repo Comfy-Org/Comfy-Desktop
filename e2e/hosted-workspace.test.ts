@@ -35,33 +35,31 @@ async function serve(
   }
 }
 
-async function launchHostedWorkspace(
+function launchHostedWorkspace(
   url: string,
-  enabled = true,
-  profileDir?: string,
-  resetHostedWorkspaceCache = false
+  options: {
+    enabled?: boolean
+    profileDir?: string
+    resetHostedWorkspaceCache?: boolean
+    cloud?: FakeCloud
+  } = {}
 ) {
-  const previous = process.env['COMFY_WORKSPACE_URL']
-  const previousOptIn = process.env['COMFY_HOSTED_WORKSPACE']
-  process.env['COMFY_HOSTED_WORKSPACE'] = enabled ? '1' : '0'
-  process.env['COMFY_WORKSPACE_URL'] = url
-  try {
-    return await launchLauncherApp({
-      userDataDir: profileDir && path.join(profileDir, 'user-data'),
-      profileDir,
-      resetHostedWorkspaceCache,
-      settings: { firstUseCompleted: true, startPage: 'home' },
-      installations: [
-        { id: 'local-build', name: 'Local build', sourceId: 'standalone' },
-        { id: 'remote-build', name: 'Remote build', sourceId: 'remote' }
-      ]
-    })
-  } finally {
-    if (previousOptIn === undefined) delete process.env['COMFY_HOSTED_WORKSPACE']
-    else process.env['COMFY_HOSTED_WORKSPACE'] = previousOptIn
-    if (previous === undefined) delete process.env['COMFY_WORKSPACE_URL']
-    else process.env['COMFY_WORKSPACE_URL'] = previous
-  }
+  const { enabled = true, profileDir, resetHostedWorkspaceCache, cloud } = options
+  return launchLauncherApp({
+    userDataDir: profileDir && path.join(profileDir, 'user-data'),
+    profileDir,
+    resetHostedWorkspaceCache,
+    extraEnv: {
+      ...cloud?.electronEnv(),
+      COMFY_HOSTED_WORKSPACE: enabled ? '1' : '0',
+      COMFY_WORKSPACE_URL: url
+    },
+    settings: { firstUseCompleted: true, startPage: 'home' },
+    installations: [
+      { id: 'local-build', name: 'Local build', sourceId: 'standalone' },
+      { id: 'remote-build', name: 'Remote build', sourceId: 'remote' }
+    ]
+  })
 }
 
 function visiblePanel(app: ElectronApplication, hostedUrl: string): Promise<string | undefined> {
@@ -87,7 +85,7 @@ async function relaunchWithoutDebugger(
   executable: string,
   profile: string,
   url: string,
-  proxy?: string
+  { proxy, cloud }: { proxy?: string; cloud?: FakeCloud }
 ) {
   const result = path.join(profile, 'offline-home.json')
   const args = [
@@ -97,12 +95,17 @@ async function relaunchWithoutDebugger(
     '--user-data-dir=' + path.join(profile, 'user-data')
   ]
   if (proxy) args.push('--proxy-server=' + proxy, '--proxy-bypass-list=<-loopback>')
-  const { env, args: launchArgs } = buildTestLaunch(profile, args, {
-    firstUseCompleted: true,
-    startPage: 'home'
+  const { env, args: launchArgs } = buildTestLaunch(profile, args, test.info().project.name, {
+    settings: { firstUseCompleted: true, startPage: 'home' },
+    extraEnv: {
+      ...cloud?.electronEnv(),
+      COMFY_HOSTED_WORKSPACE: '1',
+      COMFY_WORKSPACE_URL: url,
+      E2E_HOME_RESULT: result
+    }
   })
   await promisify(execFile)(executable, launchArgs, {
-    env: { ...env, COMFY_HOSTED_WORKSPACE: '1', COMFY_WORKSPACE_URL: url, E2E_HOME_RESULT: result },
+    env,
     timeout: 15000
   })
   const observed: unknown = JSON.parse(await readFile(result, 'utf8'))
@@ -118,7 +121,7 @@ test('Home stays bundled and makes no Workspace request when disabled @macos @wi
   })
   try {
     const url = server.origin + '/'
-    const { application, cleanup } = await launchHostedWorkspace(url, false)
+    const { application, cleanup } = await launchHostedWorkspace(url, { enabled: false })
     try {
       const native = new WebContentsPage(application, 'panel.html')
       await native.waitForVisible('[data-testid="home-view"]')
@@ -514,10 +517,7 @@ test('signed-in Home restores its worker cache across launches and resets to bun
   const server = await serveOfflineHome()
   const url = server.origin + '/'
   await cloud.start()
-  const previous = process.env['COMFY_CLOUD_ISSUER']
-  const previousBuilder = process.env['COMFY_BUILDER_BASE_URL']
-  process.env['COMFY_BUILDER_BASE_URL'] = cloud.url
-  process.env['COMFY_CLOUD_ISSUER'] = cloud.url
+  const launchOptions = { profileDir: profile, cloud }
   let running: Awaited<ReturnType<typeof launchHostedWorkspace>> | undefined
   let stopBrowser: (() => Promise<void>) | undefined
   async function quit() {
@@ -527,7 +527,7 @@ test('signed-in Home restores its worker cache across launches and resets to bun
     running = undefined
   }
   try {
-    running = await launchHostedWorkspace(url, true, profile)
+    running = await launchHostedWorkspace(url, launchOptions)
     const app = running.application
     const page = new WebContentsPage(app, url)
     const native = new WebContentsPage(app, 'panel.html')
@@ -557,10 +557,13 @@ test('signed-in Home restores its worker cache across launches and resets to bun
     await quit()
     await server.close()
 
-    const cached = await relaunchWithoutDebugger(executable, profile, url)
+    const cached = await relaunchWithoutDebugger(executable, profile, url, { cloud })
     expect(cached).toMatchObject({ cachedHome: true })
 
-    running = await launchHostedWorkspace(url, true, profile, true)
+    running = await launchHostedWorkspace(url, {
+      ...launchOptions,
+      resetHostedWorkspaceCache: true
+    })
     const fallback = new WebContentsPage(running.application, 'panel.html')
     await fallback.waitForVisible('[data-testid="home-view"]')
     expect(
@@ -586,7 +589,7 @@ test('signed-in Home restores its worker cache across launches and resets to bun
       Number(new URL(url).port)
     )
     try {
-      running = await launchHostedWorkspace(url, true, profile)
+      running = await launchHostedWorkspace(url, launchOptions)
       const fresh = new WebContentsPage(running.application, url)
       await expect.poll(() => visiblePanel(running!.application, url)).toBe(url)
       expect(await fresh.textOf('main')).toBe('Fresh Home')
@@ -598,10 +601,6 @@ test('signed-in Home restores its worker cache across launches and resets to bun
       await inspect.close()
     }
   } finally {
-    if (previousBuilder === undefined) delete process.env['COMFY_BUILDER_BASE_URL']
-    else process.env['COMFY_BUILDER_BASE_URL'] = previousBuilder
-    if (previous === undefined) delete process.env['COMFY_CLOUD_ISSUER']
-    else process.env['COMFY_CLOUD_ISSUER'] = previous
     await quit()
     await server.close().catch(() => {})
     await cloud.stop()
@@ -627,7 +626,7 @@ test('deploy restores hosted Home through a hanging proxy @macos @windows', asyn
     })
     const address = proxy.address()
     if (!address || typeof address === 'string') throw new Error('Proxy failed to bind')
-    running = await launchHostedWorkspace(url, true, profile)
+    running = await launchHostedWorkspace(url, { profileDir: profile })
     await expect
       .poll(() => visiblePanel(running!.application, url), {
         message: 'Hosted page signals readiness online'
@@ -661,7 +660,7 @@ test('deploy restores hosted Home through a hanging proxy @macos @windows', asyn
     await running.cleanup()
     running = undefined
     const proxyAddress = '127.0.0.1:' + address.port
-    const offline = await relaunchWithoutDebugger(executable, profile, url, proxyAddress)
+    const offline = await relaunchWithoutDebugger(executable, profile, url, { proxy: proxyAddress })
     expect(offline).toMatchObject({ proxy: 'PROXY ' + proxyAddress })
   } finally {
     await running?.cleanup()

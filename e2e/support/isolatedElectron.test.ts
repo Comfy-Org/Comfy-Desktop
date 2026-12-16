@@ -1,5 +1,4 @@
-import { expect, it, vi } from 'vitest'
-import { FakeCloud } from './fakeCloud'
+import { expect, it } from 'vitest'
 import { isolatedElectronLaunch } from './isolatedElectron'
 
 it.each([
@@ -13,21 +12,4 @@ it.each([
 
 it.each(['win32', 'linux'] as const)('leaves %s launch arguments alone', (platform) => {
   expect(isolatedElectronLaunch('home', ['.'], platform).args).toEqual(['.'])
-})
-
-it('keeps deployment discovery on the same fake server as Cloud and Builder', async () => {
-  const cloud = new FakeCloud()
-  await cloud.start()
-  try {
-    vi.stubEnv('COMFY_CLOUD_ISSUER', cloud.url)
-    vi.stubEnv('COMFY_BUILDER_BASE_URL', cloud.url)
-    vi.stubEnv('COMFY_DEPLOY_BASE_URL', undefined)
-    const { env } = isolatedElectronLaunch('home', [])
-    expect(env.COMFY_DEPLOY_BASE_URL).toBe(cloud.url)
-    const response = await fetch(`${env.COMFY_DEPLOY_BASE_URL}/v1/deployments?limit=50`)
-    expect(await response.json()).toEqual({ deployments: [] })
-  } finally {
-    vi.unstubAllEnvs()
-    await cloud.stop()
-  }
 })

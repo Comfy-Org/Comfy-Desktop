@@ -418,15 +418,36 @@ describe('createHardwareTap', () => {
     })
   })
 
-  it('does not promote a cpu device to gpu person properties', () => {
-    const tap = createHardwareTap({ installationId: 'inst-1' })
+  it('does not attribute a CPU run to the system GPU', () => {
+    const tap = createHardwareTap({ installationId: 'inst-1', systemGpuModel: 'NVIDIA RTX 4080' })
     tap.ingest('Device: cpu\n', 'stdout')
     tap.flushSummary()
+    expect(tap.getFailureGpuContext()).toEqual({ device_type: 'cpu' })
     expect(personProps).toHaveLength(0)
     const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel).toHaveLength(1)
     expect(accel[0]!.ctx).toMatchObject({ device_type: 'cpu', gpu_model: null })
   })
+
+  it('keeps the machine model separate when MPS reports no model', () => {
+    const tap = createHardwareTap({ installationId: 'inst-1', systemGpuModel: 'Apple M4 Pro' })
+    tap.ingest('Device: mps\n', 'stdout')
+    expect(tap.getFailureGpuContext()).toMatchObject({
+      device_type: 'mps',
+      gpu_model: null,
+      system_gpu_model: 'Apple M4 Pro'
+    })
+  })
+
+  it.each(['/private/user/models', 'a'.repeat(129)])(
+    'keeps paths and oversized device names out of failure events (%#)',
+    (name) => {
+      const tap = createHardwareTap({ installationId: 'inst-1', systemGpuModel: name })
+      tap.ingest(`Device: cuda:0 ${name}\n`, 'stderr')
+      expect(tap.getFailureGpuContext().gpu_model).toBeNull()
+      expect(tap.getFailureGpuContext()).not.toHaveProperty('system_gpu_model')
+    }
+  )
 
   it('recovers the DirectML GPU name from the separate "Using directml" line', () => {
     const tap = createHardwareTap({ installationId: 'inst-1' })
@@ -437,6 +458,10 @@ describe('createHardwareTap', () => {
     const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel).toHaveLength(1)
     expect(accel[0]!.ctx).toMatchObject({
+      device_type: 'privateuseone',
+      gpu_model: 'AMD Radeon RX 6800'
+    })
+    expect(tap.getFailureGpuContext()).toMatchObject({
       device_type: 'privateuseone',
       gpu_model: 'AMD Radeon RX 6800'
     })

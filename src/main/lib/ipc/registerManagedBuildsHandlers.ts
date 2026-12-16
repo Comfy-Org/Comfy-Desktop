@@ -4,7 +4,6 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { isPanelSender } from '../../host/registry'
 import { openExternalUrl } from '../openExternal'
 import { openCloudDeployment } from '../../apps/openInComfy'
-import { isManagedBuildsEnabled } from '../managedBuildsFlag'
 import { CLOUD_WEB_BASE_URL, PLATFORM_WEB_BASE_URL } from '../../devplatform/config'
 import { getBuilderClient, getCloudSession, getDeployClient } from '../../devplatform/session'
 import { listCloudBuilds } from '../../devplatform/cloudBuilds'
@@ -150,7 +149,6 @@ export function registerManagedBuildsHandlers(): void {
     MANAGED_BUILDS_CHANNELS.listCloudBuilds,
     async (event): Promise<DevPlatformCloudBuild[]> => {
       if (!isTopFramePanel(event)) return []
-      if (!(await isManagedBuildsEnabled())) return []
       const stillCurrent = currentWorkspaceSession()
       if (!stillCurrent) return []
       let rows: DevPlatformCloudBuild[]
@@ -166,7 +164,6 @@ export function registerManagedBuildsHandlers(): void {
 
   ipcMain.handle(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds, async (event): Promise<boolean> => {
     if (!isTopFramePanel(event)) return false
-    if (!(await isManagedBuildsEnabled())) return false
     const stillCurrent = currentWorkspaceSession()
     if (!stillCurrent) return false
     try {
@@ -183,7 +180,6 @@ export function registerManagedBuildsHandlers(): void {
     MANAGED_BUILDS_CHANNELS.runCloudBuildAction,
     async (event, deploymentId: unknown, action: unknown): Promise<CloudBuildActionResult> => {
       if (!isTopFramePanel(event)) return { ok: false, message: 'Not allowed.' }
-      if (!(await isManagedBuildsEnabled())) return { ok: false, message: 'Not available.' }
       if (!isOpaqueId(deploymentId) || !CLOUD_BUILD_ACTIONS.has(action as CloudBuildAction)) {
         return { ok: false, message: 'Unknown Cloud build.' }
       }
@@ -201,7 +197,7 @@ export function registerManagedBuildsHandlers(): void {
   ipcMain.handle(
     MANAGED_BUILDS_CHANNELS.openOnPlatform,
     async (event, target: unknown): Promise<void> => {
-      if (!isTopFramePanel(event) || !(await isManagedBuildsEnabled())) return
+      if (!isTopFramePanel(event)) return
       const parsed = parsePlatformTarget(target)
       const workspaceId = signedInWorkspaceId()
       if (!parsed || !workspaceId) return
@@ -213,7 +209,6 @@ export function registerManagedBuildsHandlers(): void {
     MANAGED_BUILDS_CHANNELS.openCloudBuild,
     async (event, deploymentId: unknown, title: unknown): Promise<void> => {
       if (!isTopFramePanel(event) || !isOpaqueId(deploymentId)) return
-      if (!(await isManagedBuildsEnabled())) return
       const workspaceId = signedInWorkspaceId()
       if (!workspaceId) return
       if (await openCloudDeployment(workspaceId, deploymentId, windowTitleOf(title))) return
@@ -225,7 +220,6 @@ export function registerManagedBuildsHandlers(): void {
     MANAGED_BUILDS_CHANNELS.cloudBuildLink,
     async (event, deploymentId: unknown): Promise<string | null> => {
       if (!isTopFramePanel(event) || !isOpaqueId(deploymentId)) return null
-      if (!(await isManagedBuildsEnabled())) return null
       const workspaceId = signedInWorkspaceId()
       return workspaceId ? cloudBuildUrl(workspaceId, deploymentId) : null
     }
@@ -235,7 +229,6 @@ export function registerManagedBuildsHandlers(): void {
     MANAGED_BUILDS_CHANNELS.cloudBuildDetails,
     async (event, deploymentId: unknown): Promise<DevPlatformCloudBuildDetails | null> => {
       if (!isTopFramePanel(event) || !isOpaqueId(deploymentId)) return null
-      if (!(await isManagedBuildsEnabled())) return null
       const stillCurrent = currentWorkspaceSession()
       if (!stillCurrent) return null
       try {
@@ -257,7 +250,6 @@ export function registerManagedBuildsHandlers(): void {
     MANAGED_BUILDS_CHANNELS.cloudBuildContents,
     async (event, deploymentId: unknown): Promise<DevPlatformCloudBuildContents | null> => {
       if (!isTopFramePanel(event) || !isOpaqueId(deploymentId)) return null
-      if (!(await isManagedBuildsEnabled())) return null
       const stillCurrent = currentWorkspaceSession()
       if (!stillCurrent) return null
       try {
@@ -277,7 +269,6 @@ export function registerManagedBuildsHandlers(): void {
     MANAGED_BUILDS_CHANNELS.updateCloudBuild,
     async (event, deploymentId: unknown, releaseId: unknown): Promise<CloudBuildActionResult> => {
       if (!isTopFramePanel(event)) return { ok: false, message: 'Not allowed.' }
-      if (!(await isManagedBuildsEnabled())) return { ok: false, message: 'Not available.' }
       if (!isOpaqueId(deploymentId) || !isOpaqueId(releaseId)) {
         return { ok: false, message: 'Unknown Cloud build.' }
       }

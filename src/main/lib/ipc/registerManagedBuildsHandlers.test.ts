@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   subject: 'user-1',
   handlers: new Map<string, Handler>(),
   isPanel: true,
-  enabled: true,
   signedIn: true,
   role: 'owner' as string | undefined,
   openExternalUrl: vi.fn(async (_url: string) => {}),
@@ -35,7 +34,6 @@ vi.mock('electron', () => ({
 vi.mock('../../host/registry', () => ({ isPanelSender: () => mocks.isPanel }))
 vi.mock('../openExternal', () => ({ openExternalUrl: mocks.openExternalUrl }))
 vi.mock('../../apps/openInComfy', () => ({ openCloudDeployment: mocks.openCloudDeployment }))
-vi.mock('../managedBuildsFlag', () => ({ isManagedBuildsEnabled: () => mocks.enabled }))
 vi.mock('../../devplatform/config', () => ({
   CLOUD_WEB_BASE_URL: 'https://cloud.comfy.org',
   PLATFORM_WEB_BASE_URL: 'https://platform.comfy.org'
@@ -86,7 +84,6 @@ beforeEach(() => {
   mocks.workspaceId = 'ws-1'
   mocks.authGeneration = 1
   mocks.subject = 'user-1'
-  mocks.enabled = true
   mocks.signedIn = true
   mocks.role = 'owner'
   registerManagedBuildsHandlers()
@@ -110,13 +107,10 @@ describe('managed builds URLs', () => {
 })
 
 describe('registerManagedBuildsHandlers', () => {
-  it('lists Cloud builds only when the flag is on and the user is signed in', async () => {
+  it('lists Cloud builds only when the user is signed in', async () => {
     await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([
       { deploymentId: 'd1' }
     ])
-    mocks.enabled = false
-    await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([])
-    mocks.enabled = true
     mocks.signedIn = false
     await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([])
     expect(mocks.listCloudBuilds).toHaveBeenCalledTimes(1)
@@ -227,10 +221,6 @@ describe('registerManagedBuildsHandlers', () => {
       call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')
     ).resolves.toMatchObject({ ok: false })
     mocks.isPanel = true
-    mocks.enabled = false
-    await expect(
-      call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')
-    ).resolves.toMatchObject({ ok: false })
     expect(mocks.stopDeployment).not.toHaveBeenCalled()
   })
 
@@ -266,15 +256,12 @@ describe('registerManagedBuildsHandlers', () => {
     expect(mocks.openExternalUrl).not.toHaveBeenCalled()
   })
 
-  it('answers only the top-frame panel and only while the flag is on', async () => {
+  it('answers only the top-frame panel', async () => {
     mocks.isPanel = false
     await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([])
     await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildLink, 'd1')).resolves.toBeNull()
-    mocks.isPanel = true
-    mocks.enabled = false
     await call(MANAGED_BUILDS_CHANNELS.openOnPlatform, { kind: 'build', buildId: 'b1' })
     await call(MANAGED_BUILDS_CHANNELS.openCloudBuild, 'd1')
-    await expect(call(MANAGED_BUILDS_CHANNELS.cloudBuildLink, 'd1')).resolves.toBeNull()
     expect(mocks.listCloudBuilds).not.toHaveBeenCalled()
     expect(mocks.openExternalUrl).not.toHaveBeenCalled()
   })
@@ -309,8 +296,6 @@ describe('registerManagedBuildsHandlers', () => {
     mocks.listBuilds.mockResolvedValueOnce([])
     await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
     mocks.listBuilds.mockRejectedValueOnce(new Error('offline'))
-    await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
-    mocks.enabled = false
     await expect(call(MANAGED_BUILDS_CHANNELS.hasWorkspaceBuilds)).resolves.toBe(false)
   })
 
