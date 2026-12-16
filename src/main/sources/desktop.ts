@@ -170,9 +170,9 @@ export const desktop: SourcePlugin = {
         await shell.openPath(installation.installPath)
         return { ok: true }
       }
-      return { ok: false, message: 'No install path.' }
+      return { ok: false, message: t('errors.missingInstallPath') }
     }
 
-    return { ok: false, message: `Action "${actionId}" not implemented.` }
+    return { ok: false, message: t('errors.actionUnavailable', { action: actionId }) }
   }
 }

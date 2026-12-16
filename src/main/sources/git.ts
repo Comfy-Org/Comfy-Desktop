@@ -338,7 +338,7 @@ export const gitSource: SourcePlugin = {
       return { ok: true, navigate: 'detail' }
     }
 
-    return { ok: false, message: `Action "${actionId}" not yet implemented.` }
+    return { ok: false, message: t('errors.actionUnavailable', { action: actionId }) }
   },
 
   async getFieldOptions(

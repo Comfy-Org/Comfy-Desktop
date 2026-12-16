@@ -30,15 +30,6 @@ vi.mock('electron', () => ({
   nativeTheme: { on: vi.fn(), shouldUseDarkColors: false }
 }))
 
-vi.mock('../../i18n', () => ({
-  t: (key: string, params?: Record<string, unknown>) =>
-    params ? `${key}:${JSON.stringify(params)}` : key,
-  init: vi.fn(async () => {}),
-  getMessages: () => ({}),
-  getLocale: () => 'en',
-  getAvailableLocales: () => []
-}))
-
 vi.mock('../../../settings', () => ({
   get: vi.fn((_key: string): unknown => undefined),
   set: vi.fn(async () => {}),
@@ -72,6 +63,8 @@ vi.mock('../../../lib/pip', () => ({
   installFilteredRequirements: vi.fn(async () => 0)
 }))
 
+import { init } from '../../i18n'
+import { formatDeleteStatus } from '../../delete'
 import { handleDelete } from './delete'
 import { saveInstallFailure } from '../../installFailureRecord'
 import { MARKER_FILE, sweepOrphanPartitions } from '../shared'
@@ -104,6 +97,7 @@ describe('handleDelete browser-partition cleanup', () => {
   let tmpRoot: string
 
   beforeEach(() => {
+    init('en')
     tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'delete-partition-'))
     h.userDataDir.value = path.join(tmpRoot, 'userData')
     fs.mkdirSync(h.userDataDir.value, { recursive: true })
@@ -114,6 +108,58 @@ describe('handleDelete browser-partition cleanup', () => {
 
   afterEach(() => {
     fs.rmSync(tmpRoot, { recursive: true, force: true })
+  })
+
+  it.each([
+    ['en', 'The folder’s marker doesn’t match this build.', 'Forget'],
+    ['zh', '文件夹标记与此构建不匹配', '忘记']
+  ])(
+    'preserves a folder owned by another build and explains how to forget it in %s',
+    async (locale, reason, forget) => {
+      init(locale)
+      const installPath = path.join(tmpRoot, 'different-build')
+      seedInstall(installPath, 'owner')
+      const inst: InstallationRecord = {
+        id: 'stale',
+        name: 'Old copy',
+        sourceId: 'standalone',
+        createdAt: new Date(0).toISOString(),
+        installPath,
+        status: 'installed'
+      }
+      const result = await invokeDelete(inst.id, inst)
+      expect(result.ok).toBe(false)
+      expect(result.message).toContain(reason)
+      expect(result.message).toContain(forget)
+      expect(fs.readFileSync(path.join(installPath, MARKER_FILE), 'utf8')).toBe('owner')
+    }
+  )
+
+  it('does not suggest Forget for a migrated build with a missing marker', async () => {
+    init('zh')
+    const inst: InstallationRecord = {
+      id: 'migrated',
+      name: 'Migrated',
+      sourceId: 'standalone',
+      createdAt: new Date(0).toISOString(),
+      installPath: tmpRoot,
+      adopted: true,
+      status: 'installed'
+    }
+    const result = await invokeDelete(inst.id, inst)
+    expect(result).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('请先检查迁移后的构建文件夹')
+    })
+    expect(result.message).not.toContain('忘记')
+    expect(fs.existsSync(tmpRoot)).toBe(true)
+  })
+
+  it('translates file counts and times without losing the unknown time estimate', () => {
+    const progress = { deleted: 3, total: 8, percent: 37.5, elapsedSecs: 5, etaSecs: -1 }
+    expect(formatDeleteStatus(progress)).toBe('Deleting… 3 / 8 · 5s elapsed · — remaining')
+    init('zh')
+    expect(formatDeleteStatus(progress)).toBe('正在删除… 3 / 8 · 已用时 5s · 剩余 —')
   })
 
   describe('deleting a failed fresh install', () => {
@@ -332,6 +378,7 @@ describe('sweepOrphanPartitions', () => {
   let tmpRoot: string
 
   beforeEach(() => {
+    init('en')
     tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-partition-'))
     h.userDataDir.value = path.join(tmpRoot, 'userData')
     fs.mkdirSync(path.join(h.userDataDir.value, 'Partitions'), { recursive: true })

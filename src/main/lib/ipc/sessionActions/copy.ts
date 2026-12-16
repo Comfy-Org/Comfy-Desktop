@@ -28,7 +28,7 @@ import { withAbortableSessionAction } from './withAbortable'
 export async function handleCopy(ctx: ActionContext): Promise<ActionResult> {
   const { event, installationId, inst, actionData } = ctx
   const name = actionData?.name as string | undefined
-  if (!name) return { ok: false, message: 'No name provided.' }
+  if (!name) return { ok: false, message: i18n.t('errors.nameRequired') }
   if (!inst.installPath || !fs.existsSync(inst.installPath)) {
     return { ok: false, message: i18n.t('errors.dirNotExist', { path: inst.installPath || '' }) }
   }
@@ -45,7 +45,7 @@ export async function handleCopy(ctx: ActionContext): Promise<ActionResult> {
 export async function handleCopyUpdate(ctx: ActionContext): Promise<ActionResult> {
   const { event, installationId, inst, actionData } = ctx
   const name = actionData?.name as string | undefined
-  if (!name) return { ok: false, message: 'No name provided.' }
+  if (!name) return { ok: false, message: i18n.t('errors.nameRequired') }
   if (!inst.installPath || !fs.existsSync(inst.installPath)) {
     return { ok: false, message: i18n.t('errors.dirNotExist', { path: inst.installPath || '' }) }
   }
@@ -115,8 +115,8 @@ export async function handleCopyChangePytorch(ctx: ActionContext): Promise<Actio
   const { event, installationId, inst, actionData } = ctx
   const name = actionData?.name as string | undefined
   const stackId = actionData?.stackId as string | undefined
-  if (!name) return { ok: false, message: 'No name provided.' }
-  if (!stackId) return { ok: false, message: 'No PyTorch stack specified.' }
+  if (!name) return { ok: false, message: i18n.t('errors.nameRequired') }
+  if (!stackId) return { ok: false, message: i18n.t('standalone.pytorchNoStack') }
   if (!inst.installPath || !fs.existsSync(inst.installPath)) {
     return { ok: false, message: i18n.t('errors.dirNotExist', { path: inst.installPath || '' }) }
   }
@@ -185,7 +185,7 @@ export async function handleReleaseUpdate(ctx: ActionContext): Promise<ActionRes
   const releaseSelection = actionData?.releaseSelection as Record<string, unknown> | undefined
   const variantSelection = actionData?.variantSelection as Record<string, unknown> | undefined
   if (!name || !releaseSelection || !variantSelection) {
-    return { ok: false, message: 'Missing required selections.' }
+    return { ok: false, message: i18n.t('errors.releaseSelections') }
   }
   if (!inst.installPath || !fs.existsSync(inst.installPath)) {
     return { ok: false, message: i18n.t('errors.dirNotExist', { path: inst.installPath || '' }) }
@@ -204,7 +204,7 @@ export async function handleReleaseUpdate(ctx: ActionContext): Promise<ActionRes
 
   const duplicate = await findDuplicatePath(destPath)
   if (duplicate) {
-    return { ok: false, message: `That directory is already used by "${duplicate.name}".` }
+    return { ok: false, message: i18n.t('errors.buildFolderInUse', { name: duplicate.name }) }
   }
 
   const sender = event.sender
@@ -291,7 +291,7 @@ export async function handleReleaseUpdate(ctx: ActionContext): Promise<ActionRes
           signal
         })
         if (migrateResult && !migrateResult.ok) {
-          migrateError = migrateResult.message || 'Unknown migration error'
+          migrateError = migrateResult.message || i18n.t('errors.migrationFailed')
         }
       } catch (migrateErr) {
         migrateError = (migrateErr as Error).message

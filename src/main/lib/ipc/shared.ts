@@ -833,7 +833,7 @@ export async function performCopy(
 
   const duplicate = await findDuplicatePath(destPath)
   if (duplicate) {
-    throw new Error(`That directory is already used by "${duplicate.name}".`)
+    throw new Error(i18n.t('errors.buildFolderInUse', { name: duplicate.name }))
   }
 
   try {
@@ -849,7 +849,13 @@ export async function performCopy(
           const eta = etaSecs >= 0 ? formatTime(etaSecs) : '—'
           sendProgress('copy', {
             percent,
-            status: `${i18n.t('actions.copyingFiles')}  ${copied} / ${total}  ·  ${elapsed} elapsed  ·  ${eta} remaining`
+            status: i18n.t('progress.fileOperation', {
+              action: i18n.t('actions.copyingFiles'),
+              current: copied,
+              total,
+              elapsed,
+              eta
+            })
           })
         },
         { signal }

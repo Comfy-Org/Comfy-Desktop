@@ -27,10 +27,32 @@ vi.mock('fs', async () => {
   return { ...actual, default: { ...actual, existsSync: vi.fn(() => true) } }
 })
 
-import { isUpdateAvailable, set, enrichCommitsAhead, onEnriched, get } from './release-cache'
+import { init } from './i18n'
+import {
+  checkForUpdate,
+  isUpdateAvailable,
+  set,
+  enrichCommitsAhead,
+  onEnriched,
+  get
+} from './release-cache'
 import type { ReleaseCacheEntry } from './release-cache'
 import * as gitMock from './git'
 import * as releasesMock from './comfyui-releases'
+
+it.each([
+  ['en', 'Desktop couldn’t get releases from GitHub. Check your connection and try again.'],
+  ['zh', 'Desktop 无法从 GitHub 获取发行版。请检查网络连接后重试。']
+])('explains a failed release lookup in %s', async (locale, message) => {
+  init(locale)
+  vi.mocked(releasesMock.fetchLatestRelease).mockResolvedValueOnce(null)
+  const update = vi.fn()
+  await expect(checkForUpdate('offline', 'stable', {}, update)).resolves.toEqual({
+    ok: false,
+    message
+  })
+  expect(update).not.toHaveBeenCalled()
+})
 
 describe('isUpdateAvailable', () => {
   it('reports no update while the first install is still running', () => {

@@ -131,7 +131,23 @@
     "nvidiaDriverTooOldUpdateOrSwitch": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请将驱动更新到 {version} 或更高版本，或在“更新”标签页中将 PyTorch 切换为 {series}。",
     "missingBuild": "找不到此构建。请从构建列表中重新选择。",
     "fileDialogUnavailable": "Desktop 无法打开文件对话框。请重新打开窗口后重试。",
-    "directoryInUse": "“{name}”已在使用此文件夹。请选择其他文件夹。"
+    "directoryInUse": "“{name}”已在使用此文件夹。请选择其他文件夹。",
+    "actionUnavailable": "此构建不支持“{action}”。请选择其他操作。",
+    "selectChannel": "请选择更新通道。",
+    "folderWrite": "Desktop 无法写入此文件夹。请检查其权限或选择其他文件夹。\n\n{detail}",
+    "fetchReleases": "Desktop 无法从 GitHub 获取发行版。请检查网络连接后重试。",
+    "failedInstallChanged": "Desktop 无法验证安装失败的构建。未删除任何文件。",
+    "releaseSelections": "请选择发行版和变体，然后输入新构建的名称。",
+    "missingInstallPath": "Desktop 没有此构建的文件夹记录。请在文件管理器中查看其位置。",
+    "markerMismatch": "文件夹标记与此构建不匹配，已保留原有文件。",
+    "markerMissing": "Desktop 无法确认此文件夹是否由它创建，已保留原有文件。",
+    "folderMissing": "此文件夹不存在。请选择已有的文件夹。",
+    "folderRemoving": "正在移除此文件夹。请选择其他文件夹。",
+    "cannotInstallSource": "Desktop 无法从此来源安装。请选择其他来源。",
+    "buildFolderInUse": "“{name}”已在使用此文件夹。请更改构建名称后重试。",
+    "keepBuildFiles": "使用“{forget}”可从列表中移除此构建并保留文件。",
+    "checkMigratedFolder": "请先检查迁移后的构建文件夹，再重试。",
+    "migrationFailed": "Desktop 无法迁移此构建。请查看日志后重试。"
   },
   "newInstall": {
     "legacyGpuCpu": "{model} 不支持 GPU 加速，因此推荐使用 CPU 版本。",
@@ -226,8 +242,7 @@
     "unsupportedVersion": "不支持快照版本 {version}。请选择其他文件。",
     "emptyExport": "文件中没有快照。请选择其他文件。",
     "invalidEntry": "索引为 {index} 的快照无效。请选择其他文件。",
-    "inconsistentVersion": "索引为 {index} 的快照版本高于导出文件版本。请选择其他文件。",
-    "folderInUse": "“{name}”已在使用此文件夹。请更改构建名称后重试。"
+    "inconsistentVersion": "索引为 {index} 的快照版本高于导出文件版本。请选择其他文件。"
   },
   "performanceTest": {
     "invalidImage": "PNG 无效或过大。请重新导出。",
@@ -270,5 +285,14 @@
       "deploymentMissing": "此部署已不存在。",
       "cloudStatus": "Comfy Cloud 无法完成此请求（HTTP {status}）。请先在“构建”中检查部署状态，再决定是否重试。"
     }
+  },
+  "desktop": {
+    "adoptCloneFailed": "Git 无法下载 ComfyUI 源代码。请检查网络连接后重试。",
+    "adoptPythonOutput": "检查 PyTorch 时，Python 返回了意外输出。\n\n{output}"
+  },
+  "progress": {
+    "countingFiles": "正在统计文件数…",
+    "removingLegacyEnv": "正在移除旧的 Python 环境…",
+    "fileOperation": "{action} {current} / {total} · 已用时 {elapsed} · 剩余 {eta}"
   }
 }

@@ -258,7 +258,7 @@ export async function handleMigrateToStandalone({
   actionData
 }: ActionContext): Promise<ActionResult> {
   if (_operationAborts.has(installationId)) {
-    return { ok: false, message: 'Another operation is already running for this installation.' }
+    return { ok: false, message: i18n.t('chooser.busyActionGatedReason') }
   }
 
   const sender = event.sender

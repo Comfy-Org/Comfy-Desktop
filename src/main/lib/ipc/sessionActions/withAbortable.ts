@@ -1,4 +1,4 @@
-import { _operationAborts, MSG_CANCELLED } from '../shared'
+import { _operationAborts, i18n, MSG_CANCELLED } from '../shared'
 import type { ActionContext, ActionResult } from './types'
 
 export async function withAbortableSessionAction(
@@ -6,7 +6,7 @@ export async function withAbortableSessionAction(
   fn: (signal: AbortSignal, ctx: ActionContext) => Promise<ActionResult>
 ): Promise<ActionResult> {
   if (_operationAborts.has(ctx.installationId)) {
-    return { ok: false, message: 'Another operation is already running for this installation.' }
+    return { ok: false, message: i18n.t('chooser.busyActionGatedReason') }
   }
   const abort = new AbortController()
   _operationAborts.set(ctx.installationId, abort)

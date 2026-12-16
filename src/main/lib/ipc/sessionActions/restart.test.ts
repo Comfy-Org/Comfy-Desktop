@@ -14,7 +14,8 @@ const state = vi.hoisted(() => ({
   launch: vi.fn<(ctx: unknown) => Promise<{ ok: boolean; message?: string }>>()
 }))
 
-vi.mock('../shared', () => ({
+vi.mock('../shared', async () => ({
+  i18n: await import('../../i18n'),
   _markLaunching: (
     installationId: string,
     _name: string,
@@ -56,6 +57,7 @@ vi.mock('./launch', () => ({
   isLocalSource: (sourceId: string) => sourceId !== 'cloud'
 }))
 
+import { init } from '../../i18n'
 import { handleRestart } from './restart'
 import type { ActionContext } from './types'
 
@@ -79,6 +81,7 @@ function startsTheBuild(): Promise<{ ok: boolean }> {
 
 describe('handleRestart', () => {
   beforeEach(() => {
+    init('en')
     state.events.length = 0
     state.launching.clear()
     state.restartsLocalBuild = undefined
@@ -160,7 +163,7 @@ describe('handleRestart', () => {
     const result = await handleRestart(ctx())
 
     expect(result.ok).toBe(false)
-    expect(result.message).toBe('Another operation is already running for this installation.')
+    expect(result.message).toBe('Wait for the current task on this build to finish.')
     expect(state.launch).not.toHaveBeenCalled()
     expect(state.launching.has(BUILD)).toBe(true)
     expect(state.events).toEqual([])
@@ -168,8 +171,10 @@ describe('handleRestart', () => {
 
   it('refuses while another operation runs on the build, without stopping it', async () => {
     state.operationAborts.set(BUILD, new AbortController())
+    init('zh')
 
     const result = await handleRestart(ctx())
+    expect(result.message).toBe('请等待此构建上的当前任务完成。')
 
     expect(result.ok).toBe(false)
     expect(state.running.has(BUILD), 'the build keeps running').toBe(true)
@@ -189,7 +194,7 @@ describe('handleRestart', () => {
   it('keeps the starting mark when another launch of the build took over before this one ended', async () => {
     state.launch.mockImplementation(async () => {
       state.activeLaunches.add(BUILD)
-      return { ok: false, message: 'Another operation is already running for this installation.' }
+      return { ok: false, message: 'busy' }
     })
 
     await handleRestart(ctx())
