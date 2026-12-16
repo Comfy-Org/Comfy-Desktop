@@ -516,7 +516,9 @@ test('signed-in Home restores its worker cache across launches and resets to bun
   await cloud.start()
   const previous = process.env['COMFY_CLOUD_ISSUER']
   const previousBuilder = process.env['COMFY_BUILDER_BASE_URL']
+  const previousDeploy = process.env['COMFY_DEPLOY_BASE_URL']
   process.env['COMFY_BUILDER_BASE_URL'] = cloud.url
+  process.env['COMFY_DEPLOY_BASE_URL'] = cloud.url
   process.env['COMFY_CLOUD_ISSUER'] = cloud.url
   let running: Awaited<ReturnType<typeof launchHostedWorkspace>> | undefined
   let stopBrowser: (() => Promise<void>) | undefined
@@ -600,6 +602,8 @@ test('signed-in Home restores its worker cache across launches and resets to bun
   } finally {
     if (previousBuilder === undefined) delete process.env['COMFY_BUILDER_BASE_URL']
     else process.env['COMFY_BUILDER_BASE_URL'] = previousBuilder
+    if (previousDeploy === undefined) delete process.env['COMFY_DEPLOY_BASE_URL']
+    else process.env['COMFY_DEPLOY_BASE_URL'] = previousDeploy
     if (previous === undefined) delete process.env['COMFY_CLOUD_ISSUER']
     else process.env['COMFY_CLOUD_ISSUER'] = previous
     await quit()

@@ -151,6 +151,9 @@ export class FakeCloud {
       })
       return reply(res, 200, { builds: [] })
     }
+    if (url.pathname === '/v1/deployments') {
+      return reply(res, 200, { deployments: [] })
+    }
     reply(res, 404, { code: 'NOT_FOUND' })
   }
 
