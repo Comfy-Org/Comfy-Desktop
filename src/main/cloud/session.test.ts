@@ -3166,6 +3166,57 @@ describe('CloudSession refresh failure volume', () => {
     ])
   })
 
+  it('starts the unwritten rotation count again once an ordinary write saves the rotation', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const diskFull = (): never => {
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+    }
+    const session = new CloudSession()
+    const rotateUnwritten = async (revision: string): Promise<void> => {
+      mocked(refresh).mockResolvedValueOnce(grantOn('w1', { revision, expiresAt: PAST }))
+      mocked(storeFs.renameSync).mockImplementationOnce(diskFull).mockImplementationOnce(diskFull)
+      await session.getAccessToken()
+    }
+
+    await rotateUnwritten('-a')
+    await rotateUnwritten('-b')
+    activateWorkspace('w1')
+    expect((vaultOnDisk().grant as AuthTokens).refreshToken).toBe('refresh-w1-b')
+    await rotateUnwritten('-c')
+
+    expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([
+      { outcome: 'refreshed_unpersisted', reason: 'write_failed', failure_count: 1 },
+      { outcome: 'refreshed_unpersisted', reason: 'write_failed', failure_count: 2 },
+      { outcome: 'refreshed_unpersisted', reason: 'write_failed', failure_count: 1 }
+    ])
+  })
+
+  it('keeps the unwritten rotation count when an ordinary write also fails', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const diskFull = (): never => {
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+    }
+    const session = new CloudSession()
+    const rotateUnwritten = async (revision: string): Promise<void> => {
+      mocked(refresh).mockResolvedValueOnce(grantOn('w1', { revision, expiresAt: PAST }))
+      mocked(storeFs.renameSync).mockImplementationOnce(diskFull).mockImplementationOnce(diskFull)
+      await session.getAccessToken()
+    }
+
+    await rotateUnwritten('-a')
+    await rotateUnwritten('-b')
+    mocked(storeFs.renameSync).mockImplementationOnce(diskFull)
+    activateWorkspace('w1')
+    await rotateUnwritten('-c')
+    await rotateUnwritten('-d')
+
+    expect(eventsNamed(GRANT_REFRESH_FAILED_EVENT)).toEqual([
+      { outcome: 'refreshed_unpersisted', reason: 'write_failed', failure_count: 1 },
+      { outcome: 'refreshed_unpersisted', reason: 'write_failed', failure_count: 2 },
+      { outcome: 'refreshed_unpersisted', reason: 'write_failed', failure_count: 4 }
+    ])
+  })
+
   it('reports a long run of the same failure at counts 1, 2, 4, 8 and 16', async () => {
     saveGrant(grantOn('w1', { expiresAt: PAST }))
     mocked(refresh).mockRejectedValue(refreshFailure('http', 400))

@@ -30,6 +30,7 @@ import {
   loadWorkspaceToken,
   replaceGrant,
   saveGrant,
+  savedVaultWrites,
   saveWorkspaceNames,
   saveWorkspaceToken
 } from './tokenStore'
@@ -249,6 +250,7 @@ export class CloudSession {
   private readonly refreshFailureCounts = new Map<string, number>()
   private deferredSignOut: DeferredSignOut | null = null
   private rejectedAccessToken: string | null = null
+  private vaultWritesAtUnpersistedRotation: number | null = null
 
   private authGeneration = 0
   private grantGeneration = 0
@@ -548,7 +550,7 @@ export class CloudSession {
       const stored = replaceGrant(grant.accessToken, refreshToken, rotated)
       const unpersisted = stored === 'unpersisted' ? unpersistedRotation() : null
       this.clearRefreshFailures(unpersisted)
-      if (unpersisted) this.reportRefreshFailure(unpersisted)
+      if (unpersisted) this.reportUnpersistedRotation(unpersisted)
       if (stored !== 'refused') {
         this.rotatedTo.set(grant.accessToken, rotated.accessToken)
         const previous = identityOf(grant.accessToken)
@@ -602,6 +604,14 @@ export class CloudSession {
     for (const report of [...this.refreshFailureCounts.keys()]) {
       if (report !== keptReport) this.refreshFailureCounts.delete(report)
     }
+  }
+
+  private reportUnpersistedRotation(failure: RefreshFailureReport): void {
+    if (savedVaultWrites() !== this.vaultWritesAtUnpersistedRotation) {
+      this.refreshFailureCounts.delete(JSON.stringify(failure))
+    }
+    this.reportRefreshFailure(failure)
+    this.vaultWritesAtUnpersistedRotation = savedVaultWrites()
   }
 
   private reportRefreshFailure(failure: RefreshFailureReport): void {

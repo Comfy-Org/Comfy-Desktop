@@ -60,6 +60,7 @@ let authFilePath: string | null = null
 let secureStorageUnavailable = false
 const reportedStoredSessions = new Set<string>()
 const storedSessionSaveFailures = new Map<string, number>()
+let vaultSaves = 0
 
 function reportOncePerProcess(event: string, context: mainTelemetry.TelemetryContext): void {
   const report = JSON.stringify([event, context])
@@ -226,6 +227,7 @@ function persistVault(vault: TokenVault, attempts = 1): VaultSave {
     const failed = writeVaultFile(vault)
     if (!failed) {
       cachedVaultUnsaved = false
+      vaultSaves += 1
       storedSessionSaveFailures.clear()
       removeQuietly(legacyStagingPath())
       return 'saved'
@@ -243,6 +245,10 @@ function accepted(save: VaultSave): boolean {
 export function flushVault(): boolean {
   if (!cachedVault || !cachedVaultUnsaved) return true
   return accepted(persistVault(cachedVault))
+}
+
+export function savedVaultWrites(): number {
+  return vaultSaves
 }
 
 type StoredVault =
@@ -572,4 +578,5 @@ export function _resetForTest(): void {
   secureStorageUnavailable = false
   reportedStoredSessions.clear()
   storedSessionSaveFailures.clear()
+  vaultSaves = 0
 }
