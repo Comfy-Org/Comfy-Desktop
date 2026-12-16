@@ -353,6 +353,7 @@ function resolveWorkflowHit(
   tags: ReadonlySet<string>,
   rawBadges: ReadonlySet<string>,
   nameOverride: boolean,
+  filterMode: TemplateSearchFilterMode,
   ctx: CatalogResolutionContext
 ): RankedHit | null {
   const rawUid =
@@ -365,11 +366,20 @@ function resolveWorkflowHit(
     (rawTname ? ctx.workflowsByTemplateName.get(rawTname) : undefined)
   if (!workflow) return null
   if (workflow.searchVisibility === 'hidden') return null
-  if (workflow.searchVisibility === 'name_only' && !why.has('named_model') && !nameOverride) {
+  const templateName = workflow.templateName ?? rawTname
+  const isAppMode =
+    raw.launch_kind === 'app_workflow' ||
+    raw.template_kind === 'app_workflow' ||
+    workflow.isApp === true ||
+    templateName?.endsWith('.app') === true
+  if (
+    workflow.searchVisibility === 'name_only' &&
+    !why.has('named_model') &&
+    !nameOverride &&
+    !(filterMode === 'apps' && isAppMode)
+  ) {
     return null
   }
-
-  const templateName = workflow.templateName ?? rawTname
   const partner =
     workflow.license === 'partner' ||
     raw.open_source === false ||
@@ -409,10 +419,6 @@ function resolveWorkflowHit(
     downloadBytes !== null && (wireDownloadBytes === null || !needsDownload)
 
   const buildLabel = templateName ? ctx.buildTemplates?.labels.get(templateName) : undefined
-  const isAppMode =
-    raw.launch_kind === 'app_workflow' ||
-    raw.template_kind === 'app_workflow' ||
-    workflow.isApp === true
   const canonicalId = templateName ?? `wf:${workflow.id}`
   const pinSlot =
     typeof raw.editorial_pin_slot === 'number' && Number.isInteger(raw.editorial_pin_slot)
@@ -497,11 +503,12 @@ function rankedFromWire(
 
   const resolved = isHostedAppWireHit(raw, rawId)
     ? resolveAppHit(raw, rawId, why, tags, rawBadges, ctx)
-    : resolveWorkflowHit(raw, rawId, why, tags, rawBadges, nameOverride, ctx)
+    : resolveWorkflowHit(raw, rawId, why, tags, rawBadges, nameOverride, filterMode, ctx)
   if (!resolved) return null
   if (partnersOff && resolved.hit.partner) return null
-  if (filterMode === 'apps' && resolved.hit.kind !== 'app') return null
-  if (filterMode === 'workflows' && resolved.hit.kind !== 'workflow') return null
+  const isAppHit = resolved.hit.kind === 'app' || resolved.hit.isAppModeTemplate
+  if (filterMode === 'apps' && !isAppHit) return null
+  if (filterMode === 'workflows' && isAppHit) return null
   return resolved
 }
 

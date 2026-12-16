@@ -281,115 +281,119 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
     }
   }
 
-  if (params.filterMode !== 'apps') {
-    for (const wf of params.workflows) {
-      if (wf.searchVisibility === 'hidden') continue
-      const partner = wf.license === 'partner'
-      if (partnersOff && partner) continue
+  for (const wf of params.workflows) {
+    if (wf.searchVisibility === 'hidden') continue
+    const isAppMode = wf.isApp === true || wf.templateName?.endsWith('.app') === true
+    if (params.filterMode === 'apps' && !isAppMode) continue
+    if (params.filterMode === 'workflows' && isAppMode) continue
+    const partner = wf.license === 'partner'
+    if (partnersOff && partner) continue
 
-      const { score: rawScore, namedMatch } = scoreFields(needle, queryTokens, {
-        exactName: [wf.id, ...(wf.templateName ? [wf.templateName] : [])],
-        title: wf.title,
-        aliases: wf.aliases ?? [],
-        models: wf.models,
-        samples: [...(wf.sampleSearches ?? []), ...wf.useCases],
-        description: [wf.description, wf.longDescription ?? '', wf.collection?.title ?? ''].join(
-          '\n'
-        )
-      })
-      if (rawScore < 0.25) continue
-      if (wf.searchVisibility === 'name_only' && !namedMatch) continue
+    const { score: rawScore, namedMatch } = scoreFields(needle, queryTokens, {
+      exactName: [wf.id, ...(wf.templateName ? [wf.templateName] : [])],
+      title: wf.title,
+      aliases: wf.aliases ?? [],
+      models: wf.models,
+      samples: [...(wf.sampleSearches ?? []), ...wf.useCases],
+      description: [wf.description, wf.longDescription ?? '', wf.collection?.title ?? ''].join('\n')
+    })
+    if (rawScore < 0.25) continue
+    if (
+      wf.searchVisibility === 'name_only' &&
+      !namedMatch &&
+      !(params.filterMode === 'apps' && isAppMode)
+    ) {
+      continue
+    }
 
-      const requiresHfAuth = wf.requiresHfAuth === true
-      const needsHfLogin = requiresHfAuth && !params.hostEnv.hfAuthenticated
-      const cloudAccountRequired = partner && !params.hostEnv.cloudSignedIn
-      const reliabilityDemoted = wf.reliabilityDemoted === true
-      const hardwareSpec = wf.hardware ?? null
-      const hardwareProvenance = hardwareSpec?.provenance ?? 'unknown'
-      const hardwareBadge: TemplateSearchHardwareBadge = partner
-        ? 'ok'
-        : evaluateHardwareFit(hardwareSpec, params.hostEnv.hardware)
+    const requiresHfAuth = wf.requiresHfAuth === true
+    const needsHfLogin = requiresHfAuth && !params.hostEnv.hfAuthenticated
+    const cloudAccountRequired = partner && !params.hostEnv.cloudSignedIn
+    const reliabilityDemoted = wf.reliabilityDemoted === true
+    const hardwareSpec = wf.hardware ?? null
+    const hardwareProvenance = hardwareSpec?.provenance ?? 'unknown'
+    const hardwareBadge: TemplateSearchHardwareBadge = partner
+      ? 'ok'
+      : evaluateHardwareFit(hardwareSpec, params.hostEnv.hardware)
 
-      const popularityBoost =
-        wf.uses && wf.uses > 0 ? Math.min(0.05, Math.log10(wf.uses + 1) * 0.012) : 0
-      const finalScore = applyPolicyMultiplier({
-        baseScore: Math.min(1, rawScore + popularityBoost),
-        namedMatch,
+    const popularityBoost =
+      wf.uses && wf.uses > 0 ? Math.min(0.05, Math.log10(wf.uses + 1) * 0.012) : 0
+    const finalScore = applyPolicyMultiplier({
+      baseScore: Math.min(1, rawScore + popularityBoost),
+      namedMatch,
+      partner,
+      needsHfLogin,
+      cloudAccountRequired,
+      reliabilityDemoted,
+      hardwareBadge
+    })
+    if (finalScore < 0.15) continue
+
+    const missingCount = wf.templateName
+      ? params.buildTemplates?.missingModelsByTemplate.get(wf.templateName)
+      : undefined
+    const needsDownload = !partner && (missingCount !== undefined ? missingCount > 0 : false)
+    const downloadBytes = !partner && missingCount !== 0 ? (wf.downloadBytes ?? null) : null
+    const downloadSizeEstimated = downloadBytes !== null && !needsDownload
+    const canonicalId = wf.templateName ?? `wf:${wf.id}`
+
+    const needs: TemplateSearchInput[] = []
+    for (const kind of ['image', 'video', 'audio', '3d'] as const) {
+      if ((wf.inputKinds?.[kind] ?? 0) > 0) needs.push(kind)
+    }
+
+    const supportedSurfaces = ['desktop_starters']
+    if (wf.canOpenLocal) supportedSurfaces.push('local_templates')
+    if (wf.canOpenCloud) supportedSurfaces.push('cloud_templates')
+
+    const worksOffline = !partner && missingCount === 0
+    const hit: TemplateSearchWorkflowHit = {
+      kind: 'workflow',
+      legalAction: 'open_workflow',
+      id: canonicalId,
+      resourceUid: wf.id,
+      templateName: wf.templateName ?? null,
+      templateId: wf.templateName ?? wf.id,
+      minComfyUIVersion: wf.minComfyUIVersion ?? null,
+      ...(worksOffline ? { worksOffline: true } : {}),
+      isAppModeTemplate: isAppMode,
+      launchKind: isAppMode ? 'app_workflow' : 'graph_workflow',
+      title: wf.title,
+      description: wf.description,
+      thumbnailUrl: wf.thumbnailUrl,
+      category: wf.collection?.title ?? wf.generationType ?? null,
+      supportedSurfaces,
+      partner,
+      openSource: !partner,
+      needsDownload,
+      needsAgreement: needsHfLogin,
+      needsHfLogin,
+      cloudAccountRequired,
+      requiresHfAuth,
+      reliabilityDemoted,
+      hardwareBadge,
+      hardwareProvenance,
+      minVramGb: hardwareSpec?.minVramGb ?? null,
+      recVramGb: hardwareSpec?.recVramGb ?? null,
+      minRamGb: hardwareSpec?.minRamGb ?? null,
+      downloadBytes,
+      ...(downloadBytes !== null && { downloadSizeEstimated }),
+      needs,
+      badges: collectBadges({
         partner,
         needsHfLogin,
         cloudAccountRequired,
         reliabilityDemoted,
         hardwareBadge
-      })
-      if (finalScore < 0.15) continue
-
-      const missingCount = wf.templateName
-        ? params.buildTemplates?.missingModelsByTemplate.get(wf.templateName)
-        : undefined
-      const needsDownload = !partner && (missingCount !== undefined ? missingCount > 0 : false)
-      const downloadBytes = !partner && missingCount !== 0 ? (wf.downloadBytes ?? null) : null
-      const downloadSizeEstimated = downloadBytes !== null && !needsDownload
-      const isAppMode = wf.isApp === true
-      const canonicalId = wf.templateName ?? `wf:${wf.id}`
-
-      const needs: TemplateSearchInput[] = []
-      for (const kind of ['image', 'video', 'audio', '3d'] as const) {
-        if ((wf.inputKinds?.[kind] ?? 0) > 0) needs.push(kind)
-      }
-
-      const supportedSurfaces = ['desktop_starters']
-      if (wf.canOpenLocal) supportedSurfaces.push('local_templates')
-      if (wf.canOpenCloud) supportedSurfaces.push('cloud_templates')
-
-      const worksOffline = !partner && missingCount === 0
-      const hit: TemplateSearchWorkflowHit = {
-        kind: 'workflow',
-        legalAction: 'open_workflow',
-        id: canonicalId,
-        resourceUid: wf.id,
-        templateName: wf.templateName ?? null,
-        templateId: wf.templateName ?? wf.id,
-        minComfyUIVersion: wf.minComfyUIVersion ?? null,
-        ...(worksOffline ? { worksOffline: true } : {}),
-        isAppModeTemplate: isAppMode,
-        launchKind: isAppMode ? 'app_workflow' : 'graph_workflow',
-        title: wf.title,
-        description: wf.description,
-        thumbnailUrl: wf.thumbnailUrl,
-        category: wf.collection?.title ?? wf.generationType ?? null,
-        supportedSurfaces,
-        partner,
-        openSource: !partner,
-        needsDownload,
-        needsAgreement: needsHfLogin,
-        needsHfLogin,
-        cloudAccountRequired,
-        requiresHfAuth,
-        reliabilityDemoted,
-        hardwareBadge,
-        hardwareProvenance,
-        minVramGb: hardwareSpec?.minVramGb ?? null,
-        recVramGb: hardwareSpec?.recVramGb ?? null,
-        minRamGb: hardwareSpec?.minRamGb ?? null,
-        downloadBytes,
-        ...(downloadBytes !== null && { downloadSizeEstimated }),
-        needs,
-        badges: collectBadges({
-          partner,
-          needsHfLogin,
-          cloudAccountRequired,
-          reliabilityDemoted,
-          hardwareBadge
-        }),
-        fit: finalScore,
-        rawFit: finalScore,
-        namedMatch,
-        best: false,
-        nearMatch: finalScore < 0.45,
-        editorialPinSlot: null
-      }
-      scored.push({ hit, score: finalScore })
+      }),
+      fit: finalScore,
+      rawFit: finalScore,
+      namedMatch,
+      best: false,
+      nearMatch: finalScore < 0.45,
+      editorialPinSlot: null
     }
+    scored.push({ hit, score: finalScore })
   }
 
   scored.sort((a, b) => b.score - a.score)

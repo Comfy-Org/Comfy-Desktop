@@ -791,4 +791,98 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       expect(semRes.result.searchEngine).toBe('lexical_fallback')
     }
   })
+
+  it('treats .app / isAppModeTemplate workflow hits as apps under filterMode in both semantic and lexical search', async () => {
+    const appWf = makeWorkflow({
+      id: 'wf-relight-app',
+      templateName: 'templates_rob_portrait_light_migration.app',
+      title: 'Portrait Relight',
+      description: 'Relight portraits with custom light direction.',
+      isApp: true
+    })
+    const plainWf = makeWorkflow({
+      id: 'wf-relight-graph',
+      templateName: 'image_relight_graph',
+      title: 'Portrait Relight Graph',
+      description: 'Relight portraits with a standard workflow.',
+      isApp: false
+    })
+    const ctx: CatalogResolutionContext = {
+      workflowsByUid: new Map([
+        [appWf.id, appWf],
+        [plainWf.id, plainWf]
+      ]),
+      workflowsByTemplateName: new Map([
+        [appWf.templateName!, appWf],
+        [plainWf.templateName!, plainWf]
+      ]),
+      appsById: new Map(),
+      appsByUid: new Map(),
+      cccSnapshotId: 'snap-app-filter',
+      hostEnv: SIGNED_OUT_8GB_ENV
+    }
+    const rawReply = {
+      answer: 'templates',
+      results: [
+        {
+          id: appWf.templateName!,
+          resource_uid: appWf.id,
+          template_name: appWf.templateName!,
+          launch_kind: 'app_workflow',
+          fit: 0.95
+        },
+        {
+          id: plainWf.templateName!,
+          resource_uid: plainWf.id,
+          template_name: plainWf.templateName!,
+          fit: 0.9
+        }
+      ]
+    }
+
+    const semApps = parseSearchReply(rawReply, ctx, {
+      query: 'relight portrait',
+      filterMode: 'apps'
+    })
+    expect(semApps?.results.map((r) => r.id)).toEqual([appWf.templateName])
+
+    const semWorkflows = parseSearchReply(rawReply, ctx, {
+      query: 'relight portrait',
+      filterMode: 'workflows'
+    })
+    expect(semWorkflows?.results.map((r) => r.id)).toEqual([plainWf.templateName])
+
+    const search = createDesktopSearch({
+      process: {
+        search: async () => ({
+          kind: 'unavailable',
+          availability: { kind: 'unavailable', reason: 'offline' }
+        }),
+        availability: async () => ({ kind: 'unavailable', reason: 'offline' })
+      },
+      isLocalInstallation: () => true,
+      terminalEnvOf: () => null,
+      isFlagEnabled: async () => false,
+      getSearchMode: async () => 'lexical',
+      partnersOn: () => true,
+      catalog: {
+        getLocale: () => 'en',
+        loadWorkflows: async () => ({ workflows: [appWf, plainWf], snapshotId: 'snap-app-filter' }),
+        loadApps: async () => [],
+        loadHostEnv: async () => SIGNED_OUT_8GB_ENV
+      }
+    })
+
+    const lexApps = await search.search('relight portrait', { filterMode: 'apps' })
+    expect(lexApps.kind).toBe('result')
+    if (lexApps.kind === 'result') {
+      expect(lexApps.result.results.map((r) => r.id)).toEqual([appWf.templateName])
+    }
+
+    const lexWorkflows = await search.search('relight portrait', { filterMode: 'workflows' })
+    expect(lexWorkflows.kind).toBe('result')
+    if (lexWorkflows.kind === 'result') {
+      expect(lexWorkflows.result.results.map((r) => r.id)).toEqual([plainWf.templateName])
+    }
+  })
 })
