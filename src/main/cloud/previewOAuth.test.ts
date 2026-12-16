@@ -9,6 +9,7 @@ const startLoopbackListener = vi.hoisted(() =>
     close: () => {}
   })
 )
+vi.mock('electron', () => ({ app: { getVersion: () => '1.3.7' } }))
 vi.mock('../lib/openExternal', () => ({ openExternalUrl }))
 vi.mock('./loopback', () => ({ startLoopbackListener }))
 
