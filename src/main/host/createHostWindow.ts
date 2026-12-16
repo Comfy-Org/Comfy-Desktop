@@ -756,7 +756,7 @@ export function buildComfyView(
       return { action: 'deny' }
     }
     if (isCheckoutUrl(childUrl)) {
-      mainTelemetry.capture('comfy.desktop.billing.checkout_opened', {
+      mainTelemetry.capture('comfy.platform.billing.checkout_opened', {
         source: 'system_browser',
         user_tier: getUserTier()
       })

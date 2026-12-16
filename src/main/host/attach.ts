@@ -386,7 +386,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   comfyContents.on('zoom-changed', onZoomChanged)
 
   const emitZoomReset = (source: ZoomResetSource, previousLevel: number): void => {
-    mainTelemetry.emit('comfy.desktop.zoom.reset', {
+    mainTelemetry.emit('comfy.platform.zoom.reset', {
       source,
       parent_entry_id: entry.windowKey,
       installation_id: entry.installationId,

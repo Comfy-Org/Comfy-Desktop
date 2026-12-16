@@ -3,7 +3,7 @@ import { SignInFailure } from '../cloud/signInFailure'
 import type { SignInFailureReason } from '../cloud/signInFailure'
 import * as mainTelemetry from './telemetry'
 
-export const HOST_SIGN_IN_EVENT = 'comfy.desktop.auth.host_sign_in'
+export const HOST_SIGN_IN_EVENT = 'comfy.platform.auth.host_sign_in'
 
 export type HostSignInFailureReason =
   SignInFailureReason | 'superseded' | 'mint_scope_missing' | 'unknown'

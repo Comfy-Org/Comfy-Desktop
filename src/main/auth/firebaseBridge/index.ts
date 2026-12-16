@@ -56,7 +56,7 @@ export async function handleFirebasePopup(
     opts.onError?.(failure)
     return
   }
-  mainTelemetry.capture('comfy.desktop.auth.sign_in_started', {
+  mainTelemetry.capture('comfy.platform.auth.sign_in_started', {
     provider: providerId,
     flow: LEGACY_AUTH_FLOW
   })

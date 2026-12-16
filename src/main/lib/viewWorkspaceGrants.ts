@@ -22,11 +22,11 @@ const PARTNER_NODE_RENEW_BEFORE_MS = 60 * 60_000
 const PARTNER_NODE_RETRY_MS = 60_000
 const PARTNER_NODE_MAX_RETRY_MS = 5 * 60_000
 
-export const VIEW_TOKEN_MINTED_EVENT = 'comfy.desktop.auth.view_token_minted'
-export const VIEW_TOKEN_MINT_FAILED_EVENT = 'comfy.desktop.auth.view_token_mint_failed'
-export const PARTNER_NODE_TOKEN_ISSUED_EVENT = 'comfy.desktop.auth.partner_node_token_issued'
-export const PARTNER_NODE_TOKEN_FAILED_EVENT = 'comfy.desktop.auth.partner_node_token_failed'
-export const VIEW_TOKEN_REFUSED_EVENT = 'comfy.desktop.auth.view_token_refused'
+export const VIEW_TOKEN_MINTED_EVENT = 'comfy.platform.auth.view_token_minted'
+export const VIEW_TOKEN_MINT_FAILED_EVENT = 'comfy.platform.auth.view_token_mint_failed'
+export const PARTNER_NODE_TOKEN_ISSUED_EVENT = 'comfy.platform.auth.partner_node_token_issued'
+export const PARTNER_NODE_TOKEN_FAILED_EVENT = 'comfy.platform.auth.partner_node_token_failed'
+export const VIEW_TOKEN_REFUSED_EVENT = 'comfy.platform.auth.view_token_refused'
 
 type IssuedToken = Extract<WorkspaceTokenMint, { kind: 'minted' }>
 

@@ -86,7 +86,7 @@ export function beginRun(opts: {
 }
 
 export interface PreviousRunEvent {
-  event: 'comfy.desktop.app.unclean_exit' | 'comfy.desktop.app.crash_dumps_found'
+  event: 'comfy.platform.app.unclean_exit' | 'comfy.platform.app.crash_dumps_found'
   properties: Record<string, string | number | boolean | null>
 }
 
@@ -97,7 +97,7 @@ export function previousRunEvents(
   const events: PreviousRunEvent[] = []
   if (health.uncleanExit) {
     events.push({
-      event: 'comfy.desktop.app.unclean_exit',
+      event: 'comfy.platform.app.unclean_exit',
       properties: {
         previous_app_version: health.uncleanExit.previousAppVersion,
         previous_run_age_s: health.uncleanExit.previousRunAgeS,
@@ -107,7 +107,7 @@ export function previousRunEvents(
   }
   if (health.crashDumpCount > 0) {
     events.push({
-      event: 'comfy.desktop.app.crash_dumps_found',
+      event: 'comfy.platform.app.crash_dumps_found',
       properties: {
         crash_dump_count: health.crashDumpCount,
         unclean_exit: health.uncleanExit !== null

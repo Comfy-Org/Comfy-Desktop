@@ -6,7 +6,7 @@ import type { PageTestGroup } from './pageTest'
 import { pageEndedRun, RUN_FINISHED_EVENT } from './localAppEvents'
 import type { RunOutcome } from './localAppEvents'
 
-export const APP_PAGE_EVENT_PREFIX = 'comfy.desktop.apps.'
+export const APP_PAGE_EVENT_PREFIX = 'comfy.platform.apps.'
 export const MAX_PAGE_EVENT_PROPERTIES = 16
 export const PAGE_EVENTS_PER_MINUTE = 60
 export const PAGE_EVENTS_PER_SESSION = 1_000

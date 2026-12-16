@@ -54,7 +54,7 @@ function disablePygit2(reason: string): void {
   if (_pygit2.status === 'disabled') return
   console.warn('[git] disabling pygit2 fallback:', reason)
   const failures = _pygit2.status === 'healthy' ? _pygit2.failures : 0
-  telemetry.emit('comfy.desktop.pygit2.circuit_broken', {
+  telemetry.emit('comfy.platform.pygit2.circuit_broken', {
     reason_bucket: telemetry.bucketError(reason),
     failures
   })
@@ -143,7 +143,7 @@ async function repairEnvForPygit2(envDir: string): Promise<void> {
     result = 'failed'
     console.warn('[git] pygit2 repair failed:', err)
   }
-  telemetry.emit('comfy.desktop.pygit2.repair_attempted', { result })
+  telemetry.emit('comfy.platform.pygit2.repair_attempted', { result })
 }
 
 export async function tryConfigurePygit2Fallback(installPath: string): Promise<boolean> {
@@ -162,7 +162,7 @@ export async function tryConfigurePygit2Fallback(installPath: string): Promise<b
 
   if (!probe.ok) {
     console.warn(`[git] pygit2 fallback rejected for ${installPath}: ${probe.reason}`)
-    telemetry.emit('comfy.desktop.pygit2.probe_failed', {
+    telemetry.emit('comfy.platform.pygit2.probe_failed', {
       source: 'standalone',
       ...buildErrorFields(probe.reason)
     })
@@ -199,7 +199,7 @@ export async function tryConfigureBootstrapPygit2(): Promise<boolean> {
 
   if (!probe.ok) {
     console.warn(`[git] bootstrap pygit2 rejected at ${pythonPath}: ${probe.reason}`)
-    telemetry.emit('comfy.desktop.pygit2.probe_failed', {
+    telemetry.emit('comfy.platform.pygit2.probe_failed', {
       source: 'bootstrap',
       ...buildErrorFields(probe.reason)
     })
@@ -993,7 +993,7 @@ async function withSystemGitFallback(
   const result = await pygit2Op()
   if (!isPygit2AuthFailure(result) || isForcePygit2()) return result
   if (!(await isSystemGitAvailable())) return result
-  telemetry.emit('comfy.desktop.git.system_fallback', {
+  telemetry.emit('comfy.platform.git.system_fallback', {
     op,
     error_bucket: telemetry.bucketError(result.stderr)
   })

@@ -491,7 +491,7 @@ export function registerDevPlatformHandlers(): void {
         )
         url.searchParams.set('workspace', workspaceId)
         await openExternalUrl(productLink(url.toString(), 'promote_to_workspace'))
-        mainTelemetry.emit('comfy.desktop.deploy_to_cloud.draft_created', {
+        mainTelemetry.emit('comfy.platform.deploy_to_cloud.draft_created', {
           distribution_id: draft.buildId,
           custom_node_count: customNodeCount(snapshot),
           model_count: modelList.models.length,

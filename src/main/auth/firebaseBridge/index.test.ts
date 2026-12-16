@@ -150,7 +150,7 @@ describe('handleFirebasePopup legacy flow', () => {
     const staleFlow = handleFirebasePopup(AUTH_URL, contents)
     await vi.advanceTimersByTimeAsync(0)
     expect(h.bindSignedInUser).not.toHaveBeenCalled()
-    expect(h.capture).toHaveBeenCalledWith('comfy.desktop.auth.sign_in_started', {
+    expect(h.capture).toHaveBeenCalledWith('comfy.platform.auth.sign_in_started', {
       provider: 'google.com',
       flow: 'loopback_bridge'
     })
@@ -221,7 +221,7 @@ describe('handleFirebasePopup legacy flow', () => {
 
     await handleFirebasePopup(AUTH_URL, fakeContents(), { onError })
 
-    expect(h.emit).toHaveBeenCalledWith('comfy.desktop.auth.sign_in_failed', {
+    expect(h.emit).toHaveBeenCalledWith('comfy.platform.auth.sign_in_failed', {
       provider: 'google.com',
       error_class: 'unknown',
       error_bucket: 'other',
@@ -311,7 +311,7 @@ describe('handleFirebasePopup legacy flow', () => {
 
     expect(h.bindSignedInUser).not.toHaveBeenCalled()
     expect(h.emit).toHaveBeenCalledWith(
-      'comfy.desktop.auth.sign_in_failed',
+      'comfy.platform.auth.sign_in_failed',
       expect.objectContaining({ flow: 'loopback_bridge' })
     )
     expect(onError).toHaveBeenCalledOnce()

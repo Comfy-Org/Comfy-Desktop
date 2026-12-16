@@ -115,7 +115,7 @@ export async function signInViaDesktopLoginCode(
   }
 
   const startedAtMs = Date.now()
-  mainTelemetry.capture('comfy.desktop.auth.sign_in_started', {
+  mainTelemetry.capture('comfy.platform.auth.sign_in_started', {
     provider,
     flow: DESKTOP_LOGIN_CODE_FLOW
   })

@@ -698,7 +698,7 @@ describe('adoptDesktopInstall', () => {
       })
     ).rejects.toThrow('no-legacy-install')
     expect(telemetry.trackedStep).toHaveBeenCalledWith(
-      'comfy.desktop.adopt.detect',
+      'comfy.platform.adopt.detect',
       {},
       expect.any(Function)
     )
@@ -1077,7 +1077,7 @@ describe('adoptDesktopInstall', () => {
       const marker = fs.readFileSync(path.join(legacy.basePath, '.comfyui-desktop-2'), 'utf-8')
       expect(marker).toBe(record.id)
       expect(telemetry.capture).toHaveBeenCalledWith(
-        'comfy.desktop.adopt.succeeded',
+        'comfy.platform.adopt.succeeded',
         expect.objectContaining({
           adopted_source_mode: 'git-clone-fallback',
           carried_keys: expect.arrayContaining(['telemetryEnabled', 'firstUseCompleted'])
@@ -1152,7 +1152,7 @@ describe('adoptDesktopInstall', () => {
       expect(record.launchArgs as string).not.toContain('--input-directory')
       expect(record.launchArgs as string).not.toContain('--output-directory')
       expect(telemetry.capture).toHaveBeenCalledWith(
-        'comfy.desktop.adopt.succeeded',
+        'comfy.platform.adopt.succeeded',
         expect.objectContaining({
           adopted_path_override_input: true,
           adopted_path_override_output: true
@@ -1235,7 +1235,7 @@ describe('adoptDesktopInstall', () => {
       expect(settingsMock.__store['inputDir']).toBe('/v2/chosen/input')
       expect(settingsMock.__store['outputDir']).toBe(path.join(legacy.basePath, 'output'))
       expect(telemetry.capture).toHaveBeenCalledWith(
-        'comfy.desktop.adopt.succeeded',
+        'comfy.platform.adopt.succeeded',
         expect.objectContaining({
           carry_skipped_keys: expect.arrayContaining(['pypiMirror', 'inputDir'])
         })
@@ -1265,7 +1265,7 @@ describe('adoptDesktopInstall', () => {
       expect(record).not.toHaveProperty('adoptedComfyTagAtMigration')
       expect(record.autoUpdateComfyUI).toBe(false)
       expect(telemetry.capture).toHaveBeenCalledWith(
-        'comfy.desktop.adopt.succeeded',
+        'comfy.platform.adopt.succeeded',
         expect.objectContaining({
           adopted_comfy_tag_at_migration: null
         })
@@ -1577,7 +1577,7 @@ describe('adoptDesktopInstall', () => {
         expect.arrayContaining(['--index-url'])
       )
       expect(telemetry.capture).toHaveBeenCalledWith(
-        'comfy.desktop.adopt.succeeded',
+        'comfy.platform.adopt.succeeded',
         expect.objectContaining({ requirements_pygit2_exit: 0 })
       )
     } finally {
@@ -1604,7 +1604,7 @@ describe('adoptDesktopInstall', () => {
       })
       expect(record.adopted).toBe(true)
       expect(telemetry.capture).toHaveBeenCalledWith(
-        'comfy.desktop.adopt.succeeded',
+        'comfy.platform.adopt.succeeded',
         expect.objectContaining({ requirements_pygit2_exit: 99 })
       )
     } finally {

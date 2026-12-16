@@ -106,8 +106,8 @@ export async function emitInstanceStartedTelemetry(info: InstanceStartedInfo): P
       latest_snapshot_json: latestSnapshotJson.json,
       latest_snapshot_json_truncated: latestSnapshotJson.truncated
     }
-    telemetry.capture('comfy.desktop.session.instance_started', instanceStartedProps)
-    telemetry.capture('comfy.desktop.session.installation_started', instanceStartedProps)
+    telemetry.capture('comfy.platform.session.instance_started', instanceStartedProps)
+    telemetry.capture('comfy.platform.session.installation_started', instanceStartedProps)
     if (sourceCategory === 'local') {
       telemetry.registerPersonPropertiesOnce({
         first_local_instance_started_at: new Date().toISOString()
@@ -139,7 +139,7 @@ export async function emitInstanceStartedTelemetry(info: InstanceStartedInfo): P
         updateChannel: d.updateChannel ?? null
       }))
       const snapshotDiffsJson = serializeForTelemetry(snapshotDiffsFull)
-      telemetry.capture('comfy.desktop.session.snapshot_history', {
+      telemetry.capture('comfy.platform.session.snapshot_history', {
         installation_id: ctx.installation_id,
         snapshot_count: snapshot_diffs.length,
         snapshot_diffs_json: snapshotDiffsJson.json,

@@ -136,7 +136,7 @@ export function registerAppHandlers(): void {
 
   ipcMain.handle('validate-hardware', async () => {
     const result = await validateHardware()
-    mainTelemetry.emit('comfy.desktop.install.validation', {
+    mainTelemetry.emit('comfy.platform.install.validation', {
       passed: result.supported,
       platform: process.platform,
       arch: process.arch,

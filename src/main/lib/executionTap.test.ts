@@ -34,9 +34,9 @@ describe('executionTap', () => {
     tap.ingest('got prompt\ngot prompt\nPrompt executed in 12.5 seconds\n', 'stdout')
     tap.flushSummary()
 
-    expect(captured.map((c) => c.event)).not.toContain('comfy.desktop.execution.started')
-    expect(captured.map((c) => c.event)).not.toContain('comfy.desktop.execution.completed')
-    const summary = captured.find((c) => c.event === 'comfy.desktop.execution.session_summary')
+    expect(captured.map((c) => c.event)).not.toContain('comfy.platform.execution.started')
+    expect(captured.map((c) => c.event)).not.toContain('comfy.platform.execution.completed')
+    const summary = captured.find((c) => c.event === 'comfy.platform.execution.session_summary')
     expect(summary!.ctx).toMatchObject({
       installation_id: 'inst-1',
       started_count: 2,
@@ -65,7 +65,7 @@ describe('executionTap', () => {
       ].join('\n') + '\n',
       'stdout'
     )
-    const err = captured.find((c) => c.event === 'comfy.desktop.execution.error')
+    const err = captured.find((c) => c.event === 'comfy.platform.execution.error')
     expect(err).toBeDefined()
     expect(err!.ctx).toMatchObject({
       error_class: 'validation_failed',
@@ -79,9 +79,9 @@ describe('executionTap', () => {
   it('defers the validation error until the block ends and flushes on exit', () => {
     const tap = createExecutionTap({ installationId: 'inst-1' })
     tap.ingest('Failed to validate prompt for output 7:\n', 'stdout')
-    expect(captured.filter((c) => c.event === 'comfy.desktop.execution.error')).toHaveLength(0)
+    expect(captured.filter((c) => c.event === 'comfy.platform.execution.error')).toHaveLength(0)
     tap.flushSummary()
-    const err = captured.find((c) => c.event === 'comfy.desktop.execution.error')
+    const err = captured.find((c) => c.event === 'comfy.platform.execution.error')
     expect(err!.ctx).toMatchObject({ error_class: 'validation_failed', node_id: '7' })
   })
 
@@ -95,9 +95,9 @@ describe('executionTap', () => {
     )
     tap.flushSummary()
 
-    const summary = captured.find((c) => c.event === 'comfy.desktop.execution.session_summary')
+    const summary = captured.find((c) => c.event === 'comfy.platform.execution.session_summary')
     expect(summary!.ctx).toMatchObject({ started_count: 1, completed_count: 1, error_count: 1 })
-    const err = captured.find((c) => c.event === 'comfy.desktop.execution.error')
+    const err = captured.find((c) => c.event === 'comfy.platform.execution.error')
     expect(err!.ctx).toMatchObject({ error_class: 'validation_failed', node_id: '9' })
   })
 
@@ -109,13 +109,13 @@ describe('executionTap', () => {
     raise('KeyError: other')
     tap.flushSummary()
 
-    const errors = captured.filter((c) => c.event === 'comfy.desktop.execution.error')
+    const errors = captured.filter((c) => c.event === 'comfy.platform.execution.error')
     expect(errors.map((c) => c.ctx.error_class)).toEqual([
       ...Array<string>(10).fill('RuntimeError'),
       'KeyError'
     ])
     expect(errors.at(-1)!.ctx.error_count).toBe(26)
-    const summary = captured.find((c) => c.event === 'comfy.desktop.execution.session_summary')
+    const summary = captured.find((c) => c.event === 'comfy.platform.execution.session_summary')
     expect(summary!.ctx).toMatchObject({ error_count: 26, suppressed_error_count: 15 })
   })
 
@@ -148,7 +148,7 @@ describe('executionTap', () => {
       ].join('\n'),
       'stderr'
     )
-    const errs = captured.filter((c) => c.event === 'comfy.desktop.execution.error')
+    const errs = captured.filter((c) => c.event === 'comfy.platform.execution.error')
     expect(errs.length).toBe(1)
     expect(errs[0]!.ctx).toMatchObject({ error_class: 'RuntimeError' })
   })
@@ -166,7 +166,7 @@ describe('executionTap', () => {
       ].join('\n'),
       'stderr'
     )
-    const errs = captured.filter((c) => c.event === 'comfy.desktop.execution.error')
+    const errs = captured.filter((c) => c.event === 'comfy.platform.execution.error')
     expect(errs.length).toBe(1)
     expect(errs[0]!.ctx).toMatchObject({ error_class: 'PIL.UnidentifiedImageError' })
   })
@@ -191,7 +191,7 @@ describe('executionTap', () => {
       ].join('\n'),
       'stderr'
     )
-    const errs = captured.filter((c) => c.event === 'comfy.desktop.execution.error')
+    const errs = captured.filter((c) => c.event === 'comfy.platform.execution.error')
     const classes = errs.map((e) => e.ctx['error_class'])
     expect(classes).toEqual(['RuntimeError'])
     expect(String(errs[0]!.ctx.error_traceback)).toContain('ValueError: inner')
@@ -221,7 +221,7 @@ describe('executionTap', () => {
     )
     tap.flushSummary()
 
-    const errors = captured.filter((entry) => entry.event === 'comfy.desktop.execution.error')
+    const errors = captured.filter((entry) => entry.event === 'comfy.platform.execution.error')
     expect(errors).toHaveLength(1)
     expect(errors[0]!.ctx.error_class).toBe('RuntimeError')
   })
@@ -242,7 +242,7 @@ describe('executionTap', () => {
     )
     tap.flushSummary()
 
-    const errors = captured.filter((entry) => entry.event === 'comfy.desktop.execution.error')
+    const errors = captured.filter((entry) => entry.event === 'comfy.platform.execution.error')
     expect(errors.map((entry) => entry.ctx.error_class)).toEqual(['ValueError', 'RuntimeError'])
   })
 
@@ -259,7 +259,7 @@ describe('executionTap', () => {
     )
     tap.flushSummary()
 
-    const errors = captured.filter((entry) => entry.event === 'comfy.desktop.execution.error')
+    const errors = captured.filter((entry) => entry.event === 'comfy.platform.execution.error')
     expect(errors.map((entry) => entry.ctx.error_class)).toEqual(['ValueError', 'RuntimeError'])
   })
 
@@ -282,7 +282,7 @@ describe('executionTap', () => {
     )
     tap.flushSummary()
 
-    const errors = captured.filter((entry) => entry.event === 'comfy.desktop.execution.error')
+    const errors = captured.filter((entry) => entry.event === 'comfy.platform.execution.error')
     expect(errors.map((entry) => entry.ctx.error_class)).toEqual(['RuntimeError', 'OSError'])
   })
 
@@ -299,7 +299,7 @@ describe('executionTap', () => {
       ].join('\n'),
       'stderr'
     )
-    const errs = captured.filter((c) => c.event === 'comfy.desktop.execution.error')
+    const errs = captured.filter((c) => c.event === 'comfy.platform.execution.error')
     expect(errs.length).toBe(1)
     const message = String(errs[0]!.ctx.error_message)
     expect(message).not.toContain('alice')
@@ -316,11 +316,11 @@ describe('executionTap', () => {
       ].join('\n') + '\n',
       'stderr'
     )
-    expect(captured.filter((c) => c.event === 'comfy.desktop.execution.error')).toHaveLength(0)
+    expect(captured.filter((c) => c.event === 'comfy.platform.execution.error')).toHaveLength(0)
     tap.flushSummary()
-    expect(captured.filter((c) => c.event === 'comfy.desktop.execution.error')).toHaveLength(1)
+    expect(captured.filter((c) => c.event === 'comfy.platform.execution.error')).toHaveLength(1)
     expect(
-      captured.filter((c) => c.event === 'comfy.desktop.execution.session_summary')
+      captured.filter((c) => c.event === 'comfy.platform.execution.session_summary')
     ).toHaveLength(1)
   })
 
@@ -332,7 +332,7 @@ describe('executionTap', () => {
       'stderr'
     )
     tap.flushSummary()
-    const error = captured.find((entry) => entry.event === 'comfy.desktop.execution.error')
+    const error = captured.find((entry) => entry.event === 'comfy.platform.execution.error')
     expect(error?.ctx.error_class).toBe('SystemExit')
     expect(String(error?.ctx.error_traceback).length).toBeLessThanOrEqual(16 * 1024)
     expect(String(error?.ctx.error_traceback)).toContain('SystemExit: 2')
@@ -346,7 +346,7 @@ describe('executionTap', () => {
     )
     tap.flushSummary()
 
-    const error = captured.find((entry) => entry.event === 'comfy.desktop.execution.error')
+    const error = captured.find((entry) => entry.event === 'comfy.platform.execution.error')
     expect(error?.ctx.error_message).toBe('Boom: failed')
   })
 
@@ -361,9 +361,9 @@ describe('executionTap', () => {
       ].join('\n'),
       'stderr'
     )
-    expect(captured.filter((c) => c.event === 'comfy.desktop.execution.error')).toHaveLength(0)
+    expect(captured.filter((c) => c.event === 'comfy.platform.execution.error')).toHaveLength(0)
     tap.flushSummary()
-    const errs = captured.filter((c) => c.event === 'comfy.desktop.execution.error')
+    const errs = captured.filter((c) => c.event === 'comfy.platform.execution.error')
     expect(errs).toHaveLength(1)
     expect(errs[0]!.ctx).toMatchObject({ error_class: 'KeyError' })
   })
@@ -373,7 +373,7 @@ describe('executionTap', () => {
     tap.ingest('Failed to validate prompt for output 3:\n', 'stdout')
     tap.ingest("  - Value not in list: ckpt_name: 'x' not in ['y']", 'stdout')
     tap.flushSummary()
-    const err = captured.find((c) => c.event === 'comfy.desktop.execution.error')
+    const err = captured.find((c) => c.event === 'comfy.platform.execution.error')
     expect(err!.ctx).toMatchObject({ error_class: 'validation_failed', node_id: '3' })
     expect(String(err!.ctx.error_message)).toContain('Value not in list')
   })
@@ -385,14 +385,14 @@ describe('executionTap', () => {
       ['Traceback (most recent call last):', 'RuntimeError: boom', '', 'next-line'].join('\n'),
       'stderr'
     )
-    const error = captured.find((c) => c.event === 'comfy.desktop.execution.error')
+    const error = captured.find((c) => c.event === 'comfy.platform.execution.error')
     expect(typeof error!.ctx.wall_clock_ms).toBe('number')
   })
 
   it('emits a session_summary on flush even when nothing was captured', () => {
     const tap = createExecutionTap({ installationId: 'inst-1' })
     tap.flushSummary()
-    const summary = captured.find((c) => c.event === 'comfy.desktop.execution.session_summary')
+    const summary = captured.find((c) => c.event === 'comfy.platform.execution.session_summary')
     expect(summary).toBeDefined()
     expect(summary!.ctx).toMatchObject({
       installation_id: 'inst-1',
@@ -407,7 +407,7 @@ describe('executionTap', () => {
     tap.ingest('got pro', 'stdout')
     tap.ingest('mpt\nPrompt executed in 2 seconds\n', 'stdout')
     tap.flushSummary()
-    const summary = captured.find((c) => c.event === 'comfy.desktop.execution.session_summary')
+    const summary = captured.find((c) => c.event === 'comfy.platform.execution.session_summary')
     expect(summary!.ctx).toMatchObject({ started_count: 1, completed_count: 1 })
   })
 
@@ -426,7 +426,7 @@ describe('executionTap', () => {
       'next-line'
     ]
     tap.ingest(tracebackLines.join('\n'), 'stderr')
-    const err = captured.find((c) => c.event === 'comfy.desktop.execution.error')
+    const err = captured.find((c) => c.event === 'comfy.platform.execution.error')
     expect(err).toBeDefined()
     const msg = String(err!.ctx['error_message'])
     expect(msg).toContain('Bearer ' + '[' + 'REDACTED' + ']')
@@ -454,7 +454,7 @@ describe('executionTap', () => {
     tap.ingest('got prompt\nPrompt executed in 1.0 seconds\n', 'stdout')
     tap.flushSummary()
 
-    const summary = captured.find((c) => c.event === 'comfy.desktop.execution.session_summary')
+    const summary = captured.find((c) => c.event === 'comfy.platform.execution.session_summary')
     expect(summary!.ctx['core_beta_flags']).toEqual([])
   })
   it('stamps the Core commit and version label onto every emitted event', () => {
@@ -478,7 +478,7 @@ describe('executionTap', () => {
     tap.ingest('got prompt\nPrompt executed in 1.0 seconds\n', 'stdout')
     tap.flushSummary()
 
-    const summary = captured.find((c) => c.event === 'comfy.desktop.execution.session_summary')
+    const summary = captured.find((c) => c.event === 'comfy.platform.execution.session_summary')
     expect(summary!.ctx).toMatchObject({ core_commit: null, core_version_label: null })
   })
 })

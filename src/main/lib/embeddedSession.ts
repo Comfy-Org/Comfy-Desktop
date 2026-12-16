@@ -20,7 +20,7 @@ import * as mainTelemetry from './telemetry'
 import { isCloudHandoffUrl } from './trustedCloudUrl'
 import { getViewWorkspaceGrants } from './viewWorkspaceGrants'
 
-export const VIEW_SIGN_IN_REQUIRED_EVENT = 'comfy.desktop.auth.view_sign_in_required'
+export const VIEW_SIGN_IN_REQUIRED_EVENT = 'comfy.platform.auth.view_sign_in_required'
 
 export const EMBEDDED_SESSION_CHANNELS = {
   getState: 'desktop2-auth:get-state',

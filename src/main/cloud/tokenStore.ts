@@ -15,8 +15,8 @@ const ANY_VAULT = '*'
 const REVOCATIONS_DIRNAME = 'comfy-cloud-revocations'
 const VAULT_VERSION = 2
 
-export const STORED_SESSION_RESTORED_EVENT = 'comfy.desktop.auth.stored_session_restored'
-export const STORED_SESSION_FAILED_EVENT = 'comfy.desktop.auth.stored_session_failed'
+export const STORED_SESSION_RESTORED_EVENT = 'comfy.platform.auth.stored_session_restored'
+export const STORED_SESSION_FAILED_EVENT = 'comfy.platform.auth.stored_session_failed'
 
 type StoredSessionFormat = 'current' | 'legacy'
 

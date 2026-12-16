@@ -4,7 +4,7 @@ import { createStreamLineBuffer, stripAnsi } from './stderrTail'
 
 export const AGENT_EVENT_LINE = /^\[agent-event\] ([a-z][a-z0-9_]*)((?: [a-z_]+=[^ =]+)*)$/
 
-const EVENT_PREFIX = 'comfy.desktop.comfyui.agent.'
+const EVENT_PREFIX = 'comfy.platform.comfyui.agent.'
 
 export const ALLOWED_EVENTS: ReadonlySet<string> = new Set([
   'flag_enabled',

@@ -23,7 +23,7 @@ export async function reconcileManagerConfigForLaunch(opts: {
     return { ok: true }
   } catch (err) {
     console.warn('Failed to reconcile ComfyUI-Manager config:', err)
-    telemetry.capture('comfy.desktop.manager.config_seed_failed', {
+    telemetry.capture('comfy.platform.manager.config_seed_failed', {
       ...buildErrorFields(err)
     })
     if (securityLevel !== undefined || networkMode !== undefined) {

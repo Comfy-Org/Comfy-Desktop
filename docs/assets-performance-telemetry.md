@@ -4,12 +4,12 @@ Desktop compares boot duration and outcomes for launches with and without the As
 This is an observational comparison, not a controlled experiment or a measurement of causal effect.
 It uses the existing ComfyUI boot lifecycle without adding Core instrumentation or asset metadata.
 
-Desktop uses `comfy.desktop.*` internally. PostHog receives `comfy.platform.*` with
-`client=desktop`. Include both prefixes when comparing older and newer releases.
+Desktop uses `comfy.platform.*` throughout. PostHog receives these events with
+`client=desktop`. Include the older `comfy.desktop.*` prefix when comparing older and newer releases.
 
 ## Cohort contract
 
-Each `comfy.desktop.comfyui.boot_started`, `boot_completed`, and `boot_failed` event carries:
+Each `comfy.platform.comfyui.boot_started`, `boot_completed`, and `boot_failed` event carries:
 
 - `assets_enabled`: whether the final launch arguments contain `--enable-assets`, including
   manual/source arguments.
@@ -55,7 +55,7 @@ metadata, or other user content are added. This follows the telemetry privacy ru
 ## Asset event-log fields
 
 Core's assets system writes `[assets-event] <event> key=value ...` lines, which Desktop forwards as
-`comfy.desktop.comfyui.assets.<event>` (`src/main/lib/assetsTap.ts`). Events and string fields are
+`comfy.platform.comfyui.assets.<event>` (`src/main/lib/assetsTap.ts`). Events and string fields are
 a closed vocabulary mirrored from Core's `app/assets/event_log.py`; adding one needs a change on
 both sides. Numeric and boolean metrics can skip the Desktop change by following a naming
 convention:

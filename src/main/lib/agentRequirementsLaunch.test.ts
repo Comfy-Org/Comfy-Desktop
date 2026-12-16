@@ -398,7 +398,7 @@ describe('installAgentRequirements', () => {
     expect(mockInstall.mock.calls.at(-1)![8], 'installs from the fresh cache').toEqual([
       '--offline'
     ])
-    expect(emit).toHaveBeenCalledWith('comfy.desktop.agent_requirements_cache_purged', {
+    expect(emit).toHaveBeenCalledWith('comfy.platform.agent_requirements_cache_purged', {
       package: 'comfy-agent',
       cleaned: true
     })

@@ -178,7 +178,7 @@ describe('packaged Home startup', () => {
     webContents.emit('did-fail-load', {}, code, '', '', true)
     webContents.emit('render-process-gone', {}, { reason: 'crashed' })
     expect(stage.mock.calls).toEqual([
-      ['comfy.desktop.workspace.' + outcome, { launch_id: expect.any(String) }]
+      ['comfy.platform.workspace.' + outcome, { launch_id: expect.any(String) }]
     ])
   })
 
@@ -198,9 +198,9 @@ describe('packaged Home startup', () => {
     expect(() => invoke({ origin: 'https://example.org' })).toThrow('Refused')
     hostedWorkspace.destroyHostedWorkspace(entry)
     expect(emit.mock.calls).toEqual([
-      ['comfy.desktop.workspace.bridge_allowed', { allowlisted: true }],
-      ['comfy.desktop.workspace.bridge_refused', { allowlisted: true }],
-      ['comfy.desktop.workspace.bridge_refused', { allowlisted: false }]
+      ['comfy.platform.workspace.bridge_allowed', { allowlisted: true }],
+      ['comfy.platform.workspace.bridge_refused', { allowlisted: true }],
+      ['comfy.platform.workspace.bridge_refused', { allowlisted: false }]
     ])
   })
 
