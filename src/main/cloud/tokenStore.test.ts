@@ -933,88 +933,85 @@ describe('grant vault', () => {
       clearTokens()
     }
 
-    it('keeps a new sign-in after a restart when the refusal can only be rewritten', () => {
+    it('keeps a new sign-in after a restart even when the refusal file can be neither removed nor rewritten', () => {
       signOutUnreadableVault()
       lockRefusalFile()
+      blockRefusalRewrite()
       const next = tokens('user-1', 'w1', '-next')
 
       expect(saveGrant(next)).toBe(true)
+      expect(fs.existsSync(refusedVaultPath())).toBe(true)
       restartProcess()
 
       expect(loadGrant()).toEqual(next)
       expect(getAuthStatus()).toMatchObject({ signedIn: true, workspaceId: 'w1' })
     })
 
-    it('reports a new sign-in unsaved until the refusal can be lifted', () => {
-      signOutUnreadableVault()
-      const unlockRefusal = lockRefusalFile()
-      const unblockRewrite = blockRefusalRewrite()
+    it('keeps a new sign-in after a crash between writing it and clearing the refusal', () => {
+      saveGrant(tokens('user-1', 'w1'))
+      lockVaultFile()
+      clearTokens()
+      const marker = fs.readFileSync(refusedVaultPath(), 'utf-8')
       const next = tokens('user-1', 'w1', '-next')
-
-      expect(saveGrant(next)).toBe(false)
-      expect(flushVault()).toBe(false)
-
-      unblockRewrite()
-      unlockRefusal()
-      expect(flushVault()).toBe(true)
+      expect(saveGrant(next)).toBe(true)
+      fs.writeFileSync(refusedVaultPath(), marker)
       restartProcess()
 
       expect(loadGrant()).toEqual(next)
-      expect(fs.existsSync(refusedVaultPath())).toBe(false)
     })
 
-    it.skipIf(process.platform === 'win32')(
-      'reports a new sign-in unsaved when the rewritten refusal is not synced to disk',
-      () => {
-        signOutUnreadableVault()
-        const unlockRefusal = lockRefusalFile()
+    it.each(['*', 'refresh:', '-'])(
+      'ignores a legacy or unreadable refusal marker %j so it cannot reject a fresh grant',
+      (legacy) => {
         const next = tokens('user-1', 'w1', '-next')
-        const realOpenSync = vi.mocked(storeFs.openSync).getMockImplementation()!
-        let directorySyncs = 0
-        vi.mocked(storeFs.openSync).mockImplementation((target, flags, mode) => {
-          if (String(target) === electronState.userData && ++directorySyncs > 1) {
-            throw Object.assign(new Error('directory sync not allowed'), { code: 'EINVAL' })
-          }
-          return realOpenSync(target, flags, mode)
-        })
-
-        expect(saveGrant(next)).toBe(false)
-        expect(flushVault()).toBe(false)
-
-        vi.mocked(storeFs.openSync).mockImplementation(realOpenSync)
-        unlockRefusal()
-        expect(flushVault()).toBe(true)
+        saveGrant(next)
+        fs.writeFileSync(refusedVaultPath(), legacy)
         restartProcess()
 
         expect(loadGrant()).toEqual(next)
       }
     )
 
-    it.skipIf(process.platform === 'win32')(
-      'reports a new sign-in unsaved when removing the refusal is not synced to disk',
-      () => {
-        signOutUnreadableVault()
-        expect(fs.existsSync(refusedVaultPath())).toBe(true)
-        const next = tokens('user-1', 'w1', '-next')
-        const realOpenSync = vi.mocked(storeFs.openSync).getMockImplementation()!
-        let directorySyncs = 0
-        vi.mocked(storeFs.openSync).mockImplementation((target, flags, mode) => {
-          if (String(target) === electronState.userData && ++directorySyncs > 1) {
-            throw Object.assign(new Error('directory sync not allowed'), { code: 'EINVAL' })
-          }
-          return realOpenSync(target, flags, mode)
-        })
+    it('ignores a refusal marker that cannot be read', () => {
+      const next = tokens('user-1', 'w1', '-next')
+      saveGrant(next)
+      fs.writeFileSync(refusedVaultPath(), 'refresh:unrelated')
+      const realRead = vi.mocked(storeFs.readFileSync).getMockImplementation()!
+      vi.mocked(storeFs.readFileSync).mockImplementation(((target: unknown, options: unknown) => {
+        if (target === refusedVaultPath()) {
+          throw Object.assign(new Error('denied'), { code: 'EACCES' })
+        }
+        return realRead(target as never, options as never)
+      }) as typeof realRead)
+      restartProcess()
 
-        expect(saveGrant(next)).toBe(false)
-        expect(fs.existsSync(refusedVaultPath())).toBe(false)
+      expect(loadGrant()).toEqual(next)
+      vi.mocked(storeFs.readFileSync).mockImplementation(realRead)
+    })
 
-        vi.mocked(storeFs.openSync).mockImplementation(realOpenSync)
-        expect(flushVault()).toBe(true)
-        restartProcess()
+    it('names the grant this copy holds when another copy replaced the vault on disk', () => {
+      const held = tokens('user-1', 'w1')
+      saveGrant(held)
+      const other = tokens('user-1', 'w1', '-other')
+      fs.writeFileSync(
+        vaultPath(),
+        safeStorage.encryptString(
+          JSON.stringify({
+            version: 2,
+            subject: 'user-1',
+            grant: other,
+            activeWorkspaceId: 'w1',
+            workspaceTokens: {}
+          })
+        )
+      )
+      lockVaultFile()
 
-        expect(loadGrant()).toEqual(next)
-      }
-    )
+      clearTokens()
+      restartProcess()
+
+      expect(loadGrant()).toEqual(other)
+    })
 
     it('keeps the refusal when a new sign-in could not be written over the refused vault', () => {
       saveGrant(tokens('user-1', 'w1'))
