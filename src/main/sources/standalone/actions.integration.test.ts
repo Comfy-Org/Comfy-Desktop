@@ -190,11 +190,11 @@ describe('standalone update and migration actions', () => {
   })
 
   it.each([
-    ['en', 'Check the installation', 'Migrate to Standalone', 'Duplicate & update'],
-    ['zh', '请检查以下路径', '迁移到独立版', '复制并更新']
+    ['en', 'Check the installation', 'Restore the Python environment', 'no recorded Python path'],
+    ['zh', '请检查以下路径', '请恢复包含以下文件的 Python 环境', '没有记录 Python 路径']
   ])(
     'distinguishes missing runtimes for standalone and migrated builds in %s',
-    async (locale, hint, migrate, copy) => {
+    async (locale, hint, restore, noPath) => {
       init(locale)
       fs.mkdirSync(path.join(dstRoot, 'ComfyUI', '.git'))
 
@@ -206,8 +206,18 @@ describe('standalone update and migration actions', () => {
       const adopted = { ...dst, adopted: true, adoptedPythonPath: path.join(dstRoot, 'missing') }
       const migrated = await handleAction('update-comfyui', adopted, undefined, makeTools())
       expect(migrated.ok).toBe(false)
-      expect(migrated.message).toContain(migrate)
-      expect(migrated.message).toContain(copy)
+      expect(migrated.message).toContain(restore)
+      expect(migrated.message).toContain(adopted.adoptedPythonPath)
+
+      const unknown = await handleAction(
+        'update-comfyui',
+        { ...dst, adopted: true },
+        undefined,
+        makeTools()
+      )
+      expect(unknown.ok).toBe(false)
+      expect(unknown.message).toContain(noPath)
+      expect(unknown.message).not.toContain('undefined')
     }
   )
 

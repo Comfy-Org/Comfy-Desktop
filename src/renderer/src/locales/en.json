@@ -293,7 +293,8 @@
   "progress": {
     "countingFiles": "Counting files…",
     "removingLegacyEnv": "Removing the old Python environment…",
-    "fileOperation": "{action} {current} / {total} · {elapsed} elapsed · {eta} remaining"
+    "fileOperation": "{action} {current} / {total} · {elapsed} elapsed · {eta} remaining",
+    "copyLegacyFolder": "Copying {folder} from the previous installation…"
   },
   "snapshotRestore": {
     "sourceFailed": "Desktop couldn’t restore the ComfyUI version. Check the details before retrying.\n\n{detail}",
@@ -350,7 +351,7 @@
   },
   "buildUpdate": {
     "missingPython": "Desktop couldn’t find the Python runtime for this build. Check the installation at the path below.\n\n{path}",
-    "missingAdoptedPython": "Desktop couldn’t find the Python runtime for this migrated build. Run “{migrate}” again from the original build, or choose “{copy}” to create a standalone copy.",
+    "missingAdoptedPython": "Desktop couldn’t find Python for this migrated build. Restore the Python environment that contains this file or create a new build.\n\n{path}",
     "selectSource": "Select a source build to migrate from.",
     "sourceGone": "Desktop couldn’t find the source build. Select another build to migrate from.",
     "killed": "The update process stopped on signal {signal}. Check the update log before trying again.",
@@ -368,7 +369,8 @@
     "restoreRetry": "After the interrupted restore, Desktop couldn’t roll back ComfyUI to commit {commit}. Start the build again to retry recovery.",
     "restoreRecovery": "The last restore stopped early. Rolling ComfyUI back…",
     "updateRecovery": "The last update stopped early. Rolling ComfyUI back…",
-    "restoreAbandoned": "Desktop couldn’t roll back ComfyUI after {attempts} attempts and will continue starting this build. If it fails to start, check for updates."
+    "restoreAbandoned": "Desktop couldn’t roll back ComfyUI after {attempts} attempts and will continue starting this build. If it fails to start, check for updates.",
+    "noAdoptedPath": "This migrated build has no recorded Python path. Create a new build to continue."
   },
   "torchChange": {
     "diskSpace": "Free up disk space to change PyTorch. Backups and temporary files need {required}. You have {free} available.",

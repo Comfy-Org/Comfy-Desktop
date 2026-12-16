@@ -983,10 +983,9 @@ async function handleUpdateComfyUI(
     if (!adoptedPython || !fs.existsSync(adoptedPython)) {
       return {
         ok: false,
-        message: t('buildUpdate.missingAdoptedPython', {
-          migrate: t('desktop.migrateToStandalone'),
-          copy: t('standalone.copyAndUpdate')
-        })
+        message: adoptedPython
+          ? t('buildUpdate.missingAdoptedPython', { path: adoptedPython })
+          : t('buildUpdate.noAdoptedPath')
       }
     }
   }

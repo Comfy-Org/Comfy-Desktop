@@ -293,7 +293,8 @@
   "progress": {
     "countingFiles": "正在统计文件数…",
     "removingLegacyEnv": "正在移除旧的 Python 环境…",
-    "fileOperation": "{action} {current} / {total} · 已用时 {elapsed} · 剩余 {eta}"
+    "fileOperation": "{action} {current} / {total} · 已用时 {elapsed} · 剩余 {eta}",
+    "copyLegacyFolder": "正在从旧版安装中复制 {folder}…"
   },
   "snapshotRestore": {
     "sourceFailed": "Desktop 无法恢复 ComfyUI 版本。请查看详情后重试。\n\n{detail}",
@@ -350,7 +351,7 @@
   },
   "buildUpdate": {
     "missingPython": "Desktop 找不到此构建的 Python 运行环境。请检查以下路径中的安装文件。\n\n{path}",
-    "missingAdoptedPython": "Desktop 找不到此迁移构建的 Python 运行环境。请对原构建再次执行“{migrate}”，或选择“{copy}”创建独立版副本。",
+    "missingAdoptedPython": "Desktop 找不到此迁移构建的 Python。请恢复包含以下文件的 Python 环境，或新建构建。\n\n{path}",
     "selectSource": "请选择要迁移数据的源构建。",
     "sourceGone": "Desktop 找不到源构建。请选择其他源构建进行迁移。",
     "killed": "更新进程收到信号 {signal} 后停止。请查看更新日志后重试。",
@@ -368,7 +369,8 @@
     "restoreRetry": "恢复中断后，Desktop 无法将 ComfyUI 回退到提交 {commit}。请重新启动构建以重试恢复。",
     "restoreRecovery": "上次恢复中断，正在回退 ComfyUI…",
     "updateRecovery": "上次更新中断，正在回退 ComfyUI…",
-    "restoreAbandoned": "Desktop 尝试了 {attempts} 次仍无法回退 ComfyUI，将继续启动此构建。若启动失败，请检查更新。"
+    "restoreAbandoned": "Desktop 尝试了 {attempts} 次仍无法回退 ComfyUI，将继续启动此构建。若启动失败，请检查更新。",
+    "noAdoptedPath": "此迁移构建没有记录 Python 路径。请新建构建后继续。"
   },
   "torchChange": {
     "diskSpace": "请释放磁盘空间再更改 PyTorch。备份和临时文件需要 {required}，当前可用空间为 {free}。",
