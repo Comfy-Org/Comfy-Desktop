@@ -11,11 +11,17 @@ import {
   localDownload,
   localFetch,
   localState,
+  pageBuildId,
   startLocal
 } from '../../apps/localComfy'
 import { machine } from '../../apps/machine'
 import { updateLocal } from '../../apps/updateLocal'
-import { localBuilds, localBuildsForEach, openInComfy } from '../../apps/openInComfy'
+import {
+  localBuilds,
+  localBuildsForEach,
+  openInComfy,
+  refreshModelListsIn
+} from '../../apps/openInComfy'
 import type {
   ComfyDesktopLocalBuild,
   ComfyDesktopLocalComfy,
@@ -125,9 +131,17 @@ export function registerAppsLocalHandlers(): void {
     APPS_LOCAL_CHANNELS.download,
     async (event, model: unknown): Promise<ComfyDesktopLocalDownload> => {
       const caller = await callerUnchanged(event)
-      return caller
-        ? localDownload(event.sender, model, caller.appId, caller.pageTest, caller.document)
-        : { state: 'failed', error: i18n.t('apps.local.notRunning') }
+      if (!caller) return { state: 'failed', error: i18n.t('apps.local.notRunning') }
+      const build = pageBuildId(event.sender)
+      const answer = await localDownload(
+        event.sender,
+        model,
+        caller.appId,
+        caller.pageTest,
+        caller.document
+      )
+      if (answer.state === 'done' && build) void refreshModelListsIn(build).catch(() => false)
+      return answer
     }
   )
 
