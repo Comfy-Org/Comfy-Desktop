@@ -93,6 +93,8 @@ describe('safe telemetry fixes', () => {
   })
 
   it.each([
+    'const name = String.raw`comfy.platform.apps.app_opened`',
+    `import { EVENTS } from '${modulePath}'\n` + 'const name = tag`comfy.platform.apps.app_opened`',
     "const lookup = { 'comfy.platform.apps.app_opened': 1 }",
     "type Name = 'comfy.platform.apps.app_opened'",
     "telemetry.emit(EVENTS.APPS.APP_OPENED, { ...props, 'client': 'desktop' })",

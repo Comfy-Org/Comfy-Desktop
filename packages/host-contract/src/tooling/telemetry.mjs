@@ -77,7 +77,12 @@ function isRegistryImport(definition) {
 }
 
 function fixName(source, node, key) {
-  if (node.parent.type === 'TSLiteralType' || node.parent.key === node) return null
+  if (
+    node.parent.type === 'TaggedTemplateExpression' ||
+    node.parent.type === 'TSLiteralType' ||
+    node.parent.key === node
+  )
+    return null
   const definition = findBinding(source, node, 'EVENTS')
   if (definition) {
     if (!isRegistryImport(definition)) return null
