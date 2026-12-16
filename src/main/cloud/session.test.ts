@@ -29,11 +29,15 @@ vi.mock('electron', () => ({
   },
   shell: { openExternal: vi.fn(() => Promise.resolve()) }
 }))
-vi.mock('./oauth', async (importOriginal) => ({
-  revoke: (await importOriginal<typeof OAuthModule>()).revoke,
-  signIn: vi.fn(),
-  refresh: vi.fn()
-}))
+vi.mock('./oauth', async (importOriginal) => {
+  const actual = await importOriginal<typeof OAuthModule>()
+  return {
+    revoke: actual.revoke,
+    TOKEN_REQUEST_TIMEOUT_MS: actual.TOKEN_REQUEST_TIMEOUT_MS,
+    signIn: vi.fn(),
+    refresh: vi.fn()
+  }
+})
 vi.mock('./workspaces', () => ({
   listWorkspaces: vi.fn(async () => [{ id: 'w-1', name: 'One', type: 'team', role: 'member' }]),
   listWorkspaceMembers: vi.fn(async () => [{ id: 'user-1', name: 'One' }])
@@ -49,7 +53,7 @@ import * as mainTelemetry from '../lib/telemetry'
 import { isWorkspaceMintSwitchEnabled } from '../lib/workspaceMintSwitchFlag'
 import { statusFromAccessToken } from './claims'
 import { CLOUD_CONFIG } from './config'
-import { refresh, signIn } from './oauth'
+import { TOKEN_REQUEST_TIMEOUT_MS, refresh, signIn } from './oauth'
 import type * as OAuthModule from './oauth'
 import {
   _resetForTest as resetSessionForTest,
@@ -2877,7 +2881,6 @@ describe('CloudSession keeps a rotation it could not write to disk', () => {
 
 describe('CloudSession retries a lost refresh inside the grace window', () => {
   const GRACE_WINDOW_MS = 5 * 60_000
-  const TOKEN_REQUEST_TIMEOUT_MS = 15_000
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
