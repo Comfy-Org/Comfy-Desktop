@@ -119,7 +119,7 @@ import {
 } from '../../agentRequirementsLaunch'
 import type { PrefetchRequest } from '../../agentRequirementsLaunch'
 import { startAgentPrefetch } from '../../agentPrefetch'
-import { agentClientContext } from '../../agentClientContext'
+import { launchContext } from '../../agentClientContext'
 import {
   FRONTEND_PACKAGE,
   createAgentStartWatcher,
@@ -226,9 +226,9 @@ export function desktopFeatureFlags(inst: InstallationRecord): Record<string, st
   return flags
 }
 
-async function launchClientContext(): ReturnType<typeof agentClientContext> {
+async function launchClientContext(): ReturnType<typeof launchContext> {
   try {
-    return await agentClientContext(settings.telemetryConsent() === true, getAppVersion())
+    return await launchContext(settings.telemetryConsent() === true, getAppVersion())
   } catch {
     return undefined
   }
@@ -915,8 +915,8 @@ export function attachLaunchStreams(
     const text = chunk.toString('utf-8')
     writeLog(logStream, text)
     sendOutput(text)
-    execTap.ingest(text, 'stdout')
     hwTap.ingest(text, 'stdout')
+    execTap.ingest(text, 'stdout')
     assetsTap.ingest(text, 'stdout')
     agentTap.ingest(text, 'stdout')
     agentStartWatch?.ingest(text, 'stdout')
@@ -930,8 +930,8 @@ export function attachLaunchStreams(
     if (stderrBuf.length > 16 * 1024) stderrBuf = stderrBuf.slice(-(16 * 1024))
     writeLog(logStream, text)
     sendOutput(text)
-    execTap.ingest(text, 'stderr')
     hwTap.ingest(text, 'stderr')
+    execTap.ingest(text, 'stderr')
     assetsTap.ingest(text, 'stderr')
     agentTap.ingest(text, 'stderr')
     agentStartWatch?.ingest(text, 'stderr')
@@ -1148,27 +1148,24 @@ async function runLaunch(
     assetsTap: ReturnType<typeof createAssetsTap>
     agentTap: ReturnType<typeof createAgentTap>
     tracker: LaunchProgressTracker
+    flushTelemetry: () => void
   }> {
     const logStream = await openLogStream(inst.installPath)
     const coreBetaFlags = coreBeta.applied.map((grant) => grant.arg)
     try {
+      const context = {
+        installationId,
+        variant: (inst.variant as string | undefined) ?? null,
+        release: (inst.release as string | undefined) ?? null,
+        coreBetaFlags,
+        coreCommit,
+        coreVersionLabel: coreVersionLabel(),
+        sessionKind
+      }
+      const hwTap = createHardwareTap({ ...context, systemGpuModel })
       const execTap = createExecutionTap({
-        installationId,
-        variant: (inst.variant as string | undefined) ?? null,
-        release: (inst.release as string | undefined) ?? null,
-        coreBetaFlags,
-        coreCommit,
-        coreVersionLabel: coreVersionLabel(),
-        sessionKind
-      })
-      const hwTap = createHardwareTap({
-        installationId,
-        variant: (inst.variant as string | undefined) ?? null,
-        release: (inst.release as string | undefined) ?? null,
-        coreBetaFlags,
-        coreCommit,
-        coreVersionLabel: coreVersionLabel(),
-        sessionKind
+        ...context,
+        getFailureGpuContext: hwTap.getFailureGpuContext
       })
       const assetsTap = createAssetsTapSafe({
         installationId,
@@ -1184,7 +1181,12 @@ async function runLaunch(
         coreBetaFlags
       })
       const tracker = await armLaunchTracker()
-      return { logStream, execTap, hwTap, assetsTap, agentTap, tracker }
+      const flushTelemetry = (): void => {
+        hwTap.flushSummary()
+        execTap.flushSummary()
+        assetsTap.flushSummary()
+      }
+      return { logStream, execTap, hwTap, assetsTap, agentTap, tracker, flushTelemetry }
     } catch (err) {
       logStream.end()
       throw err
@@ -1695,18 +1697,17 @@ async function runLaunch(
     return { ok: false, message: i18n.t('errors.executableNotFound', { cmd: launchCmd.cmd ?? '' }) }
   }
 
-  const clientContext = await launchClientContext()
+  const { agent, systemGpuModel } = (await launchClientContext()) ?? {}
 
   if (launchCmd.skipPortWait) {
     const sendOutput = makeSendOutput(sender, sessionId)
-    const launchEnv = buildLaunchEnv(inst, undefined, clientContext)
+    const launchEnv = buildLaunchEnv(inst, undefined, agent)
 
-    const { logStream, execTap, hwTap, assetsTap, agentTap, tracker } = await guardLaunchSetup(
-      () => {
+    const { logStream, execTap, hwTap, assetsTap, agentTap, tracker, flushTelemetry } =
+      await guardLaunchSetup(() => {
         _markLaunching(sessionId, inst.name)
         return acquireLaunchResources()
-      }
-    )
+      })
     if (abort.signal.aborted) {
       logStream.end()
       _clearLaunchingFailed(sessionId)
@@ -1758,11 +1759,7 @@ async function runLaunch(
         coreBetaArgs: betaLabelledGrants(coreBeta).map(toBetaArgView),
         launchFolders: launchFoldersOf(inst, launchCmd),
         getAcceleratorInfo: () => hwTap.getAcceleratorInfo(),
-        flushTelemetry: () => {
-          execTap.flushSummary()
-          hwTap.flushSummary()
-          assetsTap.flushSummary()
-        }
+        flushTelemetry
       },
       Date.now() - launchStartedAt,
       undefined,
@@ -1773,9 +1770,7 @@ async function runLaunch(
       logStream.end()
       const crashed = _runningSessions.has(sessionId) && isCrashedExit(code, signal)
       const lastStderr = lastNLines(getStderr(), 100)
-      execTap.flushSummary()
-      hwTap.flushSummary()
-      assetsTap.flushSummary()
+      flushTelemetry()
       const crashDiagnosis = crashed ? await diagnoseCrash(code) : {}
       _removeSession(sessionId)
       const exitedPayload = {
@@ -1790,6 +1785,7 @@ async function runLaunch(
       telemetry.emit(EVENTS.COMFYUI.EXITED, {
         installation_id: installationId,
         crashed,
+        ...(crashed && hwTap.getFailureGpuContext()),
         exit_code: code ?? null,
         session_kind: sessionKind,
         last_stderr: lastStderr ?? null,
@@ -1992,17 +1988,18 @@ async function runLaunch(
   if (abort.signal.aborted) return { ok: false, cancelled: true }
 
   const sessionPath = createSessionPath()
-  const launchEnv = buildLaunchEnv(inst, sessionPath, clientContext)
+  const launchEnv = buildLaunchEnv(inst, sessionPath, agent)
   const sendOutput = makeSendOutput(sender, sessionId)
 
-  const { logStream, execTap, hwTap, assetsTap, agentTap, tracker } = await guardLaunchSetup(
-    () => {
-      _reservePort(launchCmd.port!, inst.name)
-      _markLaunching(sessionId, inst.name)
-      return acquireLaunchResources()
-    },
-    { port: launchCmd.port! }
-  )
+  const { logStream, execTap, hwTap, assetsTap, agentTap, tracker, flushTelemetry } =
+    await guardLaunchSetup(
+      () => {
+        _reservePort(launchCmd.port!, inst.name)
+        _markLaunching(sessionId, inst.name)
+        return acquireLaunchResources()
+      },
+      { port: launchCmd.port! }
+    )
 
   const bootId = randomUUID()
 
@@ -2011,6 +2008,7 @@ async function runLaunch(
     getStderr: () => string
     lastOutputAt: () => number
   }> {
+    execTap.flushPendingErrors()
     hwTap.beginBoot()
     assetsTap.flushSummary()
     assetsTap.beginBoot()
@@ -2261,6 +2259,7 @@ async function runLaunch(
       boot_id: bootId,
       variant: (inst.variant as string | undefined) ?? null,
       ...bootCohort(),
+      ...hwTap.getFailureGpuContext(),
       failed_phase: failedPhase,
       ...buildErrorFields(errorSource),
       error_tail: tail,
@@ -2344,11 +2343,7 @@ async function runLaunch(
       coreBetaArgs: betaLabelledGrants(coreBeta).map(toBetaArgView),
       launchFolders: launchFoldersOf(inst, launchCmd),
       getAcceleratorInfo: () => hwTap.getAcceleratorInfo(),
-      flushTelemetry: () => {
-        execTap.flushSummary()
-        hwTap.flushSummary()
-        assetsTap.flushSummary()
-      }
+      flushTelemetry
     },
     bootTimeMs,
     { portRetries, rebootRetries },
@@ -2398,9 +2393,7 @@ async function runLaunch(
       }
       const abandonRelaunch = (): void => {
         logStream.end()
-        execTap.flushSummary()
-        hwTap.flushSummary()
-        assetsTap.flushSummary()
+        flushTelemetry()
         _removeSession(sessionId)
         _clearLaunchingFailed(sessionId)
         clearBetaActivationClaim(installationId)
@@ -2552,9 +2545,7 @@ async function runLaunch(
       logStream.end()
       const crashed = _runningSessions.has(sessionId) && isCrashedExit(code, signal)
       const lastStderr = lastNLines(currentGetStderr(), 100)
-      execTap.flushSummary()
-      hwTap.flushSummary()
-      assetsTap.flushSummary()
+      flushTelemetry()
       _removeSession(sessionId, crashed)
       const crashDiagnosis = crashed ? await diagnoseCrash(code) : {}
       const exitedPayload = {
@@ -2569,6 +2560,7 @@ async function runLaunch(
       telemetry.emit(EVENTS.COMFYUI.EXITED, {
         installation_id: installationId,
         crashed,
+        ...(crashed && hwTap.getFailureGpuContext()),
         exit_code: code ?? null,
         session_kind: sessionKind,
         last_stderr: lastStderr ?? null,

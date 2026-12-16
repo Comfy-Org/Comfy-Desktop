@@ -160,7 +160,6 @@ import { runningPortOf } from './apps/localBuild'
 import { startWithDesktopAndOpen } from './apps/autoStartOpen'
 import { opensInDesktopWindow, stopBuildsRunningForAppsOnly } from './apps/localComfy'
 import { initWorkspaceMintSwitchFlag } from './lib/workspaceMintSwitchFlag'
-import { initManagedBuildsFlag } from './lib/managedBuildsFlag'
 import { flushVault } from './cloud/tokenStore'
 import { getCloudSession } from './devplatform/session'
 import { initStaffFlagTargeting } from './lib/staffFlagTargeting'
@@ -1283,8 +1282,6 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
 
     void initWorkspaceMintSwitchFlag({ distinctId: installationId })
 
-    void initManagedBuildsFlag({ distinctId: installationId })
-
     getCloudSession().resumeRevocations()
 
     mainTelemetry.capture(EVENTS.APP.LANGUAGE_RESOLVED, {
@@ -1789,7 +1786,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       onModelFolderRelaunch,
       onLocaleChanged: () => {
         updateTrayMenu()
-        if (process.platform === 'darwin') installTranslatedAppMenu()
+        installTranslatedAppMenu()
       },
       onThemeChanged: applyChooserHostThemeToAll
     })

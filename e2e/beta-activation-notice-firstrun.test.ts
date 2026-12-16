@@ -27,13 +27,7 @@ function coachmarkPopup(app: ElectronApplication): WebContentsPage {
   return new WebContentsPage(app, 'comfyTitleTooltip')
 }
 
-const UNREACHABLE_POSTHOG_HOST = 'http://127.0.0.1:1'
-let previousPosthogHost: string | undefined
-
 test.beforeAll(async () => {
-  previousPosthogHost = process.env['POSTHOG_HOST']
-  process.env['POSTHOG_HOST'] = UNREACHABLE_POSTHOG_HOST
-
   installPath = await mkdtemp(path.join(os.tmpdir(), 'comfyui-beta-notice-firstrun-'))
   port = await reserveFreePort()
   await writeFakeComfyInstall({ installPath, port })
@@ -72,8 +66,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await ctx?.cleanup()
   if (installPath) await rm(installPath, { recursive: true, force: true })
-  if (previousPosthogHost === undefined) delete process.env['POSTHOG_HOST']
-  else process.env['POSTHOG_HOST'] = previousPosthogHost
 })
 
 test('first run: the beta card shows on its own, with no title bar hint before it @linux @macos', async () => {

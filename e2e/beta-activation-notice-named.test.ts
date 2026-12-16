@@ -24,18 +24,12 @@ const FEATURE_NAME = 'Asset hashing'
 let ctx: AppContext
 let installPath: string
 let port: number
-let previousPosthogHost: string | undefined
-
-const UNREACHABLE_POSTHOG_HOST = 'http://127.0.0.1:1'
 
 function coachmarkPopup(app: ElectronApplication): WebContentsPage {
   return new WebContentsPage(app, 'comfyTitleTooltip')
 }
 
 test.beforeAll(async () => {
-  previousPosthogHost = process.env['POSTHOG_HOST']
-  process.env['POSTHOG_HOST'] = UNREACHABLE_POSTHOG_HOST
-
   installPath = await mkdtemp(path.join(os.tmpdir(), 'comfyui-beta-notice-named-'))
   port = await reserveFreePort()
   await writeFakeComfyInstall({ installPath, port })
@@ -79,8 +73,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await ctx?.cleanup()
   if (installPath) await rm(installPath, { recursive: true, force: true })
-  if (previousPosthogHost === undefined) delete process.env['POSTHOG_HOST']
-  else process.env['POSTHOG_HOST'] = previousPosthogHost
 })
 
 test('a payload-supplied feature name reaches the card @linux @macos', async () => {

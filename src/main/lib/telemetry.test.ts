@@ -3622,23 +3622,24 @@ describe('telemetry.forwardToRenderer + telemetry-relay registry', () => {
     })
   })
 
-  it('emit() captures via PostHog Node AND forwards to relay targets', () => {
-    const a = makeStubWebContents()
-    registerReadyRelayTarget(a.wc)
+  it.each([
+    'comfy.platform.execution.error',
+    'comfy.platform.comfyui.boot_failed',
+    'comfy.platform.comfyui.exited'
+  ])('sends the GPU on %s once to PostHog and once to the Datadog relay', (event) => {
+    const target = makeStubWebContents()
+    registerReadyRelayTarget(target.wc)
+    const context = { device_type: 'cuda', gpu_model: 'NVIDIA RTX 4080', vram_mb: 16380 }
 
-    telemetry.emit('comfy.platform.execution.error', { variant: 'standalone' })
+    telemetry.emit(event, context)
 
-    expect(captured.map((c) => c.event)).toEqual(['comfy.platform.execution.error'])
-    expect(captured[0]!.properties).toMatchObject({ variant: 'standalone' })
-    expect(a.sends).toHaveLength(1)
-    expect(a.sends[0]).toMatchObject({
-      channel: 'telemetry-action-from-main',
-      data: {
-        event: 'comfy.platform.execution.error',
-        context: { variant: 'standalone' },
-        mainAlreadyCaptured: true
+    expect(captured).toMatchObject([{ event, properties: context }])
+    expect(target.sends).toMatchObject([
+      {
+        channel: 'telemetry-action-from-main',
+        data: { event, context, mainAlreadyCaptured: true }
       }
-    })
+    ])
   })
 
   it('only forwards the one-shot warning after the shared session cap is reached', () => {
