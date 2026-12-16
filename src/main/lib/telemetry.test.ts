@@ -2080,7 +2080,7 @@ describe('telemetry consent state (3-state)', () => {
     captured.length = 0
 
     telemetry.capture('comfy.desktop.session.started', { foo: 'bar' })
-    telemetry.capture('comfy.desktop.first_use.consent_decision', { accepted: false })
+    telemetry.capture('comfy.platform.first_use.consent_decision', { accepted: false })
 
     const events = captured.map((c) => c.event)
     expect(events).toEqual(['comfy.platform.first_use.consent_decision'])
