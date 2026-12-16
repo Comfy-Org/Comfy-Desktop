@@ -131,19 +131,6 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
           echoed: query
         }
       })),
-      suggest: vi.fn(async (prefix: string) => [
-        {
-          id: 'image_z_image_turbo',
-          kind: 'workflow' as const,
-          title: 'Z-Image Turbo',
-          subtitle: 'Z-Image',
-          matchedText: prefix,
-          templateName: 'image_z_image_turbo',
-          resourceUid: 'wf-zimage',
-          appId: null,
-          partner: false
-        }
-      ]),
       forget: vi.fn()
     }
 
@@ -205,12 +192,6 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
       surface: 'desktop_explore'
     })
     expect((res as { kind: string }).kind).toBe('result')
-
-    const suggestHandler = ipcState.handlers.get('template-search:suggest')!
-    expect(await suggestHandler({}, '   ', 5)).toEqual([])
-    const suggestions = await suggestHandler({}, 'z', 5)
-    expect(searchMock.suggest).toHaveBeenCalledWith('z', 5)
-    expect(suggestions).toHaveLength(1)
 
     await ipcState.observer?.before('local-1', 'update-comfyui')
     expect(processMock.onBuildAction).toHaveBeenCalledWith('local-1')

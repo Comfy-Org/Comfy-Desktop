@@ -679,64 +679,6 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     }
   })
 
-  it('serves instant JS prefix suggestions from cached catalog without invoking the sidecar', async () => {
-    const sidecarSearch = vi.fn()
-    const workflows: CatalogWorkflow[] = [
-      makeWorkflow({
-        id: 'wf-zimage',
-        templateName: 'image_z_image_turbo',
-        title: 'Z-Image Turbo',
-        models: ['Z-Image'],
-        aliases: ['z image'],
-        uses: 9000
-      }),
-      makeWorkflow({
-        id: 'wf-hunyuan3d',
-        templateName: '3d_hunyuan3d_v2',
-        title: 'Hunyuan 3D 2.1',
-        models: ['Hunyuan3D'],
-        aliases: ['h3d'],
-        uses: 7000
-      }),
-      makeWorkflow({
-        id: 'wf-hidden',
-        templateName: 'z_hidden_internal',
-        title: 'Z Hidden Draft',
-        searchVisibility: 'hidden',
-        uses: 99999
-      })
-    ]
-
-    const search = createDesktopSearch({
-      process: {
-        search: sidecarSearch,
-        availability: async () => ({ kind: 'idle' })
-      },
-      isLocalInstallation: () => true,
-      terminalEnvOf: () => null,
-      isFlagEnabled: async () => true,
-      partnersOn: () => true,
-      catalog: {
-        getLocale: () => 'en',
-        loadWorkflows: async () => ({ workflows, snapshotId: 'snap-suggest' }),
-        loadApps: async () => [makeApp()],
-        loadHostEnv: async () => SIGNED_OUT_8GB_ENV
-      }
-    })
-
-    const zSuggestions = await search.suggest('z', 5)
-    expect(zSuggestions.map((s) => s.id)).toEqual(['image_z_image_turbo'])
-    expect(zSuggestions[0]?.title).toBe('Z-Image Turbo')
-
-    const h3Suggestions = await search.suggest('h3', 5)
-    expect(h3Suggestions.map((s) => s.id)).toEqual(['3d_hunyuan3d_v2'])
-    expect(h3Suggestions[0]?.matchedText).toBe('h3d')
-
-    const empty = await search.suggest('   ')
-    expect(empty).toEqual([])
-    expect(sidecarSearch).not.toHaveBeenCalled()
-  })
-
   it('enforces 3-state TemplateSearchMode across off kill-switch, lexical B arm, and semantic sidecar', async () => {
     const sidecarSearch = vi.fn(async () => ({
       kind: 'unavailable' as const,

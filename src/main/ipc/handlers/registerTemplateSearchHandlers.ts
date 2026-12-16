@@ -4,8 +4,7 @@ import {
   type TemplateSearchAvailability,
   type TemplateSearchConfig,
   type TemplateSearchQueryOptions,
-  type TemplateSearchResponse,
-  type TemplateSearchSuggestion
+  type TemplateSearchResponse
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 import type { InstallationRecord } from '../../installations'
 import { _broadcastToRenderer } from '../../lib/ipc/broadcast'
@@ -37,9 +36,7 @@ type SearchProcessApi = Pick<
   | 'onBuildActionEnd'
   | 'stopAll'
 >
-type SearchApi = Pick<DesktopSearch, 'search' | 'forget'> & {
-  suggest?: DesktopSearch['suggest']
-}
+type SearchApi = Pick<DesktopSearch, 'search' | 'forget'>
 
 export const STARTUP_SETTLE_MS = 15_000
 
@@ -171,22 +168,6 @@ export function registerTemplateSearchHandlers({
       } catch (err) {
         console.warn('[template-search] search failed:', (err as Error).message)
         return { kind: 'failed' }
-      }
-    }
-  )
-
-  ipcMain.handle(
-    'template-search:suggest',
-    async (_event, rawPrefix: unknown, rawLimit: unknown): Promise<TemplateSearchSuggestion[]> => {
-      if (typeof rawPrefix !== 'string' || !rawPrefix.trim()) return []
-      const limit =
-        typeof rawLimit === 'number' && Number.isFinite(rawLimit) && rawLimit > 0
-          ? Math.floor(rawLimit)
-          : undefined
-      try {
-        return (await search.suggest?.(rawPrefix, limit)) ?? []
-      } catch {
-        return []
       }
     }
   )

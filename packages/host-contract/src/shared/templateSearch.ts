@@ -161,18 +161,6 @@ export interface TemplateSearchPromptPrefill {
   target: TemplateSearchPromptTarget
 }
 
-export interface TemplateSearchSuggestion {
-  id: string
-  kind: 'workflow' | 'app'
-  title: string
-  subtitle: string | null
-  matchedText: string
-  templateName: string | null
-  resourceUid: string | null
-  appId: string | null
-  partner: boolean
-}
-
 export interface TemplateSearchWorkflowHit extends TemplateSearchBaseItemHit {
   kind: 'workflow'
   legalAction: 'open_workflow'

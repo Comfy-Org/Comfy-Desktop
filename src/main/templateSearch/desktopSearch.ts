@@ -10,7 +10,6 @@ import type {
   TemplateSearchQueryOptions,
   TemplateSearchResponse,
   TemplateSearchShowMoreRelated,
-  TemplateSearchSuggestion,
   TemplateSearchSurface
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { listSearchableApps } from '../apps/appsCatalog'
@@ -36,101 +35,6 @@ import type { SearchProcess } from './searchProcess'
 import { getTemplateSearchConfig } from './templateSearchFlag'
 
 const TEMPLATES_TTL_MS = 60_000
-const DEFAULT_SUGGEST_LIMIT = 8
-const MAX_SUGGEST_LIMIT = 20
-const MAX_SUGGEST_PREFIX = 64
-
-interface IndexedSuggestionEntry {
-  suggestion: TemplateSearchSuggestion
-  titleLower: string
-  terms: { raw: string; lower: string }[]
-  popularity: number
-}
-
-function buildSuggestionEntries(
-  workflows: readonly CatalogWorkflow[],
-  apps: readonly AppCard[]
-): IndexedSuggestionEntry[] {
-  const entries: IndexedSuggestionEntry[] = []
-  for (const app of apps) {
-    const title = app.title.trim()
-    if (!title) continue
-    const terms: { raw: string; lower: string }[] = [{ raw: title, lower: title.toLowerCase() }]
-    if (app.id) terms.push({ raw: app.id, lower: app.id.toLowerCase() })
-    entries.push({
-      suggestion: {
-        id: `app:${app.id}`,
-        kind: 'app',
-        title,
-        subtitle: 'Comfy App',
-        matchedText: title,
-        templateName: null,
-        resourceUid: app.resourceUid ?? null,
-        appId: app.id,
-        partner: app.openSource === false
-      },
-      titleLower: title.toLowerCase(),
-      terms,
-      popularity: 100_000
-    })
-  }
-  for (const wf of workflows) {
-    if (wf.searchVisibility === 'hidden') continue
-    const title = wf.title.trim()
-    if (!title) continue
-    const terms: { raw: string; lower: string }[] = [{ raw: title, lower: title.toLowerCase() }]
-    if (wf.templateName) {
-      terms.push({ raw: wf.templateName, lower: wf.templateName.toLowerCase() })
-    }
-    for (const model of wf.models ?? []) {
-      const m = model.trim()
-      if (m) terms.push({ raw: m, lower: m.toLowerCase() })
-    }
-    for (const alias of wf.aliases ?? []) {
-      const a = alias.trim()
-      if (a) terms.push({ raw: a, lower: a.toLowerCase() })
-    }
-    const id = wf.templateName ?? `wf:${wf.id}`
-    entries.push({
-      suggestion: {
-        id,
-        kind: 'workflow',
-        title,
-        subtitle: wf.models?.[0] ?? wf.collection?.title ?? wf.generationType ?? null,
-        matchedText: title,
-        templateName: wf.templateName ?? null,
-        resourceUid: wf.id,
-        appId: null,
-        partner: wf.license === 'partner'
-      },
-      titleLower: title.toLowerCase(),
-      terms,
-      popularity: wf.uses ?? 0
-    })
-  }
-  return entries
-}
-
-function scorePrefixMatch(
-  entry: IndexedSuggestionEntry,
-  needle: string
-): { tier: number; matchedText: string } | null {
-  if (entry.titleLower.startsWith(needle)) {
-    return { tier: 3, matchedText: entry.suggestion.title }
-  }
-  for (const term of entry.terms) {
-    if (term.lower.startsWith(needle)) {
-      return { tier: 2, matchedText: term.raw }
-    }
-  }
-  for (const term of entry.terms) {
-    const words = term.lower.split(/[\s\-_/:()]+/)
-    if (words.some((w) => w.startsWith(needle))) {
-      return { tier: 1, matchedText: term.raw }
-    }
-  }
-  return null
-}
 
 export interface DesktopSearchCatalogSource {
   loadWorkflows: (locale: string) => Promise<{
@@ -256,38 +160,10 @@ export function createDesktopSearch({
   now = Date.now
 }: DesktopSearchOptions) {
   const templates = new Map<string, { at: number; value: Promise<BuildTemplates | null> }>()
-  let suggestionCache: {
-    locale: string
-    at: number
-    entries: IndexedSuggestionEntry[]
-  } | null = null
   const loadWorkflows = catalog?.loadWorkflows ?? defaultLoadWorkflows
   const loadApps = catalog?.loadApps ?? (() => listSearchableApps().catch(() => []))
   const loadHostEnv = catalog?.loadHostEnv ?? readSearchHostEnvironment
   const currentLocale = catalog?.getLocale ?? getLocale
-
-  function updateSuggestionCache(
-    locale: string,
-    workflows: readonly CatalogWorkflow[],
-    apps: readonly AppCard[]
-  ): IndexedSuggestionEntry[] {
-    const entries = buildSuggestionEntries(workflows, apps)
-    suggestionCache = { locale, at: now(), entries }
-    return entries
-  }
-
-  async function ensureSuggestionEntries(): Promise<IndexedSuggestionEntry[]> {
-    const locale = currentLocale()
-    if (
-      suggestionCache &&
-      suggestionCache.locale === locale &&
-      now() - suggestionCache.at < TEMPLATES_TTL_MS
-    ) {
-      return suggestionCache.entries
-    }
-    const [workflowPayload, apps] = await Promise.all([loadWorkflows(locale), loadApps()])
-    return updateSuggestionCache(locale, workflowPayload.workflows, apps)
-  }
 
   function templatesFor(installation: InstallationRecord): Promise<BuildTemplates | null> {
     const cached = templates.get(installation.id)
@@ -380,7 +256,6 @@ export function createDesktopSearch({
       resolveBuildContext(opts.installationId)
     ])
     const { buildTemplates, comfyuiVersion } = buildContext
-    updateSuggestionCache(locale, workflowPayload.workflows, apps)
 
     if (searchMode === 'off') {
       return {
@@ -516,46 +391,8 @@ export function createDesktopSearch({
     }
   }
 
-  async function suggest(
-    rawPrefix: string,
-    rawLimit = DEFAULT_SUGGEST_LIMIT
-  ): Promise<TemplateSearchSuggestion[]> {
-    const trimmed = rawPrefix.trim()
-    if (!trimmed || trimmed.length > MAX_SUGGEST_PREFIX) return []
-    const limit = Math.max(
-      1,
-      Math.min(
-        MAX_SUGGEST_LIMIT,
-        Number.isFinite(rawLimit) ? Math.floor(rawLimit) : DEFAULT_SUGGEST_LIMIT
-      )
-    )
-    const needle = trimmed.toLowerCase()
-    const entries = await ensureSuggestionEntries()
-    const matches: { tier: number; popularity: number; suggestion: TemplateSearchSuggestion }[] = []
-    for (const entry of entries) {
-      const hit = scorePrefixMatch(entry, needle)
-      if (!hit) continue
-      matches.push({
-        tier: hit.tier,
-        popularity: entry.popularity,
-        suggestion: {
-          ...entry.suggestion,
-          matchedText: hit.matchedText
-        }
-      })
-    }
-    matches.sort(
-      (a, b) =>
-        b.tier - a.tier ||
-        b.popularity - a.popularity ||
-        a.suggestion.title.localeCompare(b.suggestion.title)
-    )
-    return matches.slice(0, limit).map((item) => item.suggestion)
-  }
-
   return {
     search,
-    suggest,
     forget: (installationId: string): void => void templates.delete(installationId)
   }
 }

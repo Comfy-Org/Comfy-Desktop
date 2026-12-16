@@ -165,8 +165,6 @@ export function buildElectronApi(): ElectronApi & TemplateSearchElectronApi {
     },
     searchTemplates: (query, options) =>
       ipcRenderer.invoke('template-search:search', query, options),
-    suggestTemplates: (prefix, limit) =>
-      ipcRenderer.invoke('template-search:suggest', prefix, limit),
     downloadCatalogWorkflowFile: (id, build, workspaceId, file) =>
       ipcRenderer.invoke('catalog:download-workflow-file', id, build, workspaceId, file),
     cancelCatalogWorkflowFile: (id, build, file) =>
