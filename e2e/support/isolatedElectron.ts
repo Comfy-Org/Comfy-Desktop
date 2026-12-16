@@ -51,6 +51,7 @@ export function stagingTelemetryLaunch(
     throw new Error('Expected the pinned staging PostHog project and ingestion token')
   }
   const { args, env } = isolatedElectronLaunch(home, [
+    ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
     '--no-proxy-server',
     '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'
   ])
