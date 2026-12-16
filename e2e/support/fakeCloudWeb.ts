@@ -147,6 +147,7 @@ export class FakeCloudWeb {
 
   electronEnv(): Record<string, string> {
     return {
+      COMFY_DEPLOY_BASE_URL: this.api.url,
       E2E_FAKE_CLOUD_PORT: String(this.port),
       E2E_FAKE_CLOUD_HOSTS: [CLOUD_HOST, IDENTITY_HOST, SECURE_TOKEN_HOST].join(',')
     }
