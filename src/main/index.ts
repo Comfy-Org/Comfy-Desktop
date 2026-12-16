@@ -1217,7 +1217,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     }
     mainTelemetry.initTelemetry({
       appVersion: APP_VERSION,
-      appEnv: app.isPackaged ? cloudEnvironment(CLOUD_ISSUER) : 'test',
+      appEnv: app.isPackaged ? 'prod-v2' : 'dev',
+      deploymentEnv: app.isPackaged ? cloudEnvironment(CLOUD_ISSUER) : 'test',
       isPackaged: app.isPackaged,
       sessionStartProps: {
         prior_session_unclean: priorSessionUnclean

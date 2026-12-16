@@ -312,6 +312,7 @@ interface SetupTelemetryOptions {
   bind?: string | null
   appVersion?: string
   appEnv?: string
+  deploymentEnv?: 'prod' | 'staging' | 'test'
   isPackaged?: boolean
   env?: Partial<Record<PostHogEnvName, string | undefined>>
 }
@@ -356,6 +357,7 @@ function setupTelemetry(options: SetupTelemetryOptions = {}): void {
     bind = 'test-distinct-id',
     appVersion = '0.0.0',
     appEnv = 'test',
+    deploymentEnv = 'test',
     isPackaged = true,
     env = {}
   } = options
@@ -375,7 +377,7 @@ function setupTelemetry(options: SetupTelemetryOptions = {}): void {
     else process.env[name] = value
   }
   telemetry._resetForTest()
-  telemetry.initTelemetry({ appVersion, appEnv, isPackaged })
+  telemetry.initTelemetry({ appVersion, appEnv, deploymentEnv, isPackaged })
   if (consent) telemetry.setConsentState(consent)
   if (bind) bindTestAnonymous(bind)
   telemetry._resetTelemetryRelayTargets()
@@ -507,14 +509,14 @@ describe('telemetry default event properties', () => {
     expect(captured[0]!.properties).toHaveProperty('installation_id')
   })
 
-  it.each(['prod', 'staging', 'test'])('reserves %s attribution on the wire', (appEnv) => {
-    setupTelemetry({ appEnv, bind: 'id' })
+  it.each(['prod', 'staging', 'test'] as const)('reserves %s attribution on the wire', (env) => {
+    setupTelemetry({ appEnv: 'prod-v2', deploymentEnv: env, bind: 'id' })
     captured.length = 0
     telemetry.capture('comfy.desktop.sidebar.page_opened', { env: 'wrong', app_env: 'wrong' })
     expect(captured[0]?.properties).toMatchObject({
       client: 'desktop',
-      env: appEnv,
-      app_env: appEnv
+      env,
+      app_env: 'prod-v2'
     })
   })
 

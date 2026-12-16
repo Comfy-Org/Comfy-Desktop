@@ -445,7 +445,7 @@ function postHogProperties(context: TelemetryContext): TelemetryContext {
     ...defaultEventProperties,
     ...context,
     client: 'desktop',
-    env: appEnv,
+    env: defaultEventProperties.env,
     app_env: appEnv
   }
   if (boundUserId) return properties
@@ -552,7 +552,8 @@ export function isInitialized(): boolean {
 
 export interface InitOptions {
   appVersion: string
-  appEnv: string | undefined
+  appEnv: string
+  deploymentEnv?: 'prod' | 'staging' | 'test' | undefined
   isPackaged: boolean
   sessionStartProps?: Record<string, TelemetryValue>
 }
@@ -567,6 +568,7 @@ export function initTelemetry(opts: InitOptions): void {
     app_version: opts.appVersion,
     app_channel: deriveAppChannel(opts.appVersion),
     app_env: opts.appEnv,
+    env: opts.deploymentEnv,
     is_packaged: opts.isPackaged,
     platform: process.platform,
     arch: process.arch
