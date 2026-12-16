@@ -144,9 +144,10 @@ drops a layout that breaks the limits in the type, and a `promptId` that is not
 builds that predate them ignore both.
 
 `track(name, props)` reports what the person does on the page, such as
-`track('click', { target: 'run' })`. Desktop sends it as
-`comfy.desktop.apps.<name>` only when the person allows telemetry, and adds
-`app_id`, the app whose page Desktop loaded in that view. An event the page
+`track('click', { target: 'run' })`. With telemetry consent, Desktop sends
+`comfy.platform.apps.<name>` to PostHog with `client=desktop` and the `app_id`
+of the app loaded in that view. Older releases sent `comfy.desktop.apps.<name>`.
+An event the page
 sends while the view loads another app is dropped.
 
 - A name starts with a lowercase letter, then lowercase letters, digits and

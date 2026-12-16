@@ -254,7 +254,7 @@ describe('trackAppPageEvent through Desktop telemetry', () => {
   })
 
   function appCaptures(): Array<{ event: string; properties?: Record<string, unknown> }> {
-    return sdkCaptures.filter((c) => c.event.startsWith(APP_PAGE_EVENT_PREFIX))
+    return sdkCaptures.filter((c) => c.event.startsWith('comfy.platform.apps.'))
   }
 
   it('sends a good event to PostHog when the person allows telemetry', () => {
@@ -264,7 +264,7 @@ describe('trackAppPageEvent through Desktop telemetry', () => {
     expect(trackAppPageEvent('run_started', { where: 'cloud', prompt: 'a cat' }, APP)).toBe(true)
 
     const sent = appCaptures()
-    expect(sent.map((c) => c.event)).toEqual(['comfy.desktop.apps.run_started'])
+    expect(sent.map((c) => c.event)).toEqual(['comfy.platform.apps.run_started'])
     expect(sent[0]?.properties).toMatchObject({ app_id: APP, where: 'cloud' })
     expect(sent[0]?.properties).not.toHaveProperty('prompt')
   })
