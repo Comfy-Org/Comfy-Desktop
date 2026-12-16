@@ -1907,7 +1907,6 @@ export interface ElectronApi {
     properties?: Record<string, unknown>
   }): void
   registerTelemetryProperties(properties: Record<string, unknown>): void
-  telemetryRelayReady?(): void
   telemetryGetExperimentFlag(key: string): Promise<string | boolean | null>
   telemetryRecordExposure(payload: {
     experimentKey: string
