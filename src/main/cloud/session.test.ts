@@ -3041,6 +3041,45 @@ describe('CloudSession retries a lost refresh inside the grace window', () => {
     expect(refresh).toHaveBeenCalledOnce()
   })
 
+  it('reports no recovery when a sign-in replaced the grant while the retry was out', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const rotation = deferred<AuthTokens>()
+    mocked(refresh)
+      .mockRejectedValueOnce(refreshFailure('timeout'))
+      .mockReturnValueOnce(rotation.promise)
+    const signedIn = grantOn('w1', { revision: '-new' })
+    mocked(signIn).mockResolvedValue(signedInResult(signedIn))
+    const session = new CloudSession()
+
+    await session.getAccessToken()
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    await session.login()
+    rotation.resolve(grantOn('w1', { revision: '-late' }))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(vaultOnDisk().grant).toEqual(signedIn)
+    expect(eventsNamed(GRANT_REFRESH_RECOVERED_EVENT)).toEqual([])
+  })
+
+  it('reports a recovery whose rotation is kept in memory when the vault cannot be written', async () => {
+    saveGrant(grantOn('w1', { expiresAt: PAST }))
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    mocked(refresh).mockRejectedValueOnce(refreshFailure('timeout')).mockResolvedValueOnce(fresh)
+    const diskFull = (): never => {
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+    }
+    const session = new CloudSession()
+
+    await session.getAccessToken()
+    mocked(storeFs.renameSync).mockImplementationOnce(diskFull).mockImplementationOnce(diskFull)
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    await expect(session.getAccessToken()).resolves.toBe(fresh.accessToken)
+    expect(vaultOnDisk().grant).not.toEqual(fresh)
+    expect(eventsNamed(GRANT_REFRESH_RECOVERED_EVENT)).toEqual([{ retries: 1 }])
+  })
+
   it('sends one request and schedules no retry when the refresh works', async () => {
     saveGrant(grantOn('w1', { expiresAt: PAST }))
     mocked(refresh).mockResolvedValue(grantOn('w1', { revision: '-fresh' }))

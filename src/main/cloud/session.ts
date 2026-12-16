@@ -105,6 +105,7 @@ interface DeferredSignOut {
 interface RotationAttempt {
   outcome: GrantRefresh
   retryable: boolean
+  installed: boolean
 }
 
 interface RefreshFlight {
@@ -479,8 +480,8 @@ export class CloudSession {
     for (let retry = 0; ; retry += 1) {
       const attempt = this.rotateGrant(grant, refreshToken)
       flight.attempt = attempt.then(({ outcome }) => outcome)
-      const { outcome, retryable } = await attempt
-      if (outcome === 'refreshed' && retry > 0) {
+      const { outcome, retryable, installed } = await attempt
+      if (installed && retry > 0) {
         mainTelemetry.emit(GRANT_REFRESH_RECOVERED_EVENT, { retries: retry })
       }
       const delay = REFRESH_RETRY_DELAYS_MS[retry]
@@ -548,12 +549,16 @@ export class CloudSession {
       } else if (this.retiredRefreshTokens.has(refreshToken)) {
         this.revokeUnstored(rotated.refreshToken)
       }
-      return { outcome: 'refreshed', retryable: false }
+      return { outcome: 'refreshed', retryable: false, installed: stored !== 'refused' }
     } catch (error) {
       const outcome = isDefinitiveRefreshRefusal(error) ? 'ended' : 'unavailable'
       this.reportRefreshFailure({ outcome, ...signInFailureReport(error) })
       if (outcome === 'ended') this.endRefusedGrant(grant, refreshToken)
-      return { outcome, retryable: outcome === 'unavailable' && isRetryableRefreshFailure(error) }
+      return {
+        outcome,
+        retryable: outcome === 'unavailable' && isRetryableRefreshFailure(error),
+        installed: false
+      }
     }
   }
 
