@@ -184,6 +184,14 @@ in the US region with “staging” in its name. Provide `POSTHOG_STAGING_PROJEC
 and `POSTHOG_PERSONAL_API_KEY` through your secret manager. The runner needs
 permission to read that project and query events. It passes the project's
 ingestion token to Desktop and removes the personal key from the app environment.
+Before launching, the runner checks the SHA-256 fingerprint of the staging
+project ID and ingestion token. When that token rotates, verify the project
+independently and update `stagingProjectFingerprint` in
+[`isolatedElectron.ts`](e2e/support/isolatedElectron.ts) using the UTF-8 string
+`<project ID>:<ingestion token>` without a trailing newline. Never commit the token.
+The smoke profile uses staging service URLs and blocks external Chromium
+hostnames, including Datadog RUM. The main process sends events to staging
+PostHog through the Node SDK.
 
 ```bash
 pnpm run build:unpack
@@ -204,6 +212,23 @@ test looks up its own anonymous ID in staging, waits for two matching reads,
 and prints the event names and UUIDs. Allow several minutes for ingestion.
 When adding a critical event, exercise its control and add the exact wire name,
 expected count and distinguishing properties in [the live tests](e2e/telemetry.live.ts).
+
+The [nightly workflow](.github/workflows/telemetry-nightly.yml) packages `main`
+at 09:47 UTC and retries each failed journey once. A failed scheduled run alerts
+`#epd-desktop`. A manual run on `main` uses the same tests without posting to Slack.
+Pull requests that change the telemetry harness or workflows check packaging,
+CPU startup, test discovery and rejection of missing credentials without querying
+PostHog.
+
+The [release workflow](.github/workflows/build-release.yml) runs the same tests
+on the verified ToDesktop Linux x64 AppImage for `vX.Y.Z-rc.N` tags. A failure
+blocks GitHub Release publication even when `skip_real_comfy` is set. Stable tags
+keep their existing checks.
+
+Before enabling these checks, set the Actions variable `POSTHOG_STAGING_PROJECT_ID`
+and secret `POSTHOG_PERSONAL_API_KEY` using a dedicated account restricted to
+the staging project. The existing `SLACK_BOT_TOKEN` is used only in the alert job.
+Missing staging configuration fails the live test.
 
 ### Run tests
 

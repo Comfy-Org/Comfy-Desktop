@@ -452,6 +452,23 @@ jobs:
             Comfy-Desktop-linux-x64.AppImage \
             "${expected_version}"
 
+      - name: Prepare the RC AppImage for telemetry
+        if: contains(github.ref_name, '-rc.')
+        id: prepare
+        uses: ./.github/actions/prepare-telemetry
+        with:
+          appimage: Comfy-Desktop-linux-x64.AppImage
+
+      - name: Verify RC telemetry in staging PostHog
+        if: contains(github.ref_name, '-rc.')
+        timeout-minutes: 12
+        env:
+          DESKTOP_EXECUTABLE: ${{ steps.prepare.outputs.executable }}
+          COMFYUI_SMOKE_DIR: ${{ steps.prepare.outputs.comfyui }}
+          POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+          POSTHOG_STAGING_PROJECT_ID: ${{ vars.POSTHOG_STAGING_PROJECT_ID }}
+        run: xvfb-run -a pnpm run test:telemetry:live
+
   real-comfy:
     if: >
       startsWith(github.ref, 'refs/tags/v') &&
