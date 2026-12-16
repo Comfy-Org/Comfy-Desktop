@@ -36,7 +36,7 @@ test.beforeAll(async () => {
   await ctx.panel.evaluate(`(() => {
     document.body.dataset.feedbackSubmissions = '0'
     window.addEventListener('launcher-telemetry-action', (event) => {
-      if (event.detail.actionName === 'comfy.desktop.feedback.submitted') {
+      if (event.detail.actionName === 'comfy.platform.feedback.submitted') {
         document.body.dataset.feedbackSubmissions = String(Number(document.body.dataset.feedbackSubmissions) + 1)
       }
     })

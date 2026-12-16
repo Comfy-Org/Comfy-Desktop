@@ -57,7 +57,9 @@ describe('renderer telemetry contract', () => {
   })
 
   it('keeps every PostHog event name the renderer sends', async () => {
-    const eventLiterals = source.matchAll(/(['"`])(comfy\.desktop\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)\1/g)
+    const eventLiterals = source.matchAll(
+      /(['"`])(comfy\.platform\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)\1/g
+    )
     const eventNames = [...new Set(Array.from(eventLiterals, (match) => match[2]))].sort()
 
     await expect(`${JSON.stringify(eventNames, null, 2)}\n`).toMatchFileSnapshot(

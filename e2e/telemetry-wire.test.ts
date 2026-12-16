@@ -142,12 +142,7 @@ async function exerciseShellActions({ panel }: AppContext): Promise<void> {
 }
 
 async function capturedInMain(ctx: AppContext, event: string): Promise<number> {
-  return (
-    await getIpcInvocations(
-      ctx.app,
-      `telemetry:${event.replace('comfy.platform.', 'comfy.desktop.')}`
-    )
-  ).length
+  return (await getIpcInvocations(ctx.app, `telemetry:${event}`)).length
 }
 
 async function deleteSeededBuild(ctx: AppContext): Promise<void> {
@@ -167,12 +162,12 @@ async function sendCheckpoint(
 ): Promise<void> {
   await ctx.panel.evaluate(`(() => {
     const properties = { e2e_checkpoint: ${JSON.stringify(checkpoint)} }
-    window.api.captureTelemetry('comfy.desktop.sidebar.page_opened', {
+    window.api.captureTelemetry('comfy.platform.sidebar.page_opened', {
       ...properties,
       from_page: 'home',
       page: 'apps'
     })
-    window.api.captureTelemetry('comfy.desktop.first_use.consent_decision', properties)
+    window.api.captureTelemetry('comfy.platform.first_use.consent_decision', properties)
   })()`)
   await expect
     .poll(
