@@ -31,6 +31,15 @@ jobs:
           fetch-depth: 0
           ref: ${{ github.event.pull_request.merge_commit_sha }}
 
+      - name: Verify packaged QA before tagging a generated Stable PR
+        if: startsWith(github.event.pull_request.head.ref, 'automation/stable/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          QA_REVIEWERS: ${{ vars.DESKTOP_QA_REVIEWERS }}
+        run: python3 .github/scripts/stable.py verify
+
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
@@ -86,9 +95,11 @@ jobs:
           VERSION="$(node -p "require('./package.json').version")"
           TAG="v${VERSION}"
 
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "merge_sha=${MERGE_SHA}" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=${VERSION}"
+            echo "tag=${TAG}"
+            echo "merge_sha=${MERGE_SHA}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Create and push tag for merged commit
         id: tag

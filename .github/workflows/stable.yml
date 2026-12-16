@@ -1,0 +1,81 @@
+name: Desktop release schedule and QA
+
+on:
+  schedule:
+    - cron: '15 17 * * 1'
+  pull_request_review:
+    types: [submitted]
+  pull_request:
+    paths:
+      - .github/workflows/stable.yml
+      - .github/workflows/build-release.yml
+      - .github/workflows/release-from-pr-label.yml
+      - .github/scripts/stable.py
+      - scripts/test-stable.py
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-stable.py
+
+  schedule:
+    if: github.event_name == 'schedule' && vars.DESKTOP_RELEASE_PLAN != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Start the planned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ vars.DESKTOP_RELEASE_PLAN }}
+        run: |
+          version=$(python3 .github/scripts/stable.py schedule)
+          if [[ -n "$version" ]]; then
+            gh workflow run prepare-release.yml --ref main -f version="$version"
+          fi
+
+  approve:
+    if: >-
+      github.event_name == 'pull_request_review' &&
+      github.event.review.state == 'approved' &&
+      github.event.pull_request.user.login == 'cloud-code-bot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'automation/stable/') &&
+      startsWith(github.event.pull_request.base.ref, 'release/') &&
+      vars.DESKTOP_QA_REVIEWERS != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency: desktop-qa-${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: bot
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-actions: read
+      - name: Merge the QA-approved candidate after CI
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REVIEW_SHA: ${{ github.event.review.commit_id }}
+          QA_REVIEWERS: ${{ vars.DESKTOP_QA_REVIEWERS }}
+        run: python3 .github/scripts/stable.py merge
