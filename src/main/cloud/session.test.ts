@@ -3451,7 +3451,7 @@ describe('CloudSession ends a grant Cloud refuses to refresh', () => {
     expect(signedOut).not.toHaveBeenCalled()
     signingIn.reject(new SignInFailure('cancelled', 'cancelled'))
 
-    await expect(switched).resolves.toMatchObject({ reached: false })
+    await expect(switched).resolves.toMatchObject({ signedIn: false, reached: false })
     expect(session.isSignedIn()).toBe(false)
     expect(signedOut).toHaveBeenCalledOnce()
     expect(eventsNamed(SIGNED_OUT_EVENT)).toEqual([
@@ -3465,6 +3465,7 @@ describe('CloudSession ends a grant Cloud refuses to refresh', () => {
     const { session, signedOut } = signedOutSession()
 
     await expect(session.switchWorkspace('w1', 'restored')).resolves.toMatchObject({
+      signedIn: false,
       reached: false
     })
 

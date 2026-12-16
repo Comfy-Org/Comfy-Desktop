@@ -572,13 +572,14 @@ export class CloudSession {
     this.finishDeferredSignOut()
   }
 
-  private finishDeferredSignOut(): void {
+  private finishDeferredSignOut(): boolean {
     const signOut = this.deferredSignOut
-    if (!signOut || this.switching || this.loginInFlight) return
+    if (!signOut || this.switching || this.loginInFlight) return false
     this.deferredSignOut = null
-    if (loadGrant()?.accessToken !== signOut.accessToken) return
+    if (loadGrant()?.accessToken !== signOut.accessToken) return false
     this.logout(signOut.reason)
     signOut.notify?.()
+    return true
   }
 
   private clearRefreshFailures(kept: RefreshFailureReport | null): void {
@@ -720,12 +721,28 @@ export class CloudSession {
     this.clearPendingLogin()
     this.switchIntent = intent
     const generation = ++this.authGeneration
-    const result = this.runSwitch(workspaceId, generation).finally(() => {
+    const settle = (): boolean => {
       if (this.switching?.result === result) this.switching = null
-      this.finishDeferredSignOut()
-    })
+      return this.finishDeferredSignOut()
+    }
+    const result = this.runSwitch(workspaceId, generation).then(
+      (reply) => (settle() ? this.signedOutDuringSwitch(reply) : reply),
+      (error: unknown) => {
+        settle()
+        throw error
+      }
+    )
     this.switching = { workspaceId, result }
     return result
+  }
+
+  private signedOutDuringSwitch(reply: SessionSwitchReply): SessionSwitchReply {
+    const failure = reply.workspaceSwitchFailure
+    return {
+      ...this.status(),
+      ...(failure ? { workspaceSwitchFailure: failure } : {}),
+      reached: false
+    }
   }
 
   private async runSwitch(workspaceId: string, generation: number): Promise<SessionSwitchReply> {
