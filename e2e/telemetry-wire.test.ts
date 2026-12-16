@@ -27,20 +27,20 @@ interface PostHogEvent {
 
 type ExpectedEvent = readonly [event: string, properties: Record<string, unknown>]
 
-const SESSION_STARTED = 'comfy.desktop.session.started'
-const SESSION_ENDED = 'comfy.desktop.session.ended'
-const INSTALLS_INVENTORY = 'comfy.desktop.session.installs_inventory'
-const SYSTEM_INFO = 'comfy.desktop.session.system_info'
-const SIDEBAR_OPENED = 'comfy.desktop.sidebar.page_opened'
-const SETTINGS_OPENED = 'comfy.desktop.sidebar.settings_opened'
-const INSTALL_OPENED = 'comfy.desktop.install.flow.opened'
-const INSTALL_METHOD_SELECTED = 'comfy.desktop.install.method.selected'
-const INSTALL_NOT_STARTED = 'comfy.desktop.install.not_started'
-const OP_RESULT = 'comfy.desktop.op.result'
-const CONSENT_DECISION = 'comfy.desktop.first_use.consent_decision'
-const FIRST_USE_SETUP_ACTION = 'comfy.desktop.first_use.setup_action'
-const FIRST_USE_COMPLETED = 'comfy.desktop.first_use.completed'
-const FIRST_USE_STEP_VIEWED = 'comfy.desktop.first_use.step_viewed'
+const SESSION_STARTED = 'comfy.platform.session.started'
+const SESSION_ENDED = 'comfy.platform.session.ended'
+const INSTALLS_INVENTORY = 'comfy.platform.session.installs_inventory'
+const SYSTEM_INFO = 'comfy.platform.session.system_info'
+const SIDEBAR_OPENED = 'comfy.platform.sidebar.page_opened'
+const SETTINGS_OPENED = 'comfy.platform.sidebar.settings_opened'
+const INSTALL_OPENED = 'comfy.platform.install.flow.opened'
+const INSTALL_METHOD_SELECTED = 'comfy.platform.install.method.selected'
+const INSTALL_NOT_STARTED = 'comfy.platform.install.not_started'
+const OP_RESULT = 'comfy.platform.op.result'
+const CONSENT_DECISION = 'comfy.platform.first_use.consent_decision'
+const FIRST_USE_SETUP_ACTION = 'comfy.platform.first_use.setup_action'
+const FIRST_USE_COMPLETED = 'comfy.platform.first_use.completed'
+const FIRST_USE_STEP_VIEWED = 'comfy.platform.first_use.step_viewed'
 
 const BUILD_ID = 'inst-telemetry-wire'
 const BUILD_MARKER = '.comfyui-desktop-2'
@@ -142,7 +142,12 @@ async function exerciseShellActions({ panel }: AppContext): Promise<void> {
 }
 
 async function capturedInMain(ctx: AppContext, event: string): Promise<number> {
-  return (await getIpcInvocations(ctx.app, `telemetry:${event}`)).length
+  return (
+    await getIpcInvocations(
+      ctx.app,
+      `telemetry:${event.replace('comfy.platform.', 'comfy.desktop.')}`
+    )
+  ).length
 }
 
 async function deleteSeededBuild(ctx: AppContext): Promise<void> {
@@ -162,12 +167,12 @@ async function sendCheckpoint(
 ): Promise<void> {
   await ctx.panel.evaluate(`(() => {
     const properties = { e2e_checkpoint: ${JSON.stringify(checkpoint)} }
-    window.api.captureTelemetry(${JSON.stringify(SIDEBAR_OPENED)}, {
+    window.api.captureTelemetry('comfy.desktop.sidebar.page_opened', {
       ...properties,
       from_page: 'home',
       page: 'apps'
     })
-    window.api.captureTelemetry(${JSON.stringify(CONSENT_DECISION)}, properties)
+    window.api.captureTelemetry('comfy.desktop.first_use.consent_decision', properties)
   })()`)
   await expect
     .poll(
@@ -234,6 +239,7 @@ function expectWireInvariants(collector: Collector, localPaths: string[]): void 
   expect(events[0]?.distinct_id).toMatch(/.+/)
   expect(new Set(events.map(({ uuid }) => uuid)).size).toBe(events.length)
   for (const { event, properties, uuid } of events) {
+    expect(event).not.toMatch(/^comfy\.desktop\./)
     expect(uuid, `${event} carries a valid UUID`).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
     )

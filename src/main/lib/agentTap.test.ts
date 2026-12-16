@@ -1170,14 +1170,14 @@ describe('agentTap consent gating', () => {
   function agentCaptures(): string[] {
     return sdkCaptures
       .map((c) => c.event)
-      .filter((e) => e.startsWith('comfy.desktop.comfyui.agent.'))
+      .filter((e) => e.startsWith('comfy.platform.comfyui.agent.'))
   }
 
   it('reaches the SDK when consent is granted', () => {
     telemetry.setConsentState('granted')
     telemetry.bindAnonymousId('anon-1', 'anon-1', {})
     createAgentTap({ installationId: 'inst-1' }).ingest('[agent-event] agent_started\n', 'stdout')
-    expect(agentCaptures()).toEqual(['comfy.desktop.comfyui.agent.agent_started'])
+    expect(agentCaptures()).toEqual(['comfy.platform.comfyui.agent.agent_started'])
   })
 
   it('never reaches the SDK when consent is denied', () => {
@@ -1227,7 +1227,7 @@ describe('agentTap consent gating', () => {
     const tap = createAgentTap({ installationId: 'inst-1' })
     tap.ingest('[agent-event] mystery\n', 'stdout')
     expect(agentCaptures(), 'the denied case is only meaningful if this arrives').toEqual([
-      'comfy.desktop.comfyui.agent.unknown_events_dropped'
+      'comfy.platform.comfyui.agent.unknown_events_dropped'
     ])
   })
 })

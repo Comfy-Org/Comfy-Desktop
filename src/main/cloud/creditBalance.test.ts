@@ -5,6 +5,10 @@ import { CLOUD_CONFIG } from './config'
 import type { CreditBalanceState } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
+const statusMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
+const featuresMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
+const STATUS_URL = `${CLOUD_CONFIG.apiBase}/billing/status`
+const FEATURES_URL = `${CLOUD_CONFIG.apiBase}/features`
 
 function balanceReply(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status })
@@ -22,7 +26,15 @@ beforeEach(() => {
   vi.useFakeTimers()
   fetchMock.mockReset()
   fetchMock.mockImplementation(async () => balanceReply({ amount_micros: 500, currency: 'usd' }))
-  vi.stubGlobal('fetch', fetchMock)
+  statusMock.mockReset()
+  statusMock.mockImplementation(async () => balanceReply({}, 404))
+  featuresMock.mockReset()
+  featuresMock.mockImplementation(async () => balanceReply({}, 404))
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+    if (url === STATUS_URL) return statusMock(url, init)
+    if (url === FEATURES_URL) return featuresMock(url, init)
+    return fetchMock(url, init)
+  })
 })
 
 afterEach(() => {
@@ -88,6 +100,15 @@ describe('CreditBalance', () => {
 
     vi.advanceTimersByTime(1)
     await balance.refresh()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads again at once after a failed read, so Try again works', async () => {
+    fetchMock.mockResolvedValueOnce(balanceReply({}, 500))
+    const { balance } = setup()
+
+    await expect(balance.refresh()).resolves.toEqual({ status: 'error' })
+    await expect(balance.refresh()).resolves.toEqual({ status: 'ready', cents: 500 })
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
@@ -174,10 +195,118 @@ describe('CreditBalance', () => {
     expect(rejectAccessToken).toHaveBeenCalledExactlyOnceWith('ws-token')
   })
 
+  it('says the balance is restricted when Cloud forbids it, even after a known value', async () => {
+    const { balance, rejectAccessToken } = setup()
+    await expect(balance.refresh()).resolves.toEqual({ status: 'ready', cents: 500 })
+
+    vi.advanceTimersByTime(CREDIT_BALANCE_MIN_INTERVAL_MS)
+    fetchMock.mockResolvedValueOnce(balanceReply({ code: 'FORBIDDEN' }, 403))
+
+    await expect(balance.refresh()).resolves.toEqual({ status: 'restricted' })
+    expect(rejectAccessToken).not.toHaveBeenCalled()
+  })
+
+  it('keeps the balance restricted when a later read fails for another reason', async () => {
+    const { balance } = setup()
+    fetchMock.mockResolvedValueOnce(balanceReply({ code: 'FORBIDDEN' }, 403))
+    await expect(balance.refresh()).resolves.toEqual({ status: 'restricted' })
+
+    vi.advanceTimersByTime(CREDIT_BALANCE_MIN_INTERVAL_MS)
+    fetchMock.mockResolvedValueOnce(balanceReply({}, 503))
+
+    await expect(balance.refresh()).resolves.toEqual({ status: 'restricted' })
+  })
+
   it('shows an error when Desktop has no Cloud token to read with', async () => {
     const { balance } = setup({ token: null })
 
     await expect(balance.refresh()).resolves.toEqual({ status: 'error' })
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it('sends the plan and top-up split along with the total when Cloud answers both', async () => {
+    fetchMock.mockResolvedValueOnce(
+      balanceReply({
+        amount_micros: 900,
+        prepaid_balance_micros: 300,
+        cloud_credit_balance_micros: 600
+      })
+    )
+    statusMock.mockResolvedValueOnce(
+      balanceReply({
+        subscription_tier: 'STANDARD',
+        subscription_state: 'active',
+        period_credit_grant: { state: 'amount', credits: 4200 },
+        next_credit_refill_at: '2027-01-07T00:00:00Z'
+      })
+    )
+    const { balance } = setup()
+
+    await expect(balance.refresh()).resolves.toEqual({
+      status: 'ready',
+      cents: 900,
+      breakdown: {
+        plan: {
+          tier: 'STANDARD',
+          cents: 600,
+          poolCredits: 4200,
+          refillsAt: '2027-01-07T00:00:00Z'
+        },
+        topUpCents: 300
+      }
+    })
+    expect(statusMock).toHaveBeenCalledExactlyOnceWith(
+      STATUS_URL,
+      expect.objectContaining({ headers: { Authorization: 'Bearer ws-token' } })
+    )
+  })
+
+  it('sends the free runs left on the free plan', async () => {
+    fetchMock.mockResolvedValueOnce(balanceReply({ amount_micros: 0, prepaid_balance_micros: 0 }))
+    statusMock.mockResolvedValueOnce(balanceReply({ subscription_tier: 'FREE' }))
+    featuresMock.mockResolvedValueOnce(
+      balanceReply({ free_tier_balance: { allowance: 5, used: 2, remaining: 3 } })
+    )
+    const { balance } = setup()
+
+    await expect(balance.refresh()).resolves.toEqual({
+      status: 'ready',
+      cents: 0,
+      breakdown: { plan: null, topUpCents: 0, freeRuns: { left: 3, total: 5 } }
+    })
+    expect(featuresMock).toHaveBeenCalledExactlyOnceWith(
+      FEATURES_URL,
+      expect.objectContaining({ headers: { Authorization: 'Bearer ws-token' } })
+    )
+  })
+
+  it('still shows the total when the plan status cannot be read', async () => {
+    statusMock.mockRejectedValueOnce(new TypeError('offline'))
+    const { balance } = setup()
+
+    await expect(balance.refresh()).resolves.toEqual({ status: 'ready', cents: 500 })
+  })
+
+  it('still shows the total when the plan status answers after the balance request timed out', async () => {
+    let balanceTimedOut = false
+    fetchMock.mockImplementationOnce(async () => {
+      const reply = balanceReply({ amount_micros: 500, currency: 'usd' })
+      const readBody = reply.json.bind(reply)
+      return Object.assign(reply, {
+        json: () =>
+          balanceTimedOut
+            ? Promise.reject(new DOMException('The operation was aborted.', 'AbortError'))
+            : readBody()
+      })
+    })
+    const slowStatus = deferred()
+    statusMock.mockReturnValueOnce(slowStatus.promise)
+    const { balance } = setup()
+
+    const read = balance.refresh()
+    await vi.advanceTimersByTimeAsync(15_000)
+    balanceTimedOut = true
+    slowStatus.resolve(balanceReply({}, 404))
+
+    await expect(read).resolves.toEqual({ status: 'ready', cents: 500 })
   })
 })

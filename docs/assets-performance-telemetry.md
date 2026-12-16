@@ -4,6 +4,9 @@ Desktop compares boot duration and outcomes for launches with and without the As
 This is an observational comparison, not a controlled experiment or a measurement of causal effect.
 It uses the existing ComfyUI boot lifecycle without adding Core instrumentation or asset metadata.
 
+Desktop uses `comfy.desktop.*` internally. PostHog receives `comfy.platform.*` with
+`client=desktop`. Include both prefixes when comparing older and newer releases.
+
 ## Cohort contract
 
 Each `comfy.desktop.comfyui.boot_started`, `boot_completed`, and `boot_failed` event carries:
@@ -118,7 +121,8 @@ SELECT
   round(quantile(0.5)(toFloat(properties.boot_time_ms)), 0) AS p50_boot_ms,
   round(quantile(0.95)(toFloat(properties.boot_time_ms)), 0) AS p95_boot_ms
 FROM events
-WHERE event = 'comfy.desktop.comfyui.boot_completed'
+WHERE (event = 'comfy.desktop.comfyui.boot_completed'
+  OR (event = 'comfy.platform.comfyui.boot_completed' AND properties.client = 'desktop'))
   AND timestamp >= now() - INTERVAL 14 DAY
   AND properties.assets_enabled IS NOT NULL
 GROUP BY desktop_version, core_version, beta_opted_in, assets_enabled
@@ -146,18 +150,22 @@ FROM (
     argMax(properties.core_version, timestamp) AS core_version,
     argMax(properties.core_beta_opted_in, timestamp) AS beta_opted_in,
     argMax(properties.assets_enabled, timestamp) AS assets_enabled,
-    max(event = 'comfy.desktop.comfyui.boot_completed') AS completed,
-    max(event = 'comfy.desktop.comfyui.boot_failed') AS failed
+    max(event IN ('comfy.desktop.comfyui.boot_completed', 'comfy.platform.comfyui.boot_completed')) AS completed,
+    max(event IN ('comfy.desktop.comfyui.boot_failed', 'comfy.platform.comfyui.boot_failed')) AS failed
   FROM events
-  WHERE event IN (
+  WHERE (event IN (
     'comfy.desktop.comfyui.boot_started',
     'comfy.desktop.comfyui.boot_completed',
     'comfy.desktop.comfyui.boot_failed'
-  )
+  ) OR (properties.client = 'desktop' AND event IN (
+    'comfy.platform.comfyui.boot_started',
+    'comfy.platform.comfyui.boot_completed',
+    'comfy.platform.comfyui.boot_failed'
+  )))
     AND timestamp >= now() - INTERVAL 14 DAY
     AND properties.assets_enabled IS NOT NULL
   GROUP BY boot_id
-  HAVING max(event = 'comfy.desktop.comfyui.boot_started')
+  HAVING max(event IN ('comfy.desktop.comfyui.boot_started', 'comfy.platform.comfyui.boot_started'))
 )
 GROUP BY desktop_version, core_version, beta_opted_in, assets_enabled
 ORDER BY desktop_version DESC, core_version DESC, beta_opted_in DESC, assets_enabled DESC

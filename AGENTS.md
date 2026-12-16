@@ -17,6 +17,13 @@ Most Desktop screens are not in this repo. They come from the npm package `@comf
 - Use Prepare Desktop release to request a shell-ui version for Built-in Home. Review the source approval PR, then the generated dependency and lockfile PR on Desktop main. Merging the pin creates the release branch and requests the first RC. See [Releasing](README.md#releasing) for retries and existing release branches.
 - Run Update shell-ui dependency manually only when you need the public npm latest version on main. It can open a PR that blocks release preparation until merged or closed.
 
+## Testing principles
+
+Follow the [Desktop testing principles](README.md#testing-principles) when writing or reviewing tests.
+For a user journey, exercise the actual control, including inside helpers. If removing the control
+or disconnecting its handler would leave the test green, the test misses that interaction.
+Reserve direct bridge and IPC calls for fixture setup, observation, or tests of those contracts.
+
 ## Isolated Desktop tests
 
 For packaged smoke tests and one-off probes, use both `args` and `env` from
