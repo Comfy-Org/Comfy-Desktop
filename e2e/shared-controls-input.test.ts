@@ -9,6 +9,13 @@ test('the WebContents facade drives shared selects and tabs with native input @w
   })
   try {
     const popup = await openDesktopSettings(ctx.app, ctx.panel)
+    const fullscreenLabel = () =>
+      ctx.app.evaluate(
+        ({ Menu }) =>
+          Menu.getApplicationMenu()
+            ?.items.flatMap((item) => item.submenu?.items ?? [])
+            .find((item) => item.role === 'togglefullscreen')?.label
+      )
 
     const trigger = '[data-field-id="language"] [role="combobox"]'
     await popup.waitForVisible(trigger)
@@ -33,6 +40,7 @@ test('the WebContents facade drives shared selects and tabs with native input @w
       ])
     expect(await popup.clickByText('[role="listbox"] [role="option"]', '简体中文')).toBe(true)
     await expect.poll(() => ctx.panel.evaluate("window.api.getSetting('language')")).toBe('zh')
+    await expect.poll(fullscreenLabel).toBe('切换全屏模式')
 
     await expect
       .poll(() =>
@@ -48,6 +56,7 @@ test('the WebContents facade drives shared selects and tabs with native input @w
     expect(await isPopupVisible(ctx.app, 'comfyTitlePopup.html')).toBe(true)
     await popup.selectOption(trigger, 'English')
     await expect.poll(() => ctx.panel.evaluate("window.api.getSetting('language')")).toBe('en')
+    await expect.poll(fullscreenLabel).toBe('Toggle full screen')
 
     expect(await popup.clickNth('[role="tab"]', 2)).toBe(true)
     await expect.poll(() => popup.textOf('[role="tab"][aria-selected="true"]')).toBe('Folders')
