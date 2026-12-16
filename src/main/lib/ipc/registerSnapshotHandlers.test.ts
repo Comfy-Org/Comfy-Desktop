@@ -26,7 +26,21 @@ vi.mock('./shared', async () => ({
   installations: { get: () => ({ installPath: '/test' }), list: () => [] },
   resolveSnapshotVersion: () => 'v1',
   diffAgainstCurrent: mocks.diff,
-  sourceMap: { standalone: { getFieldOptions: () => [{ value: 'v1' }] } }
+  detectGPU: () => null,
+  sourceMap: {
+    standalone: {
+      getFieldOptions: (key: string) =>
+        key === 'release' ? [{ value: 'v1' }] : [{ value: 'cpu', data: { variantId: 'cpu' } }],
+      buildInstallation: () => ({})
+    }
+  },
+  buildPinnedVariant: () => null,
+  frozenSnapshotInstallOverrides: () => ({}),
+  uniqueName: (name: string) => name,
+  sanitizeDirName: (name: string) => name,
+  defaultInstallDir: () => '/test',
+  allocateUniqueDir: () => '/test/Studio',
+  findDuplicatePath: () => ({ name: 'Studio 01' })
 }))
 
 const snapshot = JSON.stringify({
@@ -95,7 +109,7 @@ it('reports a file that disappears after selection without losing the filesystem
   mocks.read.mockRejectedValueOnce(new Error('ENOENT /tmp/测试.json'))
   await expect(invoke('preview-snapshot-file')).resolves.toEqual({
     ok: false,
-    message: 'Desktop 无法读取快照。请检查文件访问权限后重试。\n\nENOENT /tmp/测试.json'
+    message: 'Desktop 无法读取快照。请检查文件位置和访问权限后重试。\n\nENOENT /tmp/测试.json'
   })
 })
 
@@ -109,6 +123,29 @@ it('keeps the release name intact in the selected language', async () => {
   await expect(run()).resolves.toMatchObject({
     ok: false,
     message: '版本“v2-{beta}”已不可用。请选择其他版本。'
+  })
+})
+
+it('directs the user to the hardware and name controls in the snapshot form', async () => {
+  const run = (variant: string) =>
+    invoke('create-from-snapshot', 'file.json', 'Studio', 'v1', variant)
+  await expect(run('cuda')).resolves.toEqual({
+    ok: false,
+    message:
+      'Hardware option "cuda" is unavailable for this release. Choose another hardware option.'
+  })
+  await expect(run('cpu')).resolves.toEqual({
+    ok: false,
+    message: 'The folder is already used by “Studio 01”. Enter a different build name.'
+  })
+  init('zh')
+  await expect(run('cuda')).resolves.toEqual({
+    ok: false,
+    message: '此版本不提供硬件选项“cuda”。请选择其他硬件选项。'
+  })
+  await expect(run('cpu')).resolves.toEqual({
+    ok: false,
+    message: '“Studio 01”已在使用此文件夹。请更改构建名称后重试。'
   })
 })
 

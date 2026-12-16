@@ -54,12 +54,12 @@ it('localizes the image export error before opening a folder dialog', async () =
   const run = () => invoke('export-results-image', new ArrayBuffer(0), 'performance-test')
   await expect(run()).resolves.toEqual({
     ok: false,
-    message: 'The results image isn’t a valid PNG or is too large. Export it again.'
+    message: 'Invalid or oversized PNG. Retry export.'
   })
   init('zh')
   await expect(run()).resolves.toEqual({
     ok: false,
-    message: '结果图片不是有效的 PNG 文件或文件过大。请重新导出。'
+    message: 'PNG 无效或过大。请重新导出。'
   })
 })
 

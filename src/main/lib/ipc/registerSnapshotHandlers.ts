@@ -552,7 +552,7 @@ export function registerSnapshotHandlers(): void {
 
       const duplicate = await findDuplicatePath(installPath)
       if (duplicate)
-        return { ok: false, message: i18n.t('errors.directoryInUse', { name: duplicate.name }) }
+        return { ok: false, message: i18n.t('snapshots.folderInUse', { name: duplicate.name }) }
 
       const stagingDir = path.join(os.tmpdir(), 'comfyui-desktop-2-snapshots')
       await fs.promises.mkdir(stagingDir, { recursive: true })
