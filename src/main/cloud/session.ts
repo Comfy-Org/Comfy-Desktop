@@ -246,6 +246,7 @@ export class CloudSession {
   private readonly retiredRefreshTokens = new Set<string>()
   private readonly refreshFailureCounts = new Map<string, number>()
   private deferredSignOut: DeferredSignOut | null = null
+  private rejectedAccessToken: string | null = null
 
   private authGeneration = 0
   private grantGeneration = 0
@@ -314,6 +315,7 @@ export class CloudSession {
     const origin = loadGrantOrigin()
     this.mintBlockedUntil = 0
     this.refreshFailureCounts.clear()
+    this.rejectedAccessToken = null
     const saved = saveGrant(tokens)
     this.grantGeneration += 1
     cloudAuthEvents.emit('grant-changed')
@@ -341,6 +343,7 @@ export class CloudSession {
     this.grantGeneration += 1
     this.switching = null
     this.deferredSignOut = null
+    this.rejectedAccessToken = null
     this.mintBlockedUntil = 0
     this.loginAbort?.abort(new SignInFailure('Signed out while signing in', 'superseded'))
     this.clearPendingLogin()
@@ -399,9 +402,13 @@ export class CloudSession {
     return loadActiveWorkspaceId()
   }
 
+  private isRejected(grant: AuthTokens): boolean {
+    return grant.accessToken === this.rejectedAccessToken
+  }
+
   async getGrantAccessToken(): Promise<string | null> {
     const grant = loadGrant()
-    if (!grant) return null
+    if (!grant || this.isRejected(grant)) return null
     if (isFresh(grant) || !grant.refreshToken) return grant.accessToken
     const subject = subjectOf(grant.accessToken)
     const refreshed = await this.refreshGrant(grant)
@@ -422,6 +429,7 @@ export class CloudSession {
       subject === this.currentSubject() &&
       workspaceId === loadActiveWorkspaceId()
     if (!workspaceId || workspaceId === workspaceIdOf(grant.accessToken)) {
+      if (this.isRejected(grant)) return null
       if (isFresh(grant) || !grant.refreshToken) return grant.accessToken
       const refreshed = await this.refreshGrant(grant)
       if (!unchanged() || refreshed === 'ended') return null
@@ -889,6 +897,7 @@ export class CloudSession {
           void this.refreshRejectedGrant(grant)
           return
         }
+        this.rejectedAccessToken = grant.accessToken
         this.signOutOnceSettled({
           accessToken: grant.accessToken,
           reason: 'grant_rejected',

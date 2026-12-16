@@ -3413,6 +3413,40 @@ describe('CloudSession ends a grant Cloud refuses to refresh', () => {
     expect(eventsNamed(SIGNED_OUT_EVENT)).toEqual([])
   })
 
+  it('withholds the dead token after its 401 while the sign-in is open, then serves the new grant', async () => {
+    const { session, grant, login, signingIn } = await refusedWhileSigningIn()
+
+    session.asTokenProvider(vi.fn()).onUnauthorized?.(grant.accessToken)
+
+    await expect(session.getAccessToken()).resolves.toBeNull()
+    await expect(session.getGrantAccessToken()).resolves.toBeNull()
+    const fresh = grantOn('w1', { revision: '-fresh' })
+    signingIn.resolve(fresh)
+    await login
+    await expect(session.getAccessToken()).resolves.toBe(fresh.accessToken)
+    await expect(session.getGrantAccessToken()).resolves.toBe(fresh.accessToken)
+  })
+
+  it('withholds a fresh grant token that got a 401 while a sign-in is open', async () => {
+    const grant = grantOn('w1')
+    saveGrant(grant)
+    const signingIn = pendingSignIn()
+    const { session } = signedOutSession()
+    const onSignedOut = vi.fn()
+    const login = session.login()
+
+    session.asTokenProvider(onSignedOut).onUnauthorized?.(grant.accessToken)
+
+    expect(session.isSignedIn()).toBe(true)
+    await expect(session.getAccessToken()).resolves.toBeNull()
+    await expect(session.getGrantAccessToken()).resolves.toBeNull()
+    expect(refresh).not.toHaveBeenCalled()
+    signingIn.reject(new SignInFailure('cancelled', 'cancelled'))
+    await expect(login).rejects.toThrow('cancelled')
+    expect(session.isSignedIn()).toBe(false)
+    expect(onSignedOut).toHaveBeenCalledOnce()
+  })
+
   it('signs out once an open sign-in fails after the dead token got a 401', async () => {
     const { session, signedOut, grant, login, signingIn } = await refusedWhileSigningIn()
     const onSignedOut = vi.fn()
