@@ -3,6 +3,7 @@ import fs from 'fs'
 import os from 'os'
 import crypto from 'crypto'
 import path from 'path'
+import { t } from '../i18n'
 import { isSafePathComponent } from '../cnr'
 import { isValidAmdMultiArchSource } from '../../sources/standalone/torchStackTypes'
 import type { TorchStackPackages } from '../../sources/standalone/torchStackTypes'
@@ -138,23 +139,21 @@ function isValidSnapshot(s: unknown): s is Snapshot {
 }
 
 export function validateExportEnvelope(data: unknown): SnapshotExportEnvelope {
-  if (!data || typeof data !== 'object') throw new Error('Invalid file: not a JSON object')
+  if (!data || typeof data !== 'object') throw new Error(t('snapshots.notJsonObject'))
   const obj = data as Record<string, unknown>
-  if (obj.type !== 'comfyui-desktop-2-snapshot')
-    throw new Error('Invalid file: not a Comfy Desktop snapshot export')
+  if (obj.type !== 'comfyui-desktop-2-snapshot') throw new Error(t('snapshots.notExport'))
   if (obj.version !== 1 && obj.version !== 2) {
     if (typeof obj.version === 'number' && Number.isInteger(obj.version) && obj.version > 2)
-      throw new Error(
-        `Unsupported snapshot version: ${obj.version}. This file was created by a newer version of Comfy Desktop; updating the app will likely allow importing it.`
-      )
-    throw new Error(`Unsupported snapshot version: ${obj.version}`)
+      throw new Error(t('snapshots.newerVersion', { version: obj.version }))
+    throw new Error(t('snapshots.unsupportedVersion', { version: String(obj.version) }))
   }
   if (!Array.isArray(obj.snapshots) || obj.snapshots.length === 0)
-    throw new Error('File contains no snapshots')
+    throw new Error(t('snapshots.emptyExport'))
   for (let i = 0; i < obj.snapshots.length; i++) {
-    if (!isValidSnapshot(obj.snapshots[i])) throw new Error(`Invalid snapshot at index ${i}`)
+    if (!isValidSnapshot(obj.snapshots[i]))
+      throw new Error(t('snapshots.invalidEntry', { index: i }))
     if ((obj.snapshots[i] as Snapshot).version > (obj.version as number))
-      throw new Error(`Invalid snapshot at index ${i}: snapshot version exceeds envelope version`)
+      throw new Error(t('snapshots.inconsistentVersion', { index: i }))
   }
   return obj as unknown as SnapshotExportEnvelope
 }

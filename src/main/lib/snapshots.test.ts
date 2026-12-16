@@ -44,6 +44,7 @@ import type { Snapshot, SnapshotEntry, SnapshotExportEnvelope } from './snapshot
 import type { ScannedNode } from './nodes'
 import type { InstallationRecord } from '../installations'
 import { pipFreeze, runUvPip } from './pip'
+import { init } from './i18n'
 import * as telemetry from './telemetry'
 
 const mockedPipFreeze = vi.mocked(pipFreeze)
@@ -94,6 +95,18 @@ function makeEnvelope(snapshots?: Snapshot[]): SnapshotExportEnvelope {
 }
 
 describe('validateExportEnvelope', () => {
+  beforeEach(() => init('en'))
+
+  it('names the unsupported version and snapshot index in Simplified Chinese', () => {
+    init('zh')
+    expect(() => validateExportEnvelope({ ...makeEnvelope(), version: 3 })).toThrow(
+      '不支持快照版本 3。请更新 Comfy Desktop 后重试。'
+    )
+    expect(() =>
+      validateExportEnvelope({ ...makeEnvelope(), snapshots: [makeSnapshot(), {}] })
+    ).toThrow('索引为 1 的快照无效。')
+  })
+
   it('accepts a valid envelope', () => {
     const result = validateExportEnvelope(makeEnvelope())
     expect(result.type).toBe('comfyui-desktop-2-snapshot')

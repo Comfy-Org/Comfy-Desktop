@@ -128,7 +128,10 @@
     "nvidiaDriverTooOld": "Your NVIDIA driver is too old for this PyTorch. Update the NVIDIA driver, or pick a different PyTorch in the Update tab.",
     "nvidiaDriverTooOldSwitch": "Your NVIDIA driver is too old for this PyTorch. Switch PyTorch to {series} in the Update tab.",
     "nvidiaDriverTooOldUpdate": "Your NVIDIA driver is too old for this PyTorch. Update the driver to {version} or newer.",
-    "nvidiaDriverTooOldUpdateOrSwitch": "Your NVIDIA driver is too old for this PyTorch. Update the driver to {version} or newer, or switch PyTorch to {series} in the Update tab."
+    "nvidiaDriverTooOldUpdateOrSwitch": "Your NVIDIA driver is too old for this PyTorch. Update the driver to {version} or newer, or switch PyTorch to {series} in the Update tab.",
+    "missingBuild": "Desktop couldn’t find this build. Select it again from the build list.",
+    "fileDialogUnavailable": "Desktop couldn’t open the file dialog. Reopen the window and try again.",
+    "directoryInUse": "The folder is already used by “{name}”. Choose another folder."
   },
   "newInstall": {
     "legacyGpuCpu": "{model} isn't supported for GPU acceleration, so the CPU build is recommended.",
@@ -203,5 +206,35 @@
     "description": "Draft from {source}",
     "badge": "Draft",
     "badgeDescription": "Not published. From {source}."
+  },
+  "snapshots": {
+    "noneToExport": "There are no snapshots to export. Start the build to create one.",
+    "invalidJson": "Invalid JSON file. Choose a snapshot exported from Comfy Desktop.",
+    "readFailed": "Desktop couldn’t read the snapshot. Check that you have access to the file and try again.",
+    "previewExpired": "The snapshot preview expired. Select the file again.",
+    "compareFailed": "Desktop couldn’t compare the snapshot with the current build. Check file access and try again.",
+    "importFailed": "Desktop couldn’t import the snapshot. Select the file again and retry.",
+    "missingFile": "Snapshot file not found. Check its location and select it again.",
+    "platformUnsupported": "Desktop can’t create a build from a snapshot on this platform ({platform}).",
+    "releasesUnavailable": "No releases are available. Check your connection and try again.",
+    "releaseUnavailable": "Release \"{release}\" is no longer available. Choose another release.",
+    "noCompatibleVariant": "This release has no compatible variants for your system. Choose another release.",
+    "variantUnavailable": "Variant \"{variant}\" is unavailable for this release. Choose another variant.",
+    "notJsonObject": "Invalid file: not a JSON object. Choose a snapshot exported from Comfy Desktop.",
+    "notExport": "Invalid file: not a Comfy Desktop snapshot export. Choose another file.",
+    "newerVersion": "Unsupported snapshot version: {version}. Try updating the app before importing again.",
+    "unsupportedVersion": "Unsupported snapshot version: {version}. Choose another file.",
+    "emptyExport": "File contains no snapshots. Choose another file.",
+    "invalidEntry": "Invalid snapshot at index {index}. Choose another file.",
+    "inconsistentVersion": "Invalid snapshot at index {index}: snapshot version exceeds envelope version. Choose another file."
+  },
+  "performanceTest": {
+    "invalidImage": "The results image isn’t a valid PNG or is too large. Export it again.",
+    "invalidImageType": "Desktop can’t export this type of results image. Select a performance test or a benchmark comparison.",
+    "runsAlreadyAccepted": "Desktop didn’t retry the runs already accepted ({count}).\n\n{detail}",
+    "invalidSession": "This performance test session is invalid. Start a new test.",
+    "alreadyRunning": "A performance test is already running for this build. Wait for it to finish and try again.",
+    "buildNotRunning": "The test build isn’t running. Start it and try again.",
+    "workflowPreserved": "This workflow belongs to a completed test and was kept with its results."
   }
 }
