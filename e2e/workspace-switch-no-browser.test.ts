@@ -121,7 +121,8 @@ test.setTimeout(120_000)
 test.beforeAll(() => {
   inheritedEnv = {
     COMFY_CLOUD_ISSUER: process.env['COMFY_CLOUD_ISSUER'],
-    COMFY_BUILDER_BASE_URL: process.env['COMFY_BUILDER_BASE_URL']
+    COMFY_BUILDER_BASE_URL: process.env['COMFY_BUILDER_BASE_URL'],
+    COMFY_DEPLOY_BASE_URL: process.env['COMFY_DEPLOY_BASE_URL']
   }
 })
 
@@ -142,6 +143,7 @@ test.beforeEach(async () => {
   await cloud.start()
   process.env['COMFY_CLOUD_ISSUER'] = cloud.url
   process.env['COMFY_BUILDER_BASE_URL'] = cloud.url
+  process.env['COMFY_DEPLOY_BASE_URL'] = cloud.url
   userDataDir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'comfy-workspace-switch-e2e-')))
   browserOpens = []
 })
