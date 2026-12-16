@@ -222,16 +222,13 @@ async function updateVersions(
   host: Host,
   loadArtifacts: (id: string) => Promise<Artifact[]>
 ): Promise<number[]> {
-  const eligible: number[] = []
-  for (const version of versions) {
-    if (version.status === 'complete') {
-      eligible.push(version.version)
-    } else if (version.status === 'stopped') {
-      const artifact = selectArtifactForHost(await loadArtifacts(version.id), host)
-      if (artifact) eligible.push(version.version)
-    }
+  const newestFirst = versions
+    .filter((version) => isTerminalRelease(version.status))
+    .sort((a, b) => b.version - a.version)
+  for (const version of newestFirst) {
+    if (selectArtifactForHost(await loadArtifacts(version.id), host)) return [version.version]
   }
-  return eligible.sort((a, b) => b - a)
+  return []
 }
 
 export async function listUpdateVersions(

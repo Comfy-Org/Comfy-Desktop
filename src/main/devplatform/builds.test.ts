@@ -154,19 +154,19 @@ describe('listBuildRows', () => {
         recommended: true
       }
     ])
-    expect(getCachedVersions('d1')?.versions).toEqual([5, 4])
-    expect(await listUpdateVersions(client, 'd1', HOST)).toEqual([5, 4])
+    expect(getCachedVersions('d1')?.versions).toEqual([5])
+    expect(await listUpdateVersions(client, 'd1', HOST)).toEqual([5])
     expect(await resolveHostArtifact(client, HOST, 'd1')).toMatchObject({
       version: 5,
       artifact: { id: 'cpu' }
     })
   })
 
-  it('keeps a resolved row and prior cache when an older stopped release read fails', async () => {
+  it('keeps a resolved row and prior cache when an older release read fails', async () => {
     const client = stubClient({
-      builds: [{ id: 'd1', name: 'Available latest release' }],
+      builds: [{ id: 'd1', name: 'Latest release built for another computer' }],
       versionsByBuild: { d1: [version(6, 'complete'), version(5, 'stopped')] },
-      artifactsByVersion: { v6: [artifact()] }
+      artifactsByVersion: { v6: [artifact({ os: 'windows' })] }
     })
     const getVersion = client.getVersion.getMockImplementation()!
     client.getVersion.mockImplementation(async (id) => {
@@ -176,7 +176,7 @@ describe('listBuildRows', () => {
     setCachedVersions('d1', [4])
     const cached = getCachedVersions('d1')
     const rows = await listBuildRows(client as never, HOST)
-    expect(rows[0]).toMatchObject({ id: 'd1', version: '6', state: 'installable' })
+    expect(rows[0]).toMatchObject({ id: 'd1', version: '6', state: 'platform-mismatch' })
     expect(getCachedVersions('d1')).toEqual(cached)
     await expect(listUpdateVersions(client, 'd1', HOST)).rejects.toThrow(
       'older release unavailable'
@@ -316,7 +316,7 @@ describe('listBuildRows', () => {
 })
 
 describe('listUpdateVersions', () => {
-  it('returns complete versions newest first, dropping unbuilt ones', async () => {
+  it('returns the newest finished version, dropping unbuilt ones', async () => {
     const client = stubClient({
       versionsByBuild: {
         d1: [
@@ -325,9 +325,40 @@ describe('listUpdateVersions', () => {
           version(6, 'building'),
           version(1, 'failed')
         ]
+      },
+      artifactsByVersion: { v2: [artifact()], v5: [artifact()] }
+    })
+    expect(await listUpdateVersions(client as never, 'd1', HOST)).toEqual([5])
+  })
+
+  it('skips a newer complete version that has no build for this computer', async () => {
+    const windows: Host = { os: 'windows', gpu: 'nvidia' }
+    const client = stubClient({
+      versionsByBuild: {
+        d1: [version(1, 'complete'), version(2, 'complete'), version(3, 'complete')]
+      },
+      artifactsByVersion: {
+        v1: [artifact({ os: 'windows' }), artifact()],
+        v2: [artifact({ os: 'windows' }), artifact()],
+        v3: [artifact()]
       }
     })
-    expect(await listUpdateVersions(client as never, 'd1', HOST)).toEqual([5, 2])
+    const offered = await listUpdateVersions(client as never, 'd1', windows)
+    setCachedVersions('d1', offered)
+    expect(offered).toEqual([2])
+    expect(getAvailableUpdate('d1', '1')).toBe(2)
+    expect(getAvailableUpdate('d1', '2')).toBeUndefined()
+    await expect(
+      resolveHostArtifactForVersion(client as never, windows, 'd1', 2)
+    ).resolves.toMatchObject({ version: 2 })
+  })
+
+  it('offers nothing when no finished version has a build for this computer', async () => {
+    const client = stubClient({
+      versionsByBuild: { d1: [version(3, 'complete')] },
+      artifactsByVersion: { v3: [artifact({ os: 'windows' })] }
+    })
+    expect(await listUpdateVersions(client as never, 'd1', HOST)).toEqual([])
   })
 })
 
@@ -345,7 +376,7 @@ describe('stopped update eligibility', () => {
     const client = stubClient({
       builds: [{ id: 'd1', name: 'Partial release' }],
       versionsByBuild: { d1: [version(5, 'stopped'), version(4, 'complete')] },
-      artifactsByVersion: { v5: artifacts }
+      artifactsByVersion: { v5: artifacts, v4: [artifact({ id: 'v4-cuda' })] }
     })
     const rows = await listBuildRows(client as never, HOST, new Map([['d1', 4]]))
     expect(rows[0]).toMatchObject({ version: '5', state: 'platform-mismatch' })
@@ -356,14 +387,14 @@ describe('stopped update eligibility', () => {
   it.each(cases)('update check does not advertise an update with %s', async (_name, artifacts) => {
     const client = stubClient({
       versionsByBuild: { d1: [version(5, 'stopped'), version(4, 'complete')] },
-      artifactsByVersion: { v5: artifacts }
+      artifactsByVersion: { v5: artifacts, v4: [artifact({ id: 'v4-cuda' })] }
     })
     expect(await listUpdateVersions(client, 'd1', HOST)).toEqual([4])
   })
 })
 
 describe('version cache warming', () => {
-  it("caches a build's complete versions as a side effect of listing rows", async () => {
+  it("caches a build's newest installable version as a side effect of listing rows", async () => {
     const client = stubClient({
       builds: [{ id: 'd1', name: 'Image' }],
       versionsByBuild: {
@@ -372,7 +403,7 @@ describe('version cache warming', () => {
       artifactsByVersion: { v3: [artifact()] }
     })
     await listBuildRows(client as never, HOST)
-    expect(getCachedVersions('d1')?.versions).toEqual([3, 1])
+    expect(getCachedVersions('d1')?.versions).toEqual([3])
   })
 })
 
