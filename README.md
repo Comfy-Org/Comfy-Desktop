@@ -234,8 +234,10 @@ Preparation requires a stable `X.Y.Z` version in `package.json` on `main`. If `m
 
 1. Run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) from `main` with the target version, for example `1.4.0`. This requests a renderer for the selected Desktop commit. Leave the release branch uncreated.
 2. Review and merge the renderer approval PR. Compatibility checks and npm publication must succeed before the bot opens a shell-ui pin PR against Desktop `main`.
-3. Review the pin, lockfile and `.github/desktop-releases/1.4.0.json`. Once checks and required approvals pass, the bot queues the PR. Merging it creates `release/1.4.0` at the merged commit and requests the `1.4.0-rc.1` version PR, even if `main` still reports `1.2.5`.
+3. With automatic review disabled, review the pin, lockfile and `.github/desktop-releases/1.4.0.json`. Once checks and required approvals pass, the bot queues the PR. Merging it creates `release/1.4.0` at the merged commit and requests the `1.4.0-rc.1` version PR, even if `main` still reports `1.2.5`.
 4. The bot checks the generated RC notes and version, waits for CI and merges the RC PR to start the build. QA validates the packaged candidate. The DRI decides whether to request stable promotion on that branch.
+
+For [routine preparation](docs/desktop-preparation.png), install an independent GitHub App with pull request write permission and no ruleset bypass. Set the Actions secret `DESKTOP_REVIEWER_PRIVATE_KEY` and then the variable `DESKTOP_REVIEWER_APP_ID`. The reviewer approves only the generated main pin after artifact verification and successful CI on the generated commit. The author waits for GitHub approval and clean checks before queuing. If the base moves, the PR changes, or a reviewer requests changes, inspect the PR. Clear the variable to return to manual review. This app has no role in Stable QA.
 
 If the RC request fails after branch creation, rerun the failed `cut` job in the **Prepare Desktop release** run triggered by the push to `main`. It reuses the branch only if it still points to the pin commit. A new manual run rejects an existing branch. If the branch has advanced, inspect the current version and open PRs before proceeding. Leave `prepared_sha` empty for manual Version Bump runs.
 

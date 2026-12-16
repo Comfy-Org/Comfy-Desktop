@@ -1,6 +1,9 @@
 name: Desktop release branch shell-ui
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/desktop-shell-cut.yml
   create:
   workflow_dispatch:
     inputs:
@@ -25,6 +28,15 @@ permissions:
   contents: read
 
 jobs:
+  verify-pin:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-prepare-release.py
+
   request-approval:
     if: github.event_name == 'create' && github.event.ref_type == 'branch' && startsWith(github.event.ref, 'release/')
     runs-on: ubuntu-latest
@@ -152,6 +164,7 @@ jobs:
         id: opened
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          REVIEWER_APP: ${{ vars.DESKTOP_REVIEWER_APP_ID }}
           HEAD_BRANCH: bot/${{ inputs.prepare && 'prepare' || 'shell-ui' }}/${{ inputs.branch }}
         run: |
           set -euo pipefail
@@ -170,7 +183,9 @@ jobs:
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "$title"
           [[ "$(git ls-remote --exit-code origin "refs/heads/$TARGET" | cut -f1)" == "$base" ]]
           git push --force-with-lease="refs/heads/$HEAD_BRANCH:" origin "HEAD:refs/heads/$HEAD_BRANCH"
-          url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$TARGET" --head "$HEAD_BRANCH" --reviewer huang47 \
+          reviewers=()
+          if [[ "$PREPARE" != true || -z "${REVIEWER_APP:-}" ]]; then reviewers=(--reviewer huang47); fi
+          url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$TARGET" --head "$HEAD_BRANCH" "${reviewers[@]}" \
             --title "$title" --body "Pin @comfyorg/shell-ui $VERSION for $BRANCH. Verified npm integrity and lockfile against $INTEGRITY. Compatibility commit: $CUT.")
           {
             echo "number=${url##*/}"
@@ -192,6 +207,7 @@ jobs:
       contents: read
       pull-requests: read
     secrets:
+      reviewer_key: ${{ secrets.DESKTOP_REVIEWER_PRIVATE_KEY }}
       bot_key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
     with:
       number: ${{ needs.pin.outputs.number }}

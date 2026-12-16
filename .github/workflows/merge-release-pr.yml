@@ -1,6 +1,11 @@
 name: Merge generated Desktop release PR
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/merge-release-pr.yml
+      - .github/scripts/merge-release-pr.py
+      - scripts/test-merge-release-pr.py
   workflow_call:
     inputs:
       number:
@@ -24,6 +29,8 @@ on:
       notes:
         type: string
     secrets:
+      reviewer_key:
+        required: false
       bot_key:
         required: true
 
@@ -33,8 +40,17 @@ permissions:
   pull-requests: read
 
 jobs:
+  verify-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-merge-release-pr.py
+
   merge:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -49,9 +65,17 @@ jobs:
           private-key: ${{ secrets.bot_key }}
           permission-contents: write
           permission-pull-requests: write
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        if: inputs.base == 'main' && vars.DESKTOP_REVIEWER_APP_ID != ''
+        id: reviewer
+        with:
+          app-id: ${{ vars.DESKTOP_REVIEWER_APP_ID }}
+          private-key: ${{ secrets.reviewer_key }}
+          permission-pull-requests: write
       - name: Verify and merge the generated PR
         env:
           GH_TOKEN: ${{ github.token }}
+          REVIEW_TOKEN: ${{ steps.reviewer.outputs.token }}
           MERGE_TOKEN: ${{ steps.bot.outputs.token }}
           PR: ${{ inputs.number }}
           BASE: ${{ inputs.base }}
