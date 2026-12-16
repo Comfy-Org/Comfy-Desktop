@@ -188,7 +188,7 @@ export async function importSnapshots(
     }
     filenames.push(filename)
 
-    telemetry.emit('comfy.desktop.snapshot.imported', {
+    telemetry.emit('comfy.platform.snapshot.imported', {
       installation_id: installationId,
       original_trigger: snapshot.trigger,
       custom_nodes_count: snapshot.customNodes.length,
