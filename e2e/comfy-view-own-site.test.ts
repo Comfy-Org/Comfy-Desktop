@@ -274,7 +274,7 @@ test('Only the installation can use Desktop when the ComfyUI window visits anoth
 
   await test.step('the logs window can read the same installation', async () => {
     await viewOn(install).evaluate('window.__comfyDesktop2.Logs.openPopout()')
-    const marker = 'Comfy%20Logs'
+    const marker = 'logs-popout-bg'
     await waitForWebContents(running().app, marker, 20_000)
     const popout = new WebContentsPage(running().app, marker)
     await popout.waitForVisible('pre', LONG_WAIT)

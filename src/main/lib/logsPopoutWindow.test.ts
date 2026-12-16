@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { init } from './i18n'
 
 const mocks = vi.hoisted(() => {
   const loadHandlers = new Map<string, () => void>()
@@ -41,6 +42,7 @@ import {
 
 describe('logsPopoutWindow', () => {
   beforeEach(() => {
+    init('en')
     closeAllLogsPopouts()
     vi.clearAllMocks()
     mocks.loadHandlers.clear()
@@ -56,8 +58,24 @@ describe('logsPopoutWindow', () => {
     const url = mocks.window.loadURL.mock.calls[0]?.[0]
     if (!url) throw new Error('Expected logs popout URL')
     const html = decodeURIComponent(url.slice(url.indexOf(',') + 1))
-    expect(html).toContain('<title>Comfy Logs</title>')
+    expect(html).toContain('<title>Comfy logs</title>')
     expect(html).not.toContain(name)
+  })
+
+  it('keeps the original logs document valid across a switch and reopens in Chinese', async () => {
+    mocks.getInstallation.mockResolvedValue({ name: 'Build 1' })
+    await openLogsPopout('install-a')
+    init('zh')
+    const contents = mocks.window.webContents
+    expect(findLogsPopoutInstallationIdBySender(contents as never)).toBe('install-a')
+    closeAllLogsPopouts()
+    await openLogsPopout('install-a')
+    const html = decodeURIComponent(contents.getURL())
+    expect(html).toContain('lang="zh"')
+    expect(html).toContain('<title>Comfy 日志</title>')
+    mocks.loadHandlers.get('did-finish-load')?.()
+    expect(mocks.window.setTitle).toHaveBeenCalledWith('Comfy 日志 · Build 1')
+    expect(findLogsPopoutInstallationIdBySender(contents as never)).toBe('install-a')
   })
 
   it('only gives the original document in the registered window its own installation', async () => {
@@ -76,6 +94,6 @@ describe('logsPopoutWindow', () => {
     await openLogsPopout('install-a')
     mocks.loadHandlers.get('did-finish-load')?.()
 
-    expect(mocks.window.setTitle).toHaveBeenCalledWith('Comfy Logs · My build')
+    expect(mocks.window.setTitle).toHaveBeenCalledWith('Comfy logs · My build')
   })
 })
