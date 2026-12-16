@@ -327,7 +327,10 @@ describe('registerTelemetryHandlers', () => {
     }
     for (let i = 0; i < 200; i++) properties[`key_${i}`] = i
 
-    listener('telemetry:capture')(FROM_PANEL, { event: 'comfy.platform.test', properties })
+    listener('telemetry:capture')(FROM_PANEL, {
+      event: 'comfy.platform.sidebar.page_opened',
+      properties
+    })
 
     const sent = mocks.capture.mock.calls[0]![1] as Record<string, unknown>
     expect(Object.keys(sent)).toHaveLength(128)
@@ -552,7 +555,17 @@ describe('registerTelemetryHandlers', () => {
     expect(mocks.captureExceptionAndForward).not.toHaveBeenCalled()
   })
 
+  it.each(['comfy.platform.sidebar.typo', 'comfy.desktop.sidebar.typo'])(
+    'rejects unregistered renderer event %s',
+    (event) => {
+      listener('telemetry:capture')(FROM_PANEL, { event })
+      expect(mocks.capture).not.toHaveBeenCalled()
+    }
+  )
+
   it.each([
+    ['comfy.desktop.sidebar.page_opened', 'comfy.platform.sidebar.page_opened'],
+    ['comfy.platform.apps.example_used', 'comfy.platform.apps.example_used'],
     ['comfy.desktop.first_use.consent_decision', 'comfy.platform.first_use.consent_decision'],
     ['comfy.desktop.feedback.submitted', 'comfy.platform.feedback.submitted'],
     ['comfy.platform.feedback.submitted', 'comfy.platform.feedback.submitted'],

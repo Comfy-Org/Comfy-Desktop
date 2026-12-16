@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import * as installationsApi from '../installations'
 import * as telemetry from './telemetry'
 import type { SessionKind } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
@@ -115,7 +116,7 @@ export function createExecutionTap(opts: {
     if (telemetry.getConsentState() === 'granted') {
       reportsBySignature.set(fields.error_signature, reports + 1)
     }
-    telemetry.emit('comfy.platform.execution.error', {
+    telemetry.emit(EVENTS.EXECUTION.ERROR, {
       ...baseContext,
       ...fields,
       error_count: state.errorCount
@@ -130,7 +131,7 @@ export function createExecutionTap(opts: {
         if (!inst || (inst as Record<string, unknown>)['firstRunAt']) return
         const firstRunAt = new Date().toISOString()
         await installationsApi.update(state.installationId, { firstRunAt })
-        telemetry.emit('comfy.platform.execution.first_completed', {
+        telemetry.emit(EVENTS.EXECUTION.FIRST_COMPLETED, {
           ...baseContext,
           first_run_at: firstRunAt
         })
@@ -312,7 +313,7 @@ export function createExecutionTap(opts: {
       ) {
         emitTracebackError()
       }
-      telemetry.emit('comfy.platform.execution.session_summary', {
+      telemetry.emit(EVENTS.EXECUTION.SESSION_SUMMARY, {
         ...baseContext,
         started_count: state.startedCount,
         completed_count: state.completedCount,

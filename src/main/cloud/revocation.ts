@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import * as mainTelemetry from '../lib/telemetry'
 import { CLOUD_REFRESH_TOKEN_LIFETIME_MS, revokeUrlOf } from './config'
 import { revoke } from './oauth'
@@ -5,7 +6,7 @@ import type { RevokeResult } from './oauth'
 import { addPendingRevocation, loadPendingRevocations, removePendingRevocation } from './tokenStore'
 import type { PendingRevocation } from './tokenStore'
 
-export const GRANT_REVOCATION_EVENT = 'comfy.platform.auth.grant_revocation'
+export const GRANT_REVOCATION_EVENT = EVENTS.AUTH.GRANT_REVOCATION
 
 const FIRST_RETRY_MS = 5_000
 const MAX_RETRY_MS = 15 * 60_000

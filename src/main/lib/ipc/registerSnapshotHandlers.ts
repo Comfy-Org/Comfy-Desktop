@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import {
   path,
   fs,
@@ -249,7 +250,7 @@ export function registerSnapshotHandlers(): void {
     })
     if (canceled || !filePath) return { ok: false }
     await fs.promises.writeFile(filePath, JSON.stringify(envelope, null, 2))
-    telemetry.emit('comfy.platform.snapshot.shared', {
+    telemetry.emit(EVENTS.SNAPSHOT.SHARED, {
       installation_id: installationId,
       scope: 'latest',
       trigger: snapshot.trigger
@@ -273,7 +274,7 @@ export function registerSnapshotHandlers(): void {
     })
     if (canceled || !filePath) return { ok: false }
     await fs.promises.writeFile(filePath, JSON.stringify(envelope, null, 2))
-    telemetry.emit('comfy.platform.snapshot.shared', {
+    telemetry.emit(EVENTS.SNAPSHOT.SHARED, {
       installation_id: installationId,
       scope: 'all',
       count: entries.length

@@ -7,6 +7,7 @@ import globals from 'globals'
 import { configs as tseslintConfigs, parser as tseslintParser } from 'typescript-eslint'
 import vueParser from 'vue-eslint-parser'
 
+import telemetry from './packages/host-contract/src/tooling/telemetry.mjs'
 import noComments from './scripts/eslint/no-comments'
 import noNewVueStyleBlocks from './scripts/eslint/no-new-vue-style-blocks'
 import productLinkUtm from './scripts/eslint/product-link-utm'
@@ -42,6 +43,12 @@ const commonParserOptions = {
 } as const
 
 export default defineConfig([
+  {
+    files: ['src/**/*.{ts,vue}', 'packages/host-contract/src/shared/**/*.ts'],
+    ignores: ['**/*.test.ts', '**/*.d.ts', '**/telemetryEvents.ts'],
+    plugins: { telemetry },
+    rules: { 'telemetry/registered-event': 'error' }
+  },
   {
     ignores: [
       'out/*',

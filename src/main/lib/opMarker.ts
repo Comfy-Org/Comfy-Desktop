@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
@@ -95,7 +96,7 @@ export async function recoverInterruptedComfyOp(
     if (!ok || readGitHead(comfyuiDir) !== marker.preHead) {
       const attempts = (marker.recoveryAttempts ?? 0) + 1
       const gaveUp = attempts >= MAX_RECOVERY_ATTEMPTS && marker.op !== 'update'
-      telemetry.emit('comfy.platform.recovery.failed', { op: marker.op, attempts, gave_up: gaveUp })
+      telemetry.emit(EVENTS.RECOVERY.FAILED, { op: marker.op, attempts, gave_up: gaveUp })
       const backupHint = backupBranchHint(marker.backupBranch)
       if (gaveUp) {
         console.warn(
@@ -114,7 +115,7 @@ export async function recoverInterruptedComfyOp(
           : `could not roll ComfyUI source back to ${marker.preHead.slice(0, 7)} after an interrupted ${marker.op}.${backupHint}`
       )
     }
-    telemetry.emit('comfy.platform.recovery.rolled_back', { op: marker.op })
+    telemetry.emit(EVENTS.RECOVERY.ROLLED_BACK, { op: marker.op })
     onRollback?.()
   }
   if (marker.op === 'update' && (await hasTrackedChanges(comfyuiDir)) !== false) {
