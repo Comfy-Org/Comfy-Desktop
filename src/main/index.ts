@@ -142,10 +142,10 @@ import { recoverPendingIdentityRotation } from './lib/pendingIdentityMerge'
 import { initExperiments } from './lib/experiments'
 import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
-import { runningAppCount, runningApps } from './apps/appPageView'
+import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
 import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
-import { DRAFT_LINK_SCHEME, findDraftLink } from './apps/draftApps'
+import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
 import {
   DEV_SERVER_START_DATA,
@@ -1785,6 +1785,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       onComfyRestarted,
       onModelFolderRelaunch,
       onLocaleChanged: () => {
+        if (hasDrafts()) tellPanelsTheListChanged()
         updateTrayMenu()
         installTranslatedAppMenu()
       },
