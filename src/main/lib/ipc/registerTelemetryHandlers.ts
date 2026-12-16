@@ -11,7 +11,12 @@ import {
   type WebContents,
   type WebFrameMain
 } from 'electron'
-import { findEntryByComfySender } from '../../host/registry'
+import { withTelemetryOrigin } from '@comfyorg/desktop-host-contract/src/shared/telemetryOrigin'
+import {
+  findEntryByComfySender,
+  findEntryByTitleBarSender,
+  isPanelSender
+} from '../../host/registry'
 import * as mainTelemetry from '../telemetry'
 import {
   getFlagAsync as getExperimentFlagAsync,
@@ -151,22 +156,22 @@ function asPersonProps(value: unknown): Record<string, mainTelemetry.TelemetryVa
   return asTelemetryObject(value, false, false)
 }
 
-function deploymentForSender(sender: WebContents | undefined): mainTelemetry.Deployment | null {
-  if (!sender) return null
-  return mainTelemetry.asDeployment(findEntryByComfySender(sender)?.sourceCategory)
-}
-
 function withPlatformAxes(
   properties: mainTelemetry.TelemetryContext,
-  sender: WebContents | undefined
+  sender: WebContents
 ): mainTelemetry.TelemetryContext {
   delete properties['client']
-  const deployment = deploymentForSender(sender)
-  if (deployment !== null) return { ...properties, deployment }
-  if (mainTelemetry.asDeployment(properties['deployment']) === null) {
+  const comfyEntry = findEntryByComfySender(sender)
+  const deployment = mainTelemetry.asDeployment(comfyEntry?.sourceCategory)
+  if (deployment !== null) properties['deployment'] = deployment
+  else if (mainTelemetry.asDeployment(properties['deployment']) === null)
     delete properties['deployment']
-  }
-  return properties
+
+  if (comfyEntry) return withTelemetryOrigin(properties, 'hosted_frontend')
+  if (isPanelSender(sender)) return withTelemetryOrigin(properties, 'desktop_renderer', 'panel')
+  if (findEntryByTitleBarSender(sender))
+    return withTelemetryOrigin(properties, 'desktop_renderer', 'title-bar')
+  return withTelemetryOrigin(properties, 'unknown')
 }
 
 const RUN_IMAGE_OUTCOMES = new Set([
@@ -239,6 +244,7 @@ function forwardRunImageOutput(event: IpcMainEvent, payload: unknown): void {
   )
     return
   mainTelemetry.relayRunImageOutput(entry.titleBarView.webContents, name, {
+    telemetry_origin: 'hosted_frontend',
     surface: 'vue_graph',
     output_kind: 'persisted_image',
     workspace_target: 'desktop',
@@ -258,7 +264,7 @@ export function registerTelemetryHandlers(): void {
     if (!name) return
     const eventName = shellUiEventName(name)
     if (eventName.startsWith('comfy.platform.') && !isPlatformEvent(eventName)) return
-    mainTelemetry.emit(eventName, withPlatformAxes(asProps(payload.properties), event?.sender))
+    mainTelemetry.emit(eventName, withPlatformAxes(asProps(payload.properties), event.sender))
   })
 
   onBridge('telemetry:captureException', (event, payload: CaptureExceptionPayload) => {
@@ -267,7 +273,7 @@ export function registerTelemetryHandlers(): void {
     const stackStr = asString(payload?.stack)
     const err = new Error(message)
     if (stackStr) err.stack = stackStr
-    const properties = withPlatformAxes(asExceptionProps(payload?.properties), event?.sender)
+    const properties = withPlatformAxes(asExceptionProps(payload?.properties), event.sender)
     mainTelemetry.captureExceptionAndForward(err, properties)
   })
 

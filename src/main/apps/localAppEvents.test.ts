@@ -156,7 +156,12 @@ describe('run_finished', () => {
     noteRunMessage(message('execution_success', { timestamp: T0 + 1_000 }))
 
     expect(sent(RUN_FINISHED_EVENT)).toEqual([
-      expect.objectContaining({ app_id: APP, where: 'local', outcome: 'failed' })
+      expect.objectContaining({
+        app_id: APP,
+        where: 'local',
+        outcome: 'failed',
+        telemetry_origin: 'app_page'
+      })
     ])
     expect(sent(RUN_FINISHED_EVENT)[0]).not.toHaveProperty('run_seconds')
     expect(pageEndedRun(RUN, APP, 'failed')).toBe(false)
@@ -168,7 +173,12 @@ describe('run_finished', () => {
     noteRunMessage(message('execution_error', { timestamp: T0 + 1_000 }))
 
     expect(sent(RUN_FINISHED_EVENT)).toEqual([
-      expect.objectContaining({ app_id: APP, outcome: 'failed', run_seconds: 1 })
+      expect.objectContaining({
+        app_id: APP,
+        outcome: 'failed',
+        run_seconds: 1,
+        telemetry_origin: 'desktop_main'
+      })
     ])
   })
 

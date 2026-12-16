@@ -1,5 +1,6 @@
 import { appPageEventName } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { APP_ID_PATTERN } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
+import { withTelemetryOrigin } from '@comfyorg/desktop-host-contract/src/shared/telemetryOrigin'
 import * as mainTelemetry from '../lib/telemetry'
 import type { TelemetryContext } from '../lib/telemetry'
 import { pageTestPropertiesOf } from './pageTest'
@@ -147,7 +148,10 @@ export function trackAppPageEvent(
     }
     const checked = checkAppPageEvent(name, props, appId, pageTest)
     if (!checked || appId === null || !isUnderPageLimits(appId, checked.event, now)) return false
-    const sent = mainTelemetry.capture(checked.event, checked.properties)
+    const sent = mainTelemetry.capture(
+      checked.event,
+      withTelemetryOrigin(checked.properties, 'app_page')
+    )
     if (sent) countSent(appId, checked.event, now)
     return sent
   } catch {
