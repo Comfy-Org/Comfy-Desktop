@@ -7,25 +7,24 @@ import { getIpcInvocations } from './support/devHooks'
 import { pickFromSetupDropdown, SOURCE_DROPDOWN } from './support/chooserHelpers'
 import { FakeCloud } from './support/fakeCloud'
 
-const CLOUD_ENV = ['COMFY_CLOUD_ISSUER', 'COMFY_BUILDER_BASE_URL', 'COMFY_DEPLOY_BASE_URL'] as const
-
 let cloud: FakeCloud
 let ctx: AppContext | null = null
 let userDataDir: string
 let stopBrowser: () => Promise<void> = async () => {}
-let inheritedEnv: Record<string, string | undefined>
 
 test.setTimeout(120_000)
 
 test.beforeAll(async () => {
-  inheritedEnv = Object.fromEntries(CLOUD_ENV.map((key) => [key, process.env[key]]))
   cloud = new FakeCloud()
   cloud.workspaces.push({ id: 'P', name: 'Personal Workspace', type: 'personal', role: 'owner' })
   cloud.mintBehavior = () => ({ status: 404, body: { code: 'NOT_FOUND' } })
   await cloud.start()
-  for (const key of CLOUD_ENV) process.env[key] = cloud.url
   userDataDir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'comfy-first-use-team-e2e-')))
-  ctx = await launchApp({ userDataDir, settings: { firstUseCompleted: false } })
+  ctx = await launchApp({
+    userDataDir,
+    extraEnv: cloud.electronEnv(),
+    settings: { firstUseCompleted: false }
+  })
   stopBrowser = cloud.completeSignInsLikeABrowser(ctx.app)
 })
 
@@ -33,10 +32,6 @@ test.afterAll(async () => {
   await stopBrowser()
   await ctx?.cleanup()
   await cloud?.stop()
-  for (const [key, value] of Object.entries(inheritedEnv ?? {})) {
-    if (value === undefined) delete process.env[key]
-    else process.env[key] = value
-  }
   if (userDataDir) await rm(userDataDir, { recursive: true, force: true })
 })
 

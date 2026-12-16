@@ -90,6 +90,14 @@ export class FakeCloud {
     return `http://127.0.0.1:${this.port}`
   }
 
+  electronEnv(): Record<string, string> {
+    return {
+      COMFY_CLOUD_ISSUER: this.url,
+      COMFY_BUILDER_BASE_URL: this.url,
+      COMFY_DEPLOY_BASE_URL: this.url
+    }
+  }
+
   async start(): Promise<void> {
     const server = createServer((req, res) => {
       void this.route(req, res)

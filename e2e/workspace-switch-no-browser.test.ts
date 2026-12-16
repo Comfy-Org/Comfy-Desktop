@@ -31,7 +31,6 @@ let ctx: AppContext | null = null
 let userDataDir: string
 let browserOpens: string[]
 let stopBrowser: () => Promise<void> = async () => {}
-let inheritedEnv: Record<string, string | undefined>
 
 function panel(): AppContext['panel'] {
   if (!ctx) throw new Error('app is not running')
@@ -42,7 +41,7 @@ async function launch(
   settings: Record<string, unknown> = { firstUseCompleted: true },
   installations?: SeedInstallation[]
 ) {
-  ctx = await launchApp({ userDataDir, settings, installations })
+  ctx = await launchApp({ userDataDir, settings, installations, extraEnv: cloud.electronEnv() })
   const actual = await ctx.app.evaluate(({ app }) => app.getPath('userData'))
   expect(await realpath(actual), 'the run stays off the real profile').toBe(userDataDir)
   stopBrowser = cloud.completeSignInsLikeABrowser(ctx.app, (url) => browserOpens.push(url))
@@ -118,21 +117,6 @@ function consecutive<T>(values: T[]): T[] {
 
 test.setTimeout(120_000)
 
-test.beforeAll(() => {
-  inheritedEnv = {
-    COMFY_CLOUD_ISSUER: process.env['COMFY_CLOUD_ISSUER'],
-    COMFY_BUILDER_BASE_URL: process.env['COMFY_BUILDER_BASE_URL'],
-    COMFY_DEPLOY_BASE_URL: process.env['COMFY_DEPLOY_BASE_URL']
-  }
-})
-
-test.afterAll(() => {
-  for (const [key, value] of Object.entries(inheritedEnv)) {
-    if (value === undefined) delete process.env[key]
-    else process.env[key] = value
-  }
-})
-
 test.beforeEach(async () => {
   cloud = new FakeCloud((_req, res, url) => {
     if (url.pathname !== '/team-a-build') return false
@@ -141,9 +125,6 @@ test.beforeEach(async () => {
     return true
   })
   await cloud.start()
-  process.env['COMFY_CLOUD_ISSUER'] = cloud.url
-  process.env['COMFY_BUILDER_BASE_URL'] = cloud.url
-  process.env['COMFY_DEPLOY_BASE_URL'] = cloud.url
   userDataDir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'comfy-workspace-switch-e2e-')))
   browserOpens = []
 })

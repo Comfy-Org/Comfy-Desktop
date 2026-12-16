@@ -7,7 +7,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { launchApp, type AppContext } from './launchApp'
+import { launchApp, type AppContext, type SeedOptions } from './launchApp'
 import { closeTitlePopupIfOpen } from './support/cdpPages'
 import {
   clickNewInstallTile,
@@ -18,6 +18,7 @@ import {
 } from './support/chooserHelpers'
 import { getIpcInvocations } from './support/devHooks'
 import { waitForAppExit } from './support/electronHarness'
+import { RedirectServer } from './support/redirectServer'
 import { byTestId, TID } from './support/testIds'
 
 type ExpectedEvent = readonly [event: string, properties: Record<string, unknown>]
@@ -69,8 +70,19 @@ const FIRST_USE_FUNNEL: readonly ExpectedEvent[] = [
   [FIRST_USE_STEP_VIEWED, { step: 'setup' }]
 ]
 
-async function launchWithCollector(settings: Parameters<typeof launchApp>[0]): Promise<AppContext> {
-  return launchApp(settings, { stayOnHome: true })
+const emptyStandaloneCatalog = new RedirectServer('{}')
+
+test.beforeAll(() => emptyStandaloneCatalog.start())
+test.afterAll(() => emptyStandaloneCatalog.stop())
+
+function launchWithCollector(options: SeedOptions): Promise<AppContext> {
+  return launchApp(
+    {
+      ...options,
+      extraEnv: { ...options.extraEnv, COMFY_STANDALONE_BASE_URL: emptyStandaloneCatalog.base() }
+    },
+    { stayOnHome: true }
+  )
 }
 
 function sidebarItem(page: string): string {
@@ -358,7 +370,7 @@ test('first use sends nothing before consent, then the decision, the setup funne
   test.setTimeout(75_000)
   const collector = await startPostHogCollector()
   try {
-    const ctx = await launchApp({
+    const ctx = await launchWithCollector({
       posthogPort: collector.port,
       settings: { telemetryEnabled: undefined }
     })
