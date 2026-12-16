@@ -898,6 +898,71 @@ describe('grant vault', () => {
       expect(fs.existsSync(refusedVaultPath())).toBe(false)
     })
 
+    function lockRefusalFile(): () => void {
+      const lockedRmSync = vi.mocked(storeFs.rmSync).getMockImplementation()!
+      vi.mocked(storeFs.rmSync).mockImplementation((target, options) => {
+        if (target === refusedVaultPath()) {
+          throw Object.assign(new Error('locked'), { code: 'EPERM' })
+        }
+        lockedRmSync(target, options)
+      })
+      return () => {
+        vi.mocked(storeFs.rmSync).mockImplementation(lockedRmSync)
+      }
+    }
+
+    function blockRefusalRewrite(): () => void {
+      const realRenameSync = vi.mocked(storeFs.renameSync).getMockImplementation()!
+      vi.mocked(storeFs.renameSync).mockImplementation((from, to) => {
+        if (to === refusedVaultPath()) throw Object.assign(new Error('denied'), { code: 'EACCES' })
+        realRenameSync(from, to)
+      })
+      const unblock = (): void => {
+        vi.mocked(storeFs.renameSync).mockImplementation(realRenameSync)
+      }
+      onTestFinished(unblock)
+      return unblock
+    }
+
+    function signOutUnreadableVault(): void {
+      saveGrant(tokens('user-1', 'w1'))
+      lockVaultFile()
+      vi.mocked(storeFs.readFileSync).mockImplementationOnce(() => {
+        throw Object.assign(new Error('denied'), { code: 'EACCES' })
+      })
+      clearTokens()
+    }
+
+    it('keeps a new sign-in after a restart when the refusal can only be rewritten', () => {
+      signOutUnreadableVault()
+      lockRefusalFile()
+      const next = tokens('user-1', 'w1', '-next')
+
+      expect(saveGrant(next)).toBe(true)
+      restartProcess()
+
+      expect(loadGrant()).toEqual(next)
+      expect(getAuthStatus()).toMatchObject({ signedIn: true, workspaceId: 'w1' })
+    })
+
+    it('reports a new sign-in unsaved until the refusal can be lifted', () => {
+      signOutUnreadableVault()
+      const unlockRefusal = lockRefusalFile()
+      const unblockRewrite = blockRefusalRewrite()
+      const next = tokens('user-1', 'w1', '-next')
+
+      expect(saveGrant(next)).toBe(false)
+      expect(flushVault()).toBe(false)
+
+      unblockRewrite()
+      unlockRefusal()
+      expect(flushVault()).toBe(true)
+      restartProcess()
+
+      expect(loadGrant()).toEqual(next)
+      expect(fs.existsSync(refusedVaultPath())).toBe(false)
+    })
+
     it('keeps the refusal when a new sign-in could not be written over the refused vault', () => {
       saveGrant(tokens('user-1', 'w1'))
       lockVaultFile()

@@ -12,6 +12,7 @@ import type { AuthStatus, AuthTokens, Workspace } from './types'
 const AUTH_FILENAME = 'comfy-cloud-auth.bin'
 const REFUSED_VAULT_FILENAME = 'comfy-cloud-auth.refused'
 const ANY_VAULT = '*'
+const NO_VAULT = '-'
 const REVOCATIONS_DIRNAME = 'comfy-cloud-revocations'
 const VAULT_VERSION = 2
 
@@ -228,11 +229,10 @@ function persistVault(vault: TokenVault, attempts = 1): VaultSave {
   }
   let failure: CountedSaveFailure = 'write_failed'
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const failed = writeVaultFile(vault)
+    const failed = writeVaultFile(vault) ?? (forgetRefusedVault() ? null : 'write_failed')
     if (!failed) {
       cachedVaultUnsaved = false
       vaultSaves += 1
-      forgetRefusedVault()
       storedSessionSaveFailures.clear()
       removeQuietly(legacyStagingPath())
       return 'saved'
@@ -474,9 +474,20 @@ function recordRefusedVault(refused: string): void {
   }
 }
 
-function forgetRefusedVault(): void {
+function forgetRefusedVault(): boolean {
+  const staging = `${refusedVaultPath()}.${randomUUID()}.tmp`
+  try {
+    fs.rmSync(refusedVaultPath(), { force: true })
+  } catch {
+    try {
+      writeFileDurablySync(refusedVaultPath(), NO_VAULT, staging)
+    } catch {
+      removeQuietly(staging)
+      return false
+    }
+  }
   refusedVault = null
-  removeQuietly(refusedVaultPath())
+  return true
 }
 
 function removeVaultFile(): boolean {
