@@ -9,6 +9,7 @@ import type { NewWindowDashboardPage } from '@comfyorg/desktop-host-contract/src
 import type { InstallationRecord } from '../installations'
 import { getAppVersion } from '../lib/ipc'
 import { hasBuildsRunningForAppsOnly, stopEveryBuildRunningForAppsOnly } from '../apps/localComfy'
+import { removeAppMenu } from '../menu'
 import { attachContextMenu } from '../lib/contextMenu'
 import * as i18n from '../lib/i18n'
 import { LEAVE_PAGE_BUTTON, leavePagePrompt } from './leavePagePrompt'
@@ -741,7 +742,7 @@ export function buildComfyView(
 
   comfyContents.on('did-create-window', (childWindow) => {
     childWindow.setIcon(APP_ICON)
-    if (process.platform !== 'darwin') childWindow.removeMenu()
+    if (process.platform !== 'darwin') removeAppMenu(childWindow)
     injectMacPasskeyWarning(childWindow)
   })
   comfyContents.setWindowOpenHandler(({ url: childUrl }) => {

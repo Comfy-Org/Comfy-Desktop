@@ -1789,7 +1789,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       onModelFolderRelaunch,
       onLocaleChanged: () => {
         updateTrayMenu()
-        if (process.platform === 'darwin') installTranslatedAppMenu()
+        installTranslatedAppMenu()
       },
       onThemeChanged: applyChooserHostThemeToAll
     })
