@@ -7,6 +7,11 @@ import {
 } from './datadogMirroredEvents'
 
 describe('isDatadogMirroredEvent', () => {
+  it('mirrors shared sign-in events from either renderer version', () => {
+    expect(isDatadogMirroredEvent('comfy.platform.auth.session_sign_in')).toBe(true)
+    expect(isDatadogMirroredEvent('comfy.platform.auth.unknown')).toBe(false)
+  })
+
   it('mirrors boot_failed and boot_completed but not boot_started', () => {
     expect(isDatadogMirroredEvent('comfy.desktop.comfyui.boot_failed')).toBe(true)
     expect(isDatadogMirroredEvent('comfy.desktop.comfyui.asset_scan_error')).toBe(true)
