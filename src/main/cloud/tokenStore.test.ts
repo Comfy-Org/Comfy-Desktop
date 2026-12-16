@@ -48,6 +48,7 @@ import {
   activateWorkspace,
   addPendingRevocation,
   clearTokens,
+  endGrant,
   dropWorkspaceToken,
   flushVault,
   getAuthStatus,
@@ -1039,6 +1040,42 @@ describe('grant vault', () => {
 
       expect(loadGrant()).toBeNull()
       expect(getAuthStatus()).toEqual({ signedIn: false })
+    })
+
+    it('keeps the refused grant refused when its refresh token was stripped before sign-out', () => {
+      const grant = tokens('user-1', 'w1')
+      saveGrant(grant)
+      vi.mocked(storeFs.renameSync).mockImplementationOnce(() => {
+        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+      })
+      endGrant(grant.accessToken)
+      lockVaultFile()
+
+      clearTokens()
+      restartProcess()
+
+      expect(loadGrant()).toBeNull()
+    })
+
+    it('keeps the stored grant refused when signing out an unsaved successor cannot delete it', () => {
+      const refused = tokens('user-1', 'w1')
+      saveGrant(refused)
+      lockVaultFile()
+      clearTokens()
+      const realRenameSync = vi.mocked(storeFs.renameSync).getMockImplementation()!
+      vi.mocked(storeFs.renameSync).mockImplementation(() => {
+        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+      })
+      onTestFinished(() => {
+        vi.mocked(storeFs.renameSync).mockImplementation(realRenameSync)
+      })
+      expect(saveGrant(tokens('user-1', 'w1', '-next'))).toBe(false)
+
+      clearTokens()
+      expect(loadGrant()).toBeNull()
+      restartProcess()
+
+      expect(loadGrant()).toBeNull()
     })
 
     it('writes no refusal when the vault is deleted', () => {

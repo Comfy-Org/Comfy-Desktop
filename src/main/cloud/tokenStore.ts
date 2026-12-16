@@ -462,12 +462,22 @@ function grantOnDisk(): AuthTokens | null {
   return null
 }
 
-function isRefusedGrant(grant: AuthTokens): boolean {
-  const marker = refusalMarkerFor(grant)
-  if (refusedVault !== null) return refusedVault === marker
+function refusalMarkersFor(grant: AuthTokens): string[] {
+  const markers = [REFUSED_ACCESS_PREFIX + digestOf(grant.accessToken)]
+  if (grant.refreshToken) markers.push(REFUSED_REFRESH_PREFIX + digestOf(grant.refreshToken))
+  return markers
+}
+
+function persistedRefusal(): string | null {
   const saved = readFileWithRetrySync(refusedVaultPath())
-  if (saved.kind !== 'data') return false
-  return saved.data.trim() === marker
+  return saved.kind === 'data' ? saved.data.trim() : null
+}
+
+function isRefusedGrant(grant: AuthTokens): boolean {
+  const markers = refusalMarkersFor(grant)
+  if (refusedVault !== null && markers.includes(refusedVault)) return true
+  const persisted = persistedRefusal()
+  return persisted !== null && markers.includes(persisted)
 }
 
 function recordRefusedVault(refused: string): void {
@@ -499,8 +509,14 @@ export function clearTokens(): boolean {
   const refused = cachedVault?.grant ?? grantOnDisk()
   cachedVault = null
   cachedVaultUnsaved = false
+  const onDisk = grantOnDisk()
   const removed = removeVaultFile()
-  if (!removed && refused) recordRefusedVault(refusalMarkerFor(refused))
+  if (!removed && refused) {
+    const existing = refusedVault ?? persistedRefusal()
+    const diskStillRefused =
+      onDisk !== null && existing !== null && refusalMarkersFor(onDisk).includes(existing)
+    if (!diskStillRefused) recordRefusedVault(refusalMarkerFor(refused))
+  }
   removeStagingFiles()
   return removed
 }
