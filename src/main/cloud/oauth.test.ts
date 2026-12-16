@@ -92,6 +92,40 @@ describe('oauth.refresh', () => {
     )
   })
 
+  it('reports a 200 whose body drops mid-read as a network failure', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"access_token":'))
+            controller.error(new TypeError('terminated'))
+          }
+        })
+        return new Response(body, { status: 200 })
+      })
+    )
+
+    await expect(refresh('r', { tokenUrl: 'https://c/oauth/token' })).rejects.toMatchObject({
+      name: 'SignInFailure',
+      reason: 'network',
+      httpStatus: undefined
+    })
+  })
+
+  it('reports a 200 whose body is not JSON as a server error', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('<html>', { status: 200 }))
+    )
+
+    await expect(refresh('r', { tokenUrl: 'https://c/oauth/token' })).rejects.toMatchObject({
+      name: 'SignInFailure',
+      reason: 'server_error',
+      httpStatus: undefined
+    })
+  })
+
   it('reports a token request that outlives its timeout as a timeout', async () => {
     vi.useFakeTimers()
     try {

@@ -109,7 +109,7 @@ const request = (signature: string): PrefetchRequest => ({
 const prefetchEvents = (): Record<string, unknown>[] =>
   vi
     .mocked(telemetry.emit)
-    .mock.calls.filter(([event]) => event === 'comfy.desktop.agent_requirements_prefetch')
+    .mock.calls.filter(([event]) => event === 'comfy.platform.agent_requirements_prefetch')
     .map(([, props]) => props as Record<string, unknown>)
 
 async function finishNext(report: unknown): Promise<void> {

@@ -26,8 +26,8 @@ import {
 } from './draftApps'
 import type { DraftLink, SignedInAccount } from './draftApps'
 
-export const DRAFT_OPENED_EVENT = 'comfy.desktop.apps.draft_opened'
-export const DRAFT_REFUSED_EVENT = 'comfy.desktop.apps.draft_refused'
+export const DRAFT_OPENED_EVENT = 'comfy.platform.apps.draft_opened'
+export const DRAFT_REFUSED_EVENT = 'comfy.platform.apps.draft_refused'
 
 export type DraftRefusal = 'bad_link' | 'signed_out' | 'not_staff' | 'account_changed'
 

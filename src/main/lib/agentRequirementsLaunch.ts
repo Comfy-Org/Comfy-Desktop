@@ -172,7 +172,7 @@ export async function reapOrphanedAgentUv(installPath: string): Promise<void> {
   const killed = reaped.filter(Boolean).length
   if (killed === 0) return
   try {
-    telemetry.emit('comfy.desktop.agent_requirements_orphan_reaped', { killed })
+    telemetry.emit('comfy.platform.agent_requirements_orphan_reaped', { killed })
   } catch {}
 }
 
@@ -438,7 +438,7 @@ async function purgeCachedPackage(
     ({ code }) => code === 0,
     () => false
   )
-  telemetry.emit('comfy.desktop.agent_requirements_cache_purged', { package: pkg, cleaned })
+  telemetry.emit('comfy.platform.agent_requirements_cache_purged', { package: pkg, cleaned })
   return cleaned && !signal?.aborted
 }
 

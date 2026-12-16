@@ -154,6 +154,28 @@ The preview uses the shared panel and locales from the exact `@comfyorg/shell-ui
 
 `pnpm test` loads every scenario on all three platforms and fails on a screen that does not draw or logs an error.
 
+### Testing principles
+
+Start with the behavior a user or caller depends on. Choose the lowest test level that can prove it.
+For example, test IPC payload validation at the handler. Use Electron E2E to prove that a sidebar
+click reaches the destination and emits the expected event.
+
+- **Exercise the supported entry point.** Use the visible control, menu item, or keyboard shortcut.
+  Choose a role, label, text, or test ID. Check that helpers in `e2e/support/` also drive the UI.
+- **Keep setup separate from the action.** You can seed a profile with telemetry enabled or use
+  `evaluate` to observe state the UI cannot show. To test consent withdrawal, click the switch
+  in Settings. Calling the preload API directly only exercises the bridge and what comes after it.
+- **Check the outcome.** Wait for the destination to appear, the setting to survive a restart, or
+  the event to arrive at the test collector. A successful internal call alone cannot prove delivery.
+
+When reviewing a UI test, ask yourself this question. **Would this test fail if we removed the control or disconnected its handler?**
+In [Desktop #2786](https://github.com/Comfy-Org/Comfy-Desktop/pull/2786), the old test called
+`window.__comfyTitleBar.clickFeedback()` directly. It kept passing after Desktop removed Send Feedback.
+The replacement clicks Assets in the sidebar and checks the navigation events.
+
+These rules follow the frontend's [testing principles](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/guidance/testing-principles.md)
+and [Playwright guidance](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/guidance/playwright.md#when-to-use-pageevaluate).
+
 ### Run tests
 
 ```bash
@@ -175,12 +197,39 @@ The videos land in `test-results/videos/` at 1280x800. Playwright writes one `.w
 
 Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
-**Cut a release branch**
+**Prepare a new release**
+
+Preparation requires a stable `X.Y.Z` version in `package.json` on `main`. If `main` contains an RC, preparation stops before requesting a renderer. Choose a target newer than the stable version.
+
+[Update shell-ui dependency](../../actions/workflows/update-shell-ui.yml) runs only on manual dispatch. Merge or close any open `bot/update-shell-ui` PR before preparation. Avoid manual updates until the release branch exists.
+
+1. Run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) from `main` with the target version, for example `1.4.0`. This requests a renderer for the selected Desktop commit. Leave the release branch uncreated.
+2. Review and merge the renderer approval PR. Compatibility checks and npm publication must succeed before the bot opens a shell-ui pin PR against Desktop `main`.
+3. Review the pin, lockfile and `.github/desktop-releases/1.4.0.json`. Once checks and required approvals pass, the bot queues the PR. Merging it creates `release/1.4.0` at the merged commit and requests the `1.4.0-rc.1` version PR, even if `main` still reports `1.2.5`.
+4. The bot checks the generated RC notes and version, waits for CI and merges the RC PR to start the build. QA validates the packaged candidate. The DRI decides whether to request stable promotion on that branch.
+
+If the RC request fails after branch creation, rerun the failed `cut` job in the **Prepare Desktop release** run triggered by the push to `main`. It reuses the branch only if it still points to the pin commit. A new manual run rejects an existing branch. If the branch has advanced, inspect the current version and open PRs before proceeding. Leave `prepared_sha` empty for manual Version Bump runs.
+
+**Shell UI hotfix during RC testing**
+
+The bot merges its verified shell-ui patch PR into the active release branch after CI. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. The bot merges that version PR only if the generated public notes and commit remain unchanged. QA verifies that build before stable promotion.
+
+If a pin branch already exists, check its PR. If the PR was closed without merging, confirm no one needs the branch before deleting it and retrying. The bot never overwrites an existing branch.
+
+If main advances before the queued pin lands, review the intervening commits. Add `reviewed_base` with the full reviewed main SHA to the release JSON in the pin PR, get the updated PR approved and queue it manually. The queue checks the actual parent of the pin.
+
+Automated RCs publish the verified notes saved in the squash commit. Older release branches without snapshot support require a manual RC merge and a check of the PR notes through publication.
+
+The bot waits up to 40 minutes for checks and reviews. Rerun the failed merge job if only the wait expired. If the branch advanced or the version PR already exists, inspect the current pin, tags and open PRs before using Manual version bumps. Leave both SHA inputs empty for manual bumps.
+
+Replaying a merged RC version PR skips dispatch if the RC tag already exists. Check the original build first. If dispatch failed after tagging, run `build-release.yml` on the exact RC tag with the version PR number.
+
+**Legacy branch-first releases**
 
 1. Run [Cut Desktop release branch](../../actions/workflows/cut-release-branch.yml) from `main`. Enter the target version, for example `1.3.0`. The workflow creates `release/1.3.0` at the commit selected when the run started. It cannot overwrite an existing branch.
 2. Follow [Desktop release branch shell-ui](../../actions/workflows/desktop-shell-cut.yml). Review and merge the renderer approval PR, then merge the generated shell-ui dependency PR on the Desktop release branch.
 
-**Build a release**
+**Manual version bumps**
 
 Version Bump reads `package.json` on the target branch. Cutting a branch copies the version from `main`. Releasing from that branch leaves `main` unchanged.
 
@@ -238,6 +287,8 @@ On Linux the app follows the [XDG Base Directory Specification](https://specific
 
 <details>
 <summary><b>Reset / clean install</b></summary>
+
+To reset only hosted Home, quit Desktop and launch it once with `--reset-hosted-workspace-cache`. Desktop removes the hosted service worker, Cache Storage, and HTTP cache before opening a window. The next online visit can install a fresh worker.
 
 If a manual update leaves the app broken (no styling, dead dropdowns — usually a stale Chromium profile), the [`scripts/reset-*`](scripts/) helpers clear the regular Desktop profile. They **prompt before deleting** and **do not touch** your `~/ComfyUI-Installs`.
 

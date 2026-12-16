@@ -1,8 +1,6 @@
 name: Update shell-ui dependency
 
 on:
-  schedule:
-    - cron: '23,53 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -11,6 +9,7 @@ permissions:
 concurrency:
   group: update-shell-ui-dependency
   cancel-in-progress: false
+  queue: max
 
 jobs:
   bump:
@@ -54,7 +53,20 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
-      - name: Open or update shell-ui dependency PR
+      - name: Wait for open shell-ui updates and release preparations
+        id: pending
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          set -o pipefail
+          count=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --paginate --slurp |
+            jq -r '[.[][] | select(.head.repo.id == .base.repo.id) | .head.ref |
+              select(. == "bot/update-shell-ui" or startswith("bot/prepare/release/"))] | length')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
+      - name: Open shell-ui dependency PR
+        id: pr
+        if: steps.pending.outcome == 'success' && steps.pending.outputs.count == '0'
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1
         with:
           token: ${{ steps.app.outputs.token }}
@@ -70,3 +82,12 @@ jobs:
           body: |
             Pins Desktop to [@comfyorg/shell-ui@${{ steps.version.outputs.version }} on public npm](https://www.npmjs.com/package/@comfyorg/shell-ui/v/${{ steps.version.outputs.version }}).
             The required Format job checks the public tarball against the lockfile and runs a clean frozen install.
+            The bot requests auto-merge only when it opens the PR. You can turn it off during review.
+
+      - name: Request auto-merge for the new shell-ui PR
+        if: steps.pr.outputs.pull-request-operation == 'created'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR_NUMBER: ${{ steps.pr.outputs.pull-request-number }}
+          HEAD_SHA: ${{ steps.pr.outputs.pull-request-head-sha }}
+        run: gh pr merge "$PR_NUMBER" --auto --squash --match-head-commit "$HEAD_SHA"

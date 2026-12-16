@@ -74,7 +74,7 @@ async function setTier(rawTierName: string | null | undefined): Promise<void> {
   cached = next
   telemetry.setFlagEvaluationUserTier(next)
   if (previous === 'free' || previous === 'paid') {
-    telemetry.capture('comfy.desktop.billing.tier_changed', {
+    telemetry.capture('comfy.platform.billing.tier_changed', {
       from_tier: previous,
       to_tier: next
     })

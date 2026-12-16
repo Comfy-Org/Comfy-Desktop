@@ -44,7 +44,7 @@ import {
   serializeMarker
 } from './pageState'
 
-export const CLOUD_VIEW_SESSION_EVENT = 'comfy.desktop.auth.cloud_view_session'
+export const CLOUD_VIEW_SESSION_EVENT = 'comfy.platform.auth.cloud_view_session'
 
 const PROD_CLOUD_ORIGIN = 'https://cloud.comfy.org'
 const MAX_SUPERSEDED_RETRIES = 3

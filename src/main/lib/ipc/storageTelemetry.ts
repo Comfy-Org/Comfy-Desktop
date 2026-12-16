@@ -117,7 +117,7 @@ export async function emitStorageTelemetry(installationId: string): Promise<void
     const allStorageKnown = models.every((m) => m !== undefined && m.storageClass !== 'unknown')
     const allExternalKnown = models.every((m) => m !== undefined && m.external !== null)
 
-    telemetry.capture('comfy.desktop.session.storage_detected', {
+    telemetry.capture('comfy.platform.session.storage_detected', {
       install_id: inst.id,
 
       install_storage_class: install?.storageClass ?? 'unknown',

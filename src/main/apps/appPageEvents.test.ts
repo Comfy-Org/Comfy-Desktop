@@ -58,7 +58,7 @@ describe('checkAppPageEvent', () => {
         APP
       )
     ).toEqual({
-      event: 'comfy.desktop.apps.run_started',
+      event: 'comfy.platform.apps.run_started',
       properties: { where: 'cloud', model: 'birefnet', seconds: 12.4, fast: true, app_id: APP }
     })
   })
@@ -115,7 +115,7 @@ describe('checkAppPageEvent', () => {
         APP
       )
     ).toEqual({
-      event: 'comfy.desktop.apps.run_finished',
+      event: 'comfy.platform.apps.run_finished',
       properties: { where: 'cloud', outcome: 'cancelled', app_id: APP }
     })
   })
@@ -152,7 +152,7 @@ describe('checkAppPageEvent', () => {
     expect(
       checkAppPageEvent('click', { app: 'other-app', app_id: 'other-app', target: 'run' }, APP)
     ).toEqual({
-      event: 'comfy.desktop.apps.click',
+      event: 'comfy.platform.apps.click',
       properties: { target: 'run', app_id: APP }
     })
   })
@@ -176,7 +176,7 @@ describe('checkAppPageEvent', () => {
   it('refuses error, whose full name the shared telemetry limit lets through unlimited', () => {
     expect(UNLIMITED_EVENT_NAMES.has('error')).toBe(true)
     expect(checkAppPageEvent('error', {}, APP)).toBeNull()
-    expect(checkAppPageEvent('run_error', {}, APP)?.event).toBe('comfy.desktop.apps.run_error')
+    expect(checkAppPageEvent('run_error', {}, APP)?.event).toBe('comfy.platform.apps.run_error')
   })
 
   it('drops free text, bad values and bad property names, keeping the event', () => {
@@ -206,7 +206,7 @@ describe('checkAppPageEvent', () => {
         APP
       )
     ).toEqual({
-      event: 'comfy.desktop.apps.run_started',
+      event: 'comfy.platform.apps.run_started',
       properties: { where: 'local', ok: false, count: 0, app_id: APP }
     })
   })
@@ -254,7 +254,7 @@ describe('trackAppPageEvent through Desktop telemetry', () => {
   })
 
   function appCaptures(): Array<{ event: string; properties?: Record<string, unknown> }> {
-    return sdkCaptures.filter((c) => c.event.startsWith(APP_PAGE_EVENT_PREFIX))
+    return sdkCaptures.filter((c) => c.event.startsWith('comfy.platform.apps.'))
   }
 
   it('sends a good event to PostHog when the person allows telemetry', () => {
@@ -264,7 +264,7 @@ describe('trackAppPageEvent through Desktop telemetry', () => {
     expect(trackAppPageEvent('run_started', { where: 'cloud', prompt: 'a cat' }, APP)).toBe(true)
 
     const sent = appCaptures()
-    expect(sent.map((c) => c.event)).toEqual(['comfy.desktop.apps.run_started'])
+    expect(sent.map((c) => c.event)).toEqual(['comfy.platform.apps.run_started'])
     expect(sent[0]?.properties).toMatchObject({ app_id: APP, where: 'cloud' })
     expect(sent[0]?.properties).not.toHaveProperty('prompt')
   })

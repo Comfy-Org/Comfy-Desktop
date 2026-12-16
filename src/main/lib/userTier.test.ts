@@ -106,7 +106,7 @@ describe('userTier tier_changed telemetry', () => {
   })
 
   const tierChanges = (): Array<{ event: string; ctx: Record<string, unknown> }> =>
-    captured.filter((c) => c.event === 'comfy.desktop.billing.tier_changed')
+    captured.filter((c) => c.event === 'comfy.platform.billing.tier_changed')
 
   it('does not emit on the first resolution out of unknown (hydration, not a change)', async () => {
     expect(getUserTier()).toBe('unknown')

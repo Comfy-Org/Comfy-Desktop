@@ -408,7 +408,7 @@ export function recordCampaignEnrolments(
       continue
     }
     try {
-      telemetry.emit('comfy.desktop.core_beta.enrolled', {
+      telemetry.emit('comfy.platform.core_beta.enrolled', {
         key,
         arg: grant.arg,
         epoch,
@@ -450,7 +450,7 @@ export function emitCoreBetaTelemetry(input: {
   )
   const active = campaign.applied.filter(({ key, grant }) => !unrecorded.has(`${key}:${grant.arg}`))
   if (input.appliedArgs.length > 0 || input.droppedUnsupported.length > 0) {
-    telemetry.emit('comfy.desktop.core_beta.applied', {
+    telemetry.emit('comfy.platform.core_beta.applied', {
       args: [...input.appliedArgs],
       core_version: input.coreVersion,
       core_commit: input.coreCommit,
@@ -466,12 +466,12 @@ export function emitCoreBetaTelemetry(input: {
       campaign.misses
         .filter((miss) => miss.member === member)
         .map(({ key, arg, reason }) => `${key}:${arg}:${reason}`)
-    telemetry.emit('comfy.desktop.core_beta.campaign_missed', {
+    telemetry.emit('comfy.platform.core_beta.campaign_missed', {
       idle: misses(true),
       enrol_refused: misses(false)
     })
   }
-  telemetry.emit('comfy.desktop.core_beta.opt_state', { opted_in: input.optedIn })
+  telemetry.emit('comfy.platform.core_beta.opt_state', { opted_in: input.optedIn })
 }
 
 const overrideRecording = new Map<string, Promise<void>>()
@@ -725,7 +725,7 @@ export function writeLog(stream: WriteStream, text: string): void {
 }
 
 export function emitPriorProcessFound(installationId: string, prior: PriorProcessOutcome): void {
-  telemetry.capture('comfy.desktop.comfyui.prior_process_found', {
+  telemetry.capture('comfy.platform.comfyui.prior_process_found', {
     installation_id: installationId,
     action: prior.action,
     proof: prior.proof,
@@ -988,7 +988,7 @@ export async function handleLaunch(ctx: ActionContext): Promise<ActionResult> {
         sessionId,
         `[launch] Performance Test refused: also running ${others.map((other) => other.sessionId).join(', ')}\n`
       )
-      telemetry.emit('comfy.desktop.performance_test.refused', {
+      telemetry.emit('comfy.platform.performance_test.refused', {
         installation_id: installationId,
         other_count: others.length
       })
@@ -1786,7 +1786,7 @@ async function runLaunch(
         lastStderr,
         ...crashDiagnosis
       }
-      telemetry.emit('comfy.desktop.comfyui.exited', {
+      telemetry.emit('comfy.platform.comfyui.exited', {
         installation_id: installationId,
         crashed,
         exit_code: code ?? null,
@@ -2081,7 +2081,7 @@ async function runLaunch(
       sender.send('comfy-output', { installationId: sessionId, text: `> ${cmdLine}\n\n` })
     }
     appendLog(sessionId, `> ${cmdLine}\n\n`)
-    telemetry.capture('comfy.desktop.comfyui.boot_started', {
+    telemetry.capture('comfy.platform.comfyui.boot_started', {
       installation_id: installationId,
       boot_id: bootId,
       variant: (inst.variant as string | undefined) ?? null,
@@ -2287,7 +2287,7 @@ async function runLaunch(
             `[launch] ComfyUI could not start: another process holds this installation's ` +
               `database lock (${describeLockHolder(holder)})\n`
           )
-          telemetry.emit('comfy.desktop.comfyui.boot_failed', {
+          telemetry.emit('comfy.platform.comfyui.boot_failed', {
             ...bootFailed,
             error_class: 'comfyui_db_locked',
             lock_holder_pid: holder?.pid ?? null,
@@ -2299,7 +2299,7 @@ async function runLaunch(
           })
         })
     } else {
-      telemetry.emit('comfy.desktop.comfyui.boot_failed', bootFailed)
+      telemetry.emit('comfy.platform.comfyui.boot_failed', bootFailed)
     }
     if (dbLocked) {
       return { ok: false, message: i18n.t('errors.comfyDbLocked') }
@@ -2353,7 +2353,7 @@ async function runLaunch(
     { portRetries, rebootRetries },
     installationId
   )
-  telemetry.emit('comfy.desktop.comfyui.boot_completed', {
+  telemetry.emit('comfy.platform.comfyui.boot_completed', {
     installation_id: installationId,
     boot_id: bootId,
     variant: (inst.variant as string | undefined) ?? null,
@@ -2565,7 +2565,7 @@ async function runLaunch(
         lastStderr,
         ...crashDiagnosis
       }
-      telemetry.emit('comfy.desktop.comfyui.exited', {
+      telemetry.emit('comfy.platform.comfyui.exited', {
         installation_id: installationId,
         crashed,
         exit_code: code ?? null,

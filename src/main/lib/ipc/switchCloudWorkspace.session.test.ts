@@ -64,12 +64,12 @@ vi.mock('../workspaceMintSwitchFlag', () => ({ isWorkspaceMintSwitchEnabled: asy
 
 import { CLOUD_CONFIG } from '../../cloud/config'
 import { refresh, revoke, signIn } from '../../cloud/oauth'
-import { CloudSession } from '../../cloud/session'
+import { _resetForTest as resetSessionForTest, CloudSession } from '../../cloud/session'
 import { SignInFailure } from '../../cloud/signInFailure'
 import { _resetForTest, clearTokens, saveGrant } from '../../cloud/tokenStore'
 import type { AuthTokens } from '../../cloud/types'
 import { _resetForTest as resetViewGrants, getViewWorkspaceGrants } from '../viewWorkspaceGrants'
-import { switchCloudWorkspace } from './registerDevPlatformHandlers'
+import { broadcastAuthChanged, switchCloudWorkspace } from './registerDevPlatformHandlers'
 
 const FUTURE = Date.now() + 3_600_000
 const PAST = Date.now() - 1_000
@@ -125,6 +125,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  resetSessionForTest()
   clearTokens()
   _resetForTest()
   fs.rmSync(state.userData, { recursive: true, force: true })
@@ -235,5 +236,60 @@ describe('switchCloudWorkspace with a real session, vault and view grants', () =
     expect(reply).not.toHaveProperty('reached')
     expect(send.mock.calls[0]?.[1]).not.toHaveProperty('reachedThroughConsent')
     expect(send.mock.calls[0]?.[1]).not.toHaveProperty('reached')
+  })
+})
+
+describe('switchCloudWorkspace when the switch ends in a sign-out', () => {
+  function refusedRefresh(): SignInFailure {
+    return new SignInFailure('refused', 'server_error', {
+      httpStatus: 400,
+      oauthError: 'invalid_grant'
+    })
+  }
+
+  function broadcastSignedInFlags(): boolean[] {
+    return send.mock.calls.map(([, status]) => (status as { signedIn: boolean }).signedIn)
+  }
+
+  beforeEach(() => {
+    const session = state.session as CloudSession
+    session.setSignedOutHandler(() => broadcastAuthChanged({ signedIn: false }))
+    saveGrant(grantOn('A', PAST))
+    vi.mocked(refresh).mockRejectedValue(refusedRefresh())
+  })
+
+  it('replies and broadcasts signed out when a restored switch finds its refresh refused', async () => {
+    const { status: reply, reached } = await switchCloudWorkspace('A', 'restored')
+
+    expect(reply).toMatchObject({ signedIn: false, workspaceSwitchFailure: 'retryable' })
+    expect(reached).toBe(false)
+    expect((state.session as CloudSession).isSignedIn()).toBe(false)
+    expect(signIn).not.toHaveBeenCalled()
+    expect(broadcastSignedInFlags()).toEqual([false, false])
+    expect(send.mock.calls.at(-1)?.[1]).toEqual({ signedIn: false })
+  })
+
+  it('replies and broadcasts signed out when a chosen switch is refused and its consent cancelled', async () => {
+    vi.mocked(signIn).mockRejectedValue(new SignInFailure('cancelled', 'cancelled'))
+
+    const { status: reply, reached } = await switchCloudWorkspace('A', 'chosen')
+
+    expect(signIn).toHaveBeenCalledOnce()
+    expect(reply).toMatchObject({ signedIn: false, workspaceSwitchFailure: 'retryable' })
+    expect(reached).toBe(false)
+    expect((state.session as CloudSession).isSignedIn()).toBe(false)
+    expect(broadcastSignedInFlags()).toEqual([false, false])
+    expect(send.mock.calls.at(-1)?.[1]).toEqual({ signedIn: false })
+  })
+
+  it('replies and broadcasts the new grant when a chosen switch is refused and its consent completes', async () => {
+    const fresh = { ...grantOn('A'), accessToken: `${grantOn('A').accessToken}-fresh` }
+    vi.mocked(signIn).mockResolvedValue(consented(fresh))
+
+    const { status: reply, reached } = await switchCloudWorkspace('A', 'chosen')
+
+    expect(reply).toMatchObject({ signedIn: true, workspaceId: 'A' })
+    expect(reached).toBe(true)
+    expect(broadcastSignedInFlags()).toEqual([true])
   })
 })

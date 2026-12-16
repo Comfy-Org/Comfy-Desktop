@@ -20,6 +20,7 @@ export const COMFY_BRIDGE_CALLERS = {
   'desktop2-get-install-id': trustedCloudPage,
   'desktop2-should-auto-open-agent': installPage,
   'desktop2-attention-needed': installPage,
+  'desktop2-show-home': installPage,
   'desktop2-theme-report': installPage,
   'desktop2-open-model-access-page': installPage,
   'desktop2-list-model-downloads': exactInstallOrigin,

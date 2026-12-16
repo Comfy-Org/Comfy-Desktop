@@ -106,7 +106,7 @@ describe('createHardwareTap', () => {
     tap.ingest('Device: cuda:1 NVIDIA GeForce RTX 5090 : native\n', 'stdout')
     tap.ingest('Using xformers attention\n', 'stdout')
 
-    const accel = captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+    const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel).toHaveLength(1)
     expect(accel[0]!.ctx).toMatchObject({
       installation_id: 'inst-1',
@@ -141,7 +141,7 @@ describe('createHardwareTap', () => {
     )
     tap.ingest('\u001b[32m[INFO]\u001b[0m Using xformers attention\n', 'stdout')
 
-    const accel = captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+    const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel).toHaveLength(1)
     expect(accel[0]!.ctx).toMatchObject({
       device_type: 'cuda',
@@ -185,11 +185,11 @@ describe('createHardwareTap', () => {
     )
 
     const errors = captured.filter(
-      (entry) => entry.event === 'comfy.desktop.comfyui.asset_scan_error'
+      (entry) => entry.event === 'comfy.platform.comfyui.asset_scan_error'
     )
     expect(errors).toEqual([
       {
-        event: 'comfy.desktop.comfyui.asset_scan_error',
+        event: 'comfy.platform.comfyui.asset_scan_error',
         ctx: {
           installation_id: 'inst-1',
           variant: null,
@@ -222,11 +222,11 @@ describe('createHardwareTap', () => {
     tap.flushSummary()
 
     expect(
-      captured.filter((entry) => entry.event === 'comfy.desktop.comfyui.accelerator_detected')
+      captured.filter((entry) => entry.event === 'comfy.platform.comfyui.accelerator_detected')
     ).toHaveLength(1)
-    expect(captured.map((entry) => entry.event)).not.toContain('comfy.desktop.comfyui.model_usage')
+    expect(captured.map((entry) => entry.event)).not.toContain('comfy.platform.comfyui.model_usage')
     const summary = captured.find(
-      (entry) => entry.event === 'comfy.desktop.comfyui.model_usage_summary'
+      (entry) => entry.event === 'comfy.platform.comfyui.model_usage_summary'
     )
     expect(summary?.ctx).toMatchObject({
       installation_id: 'inst-1',
@@ -253,7 +253,7 @@ describe('createHardwareTap', () => {
     vi.advanceTimersByTime(30 * 60_000)
 
     let summaries = captured.filter(
-      (entry) => entry.event === 'comfy.desktop.comfyui.model_usage_summary'
+      (entry) => entry.event === 'comfy.platform.comfyui.model_usage_summary'
     )
     expect(summaries).toHaveLength(1)
     expect(summaries[0]?.ctx).toMatchObject({
@@ -264,7 +264,7 @@ describe('createHardwareTap', () => {
 
     vi.advanceTimersByTime(60 * 60_000)
     summaries = captured.filter(
-      (entry) => entry.event === 'comfy.desktop.comfyui.model_usage_summary'
+      (entry) => entry.event === 'comfy.platform.comfyui.model_usage_summary'
     )
     expect(summaries).toHaveLength(1)
 
@@ -272,7 +272,7 @@ describe('createHardwareTap', () => {
     tap.flushSummary()
     tap.flushSummary()
     summaries = captured.filter(
-      (entry) => entry.event === 'comfy.desktop.comfyui.model_usage_summary'
+      (entry) => entry.event === 'comfy.platform.comfyui.model_usage_summary'
     )
     expect(summaries).toHaveLength(2)
     expect(summaries[1]?.ctx).toMatchObject({
@@ -291,7 +291,7 @@ describe('createHardwareTap', () => {
 
     vi.advanceTimersByTime(60 * 60_000)
     const summaries = captured.filter(
-      (entry) => entry.event === 'comfy.desktop.comfyui.model_usage_summary'
+      (entry) => entry.event === 'comfy.platform.comfyui.model_usage_summary'
     )
     expect(summaries).toHaveLength(1)
     expect(summaries[0]?.ctx).toMatchObject({
@@ -314,7 +314,7 @@ describe('createHardwareTap', () => {
     )
 
     expect(captured).toContainEqual({
-      event: 'comfy.desktop.comfyui.asset_scan_error',
+      event: 'comfy.platform.comfyui.asset_scan_error',
       ctx: expect.objectContaining({ scan_phase: 'hashing', error_type: 'permission_denied' })
     })
   })
@@ -334,7 +334,7 @@ describe('createHardwareTap', () => {
 
     expect(vi.getTimerCount()).toBe(0)
     expect(captured).toContainEqual({
-      event: 'comfy.desktop.comfyui.asset_scan_error',
+      event: 'comfy.platform.comfyui.asset_scan_error',
       ctx: expect.objectContaining({ scan_phase: 'hashing', error_type: 'permission_denied' })
     })
   })
@@ -353,7 +353,7 @@ describe('createHardwareTap', () => {
     vi.advanceTimersByTime(60 * 60_000)
 
     const summaries = captured.filter(
-      (entry) => entry.event === 'comfy.desktop.comfyui.model_usage_summary'
+      (entry) => entry.event === 'comfy.platform.comfyui.model_usage_summary'
     )
     expect(summaries).toHaveLength(1)
     expect(summaries[0]?.ctx).toMatchObject({
@@ -373,7 +373,7 @@ describe('createHardwareTap', () => {
       'stdout'
     )
 
-    const accel = captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+    const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel).toHaveLength(1)
     expect(accel[0]!.ctx).toMatchObject({ gpu_model: 'NVIDIA GeForce RTX 4090', vram_mb: 24576 })
   })
@@ -423,7 +423,7 @@ describe('createHardwareTap', () => {
     tap.ingest('Device: cpu\n', 'stdout')
     tap.flushSummary()
     expect(personProps).toHaveLength(0)
-    const accel = captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+    const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel).toHaveLength(1)
     expect(accel[0]!.ctx).toMatchObject({ device_type: 'cpu', gpu_model: null })
   })
@@ -434,7 +434,7 @@ describe('createHardwareTap', () => {
     tap.ingest('Total VRAM 16384 MB, total RAM 32768 MB\n', 'stdout')
     tap.ingest('Device: privateuseone\n', 'stdout')
     tap.flushSummary()
-    const accel = captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+    const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel).toHaveLength(1)
     expect(accel[0]!.ctx).toMatchObject({
       device_type: 'privateuseone',
@@ -453,7 +453,7 @@ describe('createHardwareTap', () => {
     tap.ingest('Total VRAM 16384 MB, total RAM 32768 MB\n', 'stdout')
     tap.ingest('Device: xpu:0 Intel(R) Arc(TM) A770 Graphics\n', 'stdout')
     tap.flushSummary()
-    const accel = captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+    const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel).toHaveLength(1)
     expect(accel[0]!.ctx).toMatchObject({
       device_type: 'xpu',
@@ -475,20 +475,20 @@ describe('createHardwareTap', () => {
     tap.ingest('Device: cuda:0 NVIDIA GeForce RTX 4090 : native\n', 'stdout')
     tap.ingest('startup continues\n', 'stdout')
     expect(
-      captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+      captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     ).toHaveLength(1)
 
     tap.ingest('Device: cuda:0 NVIDIA GeForce RTX 4090 : native\n', 'stdout')
     tap.ingest('more logs\n', 'stdout')
     expect(
-      captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+      captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     ).toHaveLength(1)
 
     tap.beginBoot()
     tap.ingest('Total VRAM 16384 MB, total RAM 32768 MB\n', 'stdout')
     tap.ingest('Device: cuda:0 NVIDIA GeForce RTX 4080 : native\n', 'stdout')
     tap.flushSummary()
-    const accel = captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+    const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel).toHaveLength(2)
     expect(accel[1]!.ctx).toMatchObject({ gpu_model: 'NVIDIA GeForce RTX 4080', vram_mb: 16384 })
   })
@@ -498,7 +498,7 @@ describe('createHardwareTap', () => {
     tap.ingest('Device: cuda:0 NVIDIA GeForce ', 'stdout')
     tap.ingest('RTX 4090 : native\n', 'stdout')
     tap.flushSummary()
-    const accel = captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+    const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel).toHaveLength(1)
     expect(accel[0]!.ctx).toMatchObject({ gpu_model: 'NVIDIA GeForce RTX 4090' })
   })
@@ -509,7 +509,7 @@ describe('createHardwareTap', () => {
     tap.ingest('some unrelated stderr noise\n', 'stderr')
     tap.ingest('RTX 4090 : native\n', 'stdout')
     tap.flushSummary()
-    const accel = captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+    const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel).toHaveLength(1)
     expect(accel[0]!.ctx).toMatchObject({ gpu_model: 'NVIDIA GeForce RTX 4090' })
   })
@@ -519,7 +519,7 @@ describe('createHardwareTap', () => {
     tap.ingest('Total VRAM 24576 MB, total RAM 65461 MB\n', 'stdout')
     tap.ingest('Device: cuda:0 NVIDIA GeForce RTX 4090 : native', 'stdout')
     tap.flushSummary()
-    const accel = captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+    const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel).toHaveLength(1)
     expect(accel[0]!.ctx).toMatchObject({ gpu_model: 'NVIDIA GeForce RTX 4090', vram_mb: 24576 })
   })
@@ -532,7 +532,7 @@ describe('createHardwareTap', () => {
     tap.ingest('Device: cuda:0 NVIDIA GeForce RTX 4090 : native\n', 'stdout')
     tap.ingest('Using xformers attention\n', 'stdout')
 
-    const accel = captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+    const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel).toHaveLength(1)
     expect(accel[0]!.ctx['core_beta_flags']).toEqual(['--enable-assets'])
   })
@@ -542,7 +542,7 @@ describe('createHardwareTap', () => {
     tap.ingest('Device: cuda:0 NVIDIA GeForce RTX 4090 : native\n', 'stdout')
     tap.ingest('Using xformers attention\n', 'stdout')
 
-    const accel = captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+    const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel[0]!.ctx['core_beta_flags']).toEqual([])
   })
   it('stamps the Core commit and version label onto every emitted event', () => {
@@ -554,7 +554,7 @@ describe('createHardwareTap', () => {
     tap.ingest('Device: cuda:0 NVIDIA GeForce RTX 4090 : native\n', 'stdout')
     tap.ingest('Using xformers attention\n', 'stdout')
 
-    const accel = captured.filter((c) => c.event === 'comfy.desktop.comfyui.accelerator_detected')
+    const accel = captured.filter((c) => c.event === 'comfy.platform.comfyui.accelerator_detected')
     expect(accel[0]!.ctx).toMatchObject({
       core_commit: '61e5e3b5a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4',
       core_version_label: 'v0.37.0+15'

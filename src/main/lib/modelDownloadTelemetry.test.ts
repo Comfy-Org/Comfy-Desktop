@@ -29,7 +29,7 @@ describe('sparse staging property', () => {
     telemetry.noteSparseStaging(false)
     telemetry.report({ status: 'cancelled' })
     expect(capture).toHaveBeenLastCalledWith(
-      'comfy.desktop.model_download.result',
+      'comfy.platform.model_download.result',
       expect.objectContaining({ result: 'cancelled', sparse_staging: false })
     )
   })

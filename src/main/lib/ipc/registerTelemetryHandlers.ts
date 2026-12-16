@@ -1,3 +1,4 @@
+import { shellUiEventName } from '@comfyorg/desktop-host-contract/src/shared/shellUiEventName'
 import { handleBridge, onBridge } from './comfyBridge'
 import {
   app,
@@ -15,6 +16,7 @@ import {
   type ExperimentExposureSource
 } from '../experiments'
 import { normalizeExceptionContext } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
+import { isBenignBrowserErrorMessage } from '@comfyorg/desktop-host-contract/src/shared/benignBrowserErrors'
 import { reportFirebaseAuthState } from '../firebaseAuthIdentity'
 import type { ComfyDesktop2FirebaseAuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { normalizePostHogUserId } from '../opaqueIdentifier'
@@ -251,11 +253,15 @@ export function registerTelemetryHandlers(): void {
   onBridge('telemetry:capture', (event, payload: CapturePayload) => {
     const eventName = asString(payload?.event)
     if (!eventName) return
-    mainTelemetry.emit(eventName, withPlatformAxes(asProps(payload.properties), event?.sender))
+    mainTelemetry.emit(
+      shellUiEventName(eventName),
+      withPlatformAxes(asProps(payload.properties), event?.sender)
+    )
   })
 
   onBridge('telemetry:captureException', (event, payload: CaptureExceptionPayload) => {
     const message = asString(payload?.message) ?? 'Unknown renderer error'
+    if (isBenignBrowserErrorMessage(message)) return
     const stackStr = asString(payload?.stack)
     const err = new Error(message)
     if (stackStr) err.stack = stackStr

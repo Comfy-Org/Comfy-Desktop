@@ -36,11 +36,13 @@ import {
   dropInstallationIndex,
   indexInstallationId,
   isInstallHost,
+  openOrFocusHomeHostWindow,
   setLastFocusedInstallationId
 } from './registry'
 import type { ComfyWindowEntry, ZoomResetSource } from './registry'
 import { navigatorFor } from './buildNavigator'
 import { createUserAttention } from './userAttention'
+import { isFirstUseLockdownMode } from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
 import { reconcileCloudViewSession } from '../auth/cloudViewSession'
 
 const APP_VERSION = getAppVersion()
@@ -193,13 +195,20 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
     channel: string,
     ...args: unknown[]
   ): void => {
-    if (channel !== 'desktop2-theme-report' && channel !== 'desktop2-attention-needed') return
+    if (
+      channel !== 'desktop2-theme-report' &&
+      channel !== 'desktop2-attention-needed' &&
+      channel !== 'desktop2-show-home'
+    )
+      return
     if (!COMFY_BRIDGE_CALLERS[channel](event)) return
     if (channel === 'desktop2-theme-report') {
       const { bg } = (args[0] || {}) as { bg?: string; text?: string }
       if (bg) applyComfyTheme(bg)
-    } else {
+    } else if (channel === 'desktop2-attention-needed') {
       userAttention.setNeeded(args[0] === true)
+    } else {
+      if (!isFirstUseLockdownMode(entry.firstUseMode)) openOrFocusHomeHostWindow('home')
     }
   }
   comfyContents.on('ipc-message', onIpcMessage)
@@ -377,7 +386,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   comfyContents.on('zoom-changed', onZoomChanged)
 
   const emitZoomReset = (source: ZoomResetSource, previousLevel: number): void => {
-    mainTelemetry.emit('comfy.desktop.zoom.reset', {
+    mainTelemetry.emit('comfy.platform.zoom.reset', {
       source,
       parent_entry_id: entry.windowKey,
       installation_id: entry.installationId,

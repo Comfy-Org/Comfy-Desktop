@@ -292,7 +292,7 @@ function emitSnapshotCreated(opts: {
   deduplicatedPrevious: boolean
 }): void {
   if (opts.trigger === 'boot') return
-  telemetry.emit('comfy.desktop.snapshot.created', {
+  telemetry.emit('comfy.platform.snapshot.created', {
     installation_id: opts.installation.id,
     trigger: opts.trigger,
     custom_nodes_count: opts.customNodesCount,

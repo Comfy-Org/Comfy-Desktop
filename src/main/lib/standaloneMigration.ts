@@ -183,7 +183,7 @@ export async function restoreSnapshotIntoInstallation(
 
     sendOutput('\n── Restore ComfyUI Version ──\n')
     const comfyResult = await telemetry.trackedStep(
-      'comfy.desktop.snapshot.restore_comfyui_version',
+      'comfy.platform.snapshot.restore_comfyui_version',
       restoreContext,
       async () => {
         return restoreComfyUIVersion(freshInst.installPath, targetSnapshot, sendOutput)
@@ -195,7 +195,7 @@ export async function restoreSnapshotIntoInstallation(
     if (coreOk) {
       sendOutput('\n── Restore Nodes ──\n')
       nodeResult = await telemetry.trackedStep(
-        'comfy.desktop.snapshot.restore_custom_nodes',
+        'comfy.platform.snapshot.restore_custom_nodes',
         restoreContext,
         async () => {
           return restoreCustomNodes(
@@ -215,7 +215,7 @@ export async function restoreSnapshotIntoInstallation(
     if (coreOk && !signal.aborted && !targetSnapshot.skipPipSync) {
       sendOutput('\n── Restore Packages ──\n')
       pipResult = await telemetry.trackedStep(
-        'comfy.desktop.snapshot.restore_pip_packages',
+        'comfy.platform.snapshot.restore_pip_packages',
         restoreContext,
         async () => {
           return restorePipPackages(
@@ -379,7 +379,7 @@ async function copyMigrationData(
   sendProgress: MigrationTools['sendProgress'],
   context: telemetry.TelemetryContext
 ): Promise<void> {
-  await telemetry.trackedStep('comfy.desktop.migrate.source_preflight', context, async () => {
+  await telemetry.trackedStep('comfy.platform.migrate.source_preflight', context, async () => {
     for (const dir of [
       sourcePaths.userDir,
       sourcePaths.inputDir,
@@ -391,7 +391,7 @@ async function copyMigrationData(
   })
 
   if (sourcePaths.userDir && fs.existsSync(sourcePaths.userDir)) {
-    await telemetry.trackedStep('comfy.desktop.migrate.user_files', context, async () => {
+    await telemetry.trackedStep('comfy.platform.migrate.user_files', context, async () => {
       sendProgress('migrate', { percent: 0, status: labels.userData })
       const dstUserDir = path.join(destComfyUIDir, 'user')
       await mergeDirFlat(sourcePaths.userDir!, dstUserDir, (copied, skipped, fileTotal) => {
@@ -402,7 +402,7 @@ async function copyMigrationData(
   }
 
   if (sourcePaths.inputDir && fs.existsSync(sourcePaths.inputDir)) {
-    await telemetry.trackedStep('comfy.desktop.migrate.input', context, async () => {
+    await telemetry.trackedStep('comfy.platform.migrate.input', context, async () => {
       const dstInput =
         (settings.get('inputDir') as string | undefined) || settings.defaults.inputDir
       sendProgress('migrate', { percent: 40, status: labels.input })
@@ -411,7 +411,7 @@ async function copyMigrationData(
   }
 
   if (sourcePaths.outputDir && fs.existsSync(sourcePaths.outputDir)) {
-    await telemetry.trackedStep('comfy.desktop.migrate.output', context, async () => {
+    await telemetry.trackedStep('comfy.platform.migrate.output', context, async () => {
       const dstOutput =
         (settings.get('outputDir') as string | undefined) || settings.defaults.outputDir
       sendProgress('migrate', { percent: 60, status: labels.output })
@@ -420,7 +420,7 @@ async function copyMigrationData(
   }
 
   if (sourcePaths.modelsDir) {
-    await telemetry.trackedStep('comfy.desktop.migrate.models', context, async () => {
+    await telemetry.trackedStep('comfy.platform.migrate.models', context, async () => {
       sendProgress('migrate', { percent: 90, status: labels.models })
       const resolved = path.resolve(sourcePaths.modelsDir!)
       const currentModelsDirs = (settings.get('modelsDirs') as string[] | undefined) || [
@@ -449,13 +449,13 @@ export async function migrateToStandaloneFromSnapshot(
   }
 
   const { instData, standaloneSource } = await telemetry.trackedStep(
-    'comfy.desktop.migrate.resolve_target',
+    'comfy.platform.migrate.resolve_target',
     {},
     async () => resolveStandaloneInstallData(target, tools.sourceMap, cleanupStagedFile)
   )
 
   const { entry, destPath } = await telemetry.trackedStep(
-    'comfy.desktop.migrate.allocate',
+    'comfy.platform.migrate.allocate',
     {},
     async () => {
       const name = await uniqueName(input.installNameBase)
@@ -492,7 +492,7 @@ export async function migrateToStandaloneFromSnapshot(
     }
 
     await telemetry.trackedStep(
-      'comfy.desktop.migrate.prepare_target',
+      'comfy.platform.migrate.prepare_target',
       installContext,
       async () => {
         await fs.promises.mkdir(destPath, { recursive: true })
@@ -505,7 +505,7 @@ export async function migrateToStandaloneFromSnapshot(
     )
     const installRecord = { ...instData, installPath: destPath } as unknown as InstallationRecord
 
-    await telemetry.trackedStep('comfy.desktop.install.standalone', installContext, async () => {
+    await telemetry.trackedStep('comfy.platform.install.standalone', installContext, async () => {
       await standaloneSource.install!(installRecord, {
         sendProgress,
         sendOutput,
@@ -518,7 +518,7 @@ export async function migrateToStandaloneFromSnapshot(
 
     const update = (data: Record<string, unknown>): Promise<void> =>
       installations.update(entry.id, data).then(() => {})
-    await telemetry.trackedStep('comfy.desktop.install.post_install', installContext, async () => {
+    await telemetry.trackedStep('comfy.platform.install.post_install', installContext, async () => {
       await standaloneSource.postInstall!(installRecord, { sendProgress, sendOutput, update })
     })
 
@@ -526,7 +526,7 @@ export async function migrateToStandaloneFromSnapshot(
     const restoreStartedAt = Date.now()
     try {
       await telemetry.trackedStep(
-        'comfy.desktop.migrate.restore_snapshot',
+        'comfy.platform.migrate.restore_snapshot',
         installContext,
         async () => {
           await restoreSnapshotIntoInstallation(
@@ -542,7 +542,7 @@ export async function migrateToStandaloneFromSnapshot(
     } catch (err) {
       if (signal.aborted) throw err
       restoreError = buildErrorFields(err).error_message
-      telemetry.emit('comfy.desktop.migrate.restore_snapshot.error', {
+      telemetry.emit('comfy.platform.migrate.restore_snapshot.error', {
         ...installContext,
         duration_ms: Date.now() - restoreStartedAt,
         ...buildErrorFields(err)
@@ -554,7 +554,7 @@ export async function migrateToStandaloneFromSnapshot(
     const dstComfyUI = path.join(destPath, 'ComfyUI')
     await copyMigrationData(sourcePaths, dstComfyUI, labels, sendProgress, installContext)
 
-    await telemetry.trackedStep('comfy.desktop.migrate.finalize', installContext, async () => {
+    await telemetry.trackedStep('comfy.platform.migrate.finalize', installContext, async () => {
       await installations.update(entry.id, { status: 'installed' })
     })
 

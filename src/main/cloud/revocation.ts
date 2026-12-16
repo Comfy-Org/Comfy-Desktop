@@ -5,7 +5,7 @@ import type { RevokeResult } from './oauth'
 import { addPendingRevocation, loadPendingRevocations, removePendingRevocation } from './tokenStore'
 import type { PendingRevocation } from './tokenStore'
 
-export const GRANT_REVOCATION_EVENT = 'comfy.desktop.auth.grant_revocation'
+export const GRANT_REVOCATION_EVENT = 'comfy.platform.auth.grant_revocation'
 
 const FIRST_RETRY_MS = 5_000
 const MAX_RETRY_MS = 15 * 60_000

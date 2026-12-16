@@ -9,6 +9,12 @@ vi.mock('electron', () => ({
     getLocale: () => 'en'
   },
   ipcMain: { handle: vi.fn(), on: vi.fn(), off: vi.fn() },
+  session: {
+    fromPartition: () => ({
+      setPermissionCheckHandler: vi.fn(),
+      setPermissionRequestHandler: vi.fn()
+    })
+  },
   dialog: {},
   shell: {},
   WebContentsView: class {},
@@ -16,7 +22,12 @@ vi.mock('electron', () => ({
   nativeTheme: { on: vi.fn(), shouldUseDarkColors: false }
 }))
 
-import { ipcMain } from 'electron'
+import { HOSTED_WORKSPACE_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
+import * as telemetry from '../lib/telemetry'
+import * as experiments from '../lib/experiments'
+import * as views from '../lib/webContentsViewLifetime'
+import { app, ipcMain, type WebContentsView } from 'electron'
+import * as hostedWorkspace from './hostedWorkspace'
 import { _runningSessions } from '../lib/ipc/shared'
 import {
   comfyWindows,
@@ -78,13 +89,14 @@ function makeEntry(
     installationId?: string | null
     activePanel?: ComfyWindowEntry['activePanel']
     destroyed?: boolean
+    focused?: boolean
   } = {}
 ): {
   entry: ComfyWindowEntry
   titleBarWc: FakeWebContents
   layoutCalls: number
 } {
-  const window = makeWindow({ destroyed: opts.destroyed })
+  const window = makeWindow({ destroyed: opts.destroyed, focused: opts.focused })
   const titleBarWc = makeWc()
   const counters = { layout: 0 }
   const entry: ComfyWindowEntry = {
@@ -117,6 +129,144 @@ function makeEntry(
     }
   }
 }
+
+describe('packaged Home startup', () => {
+  function setup() {
+    const { entry } = makeEntry()
+    const loadURL = vi.fn().mockResolvedValue(undefined)
+    const close = vi.fn()
+    const mainFrame = { origin: 'https://app.comfy.org', url: 'https://app.comfy.org/' }
+    const webContents = Object.assign(new EventEmitter(), {
+      mainFrame,
+      loadURL,
+      close,
+      isDestroyed: () => false,
+      setWindowOpenHandler: vi.fn()
+    })
+    const view = {
+      webContents,
+      setVisible: vi.fn(),
+      getVisible: () => false,
+      setBounds: vi.fn()
+    } as unknown as WebContentsView
+    Object.assign(entry.window, {
+      once: vi.fn(),
+      contentView: { addChildView: vi.fn(), removeChildView: vi.fn() }
+    })
+    vi.spyOn(views, 'createWebContentsView').mockReturnValue(view)
+    vi.spyOn(experiments, 'getFlag').mockReturnValue(undefined)
+    vi.spyOn(experiments, 'getFlagAsync').mockResolvedValue(true)
+    Object.assign(app, { isPackaged: true })
+    return { entry, loadURL, close, webContents }
+  }
+
+  afterEach(() => {
+    Object.assign(app, { isPackaged: false })
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it.each([
+    [-106, 'built_in_offline'],
+    [-105, 'fallback_shown']
+  ] as const)('classifies hosted load failure %s once', async (code, outcome) => {
+    const { entry, webContents, loadURL } = setup()
+    const stage = vi.spyOn(telemetry, 'stageStartupEvent').mockImplementation(() => {})
+    hostedWorkspace.attachHostedWorkspace(entry)
+    await vi.waitFor(() => expect(loadURL).toHaveBeenCalled())
+    webContents.emit('did-fail-load', {}, code, '', '', false)
+    webContents.emit('did-fail-load', {}, code, '', '', true)
+    webContents.emit('render-process-gone', {}, { reason: 'crashed' })
+    expect(stage.mock.calls).toEqual([
+      ['comfy.platform.workspace.' + outcome, { launch_id: expect.any(String) }]
+    ])
+  })
+
+  it('counts one bridge result per call and classifies refused frames without reporting URLs', async () => {
+    const { entry, webContents, loadURL } = setup()
+    const emit = vi.spyOn(telemetry, 'emit').mockImplementation(() => {})
+    hostedWorkspace.registerHostedWorkspaceIpc()
+    const version = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === HOSTED_WORKSPACE_CHANNELS.version)?.[1]
+    hostedWorkspace.attachHostedWorkspace(entry)
+    await vi.waitFor(() => expect(loadURL).toHaveBeenCalled())
+    const invoke = (senderFrame: object) =>
+      version?.({ sender: webContents, senderFrame } as unknown as Electron.IpcMainInvokeEvent)
+    invoke(webContents.mainFrame)
+    expect(() => invoke({ ...webContents.mainFrame })).toThrow('Refused')
+    expect(() => invoke({ origin: 'https://example.org' })).toThrow('Refused')
+    hostedWorkspace.destroyHostedWorkspace(entry)
+    expect(emit.mock.calls).toEqual([
+      ['comfy.platform.workspace.bridge_allowed', { allowlisted: true }],
+      ['comfy.platform.workspace.bridge_refused', { allowlisted: true }],
+      ['comfy.platform.workspace.bridge_refused', { allowlisted: false }]
+    ])
+  })
+
+  it('loads hosted Home when the first flag fetch enables it', async () => {
+    const { entry, loadURL } = setup()
+    hostedWorkspace.attachHostedWorkspace(entry)
+    await vi.waitFor(() => expect(loadURL).toHaveBeenCalledWith('https://app.comfy.org/'))
+    hostedWorkspace.destroyHostedWorkspace(entry)
+  })
+
+  it.each([false, undefined])('keeps Home local when the first flag result is %s', async (flag) => {
+    const { entry, loadURL } = setup()
+    vi.mocked(experiments.getFlagAsync).mockResolvedValue(flag)
+    hostedWorkspace.attachHostedWorkspace(entry)
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(loadURL).not.toHaveBeenCalled()
+  })
+
+  it.each(['Builds', 'native dialog'])(
+    'preserves %s while the first flag resolves',
+    async (target) => {
+      const { entry, webContents } = setup()
+      const flag = Promise.withResolvers<boolean>()
+      vi.mocked(experiments.getFlagAsync).mockReturnValue(flag.promise)
+      const setObscured = (obscured: boolean) => {
+        if (target === 'Builds') hostedWorkspace.selectHostedWorkspaceHome(entry, !obscured)
+        else hostedWorkspace.setHostedWorkspaceNativeDialog(entry, obscured)
+      }
+      hostedWorkspace.registerHostedWorkspaceIpc()
+      const ready = vi
+        .mocked(ipcMain.handle)
+        .mock.calls.find(([channel]) => channel === HOSTED_WORKSPACE_CHANNELS.panelReady)?.[1]
+      hostedWorkspace.attachHostedWorkspace(entry)
+      setObscured(true)
+      flag.resolve(true)
+      await flag.promise
+      const event = { sender: webContents, senderFrame: webContents.mainFrame }
+      ready?.(event as unknown as Electron.IpcMainInvokeEvent)
+      const bounds = { x: 0, y: 0, width: 800, height: 600 }
+      expect(hostedWorkspace.layoutHostedWorkspace(entry, bounds)).toBe(false)
+      setObscured(false)
+      expect(hostedWorkspace.layoutHostedWorkspace(entry, bounds)).toBe(true)
+      hostedWorkspace.destroyHostedWorkspace(entry)
+    }
+  )
+
+  it('does not attach to a panel removed during the flag fetch', async () => {
+    const { entry, loadURL } = setup()
+    hostedWorkspace.attachHostedWorkspace(entry)
+    hostedWorkspace.destroyHostedWorkspace(entry)
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(loadURL).not.toHaveBeenCalled()
+  })
+
+  it('allows a slow navigation but closes a workspace that never becomes ready', () => {
+    vi.useFakeTimers()
+    const { entry, loadURL, close } = setup()
+    vi.mocked(experiments.getFlag).mockReturnValue(true)
+    hostedWorkspace.attachHostedWorkspace(entry)
+    expect(loadURL).toHaveBeenCalledOnce()
+    vi.advanceTimersByTime(5000)
+    expect(close).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(10000)
+    expect(close).toHaveBeenCalledOnce()
+  })
+})
 
 beforeEach(() => {
   comfyWindows.clear()
@@ -231,6 +381,58 @@ describe('comfy-window:navigate-panel', () => {
 
     expect(entry.activePanel).toBe(panel)
     expect(panelWc.sent.at(-1)?.channel).toBe('panel-switch')
+  })
+
+  it('moves focus to the native panel when hosted Home becomes hidden', () => {
+    const { entry, panelWc } = makeWindowWithPanel({ activePanel: 'comfy', focused: true })
+    const selectHome = vi.spyOn(hostedWorkspace, 'selectHostedWorkspaceHome').mockReturnValue(true)
+    const focus = vi.spyOn(panelWc, 'focus')
+
+    try {
+      navigate(panelWc, 'apps')
+
+      expect(selectHome).toHaveBeenCalledWith(entry, false)
+      expect(focus).toHaveBeenCalledOnce()
+    } finally {
+      selectHome.mockRestore()
+    }
+  })
+
+  it('focuses the native dialog on reveal and hosted Home on dismissal', () => {
+    const { entry, panelWc } = makeWindowWithPanel({ focused: true })
+    const hostedWc = makeWc()
+    const setNativeDialog = vi
+      .spyOn(hostedWorkspace, 'setHostedWorkspaceNativeDialog')
+      .mockReturnValue(true)
+    const visibleHosted = vi
+      .spyOn(hostedWorkspace, 'visibleHostedWorkspace')
+      .mockReturnValueOnce(undefined)
+      .mockReturnValueOnce({
+        webContents: hostedWc
+      } as unknown as WebContentsView)
+    const nativeFocus = vi.spyOn(panelWc, 'focus')
+    const hostedFocus = vi.spyOn(hostedWc, 'focus')
+
+    try {
+      registerPanelViewIpc()
+      const registered = vi
+        .mocked(ipcMain.on)
+        .mock.calls.find(([channel]) => channel === 'comfy-window:native-dialog')
+      const listener = registered?.[1] as (event: { sender: unknown }, open: boolean) => void
+
+      listener({ sender: panelWc }, true)
+      expect(setNativeDialog).toHaveBeenLastCalledWith(entry, true)
+      expect(nativeFocus).toHaveBeenCalledOnce()
+      expect(hostedFocus).not.toHaveBeenCalled()
+
+      listener({ sender: panelWc }, false)
+      expect(setNativeDialog).toHaveBeenLastCalledWith(entry, false)
+      expect(hostedFocus).toHaveBeenCalledOnce()
+      expect(nativeFocus).toHaveBeenCalledOnce()
+    } finally {
+      setNativeDialog.mockRestore()
+      visibleHosted.mockRestore()
+    }
   })
 
   it('leaves an install-backed window on its current panel', () => {

@@ -4,8 +4,8 @@ import { pageTestPropertiesOf } from './pageTest'
 import type { PageTestGroup } from './pageTest'
 import { isPartnerRefusal } from './partnerRefusal'
 
-export const RUN_FINISHED_EVENT = 'comfy.desktop.apps.run_finished'
-export const SETUP_EVENT = 'comfy.desktop.apps.setup'
+export const RUN_FINISHED_EVENT = 'comfy.platform.apps.run_finished'
+export const SETUP_EVENT = 'comfy.platform.apps.setup'
 const COMFYUI_EXITED = 'comfyui_exited'
 const BLOCKED_BRANCH = 'ExecutionBlocked'
 

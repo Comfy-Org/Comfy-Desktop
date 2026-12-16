@@ -18,7 +18,7 @@ export function noteCanvasRendered(
   }
   const startedAt = getSessionStartedAt(installationId)
   const serverReadyToCanvasMs = startedAt !== null ? Math.max(0, Date.now() - startedAt) : null
-  telemetry.emit('comfy.desktop.comfyui.canvas_rendered', {
+  telemetry.emit('comfy.platform.comfyui.canvas_rendered', {
     installation_id: installationId,
     server_ready_to_canvas_ms: serverReadyToCanvasMs,
     template_id_or_null: null,

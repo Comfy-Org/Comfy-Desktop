@@ -12,7 +12,7 @@ import { SignInFailure } from './signInFailure'
 import type { AuthStatus, AuthTokens } from './types'
 
 const DEFAULT_SIGN_IN_TIMEOUT_MS = 600_000
-const TOKEN_REQUEST_TIMEOUT_MS = 15_000
+export const TOKEN_REQUEST_TIMEOUT_MS = 15_000
 
 const PERMANENT_REVOKE_ERRORS: ReadonlySet<string> = new Set([
   'invalid_request',
@@ -155,10 +155,20 @@ async function requestToken(tokenUrl: string, body: URLSearchParams): Promise<To
       )
     }
     const data = (await resp.json().catch((cause: unknown) => {
+      if (controller.signal.aborted) {
+        throw new SignInFailure('OAuth token response timed out', 'timeout', { cause })
+      }
+      if (cause instanceof SyntaxError) {
+        throw new SignInFailure('OAuth token response was not valid JSON', 'server_error', {
+          cause
+        })
+      }
       throw new SignInFailure(
-        'OAuth token response was not valid JSON',
-        controller.signal.aborted ? 'timeout' : 'server_error',
-        { cause }
+        `OAuth token response could not be read: ${String(cause)}`,
+        'network',
+        {
+          cause
+        }
       )
     })) as Partial<TokenResponse> | null
     if (typeof data !== 'object' || data === null) {

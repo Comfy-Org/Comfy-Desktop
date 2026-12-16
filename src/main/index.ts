@@ -18,6 +18,7 @@ import { isShownDashboardPage } from '@comfyorg/desktop-host-contract/src/shared
 import { execFile } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import todesktop from '@todesktop/runtime'
+import { CLOUD_ISSUER, cloudEnvironment } from './cloud/config'
 import * as ipc from './lib/ipc'
 import { getAppVersion } from './lib/ipc'
 import { recordHomeTourAudience } from './lib/homeTourAudience'
@@ -160,6 +161,7 @@ import { startWithDesktopAndOpen } from './apps/autoStartOpen'
 import { opensInDesktopWindow, stopBuildsRunningForAppsOnly } from './apps/localComfy'
 import { initWorkspaceMintSwitchFlag } from './lib/workspaceMintSwitchFlag'
 import { initManagedBuildsFlag } from './lib/managedBuildsFlag'
+import { flushVault } from './cloud/tokenStore'
 import { getCloudSession } from './devplatform/session'
 import { initStaffFlagTargeting } from './lib/staffFlagTargeting'
 import { initUserTier } from './lib/userTier'
@@ -233,6 +235,7 @@ import {
   sendToPanelDeferred,
   setActivePanel
 } from './host/panelView'
+import { registerHostedWorkspaceIpc, resetHostedWorkspaceCache } from './host/hostedWorkspace'
 
 export type { ComfyPanelKey } from './host/registry'
 
@@ -325,6 +328,7 @@ function quitApp(): void {
 
 const STARTUP_INSTALL_QUIT_BACKSTOP_MS = 4_000
 const STOP_STAMP_QUIT_WAIT_MS = 2_000
+const CLOUD_REFRESH_QUIT_WAIT_MS = 8_000
 
 async function openStartupSurface(): Promise<void> {
   const autoStartBuild = await pinAutoStartToALocalBuild().catch((err: unknown) => {
@@ -1184,6 +1188,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       createChooser: (dashboardPage) => openChooserHostWindow('comfy', { dashboardPage })
     })
     registerPanelViewIpc()
+    if (app.commandLine.hasSwitch('reset-hosted-workspace-cache')) await resetHostedWorkspaceCache()
+    registerHostedWorkspaceIpc()
     registerOutputFolderHandlers()
 
     migrateXdgPaths()
@@ -1215,6 +1221,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     mainTelemetry.initTelemetry({
       appVersion: APP_VERSION,
       appEnv: app.isPackaged ? 'prod-v2' : 'dev',
+      deploymentEnv: app.isPackaged ? cloudEnvironment(CLOUD_ISSUER) : 'test',
       isPackaged: app.isPackaged,
       sessionStartProps: {
         prior_session_unclean: priorSessionUnclean
@@ -1282,7 +1289,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
 
     getCloudSession().resumeRevocations()
 
-    mainTelemetry.capture('comfy.desktop.app.language_resolved', {
+    mainTelemetry.capture('comfy.platform.app.language_resolved', {
       os_locale: app.getLocale(),
       selected_language: (settings.get('language') as string | undefined) || null,
       effective_language: i18n.getLocale()
@@ -1323,7 +1330,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     const recordBuildOpen = (installationId: string, route: BuildOpenRoute): void => {
       recordIpcInvocation('open-build', { installationId, route: route.kind })
       if (route.kind === 'start-from' || route.kind === 'start-from-home') {
-        mainTelemetry.emit('comfy.desktop.instance.opened_new_window', {
+        mainTelemetry.emit('comfy.platform.instance.opened_new_window', {
           to_installation_id: installationId,
           method: 'picker'
         })
@@ -1444,7 +1451,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
           }
 
           const opStartMs = Date.now()
-          mainTelemetry.capture('comfy.desktop.action.invoked', {
+          mainTelemetry.capture('comfy.platform.action.invoked', {
             action_id: actionId,
             installation_id: installationId,
             source: 'picker'
@@ -1453,7 +1460,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
             opResult: 'success' | 'failed' | 'cancelled_user',
             errorMessage?: string | null
           ): void => {
-            mainTelemetry.emit('comfy.desktop.op.result', {
+            mainTelemetry.emit('comfy.platform.op.result', {
               installation_id: installationId,
               action_id: actionId,
               source: 'picker',
@@ -1917,6 +1924,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     }
     flushLastSessionSync()
     flushWindowStateSync()
+    flushVault()
     flushOperationOutput()
     cleanupTempDownloads()
     stopAgentPrefetches()
@@ -1931,7 +1939,10 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       hasPendingStopStamps: ipc.hasPendingStopStamps,
       settleStopStamps: ipc.settleStopStamps,
       stopStampWaitMs: STOP_STAMP_QUIT_WAIT_MS,
-      isUpdateInstallQuit
+      isUpdateInstallQuit,
+      hasCloudRefreshInFlight: () => getCloudSession().hasRefreshInFlight(),
+      settleCloudRefresh: (timeoutMs) => getCloudSession().settleInFlight(timeoutMs),
+      cloudRefreshWaitMs: CLOUD_REFRESH_QUIT_WAIT_MS
     })
   )
 
@@ -1940,6 +1951,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
   })
   powerMonitor.on('resume', () => {
     void resumeModelDownloadsAfterWake()
+    getCloudSession().refreshAfterResume()
   })
 
   app.on('window-all-closed', () => {

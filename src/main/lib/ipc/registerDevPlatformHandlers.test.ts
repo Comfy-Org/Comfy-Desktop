@@ -382,6 +382,14 @@ describe('registerDevPlatformHandlers', () => {
     [
       'billing',
       'https://platform.comfy.org/settings/billing?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=sidebar_workspace_settings'
+    ],
+    [
+      'console',
+      'https://platform.comfy.org/profile/home?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=sidebar_comfy_console'
+    ],
+    [
+      'apiKeys',
+      'https://platform.comfy.org/profile/api-keys?workspace=w1&utm_source=comfy_desktop&utm_medium=product&utm_campaign=sidebar_api_keys'
     ]
   ])('opens the Platform %s settings page for the workspace', async (page, url) => {
     await handler('comfybuilder:openSettingsPage')({}, page, 'w1')
@@ -1329,7 +1337,7 @@ describe('registerDevPlatformHandlers', () => {
     await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
     expect(mocks.emitTelemetry).toHaveBeenCalledExactlyOnceWith(
-      'comfy.desktop.deploy_to_cloud.draft_created',
+      'comfy.platform.deploy_to_cloud.draft_created',
       {
         distribution_id: 'build-1',
         custom_node_count: 2,
@@ -1347,7 +1355,7 @@ describe('registerDevPlatformHandlers', () => {
     })
 
     expect(mocks.emitTelemetry).toHaveBeenCalledWith(
-      'comfy.desktop.deploy_to_cloud.draft_created',
+      'comfy.platform.deploy_to_cloud.draft_created',
       expect.objectContaining({ custom_node_count: 0 })
     )
     expect(mocks.openExternal).toHaveBeenCalledOnce()
@@ -1371,7 +1379,7 @@ describe('registerDevPlatformHandlers', () => {
     await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
     expect(mocks.emitTelemetry).not.toHaveBeenCalledWith(
-      'comfy.desktop.deploy_to_cloud.draft_created',
+      'comfy.platform.deploy_to_cloud.draft_created',
       expect.anything()
     )
   })
@@ -1382,7 +1390,7 @@ describe('registerDevPlatformHandlers', () => {
     await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
     expect(mocks.emitTelemetry).not.toHaveBeenCalledWith(
-      'comfy.desktop.deploy_to_cloud.draft_created',
+      'comfy.platform.deploy_to_cloud.draft_created',
       expect.anything()
     )
   })

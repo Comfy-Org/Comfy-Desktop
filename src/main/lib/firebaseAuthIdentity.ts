@@ -243,7 +243,7 @@ function requestPendingIdentity(): void {
       reconcile()
       if (pendingConsensusDeadline === null && mainTelemetry.isFirebaseConsensusPending()) {
         mainTelemetry.releaseFirebasePendingConsensus()
-        mainTelemetry.capture('comfy.desktop.identity.pending_consensus_expired')
+        mainTelemetry.capture('comfy.platform.identity.pending_consensus_expired')
       }
     }, PENDING_CONSENSUS_DEADLINE_MS)
     pendingConsensusDeadline.unref()

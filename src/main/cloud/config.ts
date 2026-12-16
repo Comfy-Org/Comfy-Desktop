@@ -39,3 +39,14 @@ export const CLOUD_CONFIG = {
   resource: `${CLOUD_ISSUER}/api`,
   audience: 'comfy-cloud'
 } as const
+
+export function cloudEnvironment(issuer: string): 'prod' | 'staging' | 'test' | undefined {
+  switch (URL.parse(issuer)?.origin) {
+    case DEFAULT_ISSUER:
+      return 'prod'
+    case 'https://stagingcloud.comfy.org':
+      return 'staging'
+    case 'https://testcloud.comfy.org':
+      return 'test'
+  }
+}

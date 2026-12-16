@@ -88,6 +88,15 @@ export const DEVPLATFORM_CHANNELS = {
 
 const SIGNED_OUT: AuthStatus = { signedIn: false }
 
+const SETTINGS_PAGE_CAMPAIGNS: Partial<Record<PlatformSettingsPage, string>> = {
+  console: 'sidebar_comfy_console',
+  apiKeys: 'sidebar_api_keys'
+}
+
+function settingsPageCampaign(page: PlatformSettingsPage): string {
+  return SETTINGS_PAGE_CAMPAIGNS[page] ?? 'sidebar_workspace_settings'
+}
+
 const COMFYBUILDER_SOURCE_ID = 'comfybuilder'
 const COMFYBUILDER_SOURCE_LABEL = 'ComfyBuilder'
 
@@ -284,7 +293,9 @@ export function registerDevPlatformHandlers(): void {
         PLATFORM_WEB_BASE_URL
       )
       url.searchParams.set('workspace', workspaceId)
-      await openExternalUrl(productLink(url.toString(), 'sidebar_workspace_settings'))
+      await openExternalUrl(
+        productLink(url.toString(), settingsPageCampaign(page as PlatformSettingsPage))
+      )
     }
   )
 
@@ -480,7 +491,7 @@ export function registerDevPlatformHandlers(): void {
         )
         url.searchParams.set('workspace', workspaceId)
         await openExternalUrl(productLink(url.toString(), 'promote_to_workspace'))
-        mainTelemetry.emit('comfy.desktop.deploy_to_cloud.draft_created', {
+        mainTelemetry.emit('comfy.platform.deploy_to_cloud.draft_created', {
           distribution_id: draft.buildId,
           custom_node_count: customNodeCount(snapshot),
           model_count: modelList.models.length,
