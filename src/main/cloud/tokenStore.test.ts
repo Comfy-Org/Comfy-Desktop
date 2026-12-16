@@ -1063,7 +1063,12 @@ describe('grant vault', () => {
       lockVaultFile()
       clearTokens()
       const realRenameSync = vi.mocked(storeFs.renameSync).getMockImplementation()!
-      vi.mocked(storeFs.renameSync).mockImplementation(() => {
+      const refusalFile = refusedVaultPath()
+      vi.mocked(storeFs.renameSync).mockImplementation((from, to) => {
+        if (to === refusalFile) {
+          realRenameSync(from, to)
+          return
+        }
         throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
       })
       onTestFinished(() => {

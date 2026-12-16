@@ -258,10 +258,9 @@ export function savedVaultWrites(): number {
 
 type StoredVault =
   | { kind: 'none' }
-  | { kind: 'refused' }
   | { kind: 'failed'; reason: Extract<StoredSessionFailure, { operation: 'load' }>['reason'] }
-  | { kind: 'current'; vault: TokenVault }
-  | { kind: 'legacy'; vault: TokenVault }
+  | { kind: 'current'; vault: TokenVault; refused: boolean }
+  | { kind: 'legacy'; vault: TokenVault; refused: boolean }
 
 function readStoredVault(): StoredVault {
   let sealed: Buffer
@@ -280,7 +279,7 @@ function readStoredVault(): StoredVault {
   try {
     const parsed: unknown = JSON.parse(opened)
     if (isVault(parsed)) {
-      return isRefusedGrant(parsed.grant) ? { kind: 'refused' } : { kind: 'current', vault: parsed }
+      return { kind: 'current', vault: parsed, refused: isRefusedGrant(parsed.grant) }
     }
     const migrated = isLegacyVault(parsed)
       ? migratedVault(parsed)
@@ -288,9 +287,7 @@ function readStoredVault(): StoredVault {
         ? vaultFor(parsed)
         : null
     if (!migrated) return { kind: 'failed', reason: 'invalid' }
-    return isRefusedGrant(migrated.grant)
-      ? { kind: 'refused' }
-      : { kind: 'legacy', vault: migrated }
+    return { kind: 'legacy', vault: migrated, refused: isRefusedGrant(migrated.grant) }
   } catch {
     return { kind: 'failed', reason: 'invalid' }
   }
@@ -301,7 +298,7 @@ function loadVault(): TokenVault | null {
   if (!encryptionAvailable()) return null
   const stored = readStoredVault()
   if (stored.kind === 'none') return null
-  if (stored.kind === 'refused') {
+  if ((stored.kind === 'current' || stored.kind === 'legacy') && stored.refused) {
     removeVaultFile()
     return null
   }
@@ -456,9 +453,11 @@ function refusalMarkerFor(grant: AuthTokens): string {
     : REFUSED_ACCESS_PREFIX + digestOf(grant.accessToken)
 }
 
-function grantOnDisk(): AuthTokens | null {
+function storedGrantOnDisk(): { grant: AuthTokens; refused: boolean } | null {
   const stored = readStoredVault()
-  if (stored.kind === 'current' || stored.kind === 'legacy') return stored.vault.grant
+  if (stored.kind === 'current' || stored.kind === 'legacy') {
+    return { grant: stored.vault.grant, refused: stored.refused }
+  }
   return null
 }
 
@@ -506,16 +505,13 @@ function removeVaultFile(): boolean {
 }
 
 export function clearTokens(): boolean {
-  const refused = cachedVault?.grant ?? grantOnDisk()
+  const refused = cachedVault?.grant ?? storedGrantOnDisk()?.grant
   cachedVault = null
   cachedVaultUnsaved = false
-  const onDisk = grantOnDisk()
+  const onDisk = storedGrantOnDisk()
   const removed = removeVaultFile()
-  if (!removed && refused) {
-    const existing = refusedVault ?? persistedRefusal()
-    const diskStillRefused =
-      onDisk !== null && existing !== null && refusalMarkersFor(onDisk).includes(existing)
-    if (!diskStillRefused) recordRefusedVault(refusalMarkerFor(refused))
+  if (!removed && refused && !onDisk?.refused) {
+    recordRefusedVault(refusalMarkerFor(refused))
   }
   removeStagingFiles()
   return removed
