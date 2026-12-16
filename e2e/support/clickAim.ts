@@ -49,7 +49,11 @@ export function aimAndWatchPressScript(elementExpression: string, patienceMs: nu
     const deadline = performance.now() + ${patienceMs}
     for (;;) {
       const el = ${elementExpression}
-      if (!el) return 'missing'
+      if (!el) {
+        if (performance.now() >= deadline) return 'missing'
+        await new Promise(resolve => setTimeout(resolve, 50))
+        continue
+      }
       el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
       const rect = el.getBoundingClientRect()
       const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right)
