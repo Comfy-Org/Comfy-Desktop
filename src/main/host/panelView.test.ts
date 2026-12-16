@@ -25,6 +25,7 @@ vi.mock('electron', () => ({
 import { HOSTED_WORKSPACE_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 import * as telemetry from '../lib/telemetry'
 import * as experiments from '../lib/experiments'
+import * as templateSearchFlag from '../templateSearch/templateSearchFlag'
 import * as views from '../lib/webContentsViewLifetime'
 import { app, ipcMain, type WebContentsView } from 'electron'
 import * as hostedWorkspace from './hostedWorkspace'
@@ -265,6 +266,46 @@ describe('packaged Home startup', () => {
     expect(close).not.toHaveBeenCalled()
     vi.advanceTimersByTime(10000)
     expect(close).toHaveBeenCalledOnce()
+  })
+
+  it.each(['semantic', 'lexical'] as const)(
+    'skips hosted Home when template search mode is %s',
+    async (mode) => {
+      const { entry, loadURL } = setup()
+      vi.spyOn(templateSearchFlag, 'peekTemplateSearchConfig').mockReturnValue({
+        enabled: true,
+        mode,
+        templateOpenMode: 'direct_no_download',
+        showMoreRelated: 'visible'
+      })
+      vi.mocked(experiments.getFlag).mockReturnValue(true)
+      hostedWorkspace.attachHostedWorkspace(entry)
+      expect(loadURL).not.toHaveBeenCalled()
+
+      vi.mocked(experiments.getFlag).mockReturnValue(undefined)
+      hostedWorkspace.attachHostedWorkspace(entry)
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(loadURL).not.toHaveBeenCalled()
+    }
+  )
+
+  it('destroys hosted Home if async templateSearchConfig resolves to semantic or lexical', async () => {
+    const { entry, loadURL, close } = setup()
+    vi.spyOn(templateSearchFlag, 'peekTemplateSearchConfig').mockReturnValue({
+      enabled: false,
+      mode: 'off',
+      templateOpenMode: 'direct_no_download',
+      showMoreRelated: 'visible'
+    })
+    vi.spyOn(templateSearchFlag, 'getTemplateSearchConfig').mockResolvedValue({
+      enabled: true,
+      mode: 'semantic',
+      templateOpenMode: 'direct_no_download',
+      showMoreRelated: 'visible'
+    })
+    hostedWorkspace.attachHostedWorkspace(entry)
+    await vi.waitFor(() => expect(loadURL).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
   })
 })
 
