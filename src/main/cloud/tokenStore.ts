@@ -65,6 +65,7 @@ const reportedStoredSessions = new Set<string>()
 const storedSessionSaveFailures = new Map<string, number>()
 let vaultSaves = 0
 let refusedVault: string | null = null
+let vaultCommitted = false
 
 function reportOncePerProcess(event: string, context: mainTelemetry.TelemetryContext): void {
   const report = JSON.stringify([event, context])
@@ -216,6 +217,7 @@ function writeVaultFile(vault: TokenVault): CountedSaveFailure | null {
 function persistVault(vault: TokenVault, attempts = 1): VaultSave {
   cachedVault = vault
   cachedVaultUnsaved = true
+  vaultCommitted = false
   if (!encryptionAvailable()) {
     reportStorageFailure({ operation: 'save', reason: 'secure_storage_unavailable' })
     removeStagingFiles()
@@ -229,7 +231,9 @@ function persistVault(vault: TokenVault, attempts = 1): VaultSave {
   }
   let failure: CountedSaveFailure = 'write_failed'
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const failed = writeVaultFile(vault) ?? (forgetRefusedVault() ? null : 'write_failed')
+    const written = writeVaultFile(vault)
+    if (!written) vaultCommitted = true
+    const failed = written ?? (forgetRefusedVault() ? null : 'write_failed')
     if (!failed) {
       cachedVaultUnsaved = false
       vaultSaves += 1
@@ -254,6 +258,10 @@ export function flushVault(): boolean {
 
 export function savedVaultWrites(): number {
   return vaultSaves
+}
+
+export function vaultCommittedToDisk(): boolean {
+  return vaultCommitted
 }
 
 type StoredVault =
@@ -480,7 +488,7 @@ function forgetRefusedVault(): boolean {
     fs.rmSync(refusedVaultPath(), { force: true })
   } catch {
     try {
-      writeFileDurablySync(refusedVaultPath(), NO_VAULT, staging)
+      if (writeFileDurablySync(refusedVaultPath(), NO_VAULT, staging) !== 'synced') return false
     } catch {
       removeQuietly(staging)
       return false

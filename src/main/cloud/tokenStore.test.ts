@@ -963,6 +963,33 @@ describe('grant vault', () => {
       expect(fs.existsSync(refusedVaultPath())).toBe(false)
     })
 
+    it.skipIf(process.platform === 'win32')(
+      'reports a new sign-in unsaved when the rewritten refusal is not synced to disk',
+      () => {
+        signOutUnreadableVault()
+        const unlockRefusal = lockRefusalFile()
+        const next = tokens('user-1', 'w1', '-next')
+        const realOpenSync = vi.mocked(storeFs.openSync).getMockImplementation()!
+        let directorySyncs = 0
+        vi.mocked(storeFs.openSync).mockImplementation((target, flags, mode) => {
+          if (String(target) === electronState.userData && ++directorySyncs > 1) {
+            throw Object.assign(new Error('directory sync not allowed'), { code: 'EINVAL' })
+          }
+          return realOpenSync(target, flags, mode)
+        })
+
+        expect(saveGrant(next)).toBe(false)
+        expect(flushVault()).toBe(false)
+
+        vi.mocked(storeFs.openSync).mockImplementation(realOpenSync)
+        unlockRefusal()
+        expect(flushVault()).toBe(true)
+        restartProcess()
+
+        expect(loadGrant()).toEqual(next)
+      }
+    )
+
     it('keeps the refusal when a new sign-in could not be written over the refused vault', () => {
       saveGrant(tokens('user-1', 'w1'))
       lockVaultFile()

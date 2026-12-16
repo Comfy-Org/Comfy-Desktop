@@ -32,7 +32,8 @@ import {
   saveGrant,
   savedVaultWrites,
   saveWorkspaceNames,
-  saveWorkspaceToken
+  saveWorkspaceToken,
+  vaultCommittedToDisk
 } from './tokenStore'
 import type { GrantOrigin } from './tokenStore'
 import type {
@@ -324,7 +325,9 @@ export class CloudSession {
     this.grantGeneration += 1
     cloudAuthEvents.emit('grant-changed')
     const sessionSaved = saved && !isSecureStorageUnavailable()
-    if (saved && replaced !== tokens.refreshToken) this.retireGrant(replaced, origin)
+    if ((saved || vaultCommittedToDisk()) && replaced !== tokens.refreshToken) {
+      this.retireGrant(replaced, origin)
+    }
     const mintScope = canMintWorkspaceTokens(tokens.accessToken)
     if (!mintScope) mainTelemetry.emit(MINT_SCOPE_NOT_GRANTED_EVENT)
     reportSignIn(purpose, {
