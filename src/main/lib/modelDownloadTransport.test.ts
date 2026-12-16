@@ -396,8 +396,11 @@ describe('network failure', () => {
       vi.useRealTimers()
     }
     const outcome = await handle.done
-    expect(outcome.outcome).toBe('error')
-    expect((outcome as { error: string }).error).toMatch(/stalled/)
+    expect(outcome).toMatchObject({
+      outcome: 'error',
+      error: expect.stringMatching(/stalled/),
+      stalled: true
+    })
     expect(req.abort).toHaveBeenCalled()
     expect(fs.statSync(stagingPathFor(finalPath)).size).toBe(3)
   })
@@ -957,8 +960,11 @@ describe('durable staging placeholder', () => {
   it('aborts a connect that never responds, keeping the hydratable pair', async () => {
     const handle = startModelTransfer(baseOpts({ idleTimeoutMs: 25 }))
     const outcome = await handle.done
-    expect(outcome.outcome).toBe('error')
-    expect((outcome as { error: string }).error).toMatch(/stalled/)
+    expect(outcome).toMatchObject({
+      outcome: 'error',
+      error: expect.stringMatching(/stalled/),
+      stalled: true
+    })
     expect(requests[0]!.abort).toHaveBeenCalled()
     expect(fs.existsSync(stagingPathFor(finalPath))).toBe(true)
     expect(fs.existsSync(stagingMetaPathFor(finalPath))).toBe(true)

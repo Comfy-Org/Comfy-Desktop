@@ -359,6 +359,39 @@ describe('comfyTitlePopup/DownloadsView', () => {
     expect(wrapper.get('.is-cancelled .downloads-item-action').classes()).toContain('hidden')
   })
 
+  it('puts a failed model ahead of newer videos and retries the right file', async () => {
+    const { default: DownloadsView } = await import('./DownloadsView.vue')
+    const model = {
+      id: 'model',
+      url: 'https://example.com/model.safetensors',
+      filename: 'model.safetensors',
+      directory: 'embeddings',
+      progress: 0.3,
+      status: 'error' as const,
+      createdAt: 1
+    }
+    const videos = Array.from({ length: 10 }, (_, i) => ({
+      url: `https://example.com/${i}.mp4`,
+      filename: `${i}.mp4`,
+      progress: 1,
+      status: 'completed' as const,
+      createdAt: i + 2
+    }))
+    const state = { active: [], recent: [model, ...videos] }
+    const wrapper = mount(DownloadsView, { props: { state } })
+    const rows = wrapper.findAll('.downloads-item')
+    expect(rows[0]!.text()).toContain(model.filename)
+    expect(rows[1]!.text()).toContain('9.mp4')
+    await rows[0]!.get('.downloads-item-retry').trigger('click')
+    expect(bridgeState.downloadsActions).toEqual([
+      { action: 'retry', ref: model.id, url: model.url }
+    ])
+
+    const retry = { ...model, id: 'retry', status: 'downloading' as const, createdAt: 12 }
+    await wrapper.setProps({ state: { ...state, active: [retry] } })
+    expect(wrapper.get('.downloads-item').classes()).not.toContain('is-error')
+  })
+
   it('leaves Pause off a download the manager cannot pause', async () => {
     const { default: DownloadsView } = await import('./DownloadsView.vue')
     const state = {

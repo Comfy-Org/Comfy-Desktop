@@ -122,6 +122,7 @@ interface PendingDownload {
   suspended?: boolean
   spacePauseTimer?: ReturnType<typeof setTimeout>
   resumeOnWake?: boolean
+  retryOnStall?: boolean
   attemptGen?: number
   starting?: boolean
   cancelRequested?: boolean
@@ -332,7 +333,7 @@ interface RetryParams {
 }
 const retryParamsById = new Map<string, RetryParams>()
 
-const RECENT_LIMIT = 10
+const RECENT_LIMIT_PER_GROUP = 10
 const recentDownloads: DownloadProgress[] = []
 
 export const downloadEvents = new EventEmitter()
@@ -361,6 +362,10 @@ function findRecentByRef(ref: string): DownloadProgress | undefined {
   return byUrl.length === 1 ? byUrl[0] : undefined
 }
 
+function isAppModel(row: DownloadProgress): boolean {
+  return row.id !== undefined && retryParamsById.get(row.id)?.modelSource === 'app'
+}
+
 function pushRecent(progress: DownloadProgress): void {
   const idx = recentDownloads.findIndex(
     (d) =>
@@ -377,12 +382,13 @@ function pushRecent(progress: DownloadProgress): void {
     }
   }
   recentDownloads.push({ ...progress })
-  while (recentDownloads.length > RECENT_LIMIT) {
-    const evicted = recentDownloads.shift()
-    if (evicted) {
-      dropRowBookkeeping(evicted)
-      _broadcastToRenderer('model-download-removed', { url: evicted.url, id: evicted.id })
-    }
+  const appModel = isAppModel(progress)
+  const group = recentDownloads.filter((row) => isAppModel(row) === appModel)
+  if (group.length > RECENT_LIMIT_PER_GROUP) {
+    const evicted = group[0]!
+    recentDownloads.splice(recentDownloads.indexOf(evicted), 1)
+    dropRowBookkeeping(evicted)
+    _broadcastToRenderer('model-download-removed', { url: evicted.url, id: evicted.id })
   }
 }
 
@@ -1053,6 +1059,15 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
       pending.settleJob?.({ status: 'cancelled' })
       break
     case 'error':
+      if (outcome.stalled && pending.cancelRequested) {
+        finishDestructiveCancel(pending, destKey)
+        return
+      }
+      if (outcome.stalled && pending.suspended) return
+      if (outcome.stalled && pending.retryOnStall) {
+        pending.retryOnStall = false
+        return runModelTransport(pending)
+      }
       reportProgress({
         ...base,
         progress: pending.lastProgress.progress,
@@ -1278,6 +1293,7 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
     subscriberContents: new Set(),
     transport: null,
     suspended: false,
+    retryOnStall: opts.source === 'app',
     installationId: resolvedInstallId,
     expectedSize: opts.expectedSize,
     sha256,

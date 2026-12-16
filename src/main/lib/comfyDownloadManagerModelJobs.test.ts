@@ -218,6 +218,110 @@ function activeRows(): ComfyDownloadManager.DownloadProgress[] {
   return mod.getDownloadsTrayState().active
 }
 
+describe('app model downloads', () => {
+  const stall = { outcome: 'error', error: 'Download stalled: no data for 60s', stalled: true }
+
+  async function start(source: 'app' | 'template' = 'app') {
+    const filename = uniqueName()
+    const before = transfers.length
+    const job = await mod.startManagedModelJob({
+      url: `https://models.example/${filename}`,
+      filename,
+      directory: 'embeddings',
+      source
+    })
+    await waitForTransfers(before + 1)
+    return { job, first: transfers[before]! }
+  }
+
+  it('keeps the same job and staged file until the second request succeeds', async () => {
+    const { job, first } = await start()
+    first.opts.onProgress?.({ receivedBytes: 3, totalBytes: 10 })
+    const before = transfers.length
+    first.resolve(stall)
+    await waitForTransfers(before + 1)
+    const retry = transfers[before]!
+    expect(retry.opts.jobId).toBe(job.id)
+    expect(retry.opts.finalPath).toBe(job.savePath)
+    expect(removeStagedArtifacts).not.toHaveBeenCalledWith(job.savePath)
+    expect(mod.getDownloadsTrayState().recent.some((row) => row.id === job.id)).toBe(false)
+    retry.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+    expect(mod.getDownloadsTrayState().recent.filter((row) => row.id === job.id)).toEqual([
+      expect.objectContaining({ status: 'completed' })
+    ])
+  })
+
+  it('stops after a second stall and keeps Try again available after other downloads', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.resolve(stall)
+    await waitForTransfers(before + 1)
+    transfers[before]!.resolve(stall)
+    await flush()
+    expect(transfers).toHaveLength(before + 1)
+    await expect(job.completion).resolves.toMatchObject({ status: 'error', error: stall.error })
+    const completed = await start()
+    completed.first.resolve({
+      outcome: 'completed',
+      savePath: completed.job.savePath,
+      finalBytes: 10
+    })
+    await completed.job.completion
+    for (let i = 0; i < 11; i++) {
+      const other = await start('template')
+      other.first.resolve({ outcome: 'completed', savePath: other.job.savePath, finalBytes: 10 })
+      await other.job.completion
+    }
+    const { recent } = mod.getDownloadsTrayState()
+    expect(recent.find((row) => row.id === job.id)?.status).toBe('error')
+    expect(recent.find((row) => row.id === completed.job.id)?.status).toBe('completed')
+    const count = transfers.length
+    expect(mod.retryDownload(job.id)).toBe(true)
+    await waitForTransfers(count + 1)
+    expect(transfers[count]!.opts.url).toBe(job.url)
+    transfers[count]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await flush()
+  })
+
+  it('waits for Resume when paused while a stalled request is closing', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.pause.mockReturnValue(false)
+    first.resolve(stall)
+    expect(mod.pauseModelDownload(job.id)).toBe(true)
+    await flush()
+    expect(transfers).toHaveLength(before)
+    expect(activeRows().find((row) => row.id === job.id)?.status).toBe('paused')
+    expect(mod.resumeModelDownload(job.id)).toBe(true)
+    await waitForTransfers(before + 1)
+    transfers[before]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+  })
+
+  it('honors cancellation while a stalled request is closing', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.cancel.mockReturnValue(false)
+    first.resolve(stall)
+    expect(mod.cancelModelDownload(job.id)).toBe(true)
+    await flush()
+    expect(transfers).toHaveLength(before)
+    await expect(job.completion).resolves.toEqual({ status: 'cancelled' })
+  })
+
+  it('does not retry an access denial or change template retries', async () => {
+    for (const source of ['app', 'template'] as const) {
+      const { job, first } = await start(source)
+      const before = transfers.length
+      first.resolve(source === 'app' ? { outcome: 'error', error: 'HTTP 403' } : stall)
+      await flush()
+      expect(transfers).toHaveLength(before)
+      await expect(job.completion).resolves.toMatchObject({ status: 'error' })
+    }
+  })
+})
+
 describe('disk space pauses', () => {
   it('keeps the job open at the saved byte count and disarms expiry on resume', async () => {
     const filename = uniqueName()

@@ -54,7 +54,7 @@ export type ModelTransferOutcome =
   | { outcome: 'completed'; savePath: string; finalBytes: number }
   | { outcome: 'paused'; spacePause?: ModelTransferProgress & { expiresAt: number } }
   | { outcome: 'cancelled' }
-  | { outcome: 'error'; error: string; code?: 'checksum-mismatch' | 'disk-space' }
+  | { outcome: 'error'; error: string; code?: 'checksum-mismatch' | 'disk-space'; stalled?: true }
 
 export interface ModelTransferOptions {
   url: string
@@ -274,9 +274,12 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     if (phase === 'active') onDiskFull()
   })
 
-  const failRetaining = (message: string, code?: 'disk-space'): void => {
+  const failRetaining = (
+    message: string,
+    details: { code?: 'disk-space'; stalled?: true } = {}
+  ): void => {
     if (!claim()) return
-    shutdown(() => settle({ outcome: 'error', error: message, code }))
+    shutdown(() => settle({ outcome: 'error', error: message, ...details }))
   }
 
   const failDiscarding = (message: string): void => {
@@ -584,7 +587,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     }
     const shortfall = diskSpaceShortfall(stagingPath, meta.expectedSize)
     if (shortfall) {
-      failRetaining(shortfall, 'disk-space')
+      failRetaining(shortfall, { code: 'disk-space' })
       return true
     }
     const sourceUrl = meta.segmentsFromMirror && mirror ? mirror : url
@@ -723,7 +726,9 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       clearIdle()
       idleTimer = setTimeout(() => {
         if (stale()) return
-        failRetaining(`Download stalled: no data for ${Math.round(idleTimeoutMs / 1000)}s`)
+        failRetaining(`Download stalled: no data for ${Math.round(idleTimeoutMs / 1000)}s`, {
+          stalled: true
+        })
       }, idleTimeoutMs)
     }
 
@@ -898,7 +903,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
               writeStagedMeta(metaPath, { ...existingMeta, expectedSize: effectiveSize })
             }
             onDiskFull()
-          } else failRetaining(shortfall, 'disk-space')
+          } else failRetaining(shortfall, { code: 'disk-space' })
           return
         }
 

@@ -63,11 +63,19 @@ function isCompletedImage(download: DownloadEntry): boolean {
   return download.isImage === true && download.status === 'completed'
 }
 
-const orderedEntries = computed<DownloadEntry[]>(() =>
-  [...props.state.active, ...props.state.recent].sort(
-    (a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)
+const orderedEntries = computed<DownloadEntry[]>(() => {
+  const { active, recent } = props.state
+  const failure = recent.findLast(
+    (row) =>
+      row.status === 'error' &&
+      row.directory &&
+      !active.some((job) => job.url === row.url && job.directory === row.directory)
   )
-)
+  return [...active, ...recent].sort(
+    (a, b) =>
+      Number(b === failure) - Number(a === failure) || (b.createdAt ?? 0) - (a.createdAt ?? 0)
+  )
+})
 
 function pause(d: DownloadEntry): void {
   bridge?.downloadsAction({ action: 'pause', ref: d.id, url: d.url })
