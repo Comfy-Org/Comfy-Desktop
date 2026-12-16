@@ -93,6 +93,7 @@ test('a local CPU build reaches the canvas and completes its first workflow', as
         buffer: Buffer.from(JSON.stringify(graph))
       })
       await expect(page.getByText('TelemetryQA', { exact: true }).first()).toBeVisible()
+      await page.waitForFunction("window.app.graph.findNodesByType('PreviewImage').length === 1")
       const submitted = page.waitForResponse(
         (r) => r.request().method() === 'POST' && r.url().endsWith('/prompt')
       )

@@ -59,6 +59,9 @@ runs:
         git fetch --depth=1 origin c28918c5e630b55eaf73539f6c81fee49320fdaa
         git checkout --detach FETCH_HEAD
         python -m venv .venv
-        .venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+        .venv/bin/python -m pip install --no-deps --index-url https://download.pytorch.org/whl/cpu torch torchvision
         .venv/bin/python -m pip install -r requirements.txt
+        .venv/bin/python -m pip check
+        mkdir -p user/default
+        printf '%s\n' '{"Comfy.TutorialCompleted":true}' > user/default/comfy.settings.json
         echo "path=$checkout" >> "$GITHUB_OUTPUT"
