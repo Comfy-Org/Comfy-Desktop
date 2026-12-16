@@ -54,6 +54,7 @@ const VALIDATION_DETAIL = /^[*-]/
 
 export function createExecutionTap(opts: {
   installationId: string
+  getFailureGpuContext?: () => telemetry.TelemetryContext
   variant?: string | null
   release?: string | null
   coreBetaFlags?: readonly string[]
@@ -62,6 +63,7 @@ export function createExecutionTap(opts: {
   sessionKind?: SessionKind
 }): {
   ingest: (chunk: string, source: 'stdout' | 'stderr') => void
+  flushPendingErrors: () => void
   flushSummary: () => void
 } {
   const state: TapState = {
@@ -118,6 +120,7 @@ export function createExecutionTap(opts: {
     }
     telemetry.emit(EVENTS.EXECUTION.ERROR, {
       ...baseContext,
+      ...opts.getFailureGpuContext?.(),
       ...fields,
       error_count: state.errorCount
     })
@@ -160,6 +163,10 @@ export function createExecutionTap(opts: {
       error_traceback: scrubAll(state.tracebackBuffer.join('\n')).slice(-MAX_TRACEBACK_CHARS),
       wall_clock_ms: wallMs
     })
+    resetTraceback()
+  }
+
+  function resetTraceback(): void {
     state.tracebackPhase = 'none'
     state.tracebackBuffer = []
     state.tracebackChars = 0
@@ -280,6 +287,22 @@ export function createExecutionTap(opts: {
 
   const pending: Record<'stdout' | 'stderr', string> = { stdout: '', stderr: '' }
 
+  function flushPendingErrors(): void {
+    for (const source of ['stdout', 'stderr'] as const) {
+      const partial = pending[source]
+      if (partial.length === 0) continue
+      pending[source] = ''
+      handleLine(partial, source)
+    }
+    emitValidationError()
+    if (state.tracebackBuffer.some((line) => EXCEPTION_LINE.test(line))) {
+      emitTracebackError()
+    } else {
+      resetTraceback()
+    }
+    state.promptStartTimes.length = 0
+  }
+
   return {
     ingest(chunk: string, source: 'stdout' | 'stderr'): void {
       pending[source] += chunk
@@ -297,22 +320,11 @@ export function createExecutionTap(opts: {
         emitTracebackError()
       }
     },
+    flushPendingErrors,
     flushSummary(): void {
       if (state.summaryFlushed) return
       state.summaryFlushed = true
-      for (const source of ['stdout', 'stderr'] as const) {
-        const partial = pending[source]
-        if (partial.length === 0) continue
-        pending[source] = ''
-        handleLine(partial, source)
-      }
-      emitValidationError()
-      if (
-        state.tracebackPhase !== 'none' &&
-        state.tracebackBuffer.some((l) => EXCEPTION_LINE.test(l))
-      ) {
-        emitTracebackError()
-      }
+      flushPendingErrors()
       telemetry.emit(EVENTS.EXECUTION.SESSION_SUMMARY, {
         ...baseContext,
         started_count: state.startedCount,
