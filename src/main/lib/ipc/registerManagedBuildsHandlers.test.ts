@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { init } from '../i18n'
 import { ComfyBuilderApiError } from '../../comfybuilder/client'
 
 type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown> | unknown
@@ -78,6 +79,7 @@ function call(channel: string, ...args: unknown[]): Promise<unknown> {
 }
 
 beforeEach(() => {
+  init('en')
   vi.clearAllMocks()
   mocks.handlers.clear()
   mocks.isPanel = true
@@ -107,6 +109,42 @@ describe('managed builds URLs', () => {
 })
 
 describe('registerManagedBuildsHandlers', () => {
+  it('translates an update outcome at response time while preserving the workspace guard', async () => {
+    mocks.updateCloudBuild.mockImplementationOnce(async () => {
+      init('zh')
+      return 'not-newer'
+    })
+    await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r1')).resolves.toEqual({
+      ok: false,
+      message: '此部署已在运行所选版本或更新的版本。'
+    })
+    mocks.startDeployment.mockImplementationOnce(async () => {
+      mocks.workspaceId = 'ws-2'
+    })
+    await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'start')).resolves.toEqual(
+      {
+        ok: false,
+        message: '工作区已更改。请确认当前工作区后重试。'
+      }
+    )
+  })
+
+  it('preserves an unfamiliar Cloud refusal while translating known permission codes', async () => {
+    init('zh')
+    const start = () => call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'start')
+    mocks.startDeployment.mockRejectedValueOnce(
+      new ComfyBuilderApiError('forbidden', 'internal', 403, 'permission_denied')
+    )
+    await expect(start()).resolves.toEqual({
+      ok: false,
+      message: '你没有更改此部署的权限。请联系工作区管理员或项目管理员。'
+    })
+    mocks.startDeployment.mockRejectedValueOnce(
+      new ComfyBuilderApiError('forbidden', 'Workspace quota: 2', 403, 'quota')
+    )
+    await expect(start()).resolves.toEqual({ ok: false, message: 'Workspace quota: 2' })
+  })
+
   it('lists Cloud builds only when the user is signed in', async () => {
     await expect(call(MANAGED_BUILDS_CHANNELS.listCloudBuilds)).resolves.toEqual([
       { deploymentId: 'd1' }
@@ -208,7 +246,7 @@ describe('registerManagedBuildsHandlers', () => {
     })
     await expect(call(MANAGED_BUILDS_CHANNELS.runCloudBuildAction, 'd1', 'stop')).resolves.toEqual({
       ok: false,
-      message: 'Your workspace changed. Try again.'
+      message: 'Your workspace changed. Check the active workspace and try again.'
     })
   })
 
@@ -422,7 +460,7 @@ describe('registerManagedBuildsHandlers', () => {
     })
     await expect(call(MANAGED_BUILDS_CHANNELS.updateCloudBuild, 'd1', 'r2')).resolves.toEqual({
       ok: false,
-      message: 'Your workspace changed. Try again.'
+      message: 'Your workspace changed. Check the active workspace and try again.'
     })
   })
 

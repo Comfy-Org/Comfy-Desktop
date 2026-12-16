@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 
 import { isPanelSender } from '../../host/registry'
+import { t } from '../i18n'
 import { openExternalUrl } from '../openExternal'
 import { openCloudDeployment } from '../../apps/openInComfy'
 import { CLOUD_WEB_BASE_URL, PLATFORM_WEB_BASE_URL } from '../../devplatform/config'
@@ -91,37 +92,35 @@ function parsePlatformTarget(value: unknown): PlatformPageTarget | null {
   return null
 }
 
-const NETWORK_FAILURE_MESSAGE = 'Couldn’t reach Comfy Cloud. Check your connection and try again.'
-const NOT_NEWER_MESSAGE = 'This deployment already runs that version or a newer one.'
-const UNKNOWN_FAILURE_MESSAGE = 'Comfy Cloud couldn’t complete this. Try again.'
-const NO_PERMISSION_MESSAGE =
-  'You don’t have permission to change this deployment. Ask a workspace admin or the project’s admin.'
-const PROJECT_FROZEN_MESSAGE =
-  'This deployment’s project is frozen, so it can’t start or change. You can still stop or delete it.'
-const WORKSPACE_CHANGED_MESSAGE = 'Your workspace changed. Try again.'
-
-const UPDATE_OUTCOME_MESSAGES: Record<Exclude<CloudBuildUpdateOutcome, 'updated'>, string> = {
-  'not-newer': NOT_NEWER_MESSAGE,
-  'other-build': 'Unknown Cloud build.',
-  'not-deployable': 'That version isn’t ready to deploy yet.',
-  'unknown-state': UNKNOWN_FAILURE_MESSAGE,
-  'stale-session': WORKSPACE_CHANGED_MESSAGE
+function updateOutcomeMessage(outcome: Exclude<CloudBuildUpdateOutcome, 'updated'>): string {
+  switch (outcome) {
+    case 'not-newer':
+      return t('devPlatform.errors.notNewer')
+    case 'other-build':
+      return t('devPlatform.errors.unknownCloudBuild')
+    case 'not-deployable':
+      return t('devPlatform.errors.notReady')
+    case 'unknown-state':
+      return t('devPlatform.errors.cloudAction')
+    case 'stale-session':
+      return t('devPlatform.errors.workspaceChanged')
+  }
 }
 
 function actionFailureMessage(err: unknown): string {
-  if (!(err instanceof ComfyBuilderApiError)) return UNKNOWN_FAILURE_MESSAGE
-  if (err.kind === 'network') return NETWORK_FAILURE_MESSAGE
+  if (!(err instanceof ComfyBuilderApiError)) return t('devPlatform.errors.cloudAction')
+  if (err.kind === 'network') return t('devPlatform.errors.cloudNetwork')
   if (err.kind === 'forbidden') {
-    if (err.code === 'project_frozen') return PROJECT_FROZEN_MESSAGE
-    if (err.code === 'permission_denied' || !err.code) return NO_PERMISSION_MESSAGE
-    return err.message || NO_PERMISSION_MESSAGE
+    if (err.code === 'project_frozen') return t('devPlatform.errors.projectFrozen')
+    if (err.code === 'permission_denied' || !err.code) return t('devPlatform.errors.permission')
+    return err.message || t('devPlatform.errors.permission')
   }
-  return err.message || UNKNOWN_FAILURE_MESSAGE
+  return err.message || t('devPlatform.errors.cloudAction')
 }
 
 function refusalAfterAction(err: unknown, stillCurrent: () => boolean): string {
   const signInRefused = err instanceof ComfyBuilderApiError && err.kind === 'unauthorized'
-  if (!signInRefused && !stillCurrent()) return WORKSPACE_CHANGED_MESSAGE
+  if (!signInRefused && !stillCurrent()) return t('devPlatform.errors.workspaceChanged')
   return actionFailureMessage(err)
 }
 
@@ -179,15 +178,17 @@ export function registerManagedBuildsHandlers(): void {
   ipcMain.handle(
     MANAGED_BUILDS_CHANNELS.runCloudBuildAction,
     async (event, deploymentId: unknown, action: unknown): Promise<CloudBuildActionResult> => {
-      if (!isTopFramePanel(event)) return { ok: false, message: 'Not allowed.' }
+      if (!isTopFramePanel(event)) return { ok: false, message: t('devPlatform.errors.notAllowed') }
       if (!isOpaqueId(deploymentId) || !CLOUD_BUILD_ACTIONS.has(action as CloudBuildAction)) {
-        return { ok: false, message: 'Unknown Cloud build.' }
+        return { ok: false, message: t('devPlatform.errors.unknownCloudBuild') }
       }
       const stillCurrent = currentWorkspaceSession()
-      if (!stillCurrent) return { ok: false, message: 'Not signed in.' }
+      if (!stillCurrent) return { ok: false, message: t('devPlatform.errors.signedOut') }
       try {
         await runAction(deploymentId, action as CloudBuildAction)
-        return stillCurrent() ? { ok: true } : { ok: false, message: WORKSPACE_CHANGED_MESSAGE }
+        return stillCurrent()
+          ? { ok: true }
+          : { ok: false, message: t('devPlatform.errors.workspaceChanged') }
       } catch (err) {
         return { ok: false, message: refusalAfterAction(err, stillCurrent) }
       }
@@ -268,12 +269,12 @@ export function registerManagedBuildsHandlers(): void {
   ipcMain.handle(
     MANAGED_BUILDS_CHANNELS.updateCloudBuild,
     async (event, deploymentId: unknown, releaseId: unknown): Promise<CloudBuildActionResult> => {
-      if (!isTopFramePanel(event)) return { ok: false, message: 'Not allowed.' }
+      if (!isTopFramePanel(event)) return { ok: false, message: t('devPlatform.errors.notAllowed') }
       if (!isOpaqueId(deploymentId) || !isOpaqueId(releaseId)) {
-        return { ok: false, message: 'Unknown Cloud build.' }
+        return { ok: false, message: t('devPlatform.errors.unknownCloudBuild') }
       }
       const stillCurrent = currentWorkspaceSession()
-      if (!stillCurrent) return { ok: false, message: 'Not signed in.' }
+      if (!stillCurrent) return { ok: false, message: t('devPlatform.errors.signedOut') }
       try {
         const outcome = await updateCloudBuild(
           getBuilderClient(),
@@ -282,9 +283,9 @@ export function registerManagedBuildsHandlers(): void {
           releaseId,
           stillCurrent
         )
-        if (!stillCurrent()) return { ok: false, message: WORKSPACE_CHANGED_MESSAGE }
+        if (!stillCurrent()) return { ok: false, message: t('devPlatform.errors.workspaceChanged') }
         if (outcome === 'updated') return { ok: true }
-        return { ok: false, message: UPDATE_OUTCOME_MESSAGES[outcome] }
+        return { ok: false, message: updateOutcomeMessage(outcome) }
       } catch (err) {
         return { ok: false, message: refusalAfterAction(err, stillCurrent) }
       }

@@ -130,7 +130,8 @@
     "nvidiaDriverTooOldUpdate": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请将驱动更新到 {version} 或更高版本。",
     "nvidiaDriverTooOldUpdateOrSwitch": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请将驱动更新到 {version} 或更高版本，或在“更新”标签页中将 PyTorch 切换为 {series}。",
     "missingBuild": "找不到此构建。请从构建列表中重新选择。",
-    "fileDialogUnavailable": "Desktop 无法打开文件对话框。请重新打开窗口后重试。"
+    "fileDialogUnavailable": "Desktop 无法打开文件对话框。请重新打开窗口后重试。",
+    "directoryInUse": "“{name}”已在使用此文件夹。请选择其他文件夹。"
   },
   "newInstall": {
     "legacyGpuCpu": "{model} 不支持 GPU 加速，因此推荐使用 CPU 版本。",
@@ -236,5 +237,38 @@
     "alreadyRunning": "此构建正在运行性能测试。请等待测试结束后重试。",
     "buildNotRunning": "测试构建未运行。请启动后重试。",
     "workflowPreserved": "此工作流属于已完成的测试，已随测试结果一起保留。"
+  },
+  "devPlatform": {
+    "errors": {
+      "signedOut": "请登录 Comfy Cloud 后重试。",
+      "noWorkspace": "请选择工作区后重试。",
+      "notAllowed": "请从 Desktop 面板执行此操作。",
+      "workspaceChanged": "工作区已更改。请确认当前工作区后重试。",
+      "switchFailed": "Desktop 无法切换到此构建所属的工作区。请选择该工作区后重试。",
+      "invalidRelease": "请为此构建选择有效版本。",
+      "buildChanged": "此构建已更改。请重新选择后重试。",
+      "missingChecksum": "此构建缺少 SHA-256 校验值。请选择其他版本，或联系发布者上传可验证的构建。",
+      "notDeployable": "请选择已完成安装的本地构建以部署到云端。",
+      "unknownCloudBuild": "找不到云端构建。请刷新构建列表后重试。",
+      "selectBuild": "请选择要安装的构建。",
+      "outsideWorkspace": "当前工作区中没有此构建。请确认工作区后重试。",
+      "draftElsewhere": "Comfy Developer Platform 在其他工作区中创建了草稿。请先检查各工作区，再决定是否重试。",
+      "installStarting": "此构建已开始安装。请在“构建”中查看进度。",
+      "invalidInstall": "Desktop 无法开始安装。请重新选择构建。",
+      "invalidLocation": "请选择有效的安装文件夹。",
+      "invalidName": "请输入有效的构建名称。",
+      "noCompatibleBuild": "没有适合此电脑的版本。请选择兼容的构建。",
+      "deploying": "Desktop 正在为此构建创建草稿。请等待操作完成。",
+      "cloudNetwork": "无法连接到 Comfy Cloud。请检查网络连接后重试。",
+      "notNewer": "此部署已在运行所选版本或更新的版本。",
+      "cloudAction": "Comfy Cloud 无法完成此操作。请重试。",
+      "permission": "你没有更改此部署的权限。请联系工作区管理员或项目管理员。",
+      "projectFrozen": "此部署所属的项目已冻结，无法启动或修改部署。你仍可停止或删除此部署。",
+      "notReady": "此版本尚未准备好部署。",
+      "signInAgain": "请重新登录 Comfy Cloud 以更改此部署。",
+      "noAccess": "你无权访问此部署。",
+      "deploymentMissing": "此部署已不存在。",
+      "cloudStatus": "Comfy Cloud 无法完成此操作（HTTP {status}）。"
+    }
   }
 }

@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n'
 import { ComfyBuilderApiError } from '../comfybuilder/client'
 import type { TokenProvider } from '../comfybuilder/types'
 
@@ -208,7 +209,7 @@ export class ComfyDeployClient {
 
   private async accessToken(): Promise<string> {
     const token = await this.auth.getAccessToken()
-    if (!token) throw new ComfyBuilderApiError('unauthorized', 'Not signed in to Comfy Cloud')
+    if (!token) throw new ComfyBuilderApiError('unauthorized', t('devPlatform.errors.signedOut'))
     return token
   }
 
@@ -245,14 +246,14 @@ export class ComfyDeployClient {
         } catch {}
         throw new ComfyBuilderApiError(
           'unauthorized',
-          reason ?? 'Sign in to Comfy Cloud again to change this deployment.',
+          reason ?? t('devPlatform.errors.signInAgain'),
           401
         )
       }
       if (res.status === 403) {
         throw new ComfyBuilderApiError(
           'forbidden',
-          reason ?? 'You don’t have access to this deployment.',
+          reason ?? t('devPlatform.errors.noAccess'),
           403,
           code
         )
@@ -260,13 +261,13 @@ export class ComfyDeployClient {
       if (res.status === 404) {
         throw new ComfyBuilderApiError(
           'not-found',
-          reason ?? 'This deployment no longer exists.',
+          reason ?? t('devPlatform.errors.deploymentMissing'),
           404
         )
       }
       throw new ComfyBuilderApiError(
         'server',
-        reason ?? `Comfy Cloud couldn’t complete this (HTTP ${res.status}).`,
+        reason ?? t('devPlatform.errors.cloudStatus', { status: res.status }),
         res.status
       )
     }
