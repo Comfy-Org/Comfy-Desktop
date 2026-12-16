@@ -27,6 +27,10 @@ class Promotion(unittest.TestCase):
         ]:
             self.assertEqual(stable.approved(reviews, "head", "qa,qa2"), expected)
 
+    def test_cli_output(self):
+        with patch.object(stable, "run", return_value='Loading...\n[{"id":"build42"}]\nDone'):
+            self.assertEqual(stable.builds(), [dict(id="build42")])
+
     def test_publish(self):
         build = dict(id="good", appVersion="1.4.0", status="succeeded")
         released = dict(build, releasedAt="today")
@@ -68,7 +72,7 @@ class ReleaseFixture(unittest.TestCase):
         self.base = stable.run("git", "rev-parse", "HEAD")
         os.environ["GITHUB_SHA"] = self.base
         self.api = self.enterContext(patch.object(stable, "api"))
-        self.api.side_effect = [{"object": {"sha": self.base}}, []]
+        self.api.side_effect = [{"merge_commit_sha": self.base}, {"object": {"sha": self.base}}, []]
         real = stable.run
         self.calls = []
 
@@ -89,6 +93,7 @@ class ReleaseFixture(unittest.TestCase):
         self.reviews = [dict(user=dict(login="qa"), state="APPROVED", commit_id=head)]
 
     def test_release(self):
+        self.assertIn("https://github.com/org/desktop/pull/42", self.calls[0][-1])
         self.assertEqual(self.calls[0][:3], ("gh", "pr", "create"))
         self.api.side_effect = [self.pr, self.reviews, dict(workflow_runs=[dict(status="completed", conclusion="success")])]
         stable.merge()
@@ -112,10 +117,16 @@ class ReleaseFixture(unittest.TestCase):
                 stable.merge()
         self.assertEqual(len(self.calls), 1)
 
+    def test_permission_denied(self):
+        self.api.side_effect = PermissionError("Actions access denied")
+        with self.assertRaises(PermissionError):
+            stable.merge()
+        self.assertEqual(len(self.calls), 1)
+
     def test_retry_and_drift(self):
-        self.api.side_effect = [{"object": {"sha": self.base}}, [dict(ref="existing")]]
+        self.api.side_effect = [{"merge_commit_sha": self.base}, {"object": {"sha": self.base}}, [dict(ref="existing")]]
         stable.propose()
-        self.api.side_effect = [{"object": {"sha": "newer"}}]
+        self.api.side_effect = [{"merge_commit_sha": self.base}, {"object": {"sha": "newer"}}]
         with self.assertRaises(ValueError):
             stable.propose()
         self.assertEqual(len(self.calls), 1)

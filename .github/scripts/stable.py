@@ -41,7 +41,8 @@ def approved(reviews, head, reviewers):
 
 
 def builds():
-    return json.loads(run("todesktop", "builds", "--count", "100", "--format=json", "--exit"))
+    output = run("todesktop", "builds", "--count", "100", "--format=json", "--exit")
+    return json.loads(output[output.index("["):output.rindex("]") + 1])
 
 
 def publish(build_id, version):
@@ -79,6 +80,9 @@ def propose():
     version, base, branch, package = candidate(sha)
     if env["GITHUB_REF_NAME"] != branch.split("/")[-1]:
         raise ValueError("Expected matching RC tag")
+    number = env["PR_NUMBER"]
+    if not number.isdigit() or api(f"pulls/{number}")["merge_commit_sha"] != sha:
+        raise ValueError("Expected the PR for this candidate")
     if api(f"git/ref/heads/{base}")["object"]["sha"] != sha:
         raise ValueError("Release branch moved")
     if api(f"git/matching-refs/heads/{branch}"):
@@ -90,8 +94,8 @@ def propose():
         "commit", "-m", title, "--", "package.json")
     run("git", "push", f"--force-with-lease=refs/heads/{branch}:", "origin", f"HEAD:refs/heads/{branch}")
     rc = branch.split("/")[-1]
-    url = f"https://github.com/{env['GITHUB_REPOSITORY']}/releases/tag/{rc}"
-    body = f"## Comfy Desktop {version}\n\n[Download Desktop](https://comfy.org/download)\n\n[Changes tested in {rc}]({url})"
+    url = f"https://github.com/{env['GITHUB_REPOSITORY']}/pull/{number}"
+    body = f"## Comfy Desktop {version}\n\n[Download Desktop](https://comfy.org/download)\n\n[Packaged candidate and test downloads for {rc}]({url})"
     print(run("gh", "pr", "create", "--base", base, "--head", branch, "--title", title,
               "--label", "Release", "--body", body))
 

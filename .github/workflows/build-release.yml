@@ -644,6 +644,7 @@ jobs:
         if: contains(github.ref_name, '-rc.')
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
         run: python3 .github/scripts/stable.py propose
       - name: Install ToDesktop CLI
         if: "!contains(github.ref_name, '-') && vars.DESKTOP_AUTO_PUBLISH == 'true'"
