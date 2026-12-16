@@ -13,10 +13,7 @@ vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn() }
 }))
 
-vi.mock('../../lib/i18n', () => ({
-  t: (key: string, params?: Record<string, unknown>) =>
-    params ? `${key}:${JSON.stringify(params)}` : key
-}))
+vi.mock('../../lib/popoutWindows', () => ({ releaseInstallTerminalForFsOp: vi.fn() }))
 
 vi.mock('../../lib/snapshots', () => ({
   saveSnapshot: vi.fn(async () => 'noop.json'),
@@ -55,6 +52,7 @@ vi.mock('../../settings', () => ({
   getMirrorConfig: vi.fn(() => ({ pypiMirror: undefined, useChineseMirrors: false }))
 }))
 
+import { init } from '../../lib/i18n'
 import { handleAction } from './actions'
 import * as installationsModule from '../../installations'
 import type { ActionTools } from '../../types/sources'
@@ -107,7 +105,7 @@ function seedSource(srcRoot: string): void {
   fs.writeFileSync(path.join(srcComfyUI, 'output', OUTPUT_FILE), OUTPUT_BODY)
 }
 
-describe('standalone handleAction(migrate-from)', () => {
+describe('standalone update and migration actions', () => {
   let tmpRoot: string
   let srcRoot: string
   let dstRoot: string
@@ -115,6 +113,7 @@ describe('standalone handleAction(migrate-from)', () => {
   let dst: InstallationRecord
 
   beforeEach(() => {
+    init('en')
     tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'standalone-migrate-from-'))
     srcRoot = path.join(tmpRoot, 'src')
     dstRoot = path.join(tmpRoot, 'dst')
@@ -190,6 +189,28 @@ describe('standalone handleAction(migrate-from)', () => {
     expect(fs.readFileSync(path.join(srcComfyUI, 'output', OUTPUT_FILE), 'utf-8')).toBe(OUTPUT_BODY)
   })
 
+  it.each([
+    ['en', 'Check the installation', 'Migrate to Standalone', 'Duplicate & update'],
+    ['zh', '请检查以下路径', '迁移到独立版', '复制并更新']
+  ])(
+    'distinguishes missing runtimes for standalone and migrated builds in %s',
+    async (locale, hint, migrate, copy) => {
+      init(locale)
+      fs.mkdirSync(path.join(dstRoot, 'ComfyUI', '.git'))
+
+      const standalone = await handleAction('update-comfyui', dst, undefined, makeTools())
+      expect(standalone.ok).toBe(false)
+      expect(standalone.message).toContain(hint)
+      expect(standalone.message).toContain(SENTINEL_PYTHON)
+
+      const adopted = { ...dst, adopted: true, adoptedPythonPath: path.join(dstRoot, 'missing') }
+      const migrated = await handleAction('update-comfyui', adopted, undefined, makeTools())
+      expect(migrated.ok).toBe(false)
+      expect(migrated.message).toContain(migrate)
+      expect(migrated.message).toContain(copy)
+    }
+  )
+
   it('rejects when sourceInstallationId is missing', async () => {
     const result = await handleAction('migrate-from', dst, { customNodes: true }, makeTools())
     expect(result.ok).toBe(false)
@@ -219,7 +240,7 @@ describe('standalone handleAction(migrate-from)', () => {
         makeTools()
       )
       expect(result.ok).toBe(false)
-      expect(result.message).toMatch(/noComfyUIDir/i)
+      expect(result.message).toBe('Source build has no ComfyUI directory.')
     } finally {
       fs.rmSync(orphanRoot, { recursive: true, force: true })
     }

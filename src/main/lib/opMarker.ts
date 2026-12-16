@@ -4,6 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import { hasTrackedChanges, readGitHead, rollbackComfySource } from './git'
 import * as telemetry from './telemetry'
+import { t } from './i18n'
 
 const MARKER_NAME = '.comfyui-op-in-progress.json'
 
@@ -17,14 +18,17 @@ export interface OpMarker {
 }
 
 const MAX_RECOVERY_ATTEMPTS = 3
-const UPDATE_UNFINISHED = 'The last update did not finish. Run Update to repair.'
+
+function unfinishedUpdate(): string {
+  return t('buildUpdate.incomplete', { update: t('standalone.updateNow') })
+}
 
 function markerPath(installPath: string): string {
   return path.join(installPath, MARKER_NAME)
 }
 
 export function backupBranchHint(branchName: string | undefined): string {
-  return branchName ? ` Your previous state is preserved on local git branch "${branchName}".` : ''
+  return branchName ? `\n${t('buildUpdate.backupBranch', { branch: branchName })}` : ''
 }
 
 export function rollbackStatusMessage(
@@ -33,8 +37,8 @@ export function rollbackStatusMessage(
   backupBranch: string | undefined
 ): string {
   return rolledBack
-    ? `ComfyUI source was rolled back to ${headSha.slice(0, 7)}.`
-    : `ComfyUI source rollback failed; installation may be inconsistent.${backupBranchHint(backupBranch)}`
+    ? t('buildUpdate.rolledBack', { commit: headSha.slice(0, 7) })
+    : `${t('buildUpdate.rollbackFailed')}${backupBranchHint(backupBranch)}`
 }
 
 export async function writeOpMarker(installPath: string, marker: OpMarker): Promise<void> {
@@ -90,7 +94,7 @@ export async function recoverInterruptedComfyOp(
   const comfyuiDir = path.join(installPath, 'ComfyUI')
   if (readGitHead(comfyuiDir) !== marker.preHead) {
     sendOutput?.(
-      `\nDetected an interrupted ${marker.op}; rolling ComfyUI source back to keep it consistent…\n`
+      `\n${marker.op === 'restore' ? t('buildUpdate.restoreRecovery') : t('buildUpdate.updateRecovery')}\n`
     )
     const ok = await rollbackComfySource(comfyuiDir, marker.preHead, sendOutput)
     if (!ok || readGitHead(comfyuiDir) !== marker.preHead) {
@@ -102,24 +106,22 @@ export async function recoverInterruptedComfyOp(
         console.warn(
           `Giving up rolling ComfyUI source back after ${attempts} attempts; dropping recovery marker.`
         )
-        sendOutput?.(
-          `\n⚠ Could not roll ComfyUI source back after ${attempts} attempts; continuing launch. Re-run an update if ComfyUI fails to start.${backupHint}\n`
-        )
+        sendOutput?.(`\n⚠ ${t('buildUpdate.restoreAbandoned', { attempts })}${backupHint}\n`)
         await clearOpMarker(installPath)
         return true
       }
       await writeOpMarker(installPath, { ...marker, recoveryAttempts: attempts })
       throw new Error(
         marker.op === 'update'
-          ? `${UPDATE_UNFINISHED}${backupHint}`
-          : `could not roll ComfyUI source back to ${marker.preHead.slice(0, 7)} after an interrupted ${marker.op}.${backupHint}`
+          ? `${unfinishedUpdate()}${backupHint}`
+          : `${t('buildUpdate.restoreRetry', { commit: marker.preHead.slice(0, 7) })}${backupHint}`
       )
     }
     telemetry.emit(EVENTS.RECOVERY.ROLLED_BACK, { op: marker.op })
     onRollback?.()
   }
   if (marker.op === 'update' && (await hasTrackedChanges(comfyuiDir)) !== false) {
-    throw new Error(`${UPDATE_UNFINISHED}${backupBranchHint(marker.backupBranch)}`)
+    throw new Error(`${unfinishedUpdate()}${backupBranchHint(marker.backupBranch)}`)
   }
   await clearOpMarker(installPath)
   return true

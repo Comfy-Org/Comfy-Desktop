@@ -3,6 +3,7 @@ import { EventEmitter } from 'events'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { init } from '../../lib/i18n'
 
 vi.mock('electron', () => ({
   app: { getPath: () => '' }
@@ -50,6 +51,8 @@ import type { PreparedBundleStack, PreparedPipStack } from './torchStackTransact
 import type { TorchStackEntry } from './torchStackCatalog'
 import type { TorchStackPackages } from './torchStackTypes'
 import type { InstallationRecord } from '../../installations'
+
+beforeEach(() => init('en'))
 
 const tools = {
   sendProgress: (): void => {},
@@ -306,6 +309,13 @@ describe('planPipReconciliation', () => {
   })
 })
 
+it('shows the required and free disk space in the active language', () => {
+  init('zh')
+  expect(new DiskSpaceError(8 * 1024 ** 3, 1024 ** 3).message).toContain(
+    '需要 8.0 GB，当前可用空间为 1.0 GB'
+  )
+})
+
 describe('amdOverlayCoherenceError', () => {
   let tmpDir: string
 
@@ -353,7 +363,7 @@ describe('amdOverlayCoherenceError', () => {
   it('flags an overlay for a package the target does not declare', () => {
     distInfo('amd_torchvision_device_gfx1100', '0.27.0+rocm7.14.0')
     expect(amdOverlayCoherenceError(tmpDir, { torch: '2.12.0+rocm7.14.0' })).toContain(
-      'declares no torchvision'
+      'does not include torchvision'
     )
   })
 
@@ -664,7 +674,7 @@ describe('applyTorchStackTransaction (bundle path, real fs)', () => {
     })
 
     expect(result.ok).toBe(false)
-    expect(result.message).toContain('the previous environment was restored')
+    expect(result.message).toContain('Desktop restored the previous Python environment')
 
     expect(fs.existsSync(path.join(venvSite, 'torch-2.1.0.dist-info'))).toBe(true)
     expect(fs.existsSync(path.join(venvSite, 'torch-2.9.9.dist-info'))).toBe(false)
@@ -686,6 +696,45 @@ describe('applyTorchStackTransaction (bundle path, real fs)', () => {
     })
 
     expect(fs.existsSync(stagingDir)).toBe(false)
+  })
+
+  it('reports a restored environment separately from a failed metadata reset in Chinese', async () => {
+    init('zh')
+    const sendProgress = vi.fn()
+    const result = await applyTorchStackTransaction(makeInstallation(), makePrepared(), {
+      sendProgress,
+      update: vi.fn().mockRejectedValue(new Error('EACCES {path}'))
+    })
+    expect(result.ok).toBe(false)
+    expect(result.message).toContain('已恢复之前的 Python 环境')
+    expect(result.message).toContain('PyTorch 验证失败。新环境中找不到 Python 可执行文件')
+    expect(result.message).toContain('无法重置 PyTorch 版本记录')
+    expect(result.message).toContain('EACCES {path}')
+    expect(sendProgress).toHaveBeenCalledWith('torch-swap', {
+      percent: 85,
+      status: '正在检查 PyTorch…'
+    })
+    expect(fs.readFileSync(path.join(venvSite, 'torch', 'old-payload.py'), 'utf-8')).toBe('old')
+  })
+
+  it('preserves both failures and the backup when rollback itself fails in Chinese', async () => {
+    init('zh')
+    const remove = fs.promises.rm
+    const spy = vi.spyOn(fs.promises, 'rm').mockImplementation(async (target, options) => {
+      if (target === venvDir) throw new Error('EBUSY .venv')
+      await remove(target, options)
+    })
+    try {
+      const result = await applyTorchStackTransaction(makeInstallation(), makePrepared(), tools)
+      expect(result.ok).toBe(false)
+      expect(result.message).toContain('无法恢复之前的 Python 环境')
+      expect(result.message).toContain('PyTorch 验证失败')
+      expect(result.message).toContain('EBUSY .venv')
+      expect(fs.existsSync(venvDir + '.torch-backup')).toBe(true)
+      expect(fs.existsSync(path.join(installPath, '.torch-stack-journal.json'))).toBe(true)
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('does not touch the venv when the signal is already aborted', async () => {

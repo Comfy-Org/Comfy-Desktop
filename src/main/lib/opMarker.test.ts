@@ -13,6 +13,7 @@ vi.mock('./telemetry', () => ({
   emit: vi.fn()
 }))
 
+import { init } from './i18n'
 import { hasTrackedChanges, readGitHead, rollbackComfySource } from './git'
 import * as telemetry from './telemetry'
 import {
@@ -33,6 +34,7 @@ const MARKER_NAME = '.comfyui-op-in-progress.json'
 let installPath: string
 
 beforeEach(() => {
+  init('en')
   installPath = fs.mkdtempSync(path.join(os.tmpdir(), 'opmarker-'))
   vi.clearAllMocks()
   mockedTrackedChanges.mockResolvedValue(false)
@@ -132,7 +134,7 @@ describe('recoverInterruptedComfyOp', () => {
     mockedTrackedChanges.mockResolvedValue(true)
 
     await expect(recoverInterruptedComfyOp(installPath)).rejects.toThrow(
-      'The last update did not finish. Run Update to repair.'
+      'The last update didn’t finish. Check for updates. If one is available, choose “Update now” to repair this build.'
     )
     expect(mockedRollback).not.toHaveBeenCalled()
     expect(readOpMarker(installPath)?.preHead).toBe('SAME')
@@ -150,7 +152,9 @@ describe('recoverInterruptedComfyOp', () => {
     await writeOpMarker(installPath, { op: 'update', preHead: 'SAME', startedAt: 1 })
     mockedReadGitHead.mockReturnValue('SAME')
     mockedTrackedChanges.mockResolvedValue(null)
-    await expect(recoverInterruptedComfyOp(installPath)).rejects.toThrow('Run Update to repair')
+    await expect(recoverInterruptedComfyOp(installPath)).rejects.toThrow(
+      'choose “Update now” to repair'
+    )
     expect(fs.existsSync(path.join(installPath, MARKER_NAME))).toBe(true)
   })
 
@@ -184,7 +188,7 @@ describe('recoverInterruptedComfyOp', () => {
     mockedRollback.mockResolvedValue(false)
 
     await expect(recoverInterruptedComfyOp(installPath)).rejects.toThrow(
-      'The last update did not finish. Run Update to repair.'
+      'The last update didn’t finish. Check for updates. If one is available, choose “Update now” to repair this build.'
     )
     const marker = readOpMarker(installPath)
     expect(marker).not.toBeNull()
@@ -208,7 +212,7 @@ describe('recoverInterruptedComfyOp', () => {
     mockedTrackedChanges.mockResolvedValue(true)
 
     await expect(recoverInterruptedComfyOp(installPath)).rejects.toThrow(
-      /Run Update to repair.*bb/s
+      /choose “Update now” to repair.*bb/s
     )
     expect(readOpMarker(installPath)?.preHead).toBe('OLD')
   })
@@ -219,11 +223,12 @@ describe('recoverInterruptedComfyOp', () => {
     mockedRollback.mockResolvedValue(false)
 
     await expect(recoverInterruptedComfyOp(installPath)).rejects.toThrow(
-      /could not roll ComfyUI source back to OLD after an interrupted restore/
+      /couldn’t roll back ComfyUI to commit OLD/
     )
   })
 
-  it('names the local backup branch in the failure message when one was recorded', async () => {
+  it('names the repair action and the exact local backup branch in Chinese', async () => {
+    init('zh')
     await writeOpMarker(installPath, {
       op: 'update',
       preHead: 'OLD',
@@ -234,7 +239,7 @@ describe('recoverInterruptedComfyOp', () => {
     mockedRollback.mockResolvedValue(false)
 
     await expect(recoverInterruptedComfyOp(installPath)).rejects.toThrow(
-      /backup_branch_2026-07-06_19_11_34/
+      /立即更新.*Git 分支“backup_branch_2026-07-06_19_11_34”/s
     )
     expect(readOpMarker(installPath)!.backupBranch).toBe('backup_branch_2026-07-06_19_11_34')
   })
@@ -249,7 +254,9 @@ describe('recoverInterruptedComfyOp', () => {
     mockedReadGitHead.mockReturnValue('NEW')
     mockedRollback.mockResolvedValue(false)
 
-    await expect(recoverInterruptedComfyOp(installPath)).rejects.toThrow('Run Update to repair')
+    await expect(recoverInterruptedComfyOp(installPath)).rejects.toThrow(
+      'choose “Update now” to repair'
+    )
     expect(readOpMarker(installPath)!.recoveryAttempts).toBe(6)
     expect(mockedEmit).toHaveBeenCalledWith('comfy.platform.recovery.failed', {
       op: 'update',
@@ -268,8 +275,13 @@ describe('recoverInterruptedComfyOp', () => {
     mockedReadGitHead.mockReturnValue('NEW')
     mockedRollback.mockResolvedValue(false)
 
-    const recovered = await recoverInterruptedComfyOp(installPath)
+    init('zh')
+    const output = vi.fn()
+    const recovered = await recoverInterruptedComfyOp(installPath, output)
     expect(recovered).toBe(true)
+    expect(output).toHaveBeenLastCalledWith(
+      expect.stringContaining('尝试了 3 次仍无法回退 ComfyUI')
+    )
     expect(fs.existsSync(path.join(installPath, MARKER_NAME))).toBe(false)
     expect(mockedEmit).toHaveBeenCalledWith('comfy.platform.recovery.failed', {
       op: 'restore',
