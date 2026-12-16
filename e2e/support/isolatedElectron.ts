@@ -24,6 +24,11 @@ export function isolatedElectronLaunch(
 
   delete env['ELECTRON_RENDERER_URL']
 
+  const issuer = env.COMFY_CLOUD_ISSUER
+  if (issuer?.startsWith('http://127.0.0.1:') && issuer === env.COMFY_BUILDER_BASE_URL) {
+    env.COMFY_DEPLOY_BASE_URL ||= issuer
+  }
+
   if (platform === 'win32') {
     env['APPDATA'] = path.join(homeDir, 'AppData', 'Roaming')
     env['LOCALAPPDATA'] = path.join(homeDir, 'AppData', 'Local')

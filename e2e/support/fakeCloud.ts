@@ -143,6 +143,7 @@ export class FakeCloud {
       this.members.push(claimsOf(req).workspace_id ?? '')
       return reply(res, 200, { members: [], pagination: { has_more: false } })
     }
+    if (url.pathname === '/v1/deployments') return reply(res, 200, { deployments: [] })
     if (url.pathname === '/v1/builds') {
       const claims = claimsOf(req)
       this.builds.push({
