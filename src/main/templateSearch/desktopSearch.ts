@@ -1,3 +1,4 @@
+import semver from 'semver'
 import type {
   AppCard,
   CatalogWorkflow,
@@ -224,6 +225,23 @@ async function defaultLoadWorkflows(
   }
 }
 
+export function effectiveComfyUIVersion(localBuilds: readonly InstallationRecord[]): string | null {
+  let highest: string | null = null
+  for (const build of localBuilds) {
+    const version = coreSemver(build)
+    if (version === null) {
+      if (build.status === 'installing' || build.status === 'updating') {
+        return null
+      }
+      continue
+    }
+    if (highest === null || semver.gt(version, highest)) {
+      highest = version
+    }
+  }
+  return highest
+}
+
 export function createDesktopSearch({
   process,
   isLocalInstallation,
@@ -287,20 +305,17 @@ export function createDesktopSearch({
   ): Promise<{ buildTemplates: BuildTemplates | null; comfyuiVersion: string | null }> {
     const builds = await listInstallations().catch(() => [] as InstallationRecord[])
     const localBuilds = builds.filter((b) => isLocalInstallation(b))
+    const comfyuiVersion = effectiveComfyUIVersion(localBuilds)
     if (installationId) {
       const selected = localBuilds.find((b) => b.id === installationId)
-      if (!selected) return { buildTemplates: null, comfyuiVersion: null }
       return {
-        buildTemplates: await templatesFor(selected),
-        comfyuiVersion: coreSemver(selected)
+        buildTemplates: selected ? await templatesFor(selected) : null,
+        comfyuiVersion
       }
     }
-    const recent = [...localBuilds].sort(
-      (a, b) => (b.lastLaunchedAt ?? 0) - (a.lastLaunchedAt ?? 0)
-    )[0]
     return {
       buildTemplates: null,
-      comfyuiVersion: recent ? coreSemver(recent) : null
+      comfyuiVersion
     }
   }
 

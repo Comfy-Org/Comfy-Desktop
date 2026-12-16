@@ -21,7 +21,7 @@ import {
   isWorkflowSearchHit
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
-import { createDesktopSearch } from './desktopSearch'
+import { createDesktopSearch, effectiveComfyUIVersion } from './desktopSearch'
 import type { SearchHostEnvironment } from './hostEnvironment'
 import { parseSearchReply, searchRequest, type CatalogResolutionContext } from './searchApi'
 
@@ -884,5 +884,63 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     if (lexWorkflows.kind === 'result') {
       expect(lexWorkflows.result.results.map((r) => r.id)).toEqual([plainWf.templateName])
     }
+  })
+
+  it('picks the highest semver across all local builds and returns null while a build is installing without a resolved version', () => {
+    const base = {
+      name: 'Local',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      installPath: '/builds/local',
+      sourceId: 'standalone'
+    }
+
+    expect(effectiveComfyUIVersion([])).toBeNull()
+    expect(
+      effectiveComfyUIVersion([
+        {
+          ...base,
+          id: 'old-launched',
+          lastLaunchedAt: 2000,
+          comfyVersion: { commit: 'aaaa111', baseTag: 'v0.42.1' }
+        },
+        {
+          ...base,
+          id: 'new-installing',
+          status: 'installing',
+          version: 'v0.49.1'
+        }
+      ])
+    ).toBe('0.49.1')
+
+    expect(
+      effectiveComfyUIVersion([
+        {
+          ...base,
+          id: 'old-launched',
+          lastLaunchedAt: 2000,
+          comfyVersion: { commit: 'aaaa111', baseTag: 'v0.42.1' }
+        },
+        {
+          ...base,
+          id: 'unversioned-installing',
+          status: 'installing'
+        }
+      ])
+    ).toBeNull()
+
+    expect(
+      effectiveComfyUIVersion([
+        {
+          ...base,
+          id: 'old-launched',
+          comfyVersion: { commit: 'aaaa111', baseTag: 'v0.42.1' }
+        },
+        {
+          ...base,
+          id: 'unversioned-updating',
+          status: 'updating'
+        }
+      ])
+    ).toBeNull()
   })
 })
