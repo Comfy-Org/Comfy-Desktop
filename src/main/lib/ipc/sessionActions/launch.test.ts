@@ -5833,6 +5833,108 @@ describe('prior ComfyUI process handling at launch', () => {
     blocked: null
   }
 
+  describe('ComfyUI failure hardware', () => {
+    const probe = vi.fn(async () => ({ gpu_model: 'NVIDIA GeForce RTX 5090', gpu_tier: 'high' }))
+
+    beforeEach(() => {
+      vi.spyOn(settingsModule, 'telemetryConsent').mockReturnValue(true)
+      setHardwareProbe(probe.mockClear())
+    })
+
+    afterEach(() => setHardwareProbe(null))
+
+    it.each([false, true])(
+      'reports the selected device on the execution error and crash (skipPortWait=%s)',
+      async (skipPortWait) => {
+        launchHarness.launchCommand = { ...launchHarness.launchCommand!, skipPortWait }
+        expect((await handleLaunch(ctxFor('gpu-crash'))).ok).toBe(true)
+        const child = children[0]!
+        child.stderr.emit(
+          'data',
+          Buffer.from(
+            '[INFO] Total VRAM 16380 MB, total RAM 65536 MB\n' +
+              '[INFO] Device: cuda:1 NVIDIA RTX 4080 : native\n' +
+              '[INFO] Device: cuda:0 NVIDIA RTX 5090 : native\n' +
+              'Traceback (most recent call last):\nRuntimeError: out of memory\n\nnext line\n'
+          )
+        )
+        const gpu = {
+          device_type: 'cuda',
+          device_index: 1,
+          device_count: 2,
+          gpu_model: 'NVIDIA RTX 4080',
+          vram_mb: 16380,
+          vram_gb: 16
+        }
+        for (const name of [
+          'comfy.platform.comfyui.accelerator_detected',
+          'comfy.platform.execution.error'
+        ]) {
+          expect(eventsNamed(name)).toEqual([expect.objectContaining(gpu)])
+        }
+        child.emit('close', 1, null)
+        await vi.waitFor(() =>
+          expect(eventsNamed('comfy.platform.comfyui.exited')).toEqual([
+            expect.objectContaining({ ...gpu, crashed: true })
+          ])
+        )
+        expect(probe).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    it('leaves normal exits unchanged', async () => {
+      expect((await handleLaunch(ctxFor('gpu-clean-exit'))).ok).toBe(true)
+      const child = children[0]!
+      child.stdout.emit('data', Buffer.from('Device: cuda:0 NVIDIA RTX 4080\n'))
+      child.emit('close', 0, null)
+      await vi.waitFor(() => expect(eventsNamed('comfy.platform.comfyui.exited')).toHaveLength(1))
+      const [exit] = eventsNamed('comfy.platform.comfyui.exited')
+      expect(exit).toMatchObject({ crashed: false })
+      expect(exit).not.toHaveProperty('gpu_model')
+      expect(exit).not.toHaveProperty('system_gpu_model')
+    })
+
+    it('uses the final device line on boot failure even without a trailing newline', async () => {
+      launchHarness.waitForPort = async () => {
+        children[0]!.stdout.emit(
+          'data',
+          Buffer.from('Device: xpu:0 Intel(R) Arc(TM) A770 Graphics')
+        )
+        throw new Error('boot timed out')
+      }
+      expect((await handleLaunch(ctxFor('gpu-boot-failed'))).ok).toBe(false)
+      expect(eventsNamed('comfy.platform.comfyui.boot_failed')).toEqual([
+        expect.objectContaining({ device_type: 'xpu', gpu_model: 'Intel(R) Arc(TM) A770 Graphics' })
+      ])
+    })
+
+    it('keeps a pending traceback with its own GPU when a retry fails before device selection', async () => {
+      launchHarness.waitForPort = async () => {
+        if (children.length > 1) throw new Error('boot timed out')
+        const first = children[0]!
+        first.stderr.emit(
+          'data',
+          Buffer.from(
+            'Device: cuda:1 NVIDIA RTX 4080\n' +
+              'Traceback (most recent call last):\nOSError: [Errno 98] Address already in use\n'
+          )
+        )
+        first.emit('close', 1, null)
+        return new Promise<void>(() => {})
+      }
+      expect((await handleLaunch(ctxFor('gpu-retry'))).ok).toBe(false)
+      expect(children).toHaveLength(2)
+      expect(eventsNamed('comfy.platform.execution.error')).toEqual([
+        expect.objectContaining({ gpu_model: 'NVIDIA RTX 4080' })
+      ])
+      const [failed] = eventsNamed('comfy.platform.comfyui.boot_failed')
+      expect(failed).toMatchObject({ system_gpu_model: 'NVIDIA GeForce RTX 5090' })
+      expect(failed).not.toHaveProperty('gpu_model')
+      expect(failed).not.toHaveProperty('device_type')
+      expect(probe).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('records every spawn under the session key, joined to the boot id', async () => {
     const res = await handleLaunch(ctxFor('prior-records'))
 
