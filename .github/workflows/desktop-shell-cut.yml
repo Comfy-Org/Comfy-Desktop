@@ -125,6 +125,13 @@ jobs:
           flag=$(jq -er 'if .devDependencies["@comfyorg/shell-ui"] then "--save-dev" elif .dependencies["@comfyorg/shell-ui"] then "--save-prod" else error("missing shell-ui dependency") end' package.json)
           current=$(jq -er '.devDependencies["@comfyorg/shell-ui"] // .dependencies["@comfyorg/shell-ui"]' package.json)
           if [[ "$current" != "$VERSION" ]]; then
+            if [[ "$VERSION" != *.0 ]]; then
+              desktop=$(jq -er '.version' package.json)
+              if [[ ! "$desktop" =~ ^"${BRANCH#release/}-rc."[1-9][0-9]*$ ]]; then
+                echo "::error::$BRANCH is not testing an RC. Shell UI $VERSION was not pinned. Select an active release for the fix."
+                exit 1
+              fi
+            fi
             jq -en --arg current "$current" --arg target "$VERSION" '
               def parts: split(".") | map(tonumber);
               ($current | parts) as $from | ($target | parts) as $to |
