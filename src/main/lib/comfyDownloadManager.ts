@@ -887,7 +887,7 @@ function joinModelJob(
     opts.source,
     onProgress ? () => existing.progressSubscribers?.delete(onProgress) : undefined
   )
-  if (existing.suspended) resumeModelDownload(existing.id)
+  if (existing.suspended) resumeModelJob(existing, 'automatic')
   return {
     id: existing.id,
     url: existing.url,
@@ -2087,7 +2087,7 @@ export function attachSessionDownloadHandler(sess: Electron.Session): void {
 function suspendModelJob(pending: PendingDownload, reason: 'user' | 'lease'): boolean {
   if (pending.cancelling) return false
   pending.resumeOnWake = false
-  pending.pausedByUser = reason === 'user'
+  if (reason === 'user') pending.pausedByUser = true
   if (pending.suspended) return true
   pending.suspended = true
   if (pending.transport) {
@@ -2113,26 +2113,28 @@ export function pauseModelDownload(ref: string): boolean {
   return true
 }
 
+function resumeModelJob(pending: PendingDownload, reason: 'user' | 'automatic'): boolean {
+  if (pending.cancelling) return false
+  pending.resumeOnWake = false
+  if (quittingModelDownloads || isQuitInProgress()) return false
+  if (reason === 'user') pending.pausedByUser = false
+  if (pending.suspended) {
+    pending.suspended = false
+    clearTimeout(pending.spacePauseTimer)
+    reportProgress({
+      ...withoutSpeed(pending.lastProgress),
+      needsDiskSpace: undefined,
+      status: 'downloading'
+    })
+    if (!pending.starting) void runModelTransport(pending)
+  }
+  return true
+}
+
 export function resumeModelDownload(ref: string): boolean {
   const pending = findActiveByRef(ref)
   if (!pending) return false
-  if (pending.kind === 'model') {
-    if (pending.cancelling) return false
-    pending.resumeOnWake = false
-    if (quittingModelDownloads || isQuitInProgress()) return false
-    if (pending.suspended) {
-      pending.suspended = false
-      pending.pausedByUser = false
-      clearTimeout(pending.spacePauseTimer)
-      reportProgress({
-        ...withoutSpeed(pending.lastProgress),
-        needsDiskSpace: undefined,
-        status: 'downloading'
-      })
-      if (!pending.starting) void runModelTransport(pending)
-    }
-    return true
-  }
+  if (pending.kind === 'model') return resumeModelJob(pending, 'user')
   if (pending.item && pending.item.isPaused()) {
     pending.item.resume()
     pending.speed.reset()
@@ -2757,7 +2759,7 @@ export async function resumeModelDownloadsAfterWake(): Promise<void> {
   for (const pending of [...pendingDownloads.values()]) {
     if (pending.kind !== 'model' || !pending.resumeOnWake) continue
     pending.resumeOnWake = false
-    if (pending.suspended) resumeModelDownload(pending.id)
+    if (pending.suspended) resumeModelJob(pending, 'automatic')
   }
 }
 

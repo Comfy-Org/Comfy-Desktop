@@ -290,6 +290,34 @@ describe('empty app downloads', () => {
     expect(requests).toHaveLength(5)
   })
 
+  it('keeps a user pause through an app rejoin and wake until the user resumes', async () => {
+    const { mod } = await loadSession()
+    const model = appModel('manual.safetensors')
+    const job = await mod.startManagedModelJob(model)
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    expect(mod.pauseModelDownload(job.id)).toBe(true)
+    job.release('pause')
+    await flush()
+
+    const joined = await mod.startManagedModelJob(model)
+    expect(joined.id).toBe(job.id)
+    await vi.waitFor(() => expect(requests).toHaveLength(2))
+    mod.suspendActiveModelDownloadsForSleep()
+    await mod.resumeModelDownloadsAfterWake()
+    await vi.waitFor(() => expect(requests).toHaveLength(3))
+    joined.release('pause')
+    await flush()
+    expect(mod.getDownloadsTrayState().active).toMatchObject([{ id: job.id, status: 'paused' }])
+
+    const rejoined = await mod.startManagedModelJob(model)
+    expect(rejoined.id).toBe(job.id)
+    await vi.waitFor(() => expect(requests).toHaveLength(4))
+    expect(mod.resumeModelDownload(job.id)).toBe(true)
+    rejoined.release('pause')
+    await vi.waitFor(() => expect(mod.getDownloadsTrayState().active).toHaveLength(0))
+    await expect(job.completion).resolves.toEqual({ status: 'cancelled' })
+  })
+
   it('restores a user pause received while the last app request is closing', async () => {
     const { mod } = await loadSession()
     const job = await mod.startManagedModelJob(appModel('manual.safetensors'))
