@@ -327,6 +327,7 @@ interface RetryParams {
   validateUrl?: DownloadUrlCheck
   destinationBaseDir?: string
   modelSource?: ModelDownloadSource
+  verifyAfterStall?: boolean
   appId?: string | null
   existingFilePolicy?: 'deduplicate' | 'skip'
   templateInput?: ComfyTemplateInputReference
@@ -701,6 +702,7 @@ export interface ModelJobOptions {
   source?: ModelDownloadSource
   appId?: string | null
   isRetry?: boolean
+  verifyAfterStall?: boolean
   onProgress?: (receivedBytes: number, totalBytes: number) => void
 }
 
@@ -1022,7 +1024,7 @@ async function runModelTransport(pending: PendingDownload, reason?: 'stall-retry
     sessionName: downloadSessionName(pending.explicitSession),
     expectedSize: pending.expectedSize,
     sha256: pending.sha256,
-    retryAfterStall: reason === 'stall-retry',
+    retryAfterStall: retryParamsById.get(pending.id)?.verifyAfterStall === true,
     ...(pending.validateUrl ? { validateUrl: pending.validateUrl } : {}),
     onProgress: ({ receivedBytes, totalBytes }) => {
       if (gen !== pending.attemptGen) return
@@ -1048,6 +1050,10 @@ async function runModelTransport(pending: PendingDownload, reason?: 'stall-retry
   ensureSpeedTicker()
 
   const outcome = await transport.done
+  if (outcome.outcome === 'error' && outcome.stalled) {
+    const params = retryParamsById.get(pending.id)
+    if (params?.modelSource === 'app') params.verifyAfterStall = true
+  }
   if (pending.transport === transport) pending.transport = null
   if (gen !== pending.attemptGen) return
   const base = {
@@ -1160,6 +1166,7 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
     validateUrl: opts.validateUrl,
     destinationBaseDir: opts.destinationBaseDir,
     modelSource: opts.source,
+    verifyAfterStall: opts.verifyAfterStall,
     appId: opts.appId
   })
 
@@ -2213,6 +2220,7 @@ export function retryDownload(ref: string): boolean {
       validateUrl: params.validateUrl,
       destinationBaseDir: params.destinationBaseDir,
       source: params.modelSource,
+      verifyAfterStall: params.verifyAfterStall,
       appId: params.appId,
       isRetry: true
     })

@@ -284,6 +284,7 @@ describe('app model downloads', () => {
     expect(mod.retryDownload(job.id)).toBe(true)
     await waitForTransfers(count + 1)
     expect(transfers[count]!.opts.url).toBe(job.url)
+    expect(transfers[count]!.opts.retryAfterStall).toBe(true)
     transfers[count]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
     await flush()
   })
@@ -330,6 +331,35 @@ describe('app model downloads', () => {
     expect(activeRows().find((row) => row.id === job.id)?.status).toBe('paused')
     expect(mod.resumeModelDownload(job.id)).toBe(true)
     await waitForTransfers(before + 1)
+    expect(transfers[before]!.opts.retryAfterStall).toBe(true)
+    transfers[before]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+  })
+
+  it('keeps post-stall verification when a transfer stalls during sleep', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.pause.mockReturnValue(false)
+    mod.suspendActiveModelDownloadsForSleep()
+    first.resolve(stall)
+    await flush()
+    expect(transfers).toHaveLength(before)
+    await mod.resumeModelDownloadsAfterWake()
+    await waitForTransfers(before + 1)
+    expect(transfers[before]!.opts.retryAfterStall).toBe(true)
+    transfers[before]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+  })
+
+  it('keeps post-stall verification when Resume races stream shutdown', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.pause.mockReturnValue(false)
+    expect(mod.pauseModelDownload(job.id)).toBe(true)
+    expect(mod.resumeModelDownload(job.id)).toBe(true)
+    first.resolve(stall)
+    await waitForTransfers(before + 1)
+    expect(transfers[before]!.opts.retryAfterStall).toBe(true)
     transfers[before]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
     await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
   })
@@ -356,6 +386,7 @@ describe('app model downloads', () => {
 
     expect(mod.resumeModelDownload(job.id)).toBe(true)
     await waitForTransfers(before + 1)
+    expect(transfers[before]!.opts.retryAfterStall).toBe(true)
     transfers[before]!.resolve(stall)
     await waitForTransfers(before + 2)
     const retry = transfers[before + 1]!
