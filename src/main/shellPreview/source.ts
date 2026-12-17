@@ -159,7 +159,8 @@ export async function selectShellPreview(
     staged = await unpackShellPreview(
       await readBundle(bundleResponse),
       version,
-      path.join(cacheDir(), 'shell-ui-preview')
+      path.join(cacheDir(), 'shell-ui-preview'),
+      signal
     )
     if (!stillCurrent()) return 'unavailable'
 

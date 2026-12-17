@@ -1,7 +1,8 @@
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { c } from 'tar'
+import { gzipSync, gunzipSync } from 'node:zlib'
+import { c, Header } from 'tar'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { unpackShellPreview } from './bundle'
 
@@ -49,6 +50,18 @@ describe('installed Desktop Shell UI preview', () => {
     await expect(
       unpackShellPreview(await previewArchive([], name, directory), version, root)
     ).rejects.toThrow('Invalid Shell UI preview files')
+  })
+
+  it('counts metadata records toward the archive entry limit', async () => {
+    const record = Buffer.alloc(1024)
+    new Header({ path: 'pax', type: 'GlobalExtendedHeader', size: 11 }).encode(record)
+    record.write('11 uid=100\n', 512)
+    const tar = gunzipSync(await previewArchive())
+    const archive = gzipSync(Buffer.concat([...Array<Buffer>(20_000).fill(record), tar]))
+    await expect(unpackShellPreview(archive, version, root)).rejects.toThrow(
+      'Invalid Shell UI preview files'
+    )
+    expect((await readdir(root)).some((name) => name.startsWith('renderer-'))).toBe(false)
   })
 
   it('rejects corrupt gzip data and cleans up the renderer', async () => {

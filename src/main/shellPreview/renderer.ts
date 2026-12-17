@@ -31,6 +31,9 @@ export function loadShellRenderer(
   if (contents.isDestroyed()) return Promise.resolve()
   if (!views.has(contents)) {
     contents.once('destroyed', () => views.delete(contents))
+    contents.on('will-prevent-unload', (event) => {
+      if (previewViews.has(contents)) event.preventDefault()
+    })
     contents.on('render-process-gone', () => {
       if (preview) void preview.fallback().catch(() => {})
     })
@@ -52,6 +55,9 @@ export function loadShellRenderer(
         await selected.fallback()
         return
       }
-      if (!selected) throw error
+      if (!selected) {
+        if (!preview && previewViews.has(contents) && !contents.isDestroyed()) contents.close()
+        throw error
+      }
     })
 }

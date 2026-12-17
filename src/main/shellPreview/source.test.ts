@@ -118,7 +118,8 @@ describe('installed shell UI source selection', () => {
     expect(fixtures.unpack).toHaveBeenCalledWith(
       Buffer.from('preview-archive'),
       '1.2.6',
-      '/fixture/cache/shell-ui-preview'
+      '/fixture/cache/shell-ui-preview',
+      expect.any(AbortSignal)
     )
     expect(await selectShellPreview('bundled')).toBe('ready')
     expect(await shellPreviewStatus()).toEqual({ source: 'bundled' })
