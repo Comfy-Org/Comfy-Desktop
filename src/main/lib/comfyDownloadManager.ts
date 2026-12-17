@@ -2201,7 +2201,7 @@ export function retryDownload(ref: string): boolean {
       }
     )
   } else {
-    void startManagedModelJob({
+    const retry = startManagedModelJob({
       url: params.url,
       filename: params.filename,
       directory: params.directory ?? '',
@@ -2216,6 +2216,17 @@ export function retryDownload(ref: string): boolean {
       appId: params.appId,
       isRetry: true
     })
+    const { installationId } = params
+    if (params.modelSource === 'app' && installationId) {
+      void retry
+        .then((job) => job.completion)
+        .then((outcome) => {
+          if (outcome.status === 'completed') {
+            downloadEvents.emit('app-model-retry-completed', installationId)
+          }
+        })
+        .catch((err) => console.error('App model retry failed:', err))
+    }
   }
   return true
 }

@@ -221,6 +221,7 @@ import {
 } from './host/detach'
 import { closeBuildWindow } from './host/closeBuildWindow'
 import {
+  refreshModelListsIn,
   setCloudDeploymentWindowOpener,
   type CloudDeploymentWindowRequest
 } from './apps/openInComfy'
@@ -1796,6 +1797,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     updater.register()
     updater.onUpdateStateChanged(_broadcastAppUpdateStateToTitleBars)
     downloadEvents.on('tray-state-changed', _broadcastDownloadsToTitleBars)
+    downloadEvents.on('app-model-retry-completed', (installationId: string) => {
+      void refreshModelListsIn(installationId).catch(() => false)
+    })
     const updateSplash = updater.hasPendingStartupUpdate() ? showUpdateInstallSplash() : undefined
     let updateInstallQuitStarted = false
     const onUpdateInstallQuit = (): void => {

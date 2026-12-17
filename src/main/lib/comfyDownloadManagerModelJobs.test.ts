@@ -288,6 +288,37 @@ describe('app model downloads', () => {
     await flush()
   })
 
+  it('requests a model list refresh only after Try again succeeds for an app model', async () => {
+    const refresh = vi.fn()
+    mod.downloadEvents.on('app-model-retry-completed', refresh)
+    try {
+      for (const [source, outcome] of [
+        ['template', 'completed'],
+        ['app', 'error'],
+        ['app', 'cancelled'],
+        ['app', 'completed']
+      ] as const) {
+        const { job, first } = await start(source, 'original-build')
+        first.resolve({ outcome: 'error', error: 'HTTP 503' })
+        await job.completion
+        const before = transfers.length
+        expect(mod.retryDownload(job.id)).toBe(true)
+        await waitForTransfers(before + 1)
+        expect(refresh).not.toHaveBeenCalled()
+        transfers[before]!.resolve(
+          outcome === 'completed'
+            ? { outcome, savePath: job.savePath, finalBytes: 10 }
+            : { outcome, error: 'HTTP 503' }
+        )
+        await flush()
+      }
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(refresh).toHaveBeenCalledWith('original-build')
+    } finally {
+      mod.downloadEvents.off('app-model-retry-completed', refresh)
+    }
+  })
+
   it('waits for Resume when paused while a stalled request is closing', async () => {
     const { job, first } = await start()
     const before = transfers.length
