@@ -180,6 +180,20 @@ describe('terminal manager', () => {
     expect(opts?.cwd).toBe('/installs/inst-a')
   })
 
+  it('stops sending terminal output when a subscribed view switches to a preview', async () => {
+    const { changeShellRenderer, loadShellRenderer } = await import('../shellPreview/renderer')
+    const wc = Object.assign(makeWebContents(), {
+      on: vi.fn(),
+      loadFile: vi.fn().mockResolvedValue(undefined)
+    })
+    await loadShellRenderer(asWc(wc), 'panel')
+    await subscribeTerminal('inst-a', asWc(wc))
+    await changeShellRenderer('/preview', async () => {})
+    ptyAt(0).emitData('private')
+    await changeShellRenderer(undefined)
+    expect(wc.sent).toEqual([])
+  })
+
   it('streams output to subscribers and retains scrollback', async () => {
     const wc = makeWebContents()
     await subscribeTerminal('inst-a', asWc(wc))

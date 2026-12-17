@@ -730,6 +730,7 @@ function ensureTitlePopup(parent: BrowserWindow): TitlePopupEntry {
     onDestroyed: () => {
       const cur = titlePopupsByParent.get(parent.id)
       if (cur && cur.view === view) {
+        view.hide()
         titlePopupsByParent.delete(parent.id)
       }
       titlePopupsByWebContents.delete(view.popupWebContentsId)

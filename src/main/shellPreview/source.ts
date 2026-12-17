@@ -12,13 +12,7 @@ import { MAX_PREVIEW_BYTES, unpackShellPreview } from './bundle'
 import type { ShellPreview } from './bundle'
 import { changeShellRenderer } from './renderer'
 
-declare const __DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY__: string
-
-const publicKey =
-  typeof __DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY__ === 'string'
-    ? __DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY__
-    : ''
-const preference = 'desktopShellUiPreviewOwner'
+const preference = 'desktopShellUiUnsignedPreviewOwner'
 
 let active: ShellPreview | undefined
 let pending: { controller: AbortController; subject: string; generation: number } | undefined
@@ -111,7 +105,7 @@ export async function shellPreviewStatus(): Promise<{
   source: 'bundled' | 'main'
   commit?: string
 } | null> {
-  if (!app.isPackaged || !publicKey) return null
+  if (!app.isPackaged) return null
   const token = await getCloudSession().getGrantAccessToken()
   if (
     !token ||
@@ -164,9 +158,9 @@ export async function selectShellPreview(
     if (!bundleResponse.ok) return 'unavailable'
     staged = await unpackShellPreview(
       await readBundle(bundleResponse),
-      publicKey,
       version,
-      path.join(cacheDir(), 'shell-ui-preview')
+      path.join(cacheDir(), 'shell-ui-preview'),
+      signal
     )
     if (!stillCurrent()) return 'unavailable'
 
@@ -211,7 +205,7 @@ export function initializeShellPreview(): void {
   cloudAuthEvents.on('changed', reconcilePreview)
   app.once('will-quit', () => discard(active))
   const rememberedOwner = settings.get(preference)
-  if (publicKey && rememberedOwner && rememberedOwner === getCloudSession().currentSubject()) {
+  if (rememberedOwner && rememberedOwner === getCloudSession().currentSubject()) {
     void selectShellPreview('main').catch(() => {})
   }
 }
