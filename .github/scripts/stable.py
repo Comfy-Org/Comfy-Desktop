@@ -65,6 +65,29 @@ def candidate(sha):
     return version, f"release/{version}", f"automation/stable/v{rc}", json.dumps(package, indent=2, ensure_ascii=False)
 
 
+def release_pr():
+    number = env.get("PR_NUMBER", "")
+    if number and not re.fullmatch("[1-9][0-9]*", number):
+        raise ValueError("Expected a positive PR number")
+    match = re.fullmatch(f"v({version_pattern})-rc[.][1-9][0-9]*", env["GITHUB_REF_NAME"])
+    sha = env["GITHUB_SHA"]
+    if not match or not prepared(match[1], sha):
+        return number
+
+    base = f"release/{match[1]}"
+    if number:
+        pulls = [api(f"pulls/{number}")]
+    else:
+        path = f"repos/{env['GITHUB_REPOSITORY']}/commits/{sha}/pulls"
+        pages = json.loads(run("gh", "api", "--paginate", "--slurp", path))
+        pulls = [pr for page in pages for pr in page]
+    matches = [pr["number"] for pr in pulls if pr["merged_at"] and pr["merge_commit_sha"] == sha
+               and pr["base"]["ref"] == base]
+    if len(matches) != 1:
+        raise ValueError(f"Expected one PR merged into {base} at {sha}. Check the tag or specify pr_number.")
+    return str(matches[0])
+
+
 def route():
     tag = env["GITHUB_REF_NAME"]
     if "-rc." in tag:
@@ -203,7 +226,7 @@ def distribute():
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "route":
-        print(route())
+    if sys.argv[1] in ("route", "release-pr"):
+        print(release_pr() if sys.argv[1] == "release-pr" else route())
         sys.exit()
     {"verify": verify_tag, "release": verify_release, "propose": propose, "distribute": distribute}[sys.argv[1]]()
