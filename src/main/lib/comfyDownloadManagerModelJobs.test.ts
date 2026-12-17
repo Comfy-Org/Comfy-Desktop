@@ -1817,6 +1817,37 @@ describe('destination-keyed retry (issue #1322)', () => {
     mod._test_resetModelDownloadsInit()
   })
 
+  it('keeps a failed model in the tray while another install downloads the same file', async () => {
+    const filename = uniqueName()
+    const opts = {
+      url: `https://models.example/${filename}`,
+      filename,
+      directory: 'embeddings',
+      source: 'app' as const
+    }
+    const before = transfers.length
+    const first = await mod.startManagedModelJob(opts)
+    await waitForTransfers(before + 1)
+    transfers[before]!.resolve({ outcome: 'error', error: 'HTTP 403' })
+    await expect(first.completion).resolves.toMatchObject({ status: 'error' })
+
+    const second = await mod.startManagedModelJob({
+      ...opts,
+      destinationBaseDir: path.join(getModelsBaseDir(), 'other')
+    })
+    await waitForTransfers(before + 2)
+    const failure = expect.objectContaining({ id: first.id, status: 'error' })
+    expect(mod.getDownloadsTrayState().recent).toContainEqual(failure)
+    transfers[before + 1]!.resolve({ outcome: 'completed', savePath: second.savePath })
+    await second.completion
+    expect(mod.getDownloadsTrayState().recent).toContainEqual(failure)
+    expect(mod.retryDownload(first.id)).toBe(true)
+    await waitForTransfers(before + 3)
+    expect(transfers[before + 2]!.opts.finalPath).toBe(first.savePath)
+    transfers[before + 2]!.resolve({ outcome: 'completed', savePath: first.savePath })
+    await flush()
+  })
+
   it('refuses a retry while another job owns the same canonical destination', async () => {
     const name = uniqueName()
     const url = `https://host.example/${name}`
@@ -1829,6 +1860,8 @@ describe('destination-keyed retry (issue #1322)', () => {
 
     const h2 = await mod.startManagedModelJob({ url, filename: name, directory: 'checkpoints' })
     await waitForTransfers(before + 2)
+    expect(mod.getDownloadsTrayState().recent.some((row) => row.id === h1.id)).toBe(false)
+    expect(mod.getAllDownloads().some((row) => row.id === h1.id)).toBe(true)
     expect(mod.retryDownload(h1.id)).toBe(false)
 
     expect(mod.cancelModelDownload(h2.id)).toBe(true)

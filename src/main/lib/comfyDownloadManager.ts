@@ -366,14 +366,22 @@ function isAppModel(row: DownloadProgress): boolean {
   return row.id !== undefined && retryParamsById.get(row.id)?.modelSource === 'app'
 }
 
+function modelDestination(row: DownloadProgress): string | undefined {
+  const params = row.id ? retryParamsById.get(row.id) : undefined
+  if (params?.kind !== 'model') return undefined
+  const savePath = row.savePath ?? params.savePath
+  return savePath ? canonicalDestKey(savePath) : undefined
+}
+
 function pushRecent(progress: DownloadProgress): void {
-  const idx = recentDownloads.findIndex(
-    (d) =>
-      d.id === progress.id ||
-      (progress.url !== '' &&
-        d.url === progress.url &&
-        (d.directory ?? '') === (progress.directory ?? ''))
-  )
+  const destination = modelDestination(progress)
+  const idx = recentDownloads.findIndex((row) => {
+    if (row.id === progress.id) return true
+    if (!progress.url || row.url !== progress.url) return false
+    const previous = modelDestination(row)
+    if (destination || previous) return destination === previous
+    return (row.directory ?? '') === (progress.directory ?? '')
+  })
   if (idx >= 0) {
     const [replaced] = recentDownloads.splice(idx, 1)
     if (replaced && replaced.id !== undefined && replaced.id !== progress.id) {
@@ -394,13 +402,16 @@ function pushRecent(progress: DownloadProgress): void {
 
 export function getDownloadsTrayState(): DownloadsTrayState {
   const active: DownloadProgress[] = []
-  const recent: DownloadProgress[] = recentDownloads.slice()
   for (const pending of pendingDownloads.values()) {
-    const s = pending.lastProgress.status
-    if (s === 'pending' || s === 'downloading' || s === 'paused') {
-      active.push(pending.lastProgress)
-    }
+    if (isLiveStatus(pending.lastProgress.status)) active.push(pending.lastProgress)
   }
+  const recent = recentDownloads.filter((row) => {
+    if (row.status !== 'error') return true
+    const destination = modelDestination(row)
+    if (!destination) return true
+    const owner = modelJobIdByDest.get(destination)
+    return !owner || !active.some((job) => job.id === owner && job.url === row.url)
+  })
   return { active, recent }
 }
 

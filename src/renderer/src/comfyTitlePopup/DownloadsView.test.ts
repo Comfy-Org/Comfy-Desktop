@@ -377,21 +377,18 @@ describe('comfyTitlePopup/DownloadsView', () => {
       status: 'completed' as const,
       createdAt: i + 2
     }))
-    const state = { active: [], recent: [model, ...videos] }
+    const other = { ...model, id: 'other', status: 'downloading' as const, createdAt: 12 }
+    const state = { active: [other], recent: [model, ...videos] }
     const wrapper = mount(DownloadsView, { props: { state } })
     const rows = wrapper.findAll('.downloads-item')
     expect(rows[0]!.text()).toContain(model.filename)
-    expect(rows[1]!.text()).toContain('9.mp4')
+    expect(rows).toHaveLength(videos.length + 2)
+    expect(rows[1]!.text()).toContain(other.filename)
+    expect(rows[2]!.text()).toContain('9.mp4')
     await rows[0]!.get('.downloads-item-retry').trigger('click')
     expect(bridgeState.downloadsActions).toEqual([
       { action: 'retry', ref: model.id, url: model.url }
     ])
-
-    const retry = { ...model, id: 'retry', status: 'downloading' as const, createdAt: 12 }
-    await wrapper.setProps({ state: { ...state, active: [retry] } })
-    expect(wrapper.get('.downloads-item').text()).toContain(model.filename)
-    expect(wrapper.find('.downloads-item-retry').exists()).toBe(false)
-    expect(wrapper.findAll('.downloads-item')).toHaveLength(videos.length + 1)
   })
 
   it('leaves Pause off a download the manager cannot pause', async () => {

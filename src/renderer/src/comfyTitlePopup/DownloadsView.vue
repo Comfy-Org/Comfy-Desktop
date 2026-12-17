@@ -65,14 +65,8 @@ function isCompletedImage(download: DownloadEntry): boolean {
 
 const orderedEntries = computed<DownloadEntry[]>(() => {
   const { active, recent } = props.state
-  const visible = recent.filter(
-    (row) =>
-      row.status !== 'error' ||
-      !row.directory ||
-      !active.some((job) => job.url === row.url && job.directory === row.directory)
-  )
-  const failure = visible.findLast((row) => row.status === 'error' && row.directory)
-  return [...active, ...visible].sort(
+  const failure = recent.findLast((row) => row.status === 'error' && row.directory)
+  return [...active, ...recent].sort(
     (a, b) =>
       Number(b === failure) - Number(a === failure) || (b.createdAt ?? 0) - (a.createdAt ?? 0)
   )
