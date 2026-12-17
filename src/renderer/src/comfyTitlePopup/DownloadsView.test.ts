@@ -359,7 +359,7 @@ describe('comfyTitlePopup/DownloadsView', () => {
     expect(wrapper.get('.is-cancelled .downloads-item-action').classes()).toContain('hidden')
   })
 
-  it('puts a failed model ahead of newer videos and retries the right file', async () => {
+  it('shows active downloads, failures and history in the same order in both views', async () => {
     const { default: DownloadsView } = await import('./DownloadsView.vue')
     const model = {
       id: 'model',
@@ -377,18 +377,30 @@ describe('comfyTitlePopup/DownloadsView', () => {
       status: 'completed' as const,
       createdAt: i + 2
     }))
-    const other = { ...model, id: 'other', status: 'downloading' as const, createdAt: 12 }
-    const state = { active: [other], recent: [model, ...videos] }
+    const other = { ...model, id: 'other', status: 'downloading' as const, createdAt: 0 }
+    const failed = { ...videos[0]!, status: 'error' as const }
+    const cancelled = { ...videos[9]!, status: 'cancelled' as const }
+    const history = [...videos.slice(1, 9), cancelled]
+    const state = { active: [other], recent: [failed, model, ...history] }
     const wrapper = mount(DownloadsView, { props: { state } })
+    const names = wrapper.findAll('.downloads-item-name').map((row) => row.text())
+    expect(names).toEqual([
+      'embeddings / model.safetensors',
+      '0.mp4',
+      'embeddings / model.safetensors',
+      ...history.map((video) => video.filename).reverse()
+    ])
     const rows = wrapper.findAll('.downloads-item')
-    expect(rows[0]!.text()).toContain(model.filename)
-    expect(rows).toHaveLength(videos.length + 2)
-    expect(rows[1]!.text()).toContain(other.filename)
-    expect(rows[2]!.text()).toContain('9.mp4')
-    await rows[0]!.get('.downloads-item-retry').trigger('click')
+    expect(rows[0]!.classes()).toContain('is-active')
+    await rows[2]!.get('.downloads-item-retry').trigger('click')
     expect(bridgeState.downloadsActions).toEqual([
       { action: 'retry', ref: model.id, url: model.url }
     ])
+
+    const { default: DownloadsFullView } = await import('./DownloadsFullView.vue')
+    const full = mount(DownloadsFullView, { props: { state } })
+    expect(full.findAll('.dlm-name').map((row) => row.text())).toEqual(names)
+    full.unmount()
   })
 
   it('leaves Pause off a download the manager cannot pause', async () => {
