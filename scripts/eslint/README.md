@@ -1,3 +1,41 @@
+# Translated interface text
+
+`pnpm run lint` runs `desktop/no-untranslated-ui` on production TypeScript and Vue
+in `src`. Add copy to both files in `src/renderer/src/locales` and translate it
+when the action runs or the view renders. Reuse a shell key if it already names
+the same action. Include the original path, identifier or error as a parameter
+when it helps diagnose the failure.
+
+The rule checks menu labels, dialog actions and buttons, tooltips, placeholders,
+alt text, accessible names, literal failure messages on `ok: false` results and
+text in Vue templates. It follows literal branches, fallback values and
+interpolated text in those positions. For example, `{ label: 'OK' }` fails.
+Use `{ label: t('modal.ok') }`. A dynamic build name or a template containing
+only variables and punctuation passes.
+
+The rule leaves diagnostic logging, test fixtures, technical names, flags, URLs
+and label fallbacks paired with a translation key alone. It has no autofix.
+`ui-copy-exceptions.json` limits the remaining legacy cases by file, field,
+literal text and number of occurrences. `{}` represents one interpolation.
+The list covers internal picker replies, cancellation and repair diagnostics,
+stored snapshot names, hidden source fields, hardware and size labels, and
+unused pinned-section titles.
+Remove the matching entry when removing a legacy literal. Avoid file-wide
+exemptions for new copy.
+
+Review generated HTML, injected scripts, strings returned by helpers,
+indirectly assigned dialog options, server diagnostics and dynamic keys
+manually. Check the active language, accessible names and escaped substitutions
+in both English and Simplified Chinese. Keep cancellation and recovery decisions
+on structured values. The shared screens have their own ESLint check in
+`platform/packages/shell-ui`.
+
+Run the focused tests with
+
+```sh
+pnpm exec vitest run scripts/eslint/no-untranslated-ui.test.ts src/main/lib/desktopLocaleCoverage.test.ts
+```
+
 # Vue component style guardrail
 
 Use Tailwind utilities for component styling. The local ESLint rule

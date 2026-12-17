@@ -10,6 +10,7 @@ import vueParser from 'vue-eslint-parser'
 import telemetry from './packages/host-contract/src/tooling/telemetry.mjs'
 import noComments from './scripts/eslint/no-comments'
 import noNewVueStyleBlocks from './scripts/eslint/no-new-vue-style-blocks'
+import noUntranslatedUi from './scripts/eslint/no-untranslated-ui'
 import productLinkUtm from './scripts/eslint/product-link-utm'
 
 const extraFileExtensions = ['.vue']
@@ -28,6 +29,7 @@ const comfyBridgeChannel =
 const desktop = {
   rules: {
     'no-comments': noComments,
+    'no-untranslated-ui': noUntranslatedUi,
     'no-new-vue-style-blocks': noNewVueStyleBlocks,
     'product-link-utm': productLinkUtm
   }
@@ -117,6 +119,11 @@ export default defineConfig([
       'vue/no-use-v-else-with-v-for': 'error',
       'vue/one-component-per-file': 'error'
     }
+  },
+  {
+    files: ['src/**/*.{ts,vue}'],
+    ignores: ['**/*.{test,spec,d}.ts', '**/{__tests__,__fixtures__,fixtures,tests}/**'],
+    rules: { 'desktop/no-untranslated-ui': 'error' }
   },
   {
     files: ['./src/**/*.{ts,vue}', './packages/host-contract/src/**/*.ts'],
