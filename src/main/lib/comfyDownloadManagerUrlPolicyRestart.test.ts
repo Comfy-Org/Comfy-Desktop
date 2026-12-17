@@ -272,6 +272,40 @@ describe('empty app downloads', () => {
     await vi.waitFor(() => expect(requests).toHaveLength(4))
     expect(restarted.cancelModelDownload(next.id)).toBe(true)
     await expect(next.completion).resolves.toEqual({ status: 'cancelled' })
+
+    const joined = await restarted.startManagedModelJob(appModel('manual.safetensors'))
+    expect(joined.id).toBe(manual.id)
+    await vi.waitFor(() => expect(requests).toHaveLength(5))
+    joined.release('pause')
+    await flush()
+    expect(restarted.getDownloadsTrayState().active).toMatchObject([
+      { id: manual.id, status: 'paused' }
+    ])
+    vi.resetModules()
+    const { mod: reopened } = await loadSession()
+    await reopened.initializeModelDownloads()
+    expect(reopened.getDownloadsTrayState().active).toMatchObject([
+      { id: manual.id, status: 'paused' }
+    ])
+    expect(requests).toHaveLength(5)
+  })
+
+  it('restores a user pause received while the last app request is closing', async () => {
+    const { mod } = await loadSession()
+    const job = await mod.startManagedModelJob(appModel('manual.safetensors'))
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    job.release('pause')
+    expect(mod.pauseModelDownload(job.id)).toBe(true)
+    await flush()
+    expect(mod.getDownloadsTrayState().active).toMatchObject([{ id: job.id, status: 'paused' }])
+
+    vi.resetModules()
+    const { mod: restarted } = await loadSession()
+    await restarted.initializeModelDownloads()
+    expect(restarted.getDownloadsTrayState().active).toMatchObject([
+      { id: job.id, status: 'paused' }
+    ])
+    expect(requests).toHaveLength(1)
   })
 
   it('keeps the bytes saved before an app gives up its last request', async () => {

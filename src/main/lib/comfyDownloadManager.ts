@@ -123,6 +123,7 @@ interface PendingDownload {
   canPause?: boolean
   transport?: ModelTransferHandle | null
   suspended?: boolean
+  pausedByUser?: boolean
   spacePauseTimer?: ReturnType<typeof setTimeout>
   resumeOnWake?: boolean
   retryOnStall?: boolean
@@ -281,7 +282,7 @@ function retireParkedModelJob(pending: PendingDownload): void {
 }
 
 function markEmptyAppDownloadAbandoned(pending: PendingDownload): boolean {
-  if (!isAppModel(pending.lastProgress)) return false
+  if (pending.pausedByUser || !isAppModel(pending.lastProgress)) return false
   const staged = revalidateStagedPair(pending.savePath)
   if (!staged || staged.stagedBytes !== 0) return false
   const { meta } = staged
@@ -778,7 +779,7 @@ function acquireModelJobLease(
     if (pendingDownloads.get(pending.id) !== pending) return
     if (intent === 'cancel') cancelModelDownload(pending.id)
     else if (!pending.suspended) {
-      pauseModelDownload(pending.id)
+      suspendModelJob(pending, 'lease')
       if (source === 'app' && isAppModel(pending.lastProgress)) {
         void retireEmptyAppDownload(pending)
       }
@@ -2083,20 +2084,23 @@ export function attachSessionDownloadHandler(sess: Electron.Session): void {
   })
 }
 
+function suspendModelJob(pending: PendingDownload, reason: 'user' | 'lease'): boolean {
+  if (pending.cancelling) return false
+  pending.resumeOnWake = false
+  pending.pausedByUser = reason === 'user'
+  if (pending.suspended) return true
+  pending.suspended = true
+  if (pending.transport) {
+    pending.pauseHoldsClaim = pending.transport.pause()
+  }
+  reportProgress({ ...withoutSpeed(pending.lastProgress), status: 'paused' })
+  return true
+}
+
 export function pauseModelDownload(ref: string): boolean {
   const pending = findActiveByRef(ref)
   if (!pending) return false
-  if (pending.kind === 'model') {
-    if (pending.cancelling) return false
-    pending.resumeOnWake = false
-    if (pending.suspended) return true
-    pending.suspended = true
-    if (pending.transport) {
-      pending.pauseHoldsClaim = pending.transport.pause()
-    }
-    reportProgress({ ...withoutSpeed(pending.lastProgress), status: 'paused' })
-    return true
-  }
+  if (pending.kind === 'model') return suspendModelJob(pending, 'user')
   if (pending.canPause === false) return false
   if (pending.item && !pending.item.isPaused()) {
     pending.item.pause()
@@ -2118,6 +2122,7 @@ export function resumeModelDownload(ref: string): boolean {
     if (quittingModelDownloads || isQuitInProgress()) return false
     if (pending.suspended) {
       pending.suspended = false
+      pending.pausedByUser = false
       clearTimeout(pending.spacePauseTimer)
       reportProgress({
         ...withoutSpeed(pending.lastProgress),

@@ -319,19 +319,28 @@ export function ensureStagedPlaceholder(finalPath: string, meta: StagedDownloadM
   const stagingPath = stagingPathFor(finalPath)
   const existing = readStagedMeta(metaPath)
   if (existing !== null) {
-    if (
+    const adoptingEmpty =
       meta.restoreEmpty &&
-      skipEmptyDownload(existing) &&
+      !!meta.jobId &&
+      existing.version === 2 &&
+      !existing.spacePauseExpiresAt &&
       revalidateStagedPair(finalPath)?.stagedBytes === 0
-    ) {
-      return writeStagedMeta(metaPath, meta)
-    }
+    if (adoptingEmpty && skipEmptyDownload(existing)) return writeStagedMeta(metaPath, meta)
+    const ownerChanged =
+      adoptingEmpty &&
+      existing.restoreEmpty === true &&
+      existing.jobId !== meta.jobId &&
+      existing.url === meta.url &&
+      existing.directory === meta.directory &&
+      existing.filename === meta.filename &&
+      existing.installationId === meta.installationId
     const sha256Changed = !!meta.sha256 && existing.sha256 !== meta.sha256
     const policyChanged = !!meta.urlPolicy && existing.urlPolicy !== meta.urlPolicy
     const sessionChanged = !!meta.sessionName && existing.sessionName !== meta.sessionName
-    if (sha256Changed || policyChanged || sessionChanged) {
+    if (ownerChanged || sha256Changed || policyChanged || sessionChanged) {
       const updated = {
         ...existing,
+        ...(ownerChanged ? { jobId: meta.jobId } : {}),
         ...(sha256Changed ? { sha256: meta.sha256 } : {}),
         ...(policyChanged ? { urlPolicy: meta.urlPolicy } : {}),
         ...(sessionChanged ? { sessionName: meta.sessionName } : {})
