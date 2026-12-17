@@ -1937,6 +1937,7 @@ describe('destination-keyed retry (issue #1322)', () => {
     transfers[before + 1]!.resolve({ outcome: 'completed', savePath: second.savePath })
     await second.completion
     expect(mod.getDownloadsTrayState().recent).toContainEqual(failure)
+    expect(mod.retryDownload(opts.url)).toBe(false)
     expect(mod.retryDownload(first.id)).toBe(true)
     await waitForTransfers(before + 3)
     expect(transfers[before + 2]!.opts.finalPath).toBe(first.savePath)

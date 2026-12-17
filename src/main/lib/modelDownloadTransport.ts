@@ -785,9 +785,15 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
 
         const status = response.statusCode
         const responseUrlSha256 = createHash('sha256').update(currentUrl).digest('hex')
+        const matchingEtag =
+          resumeValidator?.kind === 'etag' &&
+          /^"[\x21\x23-\x7e]*"$/.test(resumeValidator.value) &&
+          headerString(response.headers['etag']) === resumeValidator.value
         if (resumeFrom > 0 && (status === 206 || status === 416)) {
           knownSha256 ??= existingMeta?.sha256
-          if (!knownSha256 && responseUrlSha256 !== existingMeta?.responseUrlSha256) {
+          const changedTarget = responseUrlSha256 !== existingMeta?.responseUrlSha256
+          const unverifiedRange = status === 206 && opts.retryAfterStall && !matchingEtag
+          if (!knownSha256 && (changedTarget || unverifiedRange)) {
             restartFromZero()
             return
           }
@@ -814,10 +820,6 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
             failDiscarding('Download failed: server rejected resume (HTTP 416)')
             return
           }
-          const matchingEtag =
-            resumeValidator?.kind === 'etag' &&
-            /^"[^"]*"$/.test(resumeValidator.value) &&
-            headerString(response.headers['etag']) === resumeValidator.value
           if (knownSha256 || matchingEtag) finalize(serverTotal)
           else restartFromZero()
           return
