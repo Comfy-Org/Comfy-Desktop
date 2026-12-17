@@ -986,7 +986,7 @@ function scheduleSpacePauseExpiry(pending: PendingDownload, expiresAt: number): 
   expire()
 }
 
-async function runModelTransport(pending: PendingDownload): Promise<void> {
+async function runModelTransport(pending: PendingDownload, reason?: 'stall-retry'): Promise<void> {
   const gen = (pending.attemptGen = (pending.attemptGen ?? 0) + 1)
   pending.cancelRequested = false
   pending.pauseHoldsClaim = false
@@ -1040,6 +1040,7 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
     }
   })
   pending.transport = transport
+  if (reason === 'stall-retry') pending.telemetry?.noteStallRetry()
   ensureSpeedTicker()
 
   const outcome = await transport.done
@@ -1077,7 +1078,7 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
       if (outcome.stalled && pending.suspended) return
       if (outcome.stalled && pending.retryOnStall) {
         pending.retryOnStall = false
-        return runModelTransport(pending)
+        return runModelTransport(pending, 'stall-retry')
       }
       reportProgress({
         ...base,

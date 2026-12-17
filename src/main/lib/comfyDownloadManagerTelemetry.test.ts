@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { InstallationRecord } from '../installations'
 import type * as DownloadManager from './comfyDownloadManager'
 import { createExecutionTap } from './executionTap'
+import type { ModelTransferHandle } from './modelDownloadTransport'
 import type * as Telemetry from './telemetry'
 
 let root: string
@@ -175,6 +176,7 @@ describe('model download events through the real manager and transfer', () => {
       ...context,
       download_id: started!.properties.download_id,
       result: 'completed',
+      stall_retried: false,
       received_bytes: content.length,
       total_bytes: content.length,
       size_bucket: 'lt_10mb',
@@ -187,6 +189,34 @@ describe('model download events through the real manager and transfer', () => {
     await expect(cached.completion).resolves.toMatchObject({ alreadyPresent: true })
     expect(eventNames()).toEqual(downloadAttempt)
   })
+
+  it.each(['completed', 'error'] as const)(
+    'records one result when an automatic stall retry ends in %s',
+    async (result) => {
+      const transport = await import('./modelDownloadTransport')
+      const stalled: ModelTransferHandle = {
+        done: Promise.resolve({ outcome: 'error', error: 'Download stalled', stalled: true }),
+        pause: () => false,
+        cancel: () => false
+      }
+      const start = vi.spyOn(transport, 'startModelTransfer').mockReturnValueOnce(stalled)
+      try {
+        if (result === 'error') start.mockReturnValueOnce(stalled)
+        const job = await manager.startManagedModelJob(options('success'))
+        await expect(job.completion).resolves.toMatchObject({ status: result })
+        expect(start).toHaveBeenCalledTimes(2)
+        expect(eventNames()).toEqual(downloadAttempt)
+        expect(captured[1]!.properties).toMatchObject({
+          download_id: captured[0]!.properties.download_id,
+          result,
+          stall_retried: true,
+          is_retry: false
+        })
+      } finally {
+        start.mockRestore()
+      }
+    }
+  )
 
   it('records a cancelled attempt with the bytes received so far', async () => {
     const onProgress = vi.fn()
@@ -266,7 +296,8 @@ describe('model download events through the real manager and transfer', () => {
     expect(result!.properties).toMatchObject({
       download_id: started!.properties.download_id,
       received_bytes: content.length,
-      resume_count: 1
+      resume_count: 1,
+      stall_retried: false
     })
   })
 
@@ -313,7 +344,12 @@ describe('model download events through the real manager and transfer', () => {
     await vi.waitFor(() => expect(eventNames()).toEqual([...downloadAttempt, ...downloadAttempt]))
 
     expect(captured[2]!.properties).toMatchObject({ is_retry: true, app_id: 'product-ads' })
-    expect(captured[3]!.properties).toMatchObject({ result: 'completed', app_id: 'product-ads' })
+    expect(captured[3]!.properties).toMatchObject({
+      result: 'completed',
+      app_id: 'product-ads',
+      is_retry: true,
+      stall_retried: false
+    })
   })
 
   it('records a retry as a new attempt with the original source', async () => {
