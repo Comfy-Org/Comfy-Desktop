@@ -12,6 +12,7 @@ import { hasBuildsRunningForAppsOnly, stopEveryBuildRunningForAppsOnly } from '.
 import { removeAppMenu } from '../menu'
 import { attachContextMenu } from '../lib/contextMenu'
 import * as i18n from '../lib/i18n'
+import { passkeyBannerScript } from '../auth/passkeyBanner'
 import { LEAVE_PAGE_BUTTON, leavePagePrompt } from './leavePagePrompt'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import { guardPermissionRequests } from '../lib/sessionPermissions'
@@ -224,20 +225,6 @@ const PASSKEY_BANNER_CSS =
   `background:#eff6ff;color:#1e40af;font:13px/1.4 system-ui,sans-serif;` +
   `padding:8px 12px;text-align:center;border-bottom:1px solid #93c5fd;box-sizing:border-box;}`
 
-const PASSKEY_BANNER_JS =
-  `(function(){` +
-  `if(document.getElementById('comfy-passkey-banner'))return;` +
-  `const b=document.createElement('div');b.id='comfy-passkey-banner';` +
-  `b.textContent='\\u24d8 Passkeys are not supported in Comfy Desktop on macOS. Please use your password or verification code to sign in.';` +
-  `document.body.prepend(b);` +
-  `document.body.style.paddingTop=(b.offsetHeight)+'px';` +
-  `new MutationObserver(function(){` +
-  `if(!document.getElementById('comfy-passkey-banner')){` +
-  `document.body.prepend(b);document.body.style.paddingTop=(b.offsetHeight)+'px'` +
-  `}` +
-  `}).observe(document.body,{childList:true});` +
-  `})()`
-
 function injectMacPasskeyWarning(childWindow: BrowserWindow): void {
   if (process.platform !== 'darwin') return
 
@@ -246,7 +233,7 @@ function injectMacPasskeyWarning(childWindow: BrowserWindow): void {
     if (!PASSKEY_BANNER_PREFIXES.some((prefix) => url.startsWith(prefix))) return
     childWindow.webContents
       .insertCSS(PASSKEY_BANNER_CSS)
-      .then(() => childWindow.webContents.executeJavaScript(PASSKEY_BANNER_JS))
+      .then(() => childWindow.webContents.executeJavaScript(passkeyBannerScript()))
       .catch(() => {})
   }
 

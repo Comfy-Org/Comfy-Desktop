@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { withTelemetryOrigin } from '@comfyorg/desktop-host-contract/src/shared/telemetryOrigin'
 import { ipcMain } from 'electron'
 import type { IpcMainEvent } from 'electron'
 
@@ -266,6 +267,8 @@ export function registerAppsHandlers(): void {
   ipcMain.handle('apps:send-request', async (event, request: unknown) => {
     if (!isPanelSender(event.sender)) return false
     const properties = appRequestSurveyProperties(request, randomUUID())
-    return properties ? sendSurveyResponse(properties) : false
+    return properties
+      ? sendSurveyResponse(withTelemetryOrigin(properties, 'desktop_renderer', 'panel'))
+      : false
   })
 }

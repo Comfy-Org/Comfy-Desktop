@@ -1,0 +1,75 @@
+name: Desktop telemetry nightly
+
+on:
+  schedule:
+    - cron: '47 9 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/actions/prepare-telemetry/action.yml
+      - .github/workflows/telemetry-nightly.yml
+      - .github/workflows/build-release.yml
+      - e2e/telemetry.live.ts
+      - e2e/support/livePostHog.ts
+      - e2e/support/isolatedElectron.ts
+      - e2e/playwright.telemetry.config.ts
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: ${{ github.event_name == 'pull_request' && 'Check telemetry prerequisites' || 'Verify staging PostHog receipts' }}
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - id: prepare
+        uses: ./.github/actions/prepare-telemetry
+
+      - name: Check the CPU runtime and discover the smoke tests without credentials
+        if: github.event_name == 'pull_request'
+        env:
+          DESKTOP_EXECUTABLE: ${{ steps.prepare.outputs.executable }}
+          COMFYUI_SMOKE_DIR: ${{ steps.prepare.outputs.comfyui }}
+        run: |
+          pnpm run test:telemetry:live --list
+          if xvfb-run -a pnpm run test:telemetry:live --grep 'local CPU' > "$RUNNER_TEMP/preflight.log" 2>&1; then
+            echo "::error::Live telemetry must fail without staging credentials"
+            exit 1
+          fi
+          grep -F 'Set POSTHOG_STAGING_PROJECT_ID and POSTHOG_PERSONAL_API_KEY' "$RUNNER_TEMP/preflight.log"
+          cd "$COMFYUI_SMOKE_DIR"
+          .venv/bin/python main.py --cpu --quick-test-for-ci
+
+      - name: Verify delivery and retry failed journeys once
+        if: github.event_name != 'pull_request'
+        env:
+          DESKTOP_EXECUTABLE: ${{ steps.prepare.outputs.executable }}
+          COMFYUI_SMOKE_DIR: ${{ steps.prepare.outputs.comfyui }}
+          POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+          POSTHOG_STAGING_PROJECT_ID: ${{ vars.POSTHOG_STAGING_PROJECT_ID }}
+        run: xvfb-run -a pnpm run test:telemetry:live --retries=1
+
+  alert:
+    needs: smoke
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Notify epd-desktop
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          text=":red_circle: Desktop telemetry nightly failed on main at \`${GITHUB_SHA:0:7}\`. <$RUN_URL|Open the run>"
+          payload=$(jq -n --arg text "$text" '{channel: "C07H3GLKDPF", text: $text}')
+          curl --silent --show-error --fail https://slack.com/api/chat.postMessage \
+            --header "Authorization: Bearer $SLACK_BOT_TOKEN" \
+            --header 'Content-Type: application/json' \
+            --data "$payload" | jq -e '.ok == true'

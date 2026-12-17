@@ -15,6 +15,7 @@ import type {
   TemplateSearchAvailability,
   TemplateSearchElectronApi
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { afterEventsSentDuring } from './afterEventsSentSoFar'
 
 export function buildElectronApi(): ElectronApi & TemplateSearchElectronApi {
   return {
@@ -307,7 +308,10 @@ export function buildElectronApi(): ElectronApi & TemplateSearchElectronApi {
     getCoreBetaArgs: (installationId, launchArgs) =>
       ipcRenderer.invoke('get-core-beta-args', installationId, launchArgs),
     runAction: (installationId, actionId, actionData?) =>
-      ipcRenderer.invoke('run-action', installationId, actionId, actionData),
+      afterEventsSentDuring(
+        ipcRenderer,
+        ipcRenderer.invoke('run-action', installationId, actionId, actionData)
+      ),
 
     getSnapshots: (installationId) => ipcRenderer.invoke('get-snapshots', installationId),
     getSnapshotDetail: (installationId, filename) =>

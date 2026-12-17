@@ -19,7 +19,13 @@ export default defineConfig({
   workers: 1,
   retries: process.env.CI ? 1 : 0,
   failOnFlakyTests: !!process.env.CI,
-  reporter: process.env.CI ? [['github'], ['list']] : 'list',
+  reporter: process.env.CI
+    ? [
+        ['github'],
+        ['list'],
+        ...(process.env.PLAYWRIGHT_JUNIT_OUTPUT_FILE ? [['junit'] as const] : [])
+      ]
+    : 'list',
   use: {
     trace: 'retain-on-failure',
     video: 'retain-on-failure',

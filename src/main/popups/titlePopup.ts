@@ -421,7 +421,8 @@ function ensurePopupBackdrop(parent: BrowserWindow): PopupBackdropEntry {
     webPreferences: {
       contextIsolation: false,
       nodeIntegration: true,
-      sandbox: false
+      sandbox: false,
+      focusOnNavigation: false
     }
   })
   view.setBackgroundColor('#00000000')

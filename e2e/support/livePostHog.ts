@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, expect, type ElectronApplication } from '@playwright/test'
-import { isolatedElectronLaunch } from './isolatedElectron'
+import { stagingTelemetryLaunch } from './isolatedElectron'
 
 async function postHog(path: string, body?: object) {
   const project = process.env.POSTHOG_STAGING_PROJECT_ID
@@ -45,15 +45,7 @@ async function prepareLaunch(home: string, start: Start) {
   if (process.platform !== 'linux') throw new Error('Run this check on Linux')
   if (!executablePath) throw new Error('Set DESKTOP_EXECUTABLE to the packaged Linux executable')
   const project = await postHog('')
-  if (!/\bstaging\b/i.test(project.name) || !project.api_token?.startsWith('phc_')) {
-    throw new Error('Expected a staging PostHog project with an ingestion token')
-  }
-  const { args, env } = isolatedElectronLaunch(home, [])
-  delete env.POSTHOG_PERSONAL_API_KEY
-  delete env.E2E
-  delete env.COMFY_DESKTOP_POSTHOG_HOST
-  env.COMFY_CLOUD_ISSUER = 'https://stagingcloud.comfy.org'
-  env.COMFY_DESKTOP_POSTHOG_API_KEY = project.api_token
+  const { args, env } = stagingTelemetryLaunch(home, project)
   const profile = join(home, '.config', 'comfyui-desktop-2')
   await mkdir(profile, { recursive: true })
   const settings = {
@@ -77,6 +69,11 @@ async function runDesktop(
   try {
     const version = await app.evaluate(({ app }) => app.isPackaged && app.getVersion())
     if (!version) throw new Error('Expected packaged Desktop')
+    await expect(
+      app.evaluate(({ session }) =>
+        session.defaultSession.resolveHost('browser-intake-us5-datadoghq.com')
+      )
+    ).rejects.toThrow('ERR_NAME_NOT_RESOLVED')
     await exercise(app)
     const id = (await readFile(join(profile, 'posthog-anonymous-distinct-id.txt'), 'utf8')).trim()
     if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('Expected a fresh anonymous ID')

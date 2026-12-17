@@ -18,6 +18,11 @@ import {
   isPostHogFlagEnabled as isFlagEnabled
 } from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
 import { isDatadogMirroredEvent } from '@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents'
+import {
+  TELEMETRY_ORIGIN_KEY,
+  telemetryAttributionOf,
+  withDefaultTelemetryOrigin
+} from '@comfyorg/desktop-host-contract/src/shared/telemetryOrigin'
 import { bucketError as sharedBucketError } from '@comfyorg/desktop-host-contract/src/shared/errorBucket'
 import {
   buildErrorFields,
@@ -349,7 +354,8 @@ export const DEFAULT_EVENT_PROPERTY_NAMES: ReadonlySet<string> = new Set([
   'arch',
   'client',
   'installation_id',
-  'sac_state'
+  'sac_state',
+  TELEMETRY_ORIGIN_KEY
 ])
 
 export type Deployment = 'local' | 'cloud' | 'remote'
@@ -454,9 +460,10 @@ function postHogProperties(context: TelemetryContext): TelemetryContext {
   return { ...properties, $process_person_profile: false }
 }
 
-function _emitWarning(event: string, properties: TelemetryContext): boolean {
+function _emitWarning(event: string, warning: TelemetryContext): boolean {
   if (!canEmit() || !distinctId || !isAllowedToFire(event) || firebaseWritesQuarantined())
     return false
+  const properties = withDefaultTelemetryOrigin(warning, 'desktop_main')
   try {
     client!.capture({
       distinctId,
@@ -1075,10 +1082,11 @@ function captureEvent(event: string, context: TelemetryContext, forward: boolean
   if (!isAllowedToFire(event)) return false
   const volume = decideTelemetryVolume(event, installationIdProperty)
   if (!volume.send) return false
+  const attributed = withDefaultTelemetryOrigin(context, 'desktop_main')
   const properties =
     volume.sampleRate === null
-      ? context
-      : { ...context, [TELEMETRY_SAMPLE_RATE_PROPERTY]: volume.sampleRate }
+      ? attributed
+      : { ...attributed, [TELEMETRY_SAMPLE_RATE_PROPERTY]: volume.sampleRate }
   if (!_checkRateLimit(event)) return false
   if (firebaseWritesQuarantined()) {
     if (
@@ -1237,9 +1245,10 @@ export function captureExceptionAndForward(
 
 function captureExceptionWrite(
   error: unknown,
-  properties: TelemetryContext,
+  context: TelemetryContext,
   forward: boolean
 ): boolean {
+  const properties = withDefaultTelemetryOrigin(context, 'desktop_main')
   if (!canEmit() || !distinctId) return false
   if (consentState !== 'granted') return false
   if (!_checkRateLimit(EVENTS.EXCEPTION.ERROR)) return false
@@ -1310,13 +1319,17 @@ function deliverException(error: unknown, properties: TelemetryContext, forward:
         env,
         app_env,
         $process_person_profile,
+        telemetry_origin,
+        origin_role,
         ...context
       } = postHogProperties(properties)
       const reserved = normalizeExceptionContext({
         client: surface,
         env,
         app_env,
-        $process_person_profile
+        $process_person_profile,
+        telemetry_origin,
+        origin_role
       })
       const maxKeys = 64 - Object.keys(reserved).length
       client!.captureException(safeError, distinctId!, {
@@ -1526,7 +1539,7 @@ export function forwardExceptionToRenderer(context: TelemetryContext = {}, error
     'type',
     'error_type'
   ]
-  const safeContext: TelemetryContext = {}
+  const safeContext: TelemetryContext = { ...telemetryAttributionOf(context) }
   for (const key of allowedKeys) {
     const value = context[key]
     if (!Array.isArray(value)) safeContext[key] = value

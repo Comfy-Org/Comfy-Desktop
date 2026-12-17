@@ -17,6 +17,27 @@ environment and workspace attribution. Avoid personal data, tokens, paths
 and free text. Use `appPageEventName` for hosted app actions and the existing
 allowlists for log events.
 
+## Interpreting error reports
+
+Desktop sets `telemetry_origin` for captured events and exceptions. Leave it and
+`origin_role` out of event payloads. The host identifies the sender before
+forwarding a report, so a title bar that relays an editor error preserves
+`hosted_frontend`.
+
+| Reporting component                         | `telemetry_origin`                                             |
+| ------------------------------------------- | -------------------------------------------------------------- |
+| Electron main process                       | `desktop_main`                                                 |
+| Desktop UI                                  | `desktop_renderer`, with the reporting window in `origin_role` |
+| ComfyUI editor using the Desktop bridge     | `hosted_frontend`                                              |
+| Hosted Apps page using its own event bridge | `app_page`                                                     |
+| Unclassified report                         | `unknown`                                                      |
+
+An editor exception reported by the editor is `hosted_frontend`. If the editor
+process exits, Electron reports the crash as `desktop_main`. Use `source`,
+`error_type`, `surface` and `frontend_version` to investigate the cause.
+Older builds can omit attribution. Keep missing and unknown origins separate
+when filtering by component.
+
 ## Add a new name
 
 1. Write a behavior test that performs the action and checks the exact event
