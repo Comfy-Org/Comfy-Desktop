@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import { net, session as electronSession } from 'electron'
 import fs from 'fs'
 import path from 'path'
@@ -722,6 +723,17 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     }
     activeRequest = request
 
+    const restartFromZero = (): void => {
+      clearIdle()
+      if (!removeStagedArtifacts(finalPath)) {
+        failRetaining('Download failed: cannot clear unverified staging file')
+        return
+      }
+      attemptGen++
+      abortRequest()
+      issueAttempt(attemptUrl)
+    }
+
     const armIdleTimer = (): void => {
       clearIdle()
       idleTimer = setTimeout(() => {
@@ -770,6 +782,14 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         }
 
         const status = response.statusCode
+        const responseUrlSha256 = createHash('sha256').update(currentUrl).digest('hex')
+        if (resumeFrom > 0 && (status === 206 || status === 416)) {
+          knownSha256 ??= existingMeta?.sha256
+          if (!knownSha256 && responseUrlSha256 !== existingMeta?.responseUrlSha256) {
+            restartFromZero()
+            return
+          }
+        }
 
         if (status === 416) {
           clearIdle()
@@ -796,16 +816,8 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
             resumeValidator?.kind === 'etag' &&
             /^"[^"]*"$/.test(resumeValidator.value) &&
             headerString(response.headers['etag']) === resumeValidator.value
-          knownSha256 ??= existingMeta?.sha256
-          if (knownSha256 || matchingEtag) {
-            finalize(serverTotal)
-          } else if (removeStagedArtifacts(finalPath)) {
-            attemptGen++
-            abortRequest()
-            issueAttempt(attemptUrl)
-          } else {
-            failRetaining('Download failed: cannot clear unverified staging file')
-          }
+          if (knownSha256 || matchingEtag) finalize(serverTotal)
+          else restartFromZero()
           return
         }
 
@@ -948,6 +960,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
           version: 2,
           jobId,
           url,
+          responseUrlSha256,
           expectedSize: effectiveSize,
           etag: isResumed ? existingMeta?.etag : headerString(response.headers['etag']),
           lastModified: isResumed

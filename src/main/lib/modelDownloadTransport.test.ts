@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import { EventEmitter } from 'events'
 import fs from 'fs'
 import os from 'os'
@@ -107,6 +108,7 @@ function stagedMeta(overrides: Partial<StagedDownloadMeta> = {}): StagedDownload
   return {
     version: 2,
     url: URL_MAIN,
+    responseUrlSha256: createHash('sha256').update(overrides.url ?? URL_MAIN).digest('hex'),
     expectedSize: 10,
     etag: '"v1"',
     directory: 'checkpoints',
@@ -537,6 +539,17 @@ describe('resume', () => {
     await handle.done
   })
 
+  it('starts over if older metadata identifies only the requested URL', async () => {
+    preStage('AAAAA', stagedMeta({ responseUrlSha256: undefined }))
+    const handle = startModelTransfer(baseOpts())
+    const tail = makeResponse(206, { 'content-range': 'bytes 5-9/10', etag: '"v1"' })
+    requests[0]!.emit('response', tail)
+    expect(headerCalls(requests[1]!)['Range']).toBeUndefined()
+    expect(fs.statSync(stagingPathFor(finalPath)).size).toBe(0)
+    handle.cancel()
+    await handle.done
+  })
+
   it('finalizes on HTTP 416 when the total and strong ETag match', async () => {
     preStage('0123456789', stagedMeta({ expectedSize: 0 }))
     const handle = startModelTransfer(baseOpts())
@@ -850,9 +863,48 @@ describe('redirects', () => {
     const req2 = requests[1]!
     expect(req2.__url).toBe(URL_MAIN)
     expect(headerCalls(req2)['Range']).toBe('bytes=5-')
-    resumed.cancel()
-    await resumed.done
+    req2.emit('redirect', 302, 'GET', 'https://cdn.example.net/blob/abc')
+    const tail = makeResponse(206, { 'content-range': 'bytes 5-9/10', etag: '"cdn"' })
+    req2.emit('response', tail)
+    tail.emit('data', Buffer.from('56789'))
+    tail.emit('end')
+    await expect(resumed.done).resolves.toMatchObject({ outcome: 'completed' })
+    expect(fs.readFileSync(finalPath, 'utf-8')).toBe('0123456789')
   })
+
+  it.each([206, 416])(
+    'starts over on HTTP %i when a different redirect target reuses the ETag',
+    async (status) => {
+      const first = startModelTransfer(baseOpts())
+      requests[0]!.emit('redirect', 302, 'GET', 'https://cdn.example.net/blob?id=1')
+      const initial = makeResponse(200, { etag: '"cdn"' })
+      requests[0]!.emit('response', initial)
+      initial.emit('data', Buffer.from('01234'))
+      first.pause()
+      await expect(first.done).resolves.toMatchObject({ outcome: 'paused' })
+      expect(fs.readFileSync(stagingMetaPathFor(finalPath), 'utf-8')).not.toContain('blob?id=1')
+
+      const resumed = startModelTransfer(baseOpts())
+      const retry = requests[1]!
+      expect(headerCalls(retry)['Range']).toBe('bytes=5-')
+      retry.emit('redirect', 302, 'GET', 'https://cdn.example.net/blob?id=2')
+      const range = status === 206 ? 'bytes 5-9/10' : 'bytes */5'
+      retry.emit('response', makeResponse(status, { 'content-range': range, etag: '"cdn"' }))
+
+      expect(retry.abort).toHaveBeenCalled()
+      expect(fs.existsSync(finalPath)).toBe(false)
+      const fresh = requests[2]!
+      expect(fresh.__url).toBe(URL_MAIN)
+      expect(headerCalls(fresh)['Range']).toBeUndefined()
+      expect(headerCalls(fresh)['If-Range']).toBeUndefined()
+      const response = makeResponse(200, { 'content-length': '10' })
+      fresh.emit('response', response)
+      response.emit('data', Buffer.from('abcdefghij'))
+      response.emit('end')
+      await expect(resumed.done).resolves.toMatchObject({ outcome: 'completed' })
+      expect(fs.readFileSync(finalPath, 'utf-8')).toBe('abcdefghij')
+    }
+  )
 
   it('fails after too many redirects', async () => {
     const handle = startModelTransfer(baseOpts())
