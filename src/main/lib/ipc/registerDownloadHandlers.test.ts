@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
   showItemInFolder: vi.fn(),
   getDeviceId: vi.fn(),
   getIdClass: vi.fn(),
-  startModelDownload: vi.fn()
+  startModelDownload: vi.fn(),
+  shouldAutoOpenAgent: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -45,6 +46,8 @@ vi.mock('../comfyDownloadManager', () => ({
 vi.mock('../modelAccessPage', () => ({
   openModelAccessPageWindow: mocks.openModelAccessPageWindow
 }))
+
+vi.mock('../agentAutoOpen', () => ({ shouldAutoOpenAgent: mocks.shouldAutoOpenAgent }))
 
 vi.mock('../deviceId', () => ({
   getDeviceId: mocks.getDeviceId,
@@ -355,5 +358,43 @@ describe('desktop2-download-model URL validation', () => {
   ])('refuses a non-string %s', async (_field, payload) => {
     await expect(download(payload)).resolves.toBe(false)
     expect(mocks.startModelDownload).not.toHaveBeenCalled()
+  })
+})
+
+describe('registerDownloadHandlers agent auto-open bridge', () => {
+  const LOCAL_URL = 'http://127.0.0.1:8188/'
+
+  function askOnBehalfOf(installationId: string, sourceCategory = 'local'): unknown {
+    const entry = { installationId, comfyUrl: LOCAL_URL, sourceCategory }
+    mocks.findEntryByComfySender.mockReturnValue(entry)
+    mocks.findInstallationIdByComfySender.mockReturnValue(installationId)
+    const mainFrame = { processId: 3, routingId: 1, url: LOCAL_URL }
+    const event: SyncIpcEvent = { sender: { id: 7, mainFrame }, senderFrame: mainFrame }
+    onHandler('desktop2-should-auto-open-agent')(event)
+    return event.returnValue
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    registerDownloadHandlers()
+  })
+
+  it('asks about the view and the build it shows', () => {
+    mocks.shouldAutoOpenAgent.mockReturnValue(true)
+
+    expect(askOnBehalfOf('build-a')).toBe(true)
+    askOnBehalfOf('build-b')
+
+    expect(mocks.shouldAutoOpenAgent.mock.calls).toEqual([
+      [{ viewId: 7, installationId: 'build-a' }],
+      [{ viewId: 7, installationId: 'build-b' }]
+    ])
+  })
+
+  it.for(['cloud', 'remote'])('answers false to a %s install page without asking', (category) => {
+    mocks.shouldAutoOpenAgent.mockReturnValue(true)
+
+    expect(askOnBehalfOf('build-a', category)).toBe(false)
+    expect(mocks.shouldAutoOpenAgent).not.toHaveBeenCalled()
   })
 })

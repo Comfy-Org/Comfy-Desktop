@@ -4,6 +4,11 @@ export const AGENT_AUTO_OPEN_FLAG_KEY = 'agent_auto_open'
 export const AGENT_AUTO_OPEN_STATE_FILE = 'agent-auto-open.json'
 export const FIRST_AUTO_OPEN_LAUNCH = 2
 
+export interface AgentAutoOpenPage {
+  viewId: number
+  installationId: string
+}
+
 const flag = makeOpsFlag<boolean>({
   key: AGENT_AUTO_OPEN_FLAG_KEY,
   fallback: false,
@@ -11,11 +16,13 @@ const flag = makeOpsFlag<boolean>({
   persist: true
 })
 
+const STRICT = true
+
 let launchNumber = 0
-let grantedTo: number | undefined
+let grantedTo: AgentAutoOpenPage | undefined
 
 function readState(): { launches: number; shown: boolean } {
-  const { entries } = readPersistedFile(AGENT_AUTO_OPEN_STATE_FILE)
+  const { entries } = readPersistedFile(AGENT_AUTO_OPEN_STATE_FILE, STRICT)
   const launches = entries['launches']
   return {
     launches: typeof launches === 'number' && Number.isSafeInteger(launches) ? launches : 0,
@@ -23,14 +30,22 @@ function readState(): { launches: number; shown: boolean } {
   }
 }
 
+function writeState(key: 'launches' | 'shown', value: number | boolean): void {
+  writePersistedEntry(AGENT_AUTO_OPEN_STATE_FILE, key, value, STRICT)
+}
+
 function recordLaunch(): number {
   try {
     const launches = readState().launches + 1
-    writePersistedEntry(AGENT_AUTO_OPEN_STATE_FILE, 'launches', launches)
+    writeState('launches', launches)
     return launches
   } catch {
     return 0
   }
+}
+
+function isGrantedPage(page: AgentAutoOpenPage): boolean {
+  return grantedTo?.viewId === page.viewId && grantedTo.installationId === page.installationId
 }
 
 export async function initAgentAutoOpen(opts: { distinctId: string }): Promise<void> {
@@ -38,16 +53,16 @@ export async function initAgentAutoOpen(opts: { distinctId: string }): Promise<v
   await flag.init(opts)
 }
 
-export function shouldAutoOpenAgent(pageId: number): boolean {
-  if (grantedTo !== undefined) return grantedTo === pageId
-  if (flag.saved() !== true || launchNumber < FIRST_AUTO_OPEN_LAUNCH) return false
+export function shouldAutoOpenAgent(page: AgentAutoOpenPage): boolean {
+  if (grantedTo !== undefined) return isGrantedPage(page)
+  if (flag.current() !== true || launchNumber < FIRST_AUTO_OPEN_LAUNCH) return false
   try {
     if (readState().shown) return false
-    writePersistedEntry(AGENT_AUTO_OPEN_STATE_FILE, 'shown', true)
+    writeState('shown', true)
   } catch {
     return false
   }
-  grantedTo = pageId
+  grantedTo = { ...page }
   return true
 }
 

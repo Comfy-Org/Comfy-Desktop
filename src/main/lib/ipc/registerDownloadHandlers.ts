@@ -29,9 +29,12 @@ export function registerDownloadHandlers(): void {
     getIdClass() === 'machine_derived' ? getDeviceId() : undefined
   )
 
-  answerBridge('desktop2-should-auto-open-agent', false, (event) =>
-    shouldAutoOpenAgent(event.sender.id)
-  )
+  answerBridge('desktop2-should-auto-open-agent', false, (event) => {
+    const installationId = findInstallationIdByComfySender(event.sender)
+    return (
+      installationId !== null && shouldAutoOpenAgent({ viewId: event.sender.id, installationId })
+    )
+  })
 
   handleBridge('desktop2-open-model-access-page', false, (event, payload?: { url?: unknown }) =>
     openModelAccessPageWindow(event.sender, payload?.url)

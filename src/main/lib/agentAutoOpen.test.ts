@@ -4,6 +4,8 @@ import path from 'path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import * as safeFile from './safe-file'
+
 const getOpsFlagResult = vi.fn()
 vi.mock('./telemetry', () => ({
   getOpsFlagResult: (...args: unknown[]) => getOpsFlagResult(...args)
@@ -15,12 +17,27 @@ vi.mock('./paths', () => ({ configDir: () => configDirectory }))
 import {
   _resetForTest,
   AGENT_AUTO_OPEN_FLAG_KEY,
+  AGENT_AUTO_OPEN_STATE_FILE,
   initAgentAutoOpen,
   shouldAutoOpenAgent
 } from './agentAutoOpen'
 
 const BOOT = { distinctId: 'install-1' }
-const PAGE = 7
+const PAGE = { viewId: 7, installationId: 'build-a' }
+const OTHER_VIEW = { ...PAGE, viewId: 8 }
+const OTHER_BUILD_SAME_VIEW = { ...PAGE, installationId: 'build-b' }
+
+function stateFile(): string {
+  return path.join(configDirectory, AGENT_AUTO_OPEN_STATE_FILE)
+}
+
+function failWritesTo(file: string): void {
+  const writeFileSafe = safeFile.writeFileSafe
+  vi.spyOn(safeFile, 'writeFileSafe').mockImplementation((target, contents) => {
+    if (path.basename(target).startsWith(file)) throw new Error('disk full')
+    writeFileSafe(target, contents)
+  })
+}
 
 async function launch(flag: unknown): Promise<void> {
   _resetForTest()
@@ -50,6 +67,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   _resetForTest()
   fs.rmSync(configDirectory, { recursive: true, force: true })
 })
@@ -68,7 +86,15 @@ describe('agent auto-open', () => {
 
     expect(shouldAutoOpenAgent(PAGE)).toBe(true)
     expect(shouldAutoOpenAgent(PAGE), 'a reload of the same page keeps its answer').toBe(true)
-    expect(shouldAutoOpenAgent(PAGE + 1), 'a second build in the same launch').toBe(false)
+    expect(shouldAutoOpenAgent(OTHER_VIEW), 'a second view in the same launch').toBe(false)
+  })
+
+  it('does not open for another build shown later in the same view', async () => {
+    await launch(ON)
+    await launch(ON)
+    expect(shouldAutoOpenAgent(PAGE)).toBe(true)
+
+    expect(shouldAutoOpenAgent(OTHER_BUILD_SAME_VIEW)).toBe(false)
   })
 
   it('does not open again on later launches', async () => {
@@ -123,5 +149,28 @@ describe('agent auto-open', () => {
     await fetchLands({ kind: 'unreachable' })
 
     expect(shouldAutoOpenAgent(PAGE)).toBe(true)
+  })
+
+  it('answers from the fetched flag even when saving it fails', async () => {
+    await launch(ON)
+    const fetchLands = await launchWithFetchLandingLater()
+    failWritesTo('ops-flags.json')
+
+    await fetchLands(OFF)
+
+    expect(shouldAutoOpenAgent(PAGE), 'the file still says on, this launch fetched off').toBe(false)
+  })
+
+  it('remembers it was shown when the state file is corrupt but its backup is not', async () => {
+    await launch(ON)
+    await launch(ON)
+    expect(shouldAutoOpenAgent(PAGE)).toBe(true)
+
+    fs.writeFileSync(stateFile(), '{not json', 'utf-8')
+    await launch(ON)
+    await launch(ON)
+
+    expect(shouldAutoOpenAgent(PAGE)).toBe(false)
+    expect(JSON.parse(fs.readFileSync(`${stateFile()}.bak`, 'utf-8')).shown).toBe(true)
   })
 })
