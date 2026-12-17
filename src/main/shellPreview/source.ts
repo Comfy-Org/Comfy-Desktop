@@ -12,7 +12,7 @@ import { MAX_PREVIEW_BYTES, unpackShellPreview } from './bundle'
 import type { ShellPreview } from './bundle'
 import { changeShellRenderer } from './renderer'
 
-const preference = 'desktopShellUiPreviewOwner'
+const preference = 'desktopShellUiUnsignedPreviewOwner'
 
 let active: ShellPreview | undefined
 let pending: { controller: AbortController; subject: string; generation: number } | undefined

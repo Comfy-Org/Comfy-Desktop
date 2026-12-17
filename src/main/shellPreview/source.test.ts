@@ -72,6 +72,18 @@ describe('installed shell UI source selection', () => {
     expect(fixtures.fetch).not.toHaveBeenCalled()
   })
 
+  it('does not reuse consent from the signed preview feed', async () => {
+    fixtures.getSetting.mockImplementation((key) =>
+      key === 'desktopShellUiPreviewOwner' ? 'staff' : undefined
+    )
+    onTestFinished(() => {
+      fixtures.getSetting.mockReset()
+    })
+    const { initializeShellPreview } = await module()
+    initializeShellPreview()
+    expect(fixtures.grant).not.toHaveBeenCalled()
+  })
+
   it('hides source selection in unpackaged builds', async () => {
     fixtures.state.packaged = false
     const { shellPreviewStatus, selectShellPreview } = await module()
@@ -163,7 +175,10 @@ describe('installed shell UI source selection', () => {
       return new Response('old-bundle')
     })
     expect(await selectShellPreview('main')).toBe('unavailable')
-    expect(fixtures.setSetting).toHaveBeenCalledWith('desktopShellUiPreviewOwner', undefined)
+    expect(fixtures.setSetting).toHaveBeenCalledWith(
+      'desktopShellUiUnsignedPreviewOwner',
+      undefined
+    )
     expect(fixtures.refreshViews).not.toHaveBeenCalled()
   })
 
@@ -200,7 +215,10 @@ describe('installed shell UI source selection', () => {
       cloudAuthEvents.once('changed', signedOut)
       cloudAuthEvents.emit('changed')
       expect(signedOut).toHaveBeenCalledOnce()
-      expect(fixtures.setSetting).toHaveBeenCalledWith('desktopShellUiPreviewOwner', undefined)
+      expect(fixtures.setSetting).toHaveBeenCalledWith(
+        'desktopShellUiUnsignedPreviewOwner',
+        undefined
+      )
     }
   )
 

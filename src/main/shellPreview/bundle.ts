@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { t, x } from 'tar'
+import { Parser, x } from 'tar'
 
 export const MAX_PREVIEW_BYTES = 64 * 1024 * 1024
 export const PREVIEW_ENTRIES = ['panel', 'comfyTitlePopup', 'comfySystemModal'] as const
@@ -28,11 +28,11 @@ export async function unpackShellPreview(
     const missing = new Set(PREVIEW_ENTRIES.map((entry) => `${entry}.html`))
     const seen = new Set<string>()
     let bytes = 0
-    let invalid = false
-    await t({
-      file: archivePath,
-      strict: true,
-      onReadEntry(entry) {
+    await new Promise<void>((resolve, reject) => {
+      const parser = new Parser({ strict: true })
+      parser.on('error', reject)
+      parser.once('end', resolve)
+      parser.on('entry', (entry) => {
         const name = entry.path.replace(/^\.\//, '').replace(/\/$/, '')
         if (entry.type === 'File') missing.delete(name)
         bytes += entry.size
@@ -47,12 +47,15 @@ export async function unpackShellPreview(
           bytes > MAX_EXTRACTED_BYTES ||
           seen.size >= 20_000
         ) {
-          invalid = true
+          parser.abort(new Error('Invalid Shell UI preview files'))
+          return
         }
         seen.add(name.toLowerCase())
-      }
+        entry.resume()
+      })
+      parser.end(bundle)
     })
-    if (invalid || missing.size > 0) {
+    if (missing.size > 0) {
       throw new Error('Invalid Shell UI preview files')
     }
     await x({ file: archivePath, cwd: directory, strict: true, noChmod: true })

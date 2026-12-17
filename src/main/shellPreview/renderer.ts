@@ -7,6 +7,12 @@ type Query = Record<string, string>
 let preview: { directory: string; fallback: () => Promise<void> } | undefined
 const views = new Map<WebContents, { entry: Entry; query?: Query }>()
 
+const previewViews = new WeakSet<WebContents>()
+
+export function isPreviewRenderer(contents: WebContents): boolean {
+  return previewViews.has(contents)
+}
+
 export async function changeShellRenderer(
   directory: string | undefined,
   fallback?: () => Promise<void>
@@ -35,12 +41,17 @@ export function loadShellRenderer(
     selected?.directory ?? path.join(__dirname, '../renderer'),
     `${entry}.html`
   )
+  if (selected) previewViews.add(contents)
   const load = query ? contents.loadFile(file, { query }) : contents.loadFile(file)
-  return load.catch(async (error) => {
-    if (selected && preview === selected && !contents.isDestroyed()) {
-      await selected.fallback()
-      return
-    }
-    if (!selected) throw error
-  })
+  return load
+    .then(() => {
+      if (!selected && !preview) previewViews.delete(contents)
+    })
+    .catch(async (error) => {
+      if (selected && preview === selected && !contents.isDestroyed()) {
+        await selected.fallback()
+        return
+      }
+      if (!selected) throw error
+    })
 }

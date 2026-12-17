@@ -1,3 +1,4 @@
+import { isPreviewRenderer } from '../shellPreview/renderer'
 import type * as NodePty from 'node-pty'
 import fs from 'fs'
 import path from 'path'
@@ -241,7 +242,7 @@ class InstallTerminal {
 
   #broadcast(channel: string, payload: unknown): void {
     for (const wc of this.subscribers) {
-      if (wc.isDestroyed()) {
+      if (wc.isDestroyed() || isPreviewRenderer(wc)) {
         this.subscribers.delete(wc)
         continue
       }
