@@ -271,7 +271,12 @@ export async function runComfyUIUpdate(
     rollbackNote = `\n\n${rollbackStatusMessage(rolledBack, preOpHead, result.markers.BACKUP_BRANCH)}`
   }
 
-  if (signal?.aborted) return { ok: false, message: `Cancelled${rollbackNote}`, installation }
+  if (signal?.aborted)
+    return {
+      ok: false,
+      message: `${t('instancePicker.progressCancelled')}${rollbackNote}`,
+      installation
+    }
 
   if (result.exitCode !== 0) {
     const detail = [result.stderrBuf, result.stdoutBuf]
@@ -282,14 +287,17 @@ export async function runComfyUIUpdate(
       .slice(-20)
       .join('\n')
     if (sendOutput) {
-      let message: string
-      if (detail) {
-        message = `${t('standalone.updateFailed', { code: result.exitCode })}\n\n${detail}`
-      } else if (result.exitSignal) {
-        message = `${t('standalone.updateFailed', { code: result.exitCode })}\n\nProcess was killed by signal ${result.exitSignal}.\npython: ${updaterPython}\nscript: ${getBundledScriptPath('update_comfyui.py')}`
-      } else {
-        message = `${t('standalone.updateFailed', { code: result.exitCode })}\n\nProcess produced no output.\npython: ${updaterPython}\nscript: ${getBundledScriptPath('update_comfyui.py')}`
-      }
+      const headline = t('standalone.updateFailed', { code: result.exitCode })
+      const explanation =
+        detail ||
+        [
+          result.exitSignal
+            ? t('buildUpdate.killed', { signal: result.exitSignal })
+            : t('buildUpdate.noOutput'),
+          `Python · ${updaterPython}`,
+          `update_comfyui.py · ${getBundledScriptPath('update_comfyui.py')}`
+        ].join('\n')
+      const message = `${headline}\n\n${explanation}`
       return { ok: false, message: message + rollbackNote, installation }
     }
     console.warn(
@@ -321,7 +329,7 @@ export async function runComfyUIUpdate(
     const activeEnvPython = getActivePythonPath(installation)
 
     if (!fs.existsSync(uvPath) || !activeEnvPython) {
-      depFailure = 'Python environment or uv not found while installing updated dependencies'
+      depFailure = t('buildUpdate.dependenciesMissing')
     } else if (!signal?.aborted) {
       if (dryRunConflictCheck) {
         const filteredReqs = postReqs
@@ -383,20 +391,20 @@ export async function runComfyUIUpdate(
             )
             if (pipResult.code !== 0) {
               depFailure = withOutputTail(
-                `requirements install exited with code ${pipResult.code}`,
+                t('buildUpdate.dependencyExit', { code: pipResult.code }),
                 pipResult.output
               )
             }
           }
         } catch (err) {
-          depFailure = `requirements install failed: ${(err as Error).message}`
+          depFailure = t('buildUpdate.dependencyFailure', { detail: (err as Error).message })
         } finally {
           try {
             await fs.promises.unlink(filteredReqPath)
           } catch {}
         }
       } else {
-        sendProgress('update', { percent: -1, status: 'Installing updated dependencies' })
+        sendProgress('update', { percent: -1, status: t('standalone.updateDepsInstalling') })
         const logFn = sendOutput ?? console.log
         try {
           const installResult = await installFilteredRequirementsDetailed(
@@ -411,12 +419,12 @@ export async function runComfyUIUpdate(
           )
           if (installResult.code !== 0) {
             depFailure = withOutputTail(
-              `requirements install exited with code ${installResult.code}`,
+              t('buildUpdate.dependencyExit', { code: installResult.code }),
               installResult.output
             )
           }
         } catch (err) {
-          depFailure = `requirements install failed: ${(err as Error).message}`
+          depFailure = t('buildUpdate.dependencyFailure', { detail: (err as Error).message })
         }
       }
     }
@@ -435,7 +443,7 @@ export async function runComfyUIUpdate(
     const activeEnvPython = getActivePythonPath(installation)
 
     if (!fs.existsSync(uvPath) || !activeEnvPython) {
-      depFailure = 'Python environment or uv not found while installing manager dependencies'
+      depFailure = t('buildUpdate.managerMissing')
     } else {
       if (dryRunConflictCheck) {
         sendProgress('deps', { percent: -1, status: t('standalone.updateDepsInstalling') })
@@ -455,12 +463,12 @@ export async function runComfyUIUpdate(
         )
         if (mgrResult.code !== 0) {
           depFailure = withOutputTail(
-            `manager requirements install exited with code ${mgrResult.code}`,
+            t('buildUpdate.managerExit', { code: mgrResult.code }),
             mgrResult.output
           )
         }
       } catch (err) {
-        depFailure = `manager requirements install failed: ${(err as Error).message}`
+        depFailure = t('buildUpdate.managerFailure', { detail: (err as Error).message })
       }
     }
   }
@@ -472,7 +480,7 @@ export async function runComfyUIUpdate(
     if (sourceMoved) {
       rolledBack = await rollbackComfySource(comfyuiDir, preHead!, sendOutput)
     }
-    const reason = signal?.aborted ? 'Cancelled' : depFailure!
+    const reason = signal?.aborted ? t('instancePicker.progressCancelled') : depFailure!
     const message = sourceMoved
       ? `${reason}\n\n${rollbackStatusMessage(rolledBack, preHead!, markers.BACKUP_BRANCH)}`
       : reason

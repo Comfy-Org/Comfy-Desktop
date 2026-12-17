@@ -223,7 +223,8 @@ export const standalone: SourcePlugin = {
             await fs.promises.rm(dst, { recursive: true, force: true })
           } catch {}
         }
-        sendProgress('copy', { percent: 0, status: `Copying legacy ${entry}…` })
+        const action = t('progress.copyLegacyFolder', { folder: entry })
+        sendProgress('copy', { percent: 0, status: action })
         await copyDirWithProgress(
           src,
           dst,
@@ -233,7 +234,7 @@ export const standalone: SourcePlugin = {
             const eta = etaSecs >= 0 ? formatTime(etaSecs) : '—'
             sendProgress('copy', {
               percent,
-              status: `Copying legacy ${entry}  ${copied} / ${total}  ·  ${elapsed} elapsed  ·  ${eta} remaining`
+              status: t('progress.fileOperation', { action, current: copied, total, elapsed, eta })
             })
           },
           { signal }

@@ -293,7 +293,8 @@
   "progress": {
     "countingFiles": "Counting files…",
     "removingLegacyEnv": "Removing the old Python environment…",
-    "fileOperation": "{action} {current} / {total} · {elapsed} elapsed · {eta} remaining"
+    "fileOperation": "{action} {current} / {total} · {elapsed} elapsed · {eta} remaining",
+    "copyLegacyFolder": "Copying {folder} from the previous installation…"
   },
   "snapshotRestore": {
     "sourceFailed": "Desktop couldn’t restore the ComfyUI version. Check the details before retrying.\n\n{detail}",
@@ -347,5 +348,56 @@
     "incomplete": "Desktop couldn’t restore the entire snapshot. Check the build before trying again.",
     "invalidFile": "“{filename}” isn’t a valid snapshot filename. Select another snapshot.",
     "cancelled": "Snapshot restore cancelled."
+  },
+  "buildUpdate": {
+    "missingPython": "Desktop couldn’t find the Python runtime for this build. Check the installation at the path below.\n\n{path}",
+    "missingAdoptedPython": "Desktop couldn’t find Python for this migrated build. Restore the Python environment that contains this file or create a new build.\n\n{path}",
+    "selectSource": "Select a source build to migrate from.",
+    "sourceGone": "Desktop couldn’t find the source build. Select another build to migrate from.",
+    "killed": "The update process stopped on signal {signal}. Check the update log before trying again.",
+    "noOutput": "The update process produced no output. Check the Python and script paths below.",
+    "dependenciesMissing": "Desktop couldn’t find Python or uv to install ComfyUI dependencies. Check the build’s Python environment.",
+    "managerMissing": "Desktop couldn’t find Python or uv to install Manager dependencies. Check the build’s Python environment.",
+    "dependencyExit": "ComfyUI dependency installation failed (exit code {code}). Check the package output before retrying.",
+    "managerExit": "Manager dependency installation failed (exit code {code}). Check the package output before retrying.",
+    "dependencyFailure": "Desktop couldn’t install the ComfyUI dependencies. Check the details before retrying.\n{detail}",
+    "managerFailure": "Desktop couldn’t install the Manager dependencies. Check the details before retrying.\n{detail}",
+    "incomplete": "The last update didn’t finish. Check for updates. If one is available, choose “{update}” to repair this build.",
+    "rolledBack": "Desktop rolled back ComfyUI to commit {commit}.",
+    "rollbackFailed": "Desktop couldn’t roll back ComfyUI. The build may be inconsistent. Check the log before starting it.",
+    "backupBranch": "Your previous version is on the local Git branch “{branch}”.",
+    "restoreRetry": "After the interrupted restore, Desktop couldn’t roll back ComfyUI to commit {commit}. Start the build again to retry recovery.",
+    "restoreRecovery": "The last restore stopped early. Rolling ComfyUI back…",
+    "updateRecovery": "The last update stopped early. Rolling ComfyUI back…",
+    "restoreAbandoned": "Desktop couldn’t roll back ComfyUI after {attempts} attempts and will continue starting this build. If it fails to start, check for updates.",
+    "noAdoptedPath": "This migrated build has no recorded Python path. Create a new build to continue."
+  },
+  "torchChange": {
+    "diskSpace": "Free up disk space to change PyTorch. Backups and temporary files need {required}. You have {free} available.",
+    "noArtifact": "There’s no download for “{stack}”. Choose another PyTorch version.",
+    "bundleMissing": "Desktop couldn’t find the PyTorch packages in the download. Try downloading again.",
+    "noEnv": "Desktop couldn’t find this build’s Python environment. Check the installation folder before trying again.",
+    "pending": "The last PyTorch change did not finish. Start this build to recover the previous environment, then try again.",
+    "copying": "Copying the Python environment…",
+    "installing": "Installing PyTorch packages…",
+    "verifying": "Checking PyTorch…",
+    "updated": "PyTorch updated",
+    "installed": "Installed PyTorch {version}",
+    "noSite": "The new environment has no site-packages folder.",
+    "noPython": "The new environment has no Python executable.",
+    "missingPackage": "{name} is missing. Expected {expected}.",
+    "wrongVersion": "Expected {name} {expected} but found {actual}.",
+    "unexpected": "Found {name} {actual}. It should have been removed.",
+    "overlay": "Found {name} {actual}. The selected PyTorch version does not include {kind}.",
+    "noAccelerator": "The installed PyTorch has no {backend} support in torch/version.py.",
+    "noVersion": "Desktop couldn’t read torch/version.py to check {backend} support.",
+    "importFailed": "Python couldn’t import the new packages.\n{detail}",
+    "verificationFailed": "PyTorch verification failed. {detail}",
+    "uninstallFailed": "Couldn’t remove the PyTorch packages",
+    "installFailed": "Couldn’t install the PyTorch packages",
+    "exitCode": "{message} (exit code {code})",
+    "restored": "Desktop restored the previous Python environment. Check the details before trying again.\n\n{detail}",
+    "metadata": "Desktop couldn’t reset the PyTorch version record. It will check the installed version the next time you start this build.\n\n{detail}",
+    "rollbackFailed": "Desktop couldn’t restore the previous Python environment. Start the build again to retry recovery.\n\nPyTorch · {detail}\nRecovery · {rollback}"
   }
 }

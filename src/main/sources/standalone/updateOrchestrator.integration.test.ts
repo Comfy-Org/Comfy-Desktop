@@ -6,6 +6,7 @@ import { execFileSync } from 'child_process'
 import { EventEmitter } from 'events'
 import type { ChildProcess } from 'child_process'
 import type { Readable } from 'stream'
+import { init } from '../../lib/i18n'
 import type * as ChildProcessModule from 'child_process'
 
 const SENTINEL_PYTHON = '__TEST_MASTER_PY__'
@@ -55,13 +56,6 @@ vi.mock('../../lib/bundledScript', () => ({
 
 vi.mock('./macRepair', () => ({
   repairMacBinaries: vi.fn(async () => {})
-}))
-
-vi.mock('../../lib/i18n', () => ({
-  t: (key: string, params?: Record<string, unknown>) => {
-    if (params) return `${key}:${JSON.stringify(params)}`
-    return key
-  }
 }))
 
 vi.mock('child_process', async (importOriginal) => {
@@ -248,6 +242,7 @@ describe.skipIf(!HAS_GIT)('runComfyUIUpdate integration', () => {
   let repoShas: { v1Sha: string; v2Sha: string }
 
   beforeEach(() => {
+    init('en')
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'update-orch-'))
     installPath = tmpDir
     comfyuiDir = path.join(installPath, 'ComfyUI')
@@ -367,23 +362,36 @@ describe.skipIf(!HAS_GIT)('runComfyUIUpdate integration', () => {
       expect(calls.some((c) => c.lastSnapshot !== undefined)).toBe(false)
     })
 
-    it('includes the captured pip output in the failure message', async () => {
-      spawnState.pythonHandler = makeSuccessfulUpdateHandler(comfyuiDir, repoShas.v2Sha)
-      spawnState.uvHandler = () =>
-        fakeProc({
-          stderr: [
-            'error: could not find a version that satisfies the requirement nonexistent-pkg\n'
-          ],
-          exitCode: 1
-        })
+    it.each([
+      [
+        'en',
+        'ComfyUI dependency installation failed (exit code 1)',
+        'rolled back ComfyUI to commit'
+      ],
+      ['zh', '安装 ComfyUI 依赖项时退出，退出代码为 1', '已将 ComfyUI 回退到提交']
+    ])(
+      'keeps the pip output, exit code and rollback target in %s',
+      async (locale, failure, rollback) => {
+        init(locale)
+        spawnState.pythonHandler = makeSuccessfulUpdateHandler(comfyuiDir, repoShas.v2Sha)
+        spawnState.uvHandler = () =>
+          fakeProc({
+            stderr: [
+              'error: could not find a version that satisfies the requirement nonexistent-pkg\n'
+            ],
+            exitCode: 1
+          })
 
-      const result = await runComfyUIUpdate(makeBaseOpts(installPath))
+        const result = await runComfyUIUpdate(makeBaseOpts(installPath))
 
-      expect(result.ok).toBe(false)
-      expect(result.message).toContain('requirements install exited with code 1')
-      expect(result.message).toContain('could not find a version that satisfies')
-      expect(result.message).toMatch(/rolled back/i)
-    })
+        expect(result.ok).toBe(false)
+        expect(result.message).toContain(failure)
+        expect(result.message).toContain('could not find a version that satisfies')
+        expect(result.message).toContain(rollback)
+        expect(result.message).toContain(repoShas.v1Sha.slice(0, 7))
+        expect(headSha()).toBe(repoShas.v1Sha)
+      }
+    )
 
     it('fails fast and skips the manager requirements install when the main one fails', async () => {
       spawnState.pythonHandler = makeSuccessfulUpdateHandler(comfyuiDir, repoShas.v2Sha)
@@ -450,6 +458,23 @@ describe.skipIf(!HAS_GIT)('runComfyUIUpdate integration', () => {
   })
 
   describe('git-script-failure rollback', () => {
+    it.each([
+      ['SIGTERM', '收到信号 SIGTERM'],
+      [null, '更新进程没有输出']
+    ] as const)(
+      'explains silent updater exits with signal %s in Chinese',
+      async (exitSignal, hint) => {
+        init('zh')
+        spawnState.pythonHandler = () => fakeProc({ exitCode: 1, exitSignal })
+        const result = await runComfyUIUpdate(makeBaseOpts(installPath))
+
+        expect(result.ok).toBe(false)
+        expect(result.message).toContain(hint)
+        expect(result.message).toContain(SENTINEL_PYTHON)
+        expect(result.message).toContain('update_comfyui.py')
+      }
+    )
+
     it('rolls the source back when the update script exits non-zero after moving HEAD', async () => {
       spawnState.pythonHandler = (_args: string[]) => {
         execFileSync('git', ['checkout', 'v0.2.0', '--detach'], {
@@ -498,7 +523,7 @@ describe.skipIf(!HAS_GIT)('runComfyUIUpdate integration', () => {
       expect(headSha()).toBe(repoShas.v1Sha)
 
       await expect(recoverInterruptedComfyOp(installPath)).rejects.toThrow(
-        'The last update did not finish'
+        'The last update didn’t finish'
       )
       expect(markerExists()).toBe(true)
       const atLatest = {
@@ -511,7 +536,9 @@ describe.skipIf(!HAS_GIT)('runComfyUIUpdate integration', () => {
       spawnState.pythonHandler = () =>
         fakeProc({ stdout: [`[PRE_UPDATE_HEAD] ${repoShas.v1Sha}\n`], exitCode: 1 })
       expect((await runComfyUIUpdate(makeBaseOpts(installPath))).ok).toBe(false)
-      await expect(recoverInterruptedComfyOp(installPath)).rejects.toThrow('Run Update to repair')
+      await expect(recoverInterruptedComfyOp(installPath)).rejects.toThrow(
+        'choose “Update now” to repair'
+      )
 
       const succeed = makeSuccessfulUpdateHandler(comfyuiDir, repoShas.v2Sha)
       spawnState.pythonHandler = (args: string[]) => {
@@ -602,6 +629,7 @@ describe.skipIf(!HAS_GIT)('runComfyUIUpdate integration', () => {
     })
 
     it('rolls the source back when cancelled after the script moved HEAD', async () => {
+      init('zh')
       const controller = new AbortController()
       spawnState.pythonHandler = (_args: string[]) => {
         execFileSync('git', ['checkout', 'v0.2.0', '--detach'], {
@@ -622,8 +650,9 @@ describe.skipIf(!HAS_GIT)('runComfyUIUpdate integration', () => {
       const result = await runComfyUIUpdate(opts)
 
       expect(result.ok).toBe(false)
-      expect(result.message).toMatch(/^Cancelled/)
-      expect(result.message).toMatch(/rolled back/i)
+      expect(result.message).toMatch(/^已取消/)
+      expect(result.message).toContain('已将 ComfyUI 回退到提交')
+      expect(result.message).toContain(repoShas.v1Sha.slice(0, 7))
       expect(headSha()).toBe(repoShas.v1Sha)
       expect(markerExists()).toBe(true)
     })

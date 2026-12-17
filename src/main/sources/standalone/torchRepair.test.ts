@@ -12,6 +12,7 @@ vi.mock('../../lib/disk', async (importOriginal) => ({
   getDiskSpace: async () => ({ free: Number.MAX_SAFE_INTEGER, total: Number.MAX_SAFE_INTEGER })
 }))
 
+import { init } from '../../lib/i18n'
 import { getTorchVendorMismatch, repairTorch } from './torchRepair'
 import type { InstallationRecord } from '../../installations'
 import type * as DiskModule from '../../lib/disk'
@@ -68,6 +69,7 @@ function install(over: Partial<InstallationRecord> = {}): InstallationRecord {
 }
 
 beforeEach(() => {
+  init('en')
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'torch-repair-test-'))
 })
 
@@ -190,7 +192,7 @@ describe('repairTorch dispatch', () => {
     })
     const result = await repairTorch(inst, tools)
     expect(result.ok).toBe(false)
-    expect(result.message).toContain('installation venv not found')
+    expect(result.message).toContain('couldn’t find this build’s Python environment')
   })
 
   it('falls through to the bundle path when no verified index stack exists', async () => {
@@ -210,6 +212,6 @@ describe('repairTorch dispatch', () => {
       source: { kind: 'pytorch-index', backend: 'cuda', indexTag: 'cu126' }
     })
     expect(result.ok).toBe(false)
-    expect(result.message).toContain('installation venv not found')
+    expect(result.message).toContain('couldn’t find this build’s Python environment')
   })
 })

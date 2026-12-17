@@ -81,7 +81,8 @@ async function acquireTorchBundle(
     if (prepared && prepared.kind === 'bundle') {
       await fs.promises.rm(prepared.stagingDir, { recursive: true, force: true }).catch(() => {})
     }
-    if (tools.signal?.aborted) return { failure: { ok: false, message: 'Cancelled' } }
+    if (tools.signal?.aborted)
+      return { failure: { ok: false, message: t('instancePicker.progressCancelled') } }
     if (err instanceof DiskSpaceError) return { failure: { ok: false, message: err.message } }
     return {
       failure: {
@@ -975,15 +976,16 @@ async function handleUpdateComfyUI(
   if (installation.adopted !== true) {
     const masterPython = getMasterPythonPath(installPath)
     if (!fs.existsSync(masterPython)) {
-      return { ok: false, message: 'Master Python not found.' }
+      return { ok: false, message: t('buildUpdate.missingPython', { path: masterPython }) }
     }
   } else {
     const adoptedPython = installation.adoptedPythonPath as string | undefined
     if (!adoptedPython || !fs.existsSync(adoptedPython)) {
       return {
         ok: false,
-        message:
-          'Adopted Python not found at the recorded path. Re-run "Migrate to Standalone" to reconcile, or use "Duplicate & update" to rebuild as a managed standalone.'
+        message: adoptedPython
+          ? t('buildUpdate.missingAdoptedPython', { path: adoptedPython })
+          : t('buildUpdate.noAdoptedPath')
       }
     }
   }
@@ -1046,7 +1048,7 @@ async function handleMigrateFrom(
   { sendProgress, sendOutput }: ActionTools
 ): Promise<ActionResult> {
   const sourceId = actionData?.sourceInstallationId as string | undefined
-  if (!sourceId) return { ok: false, message: 'No source installation specified.' }
+  if (!sourceId) return { ok: false, message: t('buildUpdate.selectSource') }
 
   const wantNodes = actionData?.customNodes === true
   const wantAllUserData = actionData?.allUserData === true
@@ -1057,7 +1059,7 @@ async function handleMigrateFrom(
   const wantOutput = actionData?.output === true
 
   const srcInst = await installations.get(sourceId)
-  if (!srcInst) return { ok: false, message: 'Source installation not found.' }
+  if (!srcInst) return { ok: false, message: t('buildUpdate.sourceGone') }
 
   const srcComfyUI = findComfyUIDir(srcInst.installPath)
   const dstComfyUI = path.join(installation.installPath, 'ComfyUI')

@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { execFile, spawn } from 'child_process'
+import { t } from '../../lib/i18n'
 import { getActiveVenvDir, getActiveUvPath } from '../../lib/pythonEnv'
 import { getDiskSpace, getDirectorySize } from '../../lib/disk'
 import { copyDirWithProgress } from '../../lib/copy'
@@ -99,8 +100,7 @@ export class DiskSpaceError extends Error {
     public readonly freeBytes: number
   ) {
     super(
-      `Not enough disk space for a safe PyTorch change: ` +
-        `${formatGB(requiredBytes)} required (venv backup + bundle staging), ${formatGB(freeBytes)} free.`
+      t('torchChange.diskSpace', { required: formatGB(requiredBytes), free: formatGB(freeBytes) })
     )
     this.name = 'DiskSpaceError'
   }
@@ -140,7 +140,7 @@ export async function prepareBundleStack(
   tools: TorchStackTools
 ): Promise<PreparedBundleStack> {
   const bundle = entry.bundle
-  if (!bundle) throw new Error(`stack ${entry.stackId} has no bundle artifact to download`)
+  if (!bundle) throw new Error(t('torchChange.noArtifact', { stack: entry.stackId }))
   const stagingDir = path.join(installation.installPath, STAGING_DIR)
   await fs.promises.rm(stagingDir, { recursive: true, force: true })
   await fs.promises.mkdir(stagingDir, { recursive: true })
@@ -162,7 +162,7 @@ export async function prepareBundleStack(
 
     const srcSite = findSitePackages(path.join(stagingDir, 'standalone-env'))
     if (!srcSite || !fs.existsSync(srcSite)) {
-      throw new Error('Could not locate the PyTorch packages inside the downloaded bundle.')
+      throw new Error(t('torchChange.bundleMissing'))
     }
     return { kind: 'bundle', srcSite, stagingDir, entry }
   } catch (err) {
@@ -226,9 +226,9 @@ function expectedAcceleratorOk(variant: string, sitePackages: string): string | 
       new RegExp(`^${wants}\\s*(?::[^=\\n]+)?=\\s*(None|'([^']*)'|"([^"]*)")`, 'm')
     )
     const present = !!m && m[1] !== 'None' && (m[2] ?? m[3] ?? '').trim().length > 0
-    return present ? null : `installed torch has no ${wants} support (torch/version.py)`
+    return present ? null : t('torchChange.noAccelerator', { backend: wants })
   } catch {
-    return `could not read torch/version.py to confirm ${wants} support`
+    return t('torchChange.noVersion', { backend: wants })
   }
 }
 
@@ -254,20 +254,22 @@ async function verifyStack(
 ): Promise<string | null> {
   const venvDir = getActiveVenvDir(installation)
   const site = findSitePackages(venvDir)
-  if (!site || !fs.existsSync(site)) return 'venv site-packages not found after swap'
+  if (!site || !fs.existsSync(site)) return t('torchChange.noSite')
 
   for (const [pkg, expected] of Object.entries(packages)) {
     if (!expected) continue
     const installed = readDistInfoVersion(site, pkg)
     if (!versionMatches(installed, expected)) {
-      return `${pkg} is "${installed ?? 'absent'}" after swap, expected "${expected}"`
+      return installed == null
+        ? t('torchChange.missingPackage', { name: pkg, expected })
+        : t('torchChange.wrongVersion', { name: pkg, actual: installed, expected })
     }
   }
 
   for (const pkg of opts?.expectAbsent ?? []) {
     const installed = readDistInfoVersion(site, pkg)
     if (installed !== null) {
-      return `${pkg} is "${installed}" after swap, expected it to be absent`
+      return t('torchChange.unexpected', { name: pkg, actual: installed })
     }
   }
 
@@ -282,9 +284,9 @@ async function verifyStack(
   }
 
   const pythonPath = venvPython(venvDir)
-  if (!fs.existsSync(pythonPath)) return 'venv python not found after swap'
+  if (!fs.existsSync(pythonPath)) return t('torchChange.noPython')
   const probeErr = await runImportProbe(pythonPath, installation.installPath, packages)
-  if (probeErr) return `import probe failed: ${probeErr}`
+  if (probeErr) return t('torchChange.importFailed', { detail: probeErr })
   return null
 }
 
@@ -352,13 +354,12 @@ export function amdOverlayCoherenceError(
     if (!m) continue
     const [, name, kind, version] = m
     const expected = kind!.toLowerCase() === 'torchvision' ? packages.torchvision : packages.torch
-    if (!expected)
-      return `${name} is "${version}" after swap, but the target stack declares no ${kind}`
+    if (!expected) return t('torchChange.overlay', { name: name!, actual: version!, kind: kind! })
     if (
       !stackVersionMatches(version!, expected) ||
       torchLocalTag(version) !== torchLocalTag(expected)
     ) {
-      return `${name} is "${version}" after swap, expected "${expected}"`
+      return t('torchChange.wrongVersion', { name: name!, actual: version!, expected })
     }
   }
   return null
@@ -400,7 +401,7 @@ export function runStreamed(
     child.on('close', (code) => {
       if (failure) reject(failure)
       else if (code === 0) resolve()
-      else reject(new Error(`${failMessage} (exit code ${code})`))
+      else reject(new Error(t('torchChange.exitCode', { message: failMessage, code: code ?? '—' })))
     })
   })
 }
@@ -439,12 +440,12 @@ async function runPipTorchInstall(
   const plan = planPipReconciliation(prepared, candidateSite)
   if (plan.removals.length > 0) {
     const [cmd, args] = pipCmd('uninstall', plan.removals)
-    await runStreamed(cmd, args, 'PyTorch package uninstall failed', tools)
+    await runStreamed(cmd, args, t('torchChange.uninstallFailed'), tools)
   }
 
   const specs = pipInstallSpecs(prepared)
   const [cmd, args] = pipCmd('install', [...pipIndexArgs(prepared), ...specs])
-  await runStreamed(cmd, args, 'PyTorch package install failed', tools)
+  await runStreamed(cmd, args, t('torchChange.installFailed'), tools)
   return plan.expectAbsent
 }
 
@@ -478,13 +479,13 @@ export async function applyTorchStackTransaction(
   const priorObserved = installation.observedTorchStack ?? null
 
   try {
-    if (!fs.existsSync(venvPath)) return { ok: false, message: 'installation venv not found' }
-    if (tools.signal?.aborted) return { ok: false, message: 'Cancelled' }
+    if (!fs.existsSync(venvPath)) return { ok: false, message: t('torchChange.noEnv') }
+    if (tools.signal?.aborted) return { ok: false, message: t('instancePicker.progressCancelled') }
 
     if (fs.existsSync(backupPath)) {
       return {
         ok: false,
-        message: 'a previous PyTorch change did not finish; relaunch the app to recover, then retry'
+        message: t('torchChange.pending')
       }
     }
     if (fs.existsSync(gcPath)) {
@@ -500,32 +501,31 @@ export async function applyTorchStackTransaction(
     try {
       await renameWithLockRetry(venvPath, backupPath, tools.signal)
 
-      tools.sendProgress('torch-swap', { percent: -1, status: 'Copying environment…' })
+      tools.sendProgress('torch-swap', { percent: -1, status: t('torchChange.copying') })
       await copyDirWithProgress(backupPath, venvPath, (copied, total) => {
         const percent = total > 0 ? Math.round((copied / total) * 60) : 0
         tools.sendProgress('torch-swap', {
           percent,
-          status: `Copying environment…  ${copied} / ${total}`
+          status: `${t('torchChange.copying')} ${copied} / ${total}`
         })
       })
 
-      tools.sendProgress('torch-swap', { percent: 65, status: 'Installing PyTorch packages…' })
+      tools.sendProgress('torch-swap', { percent: 65, status: t('torchChange.installing') })
       let expectAbsent: string[]
       if (prepared.kind === 'bundle') {
         const dstSite = findSitePackages(venvPath)
-        if (!dstSite || !fs.existsSync(dstSite))
-          throw new Error('could not locate venv site-packages')
+        if (!dstSite || !fs.existsSync(dstSite)) throw new Error(t('torchChange.noSite'))
         expectAbsent = await applyBundleGraft(prepared, dstSite)
       } else {
         expectAbsent = await runPipTorchInstall(installation, prepared, venvPath, backupPath, tools)
       }
 
-      tools.sendProgress('torch-swap', { percent: 85, status: 'Verifying PyTorch…' })
+      tools.sendProgress('torch-swap', { percent: 85, status: t('torchChange.verifying') })
       const verifyErr = await verifyStack(installation, packages, accelVariant, {
         expectAbsent,
         amdMultiArch: prepared.kind === 'pip' && prepared.source?.kind === 'amd-multi-arch-index'
       })
-      if (verifyErr) throw new Error(`verification failed: ${verifyErr}`)
+      if (verifyErr) throw new Error(t('torchChange.verificationFailed', { detail: verifyErr }))
 
       if (entry) {
         await tools.update({ lastVerifiedTorchStack: entry, observedTorchStack: null })
@@ -541,7 +541,10 @@ export async function applyTorchStackTransaction(
         })
       }
 
-      tools.sendProgress('torch-swap', { percent: 95, status: 'Cleaning up…' })
+      tools.sendProgress('torch-swap', {
+        percent: 95,
+        status: t('standalone.releaseUpdateCleaningUp')
+      })
       await renameWithLockRetry(backupPath, gcPath)
     } catch (err) {
       tools.sendOutput?.(
@@ -556,25 +559,30 @@ export async function applyTorchStackTransaction(
             observedTorchStack: priorObserved
           })
         } catch (mdErr) {
-          metadataNote = ` (stack metadata could not be reset: ${(mdErr as Error).message}; it will be reconciled on next launch)`
+          metadataNote = t('torchChange.metadata', { detail: (mdErr as Error).message })
         }
         await fs.promises.rm(journalPath(installPath), { force: true }).catch(() => {})
         return {
           ok: false,
-          message: `${(err as Error).message} — the previous environment was restored${metadataNote}`
+          message: [t('torchChange.restored', { detail: (err as Error).message }), metadataNote]
+            .filter(Boolean)
+            .join('\n\n')
         }
       } catch (rbErr) {
         return {
           ok: false,
-          message: `${(err as Error).message} — rollback also failed (${(rbErr as Error).message}); it will be retried on next launch`
+          message: t('torchChange.rollbackFailed', {
+            detail: (err as Error).message,
+            rollback: (rbErr as Error).message
+          })
         }
       }
     }
 
     await fs.promises.rm(journalPath(installPath), { force: true }).catch(() => {})
     await fs.promises.rm(gcPath, { recursive: true, force: true }).catch(() => {})
-    tools.sendProgress('torch-swap', { percent: 100, status: 'PyTorch updated' })
-    return { ok: true, message: `PyTorch ${packages.torch} installed` }
+    tools.sendProgress('torch-swap', { percent: 100, status: t('torchChange.updated') })
+    return { ok: true, message: t('torchChange.installed', { version: packages.torch }) }
   } finally {
     if (prepared.kind === 'bundle') {
       await fs.promises.rm(prepared.stagingDir, { recursive: true, force: true }).catch(() => {})

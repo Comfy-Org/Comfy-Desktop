@@ -1,4 +1,6 @@
 import fs from 'fs'
+import os from 'os'
+import { init } from '../../lib/i18n'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -291,6 +293,53 @@ describe('standalone.getFieldOptions release', () => {
     const stableData = options.find((o) => o.value === 'stable')!.data as Record<string, unknown>
     expect(stableData.latestStableTag).toBe('v1.19.5')
   })
+})
+
+describe('standalone.fixupCopy', () => {
+  it.each([
+    ['en', 'Copying user from the previous installation', 'remaining'],
+    ['zh', '正在从旧版安装中复制 user', '剩余']
+  ])(
+    'keeps the folder name and progress when copying migrated files in %s',
+    async (locale, action, remaining) => {
+      init(locale)
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-copy-'))
+      try {
+        const dest = path.join(root, 'new')
+        fs.mkdirSync(path.join(root, 'user'))
+        fs.writeFileSync(path.join(root, 'user', 'settings.json'), '{}')
+        fs.mkdirSync(path.join(dest, 'ComfyUI'), { recursive: true })
+        const progress = vi.fn()
+        await standalone.fixupCopy!(
+          {
+            id: 'legacy',
+            name: 'Legacy Desktop',
+            createdAt: new Date(0).toISOString(),
+            sourceId: 'standalone',
+            adopted: true,
+            adoptedBaseDir: root,
+            installPath: root
+          },
+          dest,
+          progress
+        )
+        expect(progress).toHaveBeenCalledWith('copy', {
+          percent: 0,
+          status: expect.stringContaining(action)
+        })
+        expect(progress).toHaveBeenLastCalledWith('copy', {
+          percent: 100,
+          status: expect.stringContaining(remaining)
+        })
+        expect(fs.readFileSync(path.join(dest, 'ComfyUI', 'user', 'settings.json'), 'utf8')).toBe(
+          '{}'
+        )
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true })
+        init('en')
+      }
+    }
+  )
 })
 
 describe('standalone.getLaunchCommand for adopted Legacy Desktop installs', () => {
