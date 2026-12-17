@@ -1040,7 +1040,10 @@ async function runModelTransport(pending: PendingDownload, reason?: 'stall-retry
     }
   })
   pending.transport = transport
-  if (reason === 'stall-retry') pending.telemetry?.noteStallRetry()
+  if (reason === 'stall-retry') {
+    pending.retryOnStall = false
+    pending.telemetry?.noteStallRetry()
+  }
   ensureSpeedTicker()
 
   const outcome = await transport.done
@@ -1077,7 +1080,6 @@ async function runModelTransport(pending: PendingDownload, reason?: 'stall-retry
       }
       if (outcome.stalled && pending.suspended) return
       if (outcome.stalled && pending.retryOnStall) {
-        pending.retryOnStall = false
         return runModelTransport(pending, 'stall-retry')
       }
       reportProgress({

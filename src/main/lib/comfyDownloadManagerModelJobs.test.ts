@@ -221,13 +221,14 @@ function activeRows(): ComfyDownloadManager.DownloadProgress[] {
 describe('app model downloads', () => {
   const stall = { outcome: 'error', error: 'Download stalled: no data for 60s', stalled: true }
 
-  async function start(source: 'app' | 'template' = 'app') {
+  async function start(source: 'app' | 'template' = 'app', installationId?: string) {
     const filename = uniqueName()
     const before = transfers.length
     const job = await mod.startManagedModelJob({
       url: `https://models.example/${filename}`,
       filename,
       directory: 'embeddings',
+      installationId,
       source
     })
     await waitForTransfers(before + 1)
@@ -296,6 +297,36 @@ describe('app model downloads', () => {
     expect(mod.resumeModelDownload(job.id)).toBe(true)
     await waitForTransfers(before + 1)
     transfers[before]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+  })
+
+  it('keeps the retry when paused before the retry session is ready', async () => {
+    const { job, first } = await start('app', 'stall-retry-install')
+    const before = transfers.length
+    const gate = deferred()
+    const lookup = vi.fn<(id: string) => Promise<unknown>>(async () => {
+      await gate.promise
+      return null
+    })
+    overrides.installationsGet = lookup
+    try {
+      first.resolve(stall)
+      await vi.waitFor(() => expect(lookup).toHaveBeenCalledWith('stall-retry-install'))
+      expect(mod.pauseModelDownload(job.id)).toBe(true)
+    } finally {
+      overrides.installationsGet = null
+      gate.resolve()
+    }
+    await flush()
+    expect(transfers).toHaveLength(before)
+
+    expect(mod.resumeModelDownload(job.id)).toBe(true)
+    await waitForTransfers(before + 1)
+    transfers[before]!.resolve(stall)
+    await waitForTransfers(before + 2)
+    const retry = transfers[before + 1]!
+    expect(retry.opts.jobId).toBe(job.id)
+    retry.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
     await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
   })
 
