@@ -37,6 +37,7 @@ import {
   type ComfyWindowEntry
 } from './registry'
 import {
+  ensurePanelView,
   prewarmAttachedPanel,
   refreshComfyTabBody,
   registerPanelViewIpc,
@@ -138,13 +139,15 @@ describe('packaged Home startup', () => {
     const mainFrame = { origin: 'https://app.comfy.org', url: 'https://app.comfy.org/' }
     const webContents = Object.assign(new EventEmitter(), {
       mainFrame,
+      loadFile: vi.fn().mockResolvedValue(undefined),
       loadURL,
       close,
-      isDestroyed: () => false,
+      isDestroyed: (): boolean => false,
       setWindowOpenHandler: vi.fn()
     })
     const view = {
       webContents,
+      setBackgroundColor: vi.fn(),
       setVisible: vi.fn(),
       getVisible: () => false,
       setBounds: vi.fn()
@@ -164,6 +167,18 @@ describe('packaged Home startup', () => {
     Object.assign(app, { isPackaged: false })
     vi.restoreAllMocks()
     vi.useRealTimers()
+  })
+
+  it('recreates the panel after a failed switch closes the old view', () => {
+    const { entry, webContents } = setup()
+    const previous = ensurePanelView(entry.windowKey, entry, 'chooser')
+    webContents.isDestroyed = () => true
+    webContents.emit('destroyed')
+    expect(entry.window.contentView.removeChildView).toHaveBeenCalledWith(previous)
+    const next = setup()
+    const replacement = ensurePanelView(entry.windowKey, entry, 'chooser')
+    expect(replacement.webContents).toBe(next.webContents)
+    expect(entry.panelView).toBe(replacement)
   })
 
   it.each([

@@ -114,6 +114,9 @@ export function ensurePanelView(
 
   _registerExtraBroadcastTarget(panelView.webContents)
   entry.panelView = panelView
+  panelView.webContents.once('destroyed', () => {
+    if (entry.panelView === panelView) destroyPanelView(entry)
+  })
   if (initialPanel === 'chooser' && dashboardPage === 'home' && firstUseCompleted) {
     attachHostedWorkspace(entry)
   }

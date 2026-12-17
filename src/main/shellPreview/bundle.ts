@@ -97,6 +97,7 @@ export async function unpackShellPreview(
     ) {
       throw new Error('Incompatible Shell UI preview')
     }
+    signal?.throwIfAborted()
     return { directory, commit: metadata.platformCommit }
   } catch (error) {
     await rm(directory, { recursive: true, force: true })
