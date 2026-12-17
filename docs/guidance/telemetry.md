@@ -38,6 +38,29 @@ process exits, Electron reports the crash as `desktop_main`. Use `source`,
 Older builds can omit attribution. Keep missing and unknown origins separate
 when filtering by component.
 
+## Main process exits
+
+With telemetry enabled and consent granted, a separate process watches the
+Electron main process. After an unexpected exit it sends one of two events
+to PostHog and, in production, Datadog Logs. Look for the event name in the
+log message. The renderer that normally forwards events to RUM may be gone.
+
+- `comfy.platform.app.crashed` means Crashpad wrote a dump matching the main
+  process ID during this launch.
+- `comfy.platform.app.unclean_exit` means the main process died without a
+  matching dump. Force quits can trigger it. Keep it out of confirmed crash rates.
+
+Group by `app_version` and `platform`, and count distinct `installation_id`
+values for impact. The reporter uses `launch_id` as the PostHog distinct ID.
+Dump files, local paths and process IDs stay on the device. Delivery requires
+the reporter to survive and reach the destination. Desktop does not replay
+these events on startup.
+
+Older releases sent `comfy.platform.app.crash_dumps_found` and
+`comfy.platform.app.unclean_exit` on the next launch. Those events can
+overlap, and the version on the reporting launch can differ from the one
+that exited.
+
 ## Add a new name
 
 1. Write a behavior test that performs the action and checks the exact event

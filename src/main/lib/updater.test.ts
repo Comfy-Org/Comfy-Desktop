@@ -85,8 +85,8 @@ vi.mock('./startup-attempt-marker', () => ({
   })
 }))
 
-const runMarker = vi.hoisted(() => ({ endRunCleanly: vi.fn(), resumeRun: vi.fn() }))
-vi.mock('./runMarker', () => runMarker)
+const crashWatcher = vi.hoisted(() => ({ endRunCleanly: vi.fn(), resumeRun: vi.fn() }))
+vi.mock('./crashWatcher', () => crashWatcher)
 
 let installAttempt: InstallAttemptRecord | null = null
 let installAttemptClears = true
@@ -909,28 +909,28 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     })
   })
 
-  it('re-arms the run marker when the install fails after the run was marked clean', async () => {
+  it('resumes crash reporting when the update install fails after shutdown starts', async () => {
     const updater = await bootUpdater()
     for (const cb of listeners['update-downloaded'] || []) cb({ version: '1.0.1' })
-    runMarker.endRunCleanly.mockClear()
-    runMarker.resumeRun.mockClear()
+    crashWatcher.endRunCleanly.mockClear()
+    crashWatcher.resumeRun.mockClear()
     updater.installUpdate()
-    expect(runMarker.endRunCleanly).toHaveBeenCalledTimes(1)
-    expect(runMarker.resumeRun).not.toHaveBeenCalled()
+    expect(crashWatcher.endRunCleanly).toHaveBeenCalledTimes(1)
+    expect(crashWatcher.resumeRun).not.toHaveBeenCalled()
 
     for (const cb of listeners.error || []) cb(new Error('installer apply failed'))
 
-    expect(runMarker.resumeRun).toHaveBeenCalledTimes(1)
-    expect(runMarker.resumeRun.mock.invocationCallOrder[0]!).toBeGreaterThan(
-      runMarker.endRunCleanly.mock.invocationCallOrder[0]!
+    expect(crashWatcher.resumeRun).toHaveBeenCalledTimes(1)
+    expect(crashWatcher.resumeRun.mock.invocationCallOrder[0]!).toBeGreaterThan(
+      crashWatcher.endRunCleanly.mock.invocationCallOrder[0]!
     )
   })
 
-  it('leaves the run marker alone for check and download errors', async () => {
+  it('leaves crash reporting alone for check and download errors', async () => {
     await bootUpdater()
-    runMarker.resumeRun.mockClear()
+    crashWatcher.resumeRun.mockClear()
     for (const cb of listeners.error || []) cb(new Error('release feed unavailable'))
-    expect(runMarker.resumeRun).not.toHaveBeenCalled()
+    expect(crashWatcher.resumeRun).not.toHaveBeenCalled()
   })
 
   it('reports rejected periodic checks even without an updater error event', async () => {

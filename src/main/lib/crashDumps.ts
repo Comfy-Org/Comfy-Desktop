@@ -1,12 +1,7 @@
 import fs from 'fs'
 import path from 'path'
-import { app } from 'electron'
 
 const MAX_CRASH_DUMPS = 3
-
-export function getCrashDumpsDir(): string {
-  return app.getPath('crashDumps')
-}
 
 function collectDumps(dir: string): { file: string; mtimeMs: number }[] {
   const out: { file: string; mtimeMs: number }[] = []
@@ -29,18 +24,13 @@ function collectDumps(dir: string): { file: string; mtimeMs: number }[] {
   return out
 }
 
-export function countCrashDumpsBetween(
-  fromMs: number,
-  toMs: number,
-  opts?: { dir?: string }
-): number {
-  const dir = opts?.dir ?? getCrashDumpsDir()
-  return collectDumps(dir).filter((dump) => dump.mtimeMs > fromMs && dump.mtimeMs < toMs).length
-}
-
-export function pruneCrashDumps(opts?: { dir?: string; maxFiles?: number }): number {
-  const dir = opts?.dir ?? getCrashDumpsDir()
-  const maxFiles = opts?.maxFiles ?? MAX_CRASH_DUMPS
+export function pruneCrashDumps({
+  dir,
+  maxFiles = MAX_CRASH_DUMPS
+}: {
+  dir: string
+  maxFiles?: number
+}): number {
   if (maxFiles < 0) return 0
 
   const dumps = collectDumps(dir)
@@ -55,4 +45,45 @@ export function pruneCrashDumps(opts?: { dir?: string; maxFiles?: number }): num
     } catch {}
   }
   return deleted
+}
+
+const MISC_INFO_STREAM = 15
+const HAS_PROCESS_ID = 1
+const DIRECTORY_ENTRY_SIZE = 12
+
+function dumpProcessId(file: string): number | null {
+  const fd = fs.openSync(file, 'r')
+  try {
+    const header = Buffer.alloc(32)
+    if (fs.readSync(fd, header, 0, header.length, 0) !== header.length) return null
+    if (header.toString('ascii', 0, 4) !== 'MDMP') return null
+    const count = header.readUInt32LE(8)
+    const offset = header.readUInt32LE(12)
+    if (count > 128) return null
+    const directory = Buffer.alloc(count * DIRECTORY_ENTRY_SIZE)
+    if (fs.readSync(fd, directory, 0, directory.length, offset) !== directory.length) return null
+    for (let i = 0; i < directory.length; i += DIRECTORY_ENTRY_SIZE) {
+      if (directory.readUInt32LE(i) !== MISC_INFO_STREAM) continue
+      const info = Buffer.alloc(12)
+      if (directory.readUInt32LE(i + 4) < info.length) return null
+      const infoOffset = directory.readUInt32LE(i + 8)
+      if (fs.readSync(fd, info, 0, info.length, infoOffset) !== info.length) return null
+      if (!(info.readUInt32LE(4) & HAS_PROCESS_ID)) return null
+      return info.readUInt32LE(8)
+    }
+    return null
+  } finally {
+    fs.closeSync(fd)
+  }
+}
+
+export function hasProcessDump(dir: string, pid: number, startedAt: number): boolean {
+  return collectDumps(dir).some(({ file, mtimeMs }) => {
+    if (mtimeMs < startedAt) return false
+    try {
+      return dumpProcessId(file) === pid
+    } catch {
+      return false
+    }
+  })
 }

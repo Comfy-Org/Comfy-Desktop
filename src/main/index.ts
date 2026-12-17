@@ -49,7 +49,7 @@ import { registerProcessErrorHandlers } from './lib/processErrorHandlers'
 import { registerOutputFilesScheme, registerOutputFolderHandlers } from './lib/outputFolders'
 import { initAppLog, flushOperationOutput } from './lib/appLog'
 import { pruneCrashDumps } from './lib/crashDumps'
-import { beginRun, endRunCleanly, previousRunEvents, resumeRun } from './lib/runMarker'
+import { endRunCleanly, resumeRun } from './lib/crashWatcher'
 import { createStartupReentryGate } from './lib/startupReentryGate'
 import { registerTitleTooltipIpc } from './popups/titleTooltip'
 import { registerTitleCoachmarkIpc } from './popups/titleCoachmark'
@@ -1193,8 +1193,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
 
     migrateXdgPaths()
     persistWinDataRootChoice()
-    const previousRun = beginRun({ appVersion: APP_VERSION })
-    pruneCrashDumps()
+    const crashDumpsDir = app.getPath('crashDumps')
+    pruneCrashDumps({ dir: crashDumpsDir })
 
     const locale = (settings.get('language') as string | undefined) || app.getLocale().split('-')[0]
     i18n.init(locale)
@@ -1222,15 +1222,13 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       appEnv: app.isPackaged ? 'prod-v2' : 'dev',
       deploymentEnv: app.isPackaged ? cloudEnvironment(CLOUD_ISSUER) : 'test',
       isPackaged: app.isPackaged,
+      crashDumpsDir,
       sessionStartProps: {
         prior_session_unclean: priorSessionUnclean
       }
     })
     mainTelemetry.setConsentState(initialConsent)
     mainTelemetry.installAppHooks()
-    for (const { event, properties } of previousRunEvents(previousRun, priorSessionUnclean)) {
-      mainTelemetry.stageStartupEvent(event, properties)
-    }
 
     const existingInstallation = hasCompletedFirstLaunch() || hasPersistedDeviceId()
     recordHomeTourAudience(existingInstallation)

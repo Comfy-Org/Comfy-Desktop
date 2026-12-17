@@ -79,7 +79,11 @@ const config = defineConfig({
       externalizeDeps: { exclude: [HOST_CONTRACT] },
       sourcemap: 'hidden',
       rollupOptions: {
-        external: ['node-pty']
+        external: ['node-pty'],
+        input: {
+          index: resolve(__dirname, 'src/main/index.ts'),
+          crashReporter: resolve(__dirname, 'src/main/crashReporter.ts')
+        }
       }
     }
   },
@@ -152,6 +156,16 @@ export default defineConfig(({ command, mode }) => {
     main: {
       ...config.main,
       define: {
+        __DESKTOP_CRASH_LOGS__: JSON.stringify({
+          enabled: !['0', 'false', 'off'].includes(
+            (process.env.VITE_DATADOG_RUM_ENABLED ?? '').trim().toLowerCase()
+          ),
+          token: process.env.VITE_DATADOG_RUM_CLIENT_TOKEN ?? 'pub5b0afc7fe0411fcebad80bb87274d711',
+          site: process.env.VITE_DATADOG_RUM_SITE ?? 'us5.datadoghq.com',
+          service: process.env.VITE_DATADOG_RUM_SERVICE,
+          version: process.env.VITE_DATADOG_RUM_VERSION,
+          env: process.env.VITE_DATADOG_RUM_ENV ?? 'prod-v2'
+        }),
         __DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY__: JSON.stringify(
           process.env.COMFY_DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY || ''
         ),

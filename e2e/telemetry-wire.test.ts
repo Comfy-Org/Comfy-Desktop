@@ -414,3 +414,59 @@ test('first use sends nothing before consent, then the decision, the setup funne
     await collector.close()
   }
 })
+
+for (const { cause, expectedEvent, platforms } of [
+  {
+    cause: 'force kill',
+    expectedEvent: 'comfy.platform.app.unclean_exit',
+    platforms: '@macos @linux @windows'
+  },
+  { cause: 'native crash', expectedEvent: 'comfy.platform.app.crashed', platforms: '@macos' }
+]) {
+  test(`reports a main process ${cause} without a relaunch ${platforms}`, async () => {
+    const collector = await startPostHogCollector()
+    try {
+      const ctx = await launchWithCollector({
+        posthogPort: collector.port,
+        settings: { firstUseCompleted: true, telemetryEnabled: true }
+      })
+      try {
+        if (cause === 'force kill') {
+          const pid = await ctx.app.evaluate(() => process.pid)
+          process.kill(pid, 'SIGKILL')
+        } else {
+          await ctx.app.evaluate(() => {
+            setTimeout(() => process.crash(), 100)
+          })
+        }
+        const reports = () =>
+          eventsNamed(
+            collector.events,
+            'comfy.platform.app.unclean_exit',
+            'comfy.platform.app.crashed'
+          )
+        await expect.poll(reports, { timeout: 12_000 }).toHaveLength(1)
+        expect(reports()[0]).toMatchObject({
+          event: expectedEvent,
+          properties: {
+            client: 'desktop',
+            telemetry_origin: 'desktop_main',
+            $process_person_profile: false,
+            app_version: expect.stringMatching(/.+/),
+            platform: process.platform,
+            installation_id: expect.any(String),
+            launch_id: expect.any(String),
+            uptime_ms: expect.any(Number)
+          }
+        })
+        expect(collector.errors).toEqual([])
+        expect(reports()[0]?.distinct_id).toBe(reports()[0]?.properties.launch_id)
+        expect(containsLocalPath(reports(), ctx.homeDir.replaceAll('\\', '/'))).toBe(false)
+      } finally {
+        await ctx.cleanup()
+      }
+    } finally {
+      await collector.close()
+    }
+  })
+}

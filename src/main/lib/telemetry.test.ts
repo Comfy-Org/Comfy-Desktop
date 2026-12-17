@@ -1867,19 +1867,22 @@ describe('telemetry health denominators and startup events', () => {
   })
 
   it('sends a staged startup event to PostHog and Datadog once identity is bound', () => {
-    telemetry.stageStartupEvent('comfy.platform.app.unclean_exit', { previous_run_age_s: 60 })
-    expect(captured.some((c) => c.event === 'comfy.platform.app.unclean_exit')).toBe(false)
+    telemetry.stageStartupEvent('comfy.platform.workspace.fallback_shown', {
+      launch_id: telemetry.launchId
+    })
+    expect(captured.some((c) => c.event === 'comfy.platform.workspace.fallback_shown')).toBe(false)
 
     bindTestAnonymous('startup-id')
     const target = makeStubWebContents()
     registerReadyRelayTarget(target.wc)
 
     expect(
-      captured.find((c) => c.event === 'comfy.platform.app.unclean_exit')?.properties
-    ).toMatchObject({ previous_run_age_s: 60 })
+      captured.find((c) => c.event === 'comfy.platform.workspace.fallback_shown')?.properties
+    ).toMatchObject({ launch_id: telemetry.launchId })
     expect(
       target.sends.some(
-        (send) => (send.data as { event?: string }).event === 'comfy.platform.app.unclean_exit'
+        (send) =>
+          (send.data as { event?: string }).event === 'comfy.platform.workspace.fallback_shown'
       )
     ).toBe(true)
   })
@@ -1887,34 +1890,38 @@ describe('telemetry health denominators and startup events', () => {
   it('holds a staged startup event while consent is undecided and sends it once granted', () => {
     telemetry.setConsentState('undecided')
     bindTestAnonymous('undecided-id')
-    telemetry.stageStartupEvent('comfy.platform.app.crash_dumps_found', { crash_dump_count: 2 })
-    expect(captured.some((c) => c.event === 'comfy.platform.app.crash_dumps_found')).toBe(false)
+    telemetry.stageStartupEvent('comfy.platform.workspace.built_in_offline', {
+      launch_id: telemetry.launchId
+    })
+    expect(captured.some((c) => c.event === 'comfy.platform.workspace.built_in_offline')).toBe(
+      false
+    )
 
     telemetry.setConsentState('granted')
 
-    expect(captured.filter((c) => c.event === 'comfy.platform.app.crash_dumps_found')).toHaveLength(
-      1
-    )
+    expect(
+      captured.filter((c) => c.event === 'comfy.platform.workspace.built_in_offline')
+    ).toHaveLength(1)
   })
 
   it('discards a staged startup event when consent is denied', () => {
     telemetry.setConsentState('undecided')
     bindTestAnonymous('denied-id')
-    telemetry.stageStartupEvent('comfy.platform.app.unclean_exit', {})
+    telemetry.stageStartupEvent('comfy.platform.workspace.fallback_shown', {})
 
     telemetry.setConsentState('denied')
     telemetry.setConsentState('granted')
 
-    expect(captured.some((c) => c.event === 'comfy.platform.app.unclean_exit')).toBe(false)
+    expect(captured.some((c) => c.event === 'comfy.platform.workspace.fallback_shown')).toBe(false)
   })
 
   it('does not stage a startup event after consent is denied', () => {
     telemetry.setConsentState('denied')
-    telemetry.stageStartupEvent('comfy.platform.app.unclean_exit', {})
+    telemetry.stageStartupEvent('comfy.platform.workspace.fallback_shown', {})
     telemetry.setConsentState('granted')
     bindTestAnonymous('late-id')
 
-    expect(captured.some((c) => c.event === 'comfy.platform.app.unclean_exit')).toBe(false)
+    expect(captured.some((c) => c.event === 'comfy.platform.workspace.fallback_shown')).toBe(false)
   })
 })
 

@@ -1,13 +1,9 @@
-import { afterEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
 
-vi.mock('electron', () => ({
-  app: { getPath: () => os.tmpdir() }
-}))
-
-import { countCrashDumpsBetween, pruneCrashDumps } from './crashDumps'
+import { hasProcessDump, pruneCrashDumps } from './crashDumps'
 
 describe('pruneCrashDumps', () => {
   let tmpDir: string
@@ -71,36 +67,51 @@ describe('pruneCrashDumps', () => {
   })
 })
 
-describe('countCrashDumpsBetween', () => {
-  let tmpDir: string
+describe('identifying the process that crashed', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crash-id-'))
+  const reports = path.join(dir, 'reports')
+  const file = path.join(reports, 'crash.dmp')
 
-  afterEach(() => {
-    if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true })
+  beforeEach(() => {
+    fs.mkdirSync(reports, { recursive: true })
   })
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }))
 
-  function makeDumpAt(dir: string, name: string, mtimeMs: number): void {
-    const file = path.join(dir, name)
-    fs.writeFileSync(file, 'dump')
-    fs.utimesSync(file, mtimeMs / 1000, mtimeMs / 1000)
+  function makeDump() {
+    const dump = Buffer.alloc(68)
+    dump.write('MDMP')
+    dump.writeUInt32LE(2, 8)
+    dump.writeUInt32LE(32, 12)
+    dump.writeUInt32LE(15, 44)
+    dump.writeUInt32LE(12, 48)
+    dump.writeUInt32LE(56, 52)
+    dump.writeUInt32LE(12, 56)
+    dump.writeUInt32LE(1, 60)
+    dump.writeUInt32LE(1288, 64)
+    return dump
   }
 
-  it('counts .dmp files inside the window, including Crashpad subdirectories', () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crashdumps-'))
-    const reports = path.join(tmpDir, 'reports')
-    fs.mkdirSync(reports)
-    const from = Date.now() - 60_000
-    const to = from + 30_000
-    makeDumpAt(tmpDir, 'before.dmp', from - 1_000)
-    makeDumpAt(tmpDir, 'inside.dmp', from + 1_000)
-    makeDumpAt(reports, 'nested.dmp', from + 2_000)
-    makeDumpAt(tmpDir, 'not-a-dump.log', from + 2_000)
-    makeDumpAt(tmpDir, 'after.dmp', to + 1_000)
-
-    expect(countCrashDumpsBetween(from, to, { dir: tmpDir })).toBe(2)
+  it('matches the main process and ignores a renderer or a previous run with the same pid', () => {
+    fs.writeFileSync(file, makeDump())
+    expect(hasProcessDump(dir, 1288, 0)).toBe(true)
+    expect(hasProcessDump(dir, 12, 0)).toBe(false)
+    expect(hasProcessDump(dir, 1288, Date.now() + 1000)).toBe(false)
   })
 
-  it('is zero when the dir is missing', () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crashdumps-'))
-    expect(countCrashDumpsBetween(0, Date.now(), { dir: path.join(tmpDir, 'nope') })).toBe(0)
+  it('ignores a partial dump and an unset process id flag', () => {
+    const dump = makeDump()
+    fs.writeFileSync(file, dump.subarray(0, 62))
+    expect(hasProcessDump(dir, 1288, 0)).toBe(false)
+    dump.writeUInt32LE(0, 60)
+    fs.writeFileSync(file, dump)
+    expect(hasProcessDump(dir, 1288, 0)).toBe(false)
+  })
+
+  it('bounds reads for unexpected headers and treats a missing directory as no evidence', () => {
+    const dump = makeDump()
+    dump.writeUInt32LE(0xffffffff, 8)
+    fs.writeFileSync(file, dump)
+    expect(hasProcessDump(dir, 1288, 0)).toBe(false)
+    expect(hasProcessDump(path.join(dir, 'absent'), 1288, 0)).toBe(false)
   })
 })
