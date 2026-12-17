@@ -143,10 +143,10 @@ import { recoverPendingIdentityRotation } from './lib/pendingIdentityMerge'
 import { initExperiments } from './lib/experiments'
 import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
-import { runningAppCount, runningApps } from './apps/appPageView'
+import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
 import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
-import { DRAFT_LINK_SCHEME, findDraftLink } from './apps/draftApps'
+import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
 import {
   DEV_SERVER_START_DATA,
@@ -222,6 +222,7 @@ import {
 } from './host/detach'
 import { closeBuildWindow } from './host/closeBuildWindow'
 import {
+  refreshModelListsIn,
   setCloudDeploymentWindowOpener,
   type CloudDeploymentWindowRequest
 } from './apps/openInComfy'
@@ -1788,6 +1789,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       onComfyRestarted,
       onModelFolderRelaunch,
       onLocaleChanged: () => {
+        if (hasDrafts()) tellPanelsTheListChanged()
         updateTrayMenu()
         installTranslatedAppMenu()
       },
@@ -1799,6 +1801,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     updater.register()
     updater.onUpdateStateChanged(_broadcastAppUpdateStateToTitleBars)
     downloadEvents.on('tray-state-changed', _broadcastDownloadsToTitleBars)
+    downloadEvents.on('app-model-retry-completed', (installationId: string) => {
+      void refreshModelListsIn(installationId).catch(() => false)
+    })
     const updateSplash = updater.hasPendingStartupUpdate() ? showUpdateInstallSplash() : undefined
     let updateInstallQuitStarted = false
     const onUpdateInstallQuit = (): void => {

@@ -42,6 +42,7 @@ interface FakeTransfer {
     filename: string
     session?: unknown
     sessionName?: string
+    retryAfterStall?: boolean
     sha256?: string
     validateUrl?: (url: string) => boolean
     onProgress?: (p: { receivedBytes: number; totalBytes: number }) => void
@@ -104,7 +105,8 @@ const revalidateStagedPair = vi.fn((finalPath: string) => {
   }
   return null
 })
-vi.mock('./modelDownloadStaging', () => ({
+vi.mock('./modelDownloadStaging', async (importOriginal) => ({
+  ...(await importOriginal<typeof ModelDownloadStagingModule>()),
   removeStagedArtifacts: (p: string) => removeStagedArtifacts(p),
   ensureStagedPlaceholder: (p: string, meta: unknown) => ensureStagedPlaceholder(p, meta),
   scanForStagedDownloads: (roots: string[]) => scanForStagedDownloads(roots),
@@ -155,6 +157,7 @@ import type * as ComfyDownloadManager from './comfyDownloadManager'
 import type * as InstallationsModule from '../installations'
 import type * as RegistryModule from '../host/registry'
 import type * as ModelDownloadPathsModule from './modelDownloadPaths'
+import type * as ModelDownloadStagingModule from './modelDownloadStaging'
 import { getModelsBaseDir } from './modelDownloadPaths'
 import { huggingFaceSession } from './huggingFaceSession'
 import { _registerExtraBroadcastTarget, _unregisterExtraBroadcastTarget } from './ipc/broadcast'
@@ -217,6 +220,238 @@ function uniqueName(): string {
 function activeRows(): ComfyDownloadManager.DownloadProgress[] {
   return mod.getDownloadsTrayState().active
 }
+
+describe('app model downloads', () => {
+  const stall = { outcome: 'error', error: 'Download stalled: no data for 60s', stalled: true }
+
+  async function start(source: 'app' | 'template' = 'app', installationId?: string) {
+    const filename = uniqueName()
+    const before = transfers.length
+    const job = await mod.startManagedModelJob({
+      url: `https://models.example/${filename}`,
+      filename,
+      directory: 'embeddings',
+      installationId,
+      source
+    })
+    await waitForTransfers(before + 1)
+    return { job, first: transfers[before]! }
+  }
+
+  it('keeps the same job and staged file until the second request succeeds', async () => {
+    const { job, first } = await start()
+    first.opts.onProgress?.({ receivedBytes: 3, totalBytes: 10 })
+    const before = transfers.length
+    first.resolve(stall)
+    await waitForTransfers(before + 1)
+    const retry = transfers[before]!
+    expect(first.opts.retryAfterStall).toBe(false)
+    expect(retry.opts.retryAfterStall).toBe(true)
+    expect(retry.opts.jobId).toBe(job.id)
+    expect(retry.opts.finalPath).toBe(job.savePath)
+    expect(removeStagedArtifacts).not.toHaveBeenCalledWith(job.savePath)
+    expect(mod.getDownloadsTrayState().recent.some((row) => row.id === job.id)).toBe(false)
+    retry.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+    expect(mod.getDownloadsTrayState().recent.filter((row) => row.id === job.id)).toEqual([
+      expect.objectContaining({ status: 'completed' })
+    ])
+  })
+
+  it('stops after a second stall and keeps Try again available after other downloads', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.resolve(stall)
+    await waitForTransfers(before + 1)
+    transfers[before]!.resolve(stall)
+    await flush()
+    expect(transfers).toHaveLength(before + 1)
+    await expect(job.completion).resolves.toMatchObject({ status: 'error', error: stall.error })
+    const completed = await start()
+    completed.first.resolve({
+      outcome: 'completed',
+      savePath: completed.job.savePath,
+      finalBytes: 10
+    })
+    await completed.job.completion
+    for (let i = 0; i < 11; i++) {
+      const other = await start('template')
+      other.first.resolve({ outcome: 'completed', savePath: other.job.savePath, finalBytes: 10 })
+      await other.job.completion
+    }
+    const { recent } = mod.getDownloadsTrayState()
+    expect(recent.find((row) => row.id === job.id)?.status).toBe('error')
+    expect(recent.find((row) => row.id === completed.job.id)?.status).toBe('completed')
+    const count = transfers.length
+    expect(mod.retryDownload(job.id)).toBe(true)
+    await waitForTransfers(count + 1)
+    expect(transfers[count]!.opts.url).toBe(job.url)
+    expect(transfers[count]!.opts.retryAfterStall).toBe(true)
+    transfers[count]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await flush()
+  })
+
+  it('requests a model list refresh only after Try again succeeds for an app model', async () => {
+    const refresh = vi.fn()
+    mod.downloadEvents.on('app-model-retry-completed', refresh)
+    try {
+      for (const [source, outcome] of [
+        ['template', 'completed'],
+        ['app', 'error'],
+        ['app', 'cancelled'],
+        ['app', 'completed']
+      ] as const) {
+        const { job, first } = await start(source, 'original-build')
+        first.resolve({ outcome: 'error', error: 'HTTP 503' })
+        await job.completion
+        const before = transfers.length
+        expect(mod.retryDownload(job.id)).toBe(true)
+        await waitForTransfers(before + 1)
+        expect(refresh).not.toHaveBeenCalled()
+        transfers[before]!.resolve(
+          outcome === 'completed'
+            ? { outcome, savePath: job.savePath, finalBytes: 10 }
+            : { outcome, error: 'HTTP 503' }
+        )
+        await flush()
+      }
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(refresh).toHaveBeenCalledWith('original-build')
+    } finally {
+      mod.downloadEvents.off('app-model-retry-completed', refresh)
+    }
+  })
+
+  it('waits for Resume when paused while a stalled request is closing', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.pause.mockReturnValue(false)
+    first.resolve(stall)
+    expect(mod.pauseModelDownload(job.id)).toBe(true)
+    await flush()
+    expect(transfers).toHaveLength(before)
+    expect(activeRows().find((row) => row.id === job.id)?.status).toBe('paused')
+    expect(mod.resumeModelDownload(job.id)).toBe(true)
+    await waitForTransfers(before + 1)
+    expect(transfers[before]!.opts.retryAfterStall).toBe(true)
+    transfers[before]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+  })
+
+  it('keeps post-stall verification when a transfer stalls during sleep', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.pause.mockReturnValue(false)
+    mod.suspendActiveModelDownloadsForSleep()
+    first.resolve(stall)
+    await flush()
+    expect(transfers).toHaveLength(before)
+    await mod.resumeModelDownloadsAfterWake()
+    await waitForTransfers(before + 1)
+    expect(transfers[before]!.opts.retryAfterStall).toBe(true)
+    transfers[before]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+  })
+
+  it.each(['comfyui', 'template'] as const)(
+    'verifies a stalled %s download on wake when an app shares the job',
+    async (source) => {
+      const { isSecurePublicDownloadUrl } = await import('./downloadUrlPolicy')
+      const filename = uniqueName()
+      const opts = {
+        url: `https://models.example/${filename}`,
+        filename,
+        directory: 'embeddings',
+        validateUrl: isSecurePublicDownloadUrl
+      }
+      const before = transfers.length
+      const owner = await mod.startManagedModelJob({ ...opts, source })
+      await waitForTransfers(before + 1)
+      const app = await mod.startManagedModelJob({ ...opts, source: 'app' })
+      expect(app.id).toBe(owner.id)
+      const first = transfers[before]!
+      first.pause.mockReturnValue(false)
+      mod.suspendActiveModelDownloadsForSleep()
+      first.resolve(stall)
+      await flush()
+      expect(transfers).toHaveLength(before + 1)
+      await mod.resumeModelDownloadsAfterWake()
+      await waitForTransfers(before + 2)
+      const resumed = transfers[before + 1]!
+      expect(resumed.opts.retryAfterStall).toBe(true)
+      resumed.resolve(stall)
+      await flush()
+      expect(transfers).toHaveLength(before + 2)
+      await expect(app.completion).resolves.toMatchObject({ status: 'error' })
+    }
+  )
+
+  it('keeps post-stall verification when Resume races stream shutdown', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.pause.mockReturnValue(false)
+    expect(mod.pauseModelDownload(job.id)).toBe(true)
+    expect(mod.resumeModelDownload(job.id)).toBe(true)
+    first.resolve(stall)
+    await waitForTransfers(before + 1)
+    expect(transfers[before]!.opts.retryAfterStall).toBe(true)
+    transfers[before]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+  })
+
+  it('keeps the retry when paused before the retry session is ready', async () => {
+    const { job, first } = await start('app', 'stall-retry-install')
+    const before = transfers.length
+    const gate = deferred()
+    const lookup = vi.fn<(id: string) => Promise<unknown>>(async () => {
+      await gate.promise
+      return null
+    })
+    overrides.installationsGet = lookup
+    try {
+      first.resolve(stall)
+      await vi.waitFor(() => expect(lookup).toHaveBeenCalledWith('stall-retry-install'))
+      expect(mod.pauseModelDownload(job.id)).toBe(true)
+    } finally {
+      overrides.installationsGet = null
+      gate.resolve()
+    }
+    await flush()
+    expect(transfers).toHaveLength(before)
+
+    expect(mod.resumeModelDownload(job.id)).toBe(true)
+    await waitForTransfers(before + 1)
+    expect(transfers[before]!.opts.retryAfterStall).toBe(true)
+    transfers[before]!.resolve(stall)
+    await waitForTransfers(before + 2)
+    const retry = transfers[before + 1]!
+    expect(retry.opts.jobId).toBe(job.id)
+    retry.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+  })
+
+  it('honors cancellation while a stalled request is closing', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.cancel.mockReturnValue(false)
+    first.resolve(stall)
+    expect(mod.cancelModelDownload(job.id)).toBe(true)
+    await flush()
+    expect(transfers).toHaveLength(before)
+    await expect(job.completion).resolves.toEqual({ status: 'cancelled' })
+  })
+
+  it('does not retry an access denial or change template retries', async () => {
+    for (const source of ['app', 'template'] as const) {
+      const { job, first } = await start(source)
+      const before = transfers.length
+      first.resolve(source === 'app' ? { outcome: 'error', error: 'HTTP 403' } : stall)
+      await flush()
+      expect(transfers).toHaveLength(before)
+      await expect(job.completion).resolves.toMatchObject({ status: 'error' })
+    }
+  })
+})
 
 describe('disk space pauses', () => {
   it('keeps the job open at the saved byte count and disarms expiry on resume', async () => {
@@ -1713,6 +1948,38 @@ describe('destination-keyed retry (issue #1322)', () => {
     mod._test_resetModelDownloadsInit()
   })
 
+  it('keeps a failed model in the tray while another install downloads the same file', async () => {
+    const filename = uniqueName()
+    const opts = {
+      url: `https://models.example/${filename}`,
+      filename,
+      directory: 'embeddings',
+      source: 'app' as const
+    }
+    const before = transfers.length
+    const first = await mod.startManagedModelJob(opts)
+    await waitForTransfers(before + 1)
+    transfers[before]!.resolve({ outcome: 'error', error: 'HTTP 403' })
+    await expect(first.completion).resolves.toMatchObject({ status: 'error' })
+
+    const second = await mod.startManagedModelJob({
+      ...opts,
+      destinationBaseDir: path.join(getModelsBaseDir(), 'other')
+    })
+    await waitForTransfers(before + 2)
+    const failure = expect.objectContaining({ id: first.id, status: 'error' })
+    expect(mod.getDownloadsTrayState().recent).toContainEqual(failure)
+    transfers[before + 1]!.resolve({ outcome: 'completed', savePath: second.savePath })
+    await second.completion
+    expect(mod.getDownloadsTrayState().recent).toContainEqual(failure)
+    expect(mod.retryDownload(opts.url)).toBe(false)
+    expect(mod.retryDownload(first.id)).toBe(true)
+    await waitForTransfers(before + 3)
+    expect(transfers[before + 2]!.opts.finalPath).toBe(first.savePath)
+    transfers[before + 2]!.resolve({ outcome: 'completed', savePath: first.savePath })
+    await flush()
+  })
+
   it('refuses a retry while another job owns the same canonical destination', async () => {
     const name = uniqueName()
     const url = `https://host.example/${name}`
@@ -1725,6 +1992,8 @@ describe('destination-keyed retry (issue #1322)', () => {
 
     const h2 = await mod.startManagedModelJob({ url, filename: name, directory: 'checkpoints' })
     await waitForTransfers(before + 2)
+    expect(mod.getDownloadsTrayState().recent.some((row) => row.id === h1.id)).toBe(false)
+    expect(mod.getAllDownloads().some((row) => row.id === h1.id)).toBe(true)
     expect(mod.retryDownload(h1.id)).toBe(false)
 
     expect(mod.cancelModelDownload(h2.id)).toBe(true)

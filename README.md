@@ -251,44 +251,32 @@ The videos land in `test-results/videos/` at 1280x800. Playwright writes one `.w
 
 Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
-**Scheduled releases and packaged QA**
-
-Set these Desktop Actions variables to opt in. Leave them unset for manual releases.
-
-| Variable               | Example            | Effect                                                                               |
-| ---------------------- | ------------------ | ------------------------------------------------------------------------------------ |
-| `DESKTOP_RELEASE_PLAN` | `2026-12-21=1.4.0` | On Mondays at 17:15 UTC, request preparation only on the matching UTC date.          |
-| `DESKTOP_QA_REVIEWERS` | `login1,login2`    | GitHub logins allowed to sign off on the packaged candidate.                         |
-| `DESKTOP_AUTO_PUBLISH` | `true`             | Release the exact Stable build to ToDesktop after GitHub Latest and QA verification. |
-
-For [the 1.4.0 example](docs/desktop-release.png), preparation starts around 9:15 AM Pacific on December 21. GitHub can delay scheduled runs. Review the renderer source and Desktop pin as below. If the schedule misses the date, inspect the preparation runs before dispatching manually.
-
-After the RC build and both test gates pass, the bot opens a Stable PR linking the candidate. QA installs the linked RC, tests it, reviews the public notes and approves the current PR head. Request changes to hold promotion. A hotfix needs a new RC and approval on its own PR. Close superseded PRs. The bot waits up to 40 minutes for green CI and a clean merge. The review dispatches a separate merge run on main so it can finish before GitHub checks mergeability. Re-run the merge job if CI takes longer. A changed base blocks promotion.
-
-The squash merge starts a separate Stable build. Automatic distribution requires an app already authorized for [ToDesktop CLI releases](https://www.todesktop.com/electron/docs/libraries/cli). Confirm this with the app owner before enabling publication. Automatic promotion requires a PR number and a passing real-ComfyUI gate on the first build workflow attempt. Any rerun of that workflow skips automatic promotion, including **Re-run failed jobs**. If ToDesktop returns 1,600 builds, automatic publication stops because older releases could be missing. Check the full release history before publishing manually. For a failed handoff, inspect the branch, GitHub release and ToDesktop history before recovering manually. If the Stable branch exists without a PR, open it with the bot or recover manually. Never publish a different build based on build order.
-
 **Prepare a new release**
 
-Preparation requires a stable `X.Y.Z` version in `package.json` on `main`. If `main` contains an RC, preparation stops before requesting a renderer. Choose a target newer than the stable version.
+[Desktop 1.4.0 flow](docs/desktop-direct.png)
 
-[Update shell-ui dependency](../../actions/workflows/update-shell-ui.yml) runs only on manual dispatch. Merge or close any open `bot/update-shell-ui` PR before preparation. Avoid manual updates until the release branch exists.
+1. From `main`, run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) with `1.4.0`. Use a stable version higher than the one on main. Leave the release branch uncreated. Close or merge any pending manual Shell UI dependency update first.
+2. Compatibility checks and package verification run automatically. Desktop creates `release/1.4.0` with the exact Shell UI version, lockfile integrity and original run ID in `.github/desktop-releases/1.4.0.json`. Desktop main keeps its pin. The bot opens the RC version PR and merges it after CI. No reviewer app or engineering approval PR is required.
+3. After the packaged RC passes checks, the bot opens a Stable version PR against `release/1.4.0`. QA tests the linked `1.4.0-rc.1` and can share feedback in Slack or review the PR on GitHub. Formal QA approval is optional.
+4. A Desktop repository **admin** checks the release notes, waits for green CI and squash-merges the current Stable PR. Follow the branch rules. Where they allow it, zero formal reviews are sufficient. Merge directly so GitHub records the admin as the merger. This starts promotion automatically.
 
-1. Run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) from `main` with the target version, for example `1.4.0`. This requests a renderer for the selected Desktop commit. Leave the release branch uncreated.
-2. Review and merge the renderer approval PR. Compatibility checks and npm publication must succeed before the bot opens a shell-ui pin PR against Desktop `main`.
-3. With automatic review disabled, review the pin, lockfile and `.github/desktop-releases/1.4.0.json`. Once checks and required approvals pass, the bot queues the PR. Merging it creates `release/1.4.0` at the merged commit and requests the `1.4.0-rc.1` version PR, even if `main` still reports `1.2.5`.
-4. The bot checks the generated RC notes and version, waits for CI and merges the RC PR to start the build. QA validates the packaged candidate. The DRI decides whether to request stable promotion on that branch.
+Before tagging, the workflow checks the merger's admin permission, the tagged RC parent, the bot PR, the version-only change, the tested commit and the release branch tip. Stable builds and runs the smoke and real-ComfyUI tests. The workflow checks the merge again before publishing GitHub Latest. No QA list or separate promotion dispatch is needed.
 
-For [routine preparation](docs/desktop-preparation.png), install an independent GitHub App with pull request write permission and no ruleset bypass. Restrict the `desktop-reviewer` environment to the `main` branch only, with no tags. Store `DESKTOP_REVIEWER_PRIVATE_KEY` only in that environment. Remove any repository or organization copy and rotate the key if previously shared. Then set the repository variable `DESKTOP_REVIEWER_APP_ID`. The reviewer approves only the generated main pin after artifact verification and successful CI on the generated commit. The author waits for GitHub approval and clean checks before queuing. If the base moves, the PR changes, or a reviewer requests changes, inspect the PR. Clear the variable to return to manual review. This app has no role in Stable QA.
+ToDesktop distribution stays separate. Leave `DESKTOP_AUTO_PUBLISH` unset for manual distribution. Set it to `true` only with [ToDesktop CLI release authorization](https://www.todesktop.com/electron/docs/libraries/cli). The workflow verifies the exact build ID, admin merge and GitHub Latest before distribution.
 
-If the RC request fails after branch creation, rerun the failed `cut` job in the **Prepare Desktop release** run triggered by the push to `main`. It reuses the branch only if it still points to the pin commit. A new manual run rejects an existing branch. If the branch has advanced, inspect the current version and open PRs before proceeding. Leave `prepared_sha` empty for manual Version Bump runs.
+**Recovery**
+
+Check the preparation run, current release branch, tags, package and open PRs before retrying. Rerun the original failed job with unchanged inputs. The callback can reuse an identical branch tip and will never replace a different one. Later merges on main stay out of the release. If the selected commit is no longer on main, investigate before retrying. A new preparation rejects an existing branch. The automatic Stable PR requires the RC PR number and passing real-ComfyUI tests on the first build attempt. If the Stable branch was pushed but opening its PR failed, a fresh build dispatch on the same RC tag with the original PR number can recover it after all gates pass. It reuses only the exact version change and stops on closed or unexpected PRs. Investigate any failed gate or emergency skip before manual recovery.
+
+The admin check runs **after** GitHub accepts the merge. A non-admin merge can advance the branch but stops promotion. Do not retry it as an admin or create the tag by hand. Inspect the branch and tags, then prepare a fresh tagged RC and have an admin merge its new Stable PR. If a permission lookup failed transiently, verify the original merger and unchanged branch before rerunning the failed job.
 
 **Shell UI hotfix during RC testing**
 
-The bot merges its verified shell-ui patch PR into the active release branch after CI. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. The bot merges that version PR only if the generated public notes and commit remain unchanged. QA verifies that build before stable promotion.
+The bot merges its verified shell-ui patch PR into the active release branch after CI. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. The bot merges that version PR only if the generated public notes and commit remain unchanged. Close the superseded Stable PR. QA tests the new RC and the admin merges only its new Stable PR.
 
 If a pin branch already exists, check its PR. If the PR was closed without merging, confirm no one needs the branch before deleting it and retrying. The bot never overwrites an existing branch.
 
-If main advances before the queued pin lands, review the intervening commits. Add `reviewed_base` with the full reviewed main SHA to the release JSON in the pin PR, get the updated PR approved and queue it manually. The queue checks the actual parent of the pin.
+For a legacy queued main pin, review any intervening commits. Add `reviewed_base` with the full reviewed main SHA to the release JSON in the pin PR, get the updated PR approved and queue it manually. The queue checks the actual parent of the pin.
 
 Automated RCs publish the verified notes saved in the squash commit. Older release branches without snapshot support require a manual RC merge and a check of the PR notes through publication.
 
@@ -302,6 +290,8 @@ Replaying a merged RC version PR skips dispatch if the RC tag already exists. Ch
 2. Follow [Desktop release branch shell-ui](../../actions/workflows/desktop-shell-cut.yml). Review and merge the renderer approval PR, then merge the generated shell-ui dependency PR on the Desktop release branch.
 
 **Manual version bumps**
+
+Use manual Stable bumps only for legacy releases. Directly prepared releases require the generated Stable PR.
 
 Version Bump reads `package.json` on the target branch. Cutting a branch copies the version from `main`. Releasing from that branch leaves `main` unchanged.
 

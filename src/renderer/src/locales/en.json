@@ -186,5 +186,22 @@
     "popout": "Open logs in a new window",
     "autoScrollOn": "Auto-scroll on",
     "autoScrollPaused": "Auto-scroll paused"
+  },
+  "draftApp": {
+    "cannotOpen": "Couldn't open this draft app",
+    "invalidLink": "This link does not point to a web page.",
+    "invalidAddress": "Paste an https:// address, or http:// for this computer or your local network.",
+    "signInTitle": "Sign in to open draft apps",
+    "signInLink": "Sign in to Comfy Desktop with your {domain} account, then open the link again.",
+    "signInPaste": "Sign in to Comfy Desktop with your {domain} account, then try again.",
+    "staffOnly": "Draft apps are for Comfy staff",
+    "staffSignIn": "Sign in to Comfy Desktop with your {domain} account, through Google or your company sign-in, to open draft apps.",
+    "accountChanged": "The Comfy Cloud account changed while the draft app was loading. Try again.",
+    "confirm": "Open a draft app from {source}?",
+    "about": "\"{title}\". It is not published, and it runs with your Comfy Cloud account.",
+    "external": "This is not a Comfy address.",
+    "description": "Draft from {source}",
+    "badge": "Draft",
+    "badgeDescription": "Not published. From {source}."
   }
 }

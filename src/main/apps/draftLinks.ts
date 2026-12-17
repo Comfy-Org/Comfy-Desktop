@@ -10,6 +10,7 @@ import { identityOf, signInProviderOf } from '../cloud/claims'
 import { getCloudSession } from '../devplatform/session'
 import { sendToPanelDeferred } from '../host/panelView'
 import { findEntryByHostWindow, isPanelSender, openOrFocusHomeHostWindow } from '../host/registry'
+import { t } from '../lib/i18n'
 import * as mainTelemetry from '../lib/telemetry'
 import {
   confirmDraft,
@@ -32,39 +33,29 @@ export const DRAFT_REFUSED_EVENT = EVENTS.APPS.DRAFT_REFUSED
 
 export type DraftRefusal = 'bad_link' | 'signed_out' | 'not_staff' | 'account_changed'
 
-const REFUSAL_WORDS: Record<DraftRefusal, { title: string; message: string }> = {
-  bad_link: {
-    title: "Couldn't open this draft app",
-    message: 'This link does not point to a web page.'
-  },
-  signed_out: {
-    title: 'Sign in to open draft apps',
-    message: 'Sign in to Comfy Desktop with your @comfy.org account, then open the link again.'
-  },
-  not_staff: {
-    title: 'Draft apps are for Comfy staff',
-    message:
-      'Sign in to Comfy Desktop with your @comfy.org account, through Google or your company sign-in, to open draft apps.'
-  },
-  account_changed: {
-    title: "Couldn't open this draft app",
-    message: 'The Comfy Cloud account changed while the draft app was loading. Open the link again.'
-  }
-}
-
-const PASTE_REFUSAL_WORDS: Record<DraftRefusal, { title: string; message: string }> = {
-  ...REFUSAL_WORDS,
-  bad_link: {
-    title: "Couldn't open this draft app",
-    message: 'Paste an https:// address, or http:// for this computer or your local network.'
-  },
-  signed_out: {
-    title: 'Sign in to open draft apps',
-    message: 'Sign in to Comfy Desktop with your @comfy.org account, then try again.'
-  },
-  account_changed: {
-    title: "Couldn't open this draft app",
-    message: 'The Comfy Cloud account changed while the draft app was loading. Try again.'
+function refusalWords(
+  reason: DraftRefusal,
+  from: 'link' | 'paste'
+): { title: string; message: string } {
+  const domain = '@comfy.org'
+  switch (reason) {
+    case 'bad_link':
+      return {
+        title: t('draftApp.cannotOpen'),
+        message: from === 'link' ? t('draftApp.invalidLink') : t('draftApp.invalidAddress')
+      }
+    case 'signed_out':
+      return {
+        title: t('draftApp.signInTitle'),
+        message:
+          from === 'link'
+            ? t('draftApp.signInLink', { domain })
+            : t('draftApp.signInPaste', { domain })
+      }
+    case 'not_staff':
+      return { title: t('draftApp.staffOnly'), message: t('draftApp.staffSignIn', { domain }) }
+    case 'account_changed':
+      return { title: t('draftApp.cannotOpen'), message: t('draftApp.accountChanged') }
   }
 }
 
@@ -117,10 +108,10 @@ function isOtherPerson(account: SignedInAccount | null): boolean {
 }
 
 export function draftQuestion(link: DraftLink, title: string): { title: string; message: string } {
-  const about = `"${title}". It is not published, and it runs with your Comfy Cloud account.`
+  const about = t('draftApp.about', { title })
   return {
-    title: `Open a draft app from ${draftSourceOf(link)}?`,
-    message: isComfyAddress(link) ? about : `${about}\nThis is not a Comfy address.`
+    title: t('draftApp.confirm', { source: draftSourceOf(link) }),
+    message: isComfyAddress(link) ? about : `${about}\n${t('draftApp.external')}`
   }
 }
 
@@ -170,7 +161,7 @@ export async function openDraftLink(
   if (refusal || !parsed) {
     const reason = refusal ?? 'bad_link'
     mainTelemetry.capture(DRAFT_REFUSED_EVENT, { reason })
-    deps.sendToPanel(window, { kind: 'refused', ...REFUSAL_WORDS[reason] })
+    deps.sendToPanel(window, { kind: 'refused', ...refusalWords(reason, 'link') })
     return reason
   }
   return (await askToOpen(parsed, owner, () => window, deps)) ? 'asked' : 'account_changed'
@@ -186,10 +177,10 @@ export async function openPastedDraft(
   if (refusal || !parsed) {
     const reason = refusal ?? 'bad_link'
     mainTelemetry.capture(DRAFT_REFUSED_EVENT, { reason })
-    return { kind: 'refused', ...PASTE_REFUSAL_WORDS[reason] }
+    return { kind: 'refused', ...refusalWords(reason, 'paste') }
   }
   if (await askToOpen(parsed, owner, deps.homeWindow, deps)) return { kind: 'asked' }
-  return { kind: 'refused', ...PASTE_REFUSAL_WORDS.account_changed }
+  return { kind: 'refused', ...refusalWords('account_changed', 'paste') }
 }
 
 export async function openStaffDraft(
@@ -200,12 +191,12 @@ export async function openStaffDraft(
   const refusal = refusalFor(link, await deps.signedInAccount())
   if (refusal) {
     mainTelemetry.capture(DRAFT_REFUSED_EVENT, { reason: refusal })
-    return { kind: 'refused', ...PASTE_REFUSAL_WORDS[refusal] }
+    return { kind: 'refused', ...refusalWords(refusal, 'paste') }
   }
   return (
     (await questionFor(link, owner, deps)) ?? {
       kind: 'refused',
-      ...PASTE_REFUSAL_WORDS.account_changed
+      ...refusalWords('account_changed', 'paste')
     }
   )
 }

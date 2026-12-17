@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import { net, session as electronSession } from 'electron'
 import fs from 'fs'
 import path from 'path'
@@ -54,7 +55,7 @@ export type ModelTransferOutcome =
   | { outcome: 'completed'; savePath: string; finalBytes: number }
   | { outcome: 'paused'; spacePause?: ModelTransferProgress & { expiresAt: number } }
   | { outcome: 'cancelled' }
-  | { outcome: 'error'; error: string; code?: 'checksum-mismatch' | 'disk-space' }
+  | { outcome: 'error'; error: string; code?: 'checksum-mismatch' | 'disk-space'; stalled?: true }
 
 export interface ModelTransferOptions {
   url: string
@@ -68,6 +69,7 @@ export interface ModelTransferOptions {
   expectedSize?: number
   sha256?: string
   idleTimeoutMs?: number
+  retryAfterStall?: boolean
   segmentTuning?: Partial<SegmentTuning>
   validateUrl?: DownloadUrlCheck
   onProgress?: (p: ModelTransferProgress) => void
@@ -274,9 +276,12 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     if (phase === 'active') onDiskFull()
   })
 
-  const failRetaining = (message: string, code?: 'disk-space'): void => {
+  const failRetaining = (
+    message: string,
+    details: { code?: 'disk-space'; stalled?: true } = {}
+  ): void => {
     if (!claim()) return
-    shutdown(() => settle({ outcome: 'error', error: message, code }))
+    shutdown(() => settle({ outcome: 'error', error: message, ...details }))
   }
 
   const failDiscarding = (message: string): void => {
@@ -584,7 +589,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     }
     const shortfall = diskSpaceShortfall(stagingPath, meta.expectedSize)
     if (shortfall) {
-      failRetaining(shortfall, 'disk-space')
+      failRetaining(shortfall, { code: 'disk-space' })
       return true
     }
     const sourceUrl = meta.segmentsFromMirror && mirror ? mirror : url
@@ -651,6 +656,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         } else if (existingMeta.expectedSize > 0 && resumeFrom >= existingMeta.expectedSize) {
           if (
             resumeFrom === existingMeta.expectedSize &&
+            (!opts.retryAfterStall || knownSha256 || existingMeta.sha256) &&
             (!expectedSize || expectedSize === existingMeta.expectedSize)
           ) {
             finalize(resumeFrom)
@@ -688,6 +694,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       }
       const durable = writeStagedMeta(metaPath, {
         version: 2,
+        restoreEmpty: true,
         jobId,
         url,
         expectedSize: expectedSize && expectedSize > 0 ? expectedSize : 0,
@@ -719,11 +726,24 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     }
     activeRequest = request
 
+    const restartFromZero = (): void => {
+      clearIdle()
+      if (!removeStagedArtifacts(finalPath)) {
+        failRetaining('Download failed: cannot clear unverified staging file')
+        return
+      }
+      attemptGen++
+      abortRequest()
+      issueAttempt(attemptUrl)
+    }
+
     const armIdleTimer = (): void => {
       clearIdle()
       idleTimer = setTimeout(() => {
         if (stale()) return
-        failRetaining(`Download stalled: no data for ${Math.round(idleTimeoutMs / 1000)}s`)
+        failRetaining(`Download stalled: no data for ${Math.round(idleTimeoutMs / 1000)}s`, {
+          stalled: true
+        })
       }, idleTimeoutMs)
     }
 
@@ -765,6 +785,20 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         }
 
         const status = response.statusCode
+        const responseUrlSha256 = createHash('sha256').update(currentUrl).digest('hex')
+        const matchingEtag =
+          resumeValidator?.kind === 'etag' &&
+          /^"[\x21\x23-\x7e]*"$/.test(resumeValidator.value) &&
+          headerString(response.headers['etag']) === resumeValidator.value
+        if (resumeFrom > 0 && (status === 206 || status === 416)) {
+          knownSha256 ??= existingMeta?.sha256
+          const changedTarget = responseUrlSha256 !== existingMeta?.responseUrlSha256
+          const unverifiedRange = status === 206 && opts.retryAfterStall && !matchingEtag
+          if (!knownSha256 && (changedTarget || unverifiedRange)) {
+            restartFromZero()
+            return
+          }
+        }
 
         if (status === 416) {
           clearIdle()
@@ -783,11 +817,12 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
             stagedSize === serverTotal &&
             (persisted === 0 || persisted === serverTotal) &&
             (!expectedSize || expectedSize === serverTotal)
-          if (consistent) {
-            finalize(serverTotal)
-          } else {
+          if (!consistent || resumeFrom !== serverTotal) {
             failDiscarding('Download failed: server rejected resume (HTTP 416)')
+            return
           }
+          if (knownSha256 || matchingEtag) finalize(serverTotal)
+          else restartFromZero()
           return
         }
 
@@ -898,7 +933,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
               writeStagedMeta(metaPath, { ...existingMeta, expectedSize: effectiveSize })
             }
             onDiskFull()
-          } else failRetaining(shortfall, 'disk-space')
+          } else failRetaining(shortfall, { code: 'disk-space' })
           return
         }
 
@@ -928,8 +963,10 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
 
         const meta: StagedDownloadMeta = {
           version: 2,
+          restoreEmpty: true,
           jobId,
           url,
+          responseUrlSha256,
           expectedSize: effectiveSize,
           etag: isResumed ? existingMeta?.etag : headerString(response.headers['etag']),
           lastModified: isResumed
