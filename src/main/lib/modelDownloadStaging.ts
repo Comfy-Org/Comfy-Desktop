@@ -30,6 +30,7 @@ export interface StagedDownloadMeta {
   sha256?: string
   segments?: StagedSegment[]
   segmentsFromMirror?: boolean
+  restoreEmpty?: boolean
   spacePauseExpiresAt?: number
   urlPolicy?: DownloadUrlPolicyName
   sessionName?: DownloadSessionName
@@ -298,11 +299,33 @@ export async function installStagedAtFinal(
   } catch {}
 }
 
+export function skipEmptyDownload(meta: StagedDownloadMeta): boolean {
+  if (meta.version !== 2 || meta.spacePauseExpiresAt) return false
+  if (meta.restoreEmpty !== undefined) return meta.restoreEmpty === false
+  return (
+    !!meta.jobId &&
+    !!meta.installationId &&
+    meta.expectedSize === 0 &&
+    !meta.sessionName &&
+    !meta.sha256 &&
+    !meta.etag &&
+    !meta.lastModified &&
+    !meta.responseUrlSha256
+  )
+}
+
 export function ensureStagedPlaceholder(finalPath: string, meta: StagedDownloadMeta): boolean {
   const metaPath = stagingMetaPathFor(finalPath)
   const stagingPath = stagingPathFor(finalPath)
   const existing = readStagedMeta(metaPath)
   if (existing !== null) {
+    if (
+      meta.restoreEmpty &&
+      skipEmptyDownload(existing) &&
+      revalidateStagedPair(finalPath)?.stagedBytes === 0
+    ) {
+      return writeStagedMeta(metaPath, meta)
+    }
     const sha256Changed = !!meta.sha256 && existing.sha256 !== meta.sha256
     const policyChanged = !!meta.urlPolicy && existing.urlPolicy !== meta.urlPolicy
     const sessionChanged = !!meta.sessionName && existing.sessionName !== meta.sessionName

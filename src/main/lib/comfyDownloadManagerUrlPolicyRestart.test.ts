@@ -190,3 +190,98 @@ describe('URL policy restored after an app restart', () => {
     await flush()
   })
 })
+
+describe('empty app downloads', () => {
+  const appModel = (filename: string) => ({
+    url: `http://127.0.0.1:9000/${filename}`,
+    filename,
+    directory: 'checkpoints',
+    installationId: 'installation',
+    source: 'app' as const
+  })
+
+  it('leaves old placeholders off the tray without deleting them or starting a request', async () => {
+    const dir = path.join(tmpDir, 'checkpoints')
+    fs.mkdirSync(dir)
+    const stage = (name: string, bytes: number, extra = {}) => {
+      const { source: _source, ...model } = appModel(name)
+      const file = path.join(dir, name)
+      fs.writeFileSync(file + '.part', Buffer.alloc(bytes))
+      fs.writeFileSync(
+        stagingMetaPathFor(file),
+        JSON.stringify({ version: 2, jobId: name, expectedSize: 0, ...model, ...extra })
+      )
+    }
+    for (let i = 0; i < 15; i++) stage(`empty-${i}.safetensors`, 0)
+    stage('partial.safetensors', 1, { restoreEmpty: false })
+    stage('known.safetensors', 0, { expectedSize: 100 })
+    stage('response.safetensors', 0, { etag: '"v1"' })
+    stage('disk.safetensors', 0, { spacePauseExpiresAt: Date.now() + 60000 })
+    stage('segmented.safetensors', 10, {
+      version: 3,
+      expectedSize: 10,
+      segments: [{ start: 0, end: 9, done: 0 }]
+    })
+
+    const { mod } = await loadSession()
+    await mod.initializeModelDownloads()
+    const { active, recent } = mod.getDownloadsTrayState()
+    expect(active.map((row) => row.filename).sort()).toEqual([
+      'disk.safetensors',
+      'known.safetensors',
+      'partial.safetensors',
+      'response.safetensors',
+      'segmented.safetensors'
+    ])
+    expect(active.every((row) => row.status === 'paused')).toBe(true)
+    expect(recent).toEqual([])
+    expect(requests).toHaveLength(0)
+    expect(fs.readdirSync(dir)).toHaveLength(40)
+    mod.cancelModelDownload('disk.safetensors')
+  })
+
+  it('keeps a failure for retry and restores only the deliberate pause on restart', async () => {
+    const { mod } = await loadSession()
+    const failed = await mod.startManagedModelJob(appModel('failed.safetensors'))
+    const sibling = await mod.startManagedModelJob(appModel('sibling.safetensors'))
+    const shared = await mod.startManagedModelJob(appModel('sibling.safetensors'))
+    const manual = await mod.startManagedModelJob(appModel('manual.safetensors'))
+    await vi.waitFor(() => expect(requests).toHaveLength(3))
+    expect(mod.pauseModelDownload(manual.id)).toBe(true)
+    manual.release('pause')
+    const request = requests.find((req) => req.__url === failed.url)!
+    request.emit('response', { statusCode: 401, headers: {} })
+    await expect(failed.completion).resolves.toMatchObject({ status: 'error' })
+    failed.release()
+    sibling.release('pause')
+    expect(shared.id).toBe(sibling.id)
+    expect(requests.find((req) => req.__url === sibling.url)!.abort).not.toHaveBeenCalled()
+    shared.release('pause')
+    await vi.waitFor(() => expect(mod.getDownloadsTrayState().active).toHaveLength(1))
+    await expect(shared.completion).resolves.toEqual({ status: 'cancelled' })
+    expect(mod.getDownloadsTrayState().recent).toMatchObject([{ id: failed.id, status: 'error' }])
+
+    vi.resetModules()
+    const { mod: restarted } = await loadSession()
+    await restarted.initializeModelDownloads()
+    expect(restarted.getDownloadsTrayState().active).toMatchObject([
+      { id: manual.id, status: 'paused' }
+    ])
+    expect(requests).toHaveLength(3)
+    const next = await restarted.startManagedModelJob(appModel('sibling.safetensors'))
+    await vi.waitFor(() => expect(requests).toHaveLength(4))
+    expect(restarted.cancelModelDownload(next.id)).toBe(true)
+    await expect(next.completion).resolves.toEqual({ status: 'cancelled' })
+  })
+
+  it('keeps the bytes saved before an app gives up its last request', async () => {
+    const { mod } = await loadSession()
+    const job = await mod.startManagedModelJob(appModel('partial.safetensors'))
+    await vi.waitFor(() => expect(requests).toHaveLength(1))
+    fs.writeFileSync(job.savePath + '.part', 'saved')
+    job.release('pause')
+    await flush()
+    expect(mod.getDownloadsTrayState().active).toMatchObject([{ id: job.id, status: 'paused' }])
+    expect(fs.readFileSync(job.savePath + '.part', 'utf8')).toBe('saved')
+  })
+})

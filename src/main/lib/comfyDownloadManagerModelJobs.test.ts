@@ -105,7 +105,8 @@ const revalidateStagedPair = vi.fn((finalPath: string) => {
   }
   return null
 })
-vi.mock('./modelDownloadStaging', () => ({
+vi.mock('./modelDownloadStaging', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./modelDownloadStaging')>()),
   removeStagedArtifacts: (p: string) => removeStagedArtifacts(p),
   ensureStagedPlaceholder: (p: string, meta: unknown) => ensureStagedPlaceholder(p, meta),
   scanForStagedDownloads: (roots: string[]) => scanForStagedDownloads(roots),

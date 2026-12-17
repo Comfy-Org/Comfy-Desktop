@@ -31,6 +31,9 @@ import {
   revalidateStagedPair,
   scanForStagedDownloads,
   sha256File,
+  skipEmptyDownload,
+  stagingMetaPathFor,
+  writeStagedMeta,
   type DiscoveredStagedDownload
 } from './modelDownloadStaging'
 import { startModelTransfer, type ModelTransferHandle } from './modelDownloadTransport'
@@ -264,13 +267,46 @@ export function releaseParkedModelJobsUnder(modelsRoot: string): void {
     if (!pending.suspended || pending.transport || pending.starting || pending.cancelling) continue
     if (pending.leases && pending.leases.size > 0) continue
     if (closingStreamsByDest.has(canonicalDestKey(pending.savePath))) continue
-    unregisterModelJob(pending)
-    createdAtById.delete(pending.id)
-    retryParamsById.delete(pending.id)
-    _broadcastToRenderer('model-download-removed', { url: pending.url, id: pending.id })
-    downloadEvents.emit('tray-state-changed')
-    pending.telemetry?.report({ status: 'cancelled' })
-    pending.settleJob?.({ status: 'cancelled' })
+    retireParkedModelJob(pending)
+  }
+}
+
+function retireParkedModelJob(pending: PendingDownload): void {
+  unregisterModelJob(pending)
+  dropRowBookkeeping(pending.lastProgress)
+  _broadcastToRenderer('model-download-removed', { url: pending.url, id: pending.id })
+  downloadEvents.emit('tray-state-changed')
+  pending.telemetry?.report({ status: 'cancelled' })
+  pending.settleJob?.({ status: 'cancelled' })
+}
+
+function markEmptyAppDownloadAbandoned(pending: PendingDownload): boolean {
+  if (!isAppModel(pending.lastProgress)) return false
+  const staged = revalidateStagedPair(pending.savePath)
+  if (!staged || staged.stagedBytes !== 0) return false
+  const { meta } = staged
+  if (meta.version !== 2 || meta.spacePauseExpiresAt || meta.jobId !== pending.id) return false
+  return writeStagedMeta(stagingMetaPathFor(pending.savePath), { ...meta, restoreEmpty: false })
+}
+
+async function retireEmptyAppDownload(pending: PendingDownload): Promise<void> {
+  const gen = pending.attemptGen
+  const key = canonicalDestKey(pending.savePath)
+  await Promise.all([pending.preflight, pending.transport?.done, closingStreamsByDest.get(key)])
+  if (
+    pendingDownloads.get(pending.id) !== pending ||
+    pending.attemptGen !== gen ||
+    !pending.suspended ||
+    pending.transport ||
+    pending.leases?.size ||
+    isCancellationUnderWay(pending) ||
+    pending.lastProgress.needsDiskSpace
+  ) {
+    return
+  }
+  if (markEmptyAppDownloadAbandoned(pending)) {
+    broadcastProgress({ ...pending.lastProgress, status: 'cancelled' }, false)
+    retireParkedModelJob(pending)
   }
 }
 
@@ -564,7 +600,7 @@ function sendDownloadProgress(contents: Electron.WebContents, progress: Download
   contents.send('desktop2-download-progress', progress)
 }
 
-function broadcastProgress(progress: DownloadProgress): void {
+function broadcastProgress(progress: DownloadProgress, keepHistory = true): void {
   const pending = progress.id !== undefined ? pendingDownloads.get(progress.id) : undefined
   if (pending) {
     if (pending.templateInput) {
@@ -598,6 +634,7 @@ function broadcastProgress(progress: DownloadProgress): void {
     }
   }
   _broadcastToRenderer('model-download-progress', progress)
+  if (!keepHistory) return
   if (isTerminalStatus(progress.status)) {
     pushRecent(progress)
   }
@@ -727,6 +764,7 @@ function settledJobHandle(
 
 function acquireModelJobLease(
   pending: PendingDownload,
+  source: ModelJobOptions['source'],
   cleanup?: () => void
 ): (intent?: ModelJobReleaseIntent) => void {
   const leaseId = randomUUID()
@@ -739,7 +777,12 @@ function acquireModelJobLease(
     if (quittingModelDownloads || isQuitInProgress()) return
     if (pendingDownloads.get(pending.id) !== pending) return
     if (intent === 'cancel') cancelModelDownload(pending.id)
-    else if (!pending.suspended) pauseModelDownload(pending.id)
+    else if (!pending.suspended) {
+      pauseModelDownload(pending.id)
+      if (source === 'app' && isAppModel(pending.lastProgress)) {
+        void retireEmptyAppDownload(pending)
+      }
+    }
   }
 }
 
@@ -840,6 +883,7 @@ function joinModelJob(
   const heldByNoCaller = !existing.leases?.size
   const release = acquireModelJobLease(
     existing,
+    opts.source,
     onProgress ? () => existing.progressSubscribers?.delete(onProgress) : undefined
   )
   if (existing.suspended) resumeModelDownload(existing.id)
@@ -1089,6 +1133,7 @@ async function runModelTransport(pending: PendingDownload, reason?: 'stall-retry
       if (outcome.stalled && pending.retryOnStall) {
         return runModelTransport(pending, 'stall-retry')
       }
+      if (outcome.code !== 'disk-space') markEmptyAppDownloadAbandoned(pending)
       reportProgress({
         ...base,
         progress: pending.lastProgress.progress,
@@ -1331,6 +1376,7 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
   const starterOnProgress = opts.onProgress
   const release = acquireModelJobLease(
     pending,
+    opts.source,
     starterOnProgress ? () => pending.progressSubscribers?.delete(starterOnProgress) : undefined
   )
   registerPending(pending)
@@ -1358,6 +1404,7 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
     }
     const staged = ensureStagedPlaceholder(savePath, {
       version: 2,
+      restoreEmpty: true,
       jobId: id,
       url,
       expectedSize: opts.expectedSize && opts.expectedSize > 0 ? opts.expectedSize : 0,
@@ -2567,6 +2614,7 @@ async function doInitializeModelDownloads(): Promise<ModelDownloadStartupSafety>
     ) {
       continue
     }
+    if (stagedBytes === 0 && skipEmptyDownload(meta)) continue
     const restoredSession = downloadSessionByName(meta.sessionName)
 
     const id = meta.jobId && !pendingDownloads.has(meta.jobId) ? meta.jobId : randomUUID()
