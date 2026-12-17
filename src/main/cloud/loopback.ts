@@ -1,6 +1,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
+import { getLocale, t } from '../lib/i18n'
+import { escapeHtml } from '../lib/webPage'
 import { idpCallbackFailure, SignInFailure } from './signInFailure'
 
 export interface LoopbackListenerOptions {
@@ -17,20 +19,24 @@ export interface LoopbackListener {
 
 function html(kind: 'success' | 'error' | 'invalid'): string {
   const success = kind === 'success'
-  const title = success
-    ? 'Authorization complete'
-    : kind === 'invalid'
-      ? 'Invalid sign-in response'
-      : 'Sign-in unsuccessful'
-  const message = success
-    ? 'You can close this window and return to Comfy Desktop.'
-    : kind === 'invalid'
-      ? 'This sign-in response was not recognized. Return to Comfy Desktop and try again.'
-      : 'Return to Comfy Desktop and try signing in again. You can close this window.'
+  const title = escapeHtml(
+    success
+      ? t('browserSignIn.complete')
+      : kind === 'invalid'
+        ? t('browserSignIn.invalid')
+        : t('browserSignIn.unsuccessful')
+  )
+  const message = escapeHtml(
+    success
+      ? t('browserSignIn.completeHint')
+      : kind === 'invalid'
+        ? t('browserSignIn.invalidHint')
+        : t('browserSignIn.unsuccessfulHint')
+  )
   const icon = success ? '<path d="M20 6 9 17l-5-5" />' : '<path d="M12 8v5m0 3h.01" />'
 
   return `<!doctype html>
-<html lang="en">
+<html lang="${escapeHtml(getLocale())}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -119,7 +125,7 @@ function html(kind: 'success' | 'error' | 'invalid'): string {
       </div>
       <h1>${title}</h1>
       <p class="message">${message}</p>
-      <p class="local-note">This page is served locally by Comfy Desktop.</p>
+      <p class="local-note">${escapeHtml(t('browserSignIn.localNote'))}</p>
     </main>
   </body>
 </html>`

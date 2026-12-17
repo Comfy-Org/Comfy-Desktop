@@ -14,6 +14,7 @@ const INJECTED_PAGE_SCRIPT_TESTS = [
   'src/main/lib/comfyTerminalContentScript.test.ts',
   'src/main/lib/comfyRunGateScript.test.ts',
   'src/main/auth/cloudViewSession/pageScripts.test.ts',
+  'src/main/auth/signInPages.test.ts',
   'src/preload/appRunWatcher.test.ts',
   'e2e/support/clickAim.test.ts'
 ]
