@@ -788,10 +788,23 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
             stagedSize === serverTotal &&
             (persisted === 0 || persisted === serverTotal) &&
             (!expectedSize || expectedSize === serverTotal)
-          if (consistent) {
-            finalize(serverTotal)
-          } else {
+          if (!consistent || resumeFrom !== serverTotal) {
             failDiscarding('Download failed: server rejected resume (HTTP 416)')
+            return
+          }
+          const matchingEtag =
+            resumeValidator?.kind === 'etag' &&
+            /^"[^"]*"$/.test(resumeValidator.value) &&
+            headerString(response.headers['etag']) === resumeValidator.value
+          knownSha256 ??= existingMeta?.sha256
+          if (knownSha256 || matchingEtag) {
+            finalize(serverTotal)
+          } else if (removeStagedArtifacts(finalPath)) {
+            attemptGen++
+            abortRequest()
+            issueAttempt(attemptUrl)
+          } else {
+            failRetaining('Download failed: cannot clear unverified staging file')
           }
           return
         }

@@ -537,16 +537,39 @@ describe('resume', () => {
     await handle.done
   })
 
-  it('finalizes on HTTP 416 only with server-confirmed proof of completeness', async () => {
+  it('finalizes on HTTP 416 when the total and strong ETag match', async () => {
     preStage('0123456789', stagedMeta({ expectedSize: 0 }))
     const handle = startModelTransfer(baseOpts())
     const req = requests[0]!
     expect(headerCalls(req)['Range']).toBe('bytes=10-')
-    req.emit('response', makeResponse(416, { 'content-range': 'bytes */10' }))
+    req.emit('response', makeResponse(416, { 'content-range': 'bytes */10', etag: '"v1"' }))
     const outcome = await handle.done
     expect(outcome).toEqual({ outcome: 'completed', savePath: finalPath, finalBytes: 10 })
     expect(fs.readFileSync(finalPath, 'utf-8')).toBe('0123456789')
   })
+
+  it.each([undefined, '"v2"', 'W/"v1"'])(
+    'starts over when a 416 confirms only the size with ETag %s',
+    async (etag) => {
+      preStage('0123456789', stagedMeta({ expectedSize: 0 }))
+      const handle = startModelTransfer(baseOpts())
+      const headers: Record<string, string> = { 'content-range': 'bytes */10' }
+      if (etag) headers.etag = etag
+      requests[0]!.emit('response', makeResponse(416, headers))
+
+      expect(requests[0]!.abort).toHaveBeenCalled()
+      expect(requests).toHaveLength(2)
+      expect(headerCalls(requests[1]!)['Range']).toBeUndefined()
+      expect(headerCalls(requests[1]!)['If-Range']).toBeUndefined()
+      expect(fs.existsSync(finalPath)).toBe(false)
+      const response = makeResponse(200, { 'content-length': '10' })
+      requests[1]!.emit('response', response)
+      response.emit('data', Buffer.from('abcdefghij'))
+      response.emit('end')
+      await expect(handle.done).resolves.toMatchObject({ outcome: 'completed' })
+      expect(fs.readFileSync(finalPath, 'utf-8')).toBe('abcdefghij')
+    }
+  )
 
   it('discards the partial on a bare HTTP 416 without Content-Range proof', async () => {
     preStage('AAAAA', stagedMeta({ expectedSize: 10 }))
@@ -706,6 +729,18 @@ describe('sha-256 integrity', () => {
     fs.writeFileSync(stagingPathFor(finalPath), bytes)
     writeStagedMeta(stagingMetaPathFor(finalPath), meta)
   }
+
+  it('checks the staged checksum before accepting a 416 without an ETag', async () => {
+    preStage('abcdefghij', stagedMeta({ expectedSize: 0, sha256: SHA_0123456789 }))
+    const handle = startModelTransfer(baseOpts())
+    requests[0]!.emit('response', makeResponse(416, { 'content-range': 'bytes */10' }))
+    await expect(handle.done).resolves.toMatchObject({
+      outcome: 'error',
+      code: 'checksum-mismatch'
+    })
+    expect(fs.existsSync(finalPath)).toBe(false)
+    expectStagingRemoved()
+  })
 
   it('persists the expected hash in the sidecar and finalizes when the bytes match', async () => {
     const handle = startModelTransfer(baseOpts({ sha256: SHA_0123456789 }))
