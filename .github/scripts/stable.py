@@ -103,7 +103,13 @@ def report_rc_failure(pr):
     if env.get("REAL_COMFY_RESULT") == "failure":
         url = f"https://github.com/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
         message = f"Windows Real ComfyUI failed on the RC. Review the [test results]({url}) before merging this Stable PR."
-        run("gh", "pr", "comment", str(pr), "--body", message)
+        try:
+            run("gh", "pr", "comment", str(pr), "--body", message)
+        except subprocess.CalledProcessError:
+            warning = f"Could not comment on Stable PR {pr}. {message}"
+            print(f"::warning::{warning}")
+            with open(env["GITHUB_STEP_SUMMARY"], "a") as summary:
+                print(warning, file=summary)
 
 
 def propose():
