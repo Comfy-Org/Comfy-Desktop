@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import * as telemetry from './telemetry'
 import { getSessionStartedAt } from './ipc/shared'
 
@@ -18,7 +19,7 @@ export function noteCanvasRendered(
   }
   const startedAt = getSessionStartedAt(installationId)
   const serverReadyToCanvasMs = startedAt !== null ? Math.max(0, Date.now() - startedAt) : null
-  telemetry.emit('comfy.platform.comfyui.canvas_rendered', {
+  telemetry.emit(EVENTS.COMFYUI.CANVAS_RENDERED, {
     installation_id: installationId,
     server_ready_to_canvas_ms: serverReadyToCanvasMs,
     template_id_or_null: null,

@@ -40,7 +40,13 @@ describe('reporting a renderer that is gone', () => {
   it('reports a renderer no window has claimed', () => {
     rendererGone({} as WebContents)
 
-    expect(forwardedSources()).toEqual(['main-render-process-gone'])
+    expect(mocks.captureExceptionAndForward).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Error),
+      expect.objectContaining({
+        source: 'main-render-process-gone',
+        telemetry_origin: 'desktop_main'
+      })
+    )
   })
 
   it('leaves a claimed renderer to the window that reports its own crashes', () => {

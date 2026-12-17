@@ -35,11 +35,8 @@ vi.mock('posthog-node', () => ({
 
 import * as telemetry from '../lib/telemetry'
 import {
-  APP_PAGE_EVENT_PREFIX,
-  DESKTOP_APP_EVENTS,
   MAX_PAGE_EVENT_PROPERTIES,
   PAGE_RUN_FINISHED_PER_MINUTE,
-  UNLIMITED_EVENT_NAMES,
   _resetPageEventLimitsForTest,
   checkAppPageEvent,
   trackAppPageEvent
@@ -66,7 +63,7 @@ describe('checkAppPageEvent', () => {
   it.each(['click', 'run_started', 'example_used', 'a', `a${'b'.repeat(47)}`, 'step_2_done'])(
     'accepts the event name %s',
     (name) => {
-      expect(checkAppPageEvent(name, {}, APP)?.event).toBe(`${APP_PAGE_EVENT_PREFIX}${name}`)
+      expect(checkAppPageEvent(name, {}, APP)?.event).toBe(`comfy.platform.apps.${name}`)
     }
   )
 
@@ -84,10 +81,9 @@ describe('checkAppPageEvent', () => {
     expect(checkAppPageEvent(name, {}, APP)).toBeNull()
   })
 
-  it.each([...DESKTOP_APP_EVENTS])(
+  it.each(['app_opened', 'app_page_failed', 'run_finished', 'setup'])(
     'refuses %s with no Comfy Cloud run end, as Desktop sends it itself',
     (name) => {
-      expect(['app_opened', 'app_page_failed', 'run_finished', 'setup']).toContain(name)
       expect(checkAppPageEvent(name, {}, APP)).toBeNull()
     }
   )
@@ -95,7 +91,6 @@ describe('checkAppPageEvent', () => {
   it.each(['run_finished', 'setup'])(
     'refuses %s from a page, so a page cannot forge how a run or setup ended',
     (name) => {
-      expect(DESKTOP_APP_EVENTS.has(name)).toBe(true)
       expect(checkAppPageEvent(name, { where: 'local', outcome: 'success' }, APP)).toBeNull()
     }
   )
@@ -174,7 +169,6 @@ describe('checkAppPageEvent', () => {
   )
 
   it('refuses error, whose full name the shared telemetry limit lets through unlimited', () => {
-    expect(UNLIMITED_EVENT_NAMES.has('error')).toBe(true)
     expect(checkAppPageEvent('error', {}, APP)).toBeNull()
     expect(checkAppPageEvent('run_error', {}, APP)?.event).toBe('comfy.platform.apps.run_error')
   })
@@ -304,8 +298,16 @@ describe('trackAppPageEvent through Desktop telemetry', () => {
     expect(trackAppPageEvent('run_finished', end, APP)).toBe(false)
     expect(trackAppPageEvent('run_finished', end, 'product-ads')).toBe(false)
 
-    expect(appCaptures().map((c) => c.properties)).toEqual([
-      expect.objectContaining({ app_id: APP, where: 'local', outcome: 'failed' })
+    expect(appCaptures()).toEqual([
+      expect.objectContaining({
+        event: 'comfy.platform.apps.run_finished',
+        properties: expect.objectContaining({
+          app_id: APP,
+          where: 'local',
+          outcome: 'failed',
+          telemetry_origin: 'app_page'
+        })
+      })
     ])
     expect(JSON.stringify(sdkCaptures)).not.toContain(promptId)
     _resetRunsForTest()

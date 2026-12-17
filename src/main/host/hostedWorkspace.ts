@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { app, ipcMain, session } from 'electron'
 import type { IpcMainInvokeEvent, Rectangle, WebContentsView } from 'electron'
 import path from 'path'
@@ -103,9 +104,7 @@ function loadHostedWorkspace(entry: ComfyWindowEntry, url: URL, state: HomeState
   function fallback(reason: string, offline = false): void {
     if (workspaces.get(entry) !== workspace) return
     stageStartupEvent(
-      offline
-        ? 'comfy.platform.workspace.built_in_offline'
-        : 'comfy.platform.workspace.fallback_shown',
+      offline ? EVENTS.WORKSPACE.BUILT_IN_OFFLINE : EVENTS.WORKSPACE.FALLBACK_SHOWN,
       { launch_id: launchId }
     )
     console.warn('[hosted-workspace] Falling back to bundled Home:', reason)
@@ -224,10 +223,10 @@ function bridgeCaller(event: IpcMainInvokeEvent) {
     const allowlisted = Array.from(workspaces.values()).some(
       (workspace) => workspace.origin === event.senderFrame?.origin
     )
-    emit('comfy.platform.workspace.bridge_refused', { allowlisted })
+    emit(EVENTS.WORKSPACE.BRIDGE_REFUSED, { allowlisted })
     throw error
   }
-  emit('comfy.platform.workspace.bridge_allowed', { allowlisted: true })
+  emit(EVENTS.WORKSPACE.BRIDGE_ALLOWED, { allowlisted: true })
   return caller
 }
 

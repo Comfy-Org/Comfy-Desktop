@@ -27,7 +27,7 @@ vi.mock('electron', () => ({
 
 vi.mock('../../host/registry', () => ({
   findEntryByComfySender: mocks.findEntryByComfySender,
-  findEntryByTitleBarSender: () => null,
+  findEntryByTitleBarSender: (sender: unknown) => (sender === TITLE_BAR ? { id: 9 } : null),
   isPanelSender: (sender: unknown) => sender === PANEL
 }))
 
@@ -61,6 +61,8 @@ type IpcListener = (_event: unknown, payload: unknown) => void
 type PageEvent = { sender: unknown; senderFrame: unknown }
 
 const PANEL = { mainFrame: { processId: 8, routingId: 2, url: 'file:///panel.html' } }
+const TITLE_BAR = { mainFrame: { processId: 9, routingId: 3, url: 'file:///comfyTitleBar.html' } }
+const FROM_TITLE_BAR: PageEvent = { sender: TITLE_BAR, senderFrame: TITLE_BAR.mainFrame }
 const FROM_PANEL: PageEvent = { sender: PANEL, senderFrame: PANEL.mainFrame }
 const INSTALL_URL = 'http://127.0.0.1:8188'
 
@@ -192,6 +194,7 @@ describe('registerTelemetryHandlers', () => {
         product_version: '1.2.5-beta.1',
         execution_mode: 'local',
         output_kind: 'persisted_image',
+        telemetry_origin: 'hosted_frontend',
         surface: 'vue_graph'
       }
       expect(receiver.send).not.toHaveBeenCalled()
@@ -327,10 +330,16 @@ describe('registerTelemetryHandlers', () => {
     }
     for (let i = 0; i < 200; i++) properties[`key_${i}`] = i
 
-    listener('telemetry:capture')(FROM_PANEL, { event: 'comfy.platform.test', properties })
+    listener('telemetry:capture')(FROM_PANEL, {
+      event: 'comfy.platform.sidebar.page_opened',
+      properties
+    })
 
     const sent = mocks.capture.mock.calls[0]![1] as Record<string, unknown>
-    expect(Object.keys(sent)).toHaveLength(128)
+    const { telemetry_origin: origin, origin_role: role, ...payloadKeys } = sent
+    expect(Object.keys(payloadKeys)).toHaveLength(128)
+    expect(origin).toBe('desktop_renderer')
+    expect(role).toBe('panel')
     expect(sent.long).toBe('x'.repeat(2048))
     expect(sent.key_125).toBe(125)
     expect(sent.key_126).toBeUndefined()
@@ -497,37 +506,37 @@ describe('registerTelemetryHandlers', () => {
       'tags relayed events with the deployment of the sender comfyView install',
       { sourceCategory: 'cloud' },
       { a: 1 },
-      { deployment: 'cloud', a: 1 }
+      { deployment: 'cloud', a: 1, telemetry_origin: 'hosted_frontend' }
     ],
     [
-      'leaves events untagged when the sender is not an attached comfyView',
+      'leaves events without a deployment when the sender is not an attached comfyView',
       null,
       { a: 1 },
-      { a: 1 }
+      { a: 1, telemetry_origin: 'desktop_renderer', origin_role: 'panel' }
     ],
     [
       'overwrites a payload deployment with the sender-derived value',
       { sourceCategory: 'local' },
       { deployment: 'cloud' },
-      { deployment: 'local' }
+      { deployment: 'local', telemetry_origin: 'hosted_frontend' }
     ],
     [
       'keeps a payload deployment when the sender is not an attached comfyView',
       null,
       { deployment: 'local' },
-      { deployment: 'local' }
+      { deployment: 'local', telemetry_origin: 'desktop_renderer', origin_role: 'panel' }
     ],
     [
       'ignores unknown source categories rather than emitting a junk tag',
       { sourceCategory: null },
       {},
-      {}
+      { telemetry_origin: 'hosted_frontend' }
     ],
     [
       'strips an invalid payload deployment even from non-comfyView senders',
       null,
       { deployment: 'banana' },
-      {}
+      { telemetry_origin: 'desktop_renderer', origin_role: 'panel' }
     ]
   ])('%s', (_case, entry, properties, expectedSent) => {
     const event = entry ? installPageEvent(entry) : FROM_PANEL
@@ -552,7 +561,17 @@ describe('registerTelemetryHandlers', () => {
     expect(mocks.captureExceptionAndForward).not.toHaveBeenCalled()
   })
 
+  it.each(['comfy.platform.sidebar.typo', 'comfy.desktop.sidebar.typo'])(
+    'rejects unregistered renderer event %s',
+    (event) => {
+      listener('telemetry:capture')(FROM_PANEL, { event })
+      expect(mocks.capture).not.toHaveBeenCalled()
+    }
+  )
+
   it.each([
+    ['comfy.desktop.sidebar.page_opened', 'comfy.platform.sidebar.page_opened'],
+    ['comfy.platform.apps.example_used', 'comfy.platform.apps.example_used'],
     ['comfy.desktop.first_use.consent_decision', 'comfy.platform.first_use.consent_decision'],
     ['comfy.desktop.feedback.submitted', 'comfy.platform.feedback.submitted'],
     ['comfy.platform.feedback.submitted', 'comfy.platform.feedback.submitted'],
@@ -561,7 +580,11 @@ describe('registerTelemetryHandlers', () => {
   ])('delivers renderer event %s once as %s', (event, expected) => {
     listener('telemetry:capture')(FROM_PANEL, { event, properties: { client: 'web', count: 1 } })
 
-    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(expected, { count: 1 })
+    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(expected, {
+      count: 1,
+      telemetry_origin: 'desktop_renderer',
+      origin_role: 'panel'
+    })
   })
 
   it('strips a payload client so the SDK default (desktop) applies', () => {
@@ -597,6 +620,40 @@ describe('registerTelemetryHandlers', () => {
     expect(sent.client).toBeUndefined()
   })
 
+  describe('telemetry origin', () => {
+    it.each([
+      [FROM_PANEL, { telemetry_origin: 'desktop_renderer', origin_role: 'panel' }],
+      [FROM_TITLE_BAR, { telemetry_origin: 'desktop_renderer', origin_role: 'title-bar' }],
+      [
+        installPageEvent({ sourceCategory: 'remote' }),
+        { telemetry_origin: 'hosted_frontend', deployment: 'remote' }
+      ]
+    ] as const)('attributes actions and exceptions to the sender for %o', (sender, expected) => {
+      const properties = { telemetry_origin: 'desktop_main', origin_role: 'title-menu' }
+      listener('telemetry:capture')(sender, { event: 'comfy.platform.execution.error', properties })
+      listener('telemetry:captureException')(sender, { message: 'boom', properties })
+
+      expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(
+        'comfy.platform.execution.error',
+        expected
+      )
+      expect(mocks.captureExceptionAndForward).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Error),
+        expected
+      )
+    })
+
+    it('rejects an unregistered sender even if it uses the panel URL and role', () => {
+      const sender = { mainFrame: { ...PANEL.mainFrame } }
+      const other = { sender, senderFrame: sender.mainFrame }
+      const properties = { telemetry_origin: 'desktop_renderer', origin_role: 'panel' }
+      listener('telemetry:capture')(other, { event: 'comfy.platform.execution.error', properties })
+      listener('telemetry:captureException')(other, { message: 'boom', properties })
+      expect(mocks.capture).not.toHaveBeenCalled()
+      expect(mocks.captureExceptionAndForward).not.toHaveBeenCalled()
+    })
+  })
+
   it('scrubs exception properties before applying string limits', () => {
     const secret = `password="${'private words '.repeat(200)}"`
     listener('telemetry:captureException')(FROM_PANEL, {
@@ -613,13 +670,10 @@ describe('registerTelemetryHandlers', () => {
   })
 
   it('drops the benign ResizeObserver loop warning instead of reporting it', () => {
-    listener('telemetry:captureException')(
-      { sender: { id: 8 } },
-      {
-        message: 'ResizeObserver loop completed with undelivered notifications.',
-        properties: { forwarded_source: 'renderer-window-error' }
-      }
-    )
+    listener('telemetry:captureException')(FROM_PANEL, {
+      message: 'ResizeObserver loop completed with undelivered notifications.',
+      properties: { forwarded_source: 'renderer-window-error' }
+    })
 
     expect(mocks.captureExceptionAndForward).not.toHaveBeenCalled()
   })

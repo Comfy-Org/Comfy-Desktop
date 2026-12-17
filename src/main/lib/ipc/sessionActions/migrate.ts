@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { randomUUID } from 'node:crypto'
 import {
   fs,
@@ -276,7 +277,7 @@ export async function handleMigrateToStandalone({
     let adopted: InstallationRecord | null = null
     try {
       adopted = await telemetry.trackedStep(
-        'comfy.platform.migrate.flow',
+        EVENTS.MIGRATE.FLOW,
         flowContext,
         async () => {
           return adoptDesktopInstall({
@@ -323,7 +324,7 @@ export async function handleMigrateToStandalone({
       uniqueName
     }
     const result = await telemetry.trackedStep(
-      'comfy.platform.migrate.flow',
+      EVENTS.MIGRATE.FLOW,
       flowContext,
       async () => {
         return performLocalMigration(inst, actionData, migrationTools)

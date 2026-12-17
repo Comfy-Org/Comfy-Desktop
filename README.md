@@ -176,6 +176,60 @@ The replacement clicks Assets in the sidebar and checks the navigation events.
 These rules follow the frontend's [testing principles](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/guidance/testing-principles.md)
 and [Playwright guidance](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/guidance/playwright.md#when-to-use-pageevaluate).
 
+### Check packaged telemetry in staging
+
+Run this opt-in smoke test on Linux with a trusted Desktop build. It sends real
+events from disposable, opted-in profiles. It needs a staging PostHog project
+in the US region with “staging” in its name. Provide `POSTHOG_STAGING_PROJECT_ID`
+and `POSTHOG_PERSONAL_API_KEY` through your secret manager. The runner needs
+permission to read that project and query events. It passes the project's
+ingestion token to Desktop and removes the personal key from the app environment.
+Before launching, the runner checks the SHA-256 fingerprint of the staging
+project ID and ingestion token. When that token rotates, verify the project
+independently and update `stagingProjectFingerprint` in
+[`isolatedElectron.ts`](e2e/support/isolatedElectron.ts) using the UTF-8 string
+`<project ID>:<ingestion token>` without a trailing newline. Never commit the token.
+The smoke profile uses staging service URLs and blocks external Chromium
+hostnames, including Datadog RUM. The main process sends events to staging
+PostHog through the Node SDK.
+
+```bash
+pnpm run build:unpack
+export DESKTOP_EXECUTABLE="$PWD/dist/linux-unpacked/comfyui-desktop-2"
+export COMFYUI_SMOKE_DIR=/absolute/path/to/disposable/ComfyUI
+xvfb-run -a pnpm run test:telemetry:live
+```
+
+Adjust the executable path for your architecture. Use a separate ComfyUI Git
+checkout with its dependencies and frontend installed in `.venv`. The test
+launches it on CPU and runs EmptyImage → PreviewImage without model weights.
+It can write to that checkout. To run only setup and navigation, pass
+`--grep-invert "local CPU"` to the test command.
+
+The suite checks first use and installer cancellation, sidebar and Settings
+navigation, and local startup through a completed prompt and shutdown. Each
+test looks up its own anonymous ID in staging, waits for two matching reads,
+and prints the event names and UUIDs. Allow several minutes for ingestion.
+When adding a critical event, exercise its control and add the exact wire name,
+expected count and distinguishing properties in [the live tests](e2e/telemetry.live.ts).
+
+The [nightly workflow](.github/workflows/telemetry-nightly.yml) packages `main`
+at 09:47 UTC and retries each failed journey once. A failed scheduled run alerts
+`#epd-desktop`. A manual run on `main` uses the same tests without posting to Slack.
+Pull requests that change the telemetry harness or workflows check packaging,
+CPU startup, test discovery and rejection of missing credentials without querying
+PostHog.
+
+The [release workflow](.github/workflows/build-release.yml) runs the same tests
+on the verified ToDesktop Linux x64 AppImage for `vX.Y.Z-rc.N` tags. A failure
+blocks GitHub Release publication even when `skip_real_comfy` is set. Stable tags
+keep their existing checks.
+
+Before enabling these checks, set the Actions variable `POSTHOG_STAGING_PROJECT_ID`
+and secret `POSTHOG_PERSONAL_API_KEY` using a dedicated account restricted to
+the staging project. The existing `SLACK_BOT_TOKEN` is used only in the alert job.
+Missing staging configuration fails the live test.
+
 ### Run tests
 
 ```bash
@@ -197,6 +251,22 @@ The videos land in `test-results/videos/` at 1280x800. Playwright writes one `.w
 
 Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
+**Scheduled releases and packaged QA**
+
+Set these Desktop Actions variables to opt in. Leave them unset for manual releases.
+
+| Variable               | Example            | Effect                                                                               |
+| ---------------------- | ------------------ | ------------------------------------------------------------------------------------ |
+| `DESKTOP_RELEASE_PLAN` | `2026-12-21=1.4.0` | On Mondays at 17:15 UTC, request preparation only on the matching UTC date.          |
+| `DESKTOP_QA_REVIEWERS` | `login1,login2`    | GitHub logins allowed to sign off on the packaged candidate.                         |
+| `DESKTOP_AUTO_PUBLISH` | `true`             | Release the exact Stable build to ToDesktop after GitHub Latest and QA verification. |
+
+For [the 1.4.0 example](docs/desktop-release.png), preparation starts around 9:15 AM Pacific on December 21. GitHub can delay scheduled runs. Review the renderer source and Desktop pin as below. If the schedule misses the date, inspect the preparation runs before dispatching manually.
+
+After the RC build and both test gates pass, the bot opens a Stable PR linking the candidate. QA installs the linked RC, tests it, reviews the public notes and approves the current PR head. Request changes to hold promotion. A hotfix needs a new RC and approval on its own PR. Close superseded PRs. The bot waits up to 40 minutes for green CI and a clean merge. The review dispatches a separate merge run on main so it can finish before GitHub checks mergeability. Re-run the merge job if CI takes longer. A changed base blocks promotion.
+
+The squash merge starts a separate Stable build. Automatic distribution requires an app already authorized for [ToDesktop CLI releases](https://www.todesktop.com/electron/docs/libraries/cli). Confirm this with the app owner before enabling publication. Automatic promotion requires a PR number and a passing real-ComfyUI gate on the first build workflow attempt. Any rerun of that workflow skips automatic promotion, including **Re-run failed jobs**. If ToDesktop returns 1,600 builds, automatic publication stops because older releases could be missing. Check the full release history before publishing manually. For a failed handoff, inspect the branch, GitHub release and ToDesktop history before recovering manually. If the Stable branch exists without a PR, open it with the bot or recover manually. Never publish a different build based on build order.
+
 **Prepare a new release**
 
 Preparation requires a stable `X.Y.Z` version in `package.json` on `main`. If `main` contains an RC, preparation stops before requesting a renderer. Choose a target newer than the stable version.
@@ -205,8 +275,10 @@ Preparation requires a stable `X.Y.Z` version in `package.json` on `main`. If `m
 
 1. Run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) from `main` with the target version, for example `1.4.0`. This requests a renderer for the selected Desktop commit. Leave the release branch uncreated.
 2. Review and merge the renderer approval PR. Compatibility checks and npm publication must succeed before the bot opens a shell-ui pin PR against Desktop `main`.
-3. Review the pin, lockfile and `.github/desktop-releases/1.4.0.json`. Once checks and required approvals pass, the bot queues the PR. Merging it creates `release/1.4.0` at the merged commit and requests the `1.4.0-rc.1` version PR, even if `main` still reports `1.2.5`.
+3. With automatic review disabled, review the pin, lockfile and `.github/desktop-releases/1.4.0.json`. Once checks and required approvals pass, the bot queues the PR. Merging it creates `release/1.4.0` at the merged commit and requests the `1.4.0-rc.1` version PR, even if `main` still reports `1.2.5`.
 4. The bot checks the generated RC notes and version, waits for CI and merges the RC PR to start the build. QA validates the packaged candidate. The DRI decides whether to request stable promotion on that branch.
+
+For [routine preparation](docs/desktop-preparation.png), install an independent GitHub App with pull request write permission and no ruleset bypass. Restrict the `desktop-reviewer` environment to the `main` branch only, with no tags. Store `DESKTOP_REVIEWER_PRIVATE_KEY` only in that environment. Remove any repository or organization copy and rotate the key if previously shared. Then set the repository variable `DESKTOP_REVIEWER_APP_ID`. The reviewer approves only the generated main pin after artifact verification and successful CI on the generated commit. The author waits for GitHub approval and clean checks before queuing. If the base moves, the PR changes, or a reviewer requests changes, inspect the PR. Clear the variable to return to manual review. This app has no role in Stable QA.
 
 If the RC request fails after branch creation, rerun the failed `cut` job in the **Prepare Desktop release** run triggered by the push to `main`. It reuses the branch only if it still points to the pin commit. A new manual run rejects an existing branch. If the branch has advanced, inspect the current version and open PRs before proceeding. Leave `prepared_sha` empty for manual Version Bump runs.
 

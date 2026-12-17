@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({
-  app: { isPackaged: false },
+  app: { isPackaged: false, getVersion: () => '1.3.7-rc.2' },
   shell: { openExternal: vi.fn(async () => {}) }
 }))
 vi.mock('./loopback', async (importOriginal) => {
@@ -15,7 +15,14 @@ import { startLoopbackListener } from './loopback'
 import { SignInFailure } from './signInFailure'
 import type * as LoopbackModule from './loopback'
 import { getShellOpenExternalCalls, resetShellOpenExternalCalls } from '../lib/e2eOverrides'
-import { openAuthorizePage, refresh, signIn } from './oauth'
+import { openAuthorizePage, refresh, revoke, signIn } from './oauth'
+
+function sentUserAgents(): Array<string | undefined> {
+  const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>
+  return fetchMock.mock.calls.map(
+    ([, init]) => ((init as RequestInit).headers as Record<string, string>)['User-Agent']
+  )
+}
 
 function stub(status: number, body: unknown): void {
   vi.stubGlobal(
@@ -54,6 +61,13 @@ describe('oauth.refresh', () => {
     expect(body.get('refresh_token')).toBe('the-refresh')
     expect(body.get('client_id')).toBe('cid')
     expect(body.get('resource')).toBe('https://c/api')
+  })
+
+  it('names Desktop and its version in the User-Agent of the refresh request', async () => {
+    stub(200, { access_token: 'a2', expires_in: 3600 })
+    await refresh('the-refresh', { tokenUrl: 'https://c/oauth/token' })
+
+    expect(sentUserAgents()).toEqual(['ComfyUI-Desktop/1.3.7-rc.2'])
   })
 
   it('keeps the prior refresh token when the server omits one', async () => {
@@ -232,6 +246,24 @@ describe('oauth.signIn', () => {
     expect(status.signedIn).toBe(true)
   })
 
+  it('names Desktop and its version in the User-Agent of the code exchange', async () => {
+    stub(200, { access_token: 'tok', refresh_token: 'r1', expires_in: 3600 })
+    vi.mocked(shell.openExternal).mockImplementation(async (authorizeUrl: string) => {
+      const u = new URL(authorizeUrl)
+      get(
+        `${u.searchParams.get('redirect_uri')}?code=abc&state=${u.searchParams.get('state')}`,
+        (res) => res.resume()
+      )
+    })
+
+    await signIn({ ...opts, timeoutMs: 5000 })
+
+    const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(new URLSearchParams(init.body as string).get('grant_type')).toBe('authorization_code')
+    expect(sentUserAgents()).toEqual(['ComfyUI-Desktop/1.3.7-rc.2'])
+  })
+
   it('ends the browser wait with the reason the app gave when it restarts the sign-in', async () => {
     const abort = new AbortController()
     vi.mocked(shell.openExternal).mockImplementation(async () =>
@@ -349,5 +381,17 @@ describe('oauth.signIn', () => {
       name: 'SignInFailure',
       ...failure
     })
+  })
+})
+
+describe('oauth.revoke', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('names Desktop and its version in the User-Agent of the revoke request', async () => {
+    stub(200, {})
+
+    await expect(revoke('r', 'cid', 'https://c/oauth/revoke')).resolves.toBe('revoked')
+
+    expect(sentUserAgents()).toEqual(['ComfyUI-Desktop/1.3.7-rc.2'])
   })
 })

@@ -161,6 +161,8 @@ describe('apps:send-request', () => {
 
     expect(mocks.sendSurveyResponse).toHaveBeenCalledOnce()
     expect(sentProperties()).toMatchObject({
+      telemetry_origin: 'desktop_renderer',
+      origin_role: 'panel',
       $survey_id: SURVEY_ID,
       $survey_completed: true,
       '$survey_response_ea390e65-0dda-447a-a5e8-4ba88bb4c4a9':
@@ -188,6 +190,8 @@ describe('apps:send-request', () => {
     expect(await sendRequest('  An app that colors line art  ')).toBe(true)
 
     expect(sentProperties()).toMatchObject({
+      telemetry_origin: 'desktop_renderer',
+      origin_role: 'panel',
       $survey_id: SURVEY_ID,
       [APP_ANSWER]: 'An app that colors line art'
     })

@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { app, type WebContents } from 'electron'
 
 import {
@@ -115,7 +116,7 @@ export async function signInViaDesktopLoginCode(
   }
 
   const startedAtMs = Date.now()
-  mainTelemetry.capture('comfy.platform.auth.sign_in_started', {
+  mainTelemetry.capture(EVENTS.AUTH.SIGN_IN_STARTED, {
     provider,
     flow: DESKTOP_LOGIN_CODE_FLOW
   })

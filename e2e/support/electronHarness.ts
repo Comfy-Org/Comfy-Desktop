@@ -87,22 +87,32 @@ function formatSeedTimestamp(date: Date): string {
 export function buildTestLaunch(
   homeDir: string,
   args: string[],
-  settingsSeed?: Record<string, unknown>,
-  opsFlagsSeed?: Record<string, unknown>
+  projectName: string,
+  options: Pick<SeedOptions, 'settings' | 'opsFlags' | 'posthogPort' | 'extraEnv'> = {}
 ) {
-  const launch = isolatedElectronLaunch(homeDir, args)
+  const blockExternalTelemetry = projectName !== 'real-comfy' || options.posthogPort !== undefined
+  const launch = isolatedElectronLaunch(
+    homeDir,
+    blockExternalTelemetry
+      ? ['-r', path.resolve('e2e/support/blockExternalTelemetry.cjs'), ...args]
+      : args
+  )
   const { env } = launch
+  Object.assign(env, options.extraEnv)
   env['E2E'] = '1'
+  if (blockExternalTelemetry) env['COMFY_DESKTOP_POSTHOG_ENABLED'] = '0'
+  delete env['E2E_POSTHOG_PORT']
+  if (options.posthogPort !== undefined) env['E2E_POSTHOG_PORT'] = String(options.posthogPort)
 
   const effectiveSeed: Record<string, unknown> = {
     firstUseCompleted: false,
     telemetryEnabled: false,
     homeTourDone: true,
-    ...(settingsSeed ?? {})
+    ...options.settings
   }
   env['E2E_SETTINGS_SEED'] = JSON.stringify(effectiveSeed)
 
-  if (opsFlagsSeed) env['E2E_OPS_FLAGS_SEED'] = JSON.stringify(opsFlagsSeed)
+  if (options.opsFlags) env['E2E_OPS_FLAGS_SEED'] = JSON.stringify(options.opsFlags)
 
   return launch
 }
@@ -245,10 +255,8 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
 
   const args = ['.']
   for (const required of options?.requires ?? []) args.unshift('-r', required)
-  if (options?.posthogPort !== undefined) {
-    args.unshift('-r', path.resolve('e2e/support/blockExternalTelemetry.cjs'))
-  }
-  if (isBackgroundRun() && !FOREGROUND_PROJECTS.includes(test.info().project.name)) {
+  const projectName = test.info().project.name
+  if (isBackgroundRun() && !FOREGROUND_PROJECTS.includes(projectName)) {
     args.unshift(
       '-r',
       path.resolve('e2e/support/backgroundShim.cjs'),
@@ -279,21 +287,16 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     } catch {}
     delete persistedSettings['telemetryEnabled']
   }
-  const { env, args: launchArgs } = buildTestLaunch(
-    homeDir,
-    args,
-    { ...persistedSettings, ...(options?.settings ?? {}) },
-    options?.opsFlags
-  )
-  delete env['E2E_POSTHOG_PORT']
+  const { env, args: launchArgs } = buildTestLaunch(homeDir, args, projectName, {
+    ...options,
+    settings: { ...persistedSettings, ...options?.settings }
+  })
   if (options?.usePersistedSettings) delete env['E2E_SETTINGS_SEED']
-  if (options?.posthogPort !== undefined) env['E2E_POSTHOG_PORT'] = String(options.posthogPort)
   if (seedRecords.length > 0) {
     env['E2E_INSTALLATIONS_SEED'] = JSON.stringify(seedRecords)
   }
   if (options?.rendererUrl) env['ELECTRON_RENDERER_URL'] = options.rendererUrl
   if (options?.invisibleWindows) env['E2E_INVISIBLE_WINDOWS'] = '1'
-  Object.assign(env, options?.extraEnv ?? {})
 
   const recordVideo = recordVideoOptions()
   const application = await electron.launch({

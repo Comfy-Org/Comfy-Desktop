@@ -15,7 +15,7 @@ vi.mock('fs', async (importOriginal) => {
   return { ...spied, default: spied }
 })
 vi.mock('electron', () => ({
-  app: { getPath: vi.fn(() => electronState.userData) },
+  app: { getPath: vi.fn(() => electronState.userData), getVersion: () => '1.3.7' },
   safeStorage: {
     isEncryptionAvailable: vi.fn(() => true),
     encryptString: vi.fn((value: string) =>

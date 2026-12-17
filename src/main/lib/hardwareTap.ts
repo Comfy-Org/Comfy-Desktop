@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import * as telemetry from './telemetry'
 import type { SessionKind } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import { createModelUsageSummary } from './modelUsageSummary'
@@ -55,9 +56,22 @@ function parseTail(line: string, re: RegExp): string | null {
 }
 
 const MAX_DEVICES = 16
+const GPU_MODEL = /^[\p{L}\p{N} ._+(),[\]®™-]{1,128}$/u
+
+function primaryDeviceProperties(info: AcceleratorSnapshot) {
+  return {
+    device_type: info.deviceType,
+    device_index: info.deviceIndex,
+    gpu_model: info.deviceName,
+    device_count: info.devices.length,
+    vram_mb: info.vramMb,
+    vram_gb: info.vramMb != null ? Math.round(info.vramMb / 1024) : null
+  }
+}
 
 export function createHardwareTap(opts: {
   installationId: string
+  systemGpuModel?: string
   variant?: string | null
   release?: string | null
   coreBetaFlags?: readonly string[]
@@ -68,6 +82,7 @@ export function createHardwareTap(opts: {
   ingest: (chunk: string, source: 'stdout' | 'stderr') => void
   beginBoot: () => void
   getAcceleratorInfo: () => AcceleratorSnapshot | null
+  getFailureGpuContext: () => telemetry.TelemetryContext
   flushSummary: () => void
 } {
   const baseContext = {
@@ -79,6 +94,10 @@ export function createHardwareTap(opts: {
     core_version_label: opts.coreVersionLabel ?? null,
     session_kind: opts.sessionKind ?? 'normal'
   }
+  const systemGpu =
+    opts.systemGpuModel && GPU_MODEL.test(opts.systemGpuModel)
+      ? { system_gpu_model: opts.systemGpuModel }
+      : {}
 
   let acceleratorEmitted = false
   let vramMb: number | null = null
@@ -95,7 +114,7 @@ export function createHardwareTap(opts: {
   function emitModelUsage(): void {
     const properties = modelUsage.drainProperties()
     if (!properties) return
-    telemetry.emit('comfy.platform.comfyui.model_usage_summary', {
+    telemetry.emit(EVENTS.COMFYUI.MODEL_USAGE_SUMMARY, {
       ...baseContext,
       model_summary_interval_seconds: MODEL_USAGE_FLUSH_INTERVAL_MS / 1000,
       ...properties
@@ -109,38 +128,30 @@ export function createHardwareTap(opts: {
   }
 
   function emitAccelerator(): void {
-    if (acceleratorEmitted || devices.length === 0) return
+    if (acceleratorEmitted) return
+    const info = getAcceleratorInfo()
+    if (!info) return
     acceleratorEmitted = true
-    const primary = devices[0]!
-    const vramGb = vramMb != null ? Math.round(vramMb / 1024) : null
-    const primaryName =
-      primary.deviceName ??
-      (primary.deviceType !== 'cpu' && primary.deviceType !== 'mps' ? directmlDeviceName : null)
-    const gpuModels = devices.map((d, i) => (i === 0 ? primaryName : d.deviceName))
-    telemetry.emit('comfy.platform.comfyui.accelerator_detected', {
+    const primary = primaryDeviceProperties(info)
+    telemetry.emit(EVENTS.COMFYUI.ACCELERATOR_DETECTED, {
       ...baseContext,
-      device_type: primary.deviceType,
-      device_index: primary.deviceIndex,
-      gpu_model: primaryName,
-      backend: primary.backend,
-      device_count: devices.length,
-      device_types: devices.map((d) => d.deviceType),
-      device_indices: devices.map((d) => d.deviceIndex),
-      gpu_models: gpuModels,
-      device_backends: devices.map((d) => d.backend),
-      vram_mb: vramMb,
-      vram_gb: vramGb,
+      ...primary,
+      backend: info.backend,
+      device_types: info.devices.map((d) => d.deviceType),
+      device_indices: info.devices.map((d) => d.deviceIndex),
+      gpu_models: info.devices.map((d) => d.deviceName),
+      device_backends: info.devices.map((d) => d.backend),
       ram_mb: ramMb,
       pytorch_version: pytorchVersion,
       xformers_version: xformersVersion,
       cuda_device_set: cudaDeviceSet
     })
-    if (primaryName && primary.deviceType !== 'cpu') {
+    if (info.deviceName && info.deviceType !== 'cpu') {
       telemetry.registerPersonProperties({
-        comfyui_gpu_model: primaryName,
-        comfyui_gpu_vram_gb: vramGb,
-        comfyui_device_type: primary.deviceType,
-        comfyui_gpu_count: devices.length
+        comfyui_gpu_model: info.deviceName,
+        comfyui_gpu_vram_gb: primary.vram_gb,
+        comfyui_device_type: info.deviceType,
+        comfyui_gpu_count: info.devices.length
       })
     }
   }
@@ -166,6 +177,15 @@ export function createHardwareTap(opts: {
     }
   }
 
+  function getFailureGpuContext(): telemetry.TelemetryContext {
+    const info = getAcceleratorInfo()
+    if (!info || info.deviceType.length > 32) return systemGpu
+    if (info.deviceType === 'cpu') return { device_type: 'cpu' }
+    const primary = primaryDeviceProperties(info)
+    if (info.deviceName && GPU_MODEL.test(info.deviceName)) return primary
+    return { ...primary, gpu_model: null, ...systemGpu }
+  }
+
   function handleLine(line: string): void {
     const trimmed = stripLogLevelPrefix(stripAnsi(line).trim())
     if (trimmed.length === 0) return
@@ -177,7 +197,7 @@ export function createHardwareTap(opts: {
       const key = `${scanPhase}:${errorType}`
       if (!emittedAssetScanErrors.has(key)) {
         emittedAssetScanErrors.add(key)
-        telemetry.emit('comfy.platform.comfyui.asset_scan_error', {
+        telemetry.emit(EVENTS.COMFYUI.ASSET_SCAN_ERROR, {
           ...baseContext,
           scan_phase: scanPhase,
           error_type: errorType
@@ -247,6 +267,7 @@ export function createHardwareTap(opts: {
       lineBuffer.reset()
     },
     getAcceleratorInfo,
+    getFailureGpuContext,
     flushSummary(): void {
       for (const source of ['stdout', 'stderr'] as const) {
         try {

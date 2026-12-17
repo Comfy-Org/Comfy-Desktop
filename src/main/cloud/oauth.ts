@@ -10,6 +10,7 @@ import {
 } from './pkce'
 import { SignInFailure } from './signInFailure'
 import type { AuthStatus, AuthTokens } from './types'
+import { cloudOAuthUserAgent } from './userAgent'
 
 const DEFAULT_SIGN_IN_TIMEOUT_MS = 600_000
 export const TOKEN_REQUEST_TIMEOUT_MS = 15_000
@@ -77,6 +78,7 @@ async function verifyStagingPreviewIssuer(
   }
   const response = await fetch(`${issuer}/.well-known/oauth-authorization-server`, {
     redirect: 'error',
+    headers: { 'User-Agent': cloudOAuthUserAgent() },
     signal: signal ? AbortSignal.any([timeout, signal]) : timeout
   }).catch(reportDiscoveryFailure)
   signal?.throwIfAborted()
@@ -136,7 +138,10 @@ async function requestToken(tokenUrl: string, body: URLSearchParams): Promise<To
     const resp = await fetch(tokenUrl, {
       method: 'POST',
       ...(STAGING_CLOUD_PREVIEW_ORIGIN ? { redirect: 'error' } : {}),
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': cloudOAuthUserAgent()
+      },
       body: body.toString(),
       signal: controller.signal
     }).catch((cause: unknown) => {
@@ -276,7 +281,10 @@ export async function revoke(
   try {
     const resp = await fetch(revokeUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'User-Agent': cloudOAuthUserAgent()
+      },
       body: new URLSearchParams({ token: refreshToken, client_id: clientId }).toString(),
       redirect: 'manual',
       signal: controller.signal

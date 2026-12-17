@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import type { WebContents } from 'electron'
 
 import { canMintWorkspaceTokens, grantFamilyOf, subjectOf } from '../cloud/claims'
@@ -22,11 +23,11 @@ const PARTNER_NODE_RENEW_BEFORE_MS = 60 * 60_000
 const PARTNER_NODE_RETRY_MS = 60_000
 const PARTNER_NODE_MAX_RETRY_MS = 5 * 60_000
 
-export const VIEW_TOKEN_MINTED_EVENT = 'comfy.platform.auth.view_token_minted'
-export const VIEW_TOKEN_MINT_FAILED_EVENT = 'comfy.platform.auth.view_token_mint_failed'
-export const PARTNER_NODE_TOKEN_ISSUED_EVENT = 'comfy.platform.auth.partner_node_token_issued'
-export const PARTNER_NODE_TOKEN_FAILED_EVENT = 'comfy.platform.auth.partner_node_token_failed'
-export const VIEW_TOKEN_REFUSED_EVENT = 'comfy.platform.auth.view_token_refused'
+export const VIEW_TOKEN_MINTED_EVENT = EVENTS.AUTH.VIEW_TOKEN_MINTED
+export const VIEW_TOKEN_MINT_FAILED_EVENT = EVENTS.AUTH.VIEW_TOKEN_MINT_FAILED
+export const PARTNER_NODE_TOKEN_ISSUED_EVENT = EVENTS.AUTH.PARTNER_NODE_TOKEN_ISSUED
+export const PARTNER_NODE_TOKEN_FAILED_EVENT = EVENTS.AUTH.PARTNER_NODE_TOKEN_FAILED
+export const VIEW_TOKEN_REFUSED_EVENT = EVENTS.AUTH.VIEW_TOKEN_REFUSED
 
 type IssuedToken = Extract<WorkspaceTokenMint, { kind: 'minted' }>
 

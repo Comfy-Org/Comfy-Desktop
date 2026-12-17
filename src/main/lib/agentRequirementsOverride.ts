@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import type { InstallationRecord } from '../installations'
 import * as telemetry from './telemetry'
 import { createStreamLineBuffer, stripAnsi } from './stderrTail'
@@ -498,7 +499,7 @@ export function reportOverrideDecision(
     const pins = d.pins ? overrideSignature(d.pins) : null
     const install = 'install' in d ? d.install : undefined
     const kept = 'kept' in d ? (d.kept ?? null) : null
-    telemetry.emit('comfy.platform.agent_requirements_override', {
+    telemetry.emit(EVENTS.AGENT_REQUIREMENTS.OVERRIDE, {
       installation_id: installationId,
       decision: d.decision,
       reason: 'reason' in d ? (d.reason ?? null) : null,
@@ -523,7 +524,7 @@ export function reportAgentCoreFailure(
   index: IndexKind
 ): void {
   try {
-    telemetry.emit('comfy.platform.agent_requirements_core', {
+    telemetry.emit(EVENTS.AGENT_REQUIREMENTS.CORE, {
       installation_id: installationId,
       install_outcome: r.outcome,
       exit_code: r.exitCode,
@@ -541,7 +542,7 @@ export function reportCacheRescued(
   index: IndexKind
 ): void {
   try {
-    telemetry.emit('comfy.platform.agent_requirements_cache_rescued', {
+    telemetry.emit(EVENTS.AGENT_REQUIREMENTS.CACHE_RESCUED, {
       installation_id: installationId,
       step,
       index
@@ -668,7 +669,7 @@ export function reportAgentPrefetch(
   r: PrefetchReport
 ): void {
   try {
-    telemetry.emit('comfy.platform.agent_requirements_prefetch', {
+    telemetry.emit(EVENTS.AGENT_REQUIREMENTS.PREFETCH, {
       installation_id: installationId,
       target: signature === 'core' ? 'core' : 'override',
       pins: signature === 'core' ? null : signature,

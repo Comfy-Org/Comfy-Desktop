@@ -34,13 +34,7 @@ async function captureWindow(app: ElectronApplication, name: string): Promise<st
   return captureHostWindow(app, ctx.panel, file)
 }
 
-const UNREACHABLE_POSTHOG_HOST = 'http://127.0.0.1:1'
-let previousPosthogHost: string | undefined
-
 test.beforeAll(async () => {
-  previousPosthogHost = process.env['POSTHOG_HOST']
-  process.env['POSTHOG_HOST'] = UNREACHABLE_POSTHOG_HOST
-
   installPath = await mkdtemp(path.join(os.tmpdir(), 'comfyui-beta-notice-'))
   port = await reserveFreePort()
   await writeFakeComfyInstall({ installPath, port })
@@ -80,8 +74,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await ctx?.cleanup()
   if (installPath) await rm(installPath, { recursive: true, force: true })
-  if (previousPosthogHost === undefined) delete process.env['POSTHOG_HOST']
-  else process.env['POSTHOG_HOST'] = previousPosthogHost
 })
 
 test('a first beta activation raises a nonblocking notice over live ComfyUI @linux @macos', async () => {

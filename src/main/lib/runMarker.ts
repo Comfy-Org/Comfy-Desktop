@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import path from 'path'
 import { configDir } from './paths'
 import { readFileSafe, writeFileSafe } from './safe-file'
@@ -86,7 +87,7 @@ export function beginRun(opts: {
 }
 
 export interface PreviousRunEvent {
-  event: 'comfy.platform.app.unclean_exit' | 'comfy.platform.app.crash_dumps_found'
+  event: typeof EVENTS.APP.UNCLEAN_EXIT | typeof EVENTS.APP.CRASH_DUMPS_FOUND
   properties: Record<string, string | number | boolean | null>
 }
 
@@ -97,7 +98,7 @@ export function previousRunEvents(
   const events: PreviousRunEvent[] = []
   if (health.uncleanExit) {
     events.push({
-      event: 'comfy.platform.app.unclean_exit',
+      event: EVENTS.APP.UNCLEAN_EXIT,
       properties: {
         previous_app_version: health.uncleanExit.previousAppVersion,
         previous_run_age_s: health.uncleanExit.previousRunAgeS,
@@ -107,7 +108,7 @@ export function previousRunEvents(
   }
   if (health.crashDumpCount > 0) {
     events.push({
-      event: 'comfy.platform.app.crash_dumps_found',
+      event: EVENTS.APP.CRASH_DUMPS_FOUND,
       properties: {
         crash_dump_count: health.crashDumpCount,
         unclean_exit: health.uncleanExit !== null

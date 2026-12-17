@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import type { BrowserWindow, WebContents } from 'electron'
 
 import { bindMainVerifiedFirebaseUser } from '../../lib/firebaseAuthIdentity'
@@ -56,7 +57,7 @@ export function emitSignInFailure(
   if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) {
     failure.error_status = status
   }
-  mainTelemetry.emit('comfy.platform.auth.sign_in_failed', failure)
+  mainTelemetry.emit(EVENTS.AUTH.SIGN_IN_FAILED, failure)
   return failure
 }
 

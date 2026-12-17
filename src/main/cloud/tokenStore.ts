@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { createHash, randomUUID } from 'crypto'
 import { app, safeStorage } from 'electron'
 import * as fs from 'fs'
@@ -16,8 +17,8 @@ const REFUSED_ACCESS_PREFIX = 'access:'
 const REVOCATIONS_DIRNAME = 'comfy-cloud-revocations'
 const VAULT_VERSION = 2
 
-export const STORED_SESSION_RESTORED_EVENT = 'comfy.platform.auth.stored_session_restored'
-export const STORED_SESSION_FAILED_EVENT = 'comfy.platform.auth.stored_session_failed'
+export const STORED_SESSION_RESTORED_EVENT = EVENTS.AUTH.STORED_SESSION_RESTORED
+export const STORED_SESSION_FAILED_EVENT = EVENTS.AUTH.STORED_SESSION_FAILED
 
 type StoredSessionFormat = 'current' | 'legacy'
 

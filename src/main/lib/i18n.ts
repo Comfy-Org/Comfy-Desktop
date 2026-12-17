@@ -1,5 +1,3 @@
-import path from 'path'
-
 interface Messages {
   [key: string]: string | Messages
 }
@@ -22,7 +20,7 @@ const desktopLocales = import.meta.glob<Messages>('../../renderer/src/locales/*.
 })
 const locales = new Map(
   Object.entries(localeFiles).map(([file, data]) => {
-    const locale = path.basename(file, '.json')
+    const locale = file.slice(file.lastIndexOf('/') + 1, -'.json'.length)
     return [
       locale,
       deepMerge(data, desktopLocales[`../../renderer/src/locales/${locale}.json`] || {})
