@@ -122,6 +122,7 @@ interface PendingDownload {
   suspended?: boolean
   spacePauseTimer?: ReturnType<typeof setTimeout>
   resumeOnWake?: boolean
+  retryOnStall?: boolean
   attemptGen?: number
   starting?: boolean
   cancelRequested?: boolean
@@ -326,13 +327,14 @@ interface RetryParams {
   validateUrl?: DownloadUrlCheck
   destinationBaseDir?: string
   modelSource?: ModelDownloadSource
+  verifyAfterStall?: boolean
   appId?: string | null
   existingFilePolicy?: 'deduplicate' | 'skip'
   templateInput?: ComfyTemplateInputReference
 }
 const retryParamsById = new Map<string, RetryParams>()
 
-const RECENT_LIMIT = 10
+const RECENT_LIMIT_PER_GROUP = 10
 const recentDownloads: DownloadProgress[] = []
 
 export const downloadEvents = new EventEmitter()
@@ -361,14 +363,26 @@ function findRecentByRef(ref: string): DownloadProgress | undefined {
   return byUrl.length === 1 ? byUrl[0] : undefined
 }
 
+function isAppModel(row: DownloadProgress): boolean {
+  return row.id !== undefined && retryParamsById.get(row.id)?.modelSource === 'app'
+}
+
+function modelDestination(row: DownloadProgress): string | undefined {
+  const params = row.id ? retryParamsById.get(row.id) : undefined
+  if (params?.kind !== 'model') return undefined
+  const savePath = row.savePath ?? params.savePath
+  return savePath ? canonicalDestKey(savePath) : undefined
+}
+
 function pushRecent(progress: DownloadProgress): void {
-  const idx = recentDownloads.findIndex(
-    (d) =>
-      d.id === progress.id ||
-      (progress.url !== '' &&
-        d.url === progress.url &&
-        (d.directory ?? '') === (progress.directory ?? ''))
-  )
+  const destination = modelDestination(progress)
+  const idx = recentDownloads.findIndex((row) => {
+    if (row.id === progress.id) return true
+    if (!progress.url || row.url !== progress.url) return false
+    const previous = modelDestination(row)
+    if (destination || previous) return destination === previous
+    return (row.directory ?? '') === (progress.directory ?? '')
+  })
   if (idx >= 0) {
     const [replaced] = recentDownloads.splice(idx, 1)
     if (replaced && replaced.id !== undefined && replaced.id !== progress.id) {
@@ -377,24 +391,28 @@ function pushRecent(progress: DownloadProgress): void {
     }
   }
   recentDownloads.push({ ...progress })
-  while (recentDownloads.length > RECENT_LIMIT) {
-    const evicted = recentDownloads.shift()
-    if (evicted) {
-      dropRowBookkeeping(evicted)
-      _broadcastToRenderer('model-download-removed', { url: evicted.url, id: evicted.id })
-    }
+  const appModel = isAppModel(progress)
+  const group = recentDownloads.filter((row) => isAppModel(row) === appModel)
+  if (group.length > RECENT_LIMIT_PER_GROUP) {
+    const evicted = group[0]!
+    recentDownloads.splice(recentDownloads.indexOf(evicted), 1)
+    dropRowBookkeeping(evicted)
+    _broadcastToRenderer('model-download-removed', { url: evicted.url, id: evicted.id })
   }
 }
 
 export function getDownloadsTrayState(): DownloadsTrayState {
   const active: DownloadProgress[] = []
-  const recent: DownloadProgress[] = recentDownloads.slice()
   for (const pending of pendingDownloads.values()) {
-    const s = pending.lastProgress.status
-    if (s === 'pending' || s === 'downloading' || s === 'paused') {
-      active.push(pending.lastProgress)
-    }
+    if (isLiveStatus(pending.lastProgress.status)) active.push(pending.lastProgress)
   }
+  const recent = recentDownloads.filter((row) => {
+    if (row.status !== 'error') return true
+    const destination = modelDestination(row)
+    if (!destination) return true
+    const owner = modelJobIdByDest.get(destination)
+    return !owner || !active.some((job) => job.id === owner && job.url === row.url)
+  })
   return { active, recent }
 }
 
@@ -684,6 +702,7 @@ export interface ModelJobOptions {
   source?: ModelDownloadSource
   appId?: string | null
   isRetry?: boolean
+  verifyAfterStall?: boolean
   onProgress?: (receivedBytes: number, totalBytes: number) => void
 }
 
@@ -969,7 +988,7 @@ function scheduleSpacePauseExpiry(pending: PendingDownload, expiresAt: number): 
   expire()
 }
 
-async function runModelTransport(pending: PendingDownload): Promise<void> {
+async function runModelTransport(pending: PendingDownload, reason?: 'stall-retry'): Promise<void> {
   const gen = (pending.attemptGen = (pending.attemptGen ?? 0) + 1)
   pending.cancelRequested = false
   pending.pauseHoldsClaim = false
@@ -1005,6 +1024,7 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
     sessionName: downloadSessionName(pending.explicitSession),
     expectedSize: pending.expectedSize,
     sha256: pending.sha256,
+    retryAfterStall: retryParamsById.get(pending.id)?.verifyAfterStall === true,
     ...(pending.validateUrl ? { validateUrl: pending.validateUrl } : {}),
     onProgress: ({ receivedBytes, totalBytes }) => {
       if (gen !== pending.attemptGen) return
@@ -1023,9 +1043,17 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
     }
   })
   pending.transport = transport
+  if (reason === 'stall-retry') {
+    pending.retryOnStall = false
+    pending.telemetry?.noteStallRetry()
+  }
   ensureSpeedTicker()
 
   const outcome = await transport.done
+  if (outcome.outcome === 'error' && outcome.stalled) {
+    const params = retryParamsById.get(pending.id)
+    if (params) params.verifyAfterStall = true
+  }
   if (pending.transport === transport) pending.transport = null
   if (gen !== pending.attemptGen) return
   const base = {
@@ -1053,6 +1081,14 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
       pending.settleJob?.({ status: 'cancelled' })
       break
     case 'error':
+      if (outcome.stalled && pending.cancelRequested) {
+        finishDestructiveCancel(pending, destKey)
+        return
+      }
+      if (outcome.stalled && pending.suspended) return
+      if (outcome.stalled && pending.retryOnStall) {
+        return runModelTransport(pending, 'stall-retry')
+      }
       reportProgress({
         ...base,
         progress: pending.lastProgress.progress,
@@ -1130,6 +1166,7 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
     validateUrl: opts.validateUrl,
     destinationBaseDir: opts.destinationBaseDir,
     modelSource: opts.source,
+    verifyAfterStall: opts.verifyAfterStall,
     appId: opts.appId
   })
 
@@ -1278,6 +1315,7 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
     subscriberContents: new Set(),
     transport: null,
     suspended: false,
+    retryOnStall: opts.source === 'app',
     installationId: resolvedInstallId,
     expectedSize: opts.expectedSize,
     sha256,
@@ -2170,7 +2208,7 @@ export function retryDownload(ref: string): boolean {
       }
     )
   } else {
-    void startManagedModelJob({
+    const retry = startManagedModelJob({
       url: params.url,
       filename: params.filename,
       directory: params.directory ?? '',
@@ -2182,9 +2220,21 @@ export function retryDownload(ref: string): boolean {
       validateUrl: params.validateUrl,
       destinationBaseDir: params.destinationBaseDir,
       source: params.modelSource,
+      verifyAfterStall: params.verifyAfterStall,
       appId: params.appId,
       isRetry: true
     })
+    const { installationId } = params
+    if (params.modelSource === 'app' && installationId) {
+      void retry
+        .then((job) => job.completion)
+        .then((outcome) => {
+          if (outcome.status === 'completed') {
+            downloadEvents.emit('app-model-retry-completed', installationId)
+          }
+        })
+        .catch((err) => console.error('App model retry failed:', err))
+    }
   }
   return true
 }

@@ -20,6 +20,7 @@ export interface StagedDownloadMeta {
   version: 2 | 3
   jobId?: string
   url: string
+  responseUrlSha256?: string
   expectedSize: number
   etag?: string
   lastModified?: string

@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import { EventEmitter } from 'events'
 import fs from 'fs'
 import os from 'os'
@@ -107,6 +108,9 @@ function stagedMeta(overrides: Partial<StagedDownloadMeta> = {}): StagedDownload
   return {
     version: 2,
     url: URL_MAIN,
+    responseUrlSha256: createHash('sha256')
+      .update(overrides.url ?? URL_MAIN)
+      .digest('hex'),
     expectedSize: 10,
     etag: '"v1"',
     directory: 'checkpoints',
@@ -396,8 +400,11 @@ describe('network failure', () => {
       vi.useRealTimers()
     }
     const outcome = await handle.done
-    expect(outcome.outcome).toBe('error')
-    expect((outcome as { error: string }).error).toMatch(/stalled/)
+    expect(outcome).toMatchObject({
+      outcome: 'error',
+      error: expect.stringMatching(/stalled/),
+      stalled: true
+    })
     expect(req.abort).toHaveBeenCalled()
     expect(fs.statSync(stagingPathFor(finalPath)).size).toBe(3)
   })
@@ -522,6 +529,20 @@ describe('resume', () => {
     expect(fs.readFileSync(finalPath, 'utf-8')).toBe('0123456789')
   })
 
+  it('fetches a full-sized file again after a stall without a checksum', async () => {
+    preStage('0123456789', stagedMeta())
+    const handle = startModelTransfer(baseOpts({ retryAfterStall: true }))
+    expect(requests).toHaveLength(1)
+    expect(headerCalls(requests[0]!)['Range']).toBeUndefined()
+    expect(fs.existsSync(finalPath)).toBe(false)
+    const response = makeResponse(200, { 'content-length': '10' })
+    requests[0]!.emit('response', response)
+    response.emit('data', Buffer.from('abcdefghij'))
+    response.emit('end')
+    await expect(handle.done).resolves.toMatchObject({ outcome: 'completed' })
+    expect(fs.readFileSync(finalPath, 'utf-8')).toBe('abcdefghij')
+  })
+
   it('never treats staged bytes EXCEEDING the expected size as complete', async () => {
     preStage('0123456789X', stagedMeta({ expectedSize: 10 }))
     const handle = startModelTransfer(baseOpts())
@@ -534,16 +555,50 @@ describe('resume', () => {
     await handle.done
   })
 
-  it('finalizes on HTTP 416 only with server-confirmed proof of completeness', async () => {
+  it('starts over if older metadata identifies only the requested URL', async () => {
+    preStage('AAAAA', stagedMeta({ responseUrlSha256: undefined }))
+    const handle = startModelTransfer(baseOpts())
+    const tail = makeResponse(206, { 'content-range': 'bytes 5-9/10', etag: '"v1"' })
+    requests[0]!.emit('response', tail)
+    expect(headerCalls(requests[1]!)['Range']).toBeUndefined()
+    expect(fs.statSync(stagingPathFor(finalPath)).size).toBe(0)
+    handle.cancel()
+    await handle.done
+  })
+
+  it('finalizes on HTTP 416 when the total and strong ETag match', async () => {
     preStage('0123456789', stagedMeta({ expectedSize: 0 }))
     const handle = startModelTransfer(baseOpts())
     const req = requests[0]!
     expect(headerCalls(req)['Range']).toBe('bytes=10-')
-    req.emit('response', makeResponse(416, { 'content-range': 'bytes */10' }))
+    req.emit('response', makeResponse(416, { 'content-range': 'bytes */10', etag: '"v1"' }))
     const outcome = await handle.done
     expect(outcome).toEqual({ outcome: 'completed', savePath: finalPath, finalBytes: 10 })
     expect(fs.readFileSync(finalPath, 'utf-8')).toBe('0123456789')
   })
+
+  it.each([undefined, '"v2"', 'W/"v1"'])(
+    'starts over when a 416 confirms only the size with ETag %s',
+    async (etag) => {
+      preStage('0123456789', stagedMeta({ expectedSize: 0 }))
+      const handle = startModelTransfer(baseOpts())
+      const headers: Record<string, string> = { 'content-range': 'bytes */10' }
+      if (etag) headers.etag = etag
+      requests[0]!.emit('response', makeResponse(416, headers))
+
+      expect(requests[0]!.abort).toHaveBeenCalled()
+      expect(requests).toHaveLength(2)
+      expect(headerCalls(requests[1]!)['Range']).toBeUndefined()
+      expect(headerCalls(requests[1]!)['If-Range']).toBeUndefined()
+      expect(fs.existsSync(finalPath)).toBe(false)
+      const response = makeResponse(200, { 'content-length': '10' })
+      requests[1]!.emit('response', response)
+      response.emit('data', Buffer.from('abcdefghij'))
+      response.emit('end')
+      await expect(handle.done).resolves.toMatchObject({ outcome: 'completed' })
+      expect(fs.readFileSync(finalPath, 'utf-8')).toBe('abcdefghij')
+    }
+  )
 
   it('discards the partial on a bare HTTP 416 without Content-Range proof', async () => {
     preStage('AAAAA', stagedMeta({ expectedSize: 10 }))
@@ -627,22 +682,47 @@ describe('resume', () => {
     expect(fs.existsSync(stagingPathFor(finalPath))).toBe(false)
   })
 
-  it('accepts a 206 whose validator matches the staged one', async () => {
-    preStage('AAAAA', stagedMeta({ expectedSize: 10, etag: '"v1"' }))
-    const handle = startModelTransfer(baseOpts())
-    const req = requests[0]!
-    const res = makeResponse(206, {
-      'content-length': '5',
-      'content-range': 'bytes 5-9/10',
-      etag: '"v1"'
-    })
-    req.emit('response', res)
-    res.emit('data', Buffer.from('BBBBB'))
-    res.emit('end')
-    const outcome = await handle.done
-    expect(outcome).toEqual({ outcome: 'completed', savePath: finalPath, finalBytes: 10 })
-    expect(fs.readFileSync(finalPath, 'utf-8')).toBe('AAAAABBBBB')
-  })
+  it.each([undefined, 'W/"v1"', '"v1"'])(
+    'starts over after a stall when a 206 repeats only Last-Modified with staged ETag %s',
+    async (etag) => {
+      const lastModified = 'Thu, 01 Jan 2026 00:00:00 GMT'
+      preStage('AAAAA', stagedMeta({ etag, lastModified }))
+      const handle = startModelTransfer(baseOpts({ retryAfterStall: true }))
+      const tail = makeResponse(206, {
+        'content-range': 'bytes 5-9/10',
+        'last-modified': lastModified
+      })
+      requests[0]!.emit('response', tail)
+      expect(requests[0]!.abort).toHaveBeenCalled()
+      expect(headerCalls(requests[1]!)['Range']).toBeUndefined()
+      const fresh = makeResponse(200, { 'content-length': '10' })
+      requests[1]!.emit('response', fresh)
+      fresh.emit('data', Buffer.from('0123456789'))
+      fresh.emit('end')
+      await expect(handle.done).resolves.toMatchObject({ outcome: 'completed' })
+      expect(fs.readFileSync(finalPath, 'utf8')).toBe('0123456789')
+    }
+  )
+
+  it.each([false, true])(
+    'accepts a 206 with a matching strong ETag (after stall %s)',
+    async (retryAfterStall) => {
+      preStage('AAAAA', stagedMeta({ expectedSize: 10, etag: '"v1"' }))
+      const handle = startModelTransfer(baseOpts({ retryAfterStall }))
+      const req = requests[0]!
+      const res = makeResponse(206, {
+        'content-length': '5',
+        'content-range': 'bytes 5-9/10',
+        etag: '"v1"'
+      })
+      req.emit('response', res)
+      res.emit('data', Buffer.from('BBBBB'))
+      res.emit('end')
+      const outcome = await handle.done
+      expect(outcome).toEqual({ outcome: 'completed', savePath: finalPath, finalBytes: 10 })
+      expect(fs.readFileSync(finalPath, 'utf-8')).toBe('AAAAABBBBB')
+    }
+  )
 
   it('keeps the persisted expected size when a resumed response omits Content-Length', async () => {
     preStage('AAAAA', stagedMeta({ expectedSize: 10, etag: '"v1"' }))
@@ -703,6 +783,30 @@ describe('sha-256 integrity', () => {
     fs.writeFileSync(stagingPathFor(finalPath), bytes)
     writeStagedMeta(stagingMetaPathFor(finalPath), meta)
   }
+
+  it('verifies a 206 without an ETag against the saved checksum after a stall', async () => {
+    preStage('AAAAA', stagedMeta({ sha256: SHA_AAAAABBBBB }))
+    const handle = startModelTransfer(baseOpts({ retryAfterStall: true }))
+    const tail = makeResponse(206, { 'content-range': 'bytes 5-9/10' })
+    requests[0]!.emit('response', tail)
+    tail.emit('data', Buffer.from('BBBBB'))
+    tail.emit('end')
+    await expect(handle.done).resolves.toMatchObject({ outcome: 'completed' })
+    expect(requests).toHaveLength(1)
+    expect(fs.readFileSync(finalPath, 'utf8')).toBe('AAAAABBBBB')
+  })
+
+  it('checks the staged checksum before accepting a 416 without an ETag', async () => {
+    preStage('abcdefghij', stagedMeta({ expectedSize: 0, sha256: SHA_0123456789 }))
+    const handle = startModelTransfer(baseOpts())
+    requests[0]!.emit('response', makeResponse(416, { 'content-range': 'bytes */10' }))
+    await expect(handle.done).resolves.toMatchObject({
+      outcome: 'error',
+      code: 'checksum-mismatch'
+    })
+    expect(fs.existsSync(finalPath)).toBe(false)
+    expectStagingRemoved()
+  })
 
   it('persists the expected hash in the sidecar and finalizes when the bytes match', async () => {
     const handle = startModelTransfer(baseOpts({ sha256: SHA_0123456789 }))
@@ -782,9 +886,9 @@ describe('sha-256 integrity', () => {
     expect(fs.existsSync(stagingPathFor(finalPath))).toBe(false)
   })
 
-  it('finalizes a complete staged file without network when the sidecar hash matches', async () => {
+  it('finalizes after a stall without network when the sidecar hash matches', async () => {
     preStage('0123456789', stagedMeta({ sha256: SHA_0123456789, expectedSize: 10 }))
-    const handle = startModelTransfer(baseOpts())
+    const handle = startModelTransfer(baseOpts({ retryAfterStall: true }))
     const outcome = await handle.done
     expect(requests).toHaveLength(0)
     expect(outcome).toEqual({ outcome: 'completed', savePath: finalPath, finalBytes: 10 })
@@ -812,9 +916,48 @@ describe('redirects', () => {
     const req2 = requests[1]!
     expect(req2.__url).toBe(URL_MAIN)
     expect(headerCalls(req2)['Range']).toBe('bytes=5-')
-    resumed.cancel()
-    await resumed.done
+    req2.emit('redirect', 302, 'GET', 'https://cdn.example.net/blob/abc')
+    const tail = makeResponse(206, { 'content-range': 'bytes 5-9/10', etag: '"cdn"' })
+    req2.emit('response', tail)
+    tail.emit('data', Buffer.from('56789'))
+    tail.emit('end')
+    await expect(resumed.done).resolves.toMatchObject({ outcome: 'completed' })
+    expect(fs.readFileSync(finalPath, 'utf-8')).toBe('0123456789')
   })
+
+  it.each([206, 416])(
+    'starts over on HTTP %i when a different redirect target reuses the ETag',
+    async (status) => {
+      const first = startModelTransfer(baseOpts())
+      requests[0]!.emit('redirect', 302, 'GET', 'https://cdn.example.net/blob?id=1')
+      const initial = makeResponse(200, { etag: '"cdn"' })
+      requests[0]!.emit('response', initial)
+      initial.emit('data', Buffer.from('01234'))
+      first.pause()
+      await expect(first.done).resolves.toMatchObject({ outcome: 'paused' })
+      expect(fs.readFileSync(stagingMetaPathFor(finalPath), 'utf-8')).not.toContain('blob?id=1')
+
+      const resumed = startModelTransfer(baseOpts())
+      const retry = requests[1]!
+      expect(headerCalls(retry)['Range']).toBe('bytes=5-')
+      retry.emit('redirect', 302, 'GET', 'https://cdn.example.net/blob?id=2')
+      const range = status === 206 ? 'bytes 5-9/10' : 'bytes */5'
+      retry.emit('response', makeResponse(status, { 'content-range': range, etag: '"cdn"' }))
+
+      expect(retry.abort).toHaveBeenCalled()
+      expect(fs.existsSync(finalPath)).toBe(false)
+      const fresh = requests[2]!
+      expect(fresh.__url).toBe(URL_MAIN)
+      expect(headerCalls(fresh)['Range']).toBeUndefined()
+      expect(headerCalls(fresh)['If-Range']).toBeUndefined()
+      const response = makeResponse(200, { 'content-length': '10' })
+      fresh.emit('response', response)
+      response.emit('data', Buffer.from('abcdefghij'))
+      response.emit('end')
+      await expect(resumed.done).resolves.toMatchObject({ outcome: 'completed' })
+      expect(fs.readFileSync(finalPath, 'utf-8')).toBe('abcdefghij')
+    }
+  )
 
   it('fails after too many redirects', async () => {
     const handle = startModelTransfer(baseOpts())
@@ -957,8 +1100,11 @@ describe('durable staging placeholder', () => {
   it('aborts a connect that never responds, keeping the hydratable pair', async () => {
     const handle = startModelTransfer(baseOpts({ idleTimeoutMs: 25 }))
     const outcome = await handle.done
-    expect(outcome.outcome).toBe('error')
-    expect((outcome as { error: string }).error).toMatch(/stalled/)
+    expect(outcome).toMatchObject({
+      outcome: 'error',
+      error: expect.stringMatching(/stalled/),
+      stalled: true
+    })
     expect(requests[0]!.abort).toHaveBeenCalled()
     expect(fs.existsSync(stagingPathFor(finalPath))).toBe(true)
     expect(fs.existsSync(stagingMetaPathFor(finalPath))).toBe(true)
