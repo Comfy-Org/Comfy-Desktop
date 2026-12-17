@@ -78,7 +78,18 @@ export function translationsFor(key: string): string[] {
 }
 
 function t(key: string, params?: Record<string, string | number>): string {
-  const val = lookup(messages, key)
+  return interpolate(lookup(messages, key), params)
+}
+
+export function tForLocale(
+  locale: string,
+  key: string,
+  params?: Record<string, string | number>
+): string {
+  return interpolate(lookup(locales.get(locale) ?? fallback, key), params)
+}
+
+function interpolate(val: string, params?: Record<string, string | number>): string {
   if (params) {
     return val.replace(/\{(\w+)\}/g, (_, k: string) => {
       const replacement = params[k]
