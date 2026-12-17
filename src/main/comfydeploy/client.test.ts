@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { init } from '../lib/i18n'
 import { ComfyDeployClient } from './client'
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -26,9 +27,24 @@ function client(onUnauthorized = vi.fn()) {
   })
 }
 
+beforeEach(() => init('en'))
 afterEach(() => vi.unstubAllGlobals())
 
 describe('ComfyDeployClient', () => {
+  it('localizes a missing server explanation without dropping the HTTP status', async () => {
+    init('zh')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(503, {}))
+    )
+    await expect(client().stopDeployment('d1')).rejects.toMatchObject({
+      kind: 'server',
+      status: 503,
+      message:
+        'Comfy Cloud 无法完成此请求（HTTP 503）。请先在“构建”中检查部署状态，再决定是否重试。'
+    })
+  })
+
   it('pages through deployments of a build and drops deleted ones', async () => {
     const f = vi
       .fn()

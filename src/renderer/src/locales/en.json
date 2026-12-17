@@ -130,7 +130,8 @@
     "nvidiaDriverTooOldUpdate": "Your NVIDIA driver is too old for this PyTorch. Update the driver to {version} or newer.",
     "nvidiaDriverTooOldUpdateOrSwitch": "Your NVIDIA driver is too old for this PyTorch. Update the driver to {version} or newer, or switch PyTorch to {series} in the Update tab.",
     "missingBuild": "Desktop couldn’t find this build. Select it again from the build list.",
-    "fileDialogUnavailable": "Desktop couldn’t open the file dialog. Reopen the window and try again."
+    "fileDialogUnavailable": "Desktop couldn’t open the file dialog. Reopen the window and try again.",
+    "directoryInUse": "The folder is already used by “{name}”. Choose another folder."
   },
   "newInstall": {
     "legacyGpuCpu": "{model} isn't supported for GPU acceleration, so the CPU build is recommended.",
@@ -236,5 +237,38 @@
     "alreadyRunning": "A performance test is already running for this build. Wait for it to finish and try again.",
     "buildNotRunning": "The test build isn’t running. Start it and try again.",
     "workflowPreserved": "This workflow belongs to a completed test and was kept with its results."
+  },
+  "devPlatform": {
+    "errors": {
+      "signedOut": "Sign in to Comfy Cloud and try again.",
+      "noWorkspace": "Select a workspace and try again.",
+      "notAllowed": "Open this action from the Desktop panel.",
+      "workspaceChanged": "Your workspace changed. Check the active workspace and try again.",
+      "switchFailed": "Desktop couldn’t switch to the workspace for this build. Select the workspace and try again.",
+      "invalidRelease": "Select a valid release for this build.",
+      "buildChanged": "This build changed. Select it again and retry.",
+      "missingChecksum": "This build has no SHA-256 checksum. Select another release or ask the publisher to upload a verified build.",
+      "notDeployable": "Choose a local build that has finished installing to deploy to Cloud.",
+      "unknownCloudBuild": "Cloud build not found. Refresh the build list and try again.",
+      "selectBuild": "Select a build to install.",
+      "outsideWorkspace": "This build isn’t in the active workspace. Check the workspace and try again.",
+      "draftElsewhere": "Comfy Developer Platform created the draft in another workspace. Check your workspaces before trying again.",
+      "installStarting": "Installation is already starting. Check progress in Builds.",
+      "invalidInstall": "Desktop couldn’t start this install. Select the build again.",
+      "invalidLocation": "Choose a valid installation folder.",
+      "invalidName": "Enter a valid build name.",
+      "noCompatibleBuild": "No release matches this computer. Choose a compatible build.",
+      "deploying": "Desktop is already creating a draft for this build. Wait for it to finish.",
+      "cloudNetwork": "Couldn’t reach Comfy Cloud. Check your connection and try again.",
+      "notNewer": "This deployment already runs that version or a newer one.",
+      "cloudAction": "Comfy Cloud couldn’t complete this. Try again.",
+      "permission": "You don’t have permission to change this deployment. Ask a workspace admin or the project’s admin.",
+      "projectFrozen": "This deployment’s project is frozen, so it can’t start or change. You can still stop or delete it.",
+      "notReady": "That version isn’t ready to deploy yet.",
+      "signInAgain": "Sign in to Comfy Cloud again to change this deployment.",
+      "noAccess": "You don’t have access to this deployment.",
+      "deploymentMissing": "This deployment no longer exists.",
+      "cloudStatus": "Comfy Cloud couldn’t complete this request (HTTP {status}). Check the deployment in Builds before trying again."
+    }
   }
 }

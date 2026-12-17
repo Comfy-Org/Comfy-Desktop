@@ -332,10 +332,14 @@ export function registerDevPlatformHandlers(): void {
     DEVPLATFORM_CHANNELS.prepareDeployHandoff,
     async (event, installationId: unknown): Promise<DeployHandoffResult> => {
       if (!isPanelSender(event.sender) || event.senderFrame !== event.sender.mainFrame) {
-        return { ok: false, message: 'Not allowed.', reason: 'not_allowed' }
+        return {
+          ok: false,
+          message: i18n.t('devPlatform.errors.notAllowed'),
+          reason: 'not_allowed'
+        }
       }
       if (typeof installationId !== 'string')
-        return { ok: false, message: 'Instance not found.', reason: 'not_allowed' }
+        return { ok: false, message: i18n.t('errors.missingBuild'), reason: 'not_allowed' }
       if (promoting.has(installationId) || _operationAborts.has(installationId)) {
         return { ok: false, message: i18n.t('chooser.busyActionGatedReason'), reason: 'busy' }
       }
@@ -343,18 +347,25 @@ export function registerDevPlatformHandlers(): void {
       _operationAborts.set(installationId, captureSlot)
       try {
         const inst = await installations.get(installationId)
-        if (!inst) return { ok: false, message: 'Instance not found.', reason: 'instance_changed' }
+        if (!inst)
+          return { ok: false, message: i18n.t('errors.missingBuild'), reason: 'instance_changed' }
         if (!isPromotableLocalInstallation(inst)) {
           return {
             ok: false,
-            message: 'This instance cannot be promoted to a workspace.',
+            message: i18n.t('devPlatform.errors.notDeployable'),
             reason: 'not_promotable'
           }
         }
         const status = session.status()
-        if (!status.signedIn) return { ok: false, message: 'Not signed in.', reason: 'auth' }
+        if (!status.signedIn)
+          return { ok: false, message: i18n.t('devPlatform.errors.signedOut'), reason: 'auth' }
         const workspaceId = await destinationWorkspaceId(inst, status)
-        if (!workspaceId) return { ok: false, message: 'No active workspace.', reason: 'workspace' }
+        if (!workspaceId)
+          return {
+            ok: false,
+            message: i18n.t('devPlatform.errors.noWorkspace'),
+            reason: 'workspace'
+          }
         const workspace = (await session.listWorkspaces()).find(({ id }) => id === workspaceId)
         const filename = await saveSnapshot(inst.installPath, inst, 'manual')
         const snapshotCount = await getSnapshotCount(inst.installPath)
@@ -383,7 +394,7 @@ export function registerDevPlatformHandlers(): void {
     DEVPLATFORM_CHANNELS.promoteLocalInstance,
     async (_event, installationId: string): Promise<PromoteLocalInstanceResult> => {
       if (promoting.has(installationId)) {
-        return { ok: false, message: 'Promotion is already in progress.', reason: 'busy' }
+        return { ok: false, message: i18n.t('devPlatform.errors.deploying'), reason: 'busy' }
       }
       if (_operationAborts.has(installationId)) {
         return { ok: false, message: i18n.t('chooser.busyActionGatedReason'), reason: 'busy' }
@@ -393,24 +404,31 @@ export function registerDevPlatformHandlers(): void {
       _operationAborts.set(installationId, captureSlot)
       try {
         const inst = await installations.get(installationId)
-        if (!inst) return { ok: false, message: 'Instance not found.', reason: 'instance_changed' }
+        if (!inst)
+          return { ok: false, message: i18n.t('errors.missingBuild'), reason: 'instance_changed' }
         if (!isPromotableLocalInstallation(inst)) {
           return {
             ok: false,
-            message: 'This instance cannot be promoted to a workspace.',
+            message: i18n.t('devPlatform.errors.notDeployable'),
             reason: 'not_promotable'
           }
         }
         const status = session.status()
-        if (!status.signedIn) return { ok: false, message: 'Not signed in.', reason: 'auth' }
+        if (!status.signedIn)
+          return { ok: false, message: i18n.t('devPlatform.errors.signedOut'), reason: 'auth' }
         const subject = session.currentSubject()
         const workspaceId = await destinationWorkspaceId(inst, status)
-        if (!workspaceId) return { ok: false, message: 'No active workspace.', reason: 'workspace' }
+        if (!workspaceId)
+          return {
+            ok: false,
+            message: i18n.t('devPlatform.errors.noWorkspace'),
+            reason: 'workspace'
+          }
         if (status.workspaceId !== workspaceId) {
           if (session.currentSubject() !== subject) {
             return {
               ok: false,
-              message: 'Could not activate the instance workspace.',
+              message: i18n.t('devPlatform.errors.switchFailed'),
               reason: 'workspace'
             }
           }
@@ -418,7 +436,7 @@ export function registerDevPlatformHandlers(): void {
           if (!reached) {
             return {
               ok: false,
-              message: 'Could not activate the instance workspace.',
+              message: i18n.t('devPlatform.errors.switchFailed'),
               reason: 'workspace'
             }
           }
@@ -446,14 +464,14 @@ export function registerDevPlatformHandlers(): void {
         ) {
           return {
             ok: false,
-            message: 'The instance changed. Try again.',
+            message: i18n.t('devPlatform.errors.buildChanged'),
             reason: 'instance_changed'
           }
         }
         if (session.status().workspaceId !== workspaceId || session.currentSubject() !== subject) {
           return {
             ok: false,
-            message: 'The active workspace changed. Try again.',
+            message: i18n.t('devPlatform.errors.workspaceChanged'),
             reason: 'workspace'
           }
         }
@@ -463,7 +481,7 @@ export function registerDevPlatformHandlers(): void {
           console.warn('[dev-platform] Builder created the draft in a different workspace')
           return {
             ok: false,
-            message: 'Comfy Developer Platform created the draft in a different workspace.',
+            message: i18n.t('devPlatform.errors.draftElsewhere'),
             reason: 'workspace'
           }
         }
@@ -475,14 +493,14 @@ export function registerDevPlatformHandlers(): void {
         ) {
           return {
             ok: false,
-            message: 'The instance changed. Try again.',
+            message: i18n.t('devPlatform.errors.buildChanged'),
             reason: 'instance_changed'
           }
         }
         if (session.status().workspaceId !== workspaceId || session.currentSubject() !== subject) {
           return {
             ok: false,
-            message: 'The active workspace changed. Try again.',
+            message: i18n.t('devPlatform.errors.workspaceChanged'),
             reason: 'workspace'
           }
         }
@@ -566,25 +584,30 @@ export function registerDevPlatformHandlers(): void {
   ipcMain.handle(
     DEVPLATFORM_CHANNELS.installBuild,
     async (_event, request: InstallBuildRequest): Promise<InstallBuildResult> => {
-      if (!session.isSignedIn()) return { ok: false, message: 'Not signed in.' }
+      if (!session.isSignedIn())
+        return { ok: false, message: i18n.t('devPlatform.errors.signedOut') }
       const status = session.status()
       const workspaceId = status.workspaceId
-      if (!workspaceId) return { ok: false, message: 'No active workspace.' }
+      if (!workspaceId) return { ok: false, message: i18n.t('devPlatform.errors.noWorkspace') }
       if (!request || typeof request !== 'object') {
-        return { ok: false, message: 'Invalid build install request.' }
+        return { ok: false, message: i18n.t('devPlatform.errors.invalidInstall') }
       }
       const buildId = typeof request.buildId === 'string' ? request.buildId.trim() : ''
-      if (!buildId) return { ok: false, message: 'A build is required.' }
+      if (!buildId) return { ok: false, message: i18n.t('devPlatform.errors.selectBuild') }
       if (request.name !== undefined && typeof request.name !== 'string') {
-        return { ok: false, message: 'Invalid instance name.' }
+        return { ok: false, message: i18n.t('devPlatform.errors.invalidName') }
       }
       if (request.installRoot !== undefined && typeof request.installRoot !== 'string') {
-        return { ok: false, message: 'Invalid install location.', reason: 'location' }
+        return {
+          ok: false,
+          message: i18n.t('devPlatform.errors.invalidLocation'),
+          reason: 'location'
+        }
       }
       const hasArtifactId = request.artifactId !== undefined
       const hasReleaseVersion = request.releaseVersion !== undefined
       if (hasArtifactId !== hasReleaseVersion) {
-        return { ok: false, message: 'Invalid Build release selection.' }
+        return { ok: false, message: i18n.t('devPlatform.errors.invalidRelease') }
       }
       const artifactId = typeof request.artifactId === 'string' ? request.artifactId.trim() : ''
       const releaseVersion = request.releaseVersion
@@ -595,25 +618,26 @@ export function registerDevPlatformHandlers(): void {
           !Number.isInteger(releaseVersion) ||
           releaseVersion < 1)
       ) {
-        return { ok: false, message: 'Invalid Build release selection.' }
+        return { ok: false, message: i18n.t('devPlatform.errors.invalidRelease') }
       }
       const installKey = `${workspaceId}:${buildId}`
-      if (installing.has(installKey)) return { ok: false, message: 'Install already starting.' }
+      if (installing.has(installKey))
+        return { ok: false, message: i18n.t('devPlatform.errors.installStarting') }
       installing.add(installKey)
       try {
         const client = getBuilderClient()
         const builds = await client.listBuilds()
         const build = builds.find((candidate) => candidate.id === buildId)
-        if (!build) return { ok: false, message: 'Build not found in the active workspace.' }
+        if (!build) return { ok: false, message: i18n.t('devPlatform.errors.outsideWorkspace') }
         const host = await resolveHost()
         const resolved = hasArtifactId
           ? await resolveSelectedHostArtifact(client, host, buildId, releaseVersion!, artifactId)
           : await resolveHostArtifact(client, host, buildId)
-        if (!resolved) return { ok: false, message: 'No installable build for this machine.' }
+        if (!resolved) return { ok: false, message: i18n.t('devPlatform.errors.noCompatibleBuild') }
 
         const { artifact } = resolved
         if (!normalizeSha256(artifact.archiveSha256)) {
-          return { ok: false, message: 'This build has no SHA-256 integrity value.' }
+          return { ok: false, message: i18n.t('devPlatform.errors.missingChecksum') }
         }
 
         const identity = await allocateInstallIdentity(
@@ -622,7 +646,7 @@ export function registerDevPlatformHandlers(): void {
         )
         if (!identity.ok) return identity
         if (session.status().workspaceId !== workspaceId) {
-          return { ok: false, message: 'The active workspace changed. Try again.' }
+          return { ok: false, message: i18n.t('devPlatform.errors.workspaceChanged') }
         }
 
         const entry = await installations.add({

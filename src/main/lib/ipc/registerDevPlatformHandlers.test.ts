@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { init } from '../i18n'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -48,7 +49,6 @@ const mocks = vi.hoisted(() => ({
   settingsGet: vi.fn((_key: string): unknown => undefined),
   broadcastToRenderer: vi.fn(),
   operationAborts: new Map<string, AbortController>(),
-  translate: vi.fn((key: string) => key),
   endViewGrants: vi.fn(),
   allowDesktopWorkspace: vi.fn(),
   creditBalanceAuthChanged: vi.fn(),
@@ -127,7 +127,7 @@ vi.mock('../../devplatform/versionCache', () => ({
   getVersionCacheGeneration: mocks.getVersionCacheGeneration
 }))
 
-vi.mock('./shared', () => ({
+vi.mock('./shared', async () => ({
   installations: {
     add: mocks.add,
     get: mocks.get,
@@ -154,7 +154,7 @@ vi.mock('./shared', () => ({
   buildUploadEnvelope: mocks.buildUploadEnvelope,
   _broadcastToRenderer: mocks.broadcastToRenderer,
   _operationAborts: mocks.operationAborts,
-  i18n: { t: mocks.translate }
+  i18n: await import('../i18n')
 }))
 
 vi.mock(import('../telemetry'), async (importOriginal) => ({
@@ -235,6 +235,7 @@ const SNAPSHOT = {
 
 describe('registerDevPlatformHandlers', () => {
   beforeEach(() => {
+    init('en')
     vi.clearAllMocks()
     comfyWindows.clear()
     mocks.operationAborts.clear()
@@ -571,8 +572,8 @@ describe('registerDevPlatformHandlers', () => {
       expect.objectContaining({
         parent,
         spec: expect.objectContaining({
-          cancelLabel: 'common.close',
-          confirmLabel: 'devPlatform.account.cancelInstallationAndSignOut',
+          cancelLabel: 'Close',
+          confirmLabel: 'Cancel installation & sign out',
           confirmStyle: 'primary'
         })
       })
@@ -836,7 +837,11 @@ describe('registerDevPlatformHandlers', () => {
       expect(mocks.operationAborts.has('local-1')).toBe(true)
       await expect(
         handler('comfybuilder:prepareDeployHandoff')(panelEvent(2), 'local-1')
-      ).resolves.toEqual({ ok: false, message: 'chooser.busyActionGatedReason', reason: 'busy' })
+      ).resolves.toEqual({
+        ok: false,
+        message: 'Wait for the current task on this build to finish.',
+        reason: 'busy'
+      })
 
       finishSnapshot('fresh.json')
       await expect(preparing).resolves.toMatchObject({ ok: true })
@@ -851,7 +856,11 @@ describe('registerDevPlatformHandlers', () => {
           { sender: stranger, senderFrame: stranger.mainFrame },
           'local-1'
         )
-      ).resolves.toEqual({ ok: false, message: 'Not allowed.', reason: 'not_allowed' })
+      ).resolves.toEqual({
+        ok: false,
+        message: 'Open this action from the Desktop panel.',
+        reason: 'not_allowed'
+      })
       expect(mocks.saveSnapshot).not.toHaveBeenCalled()
     })
 
@@ -860,7 +869,11 @@ describe('registerDevPlatformHandlers', () => {
 
       await expect(
         handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
-      ).resolves.toEqual({ ok: false, message: 'Not signed in.', reason: 'auth' })
+      ).resolves.toEqual({
+        ok: false,
+        message: 'Sign in to Comfy Cloud and try again.',
+        reason: 'auth'
+      })
       expect(mocks.saveSnapshot).not.toHaveBeenCalled()
     })
 
@@ -869,7 +882,11 @@ describe('registerDevPlatformHandlers', () => {
 
       await expect(
         handler('comfybuilder:prepareDeployHandoff')(panelEvent(), 'local-1')
-      ).resolves.toEqual({ ok: false, message: 'chooser.busyActionGatedReason', reason: 'busy' })
+      ).resolves.toEqual({
+        ok: false,
+        message: 'Wait for the current task on this build to finish.',
+        reason: 'busy'
+      })
       expect(mocks.saveSnapshot).not.toHaveBeenCalled()
     })
 
@@ -981,7 +998,8 @@ describe('registerDevPlatformHandlers', () => {
 
       await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
         ok: false,
-        message: 'Could not activate the instance workspace.',
+        message:
+          'Desktop couldn’t switch to the workspace for this build. Select the workspace and try again.',
         reason: 'workspace'
       })
 
@@ -1110,7 +1128,8 @@ describe('registerDevPlatformHandlers', () => {
 
       await expect(promotion).resolves.toEqual({
         ok: false,
-        message: 'Could not activate the instance workspace.',
+        message:
+          'Desktop couldn’t switch to the workspace for this build. Select the workspace and try again.',
         reason: 'workspace'
       })
       await expect(grants.tokenFor(otherView, 'B')).resolves.toBeNull()
@@ -1133,7 +1152,8 @@ describe('registerDevPlatformHandlers', () => {
 
       await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
         ok: false,
-        message: 'Could not activate the instance workspace.',
+        message:
+          'Desktop couldn’t switch to the workspace for this build. Select the workspace and try again.',
         reason: 'workspace'
       })
 
@@ -1161,7 +1181,7 @@ describe('registerDevPlatformHandlers', () => {
 
         await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
           ok: false,
-          message: 'The active workspace changed. Try again.',
+          message: 'Your workspace changed. Check the active workspace and try again.',
           reason: 'workspace'
         })
 
@@ -1414,7 +1434,11 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:promoteLocalInstance')({}, 'local-1')
 
-    expect(result).toEqual({ ok: false, message: 'chooser.busyActionGatedReason', reason: 'busy' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'Wait for the current task on this build to finish.',
+      reason: 'busy'
+    })
     expect(mocks.saveSnapshot).not.toHaveBeenCalled()
   })
 
@@ -1449,7 +1473,7 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(second).toEqual({
       ok: false,
-      message: 'Promotion is already in progress.',
+      message: 'Desktop is already creating a draft for this build. Wait for it to finish.',
       reason: 'busy'
     })
     finishCapture('fresh.json')
@@ -1458,8 +1482,13 @@ describe('registerDevPlatformHandlers', () => {
   })
 
   it.each([
-    ['signed out', { signedIn: false }, 'Not signed in.', 'auth'],
-    ['missing an active workspace', { signedIn: true }, 'No active workspace.', 'workspace']
+    ['signed out', { signedIn: false }, 'Sign in to Comfy Cloud and try again.', 'auth'],
+    [
+      'missing an active workspace',
+      { signedIn: true },
+      'Select a workspace and try again.',
+      'workspace'
+    ]
   ])('refuses promotion when %s', async (_label, status, message, reason) => {
     mocks.status.mockReturnValue(status)
     if (status.signedIn && !('workspaceId' in status)) mocks.listWorkspaces.mockResolvedValue([])
@@ -1488,7 +1517,7 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'This instance cannot be promoted to a workspace.',
+      message: 'Choose a local build that has finished installing to deploy to Cloud.',
       reason: 'not_promotable'
     })
     expect(mocks.saveSnapshot).not.toHaveBeenCalled()
@@ -1546,7 +1575,8 @@ describe('registerDevPlatformHandlers', () => {
 
     await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
       ok: false,
-      message: 'Could not activate the instance workspace.',
+      message:
+        'Desktop couldn’t switch to the workspace for this build. Select the workspace and try again.',
       reason: 'workspace'
     })
     expect(mocks.allowDesktopWorkspace).not.toHaveBeenCalled()
@@ -1569,7 +1599,7 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'The active workspace changed. Try again.',
+      message: 'Your workspace changed. Check the active workspace and try again.',
       reason: 'workspace'
     })
     expect(mocks.createBuildDraft).not.toHaveBeenCalled()
@@ -1586,7 +1616,7 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'The active workspace changed. Try again.',
+      message: 'Your workspace changed. Check the active workspace and try again.',
       reason: 'workspace'
     })
     expect(mocks.createBuildDraft).not.toHaveBeenCalled()
@@ -1606,7 +1636,7 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'The instance changed. Try again.',
+      message: 'This build changed. Select it again and retry.',
       reason: 'instance_changed'
     })
     expect(mocks.createBuildDraft).not.toHaveBeenCalled()
@@ -1627,7 +1657,7 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'The active workspace changed. Try again.',
+      message: 'Your workspace changed. Check the active workspace and try again.',
       reason: 'workspace'
     })
     expect(mocks.openExternal).not.toHaveBeenCalled()
@@ -1650,7 +1680,7 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'The instance changed. Try again.',
+      message: 'This build changed. Select it again and retry.',
       reason: 'instance_changed'
     })
     expect(mocks.openExternal).not.toHaveBeenCalled()
@@ -1668,7 +1698,8 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'Comfy Developer Platform created the draft in a different workspace.',
+      message:
+        'Comfy Developer Platform created the draft in another workspace. Check your workspaces before trying again.',
       reason: 'workspace'
     })
     expect(mocks.openExternal).not.toHaveBeenCalled()
@@ -1830,7 +1861,7 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:installBuild')({}, request)
 
-    expect(result).toEqual({ ok: false, message: 'Invalid Build release selection.' })
+    expect(result).toEqual({ ok: false, message: 'Select a valid release for this build.' })
     expect(mocks.listBuilds).not.toHaveBeenCalled()
     expect(mocks.resolveSelectedHostArtifact).not.toHaveBeenCalled()
   })
@@ -1845,7 +1876,10 @@ describe('registerDevPlatformHandlers', () => {
       { buildId: 'd1', releaseVersion: 7, artifactId: 'forged' }
     )
 
-    expect(result).toEqual({ ok: false, message: 'No installable build for this machine.' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'No release matches this computer. Choose a compatible build.'
+    })
     expect(mocks.add).not.toHaveBeenCalled()
   })
 
@@ -1854,7 +1888,11 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:installBuild')({}, { buildId: 'd1', installRoot: 7 })
 
-    expect(result).toEqual({ ok: false, message: 'Invalid install location.', reason: 'location' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'Choose a valid installation folder.',
+      reason: 'location'
+    })
     expect(mocks.listBuilds).not.toHaveBeenCalled()
   })
 
@@ -1863,7 +1901,10 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:installBuild')({}, 'd1')
 
-    expect(result).toEqual({ ok: false, message: 'Invalid build install request.' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'Desktop couldn’t start this install. Select the build again.'
+    })
     expect(mocks.listBuilds).not.toHaveBeenCalled()
   })
 
@@ -1873,7 +1914,10 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:installBuild')({}, { buildId: 'd1' })
 
-    expect(result).toEqual({ ok: false, message: 'Build not found in the active workspace.' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'This build isn’t in the active workspace. Check the workspace and try again.'
+    })
     expect(mocks.resolveHostArtifact).not.toHaveBeenCalled()
   })
 
@@ -1898,7 +1942,10 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:installBuild')({}, { buildId: 'd1' })
 
-    expect(result).toEqual({ ok: false, message: 'The active workspace changed. Try again.' })
+    expect(result).toEqual({
+      ok: false,
+      message: 'Your workspace changed. Check the active workspace and try again.'
+    })
     expect(mocks.add).not.toHaveBeenCalled()
   })
 
@@ -1922,7 +1969,7 @@ describe('registerDevPlatformHandlers', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'That directory is already used by "Studio".',
+      message: 'The folder is already used by “Studio”. Choose another folder.',
       reason: 'location'
     })
     expect(mocks.add).not.toHaveBeenCalled()
@@ -1942,7 +1989,11 @@ describe('registerDevPlatformHandlers', () => {
     })
     mocks.listBuilds.mockResolvedValue([{ id: 'd1', name: 'Image Baseline' }])
     const result = await handler('comfybuilder:installBuild')({}, { buildId: 'd1' })
-    expect(result).toEqual({ ok: false, message: 'This build has no SHA-256 integrity value.' })
+    expect(result).toEqual({
+      ok: false,
+      message:
+        'This build has no SHA-256 checksum. Select another release or ask the publisher to upload a verified build.'
+    })
     expect(mocks.add).not.toHaveBeenCalled()
   })
 
@@ -2016,7 +2067,38 @@ describe('registerDevPlatformHandlers', () => {
     mocks.listBuilds.mockResolvedValue([{ id: 'd1', name: 'Image Baseline' }])
     const result = await handler('comfybuilder:installBuild')({}, { buildId: 'd1' })
     expect(mocks.resolveHostArtifact).toHaveBeenCalled()
-    expect(result).toMatchObject({ ok: false, message: 'No installable build for this machine.' })
+    expect(result).toMatchObject({
+      ok: false,
+      message: 'No release matches this computer. Choose a compatible build.'
+    })
+  })
+
+  it('keeps the auth reason when refusing a deployment in Chinese', async () => {
+    init('zh')
+    mocks.status.mockReturnValue({ signedIn: false })
+    await expect(handler('comfybuilder:promoteLocalInstance')({}, 'local-1')).resolves.toEqual({
+      ok: false,
+      reason: 'auth',
+      message: '请登录 Comfy Cloud 后重试。'
+    })
+    expect(mocks.createBuildDraft).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes the active workspace from a bad install location in Chinese', async () => {
+    init('zh')
+    const install = handler('comfybuilder:installBuild')
+    mocks.isSignedIn.mockReturnValue(true)
+    await expect(install({}, { buildId: 'd1', installRoot: 9 })).resolves.toEqual({
+      ok: false,
+      reason: 'location',
+      message: '请选择有效的安装文件夹。'
+    })
+    mocks.status.mockReturnValue({ signedIn: true })
+    await expect(install({}, { buildId: 'd1' })).resolves.toEqual({
+      ok: false,
+      message: '请选择工作区后重试。'
+    })
+    expect(mocks.add).not.toHaveBeenCalled()
   })
 
   it('installBuild refuses when signed out', async () => {
@@ -2032,7 +2114,7 @@ describe('registerDevPlatformHandlers', () => {
 
     const result = await handler('comfybuilder:installBuild')({}, { buildId: 'd1' })
 
-    expect(result).toEqual({ ok: false, message: 'No active workspace.' })
+    expect(result).toEqual({ ok: false, message: 'Select a workspace and try again.' })
     expect(mocks.resolveHostArtifact).not.toHaveBeenCalled()
   })
 

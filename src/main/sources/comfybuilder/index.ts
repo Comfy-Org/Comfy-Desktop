@@ -585,7 +585,7 @@ async function updateBuildVersion(
 
     const { artifact } = resolved
     if (!normalizeSha256(artifact.archiveSha256)) {
-      return { ok: false, message: 'This build has no SHA-256 integrity value.' }
+      return { ok: false, message: t('devPlatform.errors.missingChecksum') }
     }
     const next: Record<string, unknown> = {
       version: String(resolved.version),
