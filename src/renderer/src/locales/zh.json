@@ -145,10 +145,10 @@
     "stay": "留下"
   },
   "browserSignIn": {
-    "complete": "授权完成",
+    "complete": "返回 Comfy Desktop",
     "invalid": "登录响应无效",
     "unsuccessful": "未能登录",
-    "completeHint": "你可以关闭此窗口并返回 Comfy Desktop。",
+    "completeHint": "已授权。你可以关闭此标签页。",
     "invalidHint": "无法识别此登录响应。请返回 Comfy Desktop 重试。",
     "unsuccessfulHint": "请返回 Comfy Desktop 重新登录。你可以关闭此窗口。",
     "localNote": "此页面由 Comfy Desktop 在本机提供。",

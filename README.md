@@ -148,6 +148,8 @@ pnpm run preview:shots           # writes one PNG per screen to preview-shots/
 pnpm run preview:shots --scenario first-use --platform win32 --size 800x563
 ```
 
+With the preview running, open the Cloud sign-in confirmation in [English](http://127.0.0.1:5199/authorization-complete) or [Simplified Chinese](http://127.0.0.1:5199/authorization-complete?locale=zh). Reload after edits to see the same static HTML that Desktop serves after authorization. No account is needed.
+
 The preview mounts the real `PanelApp` in a browser against a fake of the preload bridge, so a screen can be opened by URL (`?scenario=home&platform=win32`) and edits hot-reload. `--platform` takes `darwin`, `win32` or `linux` and can be repeated, as can `--scenario`.
 
 The preview uses the shared panel and locales from the exact `@comfyorg/shell-ui` version in `package.json`. Desktop owns the title bar, popup and tooltip entries in `src/renderer` and supplies the host contract from `packages/host-contract`. For shared UI development, install each sibling checkout with its own pnpm, run `pnpm link ../platform/packages/shell-ui` from Desktop, and start the native dev app. Keep the published pin and lockfile in the adoption PR.
