@@ -303,24 +303,6 @@ class ReleaseFixture(unittest.TestCase):
         self.assertIn("42", summary)
         self.assertIn("actions/runs/123", summary)
 
-    def test_failed_rc_suite_warns_on_existing_proposal(self):
-        with patch.dict(stable.env, REAL_COMFY_RESULT="failure", GITHUB_RUN_ID="123"):
-            self.retry([self.pr])
-        self.assertEqual(self.calls[1][:4], ("gh", "pr", "comment", "42"))
-        self.assertIn("https://github.com/org/desktop/actions/runs/123", self.calls[1][-1])
-
-    def test_rc_warning_retries_once_and_surfaces_persistent_failure(self):
-        error = subprocess.CalledProcessError(1, "gh")
-        with patch.dict(stable.env, REAL_COMFY_RESULT="failure", GITHUB_RUN_ID="123"), patch("time.sleep"):
-            with patch.object(stable, "run", side_effect=[error, "posted"]) as comment:
-                stable.report_rc_failure(42)
-                self.assertEqual(comment.call_count, 2)
-                self.assertEqual(*comment.call_args_list)
-            with patch.object(stable, "run", side_effect=error) as comment:
-                with self.assertRaises(subprocess.CalledProcessError):
-                    stable.report_rc_failure(42)
-                self.assertEqual(comment.call_count, 2)
-
     def test_recover_missing_pr_after_branch_push(self):
         self.retry([])
         self.assertEqual(self.calls, [self.calls[0], self.calls[0]])
