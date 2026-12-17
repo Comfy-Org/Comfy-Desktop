@@ -40,7 +40,8 @@ vi.mock('../../sources/standalone/envPaths', () => ({
   findSitePackages: vi.fn(() => sitePackagesPath)
 }))
 
-import { restorePipPackages, preexistingOnDisk } from './restore'
+import { init } from '../i18n'
+import { restorePipPackages, preexistingOnDisk, describePackageRevert } from './restore'
 import { pipFreeze, runUvPip } from '../pip'
 import type { Snapshot } from './types'
 import type { InstallationRecord } from '../../installations'
@@ -91,6 +92,7 @@ describe('restorePipPackages', () => {
   let output: string[]
 
   beforeEach(() => {
+    init('en')
     vi.clearAllMocks()
     vi.mocked(runUvPip).mockResolvedValue(0)
     tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'restore-pip-'))
@@ -283,8 +285,8 @@ describe('restorePipPackages', () => {
       const result = await run(snapshotWith({ 'brand-new': '2.0.0' }))
 
       expect(result.revert!.complete).toBe(false)
-      expect(result.errors.some((e) => e.includes('did not fully complete'))).toBe(true)
-      expect(result.errors.some((e) => e.includes('reverted to pre-restore state'))).toBe(false)
+      expect(describePackageRevert(result.revert)).toContain('could not be reverted')
+      expect(result.errors).toContain('Couldn’t install brand-new==2.0.0.')
     })
 
     it('does not claim a complete revert for a package it could not back up', async () => {
@@ -368,7 +370,9 @@ describe('restorePipPackages', () => {
       expect(result.failed).toEqual(['brand-new'])
       expect(result.revert!.complete).toBe(true)
       expect(result.revert!.uninstalled).toEqual(['brand-new'])
-      expect(result.errors).toContain('Restore reverted to pre-restore state due to failures')
+      expect(describePackageRevert(result.revert)).toBe(
+        'Desktop reverted the package changes made by this restore.'
+      )
     })
   })
 })

@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import { spawn } from 'child_process'
+import { t } from '../i18n'
 import {
   readGitHead,
   isGitAvailable,
@@ -92,7 +93,7 @@ export async function protectedPackageDrift(
   const uvPath = getActiveUvPath(installation)
   const pythonPath = getActivePythonPath(installation)
   if (!pythonPath || !fs.existsSync(uvPath)) {
-    throw new Error('Python environment or uv not found')
+    throw new Error(t('snapshotRestore.noPython'))
   }
   const live = await pipFreeze(uvPath, pythonPath)
   const canon = (name: string): string => name.toLowerCase().replace(/[-_.]+/g, '-')
@@ -206,7 +207,9 @@ async function createTargetedBackup(
 
   if (failures.length > 0) {
     await fs.promises.rm(backupDir, { recursive: true, force: true }).catch(() => {})
-    throw new Error(`Backup failed for ${failures.length} entry(s): ${failures.join('; ')}`)
+    throw new Error(
+      t('snapshotRestore.backupFailed', { count: failures.length, detail: failures.join('\n') })
+    )
   }
 
   return { dir: backupDir, uncaptured }
@@ -287,7 +290,7 @@ export async function restoreComfyUIVersion(
     return { changed: false, commit: null }
   }
   if (!/^[a-f0-9]{7,40}$/.test(targetCommit)) {
-    return { changed: false, commit: null, error: 'Invalid commit hash in snapshot' }
+    return { changed: false, commit: null, error: t('snapshotRestore.invalidCommit') }
   }
 
   const currentHead = readGitHead(comfyuiDir)
@@ -300,7 +303,7 @@ export async function restoreComfyUIVersion(
 
   const gitDir = path.join(comfyuiDir, '.git')
   if (!fs.existsSync(gitDir)) {
-    const msg = 'ComfyUI .git directory not found — cannot restore version'
+    const msg = t('snapshotRestore.noGitFolder')
     sendOutput(`⚠ ${msg}\n`)
     return { changed: false, commit: currentHead, error: msg }
   }
@@ -308,10 +311,7 @@ export async function restoreComfyUIVersion(
   sendOutput(`Checking out ComfyUI commit ${targetCommit.slice(0, 7)}…\n`)
   const gitResult = await gitFetchAndCheckout(comfyuiDir, targetCommit, sendOutput, signal)
   if (gitResult.exitCode !== 0) {
-    const detail = (gitResult.stderr || gitResult.stdout).trim().split('\n').slice(-20).join('\n')
-    const msg = detail
-      ? `git checkout failed with exit code ${gitResult.exitCode}:\n${detail}`
-      : `git checkout failed with exit code ${gitResult.exitCode}`
+    const msg = gitFailureMessage('git checkout', gitResult)
     sendOutput(`⚠ ${msg}\n`)
     return { changed: false, commit: currentHead, error: msg }
   }
@@ -398,10 +398,10 @@ export async function restorePipPackages(
   const uvPath = getActiveUvPath(installation)
   const pythonPath = getActivePythonPath(installation)
   if (!pythonPath || !fs.existsSync(uvPath)) {
-    throw new Error('Python environment or uv not found')
+    throw new Error(t('snapshotRestore.noPython'))
   }
 
-  sendProgress('restore', { percent: 5, status: 'Analyzing current environment…' })
+  sendProgress('restore', { percent: 5, status: t('snapshotRestore.analyzing') })
   sendOutput('\nAnalyzing pip packages…\n')
   const currentPips = await pipFreeze(uvPath, pythonPath)
   const targetPips = targetSnapshot.pipPackages
@@ -460,7 +460,7 @@ export async function restorePipPackages(
     return result
   }
 
-  sendProgress('restore', { percent: 10, status: 'Creating backup of affected packages…' })
+  sendProgress('restore', { percent: 10, status: t('snapshotRestore.backingUp') })
   let envDir = getActiveVenvDir(installation)
   let sitePackages = findSitePackages(envDir)
   if (!sitePackages) {
@@ -468,7 +468,7 @@ export async function restorePipPackages(
     sitePackages = findSitePackages(envDir)
   }
   if (!sitePackages) {
-    throw new Error('Could not locate site-packages directory')
+    throw new Error(t('snapshotRestore.noSite'))
   }
 
   const alreadyInstalled = preexistingOnDisk(sitePackages, newPkgNames)
@@ -504,7 +504,10 @@ export async function restorePipPackages(
     if (toInstall.length > 0 && !signal?.aborted) {
       mutationAttempted = true
       const totalOps = toInstall.length + toRemove.length
-      sendProgress('restore', { percent: 20, status: `Installing ${toInstall.length} package(s)…` })
+      sendProgress('restore', {
+        percent: 20,
+        status: t('snapshotRestore.installing', { count: toInstall.length })
+      })
 
       const specs = toInstall.map((p) => `${p.name}==${p.version}`)
 
@@ -526,7 +529,7 @@ export async function restorePipPackages(
           const spec = specs[i]!
           const name = toInstall[i]!.name
           const percent = 20 + Math.round((i / totalOps) * 50)
-          sendProgress('restore', { percent, status: `Installing ${name}…` })
+          sendProgress('restore', { percent, status: t('snapshotRestore.installingOne', { name }) })
 
           const singleResult = await runUvPip(
             uvPath,
@@ -539,7 +542,7 @@ export async function restorePipPackages(
 
           if (singleResult !== 0) {
             result.failed.push(name)
-            result.errors.push(`Failed to install ${spec}`)
+            result.errors.push(t('snapshotRestore.installFailed', { package: spec }))
           } else if (!result.changed.some((c) => c.name === name)) {
             result.installed.push(name)
           }
@@ -557,7 +560,7 @@ export async function restorePipPackages(
       mutationAttempted = true
       sendProgress('restore', {
         percent: 75,
-        status: `Removing ${toRemove.length} extra package(s)…`
+        status: t('snapshotRestore.removing', { count: toRemove.length })
       })
       sendOutput(`\nRemoving ${toRemove.length} extra package(s)…\n`)
 
@@ -584,7 +587,7 @@ export async function restorePipPackages(
             result.removed.push(name)
           } else {
             result.failed.push(name)
-            result.errors.push(`Failed to remove ${name}`)
+            result.errors.push(t('snapshotRestore.removeFailed', { package: name }))
           }
         }
       }
@@ -592,7 +595,7 @@ export async function restorePipPackages(
 
     if (signal?.aborted || result.failed.length > 0) {
       const reason = signal?.aborted ? 'cancelled' : 'failures'
-      sendProgress('restore', { percent: 90, status: `Reverting due to ${reason}…` })
+      sendProgress('restore', { percent: 90, status: t('snapshotRestore.reverting') })
       sendOutput(`\n⚠ Restore ${reason}. Reverting…\n`)
 
       let complete = true
@@ -634,11 +637,6 @@ export async function restorePipPackages(
         restoredFromBackup,
         complete
       }
-      result.errors.push(
-        complete
-          ? `Restore reverted to pre-restore state due to ${reason}`
-          : `Restore ${reason}, and the revert did not fully complete — see the log for details`
-      )
     }
   } catch (err) {
     if (backupDir) {
@@ -658,16 +656,15 @@ export async function restorePipPackages(
 }
 
 export function describePackageRevert(revert: RestoreRevertOutcome | undefined): string {
-  if (!revert) return 'The state of the package changes is unknown — see the log for details.'
-  if (!revert.complete)
-    return 'Some package changes could not be reverted — see the log for details.'
+  if (!revert) return t('snapshotRestore.revertUnknown')
+  if (!revert.complete) return t('snapshotRestore.revertIncomplete')
   if (
     revert.uninstalled.length === 0 &&
     !revert.restoredFromBackup &&
     revert.keptPreexisting.length === 0
   )
-    return 'No package changes were applied.'
-  return 'The package changes this restore made were reverted.'
+    return t('snapshotRestore.unchanged')
+  return t('snapshotRestore.reverted')
 }
 
 export interface RequirementsRepairResult {
@@ -876,9 +873,8 @@ export async function runRequiredNodeInstallScript(
 
 function gitFailureMessage(action: string, result: ProcessResult): string {
   const detail = (result.stderr || result.stdout).trim().split('\n').slice(-20).join('\n')
-  return detail
-    ? `${action} failed (exit ${result.exitCode}):\n${detail}`
-    : `${action} failed (exit ${result.exitCode})`
+  const message = t('snapshotRestore.gitFailed', { command: action, code: result.exitCode })
+  return detail ? [message, detail].join('\n') : message
 }
 
 export async function restoreCustomNodes(
@@ -904,7 +900,7 @@ export async function restoreCustomNodes(
   const comfyuiDir = path.join(installPath, 'ComfyUI')
   const customNodesDir = path.join(comfyuiDir, 'custom_nodes')
 
-  sendProgress('restore-nodes', { percent: 5, status: 'Scanning custom nodes…' })
+  sendProgress('restore-nodes', { percent: 5, status: t('snapshotRestore.scanning') })
   sendOutput('Scanning current custom nodes…\n')
   const currentNodes = await scanCustomNodes(comfyuiDir)
   const currentByKey = new Map(currentNodes.map((n) => [nodeKey(n), n]))
@@ -975,7 +971,7 @@ export async function restoreCustomNodes(
     if (isManagerNode(currentNode)) continue
     if (!targetByKey.has(key)) {
       if (!isSafePathComponent(currentNode.dirName)) {
-        result.failed.push({ id: currentNode.id, error: 'invalid directory name' })
+        result.failed.push({ id: currentNode.id, error: t('snapshotRestore.badFolder') })
         continue
       }
       try {
@@ -988,7 +984,7 @@ export async function restoreCustomNodes(
       } catch (err) {
         result.failed.push({
           id: currentNode.id,
-          error: `remove failed: ${(err as Error).message}`
+          error: t('snapshotRestore.removeNodeFailed', { detail: (err as Error).message })
         })
       }
     }
@@ -1003,16 +999,19 @@ export async function restoreCustomNodes(
     const key = nodeKey(targetNode)
     const currentNode = currentByKey.get(key)
     const percent = 10 + Math.round((i / targetList.length) * 80)
-    sendProgress('restore-nodes', { percent, status: `Processing ${targetNode.id}…` })
+    sendProgress('restore-nodes', {
+      percent,
+      status: t('snapshotRestore.processing', { node: targetNode.id })
+    })
 
     if (!currentNode) {
       if (targetNode.type === 'cnr') {
         if (!targetNode.version) {
-          result.failed.push({ id: targetNode.id, error: 'no version in snapshot' })
+          result.failed.push({ id: targetNode.id, error: t('snapshotRestore.noNodeVersion') })
           continue
         }
         if (!isSafePathComponent(targetNode.id)) {
-          result.failed.push({ id: targetNode.id, error: 'invalid node ID' })
+          result.failed.push({ id: targetNode.id, error: t('snapshotRestore.badId') })
           continue
         }
         try {
@@ -1033,15 +1032,15 @@ export async function restoreCustomNodes(
           continue
         }
         if (!gitAvailable) {
-          result.failed.push({ id: targetNode.id, error: 'git not available' })
+          result.failed.push({ id: targetNode.id, error: t('snapshotRestore.noGit') })
           continue
         }
         if (!targetNode.url) {
-          result.failed.push({ id: targetNode.id, error: 'no URL in snapshot' })
+          result.failed.push({ id: targetNode.id, error: t('snapshotRestore.noNodeUrl') })
           continue
         }
         if (!isSafePathComponent(targetNode.dirName)) {
-          result.failed.push({ id: targetNode.id, error: 'invalid directory name' })
+          result.failed.push({ id: targetNode.id, error: t('snapshotRestore.badFolder') })
           continue
         }
         try {
@@ -1107,7 +1106,10 @@ export async function restoreCustomNodes(
         result.enabled.push(targetNode.id)
         sendOutput(`Enabled ${targetNode.id}\n`)
       } catch (err) {
-        result.failed.push({ id: targetNode.id, error: `enable failed: ${(err as Error).message}` })
+        result.failed.push({
+          id: targetNode.id,
+          error: t('snapshotRestore.enableNodeFailed', { detail: (err as Error).message })
+        })
         continue
       }
     } else if (currentNode.enabled && !targetNode.enabled) {
@@ -1118,7 +1120,7 @@ export async function restoreCustomNodes(
       } catch (err) {
         result.failed.push({
           id: targetNode.id,
-          error: `disable failed: ${(err as Error).message}`
+          error: t('snapshotRestore.disableNodeFailed', { detail: (err as Error).message })
         })
       }
       continue
@@ -1146,7 +1148,7 @@ export async function restoreCustomNodes(
         currentNode.commit !== targetNode.commit
       ) {
         if (!gitAvailable) {
-          result.failed.push({ id: targetNode.id, error: 'git not available' })
+          result.failed.push({ id: targetNode.id, error: t('snapshotRestore.noGit') })
         } else {
           const checkoutResult = await gitCheckoutCommit(
             nodePath,
@@ -1178,7 +1180,7 @@ export async function restoreCustomNodes(
     const pythonPath = getActivePythonPath(installation)
 
     if (pythonPath && fs.existsSync(uvPath)) {
-      sendProgress('restore-nodes', { percent: 92, status: 'Installing node dependencies…' })
+      sendProgress('restore-nodes', { percent: 92, status: t('snapshotRestore.dependencies') })
       for (const nodePath of nodesNeedingPostInstall) {
         if (signal?.aborted) break
         sendOutput(`\nRunning post-install for ${path.basename(nodePath)}…\n`)
@@ -1226,6 +1228,6 @@ export async function restoreCustomNodes(
     }
   }
 
-  sendProgress('restore-nodes', { percent: 100, status: 'Node restore complete' })
+  sendProgress('restore-nodes', { percent: 100, status: t('snapshotRestore.nodesDone') })
   return result
 }

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import type { RestoreResult } from './snapshots'
 import type { InstallationRecord } from '../installations'
 
 vi.mock('electron', () => ({
@@ -62,7 +63,8 @@ const snapshotsMock = vi.hoisted(() => ({
     failed: [],
     unreportable: []
   })),
-  restorePipPackages: vi.fn(async () => ({
+  describePackageRevert: vi.fn(() => 'Revert detail'),
+  restorePipPackages: vi.fn(async (): Promise<RestoreResult> => ({
     installed: [],
     removed: [],
     changed: [],
@@ -118,6 +120,31 @@ describe('restoreSnapshotIntoInstallation envelope commit gating', () => {
 
   afterEach(() => {
     fs.rmSync(tmpRoot, { recursive: true, force: true })
+  })
+
+  it('includes the package failure and one revert outcome when restoring during installation', async () => {
+    writeStaged({ comfyui: { commit: 'abc1234' }, pipPackages: {}, skipPipSync: false })
+    const revert = {
+      reason: 'failures' as const,
+      uninstalled: [],
+      keptPreexisting: [],
+      restoredFromBackup: false,
+      complete: false
+    }
+    snapshotsMock.restorePipPackages.mockResolvedValueOnce({
+      installed: [],
+      removed: [],
+      changed: [],
+      protectedSkipped: [],
+      failed: ['ghost'],
+      errors: ['ghost==1.2'],
+      revert
+    })
+    await expect(
+      restoreSnapshotIntoInstallation(entry, stagedFile, false, tools(), async () => {})
+    ).rejects.toThrow('snapshotRestore.incomplete\nghost==1.2\nRevert detail')
+    expect(snapshotsMock.describePackageRevert).toHaveBeenCalledWith(revert)
+    expect(snapshotsMock.importSnapshots).not.toHaveBeenCalled()
   })
 
   it('commits the envelope when a legacy partial torch record matches tag-aware', async () => {

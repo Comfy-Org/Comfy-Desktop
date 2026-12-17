@@ -10,11 +10,6 @@ vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn() }
 }))
 
-vi.mock('../../lib/i18n', () => ({
-  t: (key: string, params?: Record<string, unknown>) =>
-    params ? `${key}:${JSON.stringify(params)}` : key
-}))
-
 vi.mock('../../lib/git', () => ({
   readGitHead: vi.fn(() => null),
   rollbackComfySource: vi.fn(async () => true)
@@ -96,6 +91,8 @@ const snapshotsMock = vi.hoisted(() => ({
 }))
 vi.mock('../../lib/snapshots', () => snapshotsMock)
 
+import { readGitHead, rollbackComfySource } from '../../lib/git'
+import { init } from '../../lib/i18n'
 import { handleAction } from './actions'
 import { resolveSnapshotManagedTarget } from './torchStackCatalog'
 import type { ActionTools } from '../../types/sources'
@@ -112,6 +109,7 @@ describe('handleAction(snapshot-restore) staged-envelope commit gating', () => {
   }
 
   beforeEach(() => {
+    init('en')
     vi.clearAllMocks()
     tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'restore-gating-'))
     installation = {
@@ -142,6 +140,67 @@ describe('handleAction(snapshot-restore) staged-envelope commit gating', () => {
     }
   }
 
+  it.each([
+    ['en', 'Desktop couldn’t restore the ComfyUI version.'],
+    ['zh', 'Desktop 无法恢复 ComfyUI 版本。']
+  ])('preserves Git details when the source restore fails in %s', async (locale, message) => {
+    init(locale)
+    snapshotsMock.restoreComfyUIVersion.mockImplementationOnce(async () => ({
+      changed: false,
+      commit: null,
+      error: 'fatal: bad object abc1234'
+    }))
+    const result = await handleAction(
+      'snapshot-restore',
+      installation,
+      { restoreToken: 'tok-git' },
+      makeTools()
+    )
+    expect(result.ok).toBe(false)
+    expect(result.message).toContain(message)
+    expect(result.message).toContain('fatal: bad object abc1234')
+    expect(snapshotsMock.restoreCustomNodes).not.toHaveBeenCalled()
+    expect(snapshotsMock.importSnapshots).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['en', 'Desktop restored the snapshot but couldn’t save its history.'],
+    ['zh', 'Desktop 已恢复快照，但无法保存快照历史记录。']
+  ])('distinguishes history failure from a failed restore in %s', async (locale, message) => {
+    init(locale)
+    snapshotsMock.importSnapshots.mockRejectedValueOnce(new Error('ENOSPC /Volumes/工作区'))
+    const result = await handleAction(
+      'snapshot-restore',
+      installation,
+      { restoreToken: 'tok-history' },
+      makeTools()
+    )
+    expect(result.ok).toBe(false)
+    expect(result.message).toContain(message)
+    expect(result.message).toContain('ENOSPC /Volumes/工作区')
+    expect(snapshotsMock.releaseStagedSnapshotEnvelope).not.toHaveBeenCalled()
+  })
+
+  it('explains that the adapted result could not be saved without committing the exact envelope', async () => {
+    init('zh')
+    snapshotsMock.loadStagedSnapshotEnvelope.mockResolvedValueOnce({
+      snapshots: [{ ...stagedSnapshot, skipPipSync: false }]
+    })
+    snapshotsMock.protectedPackageDrift.mockRejectedValueOnce(new Error('python missing'))
+    snapshotsMock.ensureCurrentSnapshotOnTop.mockRejectedValueOnce(new Error('EACCES'))
+    const result = await handleAction(
+      'snapshot-restore',
+      installation,
+      { restoreToken: 'tok-adapted', mode: 'compatible' },
+      makeTools()
+    )
+    expect(result.ok).toBe(false)
+    expect(result.message).toContain('无法保存调整后的状态')
+    expect(result.message).toContain('EACCES')
+    expect(snapshotsMock.importSnapshots).not.toHaveBeenCalled()
+    expect(snapshotsMock.releaseStagedSnapshotEnvelope).not.toHaveBeenCalled()
+  })
+
   it('commits and releases a staged envelope when the restore cleanly reaches its target', async () => {
     const result = await handleAction(
       'snapshot-restore',
@@ -156,6 +215,7 @@ describe('handleAction(snapshot-restore) staged-envelope commit gating', () => {
   })
 
   it('neither commits nor releases the staged envelope when an abort lands during the final record reload', async () => {
+    init('zh')
     const controller = new AbortController()
     installationsGet.mockImplementationOnce(async () => {
       controller.abort()
@@ -171,9 +231,50 @@ describe('handleAction(snapshot-restore) staged-envelope commit gating', () => {
 
     expect(result.ok).toBe(false)
     expect(result.cancelled).toBe(true)
+    expect(result.message).toBe('Cancelled.')
     expect(snapshotsMock.importSnapshots).not.toHaveBeenCalled()
     expect(snapshotsMock.releaseStagedSnapshotEnvelope).not.toHaveBeenCalled()
     expect(snapshotsMock.ensureCurrentSnapshotOnTop).toHaveBeenCalled()
+  })
+
+  it('reports both package and source recovery failures after cancellation in Chinese', async () => {
+    init('zh')
+    const controller = new AbortController()
+    vi.mocked(readGitHead).mockReturnValueOnce('abc1234')
+    vi.mocked(rollbackComfySource).mockResolvedValueOnce(false)
+    snapshotsMock.loadStagedSnapshotEnvelope.mockResolvedValueOnce({
+      snapshots: [{ ...stagedSnapshot, skipPipSync: false }]
+    })
+    snapshotsMock.restorePipPackages.mockImplementationOnce(async () => {
+      controller.abort()
+      return {
+        installed: [],
+        removed: [],
+        changed: [],
+        protectedSkipped: [],
+        failed: [],
+        errors: [],
+        revert: {
+          reason: 'cancelled',
+          uninstalled: [],
+          keptPreexisting: [],
+          restoredFromBackup: false,
+          complete: false
+        }
+      }
+    })
+    const result = await handleAction(
+      'snapshot-restore',
+      installation,
+      { restoreToken: 'tok-both-failed' },
+      makeTools(controller.signal)
+    )
+    expect(result.ok).toBe(false)
+    expect(result.cancelled).not.toBe(true)
+    expect(result.message).toContain('Desktop 已取消恢复')
+    expect(result.message).toContain('REVERT_NOTE')
+    expect(result.message).toContain('无法回退到之前的 ComfyUI 版本')
+    expect(snapshotsMock.importSnapshots).not.toHaveBeenCalled()
   })
 
   it('a failed package phase reports what the revert did, and labels the recorded state', async () => {
@@ -209,10 +310,11 @@ describe('handleAction(snapshot-restore) staged-envelope commit gating', () => {
     )
     expect(result.message).toContain('REVERT_NOTE')
     expect(result.message).not.toContain('reverted where possible')
+    expect(result.message).not.toContain('back at its previous version')
     expect(snapshotsMock.ensureCurrentSnapshotOnTop).toHaveBeenCalledWith(
       installation.installPath,
       expect.anything(),
-      'snapshots.labelRestoreIncomplete'
+      'Restore did not complete'
     )
     expect(snapshotsMock.importSnapshots).not.toHaveBeenCalled()
   })
@@ -243,8 +345,12 @@ describe('handleAction(snapshot-restore) staged-envelope commit gating', () => {
     )
 
     expect(result.ok).toBe(false)
-    expect(result.message).toContain('standalone.snapshotProtectedDriftUnknown')
-    expect(outputs.join('')).toContain('standalone.snapshotProtectedDriftUnknown')
+    expect(result.message).toContain(
+      'Protected packages (PyTorch/CUDA family) could not be verified against the snapshot.'
+    )
+    expect(outputs.join('')).toContain(
+      'Protected packages (PyTorch/CUDA family) could not be verified against the snapshot.'
+    )
     expect(snapshotsMock.importSnapshots).not.toHaveBeenCalled()
     expect(snapshotsMock.releaseStagedSnapshotEnvelope).not.toHaveBeenCalled()
   })
@@ -277,7 +383,7 @@ describe('handleAction(snapshot-restore) staged-envelope commit gating', () => {
     )
 
     expect(result.ok).toBe(false)
-    expect(result.message).toContain('standalone.pytorchCatalogError')
+    expect(result.message).toContain('Could not check PyTorch availability')
     expect(result.message).toContain('offline')
     expect(snapshotsMock.restorePipPackages).not.toHaveBeenCalled()
     expect(snapshotsMock.importSnapshots).not.toHaveBeenCalled()
@@ -301,7 +407,9 @@ describe('handleAction(snapshot-restore) staged-envelope commit gating', () => {
     )
 
     expect(result.ok).toBe(true)
-    expect(outputs.join('')).toContain('standalone.snapshotProtectedDriftUnknown')
+    expect(outputs.join('')).toContain(
+      'Protected packages (PyTorch/CUDA family) could not be verified against the snapshot.'
+    )
     expect(snapshotsMock.importSnapshots).not.toHaveBeenCalled()
     expect(snapshotsMock.ensureCurrentSnapshotOnTop).toHaveBeenCalled()
     expect(snapshotsMock.releaseStagedSnapshotEnvelope).toHaveBeenCalledWith('tok-4')

@@ -14,6 +14,7 @@ import {
   getSnapshotCount,
   restoreCustomNodes,
   restorePipPackages,
+  describePackageRevert,
   restoreComfyUIVersion,
   buildPostRestoreState,
   frozenSnapshotInstallOverrides,
@@ -171,8 +172,8 @@ export async function restoreSnapshotIntoInstallation(
 ): Promise<void> {
   const { sendProgress, sendOutput, signal } = tools
   const freshInst = await installations.get(entry.id)
-  if (!freshInst) throw new Error('Snapshot restore installation no longer exists.')
-  if (!fs.existsSync(stagedFile)) throw new Error('Staged snapshot restore file is missing.')
+  if (!freshInst) throw new Error(i18n.t('errors.missingBuild'))
+  if (!fs.existsSync(stagedFile)) throw new Error(i18n.t('snapshotRestore.missingFile'))
 
   const restoreContext = { installation_id: entry.id }
   let completed = false
@@ -325,7 +326,7 @@ export async function restoreSnapshotIntoInstallation(
       } catch (err) {
         if (!reachedTarget) {
           throw new Error(
-            `Snapshot restore applied, but the resulting state could not be saved: ${(err as Error).message}`,
+            i18n.t('snapshotRestore.adaptedFailed', { detail: (err as Error).message }),
             { cause: err }
           )
         }
@@ -336,16 +337,19 @@ export async function restoreSnapshotIntoInstallation(
     if (!restoreSucceeded) {
       const failures = [
         comfyResult.error ? `ComfyUI: ${comfyResult.error}` : '',
-        ...(nodeResult?.failed.map((failure) => `Node ${failure.id}: ${failure.error}`) ?? []),
-        ...(nodeResult?.unreportable.map(
-          (id) => `Standalone node ${id}: source file is unavailable`
+        ...(nodeResult?.failed.map((failure) =>
+          i18n.t('snapshotRestore.nodeFailed', { node: failure.id, detail: failure.error })
         ) ?? []),
-        ...(pipResult?.errors ?? [])
+        ...(nodeResult?.unreportable.map((id) =>
+          i18n.t('snapshotRestore.nodeMissing', { node: id })
+        ) ?? []),
+        ...(pipResult?.errors ?? []),
+        pipResult?.revert ? describePackageRevert(pipResult.revert) : ''
       ].filter(Boolean)
       throw new Error(
         signal.aborted
-          ? 'Snapshot restore cancelled.'
-          : `Snapshot restore did not reach the target state.${failures.length > 0 ? ` ${failures.join('; ')}` : ''}`
+          ? i18n.t('snapshotRestore.cancelled')
+          : [i18n.t('snapshotRestore.incomplete'), ...failures].join('\n')
       )
     }
 
