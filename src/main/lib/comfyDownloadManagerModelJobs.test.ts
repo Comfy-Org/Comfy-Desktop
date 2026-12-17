@@ -351,6 +351,39 @@ describe('app model downloads', () => {
     await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
   })
 
+  it.each(['comfyui', 'template'] as const)(
+    'verifies a stalled %s download on wake when an app shares the job',
+    async (source) => {
+      const { isSecurePublicDownloadUrl } = await import('./downloadUrlPolicy')
+      const filename = uniqueName()
+      const opts = {
+        url: `https://models.example/${filename}`,
+        filename,
+        directory: 'embeddings',
+        validateUrl: isSecurePublicDownloadUrl
+      }
+      const before = transfers.length
+      const owner = await mod.startManagedModelJob({ ...opts, source })
+      await waitForTransfers(before + 1)
+      const app = await mod.startManagedModelJob({ ...opts, source: 'app' })
+      expect(app.id).toBe(owner.id)
+      const first = transfers[before]!
+      first.pause.mockReturnValue(false)
+      mod.suspendActiveModelDownloadsForSleep()
+      first.resolve(stall)
+      await flush()
+      expect(transfers).toHaveLength(before + 1)
+      await mod.resumeModelDownloadsAfterWake()
+      await waitForTransfers(before + 2)
+      const resumed = transfers[before + 1]!
+      expect(resumed.opts.retryAfterStall).toBe(true)
+      resumed.resolve(stall)
+      await flush()
+      expect(transfers).toHaveLength(before + 2)
+      await expect(app.completion).resolves.toMatchObject({ status: 'error' })
+    }
+  )
+
   it('keeps post-stall verification when Resume races stream shutdown', async () => {
     const { job, first } = await start()
     const before = transfers.length

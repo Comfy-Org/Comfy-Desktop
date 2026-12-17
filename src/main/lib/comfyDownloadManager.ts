@@ -1052,7 +1052,7 @@ async function runModelTransport(pending: PendingDownload, reason?: 'stall-retry
   const outcome = await transport.done
   if (outcome.outcome === 'error' && outcome.stalled) {
     const params = retryParamsById.get(pending.id)
-    if (params?.modelSource === 'app') params.verifyAfterStall = true
+    if (params) params.verifyAfterStall = true
   }
   if (pending.transport === transport) pending.transport = null
   if (gen !== pending.attemptGen) return
