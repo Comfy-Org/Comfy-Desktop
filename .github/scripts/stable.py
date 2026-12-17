@@ -100,14 +100,9 @@ def route():
 
 
 def report_rc_failure(pr):
-    failures = []
     if env.get("REAL_COMFY_RESULT") == "failure":
-        failures.append("Windows Real ComfyUI")
-    if env.get("LINUX_RESULT") == "failure":
-        failures.append(env.get("LINUX_STAGE") or "Linux AppImage checks")
-    if failures:
         url = f"https://github.com/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
-        message = f"{' and '.join(failures)} failed on the RC. Review the [test results]({url}) before merging this Stable PR."
+        message = f"Windows Real ComfyUI failed on the RC. Review the [test results]({url}) before merging this Stable PR."
         try:
             run("gh", "pr", "comment", str(pr), "--body", message)
         except subprocess.CalledProcessError:
