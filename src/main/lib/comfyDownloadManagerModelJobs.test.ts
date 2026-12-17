@@ -105,7 +105,8 @@ const revalidateStagedPair = vi.fn((finalPath: string) => {
   }
   return null
 })
-vi.mock('./modelDownloadStaging', () => ({
+vi.mock('./modelDownloadStaging', async (importOriginal) => ({
+  ...(await importOriginal<typeof ModelDownloadStagingModule>()),
   removeStagedArtifacts: (p: string) => removeStagedArtifacts(p),
   ensureStagedPlaceholder: (p: string, meta: unknown) => ensureStagedPlaceholder(p, meta),
   scanForStagedDownloads: (roots: string[]) => scanForStagedDownloads(roots),
@@ -156,6 +157,7 @@ import type * as ComfyDownloadManager from './comfyDownloadManager'
 import type * as InstallationsModule from '../installations'
 import type * as RegistryModule from '../host/registry'
 import type * as ModelDownloadPathsModule from './modelDownloadPaths'
+import type * as ModelDownloadStagingModule from './modelDownloadStaging'
 import { getModelsBaseDir } from './modelDownloadPaths'
 import { huggingFaceSession } from './huggingFaceSession'
 import { _registerExtraBroadcastTarget, _unregisterExtraBroadcastTarget } from './ipc/broadcast'

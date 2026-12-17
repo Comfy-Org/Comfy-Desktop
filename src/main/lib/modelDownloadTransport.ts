@@ -694,6 +694,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       }
       const durable = writeStagedMeta(metaPath, {
         version: 2,
+        restoreEmpty: true,
         jobId,
         url,
         expectedSize: expectedSize && expectedSize > 0 ? expectedSize : 0,
@@ -962,6 +963,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
 
         const meta: StagedDownloadMeta = {
           version: 2,
+          restoreEmpty: true,
           jobId,
           url,
           responseUrlSha256,
