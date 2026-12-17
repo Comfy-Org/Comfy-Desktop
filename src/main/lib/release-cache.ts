@@ -1,5 +1,6 @@
 import path from 'path'
 import fs from 'fs'
+import { t } from './i18n'
 import { dataDir } from './paths'
 import { writeFileSafe } from './safe-file'
 import { fetchLatestRelease, getLatestStableTag, truncateNotes } from './comfyui-releases'
@@ -170,7 +171,7 @@ export async function checkForUpdate(
     true
   )
   if (!entry) {
-    return { ok: false, message: 'Could not fetch releases from GitHub.' }
+    return { ok: false, message: t('errors.fetchReleases') }
   }
 
   const existing =

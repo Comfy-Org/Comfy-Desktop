@@ -544,7 +544,7 @@ export const comfybuilder: SourcePlugin = {
       return updateBuildVersion(installation, buildId, actionData, tools)
     }
 
-    return { ok: false, message: `Action "${actionId}" not yet implemented.` }
+    return { ok: false, message: t('errors.actionUnavailable', { action: actionId }) }
   }
 }
 

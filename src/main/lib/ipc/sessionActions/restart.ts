@@ -7,13 +7,12 @@ import {
   _onStop,
   _operationAborts,
   _runningSessions,
+  i18n,
   MSG_CANCELLED,
   stopRunning
 } from '../shared'
 import { handleLaunch, isLocalSource } from './launch'
 import type { ActionContext, ActionResult } from './types'
-
-const MSG_BUSY = 'Another operation is already running for this installation.'
 
 function isBusy(installationId: string): boolean {
   return (
@@ -33,7 +32,7 @@ function isLeftMarkedLaunching(installationId: string): boolean {
 
 export async function handleRestart(ctx: ActionContext): Promise<ActionResult> {
   const { installationId, inst } = ctx
-  if (isBusy(installationId)) return { ok: false, message: MSG_BUSY }
+  if (isBusy(installationId)) return { ok: false, message: i18n.t('chooser.busyActionGatedReason') }
   _markLaunching(installationId, inst.name, { restartsLocalBuild: isLocalSource(inst.sourceId) })
   const abort = new AbortController()
   _operationAborts.set(installationId, abort)

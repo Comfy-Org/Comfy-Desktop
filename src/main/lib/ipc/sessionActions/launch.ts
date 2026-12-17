@@ -1006,7 +1006,7 @@ export async function handleLaunch(ctx: ActionContext): Promise<ActionResult> {
   const sourceUnderMaintenance =
     _operationAborts.has(installationId) && !_hasActiveLaunch(installationId)
   if (_operationAborts.has(sessionId) || sourceUnderMaintenance) {
-    return { ok: false, message: 'Another operation is already running for this installation.' }
+    return { ok: false, message: i18n.t('chooser.busyActionGatedReason') }
   }
   const launch = _beginLaunch(sessionId, { local: isLocalSource(ctx.inst.sourceId) })
   const prefetchHold = { release: (): void => {} }

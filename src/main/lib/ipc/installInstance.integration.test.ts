@@ -786,7 +786,7 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
 
       expect(second?.ok).toBe(false)
       expect(second?.message, 'the busy build refused it').toContain(
-        'Another operation is already running'
+        'Wait for the current task on this build to finish.'
       )
     })
 

@@ -20,14 +20,6 @@ vi.mock('electron', () => ({
   nativeTheme: { on: vi.fn(), shouldUseDarkColors: false }
 }))
 
-vi.mock('../i18n', () => ({
-  t: (key: string) => key,
-  init: vi.fn(),
-  getMessages: () => ({}),
-  getLocale: () => 'en',
-  getAvailableLocales: () => []
-}))
-
 vi.mock('../../settings', () => ({
   get: vi.fn(() => undefined),
   set: vi.fn(async () => {}),
@@ -47,6 +39,7 @@ vi.mock('../../installations', () => ({
 }))
 
 import * as installations from '../../installations'
+import { init } from '../i18n'
 import { registerInstallationHandlers } from './registerInstallationHandlers'
 
 type UpdateHandler = (
@@ -90,9 +83,30 @@ async function saveFolderSwitches(sourceId: string): Promise<Record<string, unkn
 }
 
 beforeEach(() => {
+  init('en')
   vi.mocked(ipcMain.handle).mockClear()
   vi.mocked(installations.update).mockClear()
   registerInstallationHandlers()
+})
+
+it('translates a location refusal without losing the other build’s name or the recovery reason', async () => {
+  const other = { ...record('git'), name: 'Studio {2} · 渲染' }
+  vi.mocked(installations.list).mockResolvedValueOnce([other]).mockResolvedValueOnce([other])
+  const track = vi
+    .mocked(ipcMain.handle)
+    .mock.calls.find(([channel]) => channel === 'track-installation')![1]
+  const event = {} as Electron.IpcMainInvokeEvent
+  await expect(track(event, { installPath: other.installPath })).resolves.toEqual({
+    ok: false,
+    reason: 'location',
+    message: 'The folder is already used by “Studio {2} · 渲染”. Choose another folder.'
+  })
+  init('zh')
+  await expect(track(event, { installPath: other.installPath })).resolves.toEqual({
+    ok: false,
+    reason: 'location',
+    message: '“Studio {2} · 渲染”已在使用此文件夹。请选择其他文件夹。'
+  })
 })
 
 describe('saving the Folders tab switches', () => {

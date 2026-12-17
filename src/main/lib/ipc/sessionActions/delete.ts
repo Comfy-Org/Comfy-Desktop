@@ -17,12 +17,11 @@ import { holdAgentPrefetch } from '../../agentRequirementsLaunch'
 import { canDeleteFailedInstall, canTryInstallAgain } from '../../installRetryRecovery'
 import { ownsInstallFolder } from '../../failedInstallFolder'
 
-function failedInstallChanged(): ActionResult {
-  return {
-    ok: false,
-    message:
-      'Desktop could not verify this failed installation. Use Forget to keep its files and remove it from the list.'
-  }
+function refuseDelete(inst: ActionContext['inst'], reason: string): ActionResult {
+  const next = inst.adopted
+    ? i18n.t('errors.checkMigratedFolder')
+    : i18n.t('errors.keepBuildFiles', { forget: i18n.t('actions.untrack') })
+  return { ok: false, message: `${reason}\n\n${next}` }
 }
 
 function removeInstanceModelPathsYaml(installationId: string): void {
@@ -40,13 +39,13 @@ async function cleanupAdoptedLegacyDir(
   const venvDir = path.join(adoptedBaseDir, '.venv')
   if (fs.existsSync(venvDir)) {
     try {
-      sendProgress('delete', { percent: 0, status: 'Removing legacy venv…' })
+      sendProgress('delete', { percent: 0, status: i18n.t('progress.removingLegacyEnv') })
       await deleteDir(
         venvDir,
         (p) => {
           sendProgress('delete', {
             percent: p.percent,
-            status: formatDeleteStatus(p, 'Removing legacy venv…')
+            status: formatDeleteStatus(p, i18n.t('progress.removingLegacyEnv'))
           })
         },
         { signal }
@@ -68,10 +67,10 @@ export async function handleDelete(ctx: ActionContext): Promise<ActionResult> {
   const failedInstallPath = ctx.actionData?.failedInstallPath
   if (failedInstallPath !== undefined) {
     if (failedInstallPath !== inst.installPath || !ownsInstallFolder(inst.installPath, inst.id)) {
-      return failedInstallChanged()
+      return refuseDelete(inst, i18n.t('errors.failedInstallChanged'))
     }
   } else if (canTryInstallAgain(inst)) {
-    return failedInstallChanged()
+    return refuseDelete(inst, i18n.t('errors.failedInstallChanged'))
   }
   const adopted = inst.adopted === true
   const adoptedBaseDir = adopted ? (inst.adoptedBaseDir as string | undefined) : undefined
@@ -92,23 +91,13 @@ export async function handleDelete(ctx: ActionContext): Promise<ActionResult> {
   } catch {
     markerContent = null
   }
-  if (!markerContent) {
-    return {
-      ok: false,
-      message:
-        'Safety check failed: this directory was not created by Comfy Desktop. Use Forget to remove it from the list, then delete the files manually.'
-    }
-  }
+  if (!markerContent) return refuseDelete(inst, i18n.t('errors.markerMissing'))
   if (markerContent !== inst.id && markerContent !== 'tracked') {
-    return {
-      ok: false,
-      message:
-        'Safety check failed: the marker file does not match this installation. Use Forget instead.'
-    }
+    return refuseDelete(inst, i18n.t('errors.markerMismatch'))
   }
   const sender = event.sender
   const sendProgress = makeSendProgress(sender, installationId)
-  sendProgress('delete', { percent: 0, status: 'Counting files…' })
+  sendProgress('delete', { percent: 0, status: i18n.t('progress.countingFiles') })
 
   return withAbortableSessionAction(ctx, async (signal) => {
     const release = await holdAgentPrefetch(inst.installPath)
@@ -121,7 +110,7 @@ export async function handleDelete(ctx: ActionContext): Promise<ActionResult> {
           current.installPath !== failedInstallPath ||
           !canDeleteFailedInstall(current, all)
         ) {
-          return failedInstallChanged()
+          return refuseDelete(inst, i18n.t('errors.failedInstallChanged'))
         }
       }
       return await removeFiles(signal, markerContent)

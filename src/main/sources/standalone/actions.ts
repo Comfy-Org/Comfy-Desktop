@@ -889,7 +889,7 @@ export async function handleAction(
 
   if (actionId === 'switch-channel') {
     const targetChannel = actionData?.channel as string | undefined
-    if (!targetChannel) return { ok: false, message: 'No channel specified.' }
+    if (!targetChannel) return { ok: false, message: t('errors.selectChannel') }
     await update({ updateChannel: targetChannel })
     return { ok: true, navigate: 'detail' }
   }
@@ -938,7 +938,7 @@ export async function handleAction(
     return handleMigrateFrom(installation, actionData, { update, sendProgress, sendOutput, signal })
   }
 
-  return { ok: false, message: `Action "${actionId}" not yet implemented.` }
+  return { ok: false, message: t('errors.actionUnavailable', { action: actionId }) }
 }
 
 async function handleUpdateComfyUI(

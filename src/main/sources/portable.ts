@@ -348,7 +348,7 @@ export const portable: SourcePlugin = {
   ): Promise<ActionResult> {
     if (actionId === 'switch-channel') {
       const targetChannel = actionData?.channel as string | undefined
-      if (!targetChannel) return { ok: false, message: 'No channel specified.' }
+      if (!targetChannel) return { ok: false, message: t('errors.selectChannel') }
       await update({ updateChannel: targetChannel })
       return { ok: true, navigate: 'detail' }
     }
@@ -483,7 +483,7 @@ export const portable: SourcePlugin = {
       return { ok: true, navigate: 'detail' }
     }
 
-    return { ok: false, message: `Action "${actionId}" not yet implemented.` }
+    return { ok: false, message: t('errors.actionUnavailable', { action: actionId }) }
   },
 
   async getFieldOptions(

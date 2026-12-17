@@ -139,7 +139,12 @@ export function validateLegacyVenvDefault(
           return
         }
         if (stdout.toString().trim() !== 'ok') {
-          resolve({ ok: false, message: `unexpected stdout: ${stdout.toString().slice(0, 200)}` })
+          resolve({
+            ok: false,
+            message: i18n.t('desktop.adoptPythonOutput', {
+              output: stdout.toString().slice(0, 200)
+            })
+          })
           return
         }
         resolve({ ok: true })
@@ -167,7 +172,10 @@ export async function cloneSourceFromGitDefault(
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const cloneResult = await gitClone(url, dest, sendOutput, signal)
   if (cloneResult.exitCode !== 0) {
-    return { ok: false, message: cloneResult.stderr.slice(0, 1000) || 'clone failed' }
+    return {
+      ok: false,
+      message: cloneResult.stderr.slice(0, 1000) || i18n.t('desktop.adoptCloneFailed')
+    }
   }
   return { ok: true }
 }

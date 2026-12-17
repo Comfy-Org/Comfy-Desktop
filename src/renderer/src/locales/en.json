@@ -131,7 +131,23 @@
     "nvidiaDriverTooOldUpdateOrSwitch": "Your NVIDIA driver is too old for this PyTorch. Update the driver to {version} or newer, or switch PyTorch to {series} in the Update tab.",
     "missingBuild": "Desktop couldn’t find this build. Select it again from the build list.",
     "fileDialogUnavailable": "Desktop couldn’t open the file dialog. Reopen the window and try again.",
-    "directoryInUse": "The folder is already used by “{name}”. Choose another folder."
+    "directoryInUse": "The folder is already used by “{name}”. Choose another folder.",
+    "actionUnavailable": "This build doesn’t support “{action}”. Choose another action.",
+    "selectChannel": "Select an update channel.",
+    "folderWrite": "Desktop couldn’t write to this folder. Check its permissions or choose another folder.\n\n{detail}",
+    "fetchReleases": "Desktop couldn’t get releases from GitHub. Check your connection and try again.",
+    "failedInstallChanged": "Desktop couldn’t verify the failed installation. No files were deleted.",
+    "releaseSelections": "Select a release and a variant, then enter a name for the new build.",
+    "missingInstallPath": "Desktop has no folder on record for this build. Check its location in your file manager.",
+    "markerMismatch": "The folder’s marker doesn’t match this build. The files stayed in place.",
+    "markerMissing": "Desktop couldn’t verify that it created this folder. The files stayed in place.",
+    "folderMissing": "This folder doesn’t exist. Select an existing folder.",
+    "folderRemoving": "This folder is being removed. Choose another folder.",
+    "cannotInstallSource": "Desktop can’t install from this source. Choose another source.",
+    "buildFolderInUse": "The folder is already used by “{name}”. Enter a different build name.",
+    "keepBuildFiles": "Use {forget} to remove the build from the list and keep its files.",
+    "checkMigratedFolder": "Check the folder of the migrated build before trying again.",
+    "migrationFailed": "Desktop couldn’t migrate this build. Check the logs before trying again."
   },
   "newInstall": {
     "legacyGpuCpu": "{model} isn't supported for GPU acceleration, so the CPU build is recommended.",
@@ -226,8 +242,7 @@
     "unsupportedVersion": "Unsupported snapshot version: {version}. Choose another file.",
     "emptyExport": "File contains no snapshots. Choose another file.",
     "invalidEntry": "Invalid snapshot at index {index}. Choose another file.",
-    "inconsistentVersion": "Invalid snapshot at index {index}: snapshot version exceeds envelope version. Choose another file.",
-    "folderInUse": "The folder is already used by “{name}”. Enter a different build name."
+    "inconsistentVersion": "Invalid snapshot at index {index}: snapshot version exceeds envelope version. Choose another file."
   },
   "performanceTest": {
     "invalidImage": "Invalid or oversized PNG. Retry export.",
@@ -270,5 +285,14 @@
       "deploymentMissing": "This deployment no longer exists.",
       "cloudStatus": "Comfy Cloud couldn’t complete this request (HTTP {status}). Check the deployment in Builds before trying again."
     }
+  },
+  "desktop": {
+    "adoptCloneFailed": "Git couldn’t download the ComfyUI source. Check your connection and try again.",
+    "adoptPythonOutput": "Python returned unexpected output when checking PyTorch.\n\n{output}"
+  },
+  "progress": {
+    "countingFiles": "Counting files…",
+    "removingLegacyEnv": "Removing the old Python environment…",
+    "fileOperation": "{action} {current} / {total} · {elapsed} elapsed · {eta} remaining"
   }
 }

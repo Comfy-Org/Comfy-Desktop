@@ -87,7 +87,7 @@ export function registerSessionHandlers(): void {
     ) => {
       recordIpcInvocation('run-action', { installationId, actionId, actionData })
       const maybeInst = await installations.get(installationId)
-      if (!maybeInst) return { ok: false, message: 'Installation not found.' }
+      if (!maybeInst) return { ok: false, message: i18n.t('errors.missingBuild') }
       const inst = maybeInst
       if (REQUIRES_STOPPED.has(actionId) && hasRunningSessionForInstallation(installationId)) {
         return { ok: false, message: i18n.t('errors.stopRequired'), running: true }

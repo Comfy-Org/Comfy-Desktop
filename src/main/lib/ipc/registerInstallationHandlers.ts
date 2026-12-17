@@ -229,26 +229,26 @@ export function registerInstallationHandlers(): void {
     if (duplicate) {
       return {
         ok: false,
-        message: `That directory is already used by "${duplicate.name}".`,
+        message: i18n.t('errors.directoryInUse', { name: duplicate.name }),
         reason: 'location'
       }
     }
     if (isBeingDiscarded(data.installPath)) {
       return {
         ok: false,
-        message: 'This folder is being removed. Choose a different folder.',
+        message: i18n.t('errors.folderRemoving'),
         reason: 'location'
       }
     }
     if (!fs.existsSync(data.installPath as string)) {
-      return { ok: false, message: 'That directory does not exist.', reason: 'location' }
+      return { ok: false, message: i18n.t('errors.folderMissing'), reason: 'location' }
     }
     try {
       fs.writeFileSync(path.join(data.installPath as string, MARKER_FILE), 'tracked')
     } catch (err) {
       return {
         ok: false,
-        message: `Cannot write to directory: ${(err as Error).message}`,
+        message: i18n.t('errors.folderWrite', { detail: (err as Error).message }),
         reason: 'location'
       }
     }
@@ -297,12 +297,12 @@ export function registerInstallationHandlers(): void {
     installationId: string
   ): Promise<InstallResult> {
     const inst = await installations.get(installationId)
-    if (!inst) return { ok: false, message: 'Installation not found.' }
+    if (!inst) return { ok: false, message: i18n.t('errors.missingBuild') }
     if (!canTryInstallAgain(inst)) {
       return { ok: false, message: i18n.t('errors.retryInstallUnavailable') }
     }
     if (_operationAborts.has(installationId)) {
-      return { ok: false, message: 'Another operation is already running for this installation.' }
+      return { ok: false, message: i18n.t('chooser.busyActionGatedReason') }
     }
     const retry = new AbortController()
     _operationAborts.set(installationId, retry)
@@ -354,11 +354,11 @@ export function registerInstallationHandlers(): void {
     { express, retry }: { express?: boolean; retry?: AbortController } = {}
   ): Promise<InstallResult> {
     const inst = await installations.get(installationId)
-    if (!inst) return { ok: false, message: 'Installation not found.' }
+    if (!inst) return { ok: false, message: i18n.t('errors.missingBuild') }
     const source = sourceMap[inst.sourceId]
     if (!source) return { ok: false, message: i18n.t('errors.unknownSource') }
     if (!retry && _operationAborts.has(installationId)) {
-      return { ok: false, message: 'Another operation is already running for this installation.' }
+      return { ok: false, message: i18n.t('chooser.busyActionGatedReason') }
     }
     const sender = _event.sender
 
@@ -482,7 +482,7 @@ export function registerInstallationHandlers(): void {
           await installations.update(installationId, { status: 'partial-delete' })
           const deleteAbort = new AbortController()
           _operationAborts.set(installationId, deleteAbort)
-          sendProgress('delete', { percent: 0, status: 'Counting files…' })
+          sendProgress('delete', { percent: 0, status: i18n.t('progress.countingFiles') })
           try {
             await deleteDir(
               inst.installPath,
@@ -553,7 +553,7 @@ export function registerInstallationHandlers(): void {
     }
 
     await installations.update(installationId, { status: 'failed' })
-    return { ok: false, message: 'This source does not support installation.' }
+    return { ok: false, message: i18n.t('errors.cannotInstallSource') }
   }
 
   ipcMain.handle('get-list-actions', async (_event, installationId: string) => {
@@ -570,7 +570,7 @@ export function registerInstallationHandlers(): void {
     'update-installation',
     async (_event, installationId: string, data: Record<string, unknown>) => {
       const inst = await installations.get(installationId)
-      if (!inst) return { ok: false, message: 'Installation not found.' }
+      if (!inst) return { ok: false, message: i18n.t('errors.missingBuild') }
       const source = sourceMap[inst.sourceId]
       if (!source) return { ok: false, message: i18n.t('errors.unknownSource') }
       const sections = source.getDetailSections(inst)
@@ -680,7 +680,7 @@ export function registerInstallationHandlers(): void {
       installationId: string
     ): Promise<{ args: ComfyArgDef[]; error?: string } | null> => {
       const inst = await installations.get(installationId)
-      if (!inst) return { args: [], error: 'Installation not found' }
+      if (!inst) return { args: [], error: i18n.t('errors.missingBuild') }
       const source = sourceMap[inst.sourceId]
       if (!source) return { args: [], error: `Unknown source: ${inst.sourceId}` }
       const launchCmd = source.getLaunchCommand(inst)

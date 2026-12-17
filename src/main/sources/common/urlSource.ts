@@ -226,7 +226,7 @@ export function createUrlSource(config: UrlSourceConfig): SourcePlugin {
       _actionData: Record<string, unknown> | undefined,
       _tools: ActionTools
     ): Promise<ActionResult> {
-      return { ok: false, message: `Action "${actionId}" not yet implemented.` }
+      return { ok: false, message: t('errors.actionUnavailable', { action: actionId }) }
     }
   }
 }

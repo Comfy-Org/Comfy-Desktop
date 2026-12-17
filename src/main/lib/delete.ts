@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { t } from './i18n'
 import { formatTime } from './util'
 
 const TRANSIENT_DELETE_ERRORS = new Set(['ENOTEMPTY', 'EBUSY', 'EPERM', 'EACCES'])
@@ -200,8 +201,11 @@ export async function deleteDir(
   })
 }
 
-export function formatDeleteStatus(p: DeleteProgress, prefix = 'Deleting…'): string {
+export function formatDeleteStatus(
+  p: DeleteProgress,
+  action = t('instancePicker.progressDeleting')
+): string {
   const elapsed = formatTime(p.elapsedSecs)
   const eta = p.etaSecs >= 0 ? formatTime(p.etaSecs) : '—'
-  return `${prefix} ${p.deleted} / ${p.total} items  ·  ${elapsed} elapsed  ·  ${eta} remaining`
+  return t('progress.fileOperation', { action, current: p.deleted, total: p.total, elapsed, eta })
 }
