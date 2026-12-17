@@ -251,6 +251,22 @@ The videos land in `test-results/videos/` at 1280x800. Playwright writes one `.w
 
 Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
+**Scheduled releases and packaged QA**
+
+Set these Desktop Actions variables to opt in. Leave them unset for manual releases.
+
+| Variable               | Example            | Effect                                                                               |
+| ---------------------- | ------------------ | ------------------------------------------------------------------------------------ |
+| `DESKTOP_RELEASE_PLAN` | `2026-12-21=1.4.0` | On Mondays at 17:15 UTC, request preparation only on the matching UTC date.          |
+| `DESKTOP_QA_REVIEWERS` | `login1,login2`    | GitHub logins allowed to sign off on the packaged candidate.                         |
+| `DESKTOP_AUTO_PUBLISH` | `true`             | Release the exact Stable build to ToDesktop after GitHub Latest and QA verification. |
+
+For [the 1.4.0 example](docs/desktop-release.png), preparation starts around 9:15 AM Pacific on December 21. GitHub can delay scheduled runs. Review the renderer source and Desktop pin as below. If the schedule misses the date, inspect the preparation runs before dispatching manually.
+
+After the RC build and both test gates pass, the bot opens a Stable PR linking the candidate. QA installs the linked RC, tests it, reviews the public notes and approves the current PR head. Request changes to hold promotion. A hotfix needs a new RC and approval on its own PR. Close superseded PRs. The bot waits up to 40 minutes for green CI and a clean merge. The review dispatches a separate merge run on main so it can finish before GitHub checks mergeability. Re-run the merge job if CI takes longer. A changed base blocks promotion.
+
+The squash merge starts a separate Stable build. Automatic distribution requires an app already authorized for [ToDesktop CLI releases](https://www.todesktop.com/electron/docs/libraries/cli). Confirm this with the app owner before enabling publication. Automatic promotion requires a PR number and a passing real-ComfyUI gate on the first build workflow attempt. Any rerun of that workflow skips automatic promotion, including **Re-run failed jobs**. If ToDesktop returns 1,600 builds, automatic publication stops because older releases could be missing. Check the full release history before publishing manually. For a failed handoff, inspect the branch, GitHub release and ToDesktop history before recovering manually. If the Stable branch exists without a PR, open it with the bot or recover manually. Never publish a different build based on build order.
+
 **Prepare a new release**
 
 Preparation requires a stable `X.Y.Z` version in `package.json` on `main`. If `main` contains an RC, preparation stops before requesting a renderer. Choose a target newer than the stable version.

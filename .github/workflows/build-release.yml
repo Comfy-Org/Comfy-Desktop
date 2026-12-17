@@ -609,7 +609,7 @@ jobs:
           marker="<!-- todesktop-build-comment -->"
           {
             printf '%s\n' "${marker}"
-            printf '### %s ToDesktop build for `%s`\n\n' "${icon}" "${tag}"
+            printf '### %s ToDesktop build for %s\n\n' "${icon}" "${tag}"
             printf '**Status:** %s  \n' "${BUILD_STATUS}"
             printf '**Linux AppImage smoke gate:** %s  \n' "${SMOKE_RESULT}"
             printf '**Build page:** %s\n\n' "${build_url}"
@@ -630,3 +630,49 @@ jobs:
             jq -Rs '{body: .}' comment.md | gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${pr}/comments" --input - >/dev/null
             echo "Posted build comment on PR #${pr}."
           fi
+
+  promote:
+    needs: [release, real-comfy, build]
+    if: >-
+      success() && needs.real-comfy.result == 'success' &&
+      github.event_name == 'workflow_dispatch' && inputs.pr_number != '' &&
+      vars.DESKTOP_QA_REVIEWERS != '' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: desktop-stable-promotion
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        if: contains(github.ref_name, '-rc.')
+        id: bot
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          token: ${{ steps.bot.outputs.token || github.token }}
+          persist-credentials: ${{ contains(github.ref_name, '-rc.') }}
+      - name: Open Stable for packaged QA
+        if: contains(github.ref_name, '-rc.')
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: python3 .github/scripts/stable.py propose
+      - name: Install ToDesktop CLI
+        if: "!contains(github.ref_name, '-') && vars.DESKTOP_AUTO_PUBLISH == 'true'"
+        run: npm install --location=global @todesktop/cli@1.28.1
+      - name: Release the verified Stable build
+        if: "!contains(github.ref_name, '-') && vars.DESKTOP_AUTO_PUBLISH == 'true'"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TODESKTOP_EMAIL: ${{ secrets.TODESKTOP_EMAIL }}
+          TODESKTOP_ACCESS_TOKEN: ${{ secrets.TODESKTOP_ACCESS_TOKEN }}
+          QA_REVIEWERS: ${{ vars.DESKTOP_QA_REVIEWERS }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          BUILD_ID: ${{ needs.build.outputs.build_id }}
+        run: python3 .github/scripts/stable.py distribute
