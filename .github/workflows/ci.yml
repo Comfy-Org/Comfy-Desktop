@@ -27,7 +27,7 @@ jobs:
           - name: Typecheck
             command: pnpm run typecheck && pnpm run bridge-types:check
           - name: Test
-            command: pnpm run test
+            command: pnpm run test --reporter=default --reporter=github-actions --reporter=junit --outputFile.junit=.vitest/junit/junit.xml
             needs_browser: true
 
     steps:
@@ -77,6 +77,28 @@ jobs:
 
       - name: Run ${{ matrix.name }}
         run: ${{ matrix.command }}
+
+      - name: Check Datadog upload is configured
+        id: datadog
+        if: ${{ matrix.name == 'Test' && !cancelled() }}
+        env:
+          DATADOG_API_KEY: ${{ secrets.DATADOG_API_KEY }}
+        shell: bash
+        run: echo "enabled=$([ -n "$DATADOG_API_KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload test results to Datadog
+        if: ${{ matrix.name == 'Test' && !cancelled() && steps.datadog.outputs.enabled == 'true' && hashFiles('.vitest/junit/junit.xml') != '' }}
+        continue-on-error: true
+        uses: DataDog/junit-upload-github-action@d7f44d0bc4cf89ec72b30a424d7cf710fecacc1f # v4.2.0
+        with:
+          api_key: ${{ secrets.DATADOG_API_KEY }}
+          site: us5.datadoghq.com
+          files: .vitest/junit/junit.xml
+          auto-discovery: 'false'
+          service: comfy-desktop-vitest
+          tags: os:linux
+          datadog-ci-version: v5.29.0
+          env: ci
 
   python-git-helpers:
     name: Test (Python git helpers)
@@ -206,6 +228,8 @@ jobs:
             os: windows-latest
           - platform: linux
             os: ubuntu-latest
+    env:
+      PLAYWRIGHT_JUNIT_OUTPUT_FILE: playwright-junit/${{ matrix.platform }}-shard-${{ matrix.shard }}.xml
 
     steps:
       - name: Checkout
@@ -237,6 +261,28 @@ jobs:
       - name: Run E2E (${{ matrix.platform }} ${{ matrix.shard }}/3)
         run: ${{ format('{0}pnpm run test:e2e:{1} --shard={2}/3', matrix.platform == 'linux' && 'xvfb-run --auto-servernum ' || '', matrix.platform, matrix.shard) }}
 
+      - name: Check Datadog upload is configured
+        id: datadog
+        if: ${{ !cancelled() }}
+        env:
+          DATADOG_API_KEY: ${{ secrets.DATADOG_API_KEY }}
+        shell: bash
+        run: echo "enabled=$([ -n "$DATADOG_API_KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload test results to Datadog
+        if: ${{ !cancelled() && steps.datadog.outputs.enabled == 'true' && hashFiles(env.PLAYWRIGHT_JUNIT_OUTPUT_FILE) != '' }}
+        continue-on-error: true
+        uses: DataDog/junit-upload-github-action@d7f44d0bc4cf89ec72b30a424d7cf710fecacc1f # v4.2.0
+        with:
+          api_key: ${{ secrets.DATADOG_API_KEY }}
+          site: us5.datadoghq.com
+          files: ${{ env.PLAYWRIGHT_JUNIT_OUTPUT_FILE }}
+          auto-discovery: 'false'
+          service: comfy-desktop-playwright-${{ matrix.platform }}
+          tags: os:${{ matrix.platform }},shard:${{ matrix.shard }}
+          datadog-ci-version: v5.29.0
+          env: ci
+
       - name: Upload Playwright failure artifacts
         if: failure()
         uses: actions/upload-artifact@v7
@@ -261,6 +307,8 @@ jobs:
             os: windows-latest
           - platform: linux
             os: ubuntu-latest
+    env:
+      PLAYWRIGHT_JUNIT_OUTPUT_FILE: playwright-junit/dev-server-${{ matrix.platform }}.xml
 
     steps:
       - name: Checkout
@@ -283,6 +331,28 @@ jobs:
 
       - name: Run E2E against the renderer dev server
         run: ${{ matrix.platform == 'linux' && 'xvfb-run --auto-servernum ' || '' }}pnpm run test:e2e:dev-server
+
+      - name: Check Datadog upload is configured
+        id: datadog
+        if: ${{ !cancelled() }}
+        env:
+          DATADOG_API_KEY: ${{ secrets.DATADOG_API_KEY }}
+        shell: bash
+        run: echo "enabled=$([ -n "$DATADOG_API_KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload test results to Datadog
+        if: ${{ !cancelled() && steps.datadog.outputs.enabled == 'true' && hashFiles(env.PLAYWRIGHT_JUNIT_OUTPUT_FILE) != '' }}
+        continue-on-error: true
+        uses: DataDog/junit-upload-github-action@d7f44d0bc4cf89ec72b30a424d7cf710fecacc1f # v4.2.0
+        with:
+          api_key: ${{ secrets.DATADOG_API_KEY }}
+          site: us5.datadoghq.com
+          files: ${{ env.PLAYWRIGHT_JUNIT_OUTPUT_FILE }}
+          auto-discovery: 'false'
+          service: comfy-desktop-playwright-dev-server
+          tags: os:${{ matrix.platform }}
+          datadog-ci-version: v5.29.0
+          env: ci
 
       - name: Upload Playwright failure artifacts
         if: failure()
