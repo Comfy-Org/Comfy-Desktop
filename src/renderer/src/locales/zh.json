@@ -221,7 +221,9 @@
     "external": "这不是 Comfy 的地址。",
     "description": "来自 {source} 的草稿应用",
     "badge": "草稿",
-    "badgeDescription": "尚未发布。来自 {source}。"
+    "badgeDescription": "尚未发布。来自 {source}。",
+    "devCopyStopped": "Comfy Desktop 开发版未运行",
+    "startDevCopy": "请在以下文件夹中执行 pnpm run dev，然后重新打开草稿链接。\n\n{path}"
   },
   "snapshots": {
     "noneToExport": "没有可导出的快照。请启动构建以创建快照。",

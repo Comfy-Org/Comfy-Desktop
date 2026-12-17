@@ -1,6 +1,6 @@
 import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { app } from 'electron'
-import type { BrowserWindow, WebContents } from 'electron'
+import type { BrowserWindow, MessageBoxOptions, WebContents } from 'electron'
 
 import type {
   DraftAppPasteAnswer,
@@ -105,6 +105,15 @@ function refusalFor(link: DraftLink | null, account: SignedInAccount | null): Dr
 
 function isOtherPerson(account: SignedInAccount | null): boolean {
   return account !== null && !isStaffAccount(account)
+}
+
+export function devCopyNotRunningPrompt(path: string): MessageBoxOptions {
+  return {
+    type: 'info',
+    buttons: [t('modal.ok')],
+    message: t('draftApp.devCopyStopped'),
+    detail: t('draftApp.startDevCopy', { path })
+  }
 }
 
 export function draftQuestion(link: DraftLink, title: string): { title: string; message: string } {

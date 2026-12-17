@@ -46,6 +46,7 @@ import {
   DRAFT_OPENED_EVENT,
   DRAFT_REFUSED_EVENT,
   canPasteDrafts,
+  devCopyNotRunningPrompt,
   draftsStillAllowed,
   isDraftStillAllowed,
   openDraftLink,
@@ -102,6 +103,23 @@ beforeEach(() => {
   mocks.isPanelSender.mockReturnValue(true)
   _resetForTest()
 })
+
+it.each([
+  ['en', 'The development copy of Comfy Desktop isn’t running', 'open the draft link again', 'OK'],
+  ['zh', 'Comfy Desktop 开发版未运行', '重新打开草稿链接', '确定']
+])(
+  'preserves the command and checkout path before the development server starts in %s',
+  (locale, message, retry, ok) => {
+    init(locale)
+    const path = '/Users/test/桌面/{folder} $&/Comfy Desktop'
+    const prompt = devCopyNotRunningPrompt(path)
+    expect(prompt.message).toBe(message)
+    expect(prompt.buttons).toEqual([ok])
+    expect(prompt.detail).toContain('pnpm run dev')
+    expect(prompt.detail).toContain(retry)
+    expect(prompt.detail).toContain(path)
+  }
+)
 
 describe('drafts in Simplified Chinese', () => {
   beforeEach(() => init('zh'))
