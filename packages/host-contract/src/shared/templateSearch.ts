@@ -244,6 +244,7 @@ export interface TemplateSearchQueryOptions {
   filterMode?: TemplateSearchFilterMode
   surface?: TemplateSearchSurface
   partnersShown?: boolean
+  browseDefault?: boolean
 }
 
 export interface OpenTemplateOptions {

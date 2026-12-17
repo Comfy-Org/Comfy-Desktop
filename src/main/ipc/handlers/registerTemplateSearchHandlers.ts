@@ -83,6 +83,9 @@ function parseQueryOptionsArg(raw: unknown): TemplateSearchQueryOptions | string
   if (typeof rec.partnersShown === 'boolean') {
     out.partnersShown = rec.partnersShown
   }
+  if (rec.browseDefault === true) {
+    out.browseDefault = true
+  }
   return out
 }
 
@@ -161,10 +164,13 @@ export function registerTemplateSearchHandlers({
   ipcMain.handle(
     'template-search:search',
     async (_event, value: unknown, rawOptions: unknown): Promise<TemplateSearchResponse> => {
-      const query = queryFrom(value)
-      if (!query) return { kind: 'failed' }
+      const options = parseQueryOptionsArg(rawOptions)
+      const browseDefault =
+        typeof options === 'object' && options !== null && options.browseDefault === true
+      const query = browseDefault ? '' : queryFrom(value)
+      if (query === null) return { kind: 'failed' }
       try {
-        return await search.search(query, parseQueryOptionsArg(rawOptions))
+        return await search.search(query, options)
       } catch (err) {
         console.warn('[template-search] search failed:', (err as Error).message)
         return { kind: 'failed' }

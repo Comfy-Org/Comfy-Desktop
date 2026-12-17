@@ -1099,4 +1099,111 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     expect(compatHit?.requiresUpdate).toBeUndefined()
     expect(compatHit?.worksOffline).toBe(true)
   })
+
+  it('invokes sidecar browse_default only in semantic mode and returns unavailable with zero sidecar spawns in lexical/off modes', async () => {
+    const starterWf = makeWorkflow({
+      id: 'wf-starter-t2i',
+      templateName: 'image_z_image_turbo',
+      title: 'Z-Image Turbo',
+      description: 'Fast local text-to-image.'
+    })
+    let mode: 'off' | 'lexical' | 'semantic' = 'off'
+    let capturedWire: Record<string, unknown> | null = null
+    const sidecarSearch = vi.fn(
+      async (
+        buildReq: (ready: {
+          port: number
+          token: string
+          catalogSnapshotId: string | null
+          bundleVersion: string | null
+          partner: boolean
+        }) => unknown
+      ) => {
+        capturedWire = buildReq({
+          port: 0,
+          token: '',
+          catalogSnapshotId: 'snap-starter',
+          bundleVersion: 'ste-w3-v2',
+          partner: true
+        }) as Record<string, unknown>
+        return {
+          kind: 'answer' as const,
+          body: {
+            answer: 'templates',
+            matched_region: 'default_starter_slate',
+            results: [
+              {
+                id: 'image_z_image_turbo',
+                resource_uid: starterWf.id,
+                template_name: starterWf.templateName,
+                fit: 1.0,
+                works_offline: true
+              }
+            ]
+          },
+          bundleVersion: 'ste-w3-v2',
+          snapshotId: 'snap-starter',
+          partnerSwitch: true,
+          roundTripMs: 2,
+          coldStart: false
+        }
+      }
+    )
+
+    const search = createDesktopSearch({
+      process: {
+        search: sidecarSearch,
+        availability: async () => ({
+          kind: 'ready',
+          snapshotId: 'snap-starter',
+          modelVersion: 'ste-w3-v2'
+        })
+      },
+      isLocalInstallation: () => true,
+      terminalEnvOf: () => null,
+      isFlagEnabled: async () => mode === 'semantic',
+      getSearchMode: async () => mode,
+      partnersOn: () => true,
+      catalog: {
+        getLocale: () => 'en',
+        loadWorkflows: async () => ({ workflows: [starterWf], snapshotId: 'snap-starter' }),
+        loadApps: async () => [],
+        loadHostEnv: async () => SIGNED_OUT_8GB_ENV
+      }
+    })
+
+    const offRes = await search.search('', { browseDefault: true })
+    expect(offRes).toEqual({ kind: 'unavailable', availability: { kind: 'off' } })
+    expect(sidecarSearch).not.toHaveBeenCalled()
+
+    mode = 'lexical'
+    const lexRes = await search.search('', { browseDefault: true })
+    expect(lexRes).toEqual({ kind: 'unavailable', availability: { kind: 'off' } })
+    expect(sidecarSearch).not.toHaveBeenCalled()
+
+    mode = 'semantic'
+    const semRes = await search.search('', {
+      browseDefault: true,
+      filterMode: 'all',
+      surface: 'desktop_home'
+    })
+    expect(sidecarSearch).toHaveBeenCalledOnce()
+    expect(capturedWire).toMatchObject({
+      query: '',
+      browse_default: true,
+      partner_enabled: true,
+      filter_mode: 'all'
+    })
+    expect(semRes.kind).toBe('result')
+    if (semRes.kind === 'result') {
+      expect(semRes.result.matchedRegion).toBe('default_starter_slate')
+      expect(semRes.result.results).toHaveLength(1)
+      const hit = semRes.result.results[0]
+      expect(hit && isWorkflowSearchHit(hit)).toBe(true)
+      if (hit && isWorkflowSearchHit(hit)) {
+        expect(hit.id).toBe('image_z_image_turbo')
+        expect(hit.worksOffline).toBe(true)
+      }
+    }
+  })
 })

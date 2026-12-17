@@ -74,13 +74,15 @@ function normalizeQueryOptions(
   filterMode: TemplateSearchFilterMode
   surface: TemplateSearchSurface
   partnersShown: boolean
+  browseDefault: boolean
 } {
   if (typeof raw === 'string' || raw === null || raw === undefined) {
     return {
       installationId: typeof raw === 'string' && raw ? raw : null,
       filterMode: 'all',
       surface: 'desktop_home',
-      partnersShown: defaultPartnersShown
+      partnersShown: defaultPartnersShown,
+      browseDefault: false
     }
   }
   const filterMode: TemplateSearchFilterMode =
@@ -92,7 +94,8 @@ function normalizeQueryOptions(
       typeof raw.installationId === 'string' && raw.installationId ? raw.installationId : null,
     filterMode,
     surface,
-    partnersShown: raw.partnersShown ?? defaultPartnersShown
+    partnersShown: raw.partnersShown ?? defaultPartnersShown,
+    browseDefault: raw.browseDefault === true
   }
 }
 
@@ -265,6 +268,12 @@ export function createDesktopSearch({
     }
 
     if (searchMode === 'lexical') {
+      if (opts.browseDefault) {
+        return {
+          kind: 'unavailable',
+          availability: { kind: 'off' }
+        }
+      }
       const result = runLexicalFallbackSearch({
         query,
         workflows: workflowPayload.workflows,
@@ -294,13 +303,14 @@ export function createDesktopSearch({
     const sidecarOutcome = await process
       .search((ready) =>
         searchRequest({
-          query,
+          query: opts.browseDefault ? '' : query,
           hostEnv,
           buildTemplates,
           comfyuiVersion,
           filterMode: opts.filterMode,
           surface: opts.surface,
-          partnersOff: partnersOff && ready.partner
+          partnersOff: partnersOff && ready.partner,
+          browseDefault: opts.browseDefault
         })
       )
       .catch(async (): Promise<Awaited<ReturnType<SearchProcess['search']>>> => ({
@@ -309,6 +319,12 @@ export function createDesktopSearch({
       }))
 
     if (sidecarOutcome.kind === 'unavailable') {
+      if (opts.browseDefault) {
+        return {
+          kind: 'unavailable',
+          availability: sidecarOutcome.availability
+        }
+      }
       const degradedReason = fallbackReasonOf(sidecarOutcome.availability)
       const fallbackAvailability: TemplateSearchAvailability =
         sidecarOutcome.availability.kind === 'downloading'
@@ -362,6 +378,12 @@ export function createDesktopSearch({
       }
     })
     if (!parsed) {
+      if (opts.browseDefault) {
+        return {
+          kind: 'unavailable',
+          availability: { kind: 'unavailable', reason: 'failed' }
+        }
+      }
       const fallbackResult = runLexicalFallbackSearch({
         query,
         workflows: workflowPayload.workflows,

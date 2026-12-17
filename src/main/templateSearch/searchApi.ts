@@ -74,6 +74,7 @@ export interface SearchRequestParams {
   filterMode?: TemplateSearchFilterMode
   surface?: TemplateSearchSurface
   partnersOff?: boolean
+  browseDefault?: boolean
 }
 
 function wireSurfaceFor(surface: TemplateSearchSurface | undefined): string {
@@ -107,7 +108,8 @@ export function searchRequest({
   comfyuiVersion,
   filterMode = 'all',
   surface = 'desktop_home',
-  partnersOff = false
+  partnersOff = false,
+  browseDefault = false
 }: SearchRequestParams): object {
   const readyIdsList = collectReadyIds(readyIds, buildTemplates)
   const trimmedVersion = typeof comfyuiVersion === 'string' ? comfyuiVersion.trim() : ''
@@ -122,7 +124,9 @@ export function searchRequest({
     filter_mode: filterMode,
     hf_authenticated: hostEnv.hfAuthenticated,
     cloud_signed_in: hostEnv.cloudSignedIn,
+    partner_enabled: !partnersOff,
     hardware,
+    ...(browseDefault ? { browse_default: true } : {}),
     ...(readyIdsList.length > 0 ? { ready_ids: readyIdsList } : {}),
     ...(buildTemplates?.templatesDir ? { templates: { dir: buildTemplates.templatesDir } } : {}),
     ...(buildTemplates?.models ? { models: buildTemplates.models } : {}),
