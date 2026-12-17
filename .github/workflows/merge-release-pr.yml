@@ -1,6 +1,11 @@
 name: Merge generated Desktop release PR
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/merge-release-pr.yml
+      - .github/scripts/merge-release-pr.py
+      - scripts/test-merge-release-pr.py
   workflow_call:
     inputs:
       number:
@@ -33,25 +38,43 @@ permissions:
   pull-requests: read
 
 jobs:
-  merge:
-    if: github.ref == 'refs/heads/main'
+  verify-review:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-merge-release-pr.py
+
+  merge:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.base == 'main'
+    runs-on: ubuntu-latest
+    environment: desktop-reviewer
+    timeout-minutes: 45
+    steps: &merge-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
-      - uses: actions/create-github-app-token@v3
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         id: bot
         with:
           app-id: ${{ vars.APP_ID }}
           private-key: ${{ secrets.bot_key }}
           permission-contents: write
           permission-pull-requests: write
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        if: inputs.base == 'main' && vars.DESKTOP_REVIEWER_APP_ID != ''
+        id: reviewer
+        with:
+          app-id: ${{ vars.DESKTOP_REVIEWER_APP_ID }}
+          private-key: ${{ secrets.DESKTOP_REVIEWER_PRIVATE_KEY }}
+          permission-pull-requests: write
       - name: Verify and merge the generated PR
         env:
           GH_TOKEN: ${{ github.token }}
+          REVIEW_TOKEN: ${{ steps.reviewer.outputs.token }}
           MERGE_TOKEN: ${{ steps.bot.outputs.token }}
           PR: ${{ inputs.number }}
           BASE: ${{ inputs.base }}
@@ -61,3 +84,12 @@ jobs:
           VERSION: ${{ inputs.version }}
           NOTES: ${{ inputs.notes }}
         run: python3 .github/scripts/merge-release-pr.py
+
+  merge-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && startsWith(inputs.base, 'release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: desktop-release-write-${{ inputs.base }}
+      queue: max
+    steps: *merge-steps

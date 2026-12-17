@@ -21,6 +21,7 @@ import {
 import DownloadThumbnail from './DownloadThumbnail.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
 import { fileLabel, modalSubtitle, statusKindClass } from './downloadFormatters'
+import { orderedDownloads } from './downloadOrder'
 import { revealInFolderKey } from '@renderer/composables/usePlatform'
 import type {
   PopupDownloadAction,
@@ -63,11 +64,7 @@ function isTerminal(status: DownloadEntry['status']): boolean {
   return TERMINAL.has(status)
 }
 
-const ordered = computed<DownloadEntry[]>(() =>
-  [...props.state.active, ...props.state.recent].sort(
-    (a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)
-  )
-)
+const ordered = computed(() => orderedDownloads(props.state))
 const finished = computed(() => ordered.value.filter((d) => isTerminal(d.status)))
 const activeCount = computed(() => ordered.value.filter((d) => !isTerminal(d.status)).length)
 const completedCount = computed(() => finished.value.filter((d) => d.status === 'completed').length)

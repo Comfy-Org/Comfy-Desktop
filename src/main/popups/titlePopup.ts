@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { ipcMain, shell, dialog, BrowserWindow } from 'electron'
 import type { WebContentsView } from 'electron'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
@@ -420,7 +421,8 @@ function ensurePopupBackdrop(parent: BrowserWindow): PopupBackdropEntry {
     webPreferences: {
       contextIsolation: false,
       nodeIntegration: true,
-      sandbox: false
+      sandbox: false,
+      focusOnNavigation: false
     }
   })
   view.setBackgroundColor('#00000000')
@@ -728,6 +730,7 @@ function ensureTitlePopup(parent: BrowserWindow): TitlePopupEntry {
     onDestroyed: () => {
       const cur = titlePopupsByParent.get(parent.id)
       if (cur && cur.view === view) {
+        view.hide()
         titlePopupsByParent.delete(parent.id)
       }
       titlePopupsByWebContents.delete(view.popupWebContentsId)
@@ -1389,7 +1392,7 @@ export function activateTitlePopupMenuItem(
   id: string,
   bindings: TitlePopupHostBindings
 ): void {
-  mainTelemetry.emit('comfy.platform.title_menu.item_clicked', {
+  mainTelemetry.emit(EVENTS.TITLE_MENU.ITEM_CLICKED, {
     item_id: id,
     menu_kind: entry.kind,
     parent_entry_id: entry.parentEntryId

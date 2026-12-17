@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -96,6 +97,7 @@ async function seedStagedPair(job: SeededJob): Promise<void> {
       version: 2,
       jobId: `lc-e2e-${job.file}`,
       url: server.urlFor(job.file),
+      responseUrlSha256: createHash('sha256').update(server.urlFor(job.file)).digest('hex'),
       expectedSize: job.totalSize,
       etag: ETAG,
       lastModified: LAST_MODIFIED,

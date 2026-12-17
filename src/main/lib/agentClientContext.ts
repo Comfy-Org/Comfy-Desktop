@@ -1,4 +1,5 @@
 import type { GpuTier } from '@comfyorg/desktop-host-contract/src/shared/gpuTier'
+import { isVirtualGpu } from './gpu'
 import { deriveAppChannel } from './telemetry'
 
 export const AGENT_CLIENT_ENV_VARS = [
@@ -37,16 +38,16 @@ export async function hardwareWithin(waitMs: number): Promise<ProbedHardware> {
   }
 }
 
-async function gpuTierWithin(): Promise<GpuTier | undefined> {
-  const tier = (await hardwareWithin(MAX_GPU_TIER_WAIT_MS))?.['gpu_tier']
-  return typeof tier === 'string' && tier ? (tier as GpuTier) : undefined
-}
-
-export async function agentClientContext(
+export async function launchContext(
   telemetryGranted: boolean,
   appVersion: string
-): Promise<AgentClientContext | undefined> {
+): Promise<{ agent: AgentClientContext; systemGpuModel?: string } | undefined> {
   if (!telemetryGranted) return undefined
-  const gpuTier = await gpuTierWithin()
-  return { channel: deriveAppChannel(appVersion), ...(gpuTier ? { gpuTier } : {}) }
+  const hardware = await hardwareWithin(MAX_GPU_TIER_WAIT_MS)
+  const tier = hardware?.['gpu_tier']
+  const model = hardware?.['gpu_model']
+  const agent: AgentClientContext = { channel: deriveAppChannel(appVersion) }
+  if (typeof tier === 'string' && tier) agent.gpuTier = tier as GpuTier
+  if (typeof model !== 'string' || !model || isVirtualGpu(model)) return { agent }
+  return { agent, systemGpuModel: model }
 }

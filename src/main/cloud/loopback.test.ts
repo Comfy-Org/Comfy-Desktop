@@ -1,5 +1,6 @@
 import http from 'node:http'
-import { afterEach, describe, expect, it } from 'vitest'
+import { init } from '../lib/i18n'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { startLoopbackListener, type LoopbackListener } from './loopback'
 import { SignInFailure } from './signInFailure'
 
@@ -28,7 +29,26 @@ const drain = (): Promise<void> => new Promise((r) => setImmediate(r))
 
 describe('loopback listener', () => {
   let listener: LoopbackListener | undefined
+  beforeEach(() => init('en'))
   afterEach(() => listener?.close())
+
+  it('uses the current Desktop language for invalid, successful and failed callbacks', async () => {
+    listener = await startLoopbackListener({ expectedState: 'st', timeoutMs: 5000 })
+    init('zh')
+    const invalid = await get(`${listener.redirectUri}?state=wrong&code=x`)
+    expect(invalid.body).toContain('<html lang="zh">')
+    expect(invalid.body).toContain('登录响应无效')
+    const success = await get(`${listener.redirectUri}?state=st&code=real`)
+    expect(success.body).toContain('授权完成')
+    expect(success.body).toContain('此页面由 Comfy Desktop 在本机提供。')
+    expect(await listener.waitForCode()).toEqual({ code: 'real' })
+
+    listener = await startLoopbackListener({ expectedState: 'st', timeoutMs: 5000 })
+    const error = await get(`${listener.redirectUri}?state=st&error=access_denied`)
+    expect(error.body).toContain('未能登录')
+    expect(error.body).toContain('请返回 Comfy Desktop 重新登录。')
+    await expect(listener.waitForCode()).rejects.toMatchObject({ reason: 'cancelled' })
+  })
 
   it('resolves the code on a matching-state callback', async () => {
     listener = await startLoopbackListener({ expectedState: 'st', timeoutMs: 5000 })

@@ -1,6 +1,12 @@
 name: ToDesktop Build & Release
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/build-release.yml
+      - .github/workflows/release-from-pr-label.yml
+      - .github/scripts/stable.py
+      - scripts/test-stable.py
   workflow_dispatch:
     inputs:
       pr_number:
@@ -26,6 +32,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-promotion:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-stable.py
+      - name: Check repository permission lookup with the workflow token
+        if: github.event.pull_request.user.type == 'User'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOGIN: ${{ github.event.pull_request.user.login }}
+        run: gh api "repos/$GITHUB_REPOSITORY/collaborators/$LOGIN/permission" | jq -e '.permission != null' >/dev/null
+
   build:
     if: >
       startsWith(github.ref, 'refs/tags/v') &&
@@ -93,7 +116,6 @@ jobs:
       - name: Build app
         env:
           VITE_DATADOG_RUM_VERSION: ${{ steps.datadog.outputs.release_version }}
-          COMFY_DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY: ${{ vars.COMFY_DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY }}
           MAIN_VITE_ALGOLIA_APP_ID: ${{ secrets.ALGOLIA_APP_ID }}
           MAIN_VITE_ALGOLIA_API_KEY: ${{ secrets.ALGOLIA_API_KEY }}
         run: pnpm run build
@@ -452,6 +474,23 @@ jobs:
             Comfy-Desktop-linux-x64.AppImage \
             "${expected_version}"
 
+      - name: Prepare the RC AppImage for telemetry
+        if: contains(github.ref_name, '-rc.')
+        id: prepare
+        uses: ./.github/actions/prepare-telemetry
+        with:
+          appimage: Comfy-Desktop-linux-x64.AppImage
+
+      - name: Verify RC telemetry in staging PostHog
+        if: contains(github.ref_name, '-rc.')
+        timeout-minutes: 12
+        env:
+          DESKTOP_EXECUTABLE: ${{ steps.prepare.outputs.executable }}
+          COMFYUI_SMOKE_DIR: ${{ steps.prepare.outputs.comfyui }}
+          POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+          POSTHOG_STAGING_PROJECT_ID: ${{ vars.POSTHOG_STAGING_PROJECT_ID }}
+        run: xvfb-run -a pnpm run test:telemetry:live
+
   real-comfy:
     if: >
       startsWith(github.ref, 'refs/tags/v') &&
@@ -473,8 +512,25 @@ jobs:
       (needs.real-comfy.result == 'success' || (inputs.skip_real_comfy && needs.real-comfy.result == 'skipped'))
     runs-on: ubuntu-latest
     name: Publish Release
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: read
 
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: "!contains(github.ref_name, '-')"
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Recheck the prepared Stable release before publishing Latest
+        if: "!contains(github.ref_name, '-')"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          SKIP_REAL_COMFY: ${{ inputs.skip_real_comfy }}
+        run: python3 .github/scripts/stable.py release
+
       - name: Create GitHub Release (gh CLI)
         shell: bash
         env:
@@ -592,7 +648,7 @@ jobs:
           marker="<!-- todesktop-build-comment -->"
           {
             printf '%s\n' "${marker}"
-            printf '### %s ToDesktop build for `%s`\n\n' "${icon}" "${tag}"
+            printf '### %s ToDesktop build for %s\n\n' "${icon}" "${tag}"
             printf '**Status:** %s  \n' "${BUILD_STATUS}"
             printf '**Linux AppImage smoke gate:** %s  \n' "${SMOKE_RESULT}"
             printf '**Build page:** %s\n\n' "${build_url}"
@@ -613,3 +669,60 @@ jobs:
             jq -Rs '{body: .}' comment.md | gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${pr}/comments" --input - >/dev/null
             echo "Posted build comment on PR #${pr}."
           fi
+
+  promote:
+    needs: [release, real-comfy, build]
+    if: >-
+      success() && needs.real-comfy.result == 'success' &&
+      github.event_name == 'workflow_dispatch' && inputs.pr_number != '' &&
+      (contains(github.ref_name, '-rc.') || vars.DESKTOP_AUTO_PUBLISH == 'true') && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    name: Check promotion after GitHub publication
+    concurrency:
+      group: ${{ contains(github.ref_name, '-rc.') && format('desktop-stable-proposal-{0}', github.ref_name) || 'desktop-stable-promotion' }}
+      queue: max
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    env:
+      PR_NUMBER: ${{ inputs.pr_number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select promotion path
+        id: promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          route=$(python3 .github/scripts/stable.py route)
+          echo "route=$route" >> "$GITHUB_OUTPUT"
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        if: steps.promotion.outputs.route == 'propose'
+        id: bot
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open the Stable version PR
+        if: steps.promotion.outputs.route == 'propose'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+        run: |
+          gh auth setup-git
+          python3 .github/scripts/stable.py propose
+      - name: Install ToDesktop CLI
+        if: steps.promotion.outputs.route == 'distribute' && vars.DESKTOP_AUTO_PUBLISH == 'true'
+        run: npm install --location=global @todesktop/cli@1.28.1
+      - name: Release the verified Stable build
+        if: steps.promotion.outputs.route == 'distribute' && vars.DESKTOP_AUTO_PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TODESKTOP_EMAIL: ${{ secrets.TODESKTOP_EMAIL }}
+          TODESKTOP_ACCESS_TOKEN: ${{ secrets.TODESKTOP_ACCESS_TOKEN }}
+          BUILD_ID: ${{ needs.build.outputs.build_id }}
+        run: python3 .github/scripts/stable.py distribute

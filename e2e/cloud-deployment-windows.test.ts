@@ -47,7 +47,6 @@ let web: FakeCloudWeb
 let ctx: AppContext | null = null
 let userDataDir: string
 let stopBrowser: () => Promise<void> = async () => {}
-let inheritedBuilderUrl: string | undefined
 
 function app(): ElectronApplication {
   if (!ctx) throw new Error('app is not running')
@@ -272,19 +271,9 @@ function expectWithinCloudLimits(): void {
 
 test.setTimeout(180_000)
 
-test.beforeAll(() => {
-  inheritedBuilderUrl = process.env['COMFY_BUILDER_BASE_URL']
-})
-
-test.afterAll(() => {
-  if (inheritedBuilderUrl === undefined) delete process.env['COMFY_BUILDER_BASE_URL']
-  else process.env['COMFY_BUILDER_BASE_URL'] = inheritedBuilderUrl
-})
-
 test.beforeEach(async () => {
   web = new FakeCloudWeb()
   await web.start()
-  process.env['COMFY_BUILDER_BASE_URL'] = web.api.url
   userDataDir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'comfy-deployment-windows-')))
 })
 

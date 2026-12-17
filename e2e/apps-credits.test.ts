@@ -20,9 +20,7 @@ test('Video Generator retries the same inputs after adding credits @macos', asyn
   let funded = false
   const result = await readFile(path.join(root, '../e2e/assets/plain_video.mp4'))
   const cloud = new FakeCloud(async (req, res, { pathname }) => {
-    if (pathname === '/v1/deployments') {
-      reply(res, 200, { deployments: [] })
-    } else if (pathname === '/api/billing/balance') {
+    if (pathname === '/api/billing/balance') {
       reply(res, 200, { balance: 0 })
     } else if (pathname === '/apps/apps.json') {
       reply(res, 200, [
@@ -85,12 +83,7 @@ test('Video Generator retries the same inputs after adding credits @macos', asyn
       {
         invisibleWindows: true,
         opsFlags: { 'apps-row': true },
-        extraEnv: {
-          COMFY_APPS_URL: cloud.url + '/apps/',
-          COMFY_CLOUD_ISSUER: cloud.url,
-          COMFY_BUILDER_BASE_URL: cloud.url,
-          COMFY_DEPLOY_BASE_URL: cloud.url
-        },
+        extraEnv: { ...cloud.electronEnv(), COMFY_APPS_URL: cloud.url + '/apps/' },
         settings: { firstUseCompleted: true, telemetryEnabled: false }
       },
       { stayOnHome: true }

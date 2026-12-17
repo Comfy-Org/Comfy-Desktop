@@ -14,6 +14,7 @@ const INJECTED_PAGE_SCRIPT_TESTS = [
   'src/main/lib/comfyTerminalContentScript.test.ts',
   'src/main/lib/comfyRunGateScript.test.ts',
   'src/main/auth/cloudViewSession/pageScripts.test.ts',
+  'src/main/auth/signInPages.test.ts',
   'src/preload/appRunWatcher.test.ts',
   'e2e/support/clickAim.test.ts'
 ]
@@ -47,6 +48,7 @@ export default defineConfig({
             'src/preload/**/*.test.ts',
             'packages/host-contract/src/shared/**/*.test.ts',
             'scripts/eslint/**/*.test.ts',
+            'e2e/support/electronHarness.test.ts',
             'e2e/support/isolatedElectron.test.ts',
             'e2e/support/videoRecording.test.ts',
             'e2e/support/appShutdown.test.ts',

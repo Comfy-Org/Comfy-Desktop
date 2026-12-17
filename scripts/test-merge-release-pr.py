@@ -63,6 +63,42 @@ class DeliveryTest(unittest.TestCase):
                                                      "--subject", "chore: bump version to 1.4.0-rc.2",
                                                      "--body", "Desktop-RC-Notes-v1\n\nPublic notes"])
 
+    def test_approve_only_generated_main_pin_after_ci(self):
+        merge = self.guard["merge"]
+        head = "bot/prepare/release/1.4.0"
+        pr = dict(self.pr, baseRefName="main", headRefName=head, labels=[], reviewDecision="REVIEW_REQUIRED",
+                  mergeStateStatus="BLOCKED", files=[{"path": name} for name in
+                  ("package.json", "pnpm-lock.yaml", ".github/desktop-releases/1.4.0.json")])
+        ci = {"workflow_runs": [{"status": "completed", "conclusion": "success"}]}
+        approved = dict(pr, reviewDecision="APPROVED", mergeStateStatus="CLEAN")
+        with patch.dict(os.environ, BASE="main", HEAD=head, NOTES="", VERSION="0.2.0",
+                        REVIEW_TOKEN="review", MERGE_TOKEN="merge"), patch("time.sleep"), \
+                patch("subprocess.run") as call, patch.dict(merge.__globals__, gh=unittest.mock.Mock()) as scope:
+            gh = scope["gh"]
+            for bad in [dict(pr, isCrossRepository=True), dict(pr, headRefOid="other"),
+                        dict(pr, baseRefOid="other"), dict(pr, files=pr["files"] + [{"path": "extra"}]),
+                        dict(pr, author={"login": "human"})]:
+                gh.side_effect = [ci, bad]
+                with self.assertRaises(ValueError):
+                    merge()
+            gh.side_effect = [{"workflow_runs": [{"status": "completed", "conclusion": "failure"}]}]
+            with self.assertRaises(ValueError):
+                merge()
+            call.assert_not_called()
+            gh.side_effect = [ci, pr]
+            call.side_effect = PermissionError
+            with self.assertRaises(PermissionError):
+                merge()
+            call.reset_mock(side_effect=True)
+            gh.side_effect = [ci, dict(pr, latestReviews=[{"state": "CHANGES_REQUESTED"}]), ci, pr, ci, pr, ci, approved]
+            merge()
+            review, queue = call.call_args_list
+            self.assertEqual(review.kwargs["env"]["GH_TOKEN"], "review")
+            self.assertIn("commit_id=" + self.env["HEAD_SHA"], review.args[0])
+            self.assertIn("event=APPROVE", review.args[0])
+            self.assertEqual(queue.kwargs["env"]["GH_TOKEN"], "merge")
+            self.assertEqual(queue.args[0][-2:], ["--match-head-commit", self.env["HEAD_SHA"]])
+
     def test_pin_scope_and_review(self):
         branch = "bot/prepare/release/1.4.0"
         with patch.dict(os.environ, NOTES="", HEAD=branch, BASE="main", VERSION="0.2.0"):

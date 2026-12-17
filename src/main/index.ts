@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import './lib/uninstallCleanupEntry'
 import {
   app,
@@ -142,10 +143,10 @@ import { initExperiments } from './lib/experiments'
 import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
-import { runningAppCount, runningApps } from './apps/appPageView'
+import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
 import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
-import { DRAFT_LINK_SCHEME, findDraftLink } from './apps/draftApps'
+import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
 import {
   DEV_SERVER_START_DATA,
@@ -160,7 +161,6 @@ import { runningPortOf } from './apps/localBuild'
 import { startWithDesktopAndOpen } from './apps/autoStartOpen'
 import { opensInDesktopWindow, stopBuildsRunningForAppsOnly } from './apps/localComfy'
 import { initWorkspaceMintSwitchFlag } from './lib/workspaceMintSwitchFlag'
-import { initManagedBuildsFlag } from './lib/managedBuildsFlag'
 import { flushVault } from './cloud/tokenStore'
 import { getCloudSession } from './devplatform/session'
 import { initStaffFlagTargeting } from './lib/staffFlagTargeting'
@@ -222,6 +222,7 @@ import {
 } from './host/detach'
 import { closeBuildWindow } from './host/closeBuildWindow'
 import {
+  refreshModelListsIn,
   setCloudDeploymentWindowOpener,
   type CloudDeploymentWindowRequest
 } from './apps/openInComfy'
@@ -1285,11 +1286,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
 
     void initWorkspaceMintSwitchFlag({ distinctId: installationId })
 
-    void initManagedBuildsFlag({ distinctId: installationId })
-
     getCloudSession().resumeRevocations()
 
-    mainTelemetry.capture('comfy.platform.app.language_resolved', {
+    mainTelemetry.capture(EVENTS.APP.LANGUAGE_RESOLVED, {
       os_locale: app.getLocale(),
       selected_language: (settings.get('language') as string | undefined) || null,
       effective_language: i18n.getLocale()
@@ -1330,7 +1329,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     const recordBuildOpen = (installationId: string, route: BuildOpenRoute): void => {
       recordIpcInvocation('open-build', { installationId, route: route.kind })
       if (route.kind === 'start-from' || route.kind === 'start-from-home') {
-        mainTelemetry.emit('comfy.platform.instance.opened_new_window', {
+        mainTelemetry.emit(EVENTS.INSTANCE.OPENED_NEW_WINDOW, {
           to_installation_id: installationId,
           method: 'picker'
         })
@@ -1451,7 +1450,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
           }
 
           const opStartMs = Date.now()
-          mainTelemetry.capture('comfy.platform.action.invoked', {
+          mainTelemetry.capture(EVENTS.ACTION.INVOKED, {
             action_id: actionId,
             installation_id: installationId,
             source: 'picker'
@@ -1460,7 +1459,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
             opResult: 'success' | 'failed' | 'cancelled_user',
             errorMessage?: string | null
           ): void => {
-            mainTelemetry.emit('comfy.platform.op.result', {
+            mainTelemetry.emit(EVENTS.OP.RESULT, {
               installation_id: installationId,
               action_id: actionId,
               source: 'picker',
@@ -1790,8 +1789,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       onComfyRestarted,
       onModelFolderRelaunch,
       onLocaleChanged: () => {
+        if (hasDrafts()) tellPanelsTheListChanged()
         updateTrayMenu()
-        if (process.platform === 'darwin') installTranslatedAppMenu()
+        installTranslatedAppMenu()
       },
       onThemeChanged: applyChooserHostThemeToAll
     })
@@ -1801,6 +1801,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     updater.register()
     updater.onUpdateStateChanged(_broadcastAppUpdateStateToTitleBars)
     downloadEvents.on('tray-state-changed', _broadcastDownloadsToTitleBars)
+    downloadEvents.on('app-model-retry-completed', (installationId: string) => {
+      void refreshModelListsIn(installationId).catch(() => false)
+    })
     const updateSplash = updater.hasPendingStartupUpdate() ? showUpdateInstallSplash() : undefined
     let updateInstallQuitStarted = false
     const onUpdateInstallQuit = (): void => {

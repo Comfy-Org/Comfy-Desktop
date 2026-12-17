@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import { init } from '../../lib/i18n'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BRIDGE_PORT, startBridgeServer } from './server'
 
@@ -7,6 +8,8 @@ vi.mock('electron', () => ({
 }))
 
 describe('startBridgeServer', () => {
+  beforeEach(() => init('en'))
+
   it('serves a 204 for /favicon.ico', async () => {
     const handle = await startBridgeServer({ env: 'prod', providerId: 'google.com', port: 0 })
     try {
@@ -61,8 +64,7 @@ describe('startBridgeServer', () => {
       expect(res.status).toBe(200)
       const body = await res.text()
       expect(body).toContain('firebase-app.js')
-      expect(body).toContain('Continue with')
-      expect(body).toContain('"GitHub"')
+      expect(body).toContain('Continue with GitHub')
     } finally {
       handle.close()
     }

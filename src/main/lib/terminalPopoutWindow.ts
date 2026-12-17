@@ -3,6 +3,8 @@ import type { WebContents } from 'electron'
 import path from 'path'
 import { readFileSync } from 'fs'
 import { createRequire } from 'module'
+import { getLocale, t } from './i18n'
+import { escapeHtml, jsonForScript } from './webPage'
 import { COMFY_BG } from './theme'
 import { standaloneWindowStyles } from './standaloneStyles'
 import * as installations from '../installations'
@@ -26,7 +28,7 @@ function buildPopoutScript(): string {
     const css = readPackageFile('@xterm/xterm/css/xterm.css')
 
     cachedScript =
-      `(function () {\n` +
+      `(function (copy) {\n` +
       `'use strict';\n` +
       `if (typeof window === 'undefined' || !window.__comfyDesktopTerminal) return;\n` +
       `if (window.__comfyDesktopTerminalPopoutMounted) return;\n` +
@@ -43,9 +45,10 @@ function buildPopoutScript(): string {
       `if (!s) { s = document.createElement('style'); s.id = '__comfyDesktopXtermCssPopout'; s.textContent = ${JSON.stringify(css)}; (document.head || document.documentElement).appendChild(s); }\n` +
       `})();\n` +
       POPOUT_MAIN_JS +
-      `})();\n`
+      `})`
   }
-  return cachedScript
+  const copy = { ended: t('terminalWindow.ended'), restart: t('actions.restart') }
+  return `${cachedScript}(${jsonForScript(copy)});`
 }
 
 const POPOUT_MAIN_JS = `
@@ -62,9 +65,9 @@ root.appendChild(host);
 var banner = document.createElement('div');
 banner.className = 'absolute inset-x-0 bottom-0 hidden items-center justify-between gap-[12px] bg-[#262626] px-[12px] py-[8px] text-[13px] text-[#e5e5e5]';
 var bannerText = document.createElement('span');
-bannerText.textContent = 'This terminal session ended.';
+bannerText.textContent = copy.ended;
 var restartBtn = document.createElement('button');
-restartBtn.textContent = 'Restart';
+restartBtn.textContent = copy.restart;
 restartBtn.className = 'cursor-pointer rounded-[6px] border-0 border-none border-current bg-[#3b82f6] px-[12px] py-[4px] text-[12px] text-white';
 banner.appendChild(bannerText);
 banner.appendChild(restartBtn);
@@ -162,12 +165,15 @@ export async function openTerminalPopout(installationId: string): Promise<void> 
     return
   }
 
-  let label = 'Comfy Terminal'
+  let name: string | undefined
   try {
-    const inst = await installations.get(installationId)
-    if (inst?.name) label = `Comfy Terminal · ${inst.name}`
+    name = (await installations.get(installationId))?.name
   } catch {}
 
+  const title = t('terminalWindow.title')
+  const label = name ? `${title} · ${name}` : title
+
+  const script = buildPopoutScript()
   const win = new BrowserWindow({
     width: 800,
     height: 480,
@@ -189,14 +195,14 @@ export async function openTerminalPopout(installationId: string): Promise<void> 
   })
 
   const html =
-    `<!DOCTYPE html><html class="m-0 h-full bg-[var(--terminal-window-background)] p-0" style="--terminal-window-background:${COMFY_BG}"><head><meta charset="utf-8"><title>Comfy Terminal</title>` +
+    `<!DOCTYPE html><html lang="${escapeHtml(getLocale())}" class="m-0 h-full bg-[var(--terminal-window-background)] p-0" style="--terminal-window-background:${COMFY_BG}"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title>` +
     `<style>${standaloneWindowStyles}</style>` +
     `</head><body class="m-0 h-full bg-[var(--terminal-window-background)] p-0"></body></html>`
   void win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
 
   win.webContents.once('did-finish-load', () => {
     win.setTitle(label)
-    void win.webContents.executeJavaScript(buildPopoutScript()).catch(() => {})
+    void win.webContents.executeJavaScript(script).catch(() => {})
   })
 }
 

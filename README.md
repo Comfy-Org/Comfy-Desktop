@@ -176,6 +176,60 @@ The replacement clicks Assets in the sidebar and checks the navigation events.
 These rules follow the frontend's [testing principles](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/guidance/testing-principles.md)
 and [Playwright guidance](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/guidance/playwright.md#when-to-use-pageevaluate).
 
+### Check packaged telemetry in staging
+
+Run this opt-in smoke test on Linux with a trusted Desktop build. It sends real
+events from disposable, opted-in profiles. It needs a staging PostHog project
+in the US region with “staging” in its name. Provide `POSTHOG_STAGING_PROJECT_ID`
+and `POSTHOG_PERSONAL_API_KEY` through your secret manager. The runner needs
+permission to read that project and query events. It passes the project's
+ingestion token to Desktop and removes the personal key from the app environment.
+Before launching, the runner checks the SHA-256 fingerprint of the staging
+project ID and ingestion token. When that token rotates, verify the project
+independently and update `stagingProjectFingerprint` in
+[`isolatedElectron.ts`](e2e/support/isolatedElectron.ts) using the UTF-8 string
+`<project ID>:<ingestion token>` without a trailing newline. Never commit the token.
+The smoke profile uses staging service URLs and blocks external Chromium
+hostnames, including Datadog RUM. The main process sends events to staging
+PostHog through the Node SDK.
+
+```bash
+pnpm run build:unpack
+export DESKTOP_EXECUTABLE="$PWD/dist/linux-unpacked/comfyui-desktop-2"
+export COMFYUI_SMOKE_DIR=/absolute/path/to/disposable/ComfyUI
+xvfb-run -a pnpm run test:telemetry:live
+```
+
+Adjust the executable path for your architecture. Use a separate ComfyUI Git
+checkout with its dependencies and frontend installed in `.venv`. The test
+launches it on CPU and runs EmptyImage → PreviewImage without model weights.
+It can write to that checkout. To run only setup and navigation, pass
+`--grep-invert "local CPU"` to the test command.
+
+The suite checks first use and installer cancellation, sidebar and Settings
+navigation, and local startup through a completed prompt and shutdown. Each
+test looks up its own anonymous ID in staging, waits for two matching reads,
+and prints the event names and UUIDs. Allow several minutes for ingestion.
+When adding a critical event, exercise its control and add the exact wire name,
+expected count and distinguishing properties in [the live tests](e2e/telemetry.live.ts).
+
+The [nightly workflow](.github/workflows/telemetry-nightly.yml) packages `main`
+at 09:47 UTC and retries each failed journey once. A failed scheduled run alerts
+`#epd-desktop`. A manual run on `main` uses the same tests without posting to Slack.
+Pull requests that change the telemetry harness or workflows check packaging,
+CPU startup, test discovery and rejection of missing credentials without querying
+PostHog.
+
+The [release workflow](.github/workflows/build-release.yml) runs the same tests
+on the verified ToDesktop Linux x64 AppImage for `vX.Y.Z-rc.N` tags. A failure
+blocks GitHub Release publication even when `skip_real_comfy` is set. Stable tags
+keep their existing checks.
+
+Before enabling these checks, set the Actions variable `POSTHOG_STAGING_PROJECT_ID`
+and secret `POSTHOG_PERSONAL_API_KEY` using a dedicated account restricted to
+the staging project. The existing `SLACK_BOT_TOKEN` is used only in the alert job.
+Missing staging configuration fails the live test.
+
 ### Run tests
 
 ```bash
@@ -199,24 +253,30 @@ Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
 **Prepare a new release**
 
-Preparation requires a stable `X.Y.Z` version in `package.json` on `main`. If `main` contains an RC, preparation stops before requesting a renderer. Choose a target newer than the stable version.
+[Desktop 1.4.0 flow](docs/desktop-direct.png)
 
-[Update shell-ui dependency](../../actions/workflows/update-shell-ui.yml) runs only on manual dispatch. Merge or close any open `bot/update-shell-ui` PR before preparation. Avoid manual updates until the release branch exists.
+1. From `main`, run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) with `1.4.0`. Use a stable version higher than the one on main. Leave the release branch uncreated. Close or merge any pending manual Shell UI dependency update first.
+2. Compatibility checks and package verification run automatically. Desktop creates `release/1.4.0` with the exact Shell UI version, lockfile integrity and original run ID in `.github/desktop-releases/1.4.0.json`. Desktop main keeps its pin. The bot opens the RC version PR and merges it after CI. No reviewer app or engineering approval PR is required.
+3. After the packaged RC passes checks, the bot opens a Stable version PR against `release/1.4.0`. QA tests the linked `1.4.0-rc.1` and can share feedback in Slack or review the PR on GitHub. Formal QA approval is optional.
+4. A Desktop repository **admin** checks the release notes, waits for green CI and squash-merges the current Stable PR. Follow the branch rules. Where they allow it, zero formal reviews are sufficient. Merge directly so GitHub records the admin as the merger. This starts promotion automatically.
 
-1. Run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) from `main` with the target version, for example `1.4.0`. This requests a renderer for the selected Desktop commit. Leave the release branch uncreated.
-2. Review and merge the renderer approval PR. Compatibility checks and npm publication must succeed before the bot opens a shell-ui pin PR against Desktop `main`.
-3. Review the pin, lockfile and `.github/desktop-releases/1.4.0.json`. Once checks and required approvals pass, the bot queues the PR. Merging it creates `release/1.4.0` at the merged commit and requests the `1.4.0-rc.1` version PR, even if `main` still reports `1.2.5`.
-4. The bot checks the generated RC notes and version, waits for CI and merges the RC PR to start the build. QA validates the packaged candidate. The DRI decides whether to request stable promotion on that branch.
+Before tagging, the workflow checks the merger's admin permission, the tagged RC parent, the bot PR, the version-only change, the tested commit and the release branch tip. Stable builds and runs the smoke and real-ComfyUI tests. The workflow checks the merge again before publishing GitHub Latest. No QA list or separate promotion dispatch is needed.
 
-If the RC request fails after branch creation, rerun the failed `cut` job in the **Prepare Desktop release** run triggered by the push to `main`. It reuses the branch only if it still points to the pin commit. A new manual run rejects an existing branch. If the branch has advanced, inspect the current version and open PRs before proceeding. Leave `prepared_sha` empty for manual Version Bump runs.
+ToDesktop distribution stays separate. Leave `DESKTOP_AUTO_PUBLISH` unset for manual distribution. Set it to `true` only with [ToDesktop CLI release authorization](https://www.todesktop.com/electron/docs/libraries/cli). The workflow verifies the exact build ID, admin merge and GitHub Latest before distribution.
+
+**Recovery**
+
+Check the preparation run, current release branch, tags, package and open PRs before retrying. Rerun the original failed job with unchanged inputs. The callback can reuse an identical branch tip and will never replace a different one. Later merges on main stay out of the release. If the selected commit is no longer on main, investigate before retrying. A new preparation rejects an existing branch. The automatic Stable PR requires the RC PR number and passing real-ComfyUI tests on the first build attempt. If the Stable branch was pushed but opening its PR failed, a fresh build dispatch on the same RC tag with the original PR number can recover it after all gates pass. It reuses only the exact version change and stops on closed or unexpected PRs. Investigate any failed gate or emergency skip before manual recovery.
+
+The admin check runs **after** GitHub accepts the merge. A non-admin merge can advance the branch but stops promotion. Do not retry it as an admin or create the tag by hand. Inspect the branch and tags, then prepare a fresh tagged RC and have an admin merge its new Stable PR. If a permission lookup failed transiently, verify the original merger and unchanged branch before rerunning the failed job.
 
 **Shell UI hotfix during RC testing**
 
-The bot merges its verified shell-ui patch PR into the active release branch after CI. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. The bot merges that version PR only if the generated public notes and commit remain unchanged. QA verifies that build before stable promotion.
+The bot merges its verified shell-ui patch PR into the active release branch after CI. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. The bot merges that version PR only if the generated public notes and commit remain unchanged. Close the superseded Stable PR. QA tests the new RC and the admin merges only its new Stable PR.
 
 If a pin branch already exists, check its PR. If the PR was closed without merging, confirm no one needs the branch before deleting it and retrying. The bot never overwrites an existing branch.
 
-If main advances before the queued pin lands, review the intervening commits. Add `reviewed_base` with the full reviewed main SHA to the release JSON in the pin PR, get the updated PR approved and queue it manually. The queue checks the actual parent of the pin.
+For a legacy queued main pin, review any intervening commits. Add `reviewed_base` with the full reviewed main SHA to the release JSON in the pin PR, get the updated PR approved and queue it manually. The queue checks the actual parent of the pin.
 
 Automated RCs publish the verified notes saved in the squash commit. Older release branches without snapshot support require a manual RC merge and a check of the PR notes through publication.
 
@@ -230,6 +290,8 @@ Replaying a merged RC version PR skips dispatch if the RC tag already exists. Ch
 2. Follow [Desktop release branch shell-ui](../../actions/workflows/desktop-shell-cut.yml). Review and merge the renderer approval PR, then merge the generated shell-ui dependency PR on the Desktop release branch.
 
 **Manual version bumps**
+
+Use manual Stable bumps only for legacy releases. Directly prepared releases require the generated Stable PR.
 
 Version Bump reads `package.json` on the target branch. Cutting a branch copies the version from `main`. Releasing from that branch leaves `main` unchanged.
 
