@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   handle: vi.fn(),
+  on: vi.fn(),
   killByPort: vi.fn(async () => {}),
   findPidsByPort: vi.fn(async (): Promise<number[]> => []),
   isPortListening: vi.fn(async () => false),
@@ -10,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('./shared', () => ({
-  ipcMain: { handle: mocks.handle, on: vi.fn() },
+  ipcMain: { handle: mocks.handle, on: mocks.on },
   installations: {},
   i18n: { t: (k: string) => k },
   killByPort: mocks.killByPort,
@@ -78,5 +79,30 @@ describe('kill-port-process', () => {
     mocks.isPortListening.mockResolvedValue(true)
     expect(await run(8188)).toEqual({ ok: false })
     expect(mocks.removePortLock).not.toHaveBeenCalled()
+  })
+})
+
+describe('run-action-events-flush', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    registerSessionHandlers()
+  })
+
+  function flushListener(): (event: unknown, flushId: unknown) => void {
+    const call = mocks.on.mock.calls.find(([name]) => name === 'run-action-events-flush')
+    expect(call, 'flush listener registered').toBeDefined()
+    return call![1] as (event: unknown, flushId: unknown) => void
+  }
+
+  it('echoes the flush id back to the asking page, after what main already sent it', () => {
+    const send = vi.fn()
+    flushListener()({ sender: { isDestroyed: () => false, send } }, 7)
+    expect(send.mock.calls).toEqual([['run-action-events-flushed', 7]])
+  })
+
+  it('sends nothing to a page that is gone', () => {
+    const send = vi.fn()
+    flushListener()({ sender: { isDestroyed: () => true, send } }, 7)
+    expect(send).not.toHaveBeenCalled()
   })
 })
