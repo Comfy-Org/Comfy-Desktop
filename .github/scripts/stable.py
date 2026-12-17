@@ -72,7 +72,7 @@ def release_pr():
     match = re.fullmatch(f"v({version_pattern})-rc[.][1-9][0-9]*", env["GITHUB_REF_NAME"])
     sha = env["GITHUB_SHA"]
     if not match or not prepared(match[1], sha):
-        return number
+        return number, False
 
     base = f"release/{match[1]}"
     if number:
@@ -85,7 +85,7 @@ def release_pr():
                and pr["base"]["ref"] == base]
     if len(matches) != 1:
         raise ValueError(f"Expected one PR merged into {base} at {sha}. Check the tag or specify pr_number.")
-    return str(matches[0])
+    return str(matches[0]), True
 
 
 def route():
@@ -97,6 +97,13 @@ def route():
         return "skip"
     pr = api(f"pulls/{env['PR_NUMBER']}")
     return "distribute" if pr["head"]["ref"].startswith("automation/stable/") else "skip"
+
+
+def report_rc_failure(pr):
+    if env.get("REAL_COMFY_RESULT") == "failure":
+        url = f"https://github.com/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
+        message = f"Windows Real ComfyUI failed on the RC. Review the [test results]({url}) before merging this Stable PR."
+        run("gh", "pr", "comment", str(pr), "--body", message)
 
 
 def propose():
@@ -124,6 +131,7 @@ def propose():
             if len(pulls) != 1 or pr["state"] != "open" or pr["head"]["sha"] != head:
                 raise ValueError("Inspect the previous Stable PR before retrying")
             verify_proposal(pr, base, branch)
+            report_rc_failure(pr["number"])
             print(f"Stable PR #{pr['number']} already exists")
             return
     else:
@@ -134,8 +142,10 @@ def propose():
     rc = branch.split("/")[-1]
     url = f"https://github.com/{env['GITHUB_REPOSITORY']}/pull/{number}"
     body = f"## Comfy Desktop {version}\n\n[Download Desktop](https://comfy.org/download)\n\n[Packaged candidate and test downloads for {rc}]({url})"
-    print(run("gh", "pr", "create", "--base", base, "--head", branch, "--title", title,
-              "--label", "Release", "--body", body))
+    proposal = run("gh", "pr", "create", "--base", base, "--head", branch, "--title", title,
+                   "--label", "Release", "--body", body)
+    print(proposal)
+    report_rc_failure(proposal)
 
 
 def verify_proposal(pr, base, branch):
@@ -226,7 +236,12 @@ def distribute():
 
 
 if __name__ == "__main__":
-    if sys.argv[1] in ("route", "release-pr"):
-        print(release_pr() if sys.argv[1] == "release-pr" else route())
+    if sys.argv[1] == "release-pr":
+        number, prepared_rc = release_pr()
+        print(f"number={number}")
+        print(f"prepared_rc={str(prepared_rc).lower()}")
+        sys.exit()
+    if sys.argv[1] == "route":
+        print(route())
         sys.exit()
     {"verify": verify_tag, "release": verify_release, "propose": propose, "distribute": distribute}[sys.argv[1]]()

@@ -130,7 +130,7 @@ class ReleaseFixture(unittest.TestCase):
             return response() if args == lookup else real(*args)
 
         with patch.dict(stable.env, PR_NUMBER=""), patch.object(stable, "run", command):
-            self.assertEqual(stable.release_pr(), "17")
+            self.assertEqual(stable.release_pr(), ("17", True))
             for pages in [[unrelated], [[rc], [dict(rc, number=18)]]]:
                 response.return_value = json.dumps(pages)
                 with self.assertRaisesRegex(ValueError, "Expected one PR"):
@@ -142,7 +142,7 @@ class ReleaseFixture(unittest.TestCase):
     def test_release_pr_override_must_match_the_tag(self):
         rc = dict(number=42, merged_at="today", merge_commit_sha=self.base, base=dict(ref="release/1.4.0"))
         self.api.side_effect = [rc, dict(rc, merged_at=None), dict(rc, merge_commit_sha="other"), dict(rc, base=dict(ref="main"))]
-        self.assertEqual(stable.release_pr(), "42")
+        self.assertEqual(stable.release_pr(), ("42", True))
         self.api.assert_called_with("pulls/42")
         for _ in range(3):
             with self.assertRaises(ValueError):
@@ -154,7 +154,7 @@ class ReleaseFixture(unittest.TestCase):
         for tag in ["v1.4.0", "v1.5.0-rc.1", "v1.4.0-beta.1"]:
             for number in ["", "42"]:
                 with patch.dict(stable.env, GITHUB_REF_NAME=tag, PR_NUMBER=number):
-                    self.assertEqual(stable.release_pr(), number)
+                    self.assertEqual(stable.release_pr(), (number, False))
 
     def test_prepare_opens_stable_without_a_reviewer_list(self):
         self.assertEqual(stable.route(), "propose")
@@ -281,6 +281,13 @@ class ReleaseFixture(unittest.TestCase):
         ref = dict(ref="refs/heads/" + self.pr["head"]["ref"], object=dict(sha=head or self.pr["head"]["sha"]))
         self.api.side_effect = [{"merge_commit_sha": self.base}, {"object": {"sha": self.base}}, [ref], pulls]
         stable.propose()
+
+    def test_failed_rc_suite_is_reported_separately_from_release_notes(self):
+        with patch.dict(stable.env, REAL_COMFY_RESULT="failure", GITHUB_RUN_ID="123"):
+            self.retry([])
+        self.assertEqual(self.calls[1], self.calls[0])
+        self.assertEqual(self.calls[2][:4], ("gh", "pr", "comment", "fixture"))
+        self.assertIn("https://github.com/org/desktop/actions/runs/123", self.calls[2][-1])
 
     def test_recover_missing_pr_after_branch_push(self):
         self.retry([])

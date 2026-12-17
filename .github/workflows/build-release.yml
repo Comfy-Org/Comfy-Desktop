@@ -59,6 +59,7 @@ jobs:
       pull-requests: read
     outputs:
       number: ${{ steps.resolve.outputs.number }}
+      prepared_rc: ${{ steps.resolve.outputs.prepared_rc }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -67,9 +68,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr_number }}
-        run: |
-          number=$(python3 .github/scripts/stable.py release-pr)
-          echo "number=$number" >> "$GITHUB_OUTPUT"
+        run: python3 .github/scripts/stable.py release-pr >> "$GITHUB_OUTPUT"
 
   build:
     needs: resolve-pr
@@ -517,7 +516,7 @@ jobs:
       startsWith(github.ref, 'refs/tags/v') &&
       (github.event_name == 'workflow_dispatch' || github.actor != 'github-actions[bot]') &&
       !inputs.skip_real_comfy
-    name: Real ComfyUI gate
+    name: Real ComfyUI tests
     permissions:
       contents: read
     uses: ./.github/workflows/real-comfy.yml
@@ -530,7 +529,9 @@ jobs:
       !cancelled() &&
       needs.build.result == 'success' &&
       needs.smoke-linux-appimage.result == 'success' &&
-      (needs.real-comfy.result == 'success' || (inputs.skip_real_comfy && needs.real-comfy.result == 'skipped'))
+      (needs.real-comfy.result == 'success' ||
+       (needs.resolve-pr.outputs.prepared_rc == 'true' && needs.real-comfy.result == 'failure') ||
+       (inputs.skip_real_comfy && needs.real-comfy.result == 'skipped'))
     runs-on: ubuntu-latest
     name: Publish Release
     permissions:
@@ -694,7 +695,7 @@ jobs:
   promote:
     needs: [resolve-pr, release, real-comfy, build]
     if: >-
-      success() && needs.real-comfy.result == 'success' &&
+      !cancelled() && needs.release.result == 'success' && !inputs.skip_real_comfy &&
       github.event_name == 'workflow_dispatch' && needs.resolve-pr.outputs.number != '' &&
       (contains(github.ref_name, '-rc.') || vars.DESKTOP_AUTO_PUBLISH == 'true') && github.run_attempt == 1
     runs-on: ubuntu-latest
@@ -733,6 +734,7 @@ jobs:
         if: steps.promotion.outputs.route == 'propose'
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
+          REAL_COMFY_RESULT: ${{ needs.real-comfy.result }}
         run: |
           gh auth setup-git
           python3 .github/scripts/stable.py propose
