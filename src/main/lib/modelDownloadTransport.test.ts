@@ -529,6 +529,20 @@ describe('resume', () => {
     expect(fs.readFileSync(finalPath, 'utf-8')).toBe('0123456789')
   })
 
+  it('fetches a full-sized file again after a stall without a checksum', async () => {
+    preStage('0123456789', stagedMeta())
+    const handle = startModelTransfer(baseOpts({ retryAfterStall: true }))
+    expect(requests).toHaveLength(1)
+    expect(headerCalls(requests[0]!)['Range']).toBeUndefined()
+    expect(fs.existsSync(finalPath)).toBe(false)
+    const response = makeResponse(200, { 'content-length': '10' })
+    requests[0]!.emit('response', response)
+    response.emit('data', Buffer.from('abcdefghij'))
+    response.emit('end')
+    await expect(handle.done).resolves.toMatchObject({ outcome: 'completed' })
+    expect(fs.readFileSync(finalPath, 'utf-8')).toBe('abcdefghij')
+  })
+
   it('never treats staged bytes EXCEEDING the expected size as complete', async () => {
     preStage('0123456789X', stagedMeta({ expectedSize: 10 }))
     const handle = startModelTransfer(baseOpts())
@@ -835,9 +849,9 @@ describe('sha-256 integrity', () => {
     expect(fs.existsSync(stagingPathFor(finalPath))).toBe(false)
   })
 
-  it('finalizes a complete staged file without network when the sidecar hash matches', async () => {
+  it('finalizes after a stall without network when the sidecar hash matches', async () => {
     preStage('0123456789', stagedMeta({ sha256: SHA_0123456789, expectedSize: 10 }))
-    const handle = startModelTransfer(baseOpts())
+    const handle = startModelTransfer(baseOpts({ retryAfterStall: true }))
     const outcome = await handle.done
     expect(requests).toHaveLength(0)
     expect(outcome).toEqual({ outcome: 'completed', savePath: finalPath, finalBytes: 10 })

@@ -1022,6 +1022,7 @@ async function runModelTransport(pending: PendingDownload, reason?: 'stall-retry
     sessionName: downloadSessionName(pending.explicitSession),
     expectedSize: pending.expectedSize,
     sha256: pending.sha256,
+    retryAfterStall: reason === 'stall-retry',
     ...(pending.validateUrl ? { validateUrl: pending.validateUrl } : {}),
     onProgress: ({ receivedBytes, totalBytes }) => {
       if (gen !== pending.attemptGen) return

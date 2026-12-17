@@ -69,6 +69,7 @@ export interface ModelTransferOptions {
   expectedSize?: number
   sha256?: string
   idleTimeoutMs?: number
+  retryAfterStall?: boolean
   segmentTuning?: Partial<SegmentTuning>
   validateUrl?: DownloadUrlCheck
   onProgress?: (p: ModelTransferProgress) => void
@@ -655,6 +656,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         } else if (existingMeta.expectedSize > 0 && resumeFrom >= existingMeta.expectedSize) {
           if (
             resumeFrom === existingMeta.expectedSize &&
+            (!opts.retryAfterStall || knownSha256 || existingMeta.sha256) &&
             (!expectedSize || expectedSize === existingMeta.expectedSize)
           ) {
             finalize(resumeFrom)

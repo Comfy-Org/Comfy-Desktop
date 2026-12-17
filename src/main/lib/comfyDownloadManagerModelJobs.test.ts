@@ -42,6 +42,7 @@ interface FakeTransfer {
     filename: string
     session?: unknown
     sessionName?: string
+    retryAfterStall?: boolean
     sha256?: string
     validateUrl?: (url: string) => boolean
     onProgress?: (p: { receivedBytes: number; totalBytes: number }) => void
@@ -242,6 +243,8 @@ describe('app model downloads', () => {
     first.resolve(stall)
     await waitForTransfers(before + 1)
     const retry = transfers[before]!
+    expect(first.opts.retryAfterStall).toBe(false)
+    expect(retry.opts.retryAfterStall).toBe(true)
     expect(retry.opts.jobId).toBe(job.id)
     expect(retry.opts.finalPath).toBe(job.savePath)
     expect(removeStagedArtifacts).not.toHaveBeenCalledWith(job.savePath)
