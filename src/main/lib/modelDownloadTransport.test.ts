@@ -108,7 +108,9 @@ function stagedMeta(overrides: Partial<StagedDownloadMeta> = {}): StagedDownload
   return {
     version: 2,
     url: URL_MAIN,
-    responseUrlSha256: createHash('sha256').update(overrides.url ?? URL_MAIN).digest('hex'),
+    responseUrlSha256: createHash('sha256')
+      .update(overrides.url ?? URL_MAIN)
+      .digest('hex'),
     expectedSize: 10,
     etag: '"v1"',
     directory: 'checkpoints',
