@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron'
 import type { WebContentsView } from 'electron'
 import path from 'node:path'
-import { loadShellRenderer } from '../shellPreview/renderer'
+import { isPreviewRenderer, loadShellRenderer } from '../shellPreview/renderer'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
 import { attachContextMenu } from '../lib/contextMenu'
 import { resolveTheme } from '../lib/ipc/shared'
@@ -115,7 +115,12 @@ export function ensurePanelView(
   _registerExtraBroadcastTarget(panelView.webContents)
   entry.panelView = panelView
   panelView.webContents.once('destroyed', () => {
-    if (entry.panelView === panelView) retirePanelView(entry)
+    if (!isPreviewRenderer(panelView.webContents)) return
+    setImmediate(() => {
+      if (entry.panelView !== panelView || entry.window.isDestroyed()) return
+      retirePanelView(entry)
+      setHostedWorkspaceNativeDialog(entry, false)
+    })
   })
   if (initialPanel === 'chooser' && dashboardPage === 'home' && firstUseCompleted) {
     attachHostedWorkspace(entry)
