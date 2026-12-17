@@ -83,7 +83,8 @@ const config = defineConfig({
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
           crashReporter: resolve(__dirname, 'src/main/crashReporter.ts')
-        }
+        },
+        output: { chunkFileNames: '[name]-[hash].js' }
       }
     }
   },
