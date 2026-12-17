@@ -1,4 +1,4 @@
-name: Desktop release schedule and QA
+name: Promote RC to Stable
 
 on:
   workflow_dispatch:
@@ -7,20 +7,13 @@ on:
         description: Stable PR number
         type: string
         required: true
-      reviewed_sha:
-        description: QA-reviewed commit
-        type: string
-        required: true
-  schedule:
-    - cron: '15 17 * * 1'
-  pull_request_review:
-    types: [submitted]
   pull_request:
     paths:
       - .github/workflows/stable.yml
       - .github/workflows/build-release.yml
       - .github/workflows/release-from-pr-label.yml
       - .github/scripts/stable.py
+      - .github/desktop-qa.json
       - scripts/test-stable.py
 
 permissions:
@@ -36,53 +29,31 @@ jobs:
           persist-credentials: false
       - run: python3 scripts/test-stable.py
 
-  schedule:
-    if: github.event_name == 'schedule' && vars.DESKTOP_RELEASE_PLAN != ''
+  target:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.sender.type == 'User'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
-      actions: write
+      pull-requests: read
+    outputs:
+      branch: ${{ steps.target.outputs.branch }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Start the planned release
+      - id: target
         env:
           GH_TOKEN: ${{ github.token }}
-          PLAN: ${{ vars.DESKTOP_RELEASE_PLAN }}
+          PR_NUMBER: ${{ inputs.number }}
         run: |
-          version=$(python3 .github/scripts/stable.py schedule)
-          if [[ -n "$version" ]]; then
-            gh workflow run prepare-release.yml --ref main -f version="$version"
-          fi
-
-  approve:
-    if: >-
-      github.event_name == 'pull_request_review' &&
-      github.event.review.state == 'approved' &&
-      github.event.pull_request.user.login == 'cloud-code-bot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.event.pull_request.head.ref, 'automation/stable/') &&
-      startsWith(github.event.pull_request.base.ref, 'release/') &&
-      vars.DESKTOP_QA_REVIEWERS != ''
-    runs-on: ubuntu-latest
-    permissions:
-      actions: write
-    steps:
-      - name: Check the promotion outside the PR check suite
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REVIEW_SHA: ${{ github.event.review.commit_id }}
-        run: |
-          gh workflow run stable.yml --repo "$GITHUB_REPOSITORY" --ref main \
-            -f number="$PR_NUMBER" -f reviewed_sha="$REVIEW_SHA"
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          branch=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
+            jq -er '.base.ref | select(test("^release/[0-9]+[.][0-9]+[.][0-9]+\\z"))')
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
 
   merge:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.DESKTOP_QA_REVIEWERS != ''
+    needs: target
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    concurrency: desktop-qa-${{ inputs.number }}
+    concurrency:
+      group: desktop-release-write-${{ needs.target.outputs.branch }}
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -101,6 +72,6 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
           PR_NUMBER: ${{ inputs.number }}
-          REVIEW_SHA: ${{ inputs.reviewed_sha }}
+          RELEASE_BRANCH: ${{ needs.target.outputs.branch }}
           QA_REVIEWERS: ${{ vars.DESKTOP_QA_REVIEWERS }}
         run: python3 .github/scripts/stable.py merge

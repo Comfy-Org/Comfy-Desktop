@@ -48,16 +48,16 @@ jobs:
       - run: python3 scripts/test-merge-release-pr.py
 
   merge:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.base == 'main'
     runs-on: ubuntu-latest
     environment: desktop-reviewer
     timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
+    steps: &merge-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
-      - uses: actions/create-github-app-token@v3
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         id: bot
         with:
           app-id: ${{ vars.APP_ID }}
@@ -84,3 +84,12 @@ jobs:
           VERSION: ${{ inputs.version }}
           NOTES: ${{ inputs.notes }}
         run: python3 .github/scripts/merge-release-pr.py
+
+  merge-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && startsWith(inputs.base, 'release/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency:
+      group: desktop-release-write-${{ inputs.base }}
+      queue: max
+    steps: *merge-steps

@@ -1,4 +1,3 @@
-import datetime
 import json
 import os
 import pathlib
@@ -19,15 +18,17 @@ def api(path):
     return json.loads(run("gh", "api", f"repos/{env['GITHUB_REPOSITORY']}/{path}"))
 
 
-def scheduled(plan, today):
-    if not plan:
+def reviewers(version, parent):
+    configured = env.get("QA_REVIEWERS", "").strip()
+    if configured:
+        return configured
+    path = f".github/desktop-releases/{version}.json"
+    if not run("git", "ls-tree", "--name-only", parent, "--", path):
         return ""
-    date, _, version = plan.partition("=")
-    if not re.fullmatch(version_pattern, version):
-        raise ValueError("Expected YYYY-MM-DD=X.Y.Z")
-    if datetime.date.fromisoformat(date).weekday() != 0:
-        raise ValueError("Choose a Monday for scheduled preparation")
-    return version if date == today else ""
+    record = json.loads(run("git", "show", f"{parent}:{path}"))
+    if not record.get("desktopRun"):
+        return ""
+    return ",".join(json.loads(run("git", "show", f"{parent}:.github/desktop-qa.json")))
 
 
 def approved(reviews, head, reviewers):
@@ -83,9 +84,23 @@ def candidate(sha):
     return version, f"release/{version}", f"automation/stable/v{rc}", json.dumps(package, indent=2, ensure_ascii=False)
 
 
+def route():
+    tag = env["GITHUB_REF_NAME"]
+    if "-rc." in tag:
+        version, *_ = candidate(env["GITHUB_SHA"])
+        return "propose" if reviewers(version, env["GITHUB_SHA"]) else "skip"
+    if not re.fullmatch(f"v{version_pattern}", tag) or not env["PR_NUMBER"].isdigit():
+        return "skip"
+    pr = api(f"pulls/{env['PR_NUMBER']}")
+    return "distribute" if pr["head"]["ref"].startswith("automation/stable/") else "skip"
+
+
 def propose():
     sha = env["GITHUB_SHA"]
     version, base, branch, package = candidate(sha)
+    if not reviewers(version, sha):
+        print("No packaged QA policy for this release")
+        return
     if env["GITHUB_REF_NAME"] != branch.split("/")[-1]:
         raise ValueError("Expected matching RC tag")
     number = env["PR_NUMBER"]
@@ -93,14 +108,25 @@ def propose():
         raise ValueError("Expected the PR for this candidate")
     if api(f"git/ref/heads/{base}")["object"]["sha"] != sha:
         raise ValueError("Release branch moved")
-    if api(f"git/matching-refs/heads/{branch}"):
-        print("Stable branch already exists. Inspect the original PR.")
-        return
-    pathlib.Path("package.json").write_text(package + "\n")
+    refs = api(f"git/matching-refs/heads/{branch}")
+    head = next((ref["object"]["sha"] for ref in refs if ref["ref"] == f"refs/heads/{branch}"), None)
     title = f"chore: bump version to {version}"
-    run("git", "-c", "user.name=cloud-code-bot[bot]", "-c", "user.email=cloud-code-bot[bot]@users.noreply.github.com",
-        "commit", "-m", title, "--", "package.json")
-    run("git", "push", f"--force-with-lease=refs/heads/{branch}:", "origin", f"HEAD:refs/heads/{branch}")
+    if head:
+        verify_change(sha, head, package)
+        owner = env["GITHUB_REPOSITORY"].split("/")[0]
+        pulls = api(f"pulls?state=all&head={owner}:{branch}&base={base}")
+        if pulls:
+            pr = pulls[0]
+            if len(pulls) != 1 or pr["state"] != "open" or pr["head"]["sha"] != head:
+                raise ValueError("Inspect the previous Stable PR before retrying")
+            verify_proposal(pr, base, branch)
+            print(f"Stable PR #{pr['number']} already exists")
+            return
+    else:
+        pathlib.Path("package.json").write_text(package + "\n")
+        run("git", "-c", "user.name=cloud-code-bot[bot]", "-c", "user.email=cloud-code-bot[bot]@users.noreply.github.com",
+            "commit", "-m", title, "--", "package.json")
+        run("git", "push", f"--force-with-lease=refs/heads/{branch}:", "origin", f"HEAD:refs/heads/{branch}")
     rc = branch.split("/")[-1]
     url = f"https://github.com/{env['GITHUB_REPOSITORY']}/pull/{number}"
     body = f"## Comfy Desktop {version}\n\n[Download Desktop](https://comfy.org/download)\n\n[Packaged candidate and test downloads for {rc}]({url})"
@@ -108,34 +134,48 @@ def propose():
               "--label", "Release", "--body", body))
 
 
-def validate(pr, parent, commit):
-    version, base, branch, package = candidate(parent)
-    head = pr["head"]["sha"]
+def verify_proposal(pr, base, branch):
     labels = {label["name"].lower() for label in pr["labels"]}
     if (pr["user"]["login"] != "cloud-code-bot[bot]" or pr["head"]["repo"]["full_name"] != env["GITHUB_REPOSITORY"]
             or pr["head"]["ref"] != branch or pr["base"]["ref"] != base or pr["draft"]
             or "release" not in labels or "skip-real-comfy" in labels):
         raise ValueError("Unexpected promotion PR")
+
+
+def verify_change(parent, commit, package):
     if (run("git", "show", "-s", "--format=%P", commit) != parent
             or run("git", "diff", "--name-only", parent, commit) != "package.json"
             or run("git", "show", f"{commit}:package.json") != package):
         raise ValueError("Only the RC suffix may change")
+
+
+def validate(pr, parent, commit):
+    version, base, branch, package = candidate(parent)
+    head = pr["head"]["sha"]
+    verify_proposal(pr, base, branch)
+    verify_change(parent, commit, package)
     reviews = api(f"pulls/{pr['number']}/reviews?per_page=100")
-    if len(reviews) >= 100 or not approved(reviews, head, env["QA_REVIEWERS"]):
+    if len(reviews) >= 100 or not approved(reviews, head, reviewers(version, parent)):
         raise ValueError("Current QA approval required")
     return version
 
 
 def merge():
     number = env["PR_NUMBER"]
-    if not number.isdigit() or not re.fullmatch("[0-9a-f]{40}", env["REVIEW_SHA"]):
-        raise ValueError("Expected a PR number and reviewed commit")
+    if not re.fullmatch("[1-9][0-9]*", number):
+        raise ValueError("Expected a Stable PR number")
+    reviewed = None
     for _ in range(80):
         pr = api(f"pulls/{number}")
         if pr["state"] != "open":
             return
+        branch = env["RELEASE_BRANCH"]
+        if pr["base"]["ref"] != branch:
+            raise ValueError("Stable PR was retargeted")
         head = pr["head"]["sha"]
-        if head != env["REVIEW_SHA"]:
+        if reviewed is None:
+            reviewed = head
+        if head != reviewed:
             raise ValueError("Reviewed head changed")
         validate(pr, pr["base"]["sha"], head)
         runs = api(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=1")["workflow_runs"]
@@ -143,6 +183,8 @@ def merge():
             if runs[0]["conclusion"] != "success":
                 raise ValueError("Stable CI failed")
             if pr["mergeable_state"] == "clean":
+                if api(f"git/ref/heads/{branch}")["object"]["sha"] != pr["base"]["sha"]:
+                    raise ValueError("Release branch moved")
                 run("gh", "pr", "merge", number, "--squash", "--match-head-commit", head)
                 return
         time.sleep(30)
@@ -169,7 +211,7 @@ def distribute():
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "schedule":
-        print(scheduled(env["PLAN"], datetime.datetime.now(datetime.timezone.utc).date().isoformat()))
-    else:
-        {"verify": verified_version, "propose": propose, "merge": merge, "distribute": distribute}[sys.argv[1]]()
+    if sys.argv[1] == "route":
+        print(route())
+        sys.exit()
+    {"verify": verified_version, "propose": propose, "merge": merge, "distribute": distribute}[sys.argv[1]]()

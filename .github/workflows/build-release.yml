@@ -1,6 +1,9 @@
 name: ToDesktop Build & Release
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/build-release.yml
   workflow_dispatch:
     inputs:
       pr_number:
@@ -26,6 +29,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify-promotion:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-stable.py
+
   build:
     if: >
       startsWith(github.ref, 'refs/tags/v') &&
@@ -636,43 +650,54 @@ jobs:
     if: >-
       success() && needs.real-comfy.result == 'success' &&
       github.event_name == 'workflow_dispatch' && inputs.pr_number != '' &&
-      vars.DESKTOP_QA_REVIEWERS != '' && github.run_attempt == 1
+      (contains(github.ref_name, '-rc.') || vars.DESKTOP_AUTO_PUBLISH == 'true') && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    concurrency: desktop-stable-promotion
+    name: Check promotion after GitHub publication
+    concurrency:
+      group: ${{ contains(github.ref_name, '-rc.') && format('desktop-qa-proposal-{0}', github.ref_name) || 'desktop-stable-promotion' }}
+      queue: max
     permissions:
       contents: read
       pull-requests: read
+    env:
+      PR_NUMBER: ${{ inputs.pr_number }}
+      QA_REVIEWERS: ${{ vars.DESKTOP_QA_REVIEWERS }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select promotion path
+        id: promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          route=$(python3 .github/scripts/stable.py route)
+          echo "route=$route" >> "$GITHUB_OUTPUT"
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
-        if: contains(github.ref_name, '-rc.')
+        if: steps.promotion.outputs.route == 'propose'
         id: bot
         with:
           app-id: ${{ vars.APP_ID }}
           private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-          token: ${{ steps.bot.outputs.token || github.token }}
-          persist-credentials: ${{ contains(github.ref_name, '-rc.') }}
       - name: Open Stable for packaged QA
-        if: contains(github.ref_name, '-rc.')
+        if: steps.promotion.outputs.route == 'propose'
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
-          PR_NUMBER: ${{ inputs.pr_number }}
-        run: python3 .github/scripts/stable.py propose
+        run: |
+          gh auth setup-git
+          python3 .github/scripts/stable.py propose
       - name: Install ToDesktop CLI
-        if: "!contains(github.ref_name, '-') && vars.DESKTOP_AUTO_PUBLISH == 'true'"
+        if: steps.promotion.outputs.route == 'distribute' && vars.DESKTOP_AUTO_PUBLISH == 'true'
         run: npm install --location=global @todesktop/cli@1.28.1
       - name: Release the verified Stable build
-        if: "!contains(github.ref_name, '-') && vars.DESKTOP_AUTO_PUBLISH == 'true'"
+        if: steps.promotion.outputs.route == 'distribute' && vars.DESKTOP_AUTO_PUBLISH == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TODESKTOP_EMAIL: ${{ secrets.TODESKTOP_EMAIL }}
           TODESKTOP_ACCESS_TOKEN: ${{ secrets.TODESKTOP_ACCESS_TOKEN }}
-          QA_REVIEWERS: ${{ vars.DESKTOP_QA_REVIEWERS }}
-          PR_NUMBER: ${{ inputs.pr_number }}
           BUILD_ID: ${{ needs.build.outputs.build_id }}
         run: python3 .github/scripts/stable.py distribute

@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import pathlib
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -10,16 +11,9 @@ spec.loader.exec_module(stable)
 
 
 class Promotion(unittest.TestCase):
-    def test_schedule(self):
-        self.assertEqual(stable.scheduled("2026-12-21=1.4.0", "2026-12-21"), "1.4.0")
-        self.assertEqual(stable.scheduled("2026-12-21=1.4.0", "2026-12-28"), "")
-        self.assertEqual(stable.scheduled("", "2026-12-21"), "")
-        with self.assertRaises(ValueError):
-            stable.scheduled("2026-12-21=1.4.0-rc.1", "2026-12-21")
-
-    def test_non_monday(self):
-        with self.assertRaises(ValueError):
-            stable.scheduled("2026-12-22=1.4.0", "2026-12-21")
+    def test_legacy_release_with_no_record_requires_explicit_qa(self):
+        with patch.dict(stable.env, QA_REVIEWERS=""), patch.object(stable, "run", return_value=""):
+            self.assertEqual(stable.reviewers("1.3.0", "legacy"), "")
 
     def test_published_rc_precedes_stable(self):
         rc = dict(id="rc", appVersion="1.4.0-rc.2", releasedAt="yesterday")
@@ -90,7 +84,7 @@ class ReleaseFixture(unittest.TestCase):
         root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(chdir(root))
         self.enterContext(patch.dict(os.environ, GITHUB_REPOSITORY="org/desktop", QA_REVIEWERS="qa",
-                                     PR_NUMBER="42", BUILD_ID="build42", GITHUB_REF_NAME="v1.4.0-rc.1"))
+                                     PR_NUMBER="42", RELEASE_BRANCH="release/1.4.0", BUILD_ID="build42", GITHUB_REF_NAME="v1.4.0-rc.1"))
         stable.run("git", "init", "-q")
         stable.run("git", "config", "user.name", "test")
         stable.run("git", "config", "user.email", "test@example.org")
@@ -116,17 +110,63 @@ class ReleaseFixture(unittest.TestCase):
         self.enterContext(patch.object(stable, "run", side_effect=fixture))
         stable.propose()
         head = stable.run("git", "rev-parse", "HEAD")
-        os.environ["REVIEW_SHA"] = head
         self.pr = dict(number=42, state="open", draft=False, user=dict(login="cloud-code-bot[bot]"),
                        labels=[dict(name="Release")], mergeable_state="clean",
                        base=dict(ref="release/1.4.0", sha=self.base),
                        head=dict(sha=head, ref="automation/stable/v1.4.0-rc.1", repo=dict(full_name="org/desktop")))
         self.reviews = [dict(user=dict(login="qa"), state="APPROVED", commit_id=head)]
 
+    def test_legacy_rc_skips_write_access_without_a_qa_policy(self):
+        with patch.dict(stable.env, QA_REVIEWERS=""):
+            self.assertEqual(stable.route(), "skip")
+        self.assertEqual(stable.route(), "propose")
+
+    def test_only_generated_stable_enters_distribution(self):
+        self.api.side_effect = [dict(self.pr, head=dict(ref="release-bump")), self.pr]
+        with patch.dict(stable.env, GITHUB_REF_NAME="v1.4.0"):
+            self.assertEqual(stable.route(), "skip")
+            self.assertEqual(stable.route(), "distribute")
+
+    def test_hotfix_after_green_ci_stops_promotion(self):
+        self.api.side_effect = [self.pr, self.reviews, dict(workflow_runs=[dict(status="completed", conclusion="success")]),
+                                dict(object=dict(sha="a"*40))]
+        with self.assertRaisesRegex(ValueError, "Release branch moved"):
+            stable.merge()
+        self.assertEqual(len(self.calls), 1)
+
+    def test_promotion_queues_only_for_the_selected_release(self):
+        workflow = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows/stable.yml"
+        step = subprocess.check_output(["ruby", "-ryaml", "-e",
+            'puts YAML.load_file(ARGV[0])["jobs"]["target"]["steps"].first.fetch("run")', workflow], text=True)
+        for branch in ["release/1.4.0", "main", "release/bad", "release/1.4.0\nextra=value"]:
+            with self.subTest(branch=branch):
+                pr = dict(self.pr, base=dict(self.pr["base"], ref=branch))
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", 'gh() { echo "$PULL"; }\n' + step],
+                    env=dict(stable.env, PULL=json.dumps(pr), GITHUB_OUTPUT="queue"), capture_output=True)
+                self.assertEqual(result.returncode == 0, branch == "release/1.4.0")
+        self.assertEqual(pathlib.Path("queue").read_text().splitlines(), ["branch=release/1.4.0"])
+
+    def test_manual_promotion_finds_the_reviewed_head_without_pasting_a_sha(self):
+        with patch.dict(stable.env, PR_NUMBER="42"):
+            self.api.side_effect = [self.pr, self.reviews, dict(workflow_runs=[dict(status="completed", conclusion="success")]), dict(object=dict(sha=self.base))]
+            stable.merge()
+        self.assertEqual(self.calls[-1][-1], self.pr["head"]["sha"])
+
+    def test_manual_promotion_rejects_an_unapproved_or_replaced_head(self):
+        with patch.dict(stable.env, PR_NUMBER="42"):
+            self.api.side_effect = [self.pr, [dict(self.reviews[0], commit_id=self.base)]]
+            with self.assertRaises(ValueError):
+                stable.merge()
+            self.api.side_effect = [self.pr, self.reviews, dict(workflow_runs=[]),
+                                    dict(self.pr, head=dict(self.pr["head"], sha=self.base))]
+            with patch.object(stable.time, "sleep"), self.assertRaises(ValueError):
+                stable.merge()
+        self.assertEqual(len(self.calls), 1)
+
     def test_release(self):
         self.assertIn("https://github.com/org/desktop/pull/42", self.calls[0][-1])
         self.assertEqual(self.calls[0][:3], ("gh", "pr", "create"))
-        self.api.side_effect = [self.pr, self.reviews, dict(workflow_runs=[dict(status="completed", conclusion="success")])]
+        self.api.side_effect = [self.pr, self.reviews, dict(workflow_runs=[dict(status="completed", conclusion="success")]), dict(object=dict(sha=self.base))]
         stable.merge()
         head = self.pr["head"]["sha"]
         self.assertEqual(self.calls[-1], ("gh", "pr", "merge", "42", "--squash", "--match-head-commit", head))
@@ -137,6 +177,7 @@ class ReleaseFixture(unittest.TestCase):
 
     def test_fail_closed(self):
         for responses in [
+            [dict(self.pr, base=dict(self.pr["base"], ref="release/1.5.0"))],
             [dict(self.pr, base=dict(self.pr["base"], sha=self.pr["head"]["sha"]))],
             [dict(self.pr, labels=[dict(name="skip-real-comfy")])],
             [dict(self.pr, user=dict(login="someone"))],
@@ -154,9 +195,42 @@ class ReleaseFixture(unittest.TestCase):
             stable.merge()
         self.assertEqual(len(self.calls), 1)
 
-    def test_retry_and_drift(self):
-        self.api.side_effect = [{"merge_commit_sha": self.base}, {"object": {"sha": self.base}}, [dict(ref="existing")]]
+    def test_roster_comes_from_candidate_even_if_main_changes(self):
+        record = pathlib.Path(".github/desktop-releases/1.4.0.json")
+        record.parent.mkdir(parents=True)
+        record.write_text('{"desktopRun":"123"}')
+        roster = pathlib.Path(".github/desktop-qa.json")
+        roster.write_text('["original"]')
+        stable.run("git", "add", ".github")
+        stable.run("git", "commit", "-qm", "cut")
+        cut = stable.run("git", "rev-parse", "HEAD")
+        roster.write_text('["later"]')
+        stable.run("git", "commit", "-qam", "later roster")
+        with patch.dict(stable.env, QA_REVIEWERS=""):
+            self.assertEqual(stable.reviewers("1.4.0", cut), "original")
+        self.assertEqual(stable.reviewers("1.4.0", cut), "qa")
+
+    def retry(self, pulls, head=None):
+        ref = dict(ref="refs/heads/" + self.pr["head"]["ref"], object=dict(sha=head or self.pr["head"]["sha"]))
+        self.api.side_effect = [{"merge_commit_sha": self.base}, {"object": {"sha": self.base}}, [ref], pulls]
         stable.propose()
+
+    def test_recover_missing_pr_after_branch_push(self):
+        self.retry([])
+        self.assertEqual(self.calls, [self.calls[0], self.calls[0]])
+        self.retry([self.pr])
+        self.assertEqual(len(self.calls), 2)
+
+    def test_retry_rejects_unrelated_commit_closed_or_foreign_pr(self):
+        with self.assertRaises(ValueError):
+            self.retry([], head=self.base)
+        for change in [dict(state="closed"), dict(user=dict(login="other")), dict(head=dict(self.pr["head"], sha=self.base))]:
+            with self.assertRaises(ValueError):
+                self.retry([dict(self.pr, **change)])
+        self.assertEqual(len(self.calls), 1)
+
+    def test_retry_and_drift(self):
+        self.retry([self.pr])
         self.api.side_effect = [{"merge_commit_sha": self.base}, {"object": {"sha": "newer"}}]
         with self.assertRaises(ValueError):
             stable.propose()
