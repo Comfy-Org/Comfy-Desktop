@@ -46,6 +46,36 @@ import {
 } from '../../sources/standalone/envPaths'
 import type { InstallationRecord } from '../../installations'
 
+function snapshotFailure(message: string, error: unknown): { ok: false; message: string } {
+  const detail = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  return { ok: false, message: detail ? `${message}\n\n${detail}` : message }
+}
+
+async function readSnapshotFile(
+  filePath: string
+): Promise<{ ok: true; envelope: SnapshotExportEnvelope } | { ok: false; message: string }> {
+  let content: string
+  try {
+    content = await fs.promises.readFile(filePath, 'utf-8')
+  } catch (error) {
+    return snapshotFailure(i18n.t('snapshots.readFailed'), error)
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(content)
+  } catch {
+    return { ok: false, message: i18n.t('snapshots.invalidJson') }
+  }
+  try {
+    return { ok: true, envelope: validateExportEnvelope(parsed) }
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : i18n.t('snapshots.notExport')
+    }
+  }
+}
+
 async function importTorchStackNotice(
   inst: InstallationRecord,
   newest: Snapshot
@@ -200,8 +230,7 @@ export function registerSnapshotHandlers(): void {
     'get-snapshot-detail',
     async (_event, installationId: string, filename: string) => {
       const inst = await installations.get(installationId)
-      if (!inst || !inst.installPath)
-        throw new Error('Installation not found or has no install path')
+      if (!inst || !inst.installPath) throw new Error(i18n.t('errors.missingBuild'))
       const detail = await getSnapshotDetailData(inst.installPath, filename)
       if (!detail.pythonVersion)
         detail.pythonVersion = (inst.pythonVersion as string | undefined) || undefined
@@ -215,8 +244,7 @@ export function registerSnapshotHandlers(): void {
     'get-snapshot-diff',
     async (_event, installationId: string, filename: string, mode: 'previous' | 'current') => {
       const inst = await installations.get(installationId)
-      if (!inst || !inst.installPath)
-        throw new Error('Installation not found or has no install path')
+      if (!inst || !inst.installPath) throw new Error(i18n.t('errors.missingBuild'))
       if (mode === 'previous') {
         return getSnapshotDiffVsPrevious(inst.installPath, filename)
       }
@@ -237,11 +265,11 @@ export function registerSnapshotHandlers(): void {
 
   ipcMain.handle('export-snapshot', async (_event, installationId: string, filename: string) => {
     const inst = await installations.get(installationId)
-    if (!inst || !inst.installPath) return { ok: false, message: 'Installation not found.' }
+    if (!inst || !inst.installPath) return { ok: false, message: i18n.t('errors.missingBuild') }
     const snapshot = await loadSnapshot(inst.installPath, filename)
     const envelope = buildExportEnvelope(inst.name, [{ filename, snapshot }])
     const win = BrowserWindow.fromWebContents(_event.sender)
-    if (!win) return { ok: false, message: 'No window.' }
+    if (!win) return { ok: false, message: i18n.t('errors.fileDialogUnavailable') }
     const safeName = inst.name.replace(/[<>:"/\\|?*]+/g, '_')
     const dateStr = snapshot.createdAt.slice(0, 10).replace(/-/g, '')
     const { canceled, filePath } = await dialog.showSaveDialog(win, {
@@ -260,12 +288,12 @@ export function registerSnapshotHandlers(): void {
 
   ipcMain.handle('export-all-snapshots', async (_event, installationId: string) => {
     const inst = await installations.get(installationId)
-    if (!inst || !inst.installPath) return { ok: false, message: 'Installation not found.' }
+    if (!inst || !inst.installPath) return { ok: false, message: i18n.t('errors.missingBuild') }
     const entries = await listSnapshots(inst.installPath)
-    if (entries.length === 0) return { ok: false, message: 'No snapshots to export.' }
+    if (entries.length === 0) return { ok: false, message: i18n.t('snapshots.noneToExport') }
     const envelope = buildExportEnvelope(inst.name, entries)
     const win = BrowserWindow.fromWebContents(_event.sender)
-    if (!win) return { ok: false, message: 'No window.' }
+    if (!win) return { ok: false, message: i18n.t('errors.fileDialogUnavailable') }
     const safeName = inst.name.replace(/[<>:"/\\|?*]+/g, '_')
     const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '')
     const { canceled, filePath } = await dialog.showSaveDialog(win, {
@@ -287,39 +315,29 @@ export function registerSnapshotHandlers(): void {
   ipcMain.handle('import-snapshots-preview', async (_event) => {
     _pendingImportEnvelope = null
     const win = BrowserWindow.fromWebContents(_event.sender)
-    if (!win) return { ok: false, message: 'No window.' }
+    if (!win) return { ok: false, message: i18n.t('errors.fileDialogUnavailable') }
     const { canceled, filePaths } = await dialog.showOpenDialog(win, {
       filters: [{ name: 'JSON', extensions: ['json'] }],
       properties: ['openFile']
     })
     if (canceled || filePaths.length === 0) return { ok: false }
     try {
-      const content = await fs.promises.readFile(filePaths[0]!, 'utf-8')
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(content)
-      } catch {
-        return { ok: false, message: 'Invalid JSON file.' }
-      }
-      let envelope: SnapshotExportEnvelope
-      try {
-        envelope = validateExportEnvelope(parsed)
-      } catch (err) {
-        return { ok: false, message: (err as Error).message }
-      }
+      const file = await readSnapshotFile(filePaths[0]!)
+      if (!file.ok) return file
+      const { envelope } = file
       const preview = await buildSnapshotPreview(filePaths[0]!, envelope)
       _pendingImportEnvelope = { filePath: filePaths[0]!, envelope }
       return { ok: true, preview }
-    } catch {
-      return { ok: false, message: 'Failed to read snapshot file.' }
+    } catch (error) {
+      return snapshotFailure(i18n.t('snapshots.readFailed'), error)
     }
   })
 
   ipcMain.handle('import-snapshots-diff', async (_event, installationId: string) => {
     try {
-      if (!_pendingImportEnvelope) return { ok: false, message: 'No pending import preview.' }
+      if (!_pendingImportEnvelope) return { ok: false, message: i18n.t('snapshots.previewExpired') }
       const inst = await installations.get(installationId)
-      if (!inst || !inst.installPath) return { ok: false, message: 'Installation not found.' }
+      if (!inst || !inst.installPath) return { ok: false, message: i18n.t('errors.missingBuild') }
 
       const newestInEnvelope = _pendingImportEnvelope.envelope.snapshots[0]!
       const diff = await diffAgainstCurrent(inst.installPath, inst, newestInEnvelope as Snapshot)
@@ -342,17 +360,17 @@ export function registerSnapshotHandlers(): void {
         diff: { mode: 'current' as const, baseLabel: 'Current state', diff, empty }
       }
     } catch (err) {
-      return { ok: false, message: (err as Error)?.message ?? 'Failed to compute import diff.' }
+      return snapshotFailure(i18n.t('snapshots.compareFailed'), err)
     }
   })
 
   ipcMain.handle('import-snapshots-confirm', async (_event, installationId: string) => {
     const pending = _pendingImportEnvelope
     _pendingImportEnvelope = null
-    if (!pending) return { ok: false, message: 'No pending import preview.' }
+    if (!pending) return { ok: false, message: i18n.t('snapshots.previewExpired') }
     try {
       const inst = await installations.get(installationId)
-      if (!inst || !inst.installPath) return { ok: false, message: 'Installation not found.' }
+      if (!inst || !inst.installPath) return { ok: false, message: i18n.t('errors.missingBuild') }
 
       const newest = pending.envelope.snapshots[0]!
       const restoreToken = await stageSnapshotEnvelope(
@@ -365,7 +383,7 @@ export function registerSnapshotHandlers(): void {
       const torchStackNotice = await importTorchStackNotice(inst, newest)
       return { ok: true, imported: 1, restoreToken, torchStackNotice }
     } catch (err) {
-      return { ok: false, message: (err as Error)?.message ?? 'Failed to import snapshots.' }
+      return snapshotFailure(i18n.t('snapshots.importFailed'), err)
     }
   })
 
@@ -379,7 +397,7 @@ export function registerSnapshotHandlers(): void {
       }
 
       const inst = await installations.get(installationId)
-      if (!inst) return { ok: false, message: 'Installation not found.' }
+      if (!inst) return { ok: false, message: i18n.t('errors.missingBuild') }
 
       const { envelope, stagedFile } = await stageLocalSnapshot(
         inst.installPath,
@@ -401,7 +419,7 @@ export function registerSnapshotHandlers(): void {
 
   ipcMain.handle('preview-snapshot-file', async (_event) => {
     const win = BrowserWindow.fromWebContents(_event.sender)
-    if (!win) return { ok: false, message: 'No window.' }
+    if (!win) return { ok: false, message: i18n.t('errors.fileDialogUnavailable') }
 
     const { canceled, filePaths } = await dialog.showOpenDialog(win, {
       filters: [{ name: i18n.t('snapshots.fileTypeName'), extensions: ['json'] }],
@@ -409,40 +427,20 @@ export function registerSnapshotHandlers(): void {
     })
     if (canceled || filePaths.length === 0) return { ok: false }
 
-    const content = await fs.promises.readFile(filePaths[0]!, 'utf-8')
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(content)
-    } catch {
-      return { ok: false, message: 'Invalid JSON file.' }
-    }
-    let envelope: SnapshotExportEnvelope
-    try {
-      envelope = validateExportEnvelope(parsed)
-    } catch (err) {
-      return { ok: false, message: (err as Error).message }
-    }
+    const file = await readSnapshotFile(filePaths[0]!)
+    if (!file.ok) return file
+    const { envelope } = file
 
     return { ok: true, preview: await buildSnapshotPreview(filePaths[0]!, envelope) }
   })
 
   ipcMain.handle('preview-snapshot-path', async (_event, filePath: string) => {
     if (!filePath || !fs.existsSync(filePath))
-      return { ok: false, message: 'Snapshot file not found.' }
+      return { ok: false, message: i18n.t('snapshots.missingFile') }
 
-    const content = await fs.promises.readFile(filePath, 'utf-8')
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(content)
-    } catch {
-      return { ok: false, message: 'Invalid JSON file.' }
-    }
-    let envelope: SnapshotExportEnvelope
-    try {
-      envelope = validateExportEnvelope(parsed)
-    } catch (err) {
-      return { ok: false, message: (err as Error).message }
-    }
+    const file = await readSnapshotFile(filePath)
+    if (!file.ok) return file
+    const { envelope } = file
 
     return { ok: true, preview: await buildSnapshotPreview(filePath, envelope) }
   })
@@ -457,27 +455,21 @@ export function registerSnapshotHandlers(): void {
       variantId?: string
     ) => {
       if (!filePath || !fs.existsSync(filePath))
-        return { ok: false, message: 'Snapshot file not found.' }
+        return { ok: false, message: i18n.t('snapshots.missingFile') }
 
-      const content = await fs.promises.readFile(filePath, 'utf-8')
-      let parsed: unknown
-      try {
-        parsed = JSON.parse(content)
-      } catch {
-        return { ok: false, message: 'Invalid JSON file.' }
-      }
-      let envelope: SnapshotExportEnvelope
-      try {
-        envelope = validateExportEnvelope(parsed)
-      } catch (err) {
-        return { ok: false, message: (err as Error).message }
-      }
+      const file = await readSnapshotFile(filePath)
+      if (!file.ok) return file
+      const { envelope } = file
 
       const targetSnapshot = envelope.snapshots[0]!
       const snapshotVariant = targetSnapshot.comfyui.variant || ''
 
       const prefix = PLATFORM_PREFIX[process.platform]
-      if (!prefix) return { ok: false, message: `Unsupported platform: ${process.platform}` }
+      if (!prefix)
+        return {
+          ok: false,
+          message: i18n.t('snapshots.platformUnsupported', { platform: process.platform })
+        }
       const strippedVariant = stripPlatform(snapshotVariant)
       const baseGpu = strippedVariant.replace(/-.*$/, '')
 
@@ -487,12 +479,17 @@ export function registerSnapshotHandlers(): void {
         {},
         { includeLatestStable: true }
       )
-      if (releaseOptions.length === 0) return { ok: false, message: 'No releases available.' }
+      if (releaseOptions.length === 0)
+        return { ok: false, message: i18n.t('snapshots.releasesUnavailable') }
 
       let selectedRelease: FieldOption
       if (releaseTag) {
         const match = releaseOptions.find((r) => r.value === releaseTag)
-        if (!match) return { ok: false, message: `Release "${releaseTag}" is no longer available.` }
+        if (!match)
+          return {
+            ok: false,
+            message: i18n.t('snapshots.releaseUnavailable', { release: releaseTag })
+          }
         selectedRelease = match
       } else {
         console.warn(
@@ -508,7 +505,7 @@ export function registerSnapshotHandlers(): void {
         { gpu: gpu?.id }
       )
       if (variantOptions.length === 0)
-        return { ok: false, message: 'No compatible variants found for this platform.' }
+        return { ok: false, message: i18n.t('snapshots.noCompatibleVariant') }
 
       let matched: FieldOption | undefined
       if (variantId) {
@@ -516,7 +513,7 @@ export function registerSnapshotHandlers(): void {
         if (!matched)
           return {
             ok: false,
-            message: `Variant "${variantId}" is not available for the selected release.`
+            message: i18n.t('snapshots.variantUnavailable', { variant: variantId })
           }
       } else {
         const localVariant = prefix + strippedVariant
@@ -554,7 +551,8 @@ export function registerSnapshotHandlers(): void {
       const installPath = allocateUniqueDir(installDir, dirName)
 
       const duplicate = await findDuplicatePath(installPath)
-      if (duplicate) return { ok: false, message: `Directory already used by "${duplicate.name}".` }
+      if (duplicate)
+        return { ok: false, message: i18n.t('snapshots.folderInUse', { name: duplicate.name }) }
 
       const stagingDir = path.join(os.tmpdir(), 'comfyui-desktop-2-snapshots')
       await fs.promises.mkdir(stagingDir, { recursive: true })

@@ -178,7 +178,7 @@ export function registerAppHandlers(): void {
     let sourcePath = typeof droppedFilePath === 'string' ? droppedFilePath : ''
     if (!sourcePath) {
       const win = BrowserWindow.fromWebContents(_event.sender)
-      if (!win) return { ok: false, message: 'No window.' }
+      if (!win) return { ok: false, message: i18n.t('errors.fileDialogUnavailable') }
       const { canceled, filePaths } = await dialog.showOpenDialog(win, {
         filters: [{ name: 'JSON', extensions: ['json'] }],
         properties: ['openFile']
@@ -251,10 +251,7 @@ export function registerAppHandlers(): void {
       return {
         ok: true,
         status,
-        message:
-          status === 'preserved'
-            ? 'This workflow belongs to a completed test and was kept with its results.'
-            : undefined
+        message: status === 'preserved' ? i18n.t('performanceTest.workflowPreserved') : undefined
       }
     } catch (error) {
       return { ok: false, message: (error as Error)?.message || String(error) }
@@ -334,7 +331,7 @@ export function registerAppHandlers(): void {
         contents.length > 50_000_000 ||
         !contents.subarray(0, pngSignature.length).equals(pngSignature)
       ) {
-        return { ok: false, message: 'Invalid results image.' }
+        return { ok: false, message: i18n.t('performanceTest.invalidImage') }
       }
       const exportConfig =
         imageType === 'benchmark-comparison'
@@ -345,9 +342,9 @@ export function registerAppHandlers(): void {
                 prefix: 'performance-test-results'
               }
             : null
-      if (!exportConfig) return { ok: false, message: 'Invalid results image type.' }
+      if (!exportConfig) return { ok: false, message: i18n.t('performanceTest.invalidImageType') }
       const win = BrowserWindow.fromWebContents(_event.sender)
-      if (!win) return { ok: false, message: 'No window.' }
+      if (!win) return { ok: false, message: i18n.t('errors.fileDialogUnavailable') }
       const { canceled, filePaths } = await dialog.showOpenDialog(win, {
         title: exportConfig.title,
         buttonLabel: i18n.t('common.exportHere'),
@@ -381,15 +378,15 @@ export function registerAppHandlers(): void {
       let ownsAbortSlot = false
       try {
         if (typeof sessionId !== 'string' || sessionKindOf(sessionId) !== 'performance_test') {
-          throw new Error('Invalid performance test session.')
+          throw new Error(i18n.t('performanceTest.invalidSession'))
         }
         if (_operationAborts.has(sessionId)) {
-          throw new Error('A performance test is already running for this instance.')
+          throw new Error(i18n.t('performanceTest.alreadyRunning'))
         }
         _operationAborts.set(sessionId, abort)
         ownsAbortSlot = true
         const session = _runningSessions.get(sessionId)
-        if (!session) throw new Error('The performance test instance is not running.')
+        if (!session) throw new Error(i18n.t('performanceTest.buildNotRunning'))
         const sourceInstallationId = session.sourceInstallationId ?? installationIdOf(sessionId)
         const sourceInstallation = await installations.get(sourceInstallationId)
         const workspaceId = sourceInstallation?.workspaceId ?? null
@@ -497,7 +494,10 @@ export function registerAppHandlers(): void {
           cancelled: abort.signal.aborted,
           message:
             acceptedPromptIds.length > 0
-              ? `${detail} ${acceptedPromptIds.length} run(s) had already been accepted and were not retried.`
+              ? i18n.t('performanceTest.runsAlreadyAccepted', {
+                  count: acceptedPromptIds.length,
+                  detail
+                })
               : detail
         }
       } finally {

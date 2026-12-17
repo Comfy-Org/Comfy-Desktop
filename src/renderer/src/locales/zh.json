@@ -128,7 +128,9 @@
     "nvidiaDriverTooOld": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请更新 NVIDIA 驱动，或在“更新”标签页中选择其他 PyTorch。",
     "nvidiaDriverTooOldSwitch": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请在“更新”标签页中将 PyTorch 切换为 {series}。",
     "nvidiaDriverTooOldUpdate": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请将驱动更新到 {version} 或更高版本。",
-    "nvidiaDriverTooOldUpdateOrSwitch": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请将驱动更新到 {version} 或更高版本，或在“更新”标签页中将 PyTorch 切换为 {series}。"
+    "nvidiaDriverTooOldUpdateOrSwitch": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请将驱动更新到 {version} 或更高版本，或在“更新”标签页中将 PyTorch 切换为 {series}。",
+    "missingBuild": "找不到此构建。请从构建列表中重新选择。",
+    "fileDialogUnavailable": "Desktop 无法打开文件对话框。请重新打开窗口后重试。"
   },
   "newInstall": {
     "legacyGpuCpu": "{model} 不支持 GPU 加速，因此推荐使用 CPU 版本。",
@@ -203,5 +205,36 @@
     "description": "来自 {source} 的草稿应用",
     "badge": "草稿",
     "badgeDescription": "尚未发布。来自 {source}。"
+  },
+  "snapshots": {
+    "noneToExport": "没有可导出的快照。请启动构建以创建快照。",
+    "invalidJson": "JSON 文件无效。请选择从 Comfy Desktop 导出的快照。",
+    "readFailed": "Desktop 无法读取快照。请检查文件位置和访问权限后重试。",
+    "previewExpired": "快照预览已失效。请重新选择文件。",
+    "compareFailed": "无法比较快照与当前构建。请检查文件访问权限后重试。",
+    "importFailed": "Desktop 无法导入快照。请重新选择文件后重试。",
+    "missingFile": "找不到快照文件。请确认文件位置后重新选择。",
+    "platformUnsupported": "Desktop 无法在此平台（{platform}）上从快照创建构建。",
+    "releasesUnavailable": "没有可用版本。请检查网络连接后重试。",
+    "releaseUnavailable": "版本“{release}”已不可用。请选择其他版本。",
+    "noCompatibleVariant": "此版本没有兼容的硬件选项。请选择其他版本。",
+    "variantUnavailable": "此版本不提供硬件选项“{variant}”。请选择其他硬件选项。",
+    "notJsonObject": "文件内容不是 JSON 对象。请选择从 Comfy Desktop 导出的快照。",
+    "notExport": "这不是 Comfy Desktop 导出的快照。请选择其他文件。",
+    "newerVersion": "不支持快照版本 {version}。请更新 Comfy Desktop 后重试。",
+    "unsupportedVersion": "不支持快照版本 {version}。请选择其他文件。",
+    "emptyExport": "文件中没有快照。请选择其他文件。",
+    "invalidEntry": "索引为 {index} 的快照无效。请选择其他文件。",
+    "inconsistentVersion": "索引为 {index} 的快照版本高于导出文件版本。请选择其他文件。",
+    "folderInUse": "“{name}”已在使用此文件夹。请更改构建名称后重试。"
+  },
+  "performanceTest": {
+    "invalidImage": "PNG 无效或过大。请重新导出。",
+    "invalidImageType": "请选择支持导出的测试结果类型。",
+    "runsAlreadyAccepted": "已接受的任务未重试，共 {count} 个。\n\n{detail}",
+    "invalidSession": "此性能测试会话无效。请重新开始测试。",
+    "alreadyRunning": "此构建正在运行性能测试。请等待测试结束后重试。",
+    "buildNotRunning": "测试构建未运行。请启动后重试。",
+    "workflowPreserved": "此工作流属于已完成的测试，已随测试结果一起保留。"
   }
 }
