@@ -266,7 +266,7 @@ ToDesktop distribution stays separate. Leave `DESKTOP_AUTO_PUBLISH` unset for ma
 
 **Recovery**
 
-Check the preparation run, current release branch, tags, package and open PRs before retrying. Rerun the original failed job with unchanged inputs. The callback can reuse an identical branch tip and will never replace a different one. Later merges on main stay out of the release. If the selected commit is no longer on main, investigate before retrying. A new preparation rejects an existing branch. The automatic Stable PR requires the RC PR number and passing real-ComfyUI tests on the first build attempt. If the Stable branch was pushed but opening its PR failed, a fresh build dispatch on the same RC tag with the original PR number can recover it after all gates pass. It reuses only the exact version change and stops on closed or unexpected PRs. Investigate any failed gate or emergency skip before manual recovery.
+Check the preparation run, current release branch, tags, package and open PRs before retrying. Rerun the original failed job with unchanged inputs. The callback can reuse an identical branch tip and will never replace a different one. Later merges on main stay out of the release. If the selected commit is no longer on main, investigate before retrying. A new preparation rejects an existing branch. The automatic Stable PR requires passing real-ComfyUI tests on the first build attempt. For prepared RC tags, leave `pr_number` blank to find the unique PR merged into the release branch at the tagged commit. If lookup fails or finds multiple matches, supply the original PR number. The workflow validates the override against the same branch and commit. If the Stable branch was pushed but opening its PR failed, a fresh build dispatch on the same RC tag can recover it after all gates pass. It reuses only the exact version change and stops on closed or unexpected PRs. Investigate any failed gate or emergency skip before manual recovery.
 
 The admin check runs **after** GitHub accepts the merge. A non-admin merge can advance the branch but stops promotion. Do not retry it as an admin or create the tag by hand. Inspect the branch and tags, then prepare a fresh tagged RC and have an admin merge its new Stable PR. If a permission lookup failed transiently, verify the original merger and unchanged branch before rerunning the failed job.
 
@@ -282,7 +282,7 @@ Automated RCs publish the verified notes saved in the squash commit. Older relea
 
 The bot waits up to 40 minutes for checks and reviews. Rerun the failed merge job if only the wait expired. If the branch advanced or the version PR already exists, inspect the current pin, tags and open PRs before using Manual version bumps. Leave both SHA inputs empty for manual bumps.
 
-Replaying a merged RC version PR skips dispatch if the RC tag already exists. Check the original build first. If dispatch failed after tagging, run `build-release.yml` on the exact RC tag with the version PR number.
+Replaying a merged RC version PR skips dispatch if the RC tag already exists. Check the original build first. If dispatch failed after tagging, run `build-release.yml` on the exact RC tag. Older tags that predate automatic lookup still require the version PR number.
 
 **Legacy branch-first releases**
 
