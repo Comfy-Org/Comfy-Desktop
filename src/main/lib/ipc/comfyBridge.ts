@@ -5,6 +5,7 @@ import {
   anyOf,
   exactInstallOrigin,
   installPage,
+  localInstallPage,
   logsWindow,
   panelOrTitleBar,
   sessionPage,
@@ -18,7 +19,7 @@ const installPageOrLogsWindow = anyOf(installPage, logsWindow)
 export const COMFY_BRIDGE_CALLERS = {
   'desktop2-is-remote': installPage,
   'desktop2-get-install-id': trustedCloudPage,
-  'desktop2-should-auto-open-agent': installPage,
+  'desktop2-should-auto-open-agent': localInstallPage,
   'desktop2-attention-needed': installPage,
   'desktop2-show-home': installPage,
   'desktop2-theme-report': installPage,

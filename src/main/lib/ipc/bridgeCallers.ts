@@ -2,6 +2,7 @@ import type { WebContents, WebFrameMain } from 'electron'
 
 import { isAppsPageSender } from '../../apps/appsPages'
 import { showsInstallSite } from '../../host/installSite'
+import { isLocalInstall } from '../../host/localInstall'
 import {
   findEntryByComfySender,
   findEntryByTitleBarSender,
@@ -47,6 +48,10 @@ export function installOfLogsWindow(caller: BridgeCaller): string | null {
 
 export function installPage(caller: BridgeCaller): boolean {
   return installShownTo(caller) !== null
+}
+
+export function localInstallPage(caller: BridgeCaller): boolean {
+  return isLocalInstall(installShownTo(caller))
 }
 
 export function exactInstallOrigin(caller: BridgeCaller): boolean {

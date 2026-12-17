@@ -11,7 +11,6 @@ const flag = makeOpsFlag<boolean>({
   persist: true
 })
 
-let flagOn = false
 let launchNumber = 0
 let grantedTo: number | undefined
 
@@ -37,12 +36,11 @@ function recordLaunch(): number {
 export async function initAgentAutoOpen(opts: { distinctId: string }): Promise<void> {
   launchNumber = recordLaunch()
   await flag.init(opts)
-  flagOn = await flag.get()
 }
 
 export function shouldAutoOpenAgent(pageId: number): boolean {
   if (grantedTo !== undefined) return grantedTo === pageId
-  if (!flagOn || launchNumber < FIRST_AUTO_OPEN_LAUNCH) return false
+  if (flag.saved() !== true || launchNumber < FIRST_AUTO_OPEN_LAUNCH) return false
   try {
     if (readState().shown) return false
     writePersistedEntry(AGENT_AUTO_OPEN_STATE_FILE, 'shown', true)
@@ -55,7 +53,6 @@ export function shouldAutoOpenAgent(pageId: number): boolean {
 
 export function _resetForTest(): void {
   flag._resetForTest()
-  flagOn = false
   launchNumber = 0
   grantedTo = undefined
 }

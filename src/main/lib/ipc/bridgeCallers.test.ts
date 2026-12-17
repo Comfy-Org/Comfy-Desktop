@@ -30,6 +30,7 @@ import {
   installOfLogsWindow,
   installPage,
   installShownTo,
+  localInstallPage,
   logsWindow,
   panelOrTitleBar,
   sessionPage,
@@ -99,6 +100,27 @@ describe("a page on the install's own site", () => {
 
   it('is not a page outside every ComfyUI view', () => {
     expect(installPage(callerOn(`${INSTALL_URL}/`))).toBe(false)
+  })
+})
+
+describe('a local install page', () => {
+  it('is the top page of a local install', () => {
+    showInstall()
+
+    expect(localInstallPage(callerOn(`${INSTALL_URL}/`))).toBe(true)
+  })
+
+  it.each(['cloud', 'remote'])('is not a %s install page', (sourceCategory) => {
+    showInstall(INSTALL_URL, sourceCategory)
+
+    expect(installPage(callerOn(`${INSTALL_URL}/`))).toBe(true)
+    expect(localInstallPage(callerOn(`${INSTALL_URL}/`))).toBe(false)
+  })
+
+  it('is not a frame embedded in a local install page', () => {
+    showInstall()
+
+    expect(localInstallPage(callerOn(`${INSTALL_URL}/`, 'subframe'))).toBe(false)
   })
 })
 
