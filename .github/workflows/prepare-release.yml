@@ -1,6 +1,11 @@
 name: Prepare Desktop release
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Prepare Desktop {0}', inputs.version) || github.workflow }}
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/prepare-release.yml
+      - scripts/test-prepare-release.py
   workflow_dispatch:
     inputs:
       version:
@@ -21,6 +26,17 @@ defaults:
     shell: bash
 
 jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-prepare-release.py
+
   prepare:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -74,10 +90,8 @@ jobs:
       - name: Request renderer preparation
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          VERSION: ${{ inputs.version }}
         run: |
-          gh workflow run desktop-shell-approval.yml --repo Comfy-Org/platform --ref main \
-            -f branch="release/$VERSION" -f cut="$GITHUB_SHA" -f prepare=true
+          gh workflow run shell-ui-release.yml --repo Comfy-Org/platform --ref main -f desktop_run="$GITHUB_RUN_ID"
 
   cut:
     if: github.event_name == 'push'

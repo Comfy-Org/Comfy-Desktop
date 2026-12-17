@@ -43,6 +43,58 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
+    def test_manual_dispatch_pins_only_the_new_branch_and_never_replaces_it(self):
+        request = step("prepare-release", "prepare", "Request renderer preparation")
+        self.assertIn("shell-ui-release.yml", self.execute('gh() { echo "$@"; }\n' + request,
+                                                            GITHUB_RUN_ID="123"))
+        verify = step("desktop-shell-cut", "pin", "Verify manual release request")
+        create = step("desktop-shell-cut", "pin", "Create the pinned release branch")
+        rc = step("desktop-shell-cut", "pin", "Request the first RC")
+        self.env.update(BRANCH="release/1.4.0", GITHUB_ACTOR="cloud-code-bot[bot]", DESKTOP_RUN="123",
+                        PREPARE="true", CUT=self.sha, VERSION="0.3.0", INTEGRITY="sha512-fixture")
+        run = dict(event="workflow_dispatch", path=".github/workflows/prepare-release.yml",
+                   head_branch="main", head_sha=self.sha, display_title="Prepare Desktop 1.4.0",
+                   conclusion="success", actor=dict(type="User"))
+        api = 'gh() { echo "$RUN"; }\n'
+        self.env.update(RUN=json.dumps(run))
+        self.execute(api + verify)
+        self.execute(api + verify, False, GITHUB_ACTOR="other")
+        self.execute(api + verify, False, RUN=json.dumps(dict(run, conclusion="cancelled")))
+        self.execute(api + verify, False, BRANCH="release/1.5.0")
+        self.execute(api + verify, False, CUT="b"*40)
+        self.execute('gh() { return 1; }\n' + verify, False)
+        self.execute_git("init", "--bare", "remote.git")
+        self.execute_git("remote", "add", "origin", "remote.git")
+        self.execute_git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                         "commit", "-qm", "later merge", "--allow-empty")
+        later = self.execute_git("rev-parse", "HEAD")
+        self.execute_git("push", "origin", "HEAD:refs/heads/main")
+        snapshot = step("desktop-shell-cut", "pin", "Select the prepared Desktop commit")
+        self.execute(snapshot)
+        self.assertEqual(self.execute_git("rev-parse", "HEAD"), self.sha)
+        (self.root / "package.json").write_text("{}")
+        (self.root / "pnpm-lock.yaml").write_text("lock")
+        create = 'gh() { true; }\n' + create
+        for tag in ("v1.4.0", "v1.4.0-rc.2"):
+            self.execute_git("push", "origin", "HEAD:refs/tags/" + tag)
+            self.assertIn("already tagged", self.execute(create, False))
+            self.assertFalse(self.execute_git("ls-remote", "origin", "refs/heads/release/1.4.0"))
+            self.execute_git("push", "origin", ":refs/tags/" + tag)
+        self.execute(create)
+        pin = self.execute_git("rev-parse", "HEAD")
+        self.assertEqual(self.execute_git("rev-parse", "HEAD^"), self.sha)
+        self.assertEqual(self.execute_git("ls-remote", "origin", "refs/heads/main").split()[0], later)
+        ref = "refs/heads/release/1.4.0"
+        self.assertEqual(self.execute_git("ls-remote", "origin", ref).split()[0], pin)
+        self.assertIn("prepared_sha=" + pin, self.execute('gh() { echo "$@"; }\n' + rc, PIN_SHA=pin))
+        self.execute_git("checkout", "--detach", self.sha)
+        self.record.parent.mkdir(parents=True, exist_ok=True)
+        self.record.write_text("{}")
+        (self.root / "package.json").write_text("different")
+        (self.root / "pnpm-lock.yaml").write_text("lock")
+        self.execute(create, False)
+        self.assertEqual(self.execute_git("ls-remote", "origin", ref).split()[0], pin)
+
     def test_preflight_rejects_bad_sources_existing_refs_and_stale_targets(self):
         preflight = step("prepare-release", "prepare", "Check release target")
         api = """

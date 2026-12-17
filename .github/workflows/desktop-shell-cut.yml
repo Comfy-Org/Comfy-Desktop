@@ -19,8 +19,11 @@ on:
       integrity:
         description: Published shell-ui SHA-512 integrity
         required: true
+      desktop_run:
+        description: Original manual Prepare Desktop release run ID
+        type: string
       prepare:
-        description: Pin on main before creating the release branch
+        description: Prepare a new release instead of patching a branch
         type: boolean
         default: false
 
@@ -67,7 +70,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
+      actions: write
       pull-requests: read
     concurrency:
       group: ${{ inputs.prepare && 'update-shell-ui-dependency' || format('desktop-shell-pin-{0}', inputs.branch) }}
@@ -76,6 +80,7 @@ jobs:
     env:
       BRANCH: ${{ inputs.branch }}
       PREPARE: ${{ inputs.prepare }}
+      DESKTOP_RUN: ${{ inputs.desktop_run }}
       TARGET: ${{ inputs.prepare && 'main' || inputs.branch }}
       CUT: ${{ inputs.cut }}
       VERSION: ${{ inputs.version }}
@@ -87,6 +92,17 @@ jobs:
           [[ "$CUT" =~ ^[0-9a-f]{40}$ && "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           [[ "$PREPARE" != true || "$VERSION" == *.0 ]]
           [[ "$INTEGRITY" =~ ^sha512-[A-Za-z0-9+/]{86}==$ ]]
+      - name: Verify manual release request
+        if: inputs.desktop_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_ACTOR" == 'cloud-code-bot[bot]' && "$PREPARE" == true && "$DESKTOP_RUN" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DESKTOP_RUN" |
+            jq -e --arg cut "$CUT" --arg target "Prepare Desktop ${BRANCH#release/}" '
+              .event == "workflow_dispatch" and .path == ".github/workflows/prepare-release.yml" and
+              .head_branch == "main" and .head_sha == $cut and .conclusion == "success" and
+              .actor.type == "User" and .display_title == $target'
       - name: Check for a pending shell-ui update
         if: inputs.prepare
         shell: bash
@@ -100,11 +116,18 @@ jobs:
           ref: ${{ env.TARGET }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Select the prepared Desktop commit
+        if: inputs.desktop_run != ''
+        run: |
+          git merge-base --is-ancestor "$CUT" HEAD
+          git checkout --detach "$CUT"
       - name: Verify release lineage and public artifact
         run: |
           git merge-base --is-ancestor "$CUT" HEAD
           if [[ "$PREPARE" == true ]]; then
-            if git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
+            if [[ -n "${DESKTOP_RUN:-}" ]]; then
+              test "$(git rev-parse HEAD)" = "$CUT"
+            elif git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
               echo "::error::Release branch already exists."
               exit 1
             fi
@@ -158,16 +181,59 @@ jobs:
           if [[ "$PREPARE" == true || "$current" != "$VERSION" ]]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Create the pinned release branch
+        id: direct
+        if: inputs.desktop_run != '' && steps.pin.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CUT"
+          gh auth setup-git
+          tag="refs/tags/v${BRANCH#release/}"
+          tags=$(git ls-remote --refs origin "$tag" "$tag-rc.*")
+          if [[ -n "$tags" ]]; then
+            echo "::error::$BRANCH is already tagged. Inspect the existing release before retrying."
+            exit 1
+          fi
+          record=".github/desktop-releases/${BRANCH#release/}.json"
+          jq --arg run "$DESKTOP_RUN" '.desktopRun=$run' "$record" > "$record.tmp"
+          mv "$record.tmp" "$record"
+          git add -- package.json pnpm-lock.yaml "$record"
+          git diff --cached --exit-code -- . ":!package.json" ":!pnpm-lock.yaml" ":!$record"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "chore: pin shell-ui $VERSION for $BRANCH"
+          ref="refs/heads/$BRANCH"
+          existing=$(git ls-remote origin "$ref" | cut -f1)
+          if [[ -z "$existing" ]]; then
+            git fetch origin refs/heads/main
+            git merge-base --is-ancestor "$CUT" FETCH_HEAD
+            git push --force-with-lease="$ref:" origin "HEAD:$ref"
+            pin=$(git rev-parse HEAD)
+          else
+            git fetch origin "$ref"
+            test "$(git show -s --format=%P FETCH_HEAD)" = "$CUT"
+            git diff --exit-code HEAD FETCH_HEAD
+            pin=$(git rev-parse FETCH_HEAD)
+          fi
+          echo "sha=$pin" >> "$GITHUB_OUTPUT"
+      - name: Request the first RC
+        if: steps.direct.outputs.sha != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PIN_SHA: ${{ steps.direct.outputs.sha }}
+        run: |
+          gh workflow run version-bump.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f target_branch="$BRANCH" -f prepared_sha="$PIN_SHA" -f channel=rc
       - uses: actions/create-github-app-token@v3
         id: app
-        if: steps.pin.outputs.changed == 'true'
+        if: inputs.desktop_run == '' && steps.pin.outputs.changed == 'true'
         with:
           app-id: ${{ vars.APP_ID }}
           private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
       - name: Open a new pin PR
-        if: steps.pin.outputs.changed == 'true'
+        if: inputs.desktop_run == '' && steps.pin.outputs.changed == 'true'
         id: opened
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
