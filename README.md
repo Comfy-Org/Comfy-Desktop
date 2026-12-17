@@ -257,20 +257,22 @@ Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
 1. From `main`, run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) with `1.4.0`. Use a stable version higher than the one on main. Leave the release branch uncreated. Close or merge any pending manual Shell UI dependency update first.
 2. Compatibility checks and package verification run automatically. Desktop creates `release/1.4.0` with the exact Shell UI version, lockfile integrity and original run ID in `.github/desktop-releases/1.4.0.json`. Desktop main keeps its pin. The bot opens the RC version PR and merges it after CI. No reviewer app or engineering approval PR is required.
-3. After the first successful build and test gates, QA installs the packaged `1.4.0-rc.1` linked from the generated Stable PR. QA reviews the public notes and approves the current Stable PR commit. Approval alone does not promote. A new RC needs a new approval.
-4. Run [Promote RC to Stable](../../actions/workflows/stable.yml) on `main` with the **Stable PR number**. The workflow rechecks approval, the tagged RC parent, the version-only diff and CI. The squash merge starts a separate Stable build. Passing the release gates publishes GitHub Latest.
+3. After the packaged RC passes checks, the bot opens a Stable version PR against `release/1.4.0`. QA tests the linked `1.4.0-rc.1` and can share feedback in Slack or review the PR on GitHub. Formal QA approval is optional.
+4. A Desktop repository **admin** checks the release notes, waits for green CI and squash-merges the current Stable PR. Follow the branch rules. Where they allow it, zero formal reviews are sufficient. Merge directly so GitHub records the admin as the merger. This starts promotion automatically.
 
-For directly prepared releases the [default QA reviewers](.github/desktop-qa.json) at the tagged RC are `aliranjah` and `marawan206`. Either can approve. Set the existing `DESKTOP_QA_REVIEWERS` Actions variable to override the list with comma-separated GitHub logins. Older releases require the variable for automated Stable PR creation.
+Before tagging, the workflow checks the merger's admin permission, the tagged RC parent, the bot PR, the version-only change, the tested commit and the release branch tip. Stable builds and runs the smoke and real-ComfyUI tests. The workflow checks the merge again before publishing GitHub Latest. No QA list or separate promotion dispatch is needed.
 
-ToDesktop distribution stays separate. Leave `DESKTOP_AUTO_PUBLISH` unset for manual distribution. Set it to `true` only with [ToDesktop CLI release authorization](https://www.todesktop.com/electron/docs/libraries/cli). The workflow verifies the exact build ID, QA and GitHub Latest before distribution.
+ToDesktop distribution stays separate. Leave `DESKTOP_AUTO_PUBLISH` unset for manual distribution. Set it to `true` only with [ToDesktop CLI release authorization](https://www.todesktop.com/electron/docs/libraries/cli). The workflow verifies the exact build ID, admin merge and GitHub Latest before distribution.
 
 **Recovery**
 
 Check the preparation run, current release branch, tags, package and open PRs before retrying. Rerun the original failed job with unchanged inputs. The callback can reuse an identical branch tip and will never replace a different one. Later merges on main stay out of the release. If the selected commit is no longer on main, investigate before retrying. A new preparation rejects an existing branch. The automatic Stable PR requires the RC PR number and passing real-ComfyUI tests on the first build attempt. If the Stable branch was pushed but opening its PR failed, a fresh build dispatch on the same RC tag with the original PR number can recover it after all gates pass. It reuses only the exact version change and stops on closed or unexpected PRs. Investigate any failed gate or emergency skip before manual recovery.
 
+The admin check runs **after** GitHub accepts the merge. A non-admin merge can advance the branch but stops promotion. Do not retry it as an admin or create the tag by hand. Inspect the branch and tags, then prepare a fresh tagged RC and have an admin merge its new Stable PR. If a permission lookup failed transiently, verify the original merger and unchanged branch before rerunning the failed job.
+
 **Shell UI hotfix during RC testing**
 
-The bot merges its verified shell-ui patch PR into the active release branch after CI. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. The bot merges that version PR only if the generated public notes and commit remain unchanged. QA verifies that build before stable promotion.
+The bot merges its verified shell-ui patch PR into the active release branch after CI. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. The bot merges that version PR only if the generated public notes and commit remain unchanged. Close the superseded Stable PR. QA tests the new RC and the admin merges only its new Stable PR.
 
 If a pin branch already exists, check its PR. If the PR was closed without merging, confirm no one needs the branch before deleting it and retrying. The bot never overwrites an existing branch.
 
@@ -288,6 +290,8 @@ Replaying a merged RC version PR skips dispatch if the RC tag already exists. Ch
 2. Follow [Desktop release branch shell-ui](../../actions/workflows/desktop-shell-cut.yml). Review and merge the renderer approval PR, then merge the generated shell-ui dependency PR on the Desktop release branch.
 
 **Manual version bumps**
+
+Use manual Stable bumps only for legacy releases. Directly prepared releases require the generated Stable PR.
 
 Version Bump reads `package.json` on the target branch. Cutting a branch copies the version from `main`. Releasing from that branch leaves `main` unchanged.
 
