@@ -172,5 +172,19 @@
     "noUser": "Sign-in completed without a user",
     "callbackError": "Callback responded {status}",
     "passkeys": "Passkeys are not supported in Comfy Desktop on macOS. Please use your password or verification code to sign in."
+  },
+  "terminalWindow": {
+    "title": "Comfy terminal",
+    "notice": "Terminal commands run in a protected Desktop window.",
+    "open": "Open Desktop terminal",
+    "popout": "Open terminal in a new window",
+    "popoutTooltip": "Open in a new window",
+    "ended": "This terminal session ended."
+  },
+  "logsWindow": {
+    "title": "Comfy logs",
+    "popout": "Open logs in a new window",
+    "autoScrollOn": "Auto-scroll on",
+    "autoScrollPaused": "Auto-scroll paused"
   }
 }

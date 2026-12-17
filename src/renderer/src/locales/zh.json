@@ -172,5 +172,19 @@
     "noUser": "登录已完成，但未收到用户信息。",
     "callbackError": "登录回调返回了状态码 {status}。",
     "passkeys": "macOS 版 Comfy Desktop 不支持通行密钥。请使用密码或验证码登录。"
+  },
+  "terminalWindow": {
+    "title": "Comfy 终端",
+    "notice": "终端命令会在受保护的 Desktop 窗口中运行。",
+    "open": "打开 Desktop 终端",
+    "popout": "在新窗口中打开终端",
+    "popoutTooltip": "在新窗口中打开",
+    "ended": "此终端会话已结束。"
+  },
+  "logsWindow": {
+    "title": "Comfy 日志",
+    "popout": "在新窗口中打开日志",
+    "autoScrollOn": "自动滚动已开启",
+    "autoScrollPaused": "自动滚动已暂停"
   }
 }
