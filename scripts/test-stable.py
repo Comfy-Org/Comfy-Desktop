@@ -295,6 +295,24 @@ class ReleaseFixture(unittest.TestCase):
         self.assertEqual(self.calls[-1][:4], ("gh", "pr", "comment", "42"))
         self.assertIn("actions/runs/123", self.calls[-1][-1])
 
+    def test_linux_failure_names_only_the_failed_stage(self):
+        for stage in ["Linux AppImage smoke", "RC telemetry setup", "RC telemetry"]:
+            with self.subTest(stage=stage), patch.dict(stable.env, LINUX_RESULT="failure", LINUX_STAGE=stage,
+                                                        REAL_COMFY_RESULT="success", GITHUB_RUN_ID="123"):
+                self.retry([self.pr])
+                message = self.calls[-1][-1]
+                self.assertIn(stage, message)
+                self.assertNotIn("Windows", message)
+                if stage == "Linux AppImage smoke":
+                    self.assertNotIn("telemetry", message)
+
+    def test_both_failed_jobs_share_one_warning(self):
+        with patch.dict(stable.env, REAL_COMFY_RESULT="failure", LINUX_RESULT="failure", GITHUB_RUN_ID="123"):
+            self.retry([self.pr])
+        self.assertEqual(len(self.calls), 2)
+        self.assertIn("Windows Real ComfyUI", self.calls[-1][-1])
+        self.assertIn("Linux AppImage", self.calls[-1][-1])
+
     def test_failed_comment_surfaces_in_run_summary(self):
         with patch.dict(stable.env, REAL_COMFY_RESULT="failure", GITHUB_RUN_ID="123", GITHUB_STEP_SUMMARY="summary"):
             with patch.object(stable, "run", side_effect=subprocess.CalledProcessError(1, "gh")):
