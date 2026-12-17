@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - .github/workflows/build-release.yml
+      - .github/workflows/release-from-pr-label.yml
+      - .github/scripts/stable.py
+      - scripts/test-stable.py
   workflow_dispatch:
     inputs:
       pr_number:
@@ -39,6 +42,12 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/test-stable.py
+      - name: Check repository permission lookup with the workflow token
+        if: github.event.pull_request.user.type == 'User'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOGIN: ${{ github.event.pull_request.user.login }}
+        run: gh api "repos/$GITHUB_REPOSITORY/collaborators/$LOGIN/permission" | jq -e '.permission != null' >/dev/null
 
   build:
     if: >

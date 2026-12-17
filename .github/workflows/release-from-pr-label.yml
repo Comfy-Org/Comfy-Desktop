@@ -1,12 +1,6 @@
 name: Release From Version PR
 
 on:
-  pull_request:
-    paths:
-      - .github/workflows/build-release.yml
-      - .github/workflows/release-from-pr-label.yml
-      - .github/scripts/stable.py
-      - scripts/test-stable.py
   pull_request_target:
     types:
       - closed
@@ -15,25 +9,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-from-pr-${{ github.event_name }}-${{ github.event.pull_request.number }}
+  group: release-from-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
-  verify:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - run: python3 scripts/test-stable.py
-      - name: Check repository permission lookup with the workflow token
-        if: github.event.pull_request.user.type == 'User'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          LOGIN: ${{ github.event.pull_request.user.login }}
-        run: gh api "repos/$GITHUB_REPOSITORY/collaborators/$LOGIN/permission" | jq -e '.permission != null' >/dev/null
-
   tag:
     permissions:
       contents: write

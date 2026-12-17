@@ -264,7 +264,8 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual((self.root / "published").read_text().strip(), "Edited later")
 
     def test_replaying_rc_tag_does_not_dispatch_another_build(self):
-        tag = step("release-from-pr-label", "tag", "Create and push tag for merged commit")
+        tag = 'gh() { test "$*" = "auth setup-git"; }\n' + step(
+            "release-from-pr-label", "tag", "Create and push tag for merged commit")
         dispatch = step("release-from-pr-label", "tag", "Trigger build-release workflow")
         self.execute_git("init", "--bare", "remote.git")
         self.execute_git("remote", "add", "origin", "remote.git")
