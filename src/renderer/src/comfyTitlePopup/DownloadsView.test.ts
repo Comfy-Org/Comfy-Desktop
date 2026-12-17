@@ -389,7 +389,9 @@ describe('comfyTitlePopup/DownloadsView', () => {
 
     const retry = { ...model, id: 'retry', status: 'downloading' as const, createdAt: 12 }
     await wrapper.setProps({ state: { ...state, active: [retry] } })
-    expect(wrapper.get('.downloads-item').classes()).not.toContain('is-error')
+    expect(wrapper.get('.downloads-item').text()).toContain(model.filename)
+    expect(wrapper.find('.downloads-item-retry').exists()).toBe(false)
+    expect(wrapper.findAll('.downloads-item')).toHaveLength(videos.length + 1)
   })
 
   it('leaves Pause off a download the manager cannot pause', async () => {
