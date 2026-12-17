@@ -383,7 +383,10 @@ function resolveWorkflowHit(
   const isAppMode =
     raw.launch_kind === 'app_workflow' ||
     raw.template_kind === 'app_workflow' ||
+    raw.template_kind === 'app' ||
+    raw.is_app === true ||
     workflow.isApp === true ||
+    workflow.templateKind === 'app' ||
     templateName?.endsWith('.app') === true
   if (
     workflow.searchVisibility === 'name_only' &&

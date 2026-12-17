@@ -29,6 +29,9 @@ import {
 } from './searchApi'
 
 const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+const ALPHA_OR_CJK_RE =
+  /[a-z\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
+const PURE_DIGITS_RE = /^\d+$/
 const NON_MEDIA_CODE_RE =
   /\b(?:python|javascript|typescript|golang|rust|java|sql|bash|fastapi|django|nextjs|kubernetes|graphql|postgresql|sqlite|tax\s+return|spreadsheet|excel\s+macro)\b/i
 
@@ -40,7 +43,7 @@ function extractSearchTokens(text: string): string[] {
     if (!part) continue
     tokens.add(part)
     for (const sub of part.split(/(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])/u)) {
-      if (sub.length >= 2 || /\d/.test(sub)) tokens.add(sub)
+      if (sub.length >= 2 && !PURE_DIGITS_RE.test(sub)) tokens.add(sub)
     }
   }
   const cjkChars = [...lower].filter((ch) => CJK_RE.test(ch))
@@ -54,12 +57,30 @@ function extractSearchTokens(text: string): string[] {
 }
 
 interface FieldWeights {
+  exactIds: string[]
   exactName: string[]
   title: string
   aliases: string[]
   models: string[]
   samples: string[]
   description: string
+}
+
+function corpusContainsToken(
+  corpus: string,
+  corpusTokens: ReadonlySet<string>,
+  tok: string
+): boolean {
+  if (PURE_DIGITS_RE.test(tok)) return corpusTokens.has(tok)
+  return corpus.includes(tok)
+}
+
+function tokenizeCorpusWords(text: string): Set<string> {
+  const words = new Set<string>()
+  for (const part of text.split(/[\s/_:;,+|()[\]{}"'`~!?.-]+/u)) {
+    if (part) words.add(part)
+  }
+  return words
 }
 
 function scoreFields(
@@ -69,6 +90,7 @@ function scoreFields(
 ): { score: number; namedMatch: boolean } {
   const titleLower = fields.title.toLowerCase()
   const descLower = fields.description.toLowerCase()
+  const exactIds = fields.exactIds.map((s) => s.toLowerCase())
   const exactNames = fields.exactName.map((s) => s.toLowerCase())
   const aliases = fields.aliases.map((s) => s.toLowerCase())
   const models = fields.models.map((s) => s.toLowerCase())
@@ -77,7 +99,7 @@ function scoreFields(
   let score = 0
   let namedMatch = false
 
-  if (exactNames.some((n) => n === needle)) {
+  if (exactIds.some((n) => n === needle) || exactNames.some((n) => n === needle)) {
     score += 1.0
     namedMatch = true
   } else if (exactNames.some((n) => n.includes(needle))) {
@@ -114,14 +136,21 @@ function scoreFields(
       '\n'
     )
     const nameCorpus = [titleLower, ...exactNames, ...aliases, ...models].join('\n')
+    const corpusWords = tokenizeCorpusWords(corpus)
+    const nameWords = tokenizeCorpusWords(nameCorpus)
 
+    const hasAlphaOrCjkToken = queryTokens.some((tok) => ALPHA_OR_CJK_RE.test(tok))
     let matched = 0
     let nameMatched = 0
+    let alphaMatched = 0
     for (const tok of queryTokens) {
-      if (corpus.includes(tok)) matched++
-      if (nameCorpus.includes(tok)) nameMatched++
+      if (corpusContainsToken(corpus, corpusWords, tok)) {
+        matched++
+        if (ALPHA_OR_CJK_RE.test(tok)) alphaMatched++
+      }
+      if (corpusContainsToken(nameCorpus, nameWords, tok)) nameMatched++
     }
-    if (matched > 0) {
+    if (matched > 0 && (!hasAlphaOrCjkToken || alphaMatched > 0)) {
       const coverage = matched / queryTokens.length
       const nameCoverage = nameMatched / queryTokens.length
       score = Math.max(score, 0.35 * coverage + 0.45 * nameCoverage)
@@ -221,7 +250,8 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
       if (partnersOff && partner) continue
 
       const { score: rawScore, namedMatch } = scoreFields(needle, queryTokens, {
-        exactName: [app.id, `app:${app.id}`],
+        exactIds: [app.id, `app:${app.id}`],
+        exactName: [app.id],
         title: app.title,
         aliases: app.aliases ?? [],
         models: [],
@@ -306,14 +336,16 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
 
   for (const wf of params.workflows) {
     if (wf.searchVisibility === 'hidden') continue
-    const isAppMode = wf.isApp === true || wf.templateName?.endsWith('.app') === true
+    const isAppMode =
+      wf.isApp === true || wf.templateKind === 'app' || wf.templateName?.endsWith('.app') === true
     if (params.filterMode === 'apps' && !isAppMode) continue
     if (params.filterMode === 'workflows' && isAppMode) continue
     const partner = wf.license === 'partner'
     if (partnersOff && partner) continue
 
     const { score: rawScore, namedMatch } = scoreFields(needle, queryTokens, {
-      exactName: [wf.id, ...(wf.templateName ? [wf.templateName] : [])],
+      exactIds: [wf.id],
+      exactName: wf.templateName ? [wf.templateName] : [],
       title: wf.title,
       aliases: wf.aliases ?? [],
       models: wf.models,

@@ -1206,4 +1206,82 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       }
     }
   })
+
+  it('rejects alphanumeric gibberish like qwertyuiop999 in lexical search even when workflow UUIDs contain 999, and marks templateKind app consistently', () => {
+    const marigoldWf = makeWorkflow({
+      id: '3f1c-999-marigold-uuid',
+      templateName: 'marigold_v2_depth',
+      title: 'Marigold V2',
+      description: 'Depth estimation workflow with 9999 samples.'
+    })
+    const fluxWf = makeWorkflow({
+      id: 'wf-flux-dev',
+      templateName: 'image_flux2_dev',
+      title: 'Flux 2 Dev',
+      description: 'Generate high-resolution images with Flux.'
+    })
+    const appWf = makeWorkflow({
+      id: 'wf-app-kind',
+      templateName: 'portrait_relight_studio',
+      title: 'Portrait Relight Studio',
+      description: 'Relight portraits interactively.',
+      templateKind: 'app'
+    })
+
+    const gibberish = runLexicalFallbackSearch({
+      query: 'qwertyuiop999',
+      workflows: [marigoldWf, fluxWf, appWf],
+      apps: [],
+      hostEnv: SIGNED_OUT_8GB_ENV,
+      cccSnapshotId: 'snap-gibberish',
+      filterMode: 'all',
+      surface: 'desktop_home',
+      partnersShown: true,
+      searchArm: 'control',
+      searchEngine: 'legacy_client',
+      degradedReason: 'flag_off',
+      availability: { kind: 'off' }
+    })
+    expect(gibberish.answer).toBe('nothing_fits')
+    expect(gibberish.results).toEqual([])
+    expect(gibberish.alsoTry).toEqual([])
+
+    const validFlux = runLexicalFallbackSearch({
+      query: 'flux',
+      workflows: [marigoldWf, fluxWf, appWf],
+      apps: [],
+      hostEnv: SIGNED_OUT_8GB_ENV,
+      cccSnapshotId: 'snap-gibberish',
+      filterMode: 'all',
+      surface: 'desktop_home',
+      partnersShown: true,
+      searchArm: 'control',
+      searchEngine: 'legacy_client',
+      degradedReason: 'flag_off',
+      availability: { kind: 'off' }
+    })
+    expect(validFlux.results.map((r) => r.id)).toEqual(['image_flux2_dev'])
+
+    const appsOnly = runLexicalFallbackSearch({
+      query: 'relight',
+      workflows: [marigoldWf, fluxWf, appWf],
+      apps: [],
+      hostEnv: SIGNED_OUT_8GB_ENV,
+      cccSnapshotId: 'snap-gibberish',
+      filterMode: 'apps',
+      surface: 'desktop_home',
+      partnersShown: true,
+      searchArm: 'control',
+      searchEngine: 'legacy_client',
+      degradedReason: 'flag_off',
+      availability: { kind: 'off' }
+    })
+    expect(appsOnly.results).toHaveLength(1)
+    const appHit = appsOnly.results[0]
+    expect(appHit && isWorkflowSearchHit(appHit)).toBe(true)
+    if (appHit && isWorkflowSearchHit(appHit)) {
+      expect(appHit.isAppModeTemplate).toBe(true)
+      expect(appHit.launchKind).toBe('app_workflow')
+    }
+  })
 })
