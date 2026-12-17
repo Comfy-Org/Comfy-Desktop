@@ -414,4 +414,51 @@ describe('lean C2 flat files[] bundle downloader', () => {
     await store.discard(key3)
     expect((await store.newest())?.version).toBe(key2)
   })
+
+  it('requires catalog.json alongside split-format vecs.npz manifests', () => {
+    const baseFiles = [
+      {
+        path: 'weights.bin',
+        url: 'https://cdn.example.com/weights.bin',
+        sha256: sha256Hex(WEIGHTS_BYTES),
+        bytes: WEIGHTS_BYTES.byteLength
+      },
+      {
+        path: 'tokenizer.model',
+        url: 'https://cdn.example.com/tokenizer.model',
+        sha256: sha256Hex(TOKENIZER_BYTES),
+        bytes: TOKENIZER_BYTES.byteLength
+      },
+      {
+        path: 'vecs.npz',
+        url: 'https://cdn.example.com/vecs.npz',
+        sha256: sha256Hex(BANK_V1_BYTES),
+        bytes: BANK_V1_BYTES.byteLength
+      }
+    ]
+
+    const missingCatalog = parseSearchBundleManifest({
+      model_version: 'v1',
+      snapshot_id: 'snap-split',
+      files: baseFiles
+    })
+    expect(missingCatalog).toBeNull()
+
+    const catalogBytes = Buffer.from('{"templates":[]}')
+    const withCatalog = parseSearchBundleManifest({
+      model_version: 'v1',
+      snapshot_id: 'snap-split',
+      files: [
+        ...baseFiles,
+        {
+          path: 'catalog.json',
+          url: 'https://cdn.example.com/catalog.json',
+          sha256: sha256Hex(catalogBytes),
+          bytes: catalogBytes.byteLength
+        }
+      ]
+    })
+    expect(withCatalog).not.toBeNull()
+    expect(withCatalog?.snapshotId).toBe('snap-split')
+  })
 })

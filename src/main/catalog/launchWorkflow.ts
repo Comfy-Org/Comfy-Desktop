@@ -6,12 +6,14 @@ import type {
   CatalogWorkflowLaunch,
   CatalogWorkflowTarget
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type { TemplateSearchPromptPrefill } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { catalogBuildRefusal, type CatalogBuildRules } from '../apps/catalogBuild'
 import { usableLocalBuilds } from '../apps/localBuild'
 import { openCatalogInComfy, refreshModelListsIn, updateRunGateIn } from '../apps/openInComfy'
 import {
   isBuildId,
+  sanitizePromptPrefill,
   sanitizeWorkflowLoadAttribution,
   workflowNameFromTitle,
   type WorkflowLoadAttribution
@@ -79,20 +81,24 @@ function readOptions(value: unknown): {
   searchId?: string
   searchSessionId?: string
   openSource?: string
+  promptPrefill?: TemplateSearchPromptPrefill
 } {
   const options =
     typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+  const promptPrefill = sanitizePromptPrefill(options.promptPrefill)
   const sanitized = sanitizeWorkflowLoadAttribution({
     searchId: typeof options.searchId === 'string' ? options.searchId : undefined,
     searchSessionId:
       typeof options.searchSessionId === 'string' ? options.searchSessionId : undefined,
-    openSource: typeof options.openSource === 'string' ? options.openSource : undefined
+    openSource: typeof options.openSource === 'string' ? options.openSource : undefined,
+    ...(promptPrefill && { promptPrefill })
   })
   return {
     downloadMissing: options.downloadMissing === true,
     ...(sanitized?.searchId && { searchId: sanitized.searchId }),
     ...(sanitized?.searchSessionId && { searchSessionId: sanitized.searchSessionId }),
-    ...(sanitized?.openSource && { openSource: sanitized.openSource })
+    ...(sanitized?.openSource && { openSource: sanitized.openSource }),
+    ...(sanitized?.promptPrefill && { promptPrefill: sanitized.promptPrefill })
   }
 }
 
@@ -268,7 +274,8 @@ export async function launchCatalogWorkflow(
   rawOptions?: unknown
 ): Promise<CatalogWorkflowLaunch> {
   const target = readTarget(rawTarget)
-  const { downloadMissing, searchId, searchSessionId, openSource } = readOptions(rawOptions)
+  const { downloadMissing, searchId, searchSessionId, openSource, promptPrefill } =
+    readOptions(rawOptions)
   const workspaceId = readWorkspaceId(rawWorkspaceId)
   const workflow = typeof id === 'string' ? listedWorkflow(id) : undefined
   if (
@@ -285,7 +292,8 @@ export async function launchCatalogWorkflow(
     searchId,
     searchSessionId,
     openSource,
-    templateName: resolvedTemplateName
+    templateName: resolvedTemplateName,
+    ...(promptPrefill && { promptPrefill })
   })
   const launch: CatalogLaunch = {
     workflow,

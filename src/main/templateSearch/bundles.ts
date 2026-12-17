@@ -155,9 +155,17 @@ function hasRequiredCoreFiles(files: readonly BundleManifestFile[]): boolean {
   const hasTokenizer = files.some(
     (file) => file.path === 'tokenizer.model' || file.path.endsWith('/tokenizer.model')
   )
-  const hasBank = files.some(
-    (file) => file.path === 'search_bank.npz' || file.path.endsWith('.npz')
+  const hasMonolithicBank = files.some(
+    (file) => file.path === 'search_bank.npz' || file.path.endsWith('/search_bank.npz')
   )
+  const hasSplitVecs = files.some(
+    (file) => file.path === 'vecs.npz' || file.path.endsWith('/vecs.npz')
+  )
+  const hasCatalog = files.some(
+    (file) => file.path === 'catalog.json' || file.path.endsWith('/catalog.json')
+  )
+  const hasOtherNpz = !hasSplitVecs && files.some((file) => file.path.endsWith('.npz'))
+  const hasBank = hasMonolithicBank || (hasSplitVecs && hasCatalog) || hasOtherNpz
   return hasWeights && hasTokenizer && hasBank
 }
 

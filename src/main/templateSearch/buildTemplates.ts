@@ -96,6 +96,7 @@ async function inspectBuildModels(
     const rawGraph = asRecord(await templateJson(templateDirs, template.name))
     if (!rawGraph) continue
     const templateModels = catalogWorkflowModels(rawGraph)
+    if (templateModels.length === 0) continue
     let missingCount = 0
     for (const model of templateModels) {
       const folder = modelFolder(model.directory)

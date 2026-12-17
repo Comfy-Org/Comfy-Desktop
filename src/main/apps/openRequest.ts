@@ -1,3 +1,4 @@
+import type { TemplateSearchPromptPrefill } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 import { readPromptId, readWorkflowLayout, SHOW_RUN_FUNCTION } from './workflowLayout'
 import type { WorkflowLayout } from './workflowLayout'
 
@@ -10,6 +11,8 @@ const CREDENTIAL_INPUT = /^(api_key_comfy_org|auth_token_comfy_org)$/i
 const SEARCH_ATTRIBUTION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/
 const OPEN_SOURCE_TOKEN = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}$/
 const TEMPLATE_NAME_TOKEN = /^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,127}$/
+const MAX_PROMPT_PREFILL_TEXT_LENGTH = 4096
+const MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH = 256
 export const DEFAULT_WORKFLOW_NAME = 'Comfy app'
 
 export interface WorkflowLoadAttribution {
@@ -17,6 +20,7 @@ export interface WorkflowLoadAttribution {
   searchSessionId?: string
   openSource?: string
   templateName?: string
+  promptPrefill?: TemplateSearchPromptPrefill
 }
 
 export interface OpenRequest {
@@ -160,6 +164,61 @@ const NAME_NO_WORKFLOW_USES =
   `&&!!workflows.getWorkflowByPath('workflows/'+candidate+'.json')};` +
   `var base=name;for(var copy=2;copy<1000&&inUse(name);copy++)name=base+' ('+copy+')';`
 
+function nonEmptyBoundedString(value: unknown, maxLength: number): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (trimmed.length === 0 || trimmed.length > maxLength) return null
+  return trimmed
+}
+
+function nonNegativeSafeInt(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+}
+
+export function sanitizePromptPrefill(raw: unknown): TemplateSearchPromptPrefill | undefined {
+  if (!isRecord(raw)) return undefined
+  const text = nonEmptyBoundedString(raw.text, MAX_PROMPT_PREFILL_TEXT_LENGTH)
+  if (!text) return undefined
+  if (!isRecord(raw.target)) return undefined
+  const nodeId = nonNegativeSafeInt(raw.target.nodeId)
+  const nodeType = nonEmptyBoundedString(raw.target.nodeType, MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH)
+  const widgetName = nonEmptyBoundedString(
+    raw.target.widgetName,
+    MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH
+  )
+  const widgetIndex = nonNegativeSafeInt(raw.target.widgetIndex)
+  if (nodeId === null || !nodeType || !widgetName || widgetIndex === null) return undefined
+
+  let subgraphTarget:
+    NonNullable<TemplateSearchPromptPrefill['target']['subgraphTarget']> | undefined
+  if (raw.target.subgraphTarget !== undefined && raw.target.subgraphTarget !== null) {
+    if (!isRecord(raw.target.subgraphTarget)) return undefined
+    const subNodeId = nonNegativeSafeInt(raw.target.subgraphTarget.nodeId)
+    const subWidgetName = nonEmptyBoundedString(
+      raw.target.subgraphTarget.widgetName,
+      MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH
+    )
+    const subWidgetIndex = nonNegativeSafeInt(raw.target.subgraphTarget.widgetIndex)
+    if (subNodeId === null || !subWidgetName || subWidgetIndex === null) return undefined
+    subgraphTarget = {
+      nodeId: subNodeId,
+      widgetName: subWidgetName,
+      widgetIndex: subWidgetIndex
+    }
+  }
+
+  return {
+    text,
+    target: {
+      nodeId,
+      nodeType,
+      widgetName,
+      widgetIndex,
+      ...(subgraphTarget ? { subgraphTarget } : {})
+    }
+  }
+}
+
 export function sanitizeWorkflowLoadAttribution(
   raw: WorkflowLoadAttribution | null | undefined
 ): WorkflowLoadAttribution | null {
@@ -182,12 +241,14 @@ export function sanitizeWorkflowLoadAttribution(
     typeof raw.templateName === 'string' && TEMPLATE_NAME_TOKEN.test(raw.templateName)
       ? raw.templateName
       : undefined
-  if (!searchId && !openSource && !templateName) return null
+  const promptPrefill = sanitizePromptPrefill(raw.promptPrefill)
+  if (!searchId && !openSource && !templateName && !promptPrefill) return null
   return {
     ...(searchId && { searchId }),
     ...(searchSessionId && { searchSessionId }),
     ...(openSource && { openSource }),
-    ...(templateName && { templateName })
+    ...(templateName && { templateName }),
+    ...(promptPrefill && { promptPrefill })
   }
 }
 

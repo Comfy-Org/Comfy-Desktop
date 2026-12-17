@@ -22,6 +22,7 @@ import {
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { createDesktopSearch, effectiveComfyUIVersion } from './desktopSearch'
+import { runLexicalFallbackSearch } from './lexicalFallback'
 import type { SearchHostEnvironment } from './hostEnvironment'
 import { parseSearchReply, searchRequest, type CatalogResolutionContext } from './searchApi'
 
@@ -654,7 +655,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     const localHit = parsed?.results[0]
     expect(localHit && isWorkflowSearchHit(localHit)).toBe(true)
     if (localHit && isWorkflowSearchHit(localHit)) {
-      expect(localHit.worksOffline).toBe(true)
+      expect(localHit.worksOffline).toBeUndefined()
       expect(localHit.requiresUpdate).toBe(true)
       expect(localHit.minComfyUIVersion).toBe('0.44.0')
       expect(localHit.autoSwappedForVram).toBe(true)
@@ -884,5 +885,218 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
         }
       ])
     ).toBeNull()
+  })
+
+  it('suppresses worksOffline when requiresUpdate, requiresHfAuth, or incompatible hardware applies', () => {
+    const readyWf = makeWorkflow({
+      id: 'wf-ready',
+      templateName: 'ready_local',
+      title: 'Ready Local'
+    })
+    const hfWf = makeWorkflow({
+      id: 'wf-hf',
+      templateName: 'hf_gated',
+      title: 'HF Gated',
+      requiresHfAuth: true
+    })
+    const heavyWf = makeWorkflow({
+      id: 'wf-heavy',
+      templateName: 'heavy_vram',
+      title: 'Heavy VRAM',
+      hardware: {
+        minVramGb: 24,
+        recVramGb: 32,
+        minRamGb: null,
+        provenance: 'measured'
+      }
+    })
+    const ctx: CatalogResolutionContext = {
+      workflowsByUid: new Map([
+        [readyWf.id, readyWf],
+        [hfWf.id, hfWf],
+        [heavyWf.id, heavyWf]
+      ]),
+      workflowsByTemplateName: new Map([
+        [readyWf.templateName!, readyWf],
+        [hfWf.templateName!, hfWf],
+        [heavyWf.templateName!, heavyWf]
+      ]),
+      appsById: new Map(),
+      appsByUid: new Map(),
+      buildTemplates: {
+        templatesDir: null,
+        labels: new Map(),
+        models: [],
+        missingModelsByTemplate: new Map([
+          ['ready_local', 0],
+          ['hf_gated', 0],
+          ['heavy_vram', 0]
+        ])
+      },
+      cccSnapshotId: 'snap-offline-guard',
+      hostEnv: SIGNED_OUT_8GB_ENV
+    }
+
+    const parsed = parseSearchReply(
+      {
+        answer: 'templates',
+        results: [
+          { id: 'ready_local', resource_uid: 'wf-ready', fit: 0.95, works_offline: true },
+          { id: 'hf_gated', resource_uid: 'wf-hf', fit: 0.92, works_offline: true },
+          { id: 'heavy_vram', resource_uid: 'wf-heavy', fit: 0.9, works_offline: true }
+        ]
+      },
+      ctx,
+      { query: 'generate image' }
+    )
+
+    const hits = parsed?.results.filter(isWorkflowSearchHit) ?? []
+    expect(hits.find((h) => h.id === 'ready_local')?.worksOffline).toBe(true)
+    expect(hits.find((h) => h.id === 'hf_gated')?.worksOffline).toBeUndefined()
+    expect(hits.find((h) => h.id === 'heavy_vram')?.worksOffline).toBeUndefined()
+  })
+
+  it('recovers via lexical fallback when sidecar template hits are completely unresolved in catalog, while keeping nothing_fits for filtered hits', async () => {
+    const fluxWf = makeWorkflow({
+      id: 'wf-flux',
+      templateName: 'flux_local',
+      title: 'Flux Portrait Generator',
+      description: 'Generate portraits with Flux.'
+    })
+    const partnerWf = makeWorkflow({
+      id: 'wf-partner',
+      templateName: 'partner_kling',
+      title: 'Kling Video',
+      license: 'partner'
+    })
+    const ctx: CatalogResolutionContext = {
+      workflowsByUid: new Map([
+        [fluxWf.id, fluxWf],
+        [partnerWf.id, partnerWf]
+      ]),
+      workflowsByTemplateName: new Map([
+        [fluxWf.templateName!, fluxWf],
+        [partnerWf.templateName!, partnerWf]
+      ]),
+      appsById: new Map(),
+      appsByUid: new Map(),
+      cccSnapshotId: 'snap-mismatch',
+      hostEnv: SIGNED_OUT_8GB_ENV
+    }
+
+    expect(
+      parseSearchReply(
+        {
+          answer: 'templates',
+          results: [{ id: 'unknown_stale_template', resource_uid: 'wf-unknown', fit: 0.91 }]
+        },
+        ctx,
+        { query: 'flux portrait' }
+      )
+    ).toBeNull()
+
+    const filteredOut = parseSearchReply(
+      {
+        answer: 'templates',
+        results: [
+          { id: 'partner_kling', resource_uid: 'wf-partner', fit: 0.91, open_source: false }
+        ]
+      },
+      ctx,
+      { query: 'kling video', partnersShown: false }
+    )
+    expect(filteredOut?.answer).toBe('nothing_fits')
+
+    const search = createDesktopSearch({
+      process: {
+        search: async () => ({
+          kind: 'answer',
+          body: {
+            answer: 'templates',
+            results: [{ id: 'unknown_stale_template', resource_uid: 'wf-unknown', fit: 0.91 }]
+          },
+          bundleVersion: 'v1',
+          snapshotId: 'snap-sidecar-stale',
+          partnerSwitch: true,
+          roundTripMs: 8,
+          coldStart: false
+        }),
+        availability: async () => ({
+          kind: 'ready',
+          snapshotId: 'snap-sidecar-stale',
+          modelVersion: 'v1'
+        })
+      },
+      isLocalInstallation: () => true,
+      terminalEnvOf: () => null,
+      isFlagEnabled: async () => true,
+      getSearchMode: async () => 'semantic',
+      partnersOn: () => true,
+      catalog: {
+        getLocale: () => 'en',
+        loadWorkflows: async () => ({ workflows: [fluxWf], snapshotId: 'snap-local-fresh' }),
+        loadApps: async () => [],
+        loadHostEnv: async () => SIGNED_OUT_8GB_ENV
+      }
+    })
+
+    const res = await search.search('flux portrait')
+    expect(res.kind).toBe('result')
+    if (res.kind === 'result') {
+      expect(res.result.answer).toBe('templates')
+      expect(res.result.searchEngine).toBe('lexical_fallback')
+      expect(res.result.degradedReason).toBe('failed')
+      expect(res.result.results.map((r) => r.id)).toContain('flux_local')
+    }
+  })
+
+  it('aligns lexical search requiresUpdate and worksOffline with installed comfyuiVersion', () => {
+    const newerWf = makeWorkflow({
+      id: 'wf-newer',
+      templateName: 'flux_newer',
+      title: 'Flux Newer Engine',
+      description: 'Generate portraits with newer ComfyUI.',
+      minComfyUIVersion: '0.49.0'
+    })
+    const compatWf = makeWorkflow({
+      id: 'wf-compat',
+      templateName: 'flux_compat',
+      title: 'Flux Compatible Engine',
+      description: 'Generate portraits with compatible ComfyUI.',
+      minComfyUIVersion: '0.40.0'
+    })
+
+    const result = runLexicalFallbackSearch({
+      query: 'flux engine',
+      workflows: [newerWf, compatWf],
+      apps: [],
+      hostEnv: SIGNED_OUT_8GB_ENV,
+      buildTemplates: {
+        templatesDir: null,
+        labels: new Map(),
+        models: [],
+        missingModelsByTemplate: new Map([
+          ['flux_newer', 0],
+          ['flux_compat', 0]
+        ])
+      },
+      comfyuiVersion: '0.45.0',
+      cccSnapshotId: 'snap-lex-ver',
+      filterMode: 'all',
+      surface: 'desktop_home',
+      partnersShown: true,
+      searchArm: 'control',
+      searchEngine: 'legacy_client',
+      degradedReason: 'flag_off',
+      availability: { kind: 'off' }
+    })
+
+    const hits = result.results.filter(isWorkflowSearchHit)
+    const newerHit = hits.find((h) => h.id === 'flux_newer')
+    const compatHit = hits.find((h) => h.id === 'flux_compat')
+    expect(newerHit?.requiresUpdate).toBe(true)
+    expect(newerHit?.worksOffline).toBeUndefined()
+    expect(compatHit?.requiresUpdate).toBeUndefined()
+    expect(compatHit?.worksOffline).toBe(true)
   })
 })

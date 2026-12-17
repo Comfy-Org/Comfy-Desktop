@@ -14,6 +14,8 @@ import {
   REFRESH_MODEL_LISTS_SCRIPT,
   openWorkflowScript,
   readOpenRequest,
+  sanitizePromptPrefill,
+  sanitizeWorkflowLoadAttribution,
   workflowName,
   workflowNameFromTitle
 } from './openRequest'
@@ -994,5 +996,112 @@ describe('refreshing the model lists of an open ComfyUI page', () => {
     expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, failing)).toBe(false)
     expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, older)).toBe(false)
     expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, starting)).toBe(false)
+  })
+})
+
+describe('promptPrefill sanitization and delivery in meta', () => {
+  const VALID_PREFILL = {
+    text: '  cyberpunk neon alley at dusk  ',
+    target: {
+      nodeId: 6,
+      nodeType: 'CLIPTextEncode',
+      widgetName: 'text',
+      widgetIndex: 0,
+      subgraphTarget: {
+        nodeId: 12,
+        widgetName: 'prompt',
+        widgetIndex: 1
+      }
+    }
+  }
+
+  it('forwards sanitized promptPrefill in meta to loadGraphData and loadApiJson', async () => {
+    const graphCalls: unknown[][] = []
+    const apiCalls: unknown[][] = []
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadGraphData: (...args: unknown[]) => {
+        graphCalls.push(args)
+      },
+      loadApiJson: (...args: unknown[]) => {
+        apiCalls.push(args)
+      }
+    })
+
+    const graph = { nodes: [{ id: 6, type: 'CLIPTextEncode' }] }
+    expect(
+      await runInNewContext(
+        openGraphScript(graph, 'Flux Portrait', { promptPrefill: VALID_PREFILL }),
+        context
+      )
+    ).toBe(true)
+    expect(graphCalls).toHaveLength(1)
+    expect(graphCalls[0]?.[4]).toEqual({
+      promptPrefill: {
+        text: 'cyberpunk neon alley at dusk',
+        target: {
+          nodeId: 6,
+          nodeType: 'CLIPTextEncode',
+          widgetName: 'text',
+          widgetIndex: 0,
+          subgraphTarget: {
+            nodeId: 12,
+            widgetName: 'prompt',
+            widgetIndex: 1
+          }
+        }
+      }
+    })
+
+    const request = accepted({ prompt: PROMPT, where: 'local', name: 'Flux API' })
+    expect(
+      await runInNewContext(
+        openWorkflowScript({ ...request, attribution: { promptPrefill: VALID_PREFILL } }),
+        context
+      )
+    ).toBe(true)
+    expect(apiCalls).toHaveLength(1)
+    expect(apiCalls[0]?.[2]).toEqual({
+      promptPrefill: {
+        text: 'cyberpunk neon alley at dusk',
+        target: {
+          nodeId: 6,
+          nodeType: 'CLIPTextEncode',
+          widgetName: 'text',
+          widgetIndex: 0,
+          subgraphTarget: {
+            nodeId: 12,
+            widgetName: 'prompt',
+            widgetIndex: 1
+          }
+        }
+      }
+    })
+  })
+
+  it('drops empty, oversize, or malformed promptPrefill payloads', () => {
+    expect(sanitizePromptPrefill(null)).toBeUndefined()
+    expect(sanitizePromptPrefill({ text: '   ', target: VALID_PREFILL.target })).toBeUndefined()
+    expect(
+      sanitizePromptPrefill({ text: 'a'.repeat(4097), target: VALID_PREFILL.target })
+    ).toBeUndefined()
+    expect(
+      sanitizePromptPrefill({
+        text: 'ok',
+        target: { ...VALID_PREFILL.target, nodeId: -1 }
+      })
+    ).toBeUndefined()
+    expect(
+      sanitizePromptPrefill({
+        text: 'ok',
+        target: { ...VALID_PREFILL.target, subgraphTarget: { nodeId: 'bad' } }
+      })
+    ).toBeUndefined()
+    expect(
+      sanitizeWorkflowLoadAttribution({
+        promptPrefill: { text: '', target: VALID_PREFILL.target }
+      })
+    ).toBeNull()
   })
 })

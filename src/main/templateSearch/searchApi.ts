@@ -43,6 +43,12 @@ const HARDWARE_BADGES = new Set<TemplateSearchHardwareBadge>([
   'unsupported_backend'
 ])
 
+export const INCOMPATIBLE_HARDWARE_BADGES: ReadonlySet<TemplateSearchHardwareBadge> = new Set([
+  'below_min_vram',
+  'below_min_ram',
+  'unsupported_backend'
+])
+
 const HARDWARE_PROVENANCES = new Set<TemplateSearchHardwareProvenance>([
   'measured',
   'estimated',
@@ -263,6 +269,9 @@ function isHostedAppWireHit(raw: Record<string, unknown>, rawId: string): boolea
   )
 }
 
+type WireResolution =
+  { kind: 'unresolved' } | { kind: 'filtered' } | { kind: 'matched'; item: RankedHit }
+
 function resolveAppHit(
   raw: Record<string, unknown>,
   rawId: string,
@@ -270,13 +279,13 @@ function resolveAppHit(
   tags: ReadonlySet<string>,
   rawBadges: ReadonlySet<string>,
   ctx: CatalogResolutionContext
-): RankedHit | null {
+): WireResolution {
   const rawUid = optString(raw.resource_uid)
   const slugCandidate = rawId.startsWith('app:') ? rawId.slice(4).trim() : rawId.trim()
   const app =
     (slugCandidate ? ctx.appsById.get(slugCandidate) : undefined) ??
     (rawUid ? ctx.appsByUid.get(rawUid) : undefined)
-  if (!app) return null
+  if (!app) return { kind: 'unresolved' }
 
   const openSource = app.openSource ?? raw.open_source !== false
   const partner = !openSource || tags.has('partner') || rawBadges.has('partner')
@@ -336,14 +345,14 @@ function resolveAppHit(
       reliabilityDemoted,
       hardwareBadge
     }),
-    fit: fitOf(raw.fit ?? raw.score),
-    rawFit: rawFitOf(raw.fit ?? raw.score),
+    fit: fitOf(raw.fit ?? raw.score ?? raw.relevance_score),
+    rawFit: rawFitOf(raw.fit ?? raw.score ?? raw.relevance_score),
     namedMatch: why.has('named_model'),
     best: why.has('best_match'),
     nearMatch: why.has('near_match'),
     editorialPinSlot: pinSlot
   }
-  return { hit, why }
+  return { kind: 'matched', item: { hit, why } }
 }
 
 function resolveWorkflowHit(
@@ -355,7 +364,7 @@ function resolveWorkflowHit(
   nameOverride: boolean,
   filterMode: TemplateSearchFilterMode,
   ctx: CatalogResolutionContext
-): RankedHit | null {
+): WireResolution {
   const rawUid =
     optString(raw.resource_uid) ?? (rawId.startsWith('wf:') ? optString(rawId.slice(3)) : null)
   const rawTname =
@@ -364,8 +373,8 @@ function resolveWorkflowHit(
   const workflow =
     (rawUid ? ctx.workflowsByUid.get(rawUid) : undefined) ??
     (rawTname ? ctx.workflowsByTemplateName.get(rawTname) : undefined)
-  if (!workflow) return null
-  if (workflow.searchVisibility === 'hidden') return null
+  if (!workflow) return { kind: 'unresolved' }
+  if (workflow.searchVisibility === 'hidden') return { kind: 'filtered' }
   const templateName = workflow.templateName ?? rawTname
   const isAppMode =
     raw.launch_kind === 'app_workflow' ||
@@ -378,7 +387,7 @@ function resolveWorkflowHit(
     !nameOverride &&
     !(filterMode === 'apps' && isAppMode)
   ) {
-    return null
+    return { kind: 'filtered' }
   }
   const partner =
     workflow.license === 'partner' ||
@@ -429,8 +438,14 @@ function resolveWorkflowHit(
   if (workflow.canOpenLocal) supportedSurfaces.push('local_templates')
   if (workflow.canOpenCloud) supportedSurfaces.push('cloud_templates')
 
-  const worksOffline = !partner && (raw.works_offline === true || missingCount === 0)
   const requiresUpdate = !partner && raw.requires_update === true
+  const worksOffline =
+    !partner &&
+    !requiresUpdate &&
+    !requiresHfAuth &&
+    !needsHfLogin &&
+    !INCOMPATIBLE_HARDWARE_BADGES.has(hardwareBadge) &&
+    (raw.works_offline === true || missingCount === 0)
   const autoSwappedForVram = raw.auto_swapped_for_vram === true
   const promptTarget = parsePromptTarget(raw.prompt_target)
   const minComfyUIVersion = optString(raw.min_comfyui_version) ?? workflow.minComfyUIVersion ?? null
@@ -477,14 +492,14 @@ function resolveWorkflowHit(
       reliabilityDemoted,
       hardwareBadge
     }),
-    fit: fitOf(raw.fit ?? raw.score),
-    rawFit: rawFitOf(raw.fit ?? raw.score),
+    fit: fitOf(raw.fit ?? raw.score ?? raw.relevance_score),
+    rawFit: rawFitOf(raw.fit ?? raw.score ?? raw.relevance_score),
     namedMatch: why.has('named_model'),
     best: why.has('best_match'),
     nearMatch: why.has('near_match'),
     editorialPinSlot: pinSlot
   }
-  return { hit, why }
+  return { kind: 'matched', item: { hit, why } }
 }
 
 function rankedFromWire(
@@ -493,10 +508,10 @@ function rankedFromWire(
   filterMode: TemplateSearchFilterMode,
   partnersOff: boolean,
   ctx: CatalogResolutionContext
-): RankedHit | null {
+): WireResolution {
   const raw = asRecord(value)
   const rawId = optString(raw?.id)
-  if (!raw || !rawId) return null
+  if (!raw || !rawId) return { kind: 'unresolved' }
   const tags = texts(raw.tags)
   const rawBadges = texts(raw.badges)
   const why = texts(raw.why)
@@ -504,11 +519,11 @@ function rankedFromWire(
   const resolved = isHostedAppWireHit(raw, rawId)
     ? resolveAppHit(raw, rawId, why, tags, rawBadges, ctx)
     : resolveWorkflowHit(raw, rawId, why, tags, rawBadges, nameOverride, filterMode, ctx)
-  if (!resolved) return null
-  if (partnersOff && resolved.hit.partner) return null
-  const isAppHit = resolved.hit.kind === 'app' || resolved.hit.isAppModeTemplate
-  if (filterMode === 'apps' && !isAppHit) return null
-  if (filterMode === 'workflows' && isAppHit) return null
+  if (resolved.kind !== 'matched') return resolved
+  if (partnersOff && resolved.item.hit.partner) return { kind: 'filtered' }
+  const isAppHit = resolved.item.hit.kind === 'app' || resolved.item.hit.isAppModeTemplate
+  if (filterMode === 'apps' && !isAppHit) return { kind: 'filtered' }
+  if (filterMode === 'workflows' && isAppHit) return { kind: 'filtered' }
   return resolved
 }
 
@@ -604,27 +619,33 @@ export function parseSearchReply(
     hit.kind === 'app' ? `app:${hit.appId}` : `wf:${hit.resourceUid}`
 
   const seen = new Set<string>()
-  const ranked = reply.results.flatMap((value) => {
-    const item = rankedFromWire(value, nameOverride, filterMode, partnersOff, ctx)
-    if (!item) return []
-    const key = dedupeKey(item.hit)
-    if (seen.has(key)) return []
+  let resolvedInCatalogCount = 0
+  const ranked: RankedHit[] = []
+  for (const value of reply.results) {
+    const outcome = rankedFromWire(value, nameOverride, filterMode, partnersOff, ctx)
+    if (outcome.kind !== 'unresolved') resolvedInCatalogCount++
+    if (outcome.kind !== 'matched') continue
+    const key = dedupeKey(outcome.item.hit)
+    if (seen.has(key)) continue
     seen.add(key)
-    return [item]
-  })
+    ranked.push(outcome.item)
+  }
 
   const fallbackRanked = Array.isArray(reply.fallback_templates)
     ? reply.fallback_templates.flatMap((value) => {
-        const item = rankedFromWire(value, false, filterMode, partnersOff, ctx)
-        if (!item) return []
-        const key = dedupeKey(item.hit)
+        const outcome = rankedFromWire(value, false, filterMode, partnersOff, ctx)
+        if (outcome.kind !== 'matched') return []
+        const key = dedupeKey(outcome.item.hit)
         if (seen.has(key)) return []
         seen.add(key)
-        return [item]
+        return [outcome.item]
       })
     : []
 
   const rawAnswer = answerOf(reply.answer)
+  if (rawAnswer === 'templates' && reply.results.length > 0 && resolvedInCatalogCount === 0) {
+    return null
+  }
   const answer: TemplateSearchAnswer =
     rawAnswer === 'templates' && ranked.length === 0 ? 'nothing_fits' : rawAnswer
 

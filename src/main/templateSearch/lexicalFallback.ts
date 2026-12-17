@@ -1,3 +1,4 @@
+import semver from 'semver'
 import {
   buildShownIds,
   type TemplateSearchAnswer,
@@ -20,7 +21,12 @@ import {
 import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { BuildTemplates } from './buildTemplates'
 import { evaluateHardwareFit, type SearchHostEnvironment } from './hostEnvironment'
-import { ALSO_TRY_LIMIT, RESULT_LIMIT, buildAgentCreateHit } from './searchApi'
+import {
+  ALSO_TRY_LIMIT,
+  INCOMPATIBLE_HARDWARE_BADGES,
+  RESULT_LIMIT,
+  buildAgentCreateHit
+} from './searchApi'
 
 const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u
 const NON_MEDIA_CODE_RE =
@@ -142,6 +148,17 @@ function collectBadges(params: {
   return out
 }
 
+function isComfyUIBelowMin(
+  currentVersion: string | null | undefined,
+  minVersion: string | null | undefined
+): boolean {
+  if (!currentVersion || !minVersion) return false
+  const current = semver.coerce(currentVersion)
+  const minimum = semver.coerce(minVersion)
+  if (!current || !minimum) return false
+  return semver.lt(current, minimum)
+}
+
 function applyPolicyMultiplier(params: {
   baseScore: number
   namedMatch: boolean
@@ -149,20 +166,24 @@ function applyPolicyMultiplier(params: {
   needsHfLogin: boolean
   cloudAccountRequired: boolean
   reliabilityDemoted: boolean
+  requiresUpdate: boolean
   hardwareBadge: TemplateSearchHardwareBadge
 }): number {
   let score = params.baseScore
   if (params.needsHfLogin && !params.namedMatch) {
-    score *= 0.78
+    score *= 0.94
   }
   if (params.cloudAccountRequired && !params.namedMatch) {
-    score *= 0.48
+    score *= 0.92
   }
   if (params.reliabilityDemoted && !params.namedMatch) {
-    score *= 0.75
+    score *= 0.85
+  }
+  if (params.requiresUpdate && !params.namedMatch) {
+    score *= 0.9
   }
   if (!params.partner && params.hardwareBadge !== 'ok' && !params.namedMatch) {
-    score *= params.hardwareBadge === 'below_rec_vram' ? 0.93 : 0.82
+    score *= params.hardwareBadge === 'below_rec_vram' ? 0.95 : 0.88
   }
   return Math.round(Math.min(1, Math.max(0, score)) * 10_000) / 10_000
 }
@@ -173,6 +194,7 @@ export interface LexicalFallbackParams {
   apps: readonly AppCard[]
   hostEnv: SearchHostEnvironment
   buildTemplates?: BuildTemplates | null
+  comfyuiVersion?: string | null
   cccSnapshotId: string | null
   filterMode: TemplateSearchFilterMode
   surface: TemplateSearchSurface
@@ -224,6 +246,7 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
         needsHfLogin,
         cloudAccountRequired,
         reliabilityDemoted: false,
+        requiresUpdate: false,
         hardwareBadge
       })
       if (finalScore < 0.15) continue
@@ -316,6 +339,8 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
       ? 'ok'
       : evaluateHardwareFit(hardwareSpec, params.hostEnv.hardware)
 
+    const requiresUpdate =
+      !partner && isComfyUIBelowMin(params.comfyuiVersion, wf.minComfyUIVersion)
     const popularityBoost =
       wf.uses && wf.uses > 0 ? Math.min(0.05, Math.log10(wf.uses + 1) * 0.012) : 0
     const finalScore = applyPolicyMultiplier({
@@ -325,6 +350,7 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
       needsHfLogin,
       cloudAccountRequired,
       reliabilityDemoted,
+      requiresUpdate,
       hardwareBadge
     })
     if (finalScore < 0.15) continue
@@ -346,7 +372,13 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
     if (wf.canOpenLocal) supportedSurfaces.push('local_templates')
     if (wf.canOpenCloud) supportedSurfaces.push('cloud_templates')
 
-    const worksOffline = !partner && missingCount === 0
+    const worksOffline =
+      !partner &&
+      !requiresUpdate &&
+      !requiresHfAuth &&
+      !needsHfLogin &&
+      !INCOMPATIBLE_HARDWARE_BADGES.has(hardwareBadge) &&
+      missingCount === 0
     const hit: TemplateSearchWorkflowHit = {
       kind: 'workflow',
       legalAction: 'open_workflow',
@@ -356,6 +388,7 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
       templateId: wf.templateName ?? wf.id,
       minComfyUIVersion: wf.minComfyUIVersion ?? null,
       ...(worksOffline ? { worksOffline: true } : {}),
+      ...(requiresUpdate ? { requiresUpdate: true } : {}),
       isAppModeTemplate: isAppMode,
       launchKind: isAppMode ? 'app_workflow' : 'graph_workflow',
       title: wf.title,
