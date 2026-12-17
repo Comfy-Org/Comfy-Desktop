@@ -504,8 +504,25 @@ jobs:
       (needs.real-comfy.result == 'success' || (inputs.skip_real_comfy && needs.real-comfy.result == 'skipped'))
     runs-on: ubuntu-latest
     name: Publish Release
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: read
 
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: "!contains(github.ref_name, '-')"
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Recheck the prepared Stable release before publishing Latest
+        if: "!contains(github.ref_name, '-')"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          SKIP_REAL_COMFY: ${{ inputs.skip_real_comfy }}
+        run: python3 .github/scripts/stable.py release
+
       - name: Create GitHub Release (gh CLI)
         shell: bash
         env:
@@ -655,14 +672,14 @@ jobs:
     timeout-minutes: 10
     name: Check promotion after GitHub publication
     concurrency:
-      group: ${{ contains(github.ref_name, '-rc.') && format('desktop-qa-proposal-{0}', github.ref_name) || 'desktop-stable-promotion' }}
+      group: ${{ contains(github.ref_name, '-rc.') && format('desktop-stable-proposal-{0}', github.ref_name) || 'desktop-stable-promotion' }}
       queue: max
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     env:
       PR_NUMBER: ${{ inputs.pr_number }}
-      QA_REVIEWERS: ${{ vars.DESKTOP_QA_REVIEWERS }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -683,7 +700,7 @@ jobs:
           private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      - name: Open Stable for packaged QA
+      - name: Open the Stable version PR
         if: steps.promotion.outputs.route == 'propose'
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}

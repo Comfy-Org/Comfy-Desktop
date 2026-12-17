@@ -1,22 +1,46 @@
 name: Release From Version PR
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/build-release.yml
+      - .github/workflows/release-from-pr-label.yml
+      - .github/scripts/stable.py
+      - scripts/test-stable.py
   pull_request_target:
     types:
       - closed
 
 permissions:
-  contents: write
-  actions: write
-  pull-requests: read
+  contents: read
 
 concurrency:
-  group: release-from-pr-${{ github.event.pull_request.number }}
+  group: release-from-pr-${{ github.event_name }}-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-stable.py
+      - name: Check repository permission lookup with the workflow token
+        if: github.event.pull_request.user.type == 'User'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LOGIN: ${{ github.event.pull_request.user.login }}
+        run: gh api "repos/$GITHUB_REPOSITORY/collaborators/$LOGIN/permission" | jq -e '.permission != null' >/dev/null
+
   tag:
+    permissions:
+      contents: write
+      actions: write
+      pull-requests: read
     if: >
+      github.event_name == 'pull_request_target' &&
       github.event.pull_request.merged == true &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       contains(github.event.pull_request.labels.*.name, 'Release') &&
@@ -25,25 +49,21 @@ jobs:
     name: Tag Merged Version Bump
 
     steps:
-      - name: Checkout merged commit
-        uses: actions/checkout@v7
+      - name: Check out trusted release logic
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
 
-      - name: Verify packaged QA before tagging a generated Stable PR
-        if: startsWith(github.event.pull_request.head.ref, 'automation/stable/')
+      - name: Verify Stable admin merge, tagged candidate and CI
         env:
           GH_TOKEN: ${{ github.token }}
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          QA_REVIEWERS: ${{ vars.DESKTOP_QA_REVIEWERS }}
         run: python3 .github/scripts/stable.py verify
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
 
       - name: Detect package.json version change from pull request files
         id: version
@@ -57,7 +77,7 @@ jobs:
           PACKAGE_PATCH="$(gh api --paginate \
             "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" \
             --jq '.[] | select(.filename=="package.json") | .patch // ""')"
-          CUR_VERSION="$(node -p "require('./package.json').version")"
+          CUR_VERSION="$(git show "${MERGE_SHA}:package.json" | jq -er '.version')"
           PREV_VERSION="$(printf '%s\n' "${PACKAGE_PATCH}" | sed -nE 's/^- *\"version\": *\"([^\"]+)\".*/\1/p' | head -n1)"
           PATCH_NEXT_VERSION="$(printf '%s\n' "${PACKAGE_PATCH}" | sed -nE 's/^\+ *\"version\": *\"([^\"]+)\".*/\1/p' | head -n1)"
 
@@ -82,34 +102,21 @@ jobs:
             exit 0
           fi
 
+          [[ "$CUR_VERSION" == "$PATCH_NEXT_VERSION" && "$CUR_VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          echo "tag=v${CUR_VERSION}" >> "$GITHUB_OUTPUT"
           echo "changed=true" >> "$GITHUB_OUTPUT"
-
-      - name: Determine version and tag
-        id: meta
-        if: steps.version.outputs.changed == 'true'
-        env:
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
-        run: |
-          set -euo pipefail
-
-          VERSION="$(node -p "require('./package.json').version")"
-          TAG="v${VERSION}"
-
-          {
-            echo "version=${VERSION}"
-            echo "tag=${TAG}"
-            echo "merge_sha=${MERGE_SHA}"
-          } >> "$GITHUB_OUTPUT"
 
       - name: Create and push tag for merged commit
         id: tag
         if: steps.version.outputs.changed == 'true'
         env:
-          MERGE_SHA: ${{ steps.meta.outputs.merge_sha }}
-          TAG: ${{ steps.meta.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -euo pipefail
 
+          gh auth setup-git
           git fetch --force --tags origin
 
           EXISTING_SHA="$(git ls-remote --tags origin "refs/tags/${TAG}" | awk '{print $1}')"
@@ -136,7 +143,7 @@ jobs:
         if: steps.version.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ steps.meta.outputs.tag }}
+          TAG: ${{ steps.version.outputs.tag }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           EXISTING_RC: ${{ steps.tag.outputs.existing_rc }}
           SKIP_REAL_COMFY: ${{ contains(github.event.pull_request.labels.*.name, 'skip-real-comfy') }}
@@ -158,15 +165,3 @@ jobs:
             --ref "${TAG}" \
             --field pr_number="${PR_NUMBER}" \
             "${skip_args[@]}"
-
-      - name: Print results
-        if: steps.version.outputs.changed == 'true' && steps.tag.outputs.existing_rc != 'true'
-        run: |
-          echo "tag=${{ steps.meta.outputs.tag }}"
-          echo "version=${{ steps.meta.outputs.version }}"
-          echo "build-release workflow dispatched for tag=${{ steps.meta.outputs.tag }}"
-
-      - name: Print skipped release reason
-        if: steps.version.outputs.changed != 'true'
-        run: |
-          echo "Skipping release automation because package.json version did not change."

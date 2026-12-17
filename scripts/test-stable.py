@@ -11,27 +11,12 @@ spec.loader.exec_module(stable)
 
 
 class Promotion(unittest.TestCase):
-    def test_legacy_release_with_no_record_requires_explicit_qa(self):
-        with patch.dict(stable.env, QA_REVIEWERS=""), patch.object(stable, "run", return_value=""):
-            self.assertEqual(stable.reviewers("1.3.0", "legacy"), "")
-
     def test_published_rc_precedes_stable(self):
         rc = dict(id="rc", appVersion="1.4.0-rc.2", releasedAt="yesterday")
         build = dict(id="good", appVersion="1.4.0", status="succeeded")
         with patch.object(stable, "builds", side_effect=[[rc, build], [dict(build, releasedAt="today")]]), patch.object(stable, "run") as run:
             stable.publish("good", "1.4.0")
             run.assert_called_once_with("todesktop", "release", "good", "--force")
-
-    def test_reviews(self):
-        approval = dict(user=dict(login="QA"), state="APPROVED", commit_id="head")
-        for reviews, expected in [
-            ([], False), ([approval], True), ([dict(approval, commit_id="old")], False),
-            ([approval, dict(approval, state="DISMISSED")], False),
-            ([approval, dict(approval, state="CHANGES_REQUESTED")], False),
-            ([dict(approval, user=dict(login="dev"))], False),
-            ([approval, dict(approval, state="COMMENTED")], True)
-        ]:
-            self.assertEqual(stable.approved(reviews, "head", "qa,qa2"), expected)
 
     def test_cli_output(self):
         with patch.object(stable, "run", return_value='Loading...\n[{"id":"build42"}]\nDone'):
@@ -83,15 +68,18 @@ class ReleaseFixture(unittest.TestCase):
         from contextlib import chdir
         root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(chdir(root))
-        self.enterContext(patch.dict(os.environ, GITHUB_REPOSITORY="org/desktop", QA_REVIEWERS="qa",
-                                     PR_NUMBER="42", RELEASE_BRANCH="release/1.4.0", BUILD_ID="build42", GITHUB_REF_NAME="v1.4.0-rc.1"))
+        self.enterContext(patch.dict(os.environ, GITHUB_REPOSITORY="org/desktop",
+                                     PR_NUMBER="42", BASE_REF="release/1.4.0", BUILD_ID="build42", GITHUB_REF_NAME="v1.4.0-rc.1"))
         stable.run("git", "init", "-q")
         stable.run("git", "config", "user.name", "test")
         stable.run("git", "config", "user.email", "test@example.org")
         stable.run("git", "init", "--bare", "-q", "remote")
         stable.run("git", "remote", "add", "origin", str(root / "remote"))
         pathlib.Path("package.json").write_text('{"version":"1.4.0-rc.1","name":"desktop"}')
-        stable.run("git", "add", "package.json")
+        record = pathlib.Path(".github/desktop-releases/1.4.0.json")
+        record.parent.mkdir(parents=True)
+        record.write_text('{"desktopRun":"123"}')
+        stable.run("git", "add", "package.json", ".github")
         stable.run("git", "commit", "-qm", "RC")
         stable.run("git", "tag", "v1.4.0-rc.1")
         self.base = stable.run("git", "rev-parse", "HEAD")
@@ -114,12 +102,29 @@ class ReleaseFixture(unittest.TestCase):
                        labels=[dict(name="Release")], mergeable_state="clean",
                        base=dict(ref="release/1.4.0", sha=self.base),
                        head=dict(sha=head, ref="automation/stable/v1.4.0-rc.1", repo=dict(full_name="org/desktop")))
-        self.reviews = [dict(user=dict(login="qa"), state="APPROVED", commit_id=head)]
+        self.admin = dict(login="owner", type="User", id=123)
+        stable.run("git", "commit", "--amend", "-qm", "Stable squash")
+        self.sha = stable.run("git", "rev-parse", "HEAD")
+        self.merged = dict(self.pr, state="closed", merged=True, merge_commit_sha=self.sha, merged_by=self.admin)
+        self.commit = dict(parents=[dict(sha=self.base)], tree=dict(sha=stable.run("git", "rev-parse", "HEAD^{tree}")))
+        self.ci = dict(head_sha=head, head_branch=self.pr["head"]["ref"], head_repository=self.pr["head"]["repo"],
+                       status="completed", conclusion="success", pull_requests=[dict(number=42)])
+        self.responses = {
+            "pulls/42": self.merged,
+            "collaborators/owner/permission": dict(user=self.admin, permission="admin"),
+            f"git/commits/{head}": self.commit,
+            f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=1": dict(workflow_runs=[self.ci]),
+            "git/ref/heads/release/1.4.0": dict(object=dict(sha=self.sha)),
+            "releases/latest": dict(tag_name="v1.4.0"),
+        }
+        self.api.side_effect = self.responses.__getitem__
 
-    def test_legacy_rc_skips_write_access_without_a_qa_policy(self):
-        with patch.dict(stable.env, QA_REVIEWERS=""):
-            self.assertEqual(stable.route(), "skip")
+    def test_prepare_opens_stable_without_a_reviewer_list(self):
         self.assertEqual(stable.route(), "propose")
+        self.assertIn("https://github.com/org/desktop/pull/42", self.calls[0][-1])
+        self.assertEqual(self.calls[0][:3], ("gh", "pr", "create"))
+        with patch.object(stable, "prepared", return_value=False):
+            self.assertEqual(stable.route(), "skip")
 
     def test_only_generated_stable_enters_distribution(self):
         self.api.side_effect = [dict(self.pr, head=dict(ref="release-bump")), self.pr]
@@ -127,88 +132,113 @@ class ReleaseFixture(unittest.TestCase):
             self.assertEqual(stable.route(), "skip")
             self.assertEqual(stable.route(), "distribute")
 
-    def test_hotfix_after_green_ci_stops_promotion(self):
-        self.api.side_effect = [self.pr, self.reviews, dict(workflow_runs=[dict(status="completed", conclusion="success")]),
-                                dict(object=dict(sha="a"*40))]
-        with self.assertRaisesRegex(ValueError, "Release branch moved"):
-            stable.merge()
+    def verify(self):
+        with patch.dict(stable.env, MERGE_SHA=self.sha, HEAD_REF=self.pr["head"]["ref"]):
+            stable.verify_tag()
+
+    def test_admin_merge_promotes_without_reviews_or_dispatch(self):
+        with patch.dict(stable.env, GITHUB_ACTOR="unrelated"):
+            self.verify()
         self.assertEqual(len(self.calls), 1)
-
-    def test_promotion_queues_only_for_the_selected_release(self):
-        workflow = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows/stable.yml"
-        step = subprocess.check_output(["ruby", "-ryaml", "-e",
-            'puts YAML.load_file(ARGV[0])["jobs"]["target"]["steps"].first.fetch("run")', workflow], text=True)
-        for branch in ["release/1.4.0", "main", "release/bad", "release/1.4.0\nextra=value"]:
-            with self.subTest(branch=branch):
-                pr = dict(self.pr, base=dict(self.pr["base"], ref=branch))
-                result = subprocess.run(["bash", "-eo", "pipefail", "-c", 'gh() { echo "$PULL"; }\n' + step],
-                    env=dict(stable.env, PULL=json.dumps(pr), GITHUB_OUTPUT="queue"), capture_output=True)
-                self.assertEqual(result.returncode == 0, branch == "release/1.4.0")
-        self.assertEqual(pathlib.Path("queue").read_text().splitlines(), ["branch=release/1.4.0"])
-
-    def test_manual_promotion_finds_the_reviewed_head_without_pasting_a_sha(self):
-        with patch.dict(stable.env, PR_NUMBER="42"):
-            self.api.side_effect = [self.pr, self.reviews, dict(workflow_runs=[dict(status="completed", conclusion="success")]), dict(object=dict(sha=self.base))]
-            stable.merge()
-        self.assertEqual(self.calls[-1][-1], self.pr["head"]["sha"])
-
-    def test_manual_promotion_rejects_an_unapproved_or_replaced_head(self):
-        with patch.dict(stable.env, PR_NUMBER="42"):
-            self.api.side_effect = [self.pr, [dict(self.reviews[0], commit_id=self.base)]]
-            with self.assertRaises(ValueError):
-                stable.merge()
-            self.api.side_effect = [self.pr, self.reviews, dict(workflow_runs=[]),
-                                    dict(self.pr, head=dict(self.pr["head"], sha=self.base))]
-            with patch.object(stable.time, "sleep"), self.assertRaises(ValueError):
-                stable.merge()
-        self.assertEqual(len(self.calls), 1)
-
-    def test_release(self):
-        self.assertIn("https://github.com/org/desktop/pull/42", self.calls[0][-1])
-        self.assertEqual(self.calls[0][:3], ("gh", "pr", "create"))
-        self.api.side_effect = [self.pr, self.reviews, dict(workflow_runs=[dict(status="completed", conclusion="success")]), dict(object=dict(sha=self.base))]
-        stable.merge()
-        head = self.pr["head"]["sha"]
-        self.assertEqual(self.calls[-1], ("gh", "pr", "merge", "42", "--squash", "--match-head-commit", head))
-        self.api.side_effect = [dict(self.pr, merged=True, merge_commit_sha=head), self.reviews, dict(tag_name="v1.4.0")]
-        with patch.dict(stable.env, GITHUB_SHA=head, GITHUB_REF_NAME="v1.4.0"), patch.object(stable, "publish") as publish:
+        with patch.dict(stable.env, GITHUB_SHA=self.sha, GITHUB_REF_NAME="v1.4.0"), patch.object(stable, "publish") as publish:
+            stable.verify_release()
             stable.distribute()
             publish.assert_called_once_with("build42", "1.4.0")
 
-    def test_fail_closed(self):
-        for responses in [
-            [dict(self.pr, base=dict(self.pr["base"], ref="release/1.5.0"))],
-            [dict(self.pr, base=dict(self.pr["base"], sha=self.pr["head"]["sha"]))],
-            [dict(self.pr, labels=[dict(name="skip-real-comfy")])],
-            [dict(self.pr, user=dict(login="someone"))],
-            [self.pr, []],
-            [self.pr, self.reviews, dict(workflow_runs=[dict(status="completed", conclusion="failure")])]
-        ]:
-            self.api.side_effect = responses
-            with self.assertRaises(ValueError):
-                stable.merge()
-        self.assertEqual(len(self.calls), 1)
+    def test_tag_and_dispatch_use_the_squash_while_checked_out_on_trusted_code(self):
+        workflow = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows/release-from-pr-label.yml"
+        steps = json.loads(subprocess.check_output([
+            "ruby", "-ryaml", "-rjson", "-e",
+            'puts JSON.generate(YAML.load_file(ARGV[0])["jobs"]["tag"]["steps"].to_h { |s| [s["id"] || s["name"], s["run"]] })',
+            workflow,
+        ]))
+        self.verify()
+        stable.run("git", "checkout", "--quiet", "--detach", self.base)
+        output = pathlib.Path("outputs")
+        env = dict(stable.env, MERGE_SHA=self.sha, GITHUB_OUTPUT=str(output), TAG="v1.4.0",
+                   EXISTING_RC="", SKIP_REAL_COMFY="false", PATCH='-  "version": "1.4.0-rc.1",\n+  "version": "1.4.0",')
+        subprocess.run(["bash", "-ec", 'gh() { echo "$PATCH"; }\n' + steps["version"]], env=env, check=True)
+        self.assertIn("tag=v1.4.0", output.read_text().splitlines())
+        subprocess.run(["bash", "-ec", 'gh() { test "$*" = "auth setup-git"; }\n' + steps["tag"]], env=env, check=True)
+        self.assertEqual(stable.run("git", "--git-dir=remote", "rev-parse", "refs/tags/v1.4.0"), self.sha)
+        args = subprocess.check_output(["bash", "-ec", 'gh() { echo "$@"; }\n' + steps["Trigger build-release workflow"]],
+                                       env=env, text=True)
+        self.assertEqual(args.strip(), "workflow run build-release.yml --repo org/desktop --ref v1.4.0 --field pr_number=42")
 
-    def test_permission_denied(self):
-        self.api.side_effect = PermissionError("Actions access denied")
+    def test_only_the_actual_human_admin_can_authorize(self):
+        for merger in [None, dict(self.admin, type="Bot"), dict(self.admin, id=456)]:
+            self.merged["merged_by"] = merger
+            with self.assertRaisesRegex(ValueError, "admin"):
+                self.verify()
+        self.merged["merged_by"] = self.admin
+        for role in ["read", "write", "maintain", None]:
+            self.responses["collaborators/owner/permission"]["permission"] = role
+            with patch.dict(stable.env, GITHUB_ACTOR="owner"), self.assertRaisesRegex(ValueError, "admin"):
+                self.verify()
+        self.api.side_effect = [self.merged, PermissionError("Lookup denied")]
         with self.assertRaises(PermissionError):
-            stable.merge()
-        self.assertEqual(len(self.calls), 1)
+            self.verify()
 
-    def test_roster_comes_from_candidate_even_if_main_changes(self):
-        record = pathlib.Path(".github/desktop-releases/1.4.0.json")
-        record.parent.mkdir(parents=True)
-        record.write_text('{"desktopRun":"123"}')
-        roster = pathlib.Path(".github/desktop-qa.json")
-        roster.write_text('["original"]')
-        stable.run("git", "add", ".github")
-        stable.run("git", "commit", "-qm", "cut")
-        cut = stable.run("git", "rev-parse", "HEAD")
-        roster.write_text('["later"]')
-        stable.run("git", "commit", "-qam", "later roster")
-        with patch.dict(stable.env, QA_REVIEWERS=""):
-            self.assertEqual(stable.reviewers("1.4.0", cut), "original")
-        self.assertEqual(stable.reviewers("1.4.0", cut), "qa")
+    def test_ci_after_github_drops_the_merged_pr_link(self):
+        self.ci["pull_requests"] = []
+        self.verify()
+        self.ci["head_branch"] = "another"
+        with self.assertRaisesRegex(ValueError, "CI"):
+            self.verify()
+
+    def test_ci_must_succeed_on_the_same_pr_and_head(self):
+        for runs in [[], [dict(self.ci, status="in_progress")], [dict(self.ci, conclusion="failure")],
+                     [dict(self.ci, head_repository=dict(full_name="fork/desktop"))],
+                     [dict(self.ci, head_sha=self.base)], [dict(self.ci, pull_requests=[dict(number=41)])]]:
+            self.responses[next(key for key in self.responses if key.startswith("actions/"))]["workflow_runs"] = runs
+            with self.assertRaisesRegex(ValueError, "CI"):
+                self.verify()
+
+    def test_reject_unrelated_pr_or_moved_branch(self):
+        for change in [dict(merged=False), dict(merge_commit_sha=self.base), dict(base=dict(ref="main")),
+                       dict(labels=[dict(name="skip-real-comfy"), dict(name="Release")]),
+                       dict(user=dict(login="someone")), dict(head=dict(self.pr["head"], ref="other"))]:
+            self.responses["pulls/42"] = dict(self.merged, **change)
+            with self.assertRaises(ValueError):
+                self.verify()
+        self.responses["pulls/42"] = self.merged
+        self.responses["git/ref/heads/release/1.4.0"]["object"]["sha"] = self.base
+        with self.assertRaisesRegex(ValueError, "branch moved"):
+            self.verify()
+
+    def test_reject_wrong_head_tree_or_parent(self):
+        self.commit["tree"]["sha"] = self.base
+        with self.assertRaises(ValueError):
+            self.verify()
+        self.commit["tree"]["sha"] = stable.run("git", "rev-parse", "HEAD^{tree}")
+        self.commit["parents"] = [dict(sha=self.sha)]
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_reject_tampered_squash_or_superseded_rc(self):
+        pathlib.Path("extra").write_text("changed")
+        stable.run("git", "add", "extra")
+        stable.run("git", "commit", "--amend", "-qm", "modified")
+        self.sha = self.merged["merge_commit_sha"] = stable.run("git", "rev-parse", "HEAD")
+        with self.assertRaisesRegex(ValueError, "suffix"):
+            self.verify()
+        stable.run("git", "tag", "-f", "v1.4.0-rc.1", self.sha)
+        with self.assertRaisesRegex(ValueError, "tagged RC"):
+            self.verify()
+
+    def test_manual_branch_and_tag_dispatch_cannot_bypass_prepared_release(self):
+        self.merged["head"]["ref"] = "manual-bump"
+        with self.assertRaises(ValueError):
+            self.verify()
+        for change in [dict(PR_NUMBER=""), dict(SKIP_REAL_COMFY="true"), dict(PR_NUMBER="42")]:
+            with patch.dict(stable.env, GITHUB_SHA=self.sha, GITHUB_REF_NAME="v1.4.0", **change), self.assertRaises(ValueError):
+                stable.verify_release()
+
+    def test_rc_and_legacy_versions_remain_separate(self):
+        with patch.dict(stable.env, MERGE_SHA=self.base, HEAD_REF="automation/version-bump/rc"):
+            stable.verify_tag()
+        with patch.object(stable, "prepared", return_value=False), patch.dict(stable.env, MERGE_SHA=self.sha, HEAD_REF="legacy"):
+            stable.verify_tag()
 
     def retry(self, pulls, head=None):
         ref = dict(ref="refs/heads/" + self.pr["head"]["ref"], object=dict(sha=head or self.pr["head"]["sha"]))

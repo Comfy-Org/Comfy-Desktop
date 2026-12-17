@@ -4,7 +4,6 @@ import pathlib
 import re
 import subprocess
 import sys
-import time
 
 env = os.environ
 version_pattern = r"\d+\.\d+\.\d+"
@@ -18,29 +17,11 @@ def api(path):
     return json.loads(run("gh", "api", f"repos/{env['GITHUB_REPOSITORY']}/{path}"))
 
 
-def reviewers(version, parent):
-    configured = env.get("QA_REVIEWERS", "").strip()
-    if configured:
-        return configured
+def prepared(version, sha):
     path = f".github/desktop-releases/{version}.json"
-    if not run("git", "ls-tree", "--name-only", parent, "--", path):
-        return ""
-    record = json.loads(run("git", "show", f"{parent}:{path}"))
-    if not record.get("desktopRun"):
-        return ""
-    return ",".join(json.loads(run("git", "show", f"{parent}:.github/desktop-qa.json")))
-
-
-def approved(reviews, head, reviewers):
-    allowed = {name.strip().lower() for name in reviewers.split(",") if name.strip()}
-    latest = {}
-    for review in reviews:
-        if review["state"] in ("APPROVED", "DISMISSED", "CHANGES_REQUESTED"):
-            latest[review["user"]["login"].lower()] = review
-    return not any(r["state"] == "CHANGES_REQUESTED" for r in latest.values()) and any(
-        login in allowed and r["state"] == "APPROVED" and r["commit_id"] == head
-        for login, r in latest.items()
-    )
+    if not run("git", "ls-tree", "--name-only", sha, "--", path):
+        return False
+    return bool(json.loads(run("git", "show", f"{sha}:{path}")).get("desktopRun"))
 
 
 def builds():
@@ -88,7 +69,7 @@ def route():
     tag = env["GITHUB_REF_NAME"]
     if "-rc." in tag:
         version, *_ = candidate(env["GITHUB_SHA"])
-        return "propose" if reviewers(version, env["GITHUB_SHA"]) else "skip"
+        return "propose" if prepared(version, env["GITHUB_SHA"]) else "skip"
     if not re.fullmatch(f"v{version_pattern}", tag) or not env["PR_NUMBER"].isdigit():
         return "skip"
     pr = api(f"pulls/{env['PR_NUMBER']}")
@@ -98,8 +79,8 @@ def route():
 def propose():
     sha = env["GITHUB_SHA"]
     version, base, branch, package = candidate(sha)
-    if not reviewers(version, sha):
-        print("No packaged QA policy for this release")
+    if not prepared(version, sha):
+        print("Skipping legacy release")
         return
     if env["GITHUB_REF_NAME"] != branch.split("/")[-1]:
         raise ValueError("Expected matching RC tag")
@@ -149,57 +130,68 @@ def verify_change(parent, commit, package):
         raise ValueError("Only the RC suffix may change")
 
 
-def validate(pr, parent, commit):
-    version, base, branch, package = candidate(parent)
-    head = pr["head"]["sha"]
-    verify_proposal(pr, base, branch)
-    verify_change(parent, commit, package)
-    reviews = api(f"pulls/{pr['number']}/reviews?per_page=100")
-    if len(reviews) >= 100 or not approved(reviews, head, reviewers(version, parent)):
-        raise ValueError("Current QA approval required")
-    return version
+def verify_admin(merger):
+    if not merger or merger["type"] != "User":
+        raise ValueError("A Desktop admin must merge the Stable PR")
+    access = api(f"collaborators/{merger['login']}/permission")
+    if access["permission"] != "admin" or access["user"]["id"] != merger["id"]:
+        raise ValueError("The Stable PR merger must be a Desktop admin")
 
 
-def merge():
-    number = env["PR_NUMBER"]
-    if not re.fullmatch("[1-9][0-9]*", number):
-        raise ValueError("Expected a Stable PR number")
-    reviewed = None
-    for _ in range(80):
-        pr = api(f"pulls/{number}")
-        if pr["state"] != "open":
-            return
-        branch = env["RELEASE_BRANCH"]
-        if pr["base"]["ref"] != branch:
-            raise ValueError("Stable PR was retargeted")
-        head = pr["head"]["sha"]
-        if reviewed is None:
-            reviewed = head
-        if head != reviewed:
-            raise ValueError("Reviewed head changed")
-        validate(pr, pr["base"]["sha"], head)
-        runs = api(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=1")["workflow_runs"]
-        if runs and runs[0]["status"] == "completed":
-            if runs[0]["conclusion"] != "success":
-                raise ValueError("Stable CI failed")
-            if pr["mergeable_state"] == "clean":
-                if api(f"git/ref/heads/{branch}")["object"]["sha"] != pr["base"]["sha"]:
-                    raise ValueError("Release branch moved")
-                run("gh", "pr", "merge", number, "--squash", "--match-head-commit", head)
-                return
-        time.sleep(30)
-    raise TimeoutError("Check CI and required reviews")
+def verify_ci(number, head, branch):
+    runs = api(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=1")["workflow_runs"]
+    if not runs:
+        raise ValueError("Missing Stable PR CI")
+    latest = runs[0]
+    if (latest["head_sha"] != head or latest["status"] != "completed" or latest["conclusion"] != "success"
+            or latest["head_branch"] != branch or latest["head_repository"]["full_name"] != env["GITHUB_REPOSITORY"]
+            or (latest["pull_requests"] and not any(pr["number"] == number for pr in latest["pull_requests"]))):
+        raise ValueError("CI must pass on this Stable PR head")
 
 
 def verified_version():
-    if not env["PR_NUMBER"].isdigit():
-        raise ValueError("Expected a PR number")
-    pr = api(f"pulls/{env['PR_NUMBER']}")
+    number = env["PR_NUMBER"]
+    if not re.fullmatch("[1-9][0-9]*", number):
+        raise ValueError("Expected a Stable PR number")
+    pr = api(f"pulls/{number}")
     sha = env.get("MERGE_SHA", env["GITHUB_SHA"])
     if not pr["merged"] or pr["merge_commit_sha"] != sha:
         raise ValueError("Expected the merged Stable commit")
+    verify_admin(pr["merged_by"])
     parent = run("git", "rev-parse", sha + "^")
-    return validate(pr, parent, sha)
+    version, base, branch, package = candidate(parent)
+    verify_proposal(pr, base, branch)
+    verify_change(parent, sha, package)
+    head = pr["head"]["sha"]
+    commit = api(f"git/commits/{head}")
+    if ([item["sha"] for item in commit["parents"]] != [parent]
+            or commit["tree"]["sha"] != run("git", "rev-parse", sha + "^{tree}")):
+        raise ValueError("The squash must match the tested Stable PR")
+    verify_ci(pr["number"], head, branch)
+    if api(f"git/ref/heads/{base}")["object"]["sha"] != sha:
+        raise ValueError("Release branch moved")
+    return version
+
+
+def prepared_stable(version, sha):
+    return re.fullmatch(version_pattern, version) and (prepared(version, sha) or prepared(version, sha + "^"))
+
+
+def verify_tag():
+    sha = env["MERGE_SHA"]
+    version = json.loads(run("git", "show", f"{sha}:package.json"))["version"]
+    target = env["BASE_REF"].removeprefix("release/")
+    if (env["HEAD_REF"].startswith("automation/stable/") or prepared_stable(version, sha)
+            or (re.fullmatch(version_pattern, version) and prepared_stable(target, sha))):
+        if verified_version() != version:
+            raise ValueError("Unexpected Stable version")
+
+
+def verify_release():
+    tag = env["GITHUB_REF_NAME"]
+    if prepared_stable(tag.removeprefix("v"), env["GITHUB_SHA"]):
+        if env.get("SKIP_REAL_COMFY") == "true" or tag != f"v{verified_version()}":
+            raise ValueError("Expected the verified Stable tag and full release checks")
 
 
 def distribute():
@@ -214,4 +206,4 @@ if __name__ == "__main__":
     if sys.argv[1] == "route":
         print(route())
         sys.exit()
-    {"verify": verified_version, "propose": propose, "merge": merge, "distribute": distribute}[sys.argv[1]]()
+    {"verify": verify_tag, "release": verify_release, "propose": propose, "distribute": distribute}[sys.argv[1]]()
