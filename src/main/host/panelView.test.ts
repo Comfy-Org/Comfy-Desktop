@@ -170,15 +170,22 @@ describe('packaged Home startup', () => {
   })
 
   it('recreates the panel after a failed switch closes the old view', () => {
-    const { entry, webContents } = setup()
+    const { entry, close, loadURL } = setup()
+    vi.mocked(experiments.getFlag).mockReturnValue(true)
+    hostedWorkspace.attachHostedWorkspace(entry)
+    expect(loadURL).toHaveBeenCalledOnce()
+    const { webContents } = setup()
     const previous = ensurePanelView(entry.windowKey, entry, 'chooser')
     webContents.isDestroyed = () => true
     webContents.emit('destroyed')
+    expect(close).not.toHaveBeenCalled()
     expect(entry.window.contentView.removeChildView).toHaveBeenCalledWith(previous)
     const next = setup()
     const replacement = ensurePanelView(entry.windowKey, entry, 'chooser')
     expect(replacement.webContents).toBe(next.webContents)
     expect(entry.panelView).toBe(replacement)
+    hostedWorkspace.destroyHostedWorkspace(entry)
+    expect(close).toHaveBeenCalledOnce()
   })
 
   it.each([

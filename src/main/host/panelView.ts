@@ -115,7 +115,7 @@ export function ensurePanelView(
   _registerExtraBroadcastTarget(panelView.webContents)
   entry.panelView = panelView
   panelView.webContents.once('destroyed', () => {
-    if (entry.panelView === panelView) destroyPanelView(entry)
+    if (entry.panelView === panelView) retirePanelView(entry)
   })
   if (initialPanel === 'chooser' && dashboardPage === 'home' && firstUseCompleted) {
     attachHostedWorkspace(entry)
@@ -125,6 +125,10 @@ export function ensurePanelView(
 
 export function destroyPanelView(entry: ComfyWindowEntry): void {
   destroyHostedWorkspace(entry)
+  retirePanelView(entry)
+}
+
+function retirePanelView(entry: ComfyWindowEntry): void {
   if (!entry.panelView) return
   const oldPanel = entry.panelView
   entry.panelView = null
