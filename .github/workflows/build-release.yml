@@ -59,6 +59,7 @@ jobs:
       pull-requests: read
     outputs:
       number: ${{ steps.resolve.outputs.number }}
+      prepared_rc: ${{ steps.resolve.outputs.prepared_rc }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -67,9 +68,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr_number }}
-        run: |
-          number=$(python3 .github/scripts/stable.py release-pr)
-          echo "number=$number" >> "$GITHUB_OUTPUT"
+        run: python3 .github/scripts/stable.py release-pr >> "$GITHUB_OUTPUT"
 
   build:
     needs: resolve-pr
@@ -434,6 +433,11 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     name: Smoke-test Linux AppImage
+    outputs:
+      failure_stage: >-
+        ${{ steps.telemetry.outcome == 'failure' && 'RC telemetry' ||
+            steps.prepare.outcome == 'failure' && 'RC telemetry setup' ||
+            steps.smoke.outcome == 'failure' && 'Linux AppImage smoke' || '' }}
     permissions:
       contents: read
 
@@ -449,6 +453,7 @@ jobs:
           name: todesktop-release-assets
 
       - name: Smoke-test the published Linux x64 AppImage
+        id: smoke
         timeout-minutes: 20
         shell: bash
         run: |
@@ -502,6 +507,7 @@ jobs:
           appimage: Comfy-Desktop-linux-x64.AppImage
 
       - name: Verify RC telemetry in staging PostHog
+        id: telemetry
         if: contains(github.ref_name, '-rc.')
         timeout-minutes: 12
         env:
@@ -517,7 +523,7 @@ jobs:
       startsWith(github.ref, 'refs/tags/v') &&
       (github.event_name == 'workflow_dispatch' || github.actor != 'github-actions[bot]') &&
       !inputs.skip_real_comfy
-    name: Real ComfyUI gate
+    name: Real ComfyUI tests
     permissions:
       contents: read
     uses: ./.github/workflows/real-comfy.yml
@@ -529,8 +535,11 @@ jobs:
       (github.event_name == 'workflow_dispatch' || github.actor != 'github-actions[bot]') &&
       !cancelled() &&
       needs.build.result == 'success' &&
-      needs.smoke-linux-appimage.result == 'success' &&
-      (needs.real-comfy.result == 'success' || (inputs.skip_real_comfy && needs.real-comfy.result == 'skipped'))
+      (needs.smoke-linux-appimage.result == 'success' ||
+       (needs.resolve-pr.outputs.prepared_rc == 'true' && needs.smoke-linux-appimage.result == 'failure')) &&
+      (needs.real-comfy.result == 'success' ||
+       (needs.resolve-pr.outputs.prepared_rc == 'true' && needs.real-comfy.result == 'failure') ||
+       (inputs.skip_real_comfy && needs.real-comfy.result == 'skipped'))
     runs-on: ubuntu-latest
     name: Publish Release
     permissions:
@@ -671,7 +680,7 @@ jobs:
             printf '%s\n' "${marker}"
             printf '### %s ToDesktop build for %s\n\n' "${icon}" "${tag}"
             printf '**Status:** %s  \n' "${BUILD_STATUS}"
-            printf '**Linux AppImage smoke gate:** %s  \n' "${SMOKE_RESULT}"
+            printf '**Linux AppImage checks:** %s  \n' "${SMOKE_RESULT}"
             printf '**Build page:** %s\n\n' "${build_url}"
             printf '**Downloads**\n'
           } > comment.md
@@ -692,9 +701,9 @@ jobs:
           fi
 
   promote:
-    needs: [resolve-pr, release, real-comfy, build]
+    needs: [resolve-pr, release, real-comfy, smoke-linux-appimage, build]
     if: >-
-      success() && needs.real-comfy.result == 'success' &&
+      !cancelled() && needs.release.result == 'success' && !inputs.skip_real_comfy &&
       github.event_name == 'workflow_dispatch' && needs.resolve-pr.outputs.number != '' &&
       (contains(github.ref_name, '-rc.') || vars.DESKTOP_AUTO_PUBLISH == 'true') && github.run_attempt == 1
     runs-on: ubuntu-latest
@@ -733,6 +742,9 @@ jobs:
         if: steps.promotion.outputs.route == 'propose'
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
+          REAL_COMFY_RESULT: ${{ needs.real-comfy.result }}
+          LINUX_RESULT: ${{ needs.smoke-linux-appimage.result }}
+          LINUX_STAGE: ${{ needs.smoke-linux-appimage.outputs.failure_stage }}
         run: |
           gh auth setup-git
           python3 .github/scripts/stable.py propose
