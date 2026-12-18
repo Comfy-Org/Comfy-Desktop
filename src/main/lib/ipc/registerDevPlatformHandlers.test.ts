@@ -168,9 +168,9 @@ vi.mock(import('../telemetry'), async (importOriginal) => ({
   emit: mocks.emitTelemetry
 }))
 
-vi.mock(import('../../devplatform/buildContents'), async (importOriginal) => ({
-  ...(await importOriginal()),
+vi.mock('../../devplatform/buildContents', () => ({
   inspectShare: mocks.inspectShare,
+  localModelName: (model: { folder: string; name: string }) => model.folder + '/' + model.name,
   nodeIdentity: () => 'reviewed'
 }))
 vi.mock('../snapshots/store', () => ({ captureState: mocks.captureState }))
