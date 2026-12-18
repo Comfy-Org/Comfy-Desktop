@@ -43,15 +43,19 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/test-stable.py
-      - name: Check review and permission lookups with the workflow token
-        if: github.event.pull_request.user.type == 'User'
+      - name: Verify team review visibility
         env:
           GH_TOKEN: ${{ github.token }}
-          LOGIN: ${{ github.event.pull_request.user.login }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews" | jq -e 'type == "array"' >/dev/null
-          gh api "repos/$GITHUB_REPOSITORY/collaborators/$LOGIN/permission" | jq -e '.permission != null' >/dev/null
+          gh api graphql -f query='query {
+            repository(owner:"Comfy-Org", name:"Comfy-Desktop") {
+              pullRequest(number:2840) {
+                latestOpinionatedReviews(first:100) {
+                  nodes { state onBehalfOf(first:100) { nodes { combinedSlug } } }
+                }
+              }
+            }
+          }' | jq -e '[.data.repository.pullRequest.latestOpinionatedReviews.nodes[].onBehalfOf.nodes[].combinedSlug] | index("Comfy-Org/comfy_desktop_admins") != null'
 
   resolve-pr:
     if: >
