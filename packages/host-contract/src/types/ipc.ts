@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import type { LocalSharing } from './localSharing'
 import type { FirstUseMode } from '../shared/firstUseMode'
 import type { CustomNodeSearchResult } from '../shared/customNodeSearch'
 import type { GpuTier } from '../shared/gpuTier'
@@ -177,6 +178,7 @@ export interface LocalBuildItem {
 }
 
 export interface LocalBuildContents {
+  reviewId?: string
   comfyuiVersion: string
   baseSizeBytes: number
   nodes: LocalBuildItem[]
@@ -1831,6 +1833,7 @@ export interface ElectronApi {
     installBuild(request: InstallBuildRequest): Promise<InstallBuildResult>
     promoteLocalInstance(installationId: string): Promise<PromoteLocalInstanceResult>
     openAgentApp(app: AgentApp, prompt: string): Promise<boolean>
+    localSharing?: LocalSharing
     getBuildContents?(installationId: string | null): Promise<LocalBuildContents>
     prepareDeployHandoff(installationId: string): Promise<DeployHandoffResult>
     listCloudBuilds?(): Promise<DevPlatformCloudBuild[]>

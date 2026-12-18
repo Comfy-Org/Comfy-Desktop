@@ -10,6 +10,11 @@ const auth = (token: string | null, onUnauthorized = vi.fn()): TokenProvider => 
   onUnauthorized
 })
 
+function lookupToken(sub = 'user', workspaceId = 'workspace', iat = 1) {
+  const payload = JSON.stringify({ sub, workspace_id: workspaceId, iat })
+  return `header.${Buffer.from(payload).toString('base64url')}.signature`
+}
+
 function mockFetch(status: number, body: unknown): typeof fetch {
   return vi.fn(
     async () =>
@@ -96,7 +101,7 @@ describe('ComfyBuilderClient', () => {
     )
     const client = new ComfyBuilderClient({
       baseUrl: 'https://example.invalid',
-      auth: auth('test')
+      auth: auth(lookupToken())
     })
     const session = await client.modelLookups(signal)
     expect(session.searchAvailable()).toBe(false)
@@ -106,11 +111,13 @@ describe('ComfyBuilderClient', () => {
       size: 3
     }))
     const upload = vi.fn()
+    const checkFile = vi.fn(async (_id: string) => {})
     const result = await deployModelDraft(
       { ...snapshotExport(), models: inventory },
       { ids: ['0', '1', '2'] },
       {
         ...session,
+        checkFile,
         progress: vi.fn(),
         upload,
         read: async function* (id) {
@@ -127,6 +134,7 @@ describe('ComfyBuilderClient', () => {
       signal
     )
     expect(upload).not.toHaveBeenCalled()
+    expect(checkFile.mock.calls.map(([id]) => id)).toEqual(['1', '0', '1'])
     expect(result).toMatchObject({ draft: { buildId: created.build.id }, leftOut: ['2'] })
     const { type, version, exportedAt, installationName, snapshots } = snapshotExport()
     const snapshot = { type, version, exportedAt, installationName, snapshots }
@@ -163,12 +171,55 @@ describe('ComfyBuilderClient', () => {
     ])
   })
 
+  it('uses renewed credentials for model lookups and saving the draft', async () => {
+    const first = lookupToken()
+    const renewed = lookupToken('user', 'workspace', 2)
+    const latest = lookupToken('user', 'workspace', 3)
+    const getAccessToken = vi.fn(async () => first)
+    const draft = snapshotBuild('draft', 'workspace')
+    const f = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ searchAvailable: false, maxModels: 512 }))
+      .mockResolvedValueOnce(Response.json({ searchAvailable: false, results: [{}] }))
+      .mockResolvedValueOnce(
+        Response.json({ build: { ...draft.build, definition: { models: [] } } })
+      )
+    vi.stubGlobal('fetch', f)
+    const client = new ComfyBuilderClient({ auth: { getAccessToken } })
+    const session = await client.modelLookups(new AbortController().signal)
+    getAccessToken.mockResolvedValue(renewed)
+    await session.matchNames([{ id: 'file', name: 'one.pt' }])
+    getAccessToken.mockResolvedValue(latest)
+    const saved = await session.saveDraft(snapshotExport(), [])
+    expect(saved.buildId).toBe('draft')
+    const headers = f.mock.calls.map(([, init]) => new Headers(init?.headers).get('authorization'))
+    expect(headers).toEqual([`Bearer ${first}`, `Bearer ${renewed}`, `Bearer ${latest}`])
+  })
+
+  it.each([
+    ['account', lookupToken('other')],
+    ['workspace', lookupToken('user', 'other')],
+    ['missing workspace', lookupToken('user', '')],
+    ['missing account', lookupToken('')]
+  ])('blocks model lookups and draft saves after an identity change (%s)', async (_, token) => {
+    const getAccessToken = vi.fn(async () => lookupToken())
+    const f = mockFetch(200, { searchAvailable: false, maxModels: 512 })
+    vi.stubGlobal('fetch', f)
+    const client = new ComfyBuilderClient({ auth: { getAccessToken } })
+    const session = await client.modelLookups(new AbortController().signal)
+    getAccessToken.mockResolvedValue(token)
+    const files = [{ id: 'file', name: 'one.pt' }]
+    await expect(session.matchNames(files)).rejects.toThrow('session changed')
+    await expect(session.saveDraft(snapshotExport(), [])).rejects.toThrow('session changed')
+    expect(f).toHaveBeenCalledOnce()
+  })
+
   it('stops at a metadata-free request if the builder lacks the new routes', async () => {
     const f = mockFetch(404, {})
     vi.stubGlobal('fetch', f)
     const client = new ComfyBuilderClient({
       baseUrl: 'https://example.invalid',
-      auth: auth('test')
+      auth: auth(lookupToken())
     })
     await expect(client.modelLookups(new AbortController().signal)).rejects.toMatchObject({
       status: 404
@@ -188,7 +239,7 @@ describe('ComfyBuilderClient', () => {
     vi.stubGlobal('fetch', f)
     const client = new ComfyBuilderClient({
       baseUrl: 'https://example.invalid',
-      auth: auth('test')
+      auth: auth(lookupToken())
     })
     const session = await client.modelLookups(new AbortController().signal)
     await expect(

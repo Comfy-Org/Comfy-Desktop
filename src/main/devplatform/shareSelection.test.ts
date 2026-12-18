@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest'
 import os from 'node:os'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
+import { nodeIdentity } from './buildContents'
+import { localShareJob } from './shareJob'
 import { prepareLocalShare } from './shareSelection'
 
 vi.mock('../lib/paths', () => ({ dataDir: () => os.tmpdir() }))
@@ -33,14 +35,17 @@ function setup() {
       }
     ]
   }
-  const item = (name: string) => ({ name, type: 'model', sizeBytes: 3, lastUsedDaysAgo: null })
+  const item = (name: string, type: string) => ({ name, type, sizeBytes: 3, lastUsedDaysAgo: null })
   const preview = {
     installationId: 'install',
+    nodeIdentities: new Map(
+      snapshot.snapshots[0]!.customNodes.map((node) => [node.dirName, nodeIdentity(node)])
+    ),
     contents: {
       comfyuiVersion: 'v1',
       baseSizeBytes: 10,
-      nodes: ['kept', 'removed'].map(item),
-      models: ['loras/one.pt', 'vae/one.pt'].map(item)
+      nodes: ['kept', 'removed'].map((name) => item(name, 'git')),
+      models: [item('loras/one.pt', 'loras'), item('vae/one.pt', 'vae')]
     }
   }
   const request = {
@@ -58,6 +63,7 @@ function setup() {
     progress: vi.fn(),
     onNode: vi.fn(),
     onCheck: vi.fn(),
+    checkFile: vi.fn(async () => {}),
     read: vi.fn(async function* () {
       yield Uint8Array.of(0, 1, 2)
     }),
@@ -107,6 +113,28 @@ it('stops before lookup when the installation, reviewed list or size changes', a
   expect(jobs.saveDraft).not.toHaveBeenCalled()
 })
 
+it.each([
+  { type: 'cnr' },
+  { id: 'other' },
+  { version: '2.0' },
+  { commit: 'abcd' },
+  { url: 'https://example.org/other' }
+])('rejects a node changed under the reviewed directory name (%j)', async (change) => {
+  const { run, jobs, snapshot } = setup()
+  Object.assign(snapshot.snapshots[0]!.customNodes[0]!, change)
+  await expect(run()).rejects.toThrow('The build changed. Review it again.')
+  expect(jobs.matchNames).not.toHaveBeenCalled()
+  expect(jobs.saveDraft).not.toHaveBeenCalled()
+})
+
+it('saves the selected nodes when an excluded node changes commit', async () => {
+  const { run, jobs, snapshot } = setup()
+  snapshot.snapshots[0]!.customNodes[1]!.commit = 'abcd'
+  await run()
+  const [saved] = jobs.saveDraft.mock.calls[0]!
+  expect(saved.snapshots[0]!.customNodes.map((node) => node.dirName)).toEqual(['kept'])
+})
+
 it('shows only enabled, selected packs and verified model outcomes', async () => {
   const { jobs, run } = setup()
   await run()
@@ -130,4 +158,67 @@ it('automatically checks only the selected filenames before the upload decision'
   expect(jobs.search).toHaveBeenCalledExactlyOnceWith(['one.pt'], expect.any(AbortSignal))
   expect(jobs.search).toHaveBeenCalledBefore(jobs.approve)
   expect(jobs.createBlob).not.toHaveBeenCalled()
+})
+
+it('stops before saving when a file changes during reuse', async () => {
+  const { run, jobs } = setup()
+  jobs.checkFile.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('file changed'))
+  await expect(run()).rejects.toThrow('file changed')
+  expect(jobs.createBlob).toHaveBeenCalledOnce()
+  expect(jobs.saveDraft).not.toHaveBeenCalled()
+})
+
+function startSharing() {
+  const { request, preview, jobs, snapshot } = setup()
+  const ready = Promise.withResolvers<void>()
+  const current = vi.fn(async () => {})
+  const job = localShareJob(
+    { ...request, reviewId: 'review' },
+    {
+      contents: preview.contents,
+      nodeIdentities: preview.nodeIdentities,
+      coreDir: '/install/ComfyUI',
+      customNodeRoot: '/install/ComfyUI',
+      inventory: { models: snapshot.models, truncated: false },
+      read: jobs.read,
+      checkFile: jobs.checkFile
+    },
+    'workspace',
+    current,
+    () => {
+      if (job.state().phase === 'ask') ready.resolve()
+    }
+  )
+  const running = job.run(
+    { modelLookups: async () => ({ ...jobs, maxModels: 512, searchAvailable: () => false }) },
+    async () => snapshot
+  )
+  return { jobs, job, current, running, ready: ready.promise }
+}
+
+it('saves the reviewed draft only after approval, reusing the matching workspace upload', async () => {
+  const { jobs, job, running, ready } = startSharing()
+  await ready
+  expect(job.state().missingModels.map((m) => m.name)).toEqual(['loras/one.pt'])
+  expect(jobs.createBlob).not.toHaveBeenCalled()
+  expect(() => job.approve(['vae/one.pt'])).toThrow()
+  job.approve(['loras/one.pt'])
+  await running
+  expect(job.state()).toMatchObject({ phase: 'done', buildId: 'draft' })
+  expect(jobs.createBlob).toHaveBeenCalledOnce()
+  expect(jobs.saveDraft).toHaveBeenCalledOnce()
+})
+
+it.each(['cancel', 'workspace change'])('stops on %s during review', async (action) => {
+  const { jobs, job, running, ready, current } = startSharing()
+  await ready
+  if (action === 'cancel') job.cancel()
+  else {
+    current.mockRejectedValueOnce(new Error('Workspace changed'))
+    job.approve(['loras/one.pt'])
+  }
+  await running
+  expect(jobs.createBlob).not.toHaveBeenCalled()
+  expect(jobs.saveDraft).not.toHaveBeenCalled()
+  expect(() => job.approve([])).toThrow()
 })

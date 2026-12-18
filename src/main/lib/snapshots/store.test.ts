@@ -185,7 +185,7 @@ describe('captureState commit-matching guard', () => {
     expect(state.comfyui.commitsAhead).toBe(0)
   })
 
-  it('freezes packages via the adopted-aware uv path so adopted installs do not snapshot 0 packages', async () => {
+  it('captures reviewed nodes and keeps the installation commit and Python packages', async () => {
     mockedReadGitHead.mockReturnValue('abc1234')
     vi.mocked(getActiveUvPath).mockReturnValue('/legacy/.venv/bin/uv')
     vi.mocked(getActivePythonPath).mockReturnValue('/legacy/.venv/bin/python3')
@@ -203,11 +203,35 @@ describe('captureState commit-matching guard', () => {
       adoptedPythonPath: '/legacy/.venv/bin/python3'
     } as unknown as InstallationRecord
 
-    const state = await captureState('/installs/adopted', installation)
+    const state = await captureState('/installs/adopted', installation, {
+      coreDir: path.join('/installs/adopted', 'ComfyUI'),
+      customNodeRoot: '/legacy'
+    })
 
+    expect(mockedScanCustomNodes).toHaveBeenCalledWith('/legacy', true)
+    expect(mockedReadGitHead).toHaveBeenCalledWith(path.join('/installs/adopted', 'ComfyUI'))
+    expect(state.comfyui.commit).toBe('abc1234')
     expect(getActiveUvPath).toHaveBeenCalledWith(installation)
     expect(pipFreeze).toHaveBeenCalledWith('/legacy/.venv/bin/uv', '/legacy/.venv/bin/python3')
     expect(Object.keys(state.pipPackages).length).toBe(2)
+  })
+
+  it('reads a flat checkout commit independently of the reviewed node root', async () => {
+    mockedReadGitHead.mockReturnValue('abc1234')
+    const installation = {
+      id: 'flat',
+      name: 'Flat',
+      createdAt: '',
+      installPath: '/flat',
+      sourceId: 'git'
+    }
+    const state = await captureState('/flat', installation, {
+      coreDir: '/flat',
+      customNodeRoot: '/active'
+    })
+    expect(mockedReadGitHead).toHaveBeenCalledWith('/flat')
+    expect(mockedScanCustomNodes).toHaveBeenCalledWith('/active', true)
+    expect(state.comfyui.commit).toBe('abc1234')
   })
 
   it('leaves baseTag undefined when readGitHead returns null', async () => {

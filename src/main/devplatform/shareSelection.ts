@@ -1,6 +1,6 @@
 import type { LocalBuildContents } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
-import { localModelName } from './buildContents'
+import { localModelName, nodeIdentity } from './buildContents'
 import { deployModelDraft } from './deployModels'
 
 interface LocalSelection {
@@ -14,20 +14,22 @@ interface LocalSelection {
 }
 
 function kept(
-  shown: { name: string; sizeBytes: number }[],
-  current: { name: string; sizeBytes?: number }[],
+  shown: { name: string; type: string; sizeBytes: number }[],
+  current: { name: string; type: string; sizeBytes?: number }[],
   removed: string[]
 ) {
-  const sizes = new Map(shown.map((item) => [item.name, item.sizeBytes]))
+  const reviewed = new Map(shown.map((item) => [item.name, item]))
   const names = new Set(current.map((item) => item.name))
   if (
-    sizes.size !== shown.length ||
-    names.size !== sizes.size ||
+    reviewed.size !== shown.length ||
+    names.size !== reviewed.size ||
     names.size !== current.length ||
-    current.some(
-      ({ name, sizeBytes }) =>
-        !sizes.has(name) || (sizeBytes !== undefined && sizeBytes !== sizes.get(name))
-    ) ||
+    current.some(({ name, type, sizeBytes }) => {
+      const item = reviewed.get(name)
+      return (
+        !item || item.type !== type || (sizeBytes !== undefined && sizeBytes !== item.sizeBytes)
+      )
+    }) ||
     removed.some((name) => !names.delete(name))
   )
     throw new Error('The build changed. Review it again.')
@@ -35,7 +37,11 @@ function kept(
 }
 
 export async function prepareLocalShare(
-  preview: { installationId: string; contents: LocalBuildContents },
+  preview: {
+    installationId: string
+    contents: LocalBuildContents
+    nodeIdentities: ReadonlyMap<string, string>
+  },
   snapshot: SnapshotUploadEnvelope,
   request: LocalSelection,
   jobs: Parameters<typeof deployModelDraft>[2] & {
@@ -58,13 +64,17 @@ export async function prepareLocalShare(
   const enabled = install.customNodes.filter((node) => node.enabled)
   const nodes = kept(
     preview.contents.nodes,
-    enabled.map(({ dirName }) => ({ name: dirName })),
+    enabled.map(({ dirName, type }) => ({ name: dirName, type })),
     request.removedNodes
   )
+  const customNodes = enabled.filter((node) => nodes.has(node.dirName))
+  if (customNodes.some((node) => preview.nodeIdentities.get(node.dirName) !== nodeIdentity(node)))
+    throw new Error('The build changed. Review it again.')
   const models = kept(
     preview.contents.models,
     snapshot.models.map((model) => ({
       name: localModelName(model),
+      type: model.folder,
       sizeBytes: model.size
     })),
     request.removedModels
@@ -72,7 +82,6 @@ export async function prepareLocalShare(
   const ids = snapshot.models.flatMap((model, index) =>
     models.has(localModelName(model)) ? [String(index)] : []
   )
-  const customNodes = enabled.filter((node) => nodes.has(node.dirName))
   for (const node of customNodes) {
     signal.throwIfAborted()
     await jobs.onNode?.(node.dirName, node.type)

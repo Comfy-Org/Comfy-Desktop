@@ -17,6 +17,7 @@ function setup() {
     searchAvailable: () => false,
     matchNames: vi.fn<Jobs['matchNames']>(async () => []),
     knownSha256: vi.fn<(id: string) => string | undefined>(() => undefined),
+    checkFile: vi.fn(async () => {}),
     read: vi.fn(async function* (id: string) {
       yield Uint8Array.of(Number(id), 1, 2)
     }),
@@ -202,6 +203,16 @@ describe('local model deployment', () => {
     jobs.createBlob.mockRejectedValue(new Error('Offline'))
     await expect(run(['0', '1'])).rejects.toThrow('Offline')
     expect(jobs.search).not.toHaveBeenCalled()
+  })
+
+  it('checks the approved file again before attempting upload reuse', async () => {
+    const { jobs, run } = setup()
+    jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: ['0'] })
+    jobs.checkFile.mockRejectedValueOnce(new Error('File replaced'))
+    await expect(run(['0', '1'])).rejects.toThrow('File replaced')
+    expect(jobs.checkFile).toHaveBeenCalledWith('0', expect.any(AbortSignal))
+    expect(jobs.createBlob).not.toHaveBeenCalled()
+    expect(jobs.upload).not.toHaveBeenCalled()
   })
 
   it('stops on cancellation during approval', async () => {

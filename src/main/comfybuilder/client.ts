@@ -9,6 +9,7 @@ import type {
   ReleaseContents,
   TokenProvider
 } from './types'
+import { identityOf } from '../cloud/claims'
 import type { DraftModel } from '../devplatform/deployModels'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import { localModelLookups, type LocalModelRoute, type LookupJobs } from './localModels'
@@ -152,6 +153,14 @@ export class ComfyBuilderClient {
   > {
     signal.throwIfAborted()
     const token = await this.accessToken()
+    const identity = identityOf(token)
+    if (
+      typeof identity?.userId !== 'string' ||
+      !identity.userId.trim() ||
+      typeof identity.workspaceId !== 'string' ||
+      !identity.workspaceId.trim()
+    )
+      throw new Error('Missing model lookup identity.')
     const options = await this.request<{ searchAvailable: boolean; maxModels: number }>(
       'GET',
       '/v1/models/local',
@@ -166,16 +175,20 @@ export class ComfyBuilderClient {
     ) {
       throw new Error('This builder cannot save selected models.')
     }
-    const check = async (stop: AbortSignal) => {
+    const currentToken = async (stop: AbortSignal) => {
       stop.throwIfAborted()
-      if ((await this.accessToken()) !== token) throw new Error('The model lookup session changed.')
+      const current = await this.accessToken()
       stop.throwIfAborted()
+      const next = identityOf(current)
+      if (next?.userId !== identity.userId || next.workspaceId !== identity.workspaceId)
+        throw new Error('The model lookup session changed.')
+      return current
     }
-    await check(signal)
+    await currentToken(signal)
     const lookups = localModelLookups(
       async <T>(route: LocalModelRoute, payload: unknown, stop: AbortSignal) => {
-        await check(stop)
-        return this.request<T>('POST', route, payload, token, stop)
+        const current = await currentToken(stop)
+        return this.request<T>('POST', route, payload, current, stop)
       },
       signal,
       options
@@ -183,8 +196,8 @@ export class ComfyBuilderClient {
     return {
       ...lookups,
       saveDraft: async (snapshot, models) => {
-        await check(signal)
-        return this.saveSnapshot(snapshot, { models, token, signal })
+        const current = await currentToken(signal)
+        return this.saveSnapshot(snapshot, { models, token: current, signal })
       }
     }
   }
