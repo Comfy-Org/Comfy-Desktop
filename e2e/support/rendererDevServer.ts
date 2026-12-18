@@ -20,6 +20,18 @@ const disableEditorLaunch: Plugin = {
   }
 }
 
+const neverCacheOnDisk: Plugin = {
+  name: 'desktop-smoke-no-disk-cache',
+  configureServer(server) {
+    server.middlewares.use((_request, response, next) => {
+      const setHeader = response.setHeader.bind(response)
+      response.setHeader = (name, value) =>
+        setHeader(name, name.toLowerCase() === 'cache-control' ? 'no-store' : value)
+      next()
+    })
+  }
+}
+
 export async function startRendererDevServer(): Promise<RendererDevServer> {
   process.env['NODE_ENV_ELECTRON_VITE'] = 'development'
   const { config } = await resolveConfig(
@@ -33,7 +45,7 @@ export async function startRendererDevServer(): Promise<RendererDevServer> {
   const server = await createServer(
     mergeConfig(renderer, {
       clearScreen: false,
-      plugins: [disableEditorLaunch],
+      plugins: [disableEditorLaunch, neverCacheOnDisk],
       server: { host: LOOPBACK, port: 0, strictPort: true, watch: null }
     })
   )
