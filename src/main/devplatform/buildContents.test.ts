@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { InstallationRecord } from '../installations'
-import { inspectLocalBuild } from './buildContents'
+import { inspectLocalBuild, inspectShare } from './buildContents'
 
 vi.mock('../lib/paths', () => ({ dataDir: () => os.tmpdir() }))
 vi.mock('../settings', () => ({ get: () => undefined, defaults: {} }))
@@ -54,10 +54,11 @@ it('keeps a models-only build and respects the active launch directory', async (
   await fixture('ComfyUI/main.py')
   await fixture('ComfyUI/custom_nodes/wrong.py')
   await fixture('active/models/vae/only.pt', 8)
-  const build = await inspectLocalBuild(install, [], {
+  const { contents: build, customNodeRoot } = await inspectShare(install, [], {
     cwd: install.installPath,
     args: ['--base-directory=active']
   })
+  expect(customNodeRoot).toBe(path.join(install.installPath, 'active'))
   expect(build.nodes).toEqual([])
   expect(build.models.map((model) => model.name)).toEqual(['vae/only.pt'])
 })
@@ -76,7 +77,7 @@ it('uses the adopted base for packs and models without an available launch comma
   await fixture('ComfyUI/models/vae/wrong.pt')
   await fixture('active/custom_nodes/test.py')
   await fixture('active/models/vae/chosen.pt')
-  const result = await inspectLocalBuild(
+  const { contents: result, customNodeRoot } = await inspectShare(
     {
       ...install,
       adopted: true,
@@ -85,6 +86,7 @@ it('uses the adopted base for packs and models without an available launch comma
     [],
     null
   )
+  expect(customNodeRoot).toBe(path.join(install.installPath, 'active'))
   expect(result.nodes.map(({ name }) => name)).toEqual(['test.py'])
   expect(result.models.map(({ name }) => name)).toEqual(['vae/chosen.pt'])
 })

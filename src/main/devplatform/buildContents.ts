@@ -102,5 +102,5 @@ export async function inspectShare(
     nodes,
     models
   }
-  return { contents, inventory, read, checkFile }
+  return { contents, inventory, read, checkFile, customNodeRoot: root }
 }

@@ -83,12 +83,16 @@ export function formatTimestamp(date: Date): string {
 
 export async function captureState(
   installPath: string,
-  installation: InstallationRecord
+  installation: InstallationRecord,
+  customNodeRoot?: string
 ): Promise<Omit<Snapshot, 'createdAt' | 'trigger' | 'label' | 'version'>> {
   const comfyuiDir = path.join(installPath, 'ComfyUI')
   const manifest = readManifest(installPath)
   const commit = readGitHead(comfyuiDir)
-  const customNodes = await scanCustomNodes(comfyuiDir)
+  const customNodes = await scanCustomNodes(
+    customNodeRoot ?? comfyuiDir,
+    customNodeRoot !== undefined
+  )
 
   let pipPackages: Record<string, string> = {}
   const uvPath = getActiveUvPath(installation)

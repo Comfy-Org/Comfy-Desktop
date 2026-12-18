@@ -150,6 +150,7 @@ function startSharing() {
     { ...request, reviewId: 'review' },
     {
       contents: preview.contents,
+      customNodeRoot: '/install/ComfyUI',
       inventory: { models: snapshot.models, truncated: false },
       read: jobs.read,
       checkFile: jobs.checkFile

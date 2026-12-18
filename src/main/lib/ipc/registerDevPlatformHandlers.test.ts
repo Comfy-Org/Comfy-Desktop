@@ -21,7 +21,8 @@ const mocks = vi.hoisted(() => ({
   getVersionCacheGeneration: vi.fn(() => 3),
   getBuilderClient: vi.fn(() => ({
     listBuilds: mocks.listBuilds,
-    createBuildDraft: mocks.createBuildDraft
+    createBuildDraft: mocks.createBuildDraft,
+    modelLookups: mocks.modelLookups
   })),
   listBuilds: vi.fn(),
   createBuildDraft: vi.fn(),
@@ -46,6 +47,8 @@ const mocks = vi.hoisted(() => ({
   buildUploadEnvelope: vi.fn(),
   listInstallModels: vi.fn(),
   inspectLocalBuild: vi.fn(),
+  modelLookups: vi.fn(),
+  captureState: vi.fn(),
   settingsGet: vi.fn((_key: string): unknown => undefined),
   broadcastToRenderer: vi.fn(),
   operationAborts: new Map<string, AbortController>(),
@@ -164,9 +167,12 @@ vi.mock(import('../telemetry'), async (importOriginal) => ({
 }))
 
 vi.mock('../../devplatform/buildContents', () => ({
-  inspectShare: async (...args: unknown[]) => ({ contents: await mocks.inspectLocalBuild(...args) })
+  inspectShare: async (...args: unknown[]) => ({
+    contents: await mocks.inspectLocalBuild(...args),
+    customNodeRoot: '/adopted'
+  })
 }))
-vi.mock('../snapshots/store', () => ({ captureState: vi.fn() }))
+vi.mock('../snapshots/store', () => ({ captureState: mocks.captureState }))
 
 vi.mock('../installModelList', () => ({
   listInstallModels: mocks.listInstallModels
@@ -831,6 +837,75 @@ describe('registerDevPlatformHandlers', () => {
       expect(() => start(event, { reviewId: 'missing' })).toThrow('Review the local build again.')
       mocks.status.mockReturnValue({ signedIn: false })
       expect(() => handler('comfybuilder:shareList')(event)).toThrow('Invalid sharing request.')
+    })
+
+    async function reviewLocalBuild() {
+      const event = panelEvent()
+      mocks.inspectLocalBuild.mockResolvedValueOnce({
+        nodes: [{ name: 'test.py', sizeBytes: 1 }],
+        models: [],
+        baseSizeBytes: 20
+      })
+      const { reviewId } = (await handler(channel)(event, 'local-1')) as { reviewId: string }
+      const start = () =>
+        handler('comfybuilder:shareStart')(event, {
+          reviewId,
+          name: 'Local',
+          installationId: 'local-1',
+          removedModels: [],
+          removedNodes: []
+        }) as { id: string }
+      return {
+        start,
+        cancel: (id: string) => handler('comfybuilder:shareCancel')(event, id),
+        list: () => handler('comfybuilder:shareList')(event)
+      }
+    }
+
+    it('discards a review after signing back in to the same workspace', async () => {
+      const { start } = await reviewLocalBuild()
+      mocks.currentAuthGeneration.mockReturnValueOnce(2)
+      expect(start).toThrow('Review the local build again.')
+      expect(mocks.modelLookups).not.toHaveBeenCalled()
+    })
+
+    it('allows canceling before the draft is saved', async () => {
+      const { start, cancel, list } = await reviewLocalBuild()
+      cancel(start().id)
+      expect(list()).toEqual([])
+      expect(mocks.captureState).not.toHaveBeenCalled()
+    })
+
+    it('rejects cancellation while saving and keeps the saved draft visible', async () => {
+      const { start, cancel, list } = await reviewLocalBuild()
+      const saving = Promise.withResolvers<{ buildId: string; workspaceId: string }>()
+      const saveDraft = vi.fn(() => saving.promise)
+      mocks.modelLookups.mockResolvedValueOnce({ saveDraft })
+      const customNodes = [{ dirName: 'test.py', type: 'file', enabled: true }]
+      mocks.captureState.mockResolvedValueOnce({ customNodes })
+      mocks.buildUploadEnvelope.mockImplementationOnce(
+        (_name: string, entries: { snapshot: unknown }[]) => ({
+          snapshots: entries.map(({ snapshot }) => snapshot),
+          models: []
+        })
+      )
+      const { id } = start()
+      await vi.waitFor(() => expect(saveDraft).toHaveBeenCalledOnce())
+      expect(mocks.captureState).toHaveBeenCalledWith(
+        '/installs/local-1',
+        expect.objectContaining({ id: 'local-1' }),
+        '/adopted'
+      )
+      expect(saveDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ snapshots: [expect.objectContaining({ customNodes })] }),
+        []
+      )
+      expect(() => cancel(id)).toThrow('can no longer be canceled')
+      saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
+      const completed = [{ id, phase: 'done', buildId: 'draft' }]
+      await vi.waitFor(() => expect(list()).toMatchObject(completed))
+      expect(() => cancel(id)).toThrow('can no longer be canceled')
+      expect(list()).toMatchObject(completed)
     })
 
     it('reads by installation id without saving or sending a snapshot', async () => {

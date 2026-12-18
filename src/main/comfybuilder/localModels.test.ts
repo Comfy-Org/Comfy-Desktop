@@ -18,7 +18,8 @@ afterEach(() => {
 
 async function session(...responses: unknown[]) {
   const controller = new AbortController()
-  const access = vi.fn(async () => 'synthetic')
+  const claims = JSON.stringify({ sub: 'user', workspace_id: 'workspace' })
+  const access = vi.fn(async () => `header.${Buffer.from(claims).toString('base64url')}.signature`)
   const requests: { path: string; body: unknown }[] = []
   vi.stubGlobal(
     'fetch',

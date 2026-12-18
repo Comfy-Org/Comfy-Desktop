@@ -82,7 +82,14 @@ export function registerLocalSharing() {
       },
       list: () => Array.from(jobs.values(), (j) => j.state()),
       cancel(id: string) {
-        job(id).cancel()
+        const task = job(id)
+        const { phase, steps } = task.state()
+        if (
+          phase === 'done' ||
+          steps.some((step) => step.id === 'build' && step.state === 'running')
+        )
+          throw new Error('The draft can no longer be canceled.')
+        task.cancel()
         jobs.delete(id)
       },
       start(request: LocalShareRequest) {
@@ -119,7 +126,11 @@ export function registerLocalSharing() {
         })
         jobs.set(task.state().id, task)
         void task.run(getBuilderClient(), async () => {
-          const snapshot = await captureState(installation.installPath, installation)
+          const snapshot = await captureState(
+            installation.installPath,
+            installation,
+            scan.customNodeRoot
+          )
           return buildUploadEnvelope(
             installation.name,
             [
