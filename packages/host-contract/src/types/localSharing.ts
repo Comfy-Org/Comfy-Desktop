@@ -35,10 +35,13 @@ export interface LocalShareJob {
   buildId: string | null
 }
 
+export type LocalShareStartResult =
+  LocalShareJob | { error: 'queue-full' } | { error: 'unsupported-model'; name: string }
+
 export interface LocalSharing {
   options(): Promise<{ searchAvailable: boolean } | null>
   list(): Promise<LocalShareJob[]>
-  start(request: LocalShareRequest): Promise<LocalShareJob>
+  start(request: LocalShareRequest): Promise<LocalShareStartResult>
   approve(id: string, names: string[]): Promise<void>
   skipSearch(id: string): Promise<void>
   cancel(id: string): Promise<void>

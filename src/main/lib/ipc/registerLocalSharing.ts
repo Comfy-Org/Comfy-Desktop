@@ -3,10 +3,13 @@ import { ipcMain } from 'electron'
 import type { IpcMainInvokeEvent, WebContents } from 'electron'
 import type {
   LocalShareJob,
-  LocalShareRequest
+  LocalShareRequest,
+  LocalShareStartResult
 } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import { isPanelSender } from '../../host/registry'
 import { getBuilderClient, getCloudSession } from '../../devplatform/session'
+import { localModelName } from '../../devplatform/buildContents'
+import { modelPickerOptions } from '../../devplatform/deployModels'
 import { localShareJob } from '../../devplatform/shareJob'
 import type { ShareScan } from '../../devplatform/shareJob'
 import { cloudAuthEvents } from '../cloudAuthEvents'
@@ -132,7 +135,7 @@ export function registerLocalSharing() {
         jobs.delete(id)
         if (!entry.control) notify(entry)
       },
-      start(request: LocalShareRequest) {
+      start(request: LocalShareRequest): LocalShareStartResult {
         const selection = reviewed
         if (
           !selection ||
@@ -146,6 +149,12 @@ export function registerLocalSharing() {
           !validNames(request.removedModels)
         )
           throw new Error('Review the local build again.')
+        const { installation, scan } = selection
+        const removed = new Set(request.removedModels)
+        const unsupported = modelPickerOptions(scan.inventory.models).find(
+          (model) => model.unsupported && !removed.has(localModelName(model))
+        )
+        if (unsupported) return { error: 'unsupported-model', name: localModelName(unsupported) }
         for (const [key, entry] of jobs) {
           const { state } = entry
           const finished = state.phase === 'done' || state.phase === 'failed'
@@ -156,9 +165,8 @@ export function registerLocalSharing() {
           } else if (!finished && state.installationId === request.installationId)
             throw new Error('Already sharing this build.')
         }
-        if (jobs.size >= 12) throw new Error('Finish a sharing job first.')
+        if (jobs.size >= 12) return { error: 'queue-full' }
         reviewed = undefined
-        const { installation, scan } = selection
         const current = async () => {
           await selection.current()
           if (!active()) throw new Error('The workspace changed.')
