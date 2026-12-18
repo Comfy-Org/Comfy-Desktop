@@ -55,6 +55,13 @@ export function registerLocalSharing() {
   }
   cloudAuthEvents.on('changed', syncSession)
 
+  function notify(job: SharingJob) {
+    if (job.control) panels.get(job.control.sender)?.notify()
+    else {
+      for (const panel of panels.values()) panel.notify()
+    }
+  }
+
   function createPanel(event: IpcMainInvokeEvent, workspaceId: string) {
     const { sender, senderFrame } = event
     let closed = false
@@ -120,6 +127,7 @@ export function registerLocalSharing() {
         else if (entry.state.phase !== 'failed')
           throw new Error('The draft can no longer be canceled.')
         jobs.delete(id)
+        if (!entry.control) notify(entry)
       },
       start(request: LocalShareRequest) {
         const selection = reviewed
@@ -135,11 +143,13 @@ export function registerLocalSharing() {
           !validNames(request.removedModels)
         )
           throw new Error('Review the local build again.')
-        for (const [key, { state }] of jobs) {
+        for (const [key, entry] of jobs) {
+          const { state } = entry
           const finished = state.phase === 'done' || state.phase === 'failed'
-          if (finished && (jobs.size >= 12 || state.installationId === request.installationId))
+          if (finished && (jobs.size >= 12 || state.installationId === request.installationId)) {
             jobs.delete(key)
-          else if (!finished && state.installationId === request.installationId)
+            notify(entry)
+          } else if (!finished && state.installationId === request.installationId)
             throw new Error('Already sharing this build.')
         }
         if (jobs.size >= 12) throw new Error('Finish a sharing job first.')
@@ -155,10 +165,7 @@ export function registerLocalSharing() {
           entry.state = state
           if (state.steps.some((step) => step.id === 'build' && step.state === 'running'))
             delete entry.control
-          if (entry.control) panels.get(sender)?.notify()
-          else {
-            for (const panel of panels.values()) panel.notify()
-          }
+          notify(entry)
         })
         jobs.set(task.state().id, { state: task.state(), control: { sender, task } })
         void task.run(getBuilderClient(), async () => {

@@ -24,6 +24,7 @@ async function session(...responses: unknown[]) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: RequestInit) => {
+      init.signal?.throwIfAborted()
       if (init.method === 'GET') return Response.json({ searchAvailable: true, maxModels: 512 })
       requests.push({ path: new URL(url).pathname, body: JSON.parse(String(init.body)) })
       const response = responses.shift()
@@ -149,21 +150,38 @@ it('never polls an unapproved name or a node search', async () => {
   expect(requests).toHaveLength(1)
 })
 
-it('cancels only the search started by this attempt', async () => {
-  const stop = new AbortController()
-  const { jobs, requests } = await session(
+it.each(['skip', 'cancel'])('stops only the active search on %s', async (action) => {
+  const skip = new AbortController()
+  const { jobs, requests, controller } = await session(
     { ...empty, searches: [name], searchId: 'started-here' },
     () => {
-      stop.abort()
+      if (action === 'skip') skip.abort()
+      else controller.abort()
       return Response.json({ names: [{ ...name, state: 'searching' }] })
     },
     { cancelled: [filename] }
   )
-  await expect(jobs.search([filename], stop.signal)).rejects.toThrow()
+  await expect(jobs.search([filename], skip.signal)).rejects.toThrow()
+  if (action === 'cancel') await expect(jobs.matchNames([file])).rejects.toThrow()
+  expect(requests).toHaveLength(3)
   expect(requests.at(-1)).toEqual({
     path: '/v1/workflows/searches/cancel',
     body: { kind: 'model', searchId: 'started-here' }
   })
+})
+
+it('does not send a search cancellation from another workspace', async () => {
+  const { jobs, requests, controller, access } = await session(
+    { ...empty, searches: [name], searchId: 'started-here' },
+    () => {
+      const claims = JSON.stringify({ sub: 'user', workspace_id: 'other' })
+      access.mockResolvedValue(`header.${Buffer.from(claims).toString('base64url')}.signature`)
+      controller.abort()
+      return Response.json({ names: [{ ...name, state: 'searching' }] })
+    }
+  )
+  await expect(jobs.search([filename], controller.signal)).rejects.toThrow()
+  expect(requests.map(({ path }) => path)).toEqual(['/v1/models/local', '/v1/workflows/searches'])
 })
 
 it('drops a stale search choice if Cloud disables search during matching', async () => {

@@ -842,8 +842,8 @@ describe('registerDevPlatformHandlers', () => {
       expect(() => handler('comfybuilder:shareList')(event)).toThrow('Invalid sharing request.')
     })
 
-    async function reviewLocalBuild() {
-      const event = panelEvent()
+    async function reviewLocalBuild(key = 1) {
+      const event = panelEvent(key)
       mocks.inspectLocalBuild.mockResolvedValueOnce({
         nodes: [{ name: 'test.py', type: 'file', sizeBytes: 1 }],
         models: [],
@@ -948,6 +948,22 @@ describe('registerDevPlatformHandlers', () => {
       const list = handler('comfybuilder:shareList')
       expect(list(panelEvent())).toMatchObject([{ id, phase: 'failed' }])
     })
+
+    it.each(['cancel', 'retry'])(
+      'notifies another panel when %s removes a failed save',
+      async (action) => {
+        const { event, id, list, saving } = await startSaving()
+        saving.reject(new Error('Save failed'))
+        await vi.waitFor(() => expect(list()).toMatchObject([{ id, phase: 'failed' }]))
+        const next = await reviewLocalBuild(2)
+        event.sender.send.mockClear()
+        const retry = action === 'retry' ? next.start() : null
+        if (action === 'cancel') next.cancel(id)
+        expect(event.sender.send).toHaveBeenCalledExactlyOnceWith('comfybuilder:shareChanged')
+        expect(list()).toEqual([])
+        if (retry) next.cancel(retry.id)
+      }
+    )
 
     it.each(['workspace', 'sign-in'])(
       'isolates a pending save across a %s change',

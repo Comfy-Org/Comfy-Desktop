@@ -127,6 +127,14 @@ it.each([
   expect(jobs.saveDraft).not.toHaveBeenCalled()
 })
 
+it('saves the selected nodes when an excluded node changes commit', async () => {
+  const { run, jobs, snapshot } = setup()
+  snapshot.snapshots[0]!.customNodes[1]!.commit = 'abcd'
+  await run()
+  const [saved] = jobs.saveDraft.mock.calls[0]!
+  expect(saved.snapshots[0]!.customNodes.map((node) => node.dirName)).toEqual(['kept'])
+})
+
 it('shows only enabled, selected packs and verified model outcomes', async () => {
   const { jobs, run } = setup()
   await run()

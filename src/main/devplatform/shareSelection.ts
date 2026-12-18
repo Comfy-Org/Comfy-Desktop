@@ -67,7 +67,8 @@ export async function prepareLocalShare(
     enabled.map(({ dirName, type }) => ({ name: dirName, type })),
     request.removedNodes
   )
-  if (enabled.some((node) => preview.nodeIdentities.get(node.dirName) !== nodeIdentity(node)))
+  const customNodes = enabled.filter((node) => nodes.has(node.dirName))
+  if (customNodes.some((node) => preview.nodeIdentities.get(node.dirName) !== nodeIdentity(node)))
     throw new Error('The build changed. Review it again.')
   const models = kept(
     preview.contents.models,
@@ -81,7 +82,6 @@ export async function prepareLocalShare(
   const ids = snapshot.models.flatMap((model, index) =>
     models.has(localModelName(model)) ? [String(index)] : []
   )
-  const customNodes = enabled.filter((node) => nodes.has(node.dirName))
   for (const node of customNodes) {
     signal.throwIfAborted()
     await jobs.onNode?.(node.dirName, node.type)
