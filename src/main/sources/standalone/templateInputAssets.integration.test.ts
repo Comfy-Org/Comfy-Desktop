@@ -104,7 +104,12 @@ describe('a downloaded template input asset', () => {
 
     const first = downloadTemplateInputAssets(installation(), workflow, log)
     await vi.waitFor(() => expect(download).toHaveBeenCalledOnce())
-    const second = downloadTemplateInputAssets(installation(), workflow, log)
+    const secondSignal = new AbortController().signal
+    const secondChecked = vi.spyOn(secondSignal, 'aborted', 'get')
+    const second = downloadTemplateInputAssets(installation(), workflow, log, secondSignal)
+    const secondHasJoined = (): void =>
+      expect(secondChecked.mock.calls.length).toBeGreaterThanOrEqual(2)
+    await vi.waitFor(secondHasJoined)
     finish()
 
     expect(await Promise.all([first, second])).toEqual([
