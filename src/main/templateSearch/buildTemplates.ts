@@ -60,7 +60,8 @@ export function indexedTemplates(index: unknown): IndexedTemplate[] {
 }
 
 export function modelFolder(directory: string): string | null {
-  const segments = directory.split('/').filter(Boolean)
+  const raw = directory.split('/').filter(Boolean)
+  const segments = raw[0] === 'models' ? raw.slice(1) : raw
   if (segments.length !== 1) return null
   return CANONICAL_FOLDERS[segments[0]!] ?? segments[0]!
 }

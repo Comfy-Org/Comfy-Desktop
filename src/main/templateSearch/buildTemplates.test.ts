@@ -9,7 +9,20 @@ vi.mock('electron', () => ({
   }
 }))
 
-import { readBuildTemplates } from './buildTemplates'
+import { modelFolder, readBuildTemplates } from './buildTemplates'
+
+describe('modelFolder normalization', () => {
+  it('strips a leading models/ prefix and maps canonical folder aliases', () => {
+    expect(modelFolder('checkpoints')).toBe('checkpoints')
+    expect(modelFolder('models/checkpoints')).toBe('checkpoints')
+    expect(modelFolder('/models/clip/')).toBe('text_encoders')
+    expect(modelFolder('models/unet')).toBe('diffusion_models')
+    expect(modelFolder('models/t2i_adapter')).toBe('controlnet')
+    expect(modelFolder('models')).toBeNull()
+    expect(modelFolder('models/checkpoints/nested')).toBeNull()
+    expect(modelFolder('../checkpoints')).toBeNull()
+  })
+})
 
 describe('readBuildTemplates honest missing-model inspection', () => {
   let tempRoot: string
