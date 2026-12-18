@@ -58,6 +58,7 @@ function setup() {
     progress: vi.fn(),
     onNode: vi.fn(),
     onCheck: vi.fn(),
+    checkFile: vi.fn(async () => {}),
     read: vi.fn(async function* () {
       yield Uint8Array.of(0, 1, 2)
     }),
@@ -130,4 +131,12 @@ it('automatically checks only the selected filenames before the upload decision'
   expect(jobs.search).toHaveBeenCalledExactlyOnceWith(['one.pt'], expect.any(AbortSignal))
   expect(jobs.search).toHaveBeenCalledBefore(jobs.approve)
   expect(jobs.createBlob).not.toHaveBeenCalled()
+})
+
+it('stops before saving when a file changes during reuse', async () => {
+  const { run, jobs } = setup()
+  jobs.checkFile.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('file changed'))
+  await expect(run()).rejects.toThrow('file changed')
+  expect(jobs.createBlob).toHaveBeenCalledOnce()
+  expect(jobs.saveDraft).not.toHaveBeenCalled()
 })

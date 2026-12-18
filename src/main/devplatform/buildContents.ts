@@ -3,11 +3,8 @@ import path from 'node:path'
 import type { LocalBuildContents } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { InstallationRecord } from '../installations'
 import type { LaunchCommand } from '../types/sources'
-import {
-  listInstallModels,
-  MAX_SCANNED_ENTRIES,
-  MODEL_FILE_EXTENSIONS
-} from '../lib/installModelList'
+import { MAX_SCANNED_ENTRIES, MODEL_FILE_EXTENSIONS } from '../lib/installModelList'
+import { scanShareModels } from './shareFiles'
 import { scanCustomNodes } from '../lib/nodes'
 import { comfyStartDir, lastArgValue, resolveFolderArg } from '../lib/startupArgFolders'
 import { parseArgs } from '../lib/util'
@@ -54,6 +51,14 @@ export async function inspectLocalBuild(
   shared: string[],
   launch: LaunchCommand | null
 ): Promise<LocalBuildContents> {
+  return (await inspectShare(inst, shared, launch)).contents
+}
+
+export async function inspectShare(
+  inst: InstallationRecord,
+  shared: string[],
+  launch: LaunchCommand | null
+) {
   const core = comfyStartDir(inst)
   const args = launch?.args ?? parseArgs(typeof inst.launchArgs === 'string' ? inst.launchArgs : '')
   const adopted = inst.adopted && typeof inst.adoptedBaseDir === 'string' ? inst.adoptedBaseDir : ''
@@ -64,10 +69,9 @@ export async function inspectLocalBuild(
     throw new Error('Invalid local build.')
   }
   const packs = await scanCustomNodes(root, true)
-  const inventory = await listInstallModels(inst, shared, () =>
+  const { inventory, read, checkFile } = await scanShareModels(inst, shared, () =>
     adopted && !configured ? { ...launch, args: ['--base-directory', root, ...args] } : launch
   )
-  if (inventory.truncated) throw new Error('Incomplete model list.')
   const size = localSizeReader()
   const nodes = []
   for (const pack of packs) {
@@ -88,7 +92,7 @@ export async function inspectLocalBuild(
   if (new Set(models.map((item) => item.name)).size !== models.length) {
     throw new Error('Ambiguous model selection.')
   }
-  return {
+  const contents: LocalBuildContents = {
     comfyuiVersion: inst.comfyVersion
       ? formatComfyVersion(inst.comfyVersion, 'short')
       : typeof inst.version === 'string'
@@ -98,4 +102,5 @@ export async function inspectLocalBuild(
     nodes,
     models
   }
+  return { contents, inventory, read, checkFile }
 }

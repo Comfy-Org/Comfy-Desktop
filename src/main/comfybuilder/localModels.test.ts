@@ -57,6 +57,7 @@ it('asks Comfy first, searches approved names and verifies the answer before pro
       progress: vi.fn(),
       createBlob: vi.fn(),
       upload: vi.fn(),
+      checkFile: vi.fn(async () => {}),
       read: async function* () {
         yield data
       }
@@ -171,6 +172,7 @@ it('drops a stale search choice if Cloud disables search during matching', async
     { ids: [file.id] },
     {
       ...jobs,
+      checkFile: vi.fn(async () => {}),
       read: async function* () {
         yield data
       },

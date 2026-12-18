@@ -106,11 +106,13 @@ describe('ComfyBuilderClient', () => {
       size: 3
     }))
     const upload = vi.fn()
+    const checkFile = vi.fn(async (_id: string) => {})
     const result = await deployModelDraft(
       { ...snapshotExport(), models: inventory },
       { ids: ['0', '1', '2'] },
       {
         ...session,
+        checkFile,
         progress: vi.fn(),
         upload,
         read: async function* (id) {
@@ -127,6 +129,7 @@ describe('ComfyBuilderClient', () => {
       signal
     )
     expect(upload).not.toHaveBeenCalled()
+    expect(checkFile.mock.calls.map(([id]) => id)).toEqual(['1', '0', '1'])
     expect(result).toMatchObject({ draft: { buildId: created.build.id }, leftOut: ['2'] })
     const { type, version, exportedAt, installationName, snapshots } = snapshotExport()
     const snapshot = { type, version, exportedAt, installationName, snapshots }

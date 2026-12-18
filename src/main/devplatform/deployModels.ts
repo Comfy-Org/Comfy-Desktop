@@ -52,6 +52,7 @@ interface ModelJobs {
   maxModels?: number
   matchNames: (files: Pick<FileChoice, 'id' | 'name'>[]) => Promise<NameCandidate[]>
   knownSha256?: (id: string) => string | undefined
+  checkFile: (id: string, signal: AbortSignal) => Promise<void>
   read: (id: string, signal: AbortSignal) => AsyncIterable<Uint8Array>
   progress: (id: string, stage: 'hash' | 'upload', done: number, total: number) => void
   matchHashes: (files: HashedFile[]) => Promise<Match[]>
@@ -197,6 +198,8 @@ async function uploadApproved(file: HashedFile, jobs: ModelJobs, signal: AbortSi
   signal.throwIfAborted()
   const progress = (done: number) => jobs.progress(file.id, 'upload', done, file.size)
   progress(0)
+  await jobs.checkFile(file.id, signal)
+  signal.throwIfAborted()
   const blob = await jobs.createBlob({
     kind: 'model',
     filename: basename(file),
@@ -417,6 +420,10 @@ export async function deployModelDraft(
 ) {
   const result = await deployModels(modelPickerOptions(snapshot.models), choice, jobs, signal)
   if (!result) return null
+  signal.throwIfAborted()
+  for (const { id } of [...result.matches, ...result.uploaded]) {
+    await jobs.checkFile(id, signal)
+  }
   signal.throwIfAborted()
   const draft = await jobs.saveDraft(snapshot, result.resolvedModels)
   return { draft, leftOut: result.leftOut, search: result.search }
