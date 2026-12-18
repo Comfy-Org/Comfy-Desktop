@@ -80,8 +80,6 @@ test('a first beta activation raises a nonblocking notice over live ComfyUI @lin
   const startedTile = `[data-testid="chooser-tile-progress-${INSTALL_ID}"]`
   const launchStarted = async (): Promise<boolean> =>
     (await ctx.panel.exists(startedTile)) || (await comfyWindowShowsPort(ctx.app, port))
-  // The tile appears before the chooser takes launches, so a click that lands early starts
-  // nothing and the wait below times out. Click again until the launch shows it began.
   await expect
     .poll(
       async () => {
