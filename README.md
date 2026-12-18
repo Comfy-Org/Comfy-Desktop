@@ -257,7 +257,9 @@ Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 1. From `main`, run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) with `1.4.0`. Use a stable version higher than the one on main. Leave the release branch uncreated. Close or merge any pending manual Shell UI dependency update first.
 2. Compatibility checks and package verification run automatically. Desktop creates `release/1.4.0` with the exact Shell UI version, lockfile integrity and original run ID in `.github/desktop-releases/1.4.0.json`. Desktop main keeps its pin. The bot opens the RC version PR and merges it after CI. No reviewer app or engineering approval PR is required.
 3. After GitHub publishes the packaged RC, the bot opens a Stable version PR against `release/1.4.0`. QA tests the linked `1.4.0-rc.1` and can share feedback in Slack or review the PR on GitHub. Formal QA approval is optional.
-4. Check the release notes and wait for green CI. Anyone GitHub allows to squash-merge the generated Stable PR can start promotion. GitHub branch rules determine which reviews are required. On an unprotected release branch, promotion can proceed without a review.
+4. Check the release notes and wait for green CI. Check the older-branch exception below before merging. Anyone GitHub allows to squash-merge the generated Stable PR can start promotion. GitHub branch rules determine which reviews are required. On an unprotected release branch, promotion can proceed without a review.
+
+**Older release branches** may still call `verify_admin` in their own `.github/scripts/stable.py`. On those branches a repository admin must squash-merge the Stable PR, including after a Shell UI hotfix. If someone else already merged it, rerunning cannot change the recorded merger. Inspect the branch and tags, prepare a fresh tagged RC and have an admin merge its new Stable PR. Do not create the tag by hand.
 
 Before tagging, the workflow verifies the merged bot PR, tagged RC parent, version-only change, tested commit and release branch tip. Stable builds and runs the smoke and real-ComfyUI tests. The workflow checks the merge again before publishing GitHub Latest. No QA list or separate promotion dispatch is needed.
 
@@ -269,7 +271,7 @@ Check the preparation run, current release branch, tags, package and open PRs be
 
 **Shell UI hotfix during RC testing**
 
-The bot merges its verified shell-ui patch PR into the active release branch after CI. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. The bot merges that version PR only if the generated public notes and commit remain unchanged. Close the superseded Stable PR. QA tests the new RC. Merge only its new Stable PR after CI passes.
+The bot merges its verified shell-ui patch PR into the active release branch after CI. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. The bot merges that version PR only if the generated public notes and commit remain unchanged. Close the superseded Stable PR. QA tests the new RC. Follow step 4 and the older-branch exception for the new Stable PR.
 
 If a pin branch already exists, check its PR. If the PR was closed without merging, confirm no one needs the branch before deleting it and retrying. The bot never overwrites an existing branch.
 
