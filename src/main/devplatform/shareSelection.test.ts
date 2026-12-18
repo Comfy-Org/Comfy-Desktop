@@ -63,8 +63,7 @@ function setup() {
     }),
     approve: vi.fn(async () => ({
       action: 'continue' as const,
-      uploadIds: ['1'],
-      searchRemaining: false
+      uploadIds: ['1']
     })),
     createBlob: vi.fn(async () => ({ blobId: 'reuse', deduplicated: true })),
     upload: vi.fn(),
@@ -118,34 +117,17 @@ it('shows only enabled, selected packs and verified model outcomes', async () =>
   ])
 })
 
-it.each([
-  [[], [], 0],
-  [['other.pt'], [], 0],
-  [['one.pt'], [], 1],
-  [[], ['one.pt'], 1],
-  [['one.pt'], ['one.pt'], 1]
-] as const)(
-  'uses only names allowed for this search and never repeats them',
-  async (early, later, count) => {
-    const { jobs, request, snapshot, preview } = setup()
-    await prepareLocalShare(
-      preview,
-      snapshot,
-      { ...request, searchLargeNames: [...early] },
-      {
-        ...jobs,
-        largeModelBytes: 3,
-        searchAvailable: () => true,
-        approve: async () => ({
-          action: 'continue',
-          uploadIds: [],
-          searchRemaining: true,
-          searchNames: [...later]
-        })
-      },
-      new AbortController().signal
-    )
-    expect(jobs.search).toHaveBeenCalledTimes(count)
-    expect(jobs.createBlob).not.toHaveBeenCalled()
-  }
-)
+it('automatically checks only the selected filenames before the upload decision', async () => {
+  const { jobs, request, snapshot, preview } = setup()
+  jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: [] })
+  await prepareLocalShare(
+    preview,
+    snapshot,
+    request,
+    { ...jobs, searchAvailable: () => true },
+    new AbortController().signal
+  )
+  expect(jobs.search).toHaveBeenCalledExactlyOnceWith(['one.pt'], expect.any(AbortSignal))
+  expect(jobs.search).toHaveBeenCalledBefore(jobs.approve)
+  expect(jobs.createBlob).not.toHaveBeenCalled()
+})

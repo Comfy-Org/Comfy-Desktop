@@ -108,10 +108,9 @@ describe('ComfyBuilderClient', () => {
     const upload = vi.fn()
     const result = await deployModelDraft(
       { ...snapshotExport(), models: inventory },
-      { ids: ['0', '1', '2'], searchLarge: true },
+      { ids: ['0', '1', '2'] },
       {
         ...session,
-        largeModelBytes: 1,
         progress: vi.fn(),
         upload,
         read: async function* (id) {
@@ -122,7 +121,7 @@ describe('ComfyBuilderClient', () => {
           expect(files.map((file) => file.id)).toEqual(['1', '2'])
           expect(budget.remaining).toBe(0)
           expect(requests).toHaveLength(3)
-          return { action: 'continue', uploadIds: ['1'], searchRemaining: true }
+          return { action: 'continue', uploadIds: ['1'] }
         }
       },
       signal

@@ -4,7 +4,6 @@ import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import type { InstallModelEntry } from '../lib/installModelList'
 
 const SEARCH_LIMIT = 12
-const LARGE_MODEL_BYTES = 1024 ** 3
 
 interface FileChoice extends InstallModelEntry {
   id: string
@@ -14,9 +13,7 @@ interface HashedFile extends FileChoice {
   sha256: string
 }
 
-type Approval =
-  | { action: 'cancel' }
-  | { action: 'continue'; uploadIds: string[]; searchRemaining: boolean; searchNames?: string[] }
+type Approval = { action: 'cancel' } | { action: 'continue'; uploadIds: string[] }
 
 type SearchState = 'idle' | 'finished' | 'skipped' | 'failed'
 
@@ -52,7 +49,6 @@ export type ModelCheck = {
 interface ModelJobs {
   onCheck?: (check: ModelCheck) => Promise<void>
   searchAvailable?: () => boolean
-  confirmSearch?: (stage: 'large' | 'remaining', names: string[]) => Promise<boolean>
   maxModels?: number
   matchNames: (files: Pick<FileChoice, 'id' | 'name'>[]) => Promise<NameCandidate[]>
   knownSha256?: (id: string) => string | undefined
@@ -60,9 +56,7 @@ interface ModelJobs {
   progress: (id: string, stage: 'hash' | 'upload', done: number, total: number) => void
   matchHashes: (files: HashedFile[]) => Promise<Match[]>
   approve: (files: FileChoice[], budget: SearchBudget) => Promise<Approval>
-  largeModelBytes?: number
   skipSearch?: AbortSignal
-  skipRemainingSearch?: AbortSignal
   createBlob: (request: {
     kind: 'model'
     filename: string
@@ -222,12 +216,12 @@ async function uploadApproved(file: HashedFile, jobs: ModelJobs, signal: AbortSi
   return { id: file.id, blobId: blob.blobId }
 }
 
-export function searchNames(files: FileChoice[], attempted: Set<string>): string[] {
+function searchNames(files: FileChoice[]): string[] {
   const names = new Set<string>()
-  for (const file of files) {
-    if (attempted.size + names.size >= SEARCH_LIMIT) break
+  for (const file of [...files].sort((a, b) => b.size - a.size)) {
+    if (names.size >= SEARCH_LIMIT) break
     const name = basename(file)
-    if (name && !attempted.has(name)) names.add(name)
+    if (name) names.add(name)
   }
   return [...names]
 }
@@ -335,7 +329,7 @@ function draftModels(
 
 export async function deployModels(
   inventory: FileChoice[],
-  choice: { ids: string[]; searchLarge?: boolean },
+  choice: { ids: string[] },
   jobs: ModelJobs,
   signal: AbortSignal
 ) {
@@ -374,28 +368,17 @@ export async function deployModels(
         })
     }
   }
-  async function approvedNames(stage: 'large' | 'remaining', proposed: string[]) {
-    if (!proposed.length || !jobs.confirmSearch) return []
-    const allowed = await jobs.confirmSearch(stage, [...proposed])
-    signal.throwIfAborted()
-    return allowed === true && available() ? proposed : []
-  }
-  const minimum = jobs.largeModelBytes ?? LARGE_MODEL_BYTES
-  const large =
-    available() && choice.searchLarge === true && !jobs.skipSearch?.aborted
-      ? hashMisses.filter((file) => file.size >= minimum).sort((a, b) => b.size - a.size)
-      : []
-  const names = await approvedNames('large', searchNames(large, new Set()))
-  const first = await runSearch(hashMisses, names, jobs, matches, signal, jobs.skipSearch)
-  await reportSearch(hashMisses, names, first.state)
-  const unresolved = first.files
+  const names = available() && !jobs.skipSearch?.aborted ? searchNames(hashMisses) : []
+  const online = await runSearch(hashMisses, names, jobs, matches, signal, jobs.skipSearch)
+  await reportSearch(hashMisses, names, online.state)
+  const unresolved = online.files
   signal.throwIfAborted()
   if (!unresolved.length) {
     return {
       matches,
       uploaded: [],
       leftOut: [],
-      search: first.state,
+      search: online.state,
       resolvedModels: draftModels(files, matches, [])
     }
   }
@@ -404,7 +387,7 @@ export async function deployModels(
     {
       attemptedNames: [...names],
       remaining: available() ? SEARCH_LIMIT - names.length : 0,
-      beforeUpload: first.state
+      beforeUpload: online.state
     }
   )
   signal.throwIfAborted()
@@ -414,19 +397,13 @@ export async function deployModels(
   const uploaded = []
   for (const file of accepted) uploaded.push(await uploadApproved(file, jobs, signal))
   const leftOut = unresolved.filter((file) => !accepted.has(file))
-  const later =
-    available() && approval.searchRemaining === true
-      ? await approvedNames('remaining', searchNames(leftOut, new Set(names)))
-      : []
-  const last = await runSearch(leftOut, later, jobs, matches, signal, jobs.skipRemainingSearch)
-  await reportSearch(leftOut, later, last.state)
   signal.throwIfAborted()
   return {
     matches,
     uploaded,
     resolvedModels: draftModels(files, matches, uploaded),
-    leftOut: last.files.map((file) => file.id),
-    search: last.state === 'idle' ? first.state : last.state
+    leftOut: leftOut.map((file) => file.id),
+    search: online.state
   }
 }
 

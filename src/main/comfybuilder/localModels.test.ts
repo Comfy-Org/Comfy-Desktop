@@ -50,11 +50,9 @@ it('asks Comfy first, searches approved names and verifies the answer before pro
   const approve = vi.fn()
   const result = await deployModels(
     [{ ...file, name: 'nested/' + filename }],
-    { ids: [file.id], searchLarge: true },
+    { ids: [file.id] },
     {
       ...jobs,
-      confirmSearch: async () => true,
-      largeModelBytes: 3,
       approve,
       progress: vi.fn(),
       createBlob: vi.fn(),
@@ -146,11 +144,9 @@ it('drops a stale search choice if Cloud disables search during matching', async
   const { jobs, controller, requests } = await session(empty, { ...empty, searchAvailable: false })
   const result = await deployModels(
     [file],
-    { ids: [file.id], searchLarge: true },
+    { ids: [file.id] },
     {
       ...jobs,
-      confirmSearch: async () => true,
-      largeModelBytes: 1,
       read: async function* () {
         yield data
       },
@@ -158,7 +154,7 @@ it('drops a stale search choice if Cloud disables search during matching', async
       upload: vi.fn(),
       approve: async (_, budget) => {
         expect(budget.remaining).toBe(0)
-        return { action: 'continue', uploadIds: [], searchRemaining: true }
+        return { action: 'continue', uploadIds: [] }
       }
     },
     controller.signal

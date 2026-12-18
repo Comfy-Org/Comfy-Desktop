@@ -9,7 +9,6 @@ interface LocalSelection {
   name: string
   removedNodes: string[]
   removedModels: string[]
-  searchLargeNames?: string[]
   runsOnCloud: boolean
   targetOs: string[]
 }
@@ -39,7 +38,7 @@ export async function prepareLocalShare(
   preview: { installationId: string; contents: LocalBuildContents },
   snapshot: SnapshotUploadEnvelope,
   request: LocalSelection,
-  jobs: Omit<Parameters<typeof deployModelDraft>[2], 'confirmSearch'> & {
+  jobs: Parameters<typeof deployModelDraft>[2] & {
     onNode?: (name: string, type: 'git' | 'cnr' | 'file') => Promise<void>
   },
   signal: AbortSignal
@@ -84,28 +83,5 @@ export async function prepareLocalShare(
     installationName: request.name.trim(),
     snapshots: [{ ...install, customNodes }]
   }
-  const large = new Set(request.searchLargeNames)
-  const remaining = new Set<string>()
-  return deployModelDraft(
-    selected,
-    { ids, searchLarge: large.size > 0 },
-    {
-      ...jobs,
-      async approve(files, budget) {
-        const approval = await jobs.approve(files, budget)
-        if (
-          approval.action === 'continue' &&
-          approval.searchRemaining &&
-          !approval.uploadIds.length
-        )
-          for (const name of approval.searchNames ?? []) remaining.add(name)
-        return approval
-      },
-      async confirmSearch(stage, proposed) {
-        const allowed = stage === 'large' ? large : remaining
-        return proposed.every((name) => allowed.has(name))
-      }
-    },
-    signal
-  )
+  return deployModelDraft(selected, { ids }, jobs, signal)
 }
