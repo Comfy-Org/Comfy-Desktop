@@ -435,3 +435,99 @@
     Delete "$newDesktopLink"
   ${EndIf}
 !macroend
+
+!macro skipFeedbackIfDisabled variable
+  ReadEnvStr $0 "${variable}"
+  System::Call 'shlwapi::StrTrimW(w r0 r0, w " $\r$\n$\t")'
+  ${If} $0 == "0"
+  ${OrIf} $0 == "false"
+  ${OrIf} $0 == "off"
+  ${OrIf} $0 == "no"
+  ${OrIf} $0 == "disabled"
+    Return
+  ${EndIf}
+!macroend
+
+!macro customUninstallPage
+  !insertmacro MUI_FINISHPAGE_INTERFACE
+  Var comfyAnswer
+  Var comfyStatus
+  Var comfyFeedback
+  !define COMFY_FEEDBACK_HINT "Optional, up to 500 characters. Leave out personal details. Leave blank to skip."
+
+  Function un.ComfyFeedbackPage
+    ${If} $comfyFullUninstall != "1"
+    ${OrIf} ${Silent}
+    ${OrIf} ${RebootFlag}
+      Return
+    ${EndIf}
+
+    !insertmacro skipFeedbackIfDisabled COMFY_DESKTOP_POSTHOG_ENABLED
+    !insertmacro skipFeedbackIfDisabled POSTHOG_ENABLED
+    ShowWindow $mui.Button.Back ${SW_HIDE}
+    System::Call 'user32::GetWindowRect(p $mui.Button.Next, @r0)'
+    System::Call 'user32::MapWindowPoints(p 0, p $HWNDPARENT, p r0, i 2)'
+    System::Call '*$0(i .r1, i .r2, i .r3, i .r4)'
+    IntOp $4 $4 - $2
+    IntOp $3 $3 - $1
+    IntOp $1 $1 - $3
+    IntOp $3 $3 * 2
+    System::Call 'user32::MoveWindow(p $mui.Button.Next, i r1, i r2, i r3, i r4, i 1)'
+
+    ShowWindow $mui.FinishPage.Text ${SW_HIDE}
+    ${NSD_SetText} $mui.FinishPage.Title "Comfy Desktop was removed"
+    ${NSD_CreateLabel} 120u 44u 195u 18u "Why are you uninstalling Comfy Desktop?"
+    Pop $0
+    SetCtlColors $0 "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
+    nsDialogs::CreateControl EDIT ${DEFAULT_STYLES}|${WS_TABSTOP}|${ES_MULTILINE}|${ES_WANTRETURN}|${ES_AUTOVSCROLL}|${WS_VSCROLL} ${WS_EX_CLIENTEDGE} 120u 64u 195u 48u ""
+    Pop $comfyAnswer
+    ${NSD_CreateLabel} 120u 116u 195u 28u "${COMFY_FEEDBACK_HINT}"
+    Pop $comfyStatus
+    SetCtlColors $comfyStatus "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
+    ${NSD_OnChange} $comfyAnswer un.ComfyAnswerChanged
+  FunctionEnd
+
+  Function un.ComfyAnswerChanged
+    Pop $0
+    StrCpy $comfyFeedback ""
+    SendMessage $comfyAnswer ${WM_GETTEXTLENGTH} 0 0 $0
+    ${If} $0 > 500
+      ${NSD_SetText} $comfyStatus "Shorten your answer to 500 characters to send it. Finish skips feedback."
+    ${Else}
+      ${NSD_SetText} $comfyStatus "${COMFY_FEEDBACK_HINT}"
+      ${NSD_GetText} $comfyAnswer $0
+      System::Call 'shlwapi::StrTrimW(w r0 r0, w " $\r$\n$\t")'
+      StrCpy $comfyFeedback $0
+    ${EndIf}
+
+    ${If} $comfyFeedback == ""
+      ${NSD_SetText} $mui.Button.Next "$(MUI_BUTTONTEXT_FINISH)"
+    ${Else}
+      ${NSD_SetText} $mui.Button.Next "&Send and finish"
+    ${EndIf}
+  FunctionEnd
+
+  Function un.ComfySendFeedback
+    ${If} $comfyFeedback == ""
+      Return
+    ${EndIf}
+    StrCpy $0 $comfyFeedback
+    System::Call 'kernel32::SetEnvironmentVariableW(w "COMFY_UNINSTALL_ANSWER", w r0) i.r1'
+    ${If} $1 == 0
+      Return
+    ${EndIf}
+
+    !define COMFY_CONFIG "${PROJECT_DIR}/packages/host-contract/src/shared/posthogConfig.ts"
+    !searchparse /file "${COMFY_CONFIG}" "DEFAULT_POSTHOG_API_KEY = '" COMFY_TOKEN "'"
+    !searchparse /file "${COMFY_CONFIG}" "DEFAULT_POSTHOG_HOST = '" COMFY_HOST "'"
+    !define /file COMFY_SCRIPT "${PROJECT_DIR}/scripts/uninstallFeedback.ps1"
+    !searchreplace COMFY_WITH_TOKEN "${COMFY_SCRIPT}" "POSTHOG_PROJECT_TOKEN" "${COMFY_TOKEN}"
+    !searchreplace COMFY_WITH_HOST "${COMFY_WITH_TOKEN}" "POSTHOG_HOST" "${COMFY_HOST}"
+    !searchreplace COMFY_COMMAND "${COMFY_WITH_HOST}" "$" "$$"
+    ExecShell "open" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" `-NoProfile -NonInteractive -Command "${COMFY_COMMAND}"` SW_HIDE
+    System::Call 'kernel32::SetEnvironmentVariableW(w "COMFY_UNINSTALL_ANSWER", p 0)'
+  FunctionEnd
+
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ComfyFeedbackPage
+  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ComfySendFeedback
+!macroend
