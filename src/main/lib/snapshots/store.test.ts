@@ -203,7 +203,10 @@ describe('captureState commit-matching guard', () => {
       adoptedPythonPath: '/legacy/.venv/bin/python3'
     } as unknown as InstallationRecord
 
-    const state = await captureState('/installs/adopted', installation, '/legacy')
+    const state = await captureState('/installs/adopted', installation, {
+      coreDir: path.join('/installs/adopted', 'ComfyUI'),
+      customNodeRoot: '/legacy'
+    })
 
     expect(mockedScanCustomNodes).toHaveBeenCalledWith('/legacy', true)
     expect(mockedReadGitHead).toHaveBeenCalledWith(path.join('/installs/adopted', 'ComfyUI'))
@@ -211,6 +214,24 @@ describe('captureState commit-matching guard', () => {
     expect(getActiveUvPath).toHaveBeenCalledWith(installation)
     expect(pipFreeze).toHaveBeenCalledWith('/legacy/.venv/bin/uv', '/legacy/.venv/bin/python3')
     expect(Object.keys(state.pipPackages).length).toBe(2)
+  })
+
+  it('reads a flat checkout commit independently of the reviewed node root', async () => {
+    mockedReadGitHead.mockReturnValue('abc1234')
+    const installation = {
+      id: 'flat',
+      name: 'Flat',
+      createdAt: '',
+      installPath: '/flat',
+      sourceId: 'git'
+    }
+    const state = await captureState('/flat', installation, {
+      coreDir: '/flat',
+      customNodeRoot: '/active'
+    })
+    expect(mockedReadGitHead).toHaveBeenCalledWith('/flat')
+    expect(mockedScanCustomNodes).toHaveBeenCalledWith('/active', true)
+    expect(state.comfyui.commit).toBe('abc1234')
   })
 
   it('leaves baseTag undefined when readGitHead returns null', async () => {

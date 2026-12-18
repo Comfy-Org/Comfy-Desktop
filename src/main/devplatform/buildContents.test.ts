@@ -50,6 +50,18 @@ it('reads enabled packs and distinct model destinations without guessing usage',
   })
 })
 
+it('keeps the flat checkout separate from the configured node directory', async () => {
+  await fixture('main.py')
+  await fixture('active/custom_nodes/test.py')
+  const scan = await inspectShare(install, [], {
+    cwd: install.installPath,
+    args: ['--base-directory=active']
+  })
+  expect(scan.coreDir).toBe(install.installPath)
+  expect(scan.customNodeRoot).toBe(path.join(install.installPath, 'active'))
+  expect(scan.nodeIdentities.has('test.py')).toBe(true)
+})
+
 it('keeps a models-only build and respects the active launch directory', async () => {
   await fixture('ComfyUI/main.py')
   await fixture('ComfyUI/custom_nodes/wrong.py')

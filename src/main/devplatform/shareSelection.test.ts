@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import os from 'node:os'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
+import { nodeIdentity } from './buildContents'
 import { localShareJob } from './shareJob'
 import { prepareLocalShare } from './shareSelection'
 
@@ -34,14 +35,17 @@ function setup() {
       }
     ]
   }
-  const item = (name: string) => ({ name, type: 'model', sizeBytes: 3, lastUsedDaysAgo: null })
+  const item = (name: string, type: string) => ({ name, type, sizeBytes: 3, lastUsedDaysAgo: null })
   const preview = {
     installationId: 'install',
+    nodeIdentities: new Map(
+      snapshot.snapshots[0]!.customNodes.map((node) => [node.dirName, nodeIdentity(node)])
+    ),
     contents: {
       comfyuiVersion: 'v1',
       baseSizeBytes: 10,
-      nodes: ['kept', 'removed'].map(item),
-      models: ['loras/one.pt', 'vae/one.pt'].map(item)
+      nodes: ['kept', 'removed'].map((name) => item(name, 'git')),
+      models: [item('loras/one.pt', 'loras'), item('vae/one.pt', 'vae')]
     }
   }
   const request = {
@@ -109,6 +113,20 @@ it('stops before lookup when the installation, reviewed list or size changes', a
   expect(jobs.saveDraft).not.toHaveBeenCalled()
 })
 
+it.each([
+  { type: 'cnr' },
+  { id: 'other' },
+  { version: '2.0' },
+  { commit: 'abcd' },
+  { url: 'https://example.org/other' }
+])('rejects a node changed under the reviewed directory name (%j)', async (change) => {
+  const { run, jobs, snapshot } = setup()
+  Object.assign(snapshot.snapshots[0]!.customNodes[0]!, change)
+  await expect(run()).rejects.toThrow('The build changed. Review it again.')
+  expect(jobs.matchNames).not.toHaveBeenCalled()
+  expect(jobs.saveDraft).not.toHaveBeenCalled()
+})
+
 it('shows only enabled, selected packs and verified model outcomes', async () => {
   const { jobs, run } = setup()
   await run()
@@ -150,6 +168,8 @@ function startSharing() {
     { ...request, reviewId: 'review' },
     {
       contents: preview.contents,
+      nodeIdentities: preview.nodeIdentities,
+      coreDir: '/install/ComfyUI',
       customNodeRoot: '/install/ComfyUI',
       inventory: { models: snapshot.models, truncated: false },
       read: jobs.read,

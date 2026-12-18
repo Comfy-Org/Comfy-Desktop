@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { ipcMain } from 'electron'
 import type { IpcMainInvokeEvent, WebContents } from 'electron'
-import type { LocalShareRequest } from '@comfyorg/desktop-host-contract/src/types/localSharing'
+import type {
+  LocalShareJob,
+  LocalShareRequest
+} from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import { isPanelSender } from '../../host/registry'
 import { getBuilderClient, getCloudSession } from '../../devplatform/session'
 import { localShareJob } from '../../devplatform/shareJob'
@@ -18,6 +21,11 @@ type Reviewed = {
   current: () => Promise<void>
 }
 
+type SharingJob = {
+  state: LocalShareJob
+  control?: { sender: WebContents; task: ReturnType<typeof localShareJob> }
+}
+
 function validNames(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
@@ -28,46 +36,67 @@ function validNames(value: unknown): value is string[] {
 
 export function registerLocalSharing() {
   const session = getCloudSession()
-  const panels = new WeakMap<WebContents, ReturnType<typeof createPanel>>()
+  const panels = new Map<WebContents, ReturnType<typeof createPanel>>()
+  const jobs = new Map<string, SharingJob>()
+  let generation = session.currentAuthGeneration()
+  let workspace = session.status().workspaceId
+
+  function syncSession() {
+    const status = session.status()
+    const { signedIn, workspaceId } = status
+    const current = session.currentAuthGeneration()
+    if (!signedIn || current !== generation || workspaceId !== workspace) {
+      for (const panel of panels.values()) panel.close()
+      jobs.clear()
+      generation = current
+      workspace = workspaceId
+    }
+    return status
+  }
+  cloudAuthEvents.on('changed', syncSession)
 
   function createPanel(event: IpcMainInvokeEvent, workspaceId: string) {
-    const generation = session.currentAuthGeneration()
     const { sender, senderFrame } = event
-    const jobs = new Map<string, ReturnType<typeof localShareJob>>()
+    let closed = false
     let reviewed: Reviewed | undefined
     function active() {
+      const status = session.status()
       return (
+        !closed &&
         !sender.isDestroyed() &&
         sender.mainFrame === senderFrame &&
         isPanelSender(sender) &&
         session.currentAuthGeneration() === generation &&
-        session.status().workspaceId === workspaceId
+        status.signedIn &&
+        status.workspaceId === workspaceId
       )
     }
     function close() {
+      closed = true
       reviewed = undefined
-      for (const job of jobs.values()) job.cancel()
-      jobs.clear()
+      for (const [id, job] of jobs) {
+        if (job.control?.sender !== sender) continue
+        job.control.task.cancel()
+        jobs.delete(id)
+      }
       panels.delete(sender)
-      cloudAuthEvents.off('changed', recheck)
       sender.removeListener('destroyed', close)
       sender.removeListener('did-start-loading', close)
     }
-    function recheck() {
-      if (!active()) close()
-    }
-    cloudAuthEvents.on('changed', recheck)
     sender.once('destroyed', close)
     sender.once('did-start-loading', close)
     function job(id: unknown) {
-      const found = typeof id === 'string' && jobs.get(id)
-      if (!found) throw new Error('Unknown sharing job.')
-      return found
+      const found = typeof id === 'string' ? jobs.get(id)?.control : undefined
+      if (found?.sender !== sender) throw new Error('Unknown sharing job.')
+      return found.task
     }
     return {
       active,
       close,
       job,
+      notify() {
+        if (active()) sender.send('comfybuilder:shareChanged')
+      },
       remember(installation: InstallationRecord, scan: ShareScan, current: () => Promise<void>) {
         reviewed = { id: randomUUID(), installation, scan, current }
         return reviewed.id
@@ -80,16 +109,16 @@ export function registerLocalSharing() {
           return null
         }
       },
-      list: () => Array.from(jobs.values(), (j) => j.state()),
+      list: () =>
+        Array.from(jobs.values())
+          .filter(({ control }) => !control || control.sender === sender)
+          .map(({ state }) => state),
       cancel(id: string) {
-        const task = job(id)
-        const { phase, steps } = task.state()
-        if (
-          phase === 'done' ||
-          steps.some((step) => step.id === 'build' && step.state === 'running')
-        )
+        const entry = jobs.get(id)
+        if (!entry) throw new Error('Unknown sharing job.')
+        if (entry.control) job(id).cancel()
+        else if (entry.state.phase !== 'failed')
           throw new Error('The draft can no longer be canceled.')
-        task.cancel()
         jobs.delete(id)
       },
       start(request: LocalShareRequest) {
@@ -106,8 +135,7 @@ export function registerLocalSharing() {
           !validNames(request.removedModels)
         )
           throw new Error('Review the local build again.')
-        for (const [key, existing] of jobs) {
-          const state = existing.state()
+        for (const [key, { state }] of jobs) {
           const finished = state.phase === 'done' || state.phase === 'failed'
           if (finished && (jobs.size >= 12 || state.installationId === request.installationId))
             jobs.delete(key)
@@ -121,16 +149,23 @@ export function registerLocalSharing() {
           await selection.current()
           if (!active()) throw new Error('The workspace changed.')
         }
-        const task = localShareJob(request, scan, workspaceId, current, () => {
-          if (active()) sender.send('comfybuilder:shareChanged')
+        const task = localShareJob(request, scan, workspaceId, current, (state) => {
+          const entry = jobs.get(state.id)
+          if (!entry) return
+          entry.state = state
+          if (state.steps.some((step) => step.id === 'build' && step.state === 'running'))
+            delete entry.control
+          if (entry.control) panels.get(sender)?.notify()
+          else {
+            for (const panel of panels.values()) panel.notify()
+          }
         })
-        jobs.set(task.state().id, task)
+        jobs.set(task.state().id, { state: task.state(), control: { sender, task } })
         void task.run(getBuilderClient(), async () => {
-          const snapshot = await captureState(
-            installation.installPath,
-            installation,
-            scan.customNodeRoot
-          )
+          const snapshot = await captureState(installation.installPath, installation, {
+            coreDir: scan.coreDir,
+            customNodeRoot: scan.customNodeRoot
+          })
           return buildUploadEnvelope(
             installation.name,
             [
@@ -154,7 +189,7 @@ export function registerLocalSharing() {
   }
   function panel(event: IpcMainInvokeEvent) {
     const { sender, senderFrame } = event
-    const { signedIn, workspaceId } = session.status()
+    const { signedIn, workspaceId } = syncSession()
     if (
       !senderFrame ||
       sender.mainFrame !== senderFrame ||

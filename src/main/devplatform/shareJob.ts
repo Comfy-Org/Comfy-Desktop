@@ -30,7 +30,7 @@ export function localShareJob(
   scan: ShareScan,
   workspaceId: string,
   current: () => Promise<void>,
-  changed: () => void
+  changed: (state: LocalShareJob) => void
 ) {
   const { installationId, removedModels, removedNodes } = request
   const { contents, read, checkFile } = scan
@@ -59,7 +59,7 @@ export function localShareJob(
   function update(patch: Partial<LocalShareJob>) {
     signal.throwIfAborted()
     state = { ...state, ...patch }
-    changed()
+    changed(state)
   }
   const review = shareUploadReview(signal, (missingModels) => {
     update({ phase: 'ask', steps: checks.steps(true), missingModels, searchingOnline: false })
@@ -83,7 +83,7 @@ export function localShareJob(
       let completed = 0
       let lastProgress = 0
       const result = await prepareLocalShare(
-        { installationId, contents },
+        { installationId, contents, nodeIdentities: scan.nodeIdentities },
         snapshot,
         {
           ...request,

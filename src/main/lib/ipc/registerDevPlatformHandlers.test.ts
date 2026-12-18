@@ -1,4 +1,6 @@
+import { EventEmitter } from 'node:events'
 import path from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -169,8 +171,11 @@ vi.mock(import('../telemetry'), async (importOriginal) => ({
 vi.mock('../../devplatform/buildContents', () => ({
   inspectShare: async (...args: unknown[]) => ({
     contents: await mocks.inspectLocalBuild(...args),
-    customNodeRoot: '/adopted'
-  })
+    coreDir: '/installs/local-1',
+    customNodeRoot: '/adopted',
+    nodeIdentities: new Map([['test.py', 'reviewed']])
+  }),
+  nodeIdentity: () => 'reviewed'
 }))
 vi.mock('../snapshots/store', () => ({ captureState: mocks.captureState }))
 
@@ -218,13 +223,11 @@ function registerHostWithPanel(key: number, opts: { destroyed?: boolean; none?: 
 
 function panelEvent(key = 1) {
   const mainFrame = {}
-  const webContents = {
+  const webContents = Object.assign(new EventEmitter(), {
     isDestroyed: () => false,
     send: vi.fn(),
-    mainFrame,
-    once: vi.fn(),
-    removeListener: vi.fn()
-  }
+    mainFrame
+  })
   comfyWindows.set(key, {
     panelView: { webContents },
     comfyView: hostedView()
@@ -842,7 +845,7 @@ describe('registerDevPlatformHandlers', () => {
     async function reviewLocalBuild() {
       const event = panelEvent()
       mocks.inspectLocalBuild.mockResolvedValueOnce({
-        nodes: [{ name: 'test.py', sizeBytes: 1 }],
+        nodes: [{ name: 'test.py', type: 'file', sizeBytes: 1 }],
         models: [],
         baseSizeBytes: 20
       })
@@ -856,6 +859,7 @@ describe('registerDevPlatformHandlers', () => {
           removedNodes: []
         }) as { id: string }
       return {
+        event,
         start,
         cancel: (id: string) => handler('comfybuilder:shareCancel')(event, id),
         list: () => handler('comfybuilder:shareList')(event)
@@ -876,8 +880,17 @@ describe('registerDevPlatformHandlers', () => {
       expect(mocks.captureState).not.toHaveBeenCalled()
     })
 
-    it('rejects cancellation while saving and keeps the saved draft visible', async () => {
-      const { start, cancel, list } = await reviewLocalBuild()
+    it('cancels unfinished checks when the panel reloads', async () => {
+      const { event, start } = await reviewLocalBuild()
+      start()
+      event.sender.emit('did-start-loading')
+      await setImmediate()
+      expect(handler('comfybuilder:shareList')(panelEvent())).toEqual([])
+      expect(mocks.captureState).not.toHaveBeenCalled()
+    })
+
+    async function startSaving() {
+      const { event, start, cancel, list } = await reviewLocalBuild()
       const saving = Promise.withResolvers<{ buildId: string; workspaceId: string }>()
       const saveDraft = vi.fn(() => saving.promise)
       mocks.modelLookups.mockResolvedValueOnce({ saveDraft })
@@ -894,12 +907,17 @@ describe('registerDevPlatformHandlers', () => {
       expect(mocks.captureState).toHaveBeenCalledWith(
         '/installs/local-1',
         expect.objectContaining({ id: 'local-1' }),
-        '/adopted'
+        { coreDir: '/installs/local-1', customNodeRoot: '/adopted' }
       )
       expect(saveDraft).toHaveBeenCalledWith(
         expect.objectContaining({ snapshots: [expect.objectContaining({ customNodes })] }),
         []
       )
+      return { event, id, cancel, list, saving }
+    }
+
+    it('rejects cancellation while saving and keeps the saved draft visible', async () => {
+      const { id, cancel, list, saving } = await startSaving()
       expect(() => cancel(id)).toThrow('can no longer be canceled')
       saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
       const completed = [{ id, phase: 'done', buildId: 'draft' }]
@@ -907,6 +925,51 @@ describe('registerDevPlatformHandlers', () => {
       expect(() => cancel(id)).toThrow('can no longer be canceled')
       expect(list()).toMatchObject(completed)
     })
+
+    it.each(['did-start-loading', 'destroyed'])('keeps a save across %s', async (reason) => {
+      const { event, id, saving } = await startSaving()
+      event.sender.emit(reason)
+      expect(event.sender.listenerCount('destroyed')).toBe(0)
+      expect(event.sender.listenerCount('did-start-loading')).toBe(0)
+      const next = await reviewLocalBuild()
+      expect(next.list()).toMatchObject([{ id, phase: 'after' }])
+      expect(next.start).toThrow('Already sharing this build.')
+      expect(() => next.cancel(id)).toThrow('can no longer be canceled')
+      saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
+      await vi.waitFor(() => expect(next.list()).toMatchObject([{ id, phase: 'done' }]))
+      expect(next.event.sender.send).toHaveBeenCalledWith('comfybuilder:shareChanged')
+    })
+
+    it('keeps a failed save visible when it settles without a panel', async () => {
+      const { event, id, saving } = await startSaving()
+      event.sender.emit('destroyed')
+      saving.reject(new Error('Save failed'))
+      await setImmediate()
+      const list = handler('comfybuilder:shareList')
+      expect(list(panelEvent())).toMatchObject([{ id, phase: 'failed' }])
+    })
+
+    it.each(['workspace', 'sign-in'])(
+      'isolates a pending save across a %s change',
+      async (kind) => {
+        const { event, saving } = await startSaving()
+        event.sender.emit('destroyed')
+        if (kind === 'workspace')
+          mocks.status.mockReturnValue({ signedIn: true, workspaceId: 'w2' })
+        else mocks.currentAuthGeneration.mockReturnValue(2)
+        try {
+          const next = panelEvent()
+          const list = handler('comfybuilder:shareList')
+          expect(list(next)).toEqual([])
+          saving.resolve({ workspaceId: 'w1', buildId: 'private' })
+          await setImmediate()
+          expect(next.sender.send).not.toHaveBeenCalled()
+          expect(list(next)).toEqual([])
+        } finally {
+          mocks.currentAuthGeneration.mockReturnValue(1)
+        }
+      }
+    )
 
     it('reads by installation id without saving or sending a snapshot', async () => {
       const contents = { nodes: [], models: [], baseSizeBytes: 20, comfyuiVersion: 'v1' }
