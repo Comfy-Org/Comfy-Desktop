@@ -15,9 +15,13 @@ vi.mock('./pythonEnv', () => ({
   getActivePythonPath: mocks.getActivePythonPath,
   getActiveUvPath: mocks.getActiveUvPath
 }))
-vi.mock('./telemetry', () => ({ emit: vi.fn() }))
 
-import { ensureLocalMcpTools, localMcpToolPaths, planLocalMcpInstall } from './localMcpTools'
+import {
+  ensureLocalMcpTools,
+  forgetLocalMcpFailures,
+  localMcpToolPaths,
+  planLocalMcpInstall
+} from './localMcpTools'
 
 const pipList = (packages: { name: string; version: string }[]): string =>
   `Resolved\n${JSON.stringify(packages)}\n`
@@ -41,7 +45,7 @@ describe('localMcpToolPaths', () => {
 })
 
 describe('planLocalMcpInstall', () => {
-  it('installs comfy-mcp and comfy-cli while holding every installed package', () => {
+  it('installs comfy-mcp and comfy-cli-slim while holding every installed package', () => {
     expect(
       planLocalMcpInstall(
         pipList([
@@ -50,7 +54,7 @@ describe('planLocalMcpInstall', () => {
         ])
       )
     ).toEqual({
-      requirements: ['comfy-mcp', 'comfy-cli>=1.14.0'],
+      requirements: ['comfy-mcp', 'comfy-cli-slim>=1.14.0'],
       constraints: 'torch==2.7.0+cu128\nrich==13.9.4\n'
     })
   })
@@ -88,6 +92,8 @@ describe('ensureLocalMcpTools', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    forgetLocalMcpFailures()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-mcp-test-'))
     binDir = path.join(root, 'bin')
     fs.mkdirSync(binDir)
@@ -127,7 +133,7 @@ describe('ensureLocalMcpTools', () => {
       'pip',
       'install',
       'comfy-mcp',
-      'comfy-cli>=1.14.0',
+      'comfy-cli-slim>=1.14.0',
       '--python',
       path.join(binDir, 'python3')
     ])
@@ -135,11 +141,21 @@ describe('ensureLocalMcpTools', () => {
     expect(constraints).toBe('rich==13.9.4\n')
   })
 
-  it('resolves null when the install fails', async () => {
+  it('resolves null when the install fails and logs the uv output', async () => {
     mocks.runUvPipDetailed.mockImplementation(async (_uv: string, args: string[]) =>
       args[1] === 'list' ? { code: 0, output: pipList([]) } : { code: 1, output: 'conflict' }
     )
     await expect(ensureLocalMcpTools(installation, {})).resolves.toBeNull()
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('install failed'), 'conflict')
+  })
+
+  it('does not retry a failed install in the same session', async () => {
+    mocks.runUvPipDetailed.mockImplementation(async (_uv: string, args: string[]) =>
+      args[1] === 'list' ? { code: 0, output: pipList([]) } : { code: 1, output: 'conflict' }
+    )
+    await ensureLocalMcpTools(installation, {})
+    await expect(ensureLocalMcpTools(installation, {})).resolves.toBeNull()
+    expect(mocks.runUvPipDetailed).toHaveBeenCalledTimes(2)
   })
 
   it('resolves null without a managed Python', async () => {

@@ -4,6 +4,7 @@ import path from 'path'
 import type { InstallationRecord } from '../installations'
 import { normalizePackageName, parseInstalled } from './agentRequirementsOverride'
 import { runUvPipDetailed } from './pip'
+import { stripAnsi } from './stderrTail'
 import type { PipMirrorConfig } from './pip'
 import { getActivePythonPath, getActiveUvPath } from './pythonEnv'
 
@@ -13,7 +14,7 @@ export interface LocalMcpTools {
 }
 
 const COMFY_MCP = 'comfy-mcp'
-const COMFY_CLI_REQUIREMENT = 'comfy-cli>=1.14.0'
+const COMFY_CLI_REQUIREMENT = 'comfy-cli-slim>=1.14.0'
 const COMFY_CLI_DISTRIBUTIONS = new Set(['comfy-cli', 'comfy-cli-slim'])
 
 export function localMcpToolPaths(
@@ -55,6 +56,15 @@ function toolsExist(tools: LocalMcpTools): boolean {
 
 const ignoreOutput = (): void => {}
 
+const LOGGED_OUTPUT_CHARS = 2000
+
+function logFailure(step: string, output: string): void {
+  console.warn(
+    `local MCP tools: uv pip ${step} failed:`,
+    stripAnsi(output).slice(-LOGGED_OUTPUT_CHARS)
+  )
+}
+
 async function installLocalMcpTools(
   installation: InstallationRecord,
   mirrors: PipMirrorConfig
@@ -72,7 +82,10 @@ async function installLocalMcpTools(
     cwd,
     ignoreOutput
   )
-  if (listed.code !== 0) return null
+  if (listed.code !== 0) {
+    logFailure('list', listed.output)
+    return null
+  }
   const plan = planLocalMcpInstall(listed.output)
   if (!plan) return null
   if (plan.requirements.length > 0) {
@@ -90,7 +103,10 @@ async function installLocalMcpTools(
         undefined,
         mirrors
       )
-      if (result.code !== 0) return null
+      if (result.code !== 0) {
+        logFailure('install', result.output)
+        return null
+      }
     } finally {
       await fs.promises.rm(dir, { recursive: true, force: true })
     }
@@ -99,16 +115,29 @@ async function installLocalMcpTools(
 }
 
 const running = new Map<string, Promise<LocalMcpTools | null>>()
+const failed = new Set<string>()
 
 export function ensureLocalMcpTools(
   installation: InstallationRecord,
   mirrors: PipMirrorConfig
 ): Promise<LocalMcpTools | null> {
+  if (failed.has(installation.id)) return Promise.resolve(null)
   const existing = running.get(installation.id)
   if (existing) return existing
   const job = installLocalMcpTools(installation, mirrors)
-    .catch(() => null)
+    .catch((err: unknown) => {
+      console.warn('local MCP tools: install threw:', err)
+      return null
+    })
+    .then((tools) => {
+      if (tools === null) failed.add(installation.id)
+      return tools
+    })
     .finally(() => running.delete(installation.id))
   running.set(installation.id, job)
   return job
+}
+
+export function forgetLocalMcpFailures(): void {
+  failed.clear()
 }
