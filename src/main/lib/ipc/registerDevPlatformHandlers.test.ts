@@ -842,19 +842,19 @@ describe('registerDevPlatformHandlers', () => {
       expect(() => handler('comfybuilder:shareList')(event)).toThrow('Invalid sharing request.')
     })
 
-    async function reviewLocalBuild(key = 1) {
+    async function reviewLocalBuild(key = 1, installationId = 'local-1') {
       const event = panelEvent(key)
       mocks.inspectLocalBuild.mockResolvedValueOnce({
         nodes: [{ name: 'test.py', type: 'file', sizeBytes: 1 }],
         models: [],
         baseSizeBytes: 20
       })
-      const { reviewId } = (await handler(channel)(event, 'local-1')) as { reviewId: string }
+      const { reviewId } = (await handler(channel)(event, installationId)) as { reviewId: string }
       const start = () =>
         handler('comfybuilder:shareStart')(event, {
           reviewId,
           name: 'Local',
-          installationId: 'local-1',
+          installationId,
           removedModels: [],
           removedNodes: []
         }) as { id: string }
@@ -887,6 +887,45 @@ describe('registerDevPlatformHandlers', () => {
       await setImmediate()
       expect(handler('comfybuilder:shareList')(panelEvent())).toEqual([])
       expect(mocks.captureState).not.toHaveBeenCalled()
+    })
+
+    async function failBeforeSaving(key: number) {
+      const panel = await reviewLocalBuild(key)
+      mocks.modelLookups.mockRejectedValueOnce(new Error('Lookup failed'))
+      const { id } = panel.start()
+      await setImmediate()
+      expect(panel.list()).toMatchObject([{ id, phase: 'failed' }])
+      return { ...panel, id }
+    }
+
+    it('keeps a private failure when another panel shares the same build', async () => {
+      const first = await failBeforeSaving(1)
+      const next = await reviewLocalBuild(2)
+      const third = await reviewLocalBuild(3)
+      expect(next.list()).toEqual([])
+      first.event.sender.send.mockClear()
+      const retry = next.start()
+      expect(first.list()).toMatchObject([{ id: first.id, phase: 'failed' }])
+      expect(first.event.sender.send).not.toHaveBeenCalled()
+      expect(third.start).toThrow('Already sharing this build.')
+      next.cancel(retry.id)
+    })
+
+    it('refuses to evict private failures from other panels at capacity', async () => {
+      const first = await failBeforeSaving(1)
+      for (let key = 2; key <= 12; key++) await failBeforeSaving(key)
+      mocks.get.mockResolvedValue({
+        id: 'local-2',
+        name: 'Local Two',
+        sourceId: 'standalone',
+        status: 'installed',
+        installPath: '/installs/local-2'
+      })
+      const next = await reviewLocalBuild(13, 'local-2')
+      expect(next.start).toThrow('Finish a sharing job first.')
+      expect(first.list()).toMatchObject([{ id: first.id, phase: 'failed' }])
+      first.cancel(first.id)
+      next.cancel(next.start().id)
     })
 
     async function startSaving() {

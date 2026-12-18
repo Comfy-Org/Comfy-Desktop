@@ -92,6 +92,9 @@ export function registerLocalSharing() {
     }
     sender.once('destroyed', close)
     sender.once('did-start-loading', close)
+    function visible({ control }: SharingJob) {
+      return !control || control.sender === sender
+    }
     function job(id: unknown) {
       const found = typeof id === 'string' ? jobs.get(id)?.control : undefined
       if (found?.sender !== sender) throw new Error('Unknown sharing job.')
@@ -118,7 +121,7 @@ export function registerLocalSharing() {
       },
       list: () =>
         Array.from(jobs.values())
-          .filter(({ control }) => !control || control.sender === sender)
+          .filter(visible)
           .map(({ state }) => state),
       cancel(id: string) {
         const entry = jobs.get(id)
@@ -146,6 +149,7 @@ export function registerLocalSharing() {
         for (const [key, entry] of jobs) {
           const { state } = entry
           const finished = state.phase === 'done' || state.phase === 'failed'
+          if (finished && !visible(entry)) continue
           if (finished && (jobs.size >= 12 || state.installationId === request.installationId)) {
             jobs.delete(key)
             notify(entry)
