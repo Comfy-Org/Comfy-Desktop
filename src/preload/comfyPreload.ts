@@ -7,6 +7,7 @@ import type {
   ComfyDesktop2LogsBridge,
   ComfyDesktop2TelemetryBridge,
   ComfyDesktop2TerminalBridge,
+  ComfyDesktopLocalMcpTools,
   ComfyDownloadProgress,
   ComfyTemplateInputAssetDownload,
   ComfyTemplateInputAssetDownloadResult,
@@ -350,6 +351,8 @@ const bridge = {
   showHome: (): void => {
     ipcRenderer.send('desktop2-show-home')
   },
+  getLocalMcpTools: (): Promise<ComfyDesktopLocalMcpTools | null> =>
+    ipcRenderer.invoke('desktop2-get-local-mcp-tools'),
   openTerminal,
   Terminal,
   Logs,

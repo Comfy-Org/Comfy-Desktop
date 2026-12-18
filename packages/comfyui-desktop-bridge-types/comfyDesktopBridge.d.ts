@@ -776,6 +776,11 @@ export interface ComfyDesktopHostedAssetsBridge {
     request: ComfyDesktopAssetValueRequest
   ): Promise<ComfyDesktopAssetValue | ComfyDesktopAssetFailure>
 }
+/** Absolute paths to the local Comfy MCP tools in an install's Python environment. */
+export interface ComfyDesktopLocalMcpTools {
+  comfyMcp: string
+  comfy: string
+}
 export interface ComfyDesktop2TerminalBridge {
   subscribe(installationId?: string): Promise<TerminalRestore>
   unsubscribe(installationId?: string): Promise<void>
@@ -883,6 +888,11 @@ export interface ComfyDesktop2Bridge {
   /** Does what the title bar Home button does: focuses the window showing Home, or opens one.
    *  Ignored while first-use setup hides that button. Absent on Desktop builds predating it. */
   showHome?: () => void
+  /** Installs comfy-mcp and comfy-cli into this local install's Python environment on first
+   *  call, reusing an installed comfy-cli or comfy-cli-slim, and resolves their absolute paths.
+   *  Resolves `null` for cloud or remote installs and when the install fails.
+   *  Absent on Desktop builds predating it. */
+  getLocalMcpTools?: () => Promise<ComfyDesktopLocalMcpTools | null>
   Terminal?: ComfyDesktop2TerminalBridge
   Logs?: ComfyDesktop2LogsBridge
   Telemetry?: ComfyDesktop2TelemetryBridge
