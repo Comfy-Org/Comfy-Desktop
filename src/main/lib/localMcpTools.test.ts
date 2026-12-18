@@ -27,20 +27,42 @@ const pipList = (packages: { name: string; version: string }[]): string =>
   `Resolved\n${JSON.stringify(packages)}\n`
 
 describe('localMcpToolPaths', () => {
-  it('finds the console scripts next to the Python interpreter', () => {
-    const python = path.join('venv', 'bin', 'python3')
-    expect(localMcpToolPaths(python, 'linux')).toEqual({
-      comfyMcp: path.join('venv', 'bin', 'comfy-mcp'),
-      comfy: path.join('venv', 'bin', 'comfy')
+  const present =
+    (...files: string[]) =>
+    (file: string): boolean =>
+      files.includes(file)
+
+  it('finds comfy-mcp and comfy next to the Python interpreter', () => {
+    const bin = path.join('venv', 'bin')
+    const exists = present(path.join(bin, 'comfy-mcp'), path.join(bin, 'comfy'))
+    expect(localMcpToolPaths(path.join(bin, 'python3'), 'linux', exists)).toEqual({
+      comfyMcp: path.join(bin, 'comfy-mcp'),
+      comfy: path.join(bin, 'comfy')
     })
   })
 
+  it('falls back to the comfy-cli-slim launcher', () => {
+    const bin = path.join('venv', 'bin')
+    const exists = present(path.join(bin, 'comfy-mcp'), path.join(bin, 'comfy-cli-slim'))
+    expect(localMcpToolPaths(path.join(bin, 'python3'), 'linux', exists)?.comfy).toBe(
+      path.join(bin, 'comfy-cli-slim')
+    )
+  })
+
   it('uses .exe launchers on Windows', () => {
-    const python = path.join('venv', 'Scripts', 'python.exe')
-    expect(localMcpToolPaths(python, 'win32')).toEqual({
-      comfyMcp: path.join('venv', 'Scripts', 'comfy-mcp.exe'),
-      comfy: path.join('venv', 'Scripts', 'comfy.exe')
+    const bin = path.join('venv', 'Scripts')
+    const exists = present(path.join(bin, 'comfy-mcp.exe'), path.join(bin, 'comfy.exe'))
+    expect(localMcpToolPaths(path.join(bin, 'python.exe'), 'win32', exists)).toEqual({
+      comfyMcp: path.join(bin, 'comfy-mcp.exe'),
+      comfy: path.join(bin, 'comfy.exe')
     })
+  })
+
+  it('is null until both are installed', () => {
+    const bin = path.join('venv', 'bin')
+    expect(
+      localMcpToolPaths(path.join(bin, 'python3'), 'linux', present(path.join(bin, 'comfy-mcp')))
+    ).toBeNull()
   })
 })
 
@@ -84,10 +106,14 @@ describe('ensureLocalMcpTools', () => {
   let binDir: string
   let installation: InstallationRecord
 
+  const suffix = process.platform === 'win32' ? '.exe' : ''
+  const toolPaths = () => ({
+    comfyMcp: path.join(binDir, `comfy-mcp${suffix}`),
+    comfy: path.join(binDir, `comfy-cli-slim${suffix}`)
+  })
   const touchTools = (): void => {
-    const tools = localMcpToolPaths(path.join(binDir, 'python3'))
-    fs.writeFileSync(tools.comfyMcp, '')
-    fs.writeFileSync(tools.comfy, '')
+    fs.writeFileSync(toolPaths().comfyMcp, '')
+    fs.writeFileSync(toolPaths().comfy, '')
   }
 
   beforeEach(() => {
@@ -110,7 +136,7 @@ describe('ensureLocalMcpTools', () => {
   it('returns existing tools without running uv', async () => {
     touchTools()
     const tools = await ensureLocalMcpTools(installation, {})
-    expect(tools).toEqual(localMcpToolPaths(path.join(binDir, 'python3')))
+    expect(tools).toEqual(toolPaths())
     expect(mocks.runUvPipDetailed).not.toHaveBeenCalled()
   })
 
@@ -127,7 +153,7 @@ describe('ensureLocalMcpTools', () => {
 
     const tools = await ensureLocalMcpTools(installation, mirrors)
 
-    expect(tools).toEqual(localMcpToolPaths(path.join(binDir, 'python3')))
+    expect(tools).toEqual(toolPaths())
     const install = mocks.runUvPipDetailed.mock.calls[1]!
     expect(install[1].slice(0, 6)).toEqual([
       'pip',
@@ -138,6 +164,7 @@ describe('ensureLocalMcpTools', () => {
       path.join(binDir, 'python3')
     ])
     expect(install[7]).toBe(mirrors)
+    expect(install[4]).toBeInstanceOf(AbortSignal)
     expect(constraints).toBe('rich==13.9.4\n')
   })
 

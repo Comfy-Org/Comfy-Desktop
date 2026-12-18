@@ -17,16 +17,19 @@ const COMFY_MCP = 'comfy-mcp'
 const COMFY_CLI_REQUIREMENT = 'comfy-cli-slim>=1.14.0'
 const COMFY_CLI_DISTRIBUTIONS = new Set(['comfy-cli', 'comfy-cli-slim'])
 
+const COMFY_CLI_LAUNCHERS = ['comfy', 'comfy-cli-slim']
+
 export function localMcpToolPaths(
   pythonPath: string,
-  platform: NodeJS.Platform = process.platform
-): LocalMcpTools {
+  platform: NodeJS.Platform = process.platform,
+  exists: (file: string) => boolean = fs.existsSync
+): LocalMcpTools | null {
   const binDir = path.dirname(pythonPath)
   const suffix = platform === 'win32' ? '.exe' : ''
-  return {
-    comfyMcp: path.join(binDir, `comfy-mcp${suffix}`),
-    comfy: path.join(binDir, `comfy${suffix}`)
-  }
+  const launcher = (name: string): string => path.join(binDir, `${name}${suffix}`)
+  const comfyMcp = launcher('comfy-mcp')
+  const comfy = COMFY_CLI_LAUNCHERS.map(launcher).find(exists)
+  return exists(comfyMcp) && comfy !== undefined ? { comfyMcp, comfy } : null
 }
 
 export interface LocalMcpInstallPlan {
@@ -50,13 +53,11 @@ export function planLocalMcpInstall(pipListOutput: string): LocalMcpInstallPlan 
   return { requirements, constraints }
 }
 
-function toolsExist(tools: LocalMcpTools): boolean {
-  return fs.existsSync(tools.comfyMcp) && fs.existsSync(tools.comfy)
-}
-
 const ignoreOutput = (): void => {}
 
 const LOGGED_OUTPUT_CHARS = 2000
+const LIST_TIMEOUT_MS = 60_000
+const INSTALL_TIMEOUT_MS = 600_000
 
 function logFailure(step: string, output: string): void {
   console.warn(
@@ -71,8 +72,8 @@ async function installLocalMcpTools(
 ): Promise<LocalMcpTools | null> {
   const pythonPath = getActivePythonPath(installation)
   if (!pythonPath) return null
-  const tools = localMcpToolPaths(pythonPath)
-  if (toolsExist(tools)) return tools
+  const present = localMcpToolPaths(pythonPath)
+  if (present) return present
   const uvPath = getActiveUvPath(installation)
   if (!fs.existsSync(uvPath)) return null
   const cwd = installation.installPath
@@ -80,7 +81,8 @@ async function installLocalMcpTools(
     uvPath,
     ['pip', 'list', '--format', 'json', '--python', pythonPath],
     cwd,
-    ignoreOutput
+    ignoreOutput,
+    AbortSignal.timeout(LIST_TIMEOUT_MS)
   )
   if (listed.code !== 0) {
     logFailure('list', listed.output)
@@ -98,7 +100,7 @@ async function installLocalMcpTools(
         ['pip', 'install', ...plan.requirements, '--python', pythonPath, '-c', constraintsPath],
         cwd,
         ignoreOutput,
-        undefined,
+        AbortSignal.timeout(INSTALL_TIMEOUT_MS),
         undefined,
         undefined,
         mirrors
@@ -111,7 +113,7 @@ async function installLocalMcpTools(
       await fs.promises.rm(dir, { recursive: true, force: true })
     }
   }
-  return toolsExist(tools) ? tools : null
+  return localMcpToolPaths(pythonPath)
 }
 
 const running = new Map<string, Promise<LocalMcpTools | null>>()
