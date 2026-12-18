@@ -35,7 +35,7 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
 
-      - name: Verify Stable admin merge, tagged candidate and CI
+      - name: Verify merged Stable PR, tagged candidate and CI
         env:
           GH_TOKEN: ${{ github.token }}
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}

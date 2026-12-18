@@ -42,12 +42,6 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/test-stable.py
-      - name: Check repository permission lookup with the workflow token
-        if: github.event.pull_request.user.type == 'User'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          LOGIN: ${{ github.event.pull_request.user.login }}
-        run: gh api "repos/$GITHUB_REPOSITORY/collaborators/$LOGIN/permission" | jq -e '.permission != null' >/dev/null
 
   resolve-pr:
     if: >

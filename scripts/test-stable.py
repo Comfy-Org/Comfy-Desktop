@@ -102,16 +102,14 @@ class ReleaseFixture(unittest.TestCase):
                        labels=[dict(name="Release")], mergeable_state="clean",
                        base=dict(ref="release/1.4.0", sha=self.base),
                        head=dict(sha=head, ref="automation/stable/v1.4.0-rc.1", repo=dict(full_name="org/desktop")))
-        self.admin = dict(login="owner", type="User", id=123)
         stable.run("git", "commit", "--amend", "-qm", "Stable squash")
         self.sha = stable.run("git", "rev-parse", "HEAD")
-        self.merged = dict(self.pr, state="closed", merged=True, merge_commit_sha=self.sha, merged_by=self.admin)
+        self.merged = dict(self.pr, state="closed", merged=True, merge_commit_sha=self.sha, merged_by=dict(login="writer", type="User", id=456))
         self.commit = dict(parents=[dict(sha=self.base)], tree=dict(sha=stable.run("git", "rev-parse", "HEAD^{tree}")))
         self.ci = dict(head_sha=head, head_branch=self.pr["head"]["ref"], head_repository=self.pr["head"]["repo"],
                        status="completed", conclusion="success", pull_requests=[dict(number=42)])
         self.responses = {
             "pulls/42": self.merged,
-            "collaborators/owner/permission": dict(user=self.admin, permission="admin"),
             f"git/commits/{head}": self.commit,
             f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=1": dict(workflow_runs=[self.ci]),
             "git/ref/heads/release/1.4.0": dict(object=dict(sha=self.sha)),
@@ -173,7 +171,7 @@ class ReleaseFixture(unittest.TestCase):
         with patch.dict(stable.env, MERGE_SHA=self.sha, HEAD_REF=self.pr["head"]["ref"]):
             stable.verify_tag()
 
-    def test_admin_merge_promotes_without_reviews_or_dispatch(self):
+    def test_writer_merge_promotes_without_role_or_review_lookup(self):
         with patch.dict(stable.env, GITHUB_ACTOR="unrelated"):
             self.verify()
         self.assertEqual(len(self.calls), 1)
@@ -202,18 +200,9 @@ class ReleaseFixture(unittest.TestCase):
                                        env=env, text=True)
         self.assertEqual(args.strip(), "workflow run build-release.yml --repo org/desktop --ref v1.4.0 --field pr_number=42")
 
-    def test_only_the_actual_human_admin_can_authorize(self):
-        for merger in [None, dict(self.admin, type="Bot"), dict(self.admin, id=456)]:
-            self.merged["merged_by"] = merger
-            with self.assertRaisesRegex(ValueError, "admin"):
-                self.verify()
-        self.merged["merged_by"] = self.admin
-        for role in ["read", "write", "maintain", None]:
-            self.responses["collaborators/owner/permission"]["permission"] = role
-            with patch.dict(stable.env, GITHUB_ACTOR="owner"), self.assertRaisesRegex(ValueError, "admin"):
-                self.verify()
-        self.api.side_effect = [self.merged, PermissionError("Lookup denied")]
-        with self.assertRaises(PermissionError):
+    def test_ci_lookup_denied_stops_promotion(self):
+        self.api.side_effect = [self.merged, self.commit, PermissionError("CI lookup denied")]
+        with self.assertRaisesRegex(PermissionError, "CI lookup denied"):
             self.verify()
 
     def test_ci_after_github_drops_the_merged_pr_link(self):

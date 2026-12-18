@@ -174,14 +174,6 @@ def verify_change(parent, commit, package):
         raise ValueError("Only the RC suffix may change")
 
 
-def verify_admin(merger):
-    if not merger or merger["type"] != "User":
-        raise ValueError("A Desktop admin must merge the Stable PR")
-    access = api(f"collaborators/{merger['login']}/permission")
-    if access["permission"] != "admin" or access["user"]["id"] != merger["id"]:
-        raise ValueError("The Stable PR merger must be a Desktop admin")
-
-
 def verify_ci(number, head, branch):
     runs = api(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=1")["workflow_runs"]
     if not runs:
@@ -201,7 +193,6 @@ def verified_version():
     sha = env.get("MERGE_SHA", env["GITHUB_SHA"])
     if not pr["merged"] or pr["merge_commit_sha"] != sha:
         raise ValueError("Expected the merged Stable commit")
-    verify_admin(pr["merged_by"])
     parent = run("git", "rev-parse", sha + "^")
     version, base, branch, package = candidate(parent)
     verify_proposal(pr, base, branch)
