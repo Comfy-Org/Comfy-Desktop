@@ -330,7 +330,19 @@ pnpm exec electron .
 
 The Platform API must accept the preview's OAuth issuer and serve that workspace through `/builder` and `/deploy`. The staging gateway pairs with the staging Platform website for drafts and Builds links. If the pinned preview serves both API routes and the Platform website, set `COMFY_PLATFORM_WEB_BASE_URL` to that same preview origin at build time. Desktop rejects missing API configuration or a mismatched website.
 
-To use a persistent staging workspace, set `COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN=https://stagingcloud.comfy.org` instead. Keep the staging Platform API above. The preview uses its own profile. Link the local Shell UI checkout before building to try unpublished panel changes. Only staging previews expose local build sharing. Saving a workspace draft does not publish a release or start a worker.
+To use a persistent staging workspace, set `COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN=https://stagingcloud.comfy.org` instead. Keep the staging Platform API above. The preview uses its own profile. Link the local Shell UI checkout before building to try unpublished panel changes. Cloud PR previews leave local build sharing off.
+
+To test local build sharing, set `PRIVATE_BLOB_BUCKET` to the bucket name from the staging Comfy Builder deployment. Build Desktop with the staging Cloud sign-in and staging Platform API.
+
+```sh
+COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN=https://stagingcloud.comfy.org \
+COMFY_DESKTOP_STAGING_PREVIEW_PLATFORM_API_ORIGIN=https://stagingplatformapi.comfy.org \
+COMFY_DESKTOP_STAGING_SHARE_BUCKET="${PRIVATE_BLOB_BUCKET:?Set the staging Builder bucket}" \
+pnpm exec electron-vite build --mode staging-preview
+pnpm exec electron .
+```
+
+Omitting `COMFY_DESKTOP_STAGING_SHARE_BUCKET` leaves sharing off. Saving a workspace draft does not publish a release or start a worker.
 
 ## Data &amp; Troubleshooting
 

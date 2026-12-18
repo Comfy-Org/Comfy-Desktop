@@ -30,7 +30,11 @@ export function shareUploadReview(signal: AbortSignal, show: (models: MissingMod
     signal.addEventListener('abort', cancel, { once: true })
     try {
       answer = (names) => {
-        if (!Array.isArray(names) || names.length > ids.size || new Set(names).size !== names.length)
+        if (
+          !Array.isArray(names) ||
+          names.length > ids.size ||
+          new Set(names).size !== names.length
+        )
           throw new Error('Invalid upload selection.')
         const uploadIds = Array.from(names, (name) => {
           const id = typeof name === 'string' && ids.get(name)

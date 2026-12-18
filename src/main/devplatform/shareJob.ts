@@ -127,7 +127,13 @@ export function localShareJob(
                 (sum, f) => sum + (decision.uploadIds.includes(f.id) ? f.size : 0),
                 0
               )
-              update({ phase: 'after', uploadsMissingModels: total > 0, missingModels: [] })
+              update({
+                phase: 'after',
+                uploadsMissingModels: total > 0,
+                missingModels: state.missingModels.filter((_, index) =>
+                  decision.uploadIds.includes(files[index]!.id)
+                )
+              })
             }
             return decision
           },

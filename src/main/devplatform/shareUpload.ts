@@ -10,12 +10,14 @@ type Destination = Parameters<Upload>[1]
 function stagingTarget(workspaceId: string, file: Model, { blobId, uploadUrl }: Destination) {
   const url = new URL(uploadUrl)
   const segments = url.pathname.split('/').map(decodeURIComponent)
-  const expected = ['', 'comfy-builder-private-blobs-stg', workspaceId, 'blobs', blobId, file.name]
+  const bucket = typeof __STAGING_SHARE_BUCKET__ === 'undefined' ? null : __STAGING_SHARE_BUCKET__
+  const expected = ['', bucket, workspaceId, 'blobs', blobId, file.name]
   if (
     url.origin !== 'https://storage.googleapis.com' ||
     url.username ||
     url.password ||
     url.hash ||
+    !bucket ||
     !workspaceId ||
     !blobId ||
     !url.searchParams.get('X-Goog-Signature') ||

@@ -19,7 +19,11 @@ export interface InstallModelEntry {
   size: number
 }
 
-export type ModelFileVisitor = (entry: InstallModelEntry, target: string, stats: fs.Stats) => void
+export type ModelFileVisitor = (
+  entry: InstallModelEntry,
+  target: string,
+  stats: fs.Stats
+) => Promise<void>
 
 export interface InstallModelList {
   models: InstallModelEntry[]
@@ -268,16 +272,20 @@ class ModelCollector {
       if (!isModelFile(entry.name)) continue
       const fileStats = stats ?? (await statOrNull(target, this.state))
       if (!fileStats?.isFile()) continue
-      this.add({ folder, name: childSegments.join('/'), size: fileStats.size }, target, fileStats)
+      await this.add(
+        { folder, name: childSegments.join('/'), size: fileStats.size },
+        target,
+        fileStats
+      )
     }
   }
 
-  private add(entry: InstallModelEntry, target: string, stats: fs.Stats): void {
+  private async add(entry: InstallModelEntry, target: string, stats: fs.Stats): Promise<void> {
     if (!isSendableName(entry.name)) return
     const key = `${entry.folder}\u0000${entry.name}`
     if (this.byKey.has(key)) return
     this.byKey.set(key, entry)
-    this.onFile?.(entry, target, stats)
+    await this.onFile?.(entry, target, stats)
   }
 }
 

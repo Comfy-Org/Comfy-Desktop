@@ -46,3 +46,19 @@ export function stagingPreviewPlatformWebOrigin(
     'COMFY_PLATFORM_WEB_BASE_URL must match the non-production Platform API environment'
   )
 }
+
+export function stagingShareBucket(
+  previewOrigin: string | null,
+  apiOrigin: string | null,
+  bucket: string | undefined
+): string | null {
+  if (
+    previewOrigin !== STAGING_CLOUD_ORIGIN ||
+    apiOrigin !== STAGING_PLATFORM_API_ORIGIN ||
+    !bucket
+  )
+    return null
+  if (bucket.length > 63 || !/^comfy-builder-[a-z0-9]+(?:-[a-z0-9]+)*-stg$/.test(bucket))
+    throw new Error('COMFY_DESKTOP_STAGING_SHARE_BUCKET must identify a staging Builder bucket')
+  return bucket
+}

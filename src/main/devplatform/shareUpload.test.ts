@@ -10,15 +10,16 @@ const file = {
   size: bytes.length,
   sha256: createHash('sha256').update(bytes).digest('hex')
 }
+const bucket = 'comfy-builder-fixture-stg'
 const destination = {
   blobId: 'blob',
-  uploadUrl:
-    'https://storage.googleapis.com/comfy-builder-private-blobs-stg/ws/blobs/blob/a%20b.pt?X-Goog-Signature=synthetic'
+  uploadUrl: `https://storage.googleapis.com/${bucket}/ws/blobs/blob/a%20b.pt?X-Goog-Signature=synthetic`
 }
 
 afterEach(() => vi.unstubAllGlobals())
 
 function setup(status = 200) {
+  vi.stubGlobal('__STAGING_SHARE_BUCKET__', bucket)
   const received: number[] = []
   const send = vi.fn(async (_url: URL, init: RequestInit) => {
     const reader = (init.body as ReadableStream<Uint8Array>).getReader()
@@ -61,6 +62,8 @@ it('streams a create-only upload at the signed length without forwarding credent
 it.each([
   ['storage.googleapis.com', 'example.invalid'],
   ['-stg', '-prod'],
+  ['-stg', '-test'],
+  [bucket, 'comfy-builder-another-stg'],
   ['/ws/', '/other/'],
   ['/blob/', '/other/'],
   ['a%20b.pt', 'other.pt'],
@@ -68,6 +71,14 @@ it.each([
 ])('refuses a change to %s before reading the file', async (from, to) => {
   const { run, read, send } = setup()
   await expect(run(destination.uploadUrl.replace(from, to))).rejects.toThrow('destination')
+  expect(read).not.toHaveBeenCalled()
+  expect(send).not.toHaveBeenCalled()
+})
+
+it('refuses an upload without a bucket pinned in the build', async () => {
+  const { run, read, send } = setup()
+  vi.stubGlobal('__STAGING_SHARE_BUCKET__', null)
+  await expect(run()).rejects.toThrow('destination')
   expect(read).not.toHaveBeenCalled()
   expect(send).not.toHaveBeenCalled()
 })

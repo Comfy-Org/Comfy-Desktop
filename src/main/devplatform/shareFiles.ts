@@ -1,13 +1,15 @@
 import { constants } from 'node:fs'
 import type { Stats } from 'node:fs'
-import { lstat, open } from 'node:fs/promises'
+import { lstat, open, realpath } from 'node:fs/promises'
 import type { InstallationRecord } from '../installations'
 import { listInstallModels } from '../lib/installModelList'
 import type { InstallModelEntry, LaunchPaths } from '../lib/installModelList'
 
-function sameFile(expected: Stats, actual: Stats): boolean {
+const MODEL_CHANGED = 'The model changed or is unavailable. Review the build again.'
+
+function sameIdentity(expected: Stats, actual: Stats): boolean {
   return (
-    actual.isFile() &&
+    expected.mode === actual.mode &&
     expected.dev === actual.dev &&
     expected.ino === actual.ino &&
     expected.size === actual.size &&
@@ -16,18 +18,31 @@ function sameFile(expected: Stats, actual: Stats): boolean {
   )
 }
 
+async function inspectFile(source: string, stats: Stats) {
+  try {
+    const [entry, target] = await Promise.all([lstat(source), realpath(source)])
+    if (!entry.isSymbolicLink() && !sameIdentity(stats, entry)) throw new Error()
+    if (!sameIdentity(stats, await lstat(target))) throw new Error()
+    return { source, entry, target, stats }
+  } catch {
+    throw new Error(MODEL_CHANGED)
+  }
+}
+
 export async function scanShareModels(
   installation: InstallationRecord,
   shared: string[],
   launch: () => LaunchPaths | null
 ) {
-  const files = new WeakMap<InstallModelEntry, { target: string; stats: Stats }>()
+  const files = new WeakMap<InstallModelEntry, Awaited<ReturnType<typeof inspectFile>>>()
   const inventory = await listInstallModels(
     installation,
     shared,
     launch,
     undefined,
-    (entry, target, stats) => files.set(entry, { target, stats })
+    async (entry, source, stats) => {
+      files.set(entry, await inspectFile(source, stats))
+    }
   )
   if (inventory.truncated) throw new Error('Incomplete model list.')
   const indexed = new Map(inventory.models.map((entry, index) => [String(index), files.get(entry)]))
@@ -36,10 +51,10 @@ export async function scanShareModels(
     signal.throwIfAborted()
     const file = indexed.get(id)
     if (!file) throw new Error('Invalid model selection.')
-    const current = await lstat(file.target).catch(() => null)
+    const current = await inspectFile(file.source, file.stats)
     signal.throwIfAborted()
-    if (!current || !sameFile(file.stats, current))
-      throw new Error('The model changed or is unavailable. Review the build again.')
+    if (current.target !== file.target || !sameIdentity(file.entry, current.entry))
+      throw new Error(MODEL_CHANGED)
     return file
   }
 
@@ -55,7 +70,7 @@ export async function scanShareModels(
         constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
       )
       try {
-        if (!sameFile(stats, await handle.stat())) throw new Error()
+        if (!sameIdentity(stats, await handle.stat())) throw new Error()
         const stream = handle.createReadStream({
           autoClose: false,
           highWaterMark: 1024 * 1024,
@@ -65,14 +80,14 @@ export async function scanShareModels(
           signal.throwIfAborted()
           yield chunk
         }
-        if (!sameFile(stats, await handle.stat()) || !sameFile(stats, await lstat(target)))
-          throw new Error()
+        if (!sameIdentity(stats, await handle.stat())) throw new Error()
+        await checkFile(id, signal)
       } finally {
         await handle.close()
       }
     } catch {
       signal.throwIfAborted()
-      throw new Error('The model changed or is unavailable. Review the build again.')
+      throw new Error(MODEL_CHANGED)
     }
   }
 
