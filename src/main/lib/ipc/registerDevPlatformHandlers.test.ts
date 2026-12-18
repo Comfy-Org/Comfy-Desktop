@@ -784,7 +784,32 @@ describe('registerDevPlatformHandlers', () => {
     expect(win.webContents.send).toHaveBeenCalledExactlyOnceWith('comfybuilder:authChanged', status)
   })
 
+  it('omits sharing from normal releases even with a staging URL in the environment', () => {
+    vi.stubEnv(
+      'COMFY_DESKTOP_STAGING_PREVIEW_PLATFORM_API_ORIGIN',
+      'https://stagingplatformapi.comfy.org'
+    )
+    try {
+      mocks.handle.mockClear()
+      registerDevPlatformHandlers()
+      expect(mocks.handle.mock.calls.map(([channel]) => channel)).not.toContain(
+        'comfybuilder:getBuildContents'
+      )
+      expect(handler('comfybuilder:listWorkspaces')).toBeDefined()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   describe('reading a local build', () => {
+    beforeEach(() => {
+      vi.stubGlobal('__DESKTOP_BUILD_SHARING__', true)
+      mocks.handle.mockClear()
+      registerDevPlatformHandlers()
+    })
+
+    afterEach(() => vi.unstubAllGlobals())
+
     const channel = 'comfybuilder:getBuildContents'
 
     it('reads by installation id without saving or sending a snapshot', async () => {

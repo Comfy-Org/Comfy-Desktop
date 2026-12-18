@@ -147,11 +147,14 @@ export default defineConfig(({ command, mode }) => {
     platformApiOrigin,
     process.env.COMFY_PLATFORM_WEB_BASE_URL
   )
+  const sharing = { __DESKTOP_BUILD_SHARING__: JSON.stringify(platformApiOrigin !== null) }
   return {
     ...config,
+    preload: { ...config.preload, define: sharing },
     main: {
       ...config.main,
       define: {
+        ...sharing,
         __STAGING_CLOUD_PREVIEW_ORIGIN__: JSON.stringify(previewOrigin),
         __STAGING_PREVIEW_PLATFORM_API_ORIGIN__: JSON.stringify(platformApiOrigin),
         __STAGING_PREVIEW_PLATFORM_WEB_ORIGIN__: JSON.stringify(platformWebOrigin)

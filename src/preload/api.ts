@@ -382,8 +382,12 @@ export function buildElectronApi(): ElectronApi {
       promoteLocalInstance: (installationId) =>
         ipcRenderer.invoke('comfybuilder:promoteLocalInstance', installationId),
       openAgentApp: (app, prompt) => ipcRenderer.invoke('comfybuilder:openAgentApp', app, prompt),
-      getBuildContents: (installationId) =>
-        ipcRenderer.invoke('comfybuilder:getBuildContents', installationId),
+      ...(typeof __DESKTOP_BUILD_SHARING__ !== 'undefined' && __DESKTOP_BUILD_SHARING__
+        ? {
+            getBuildContents: (installationId: string | null) =>
+              ipcRenderer.invoke('comfybuilder:getBuildContents', installationId)
+          }
+        : {}),
       prepareDeployHandoff: (installationId) =>
         ipcRenderer.invoke('comfybuilder:prepareDeployHandoff', installationId),
       listCloudBuilds: () => ipcRenderer.invoke('comfybuilder:listCloudBuilds'),
