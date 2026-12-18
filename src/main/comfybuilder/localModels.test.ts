@@ -78,6 +78,30 @@ it('asks Comfy first, searches approved names and verifies the answer before pro
   ])
 })
 
+it('keeps matches from a new catalog host alongside existing sources', async () => {
+  const added = 'https://models.example.invalid/pinned/123'
+  const response = { ...empty, results: [{ ...match, sourceUri: added }, match] }
+  const { jobs } = await session(response, response)
+  const files = [file, { ...file, id: 'second', name: 'copy.safetensors' }]
+  const expected = [
+    { id: file.id, sourceUri: added },
+    { id: 'second', sourceUri }
+  ]
+  expect(await jobs.matchNames(files)).toEqual(
+    expected.map((item) => ({ ...item, sha256, sizeBytes: file.size }))
+  )
+  expect(await jobs.matchHashes(files.map((entry) => ({ ...entry, sha256 })))).toEqual(expected)
+})
+
+it.each([
+  'http://models.example.invalid/123',
+  'https://user:pass@models.example.invalid/123',
+  'https://models.example.invalid/123#fragment'
+])('rejects an unsafe catalog URL %s', async (unsafe) => {
+  const { jobs } = await session({ ...empty, results: [{ ...match, sourceUri: unsafe }] })
+  await expect(jobs.matchNames([file])).rejects.toThrow('Invalid model source.')
+})
+
 it('never tries the legacy provider search on an older server', async () => {
   const { jobs, requests } = await session(() => new Response(null, { status: 404 }))
   await expect(jobs.matchNames([file])).rejects.toMatchObject({ status: 404 })

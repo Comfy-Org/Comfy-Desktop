@@ -51,7 +51,6 @@ function tableMatches(files: { id: string }[], response: LookupResponse) {
       url.username ||
       url.password ||
       url.hash ||
-      !['huggingface.co', 'civitai.com'].includes(url.host) ||
       typeof sizeBytes !== 'number' ||
       !Number.isSafeInteger(sizeBytes) ||
       sizeBytes <= 0 ||
