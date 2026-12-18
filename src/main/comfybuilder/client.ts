@@ -145,9 +145,7 @@ export class ComfyBuilderClient {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   }
 
-  async modelLookups(
-    signal: AbortSignal
-  ): Promise<
+  async modelLookups(signal: AbortSignal): Promise<
     LookupJobs & {
       saveDraft(snapshot: SnapshotUploadEnvelope, models: DraftModel[]): Promise<BuildDraft>
     }
@@ -426,10 +424,6 @@ export class ComfyBuilderClient {
 
   private async get<T>(path: string, token?: string): Promise<T> {
     return this.request<T>('GET', path, undefined, token)
-  }
-
-  private async post<T>(path: string, payload: unknown, token?: string): Promise<T> {
-    return this.request<T>('POST', path, payload, token)
   }
 
   private async accessToken(): Promise<string> {
