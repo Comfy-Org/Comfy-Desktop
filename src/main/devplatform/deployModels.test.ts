@@ -1,0 +1,380 @@
+import { createHash } from 'node:crypto'
+import { describe, expect, it, vi } from 'vitest'
+import { deployModels, modelPickerOptions } from './deployModels'
+
+const inventory = Array.from({ length: 70 }, (_, index) => ({
+  id: String(index),
+  folder: 'loras',
+  name: 'nested/model-' + index + '.safetensors',
+  size: 3
+}))
+
+type Jobs = Parameters<typeof deployModels>[2]
+
+function setup() {
+  const controller = new AbortController()
+  const jobs = {
+    matchNames: vi.fn<Jobs['matchNames']>(async () => []),
+    knownSha256: vi.fn<(id: string) => string | undefined>(() => undefined),
+    read: vi.fn(async function* (id: string) {
+      yield Uint8Array.of(Number(id), 1, 2)
+    }),
+    matchHashes: vi.fn(async () => [] as { id: string; sourceUri: string }[]),
+    progress: vi.fn(),
+    approve: vi.fn<Parameters<typeof deployModels>[2]['approve']>(async () => ({
+      action: 'cancel'
+    })),
+    createBlob: vi.fn(async () => ({ blobId: 'saved', deduplicated: true, uploadUrl: '' })),
+    upload: vi.fn(async () => {}),
+    search: vi.fn<Jobs['search']>(async () => {})
+  }
+  const run = (ids: string[]) =>
+    deployModels(inventory, { ids, allowCivitAI: false }, jobs, controller.signal)
+  return { controller, jobs, run }
+}
+
+describe('local model deployment', () => {
+  it('marks incompatible files before lookup and rejects a forced selection', async () => {
+    const { jobs, controller } = setup()
+    const files = [
+      inventory[0]!,
+      ...['bad name.safetensors', 'a'.repeat(201), 'aux/one.safetensors'].map((name, index) => ({
+        ...inventory[index + 1]!,
+        name
+      }))
+    ]
+    expect(modelPickerOptions(files).map((item) => item.unsupported)).toEqual([
+      false,
+      true,
+      true,
+      true
+    ])
+    await expect(
+      deployModels(files, { ids: ['1'], allowCivitAI: false }, jobs, controller.signal)
+    ).rejects.toThrow('Unsupported')
+    expect(jobs.matchNames).not.toHaveBeenCalled()
+  })
+
+  it('rejects excess choices and duplicate destinations before sending a filename', async () => {
+    const { jobs, controller } = setup()
+    const selection = { ids: ['0', '1'], allowCivitAI: false }
+    await expect(
+      deployModels(inventory, selection, { ...jobs, maxModels: 1 }, controller.signal)
+    ).rejects.toThrow('Too many')
+    await expect(
+      deployModels(
+        [inventory[0]!, { ...inventory[0]!, id: '1' }],
+        selection,
+        jobs,
+        controller.signal
+      )
+    ).rejects.toThrow('same destination')
+    expect(jobs.matchNames).not.toHaveBeenCalled()
+    expect(jobs.read).not.toHaveBeenCalled()
+  })
+
+  it('reads only selected name misses and requests approval only for hash misses', async () => {
+    const { jobs, run } = setup()
+    jobs.knownSha256.mockImplementation((id) => (id === '0' ? 'a'.repeat(64) : undefined))
+    jobs.matchNames.mockResolvedValue([
+      { id: '0', sourceUri: 'https://example.invalid/a', sha256: 'a'.repeat(64), sizeBytes: 3 }
+    ])
+    jobs.matchHashes.mockResolvedValue([{ id: '1', sourceUri: 'https://example.invalid/b' }])
+    expect(await run(['0', '1', '2'])).toBeNull()
+    expect(jobs.read.mock.calls.map(([id]) => id)).toEqual(['1', '2'])
+    expect(jobs.matchHashes).toHaveBeenCalledWith(
+      [1, 2].map((index) => ({
+        ...inventory[index],
+        name: 'model-' + index + '.safetensors',
+        sha256: expect.stringMatching(/^[a-f0-9]{64}$/)
+      })),
+      false
+    )
+    expect(jobs.approve).toHaveBeenCalledWith([inventory[2]], {
+      attemptedNames: [],
+      remaining: 12,
+      beforeUpload: 'idle'
+    })
+    expect(jobs.createBlob).not.toHaveBeenCalled()
+    expect(jobs.search).not.toHaveBeenCalled()
+  })
+
+  it('keeps a verified name match local and strips nested paths from requests', async () => {
+    const { jobs, run } = setup()
+    const sha256 = createHash('sha256')
+      .update(Uint8Array.of(0, 1, 2))
+      .digest('hex')
+    jobs.matchNames.mockResolvedValue([
+      { id: '0', sourceUri: 'https://example.invalid/exact', sha256, sizeBytes: 3 }
+    ])
+    const result = await run(['0'])
+    expect(jobs.matchNames).toHaveBeenCalledWith([{ id: '0', name: 'model-0.safetensors' }])
+    expect(result?.matches).toEqual([
+      { id: '0', sourceUri: 'https://example.invalid/exact', sha256 }
+    ])
+    expect(result?.resolvedModels).toEqual([
+      {
+        type: 'loras/nested',
+        filename: 'model-0.safetensors',
+        sourceUri: 'https://example.invalid/exact',
+        sha256
+      }
+    ])
+    expect(jobs.matchHashes).not.toHaveBeenCalled()
+    expect(jobs.approve).not.toHaveBeenCalled()
+  })
+
+  it('keeps a same-name candidate unresolved if the size or fingerprint differs', async () => {
+    const { jobs, run } = setup()
+    const sha256 = createHash('sha256')
+      .update(Uint8Array.of(0, 1, 2))
+      .digest('hex')
+    jobs.matchNames.mockResolvedValue([
+      { id: '0', sourceUri: 'https://example.invalid/size', sha256, sizeBytes: 4 },
+      { id: '1', sourceUri: 'https://example.invalid/digest', sha256, sizeBytes: 3 }
+    ])
+    await run(['0', '1'])
+    expect(jobs.approve).toHaveBeenCalledWith(inventory.slice(0, 2), expect.anything())
+    expect(jobs.createBlob).not.toHaveBeenCalled()
+  })
+
+  it('reuses the approved file and uploads only the other approved file before searching', async () => {
+    const { jobs, run } = setup()
+    jobs.approve.mockResolvedValue({
+      action: 'continue',
+      uploadIds: ['0', '1'],
+      searchRemaining: true
+    })
+    jobs.createBlob
+      .mockResolvedValueOnce({ blobId: 'saved', deduplicated: true, uploadUrl: '' })
+      .mockResolvedValueOnce({
+        blobId: 'new',
+        deduplicated: false,
+        uploadUrl: 'https://example.invalid/upload'
+      })
+
+    const result = await run(inventory.map((file) => file.id))
+    expect(jobs.matchNames).toHaveBeenCalledTimes(3)
+    expect(jobs.matchHashes).toHaveBeenCalledTimes(3)
+    expect(jobs.createBlob).toHaveBeenCalledTimes(2)
+    expect(jobs.createBlob).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filename: 'model-0.safetensors',
+        reuse: true,
+        sizeBytes: 3,
+        kind: 'model'
+      })
+    )
+    expect(jobs.upload).toHaveBeenCalledOnce()
+    expect(result?.uploaded).toEqual([
+      { id: '0', blobId: 'saved' },
+      { id: '1', blobId: 'new' }
+    ])
+    expect(jobs.search).toHaveBeenCalledAfter(jobs.upload)
+    expect(jobs.search).toHaveBeenCalledExactlyOnceWith(
+      inventory.slice(2, 14).map((file) => file.name.slice(7)),
+      expect.any(AbortSignal)
+    )
+    expect(result?.leftOut).toHaveLength(68)
+  })
+
+  it('does nothing on an empty selection and rejects an unselected upload', async () => {
+    const { jobs, run } = setup()
+    await run([])
+    expect(jobs.matchNames).not.toHaveBeenCalled()
+    jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: ['1'], searchRemaining: true })
+    await expect(run(['0'])).rejects.toThrow('selection changed')
+    expect(jobs.createBlob).not.toHaveBeenCalled()
+    expect(jobs.search).not.toHaveBeenCalled()
+  })
+
+  it('does not search or upload if both choices are declined', async () => {
+    const { jobs, run } = setup()
+    jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: [], searchRemaining: false })
+    const result = await run(['0'])
+    expect(result?.leftOut).toEqual(['0'])
+    expect(jobs.createBlob).not.toHaveBeenCalled()
+    expect(jobs.search).not.toHaveBeenCalled()
+  })
+
+  it('does not turn a failed upload into consent for an online search', async () => {
+    const { jobs, run } = setup()
+    jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: ['0'], searchRemaining: true })
+    jobs.createBlob.mockRejectedValue(new Error('Offline'))
+    await expect(run(['0', '1'])).rejects.toThrow('Offline')
+    expect(jobs.search).not.toHaveBeenCalled()
+  })
+
+  it('stops on cancellation during approval', async () => {
+    const { jobs, run, controller } = setup()
+    jobs.approve.mockImplementation(async () => {
+      controller.abort()
+      return { action: 'continue', uploadIds: ['0'], searchRemaining: true }
+    })
+    await expect(run(['0', '1'])).rejects.toMatchObject({ name: 'AbortError' })
+    expect(jobs.createBlob).not.toHaveBeenCalled()
+    expect(jobs.search).not.toHaveBeenCalled()
+  })
+})
+
+function setupSearch(sizes: number[]) {
+  const { controller, jobs } = setup()
+  const skip = new AbortController()
+  const files = sizes.map((size, index) => ({
+    id: String(index),
+    folder: 'loras',
+    name: 'local/file-' + index,
+    size
+  }))
+  jobs.read.mockImplementation(async function* (id) {
+    yield new Uint8Array(files[Number(id)]!.size).fill(Number(id))
+  })
+  const run = (searchLarge = true) =>
+    deployModels(
+      files,
+      { ids: files.map((file) => file.id), allowCivitAI: false, searchLarge },
+      { ...jobs, largeModelBytes: 5, skipSearch: skip.signal },
+      controller.signal
+    )
+  return { controller, jobs, files, run, skip }
+}
+
+describe('search before uploading large models', () => {
+  it('searches the largest misses first, then checks the local hashes before offering uploads', async () => {
+    const { jobs, run, files } = setupSearch([5, 4, 7, 9, 12])
+    const known = { id: '4', sourceUri: 'https://example.invalid/known' }
+    const found = { id: '2', sourceUri: 'https://example.invalid/exact' }
+    jobs.matchNames.mockResolvedValue([
+      {
+        ...known,
+        sha256: createHash('sha256').update(new Uint8Array(12).fill(4)).digest('hex'),
+        sizeBytes: 12
+      }
+    ])
+    jobs.matchHashes
+      .mockResolvedValueOnce([{ id: '3', sourceUri: 'https://example.invalid/hash' }])
+      .mockResolvedValueOnce([found])
+    jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: ['0'], searchRemaining: true })
+    const result = await run()
+    expect(jobs.search).toHaveBeenNthCalledWith(1, ['file-2', 'file-0'], expect.any(AbortSignal))
+    expect(jobs.matchHashes).toHaveBeenNthCalledWith(
+      2,
+      [expect.objectContaining({ id: '0' }), expect.objectContaining({ id: '2' })],
+      false
+    )
+    expect(jobs.approve).toHaveBeenCalledWith([files[0], files[1]], {
+      attemptedNames: ['file-2', 'file-0'],
+      remaining: 10,
+      beforeUpload: 'finished'
+    })
+    expect(jobs.search.mock.invocationCallOrder[0]).toBeLessThan(
+      jobs.approve.mock.invocationCallOrder[0]!
+    )
+    expect(jobs.search).toHaveBeenNthCalledWith(2, ['file-1'], expect.any(AbortSignal))
+    expect(result?.matches).toContainEqual(expect.objectContaining(found))
+    expect(result?.leftOut).toEqual(['1'])
+    expect(result?.uploaded).toEqual([{ id: '0', blobId: 'saved' }])
+  })
+
+  it('keeps names private without consent and leaves small files for upload', async () => {
+    const { jobs, run } = setupSearch([5])
+    await run(false)
+    expect(jobs.search).not.toHaveBeenCalled()
+    const small = setupSearch([4])
+    await small.run()
+    expect(small.jobs.search).not.toHaveBeenCalled()
+  })
+
+  it('deduplicates filenames and shares the twelve-name cap across both searches', async () => {
+    const { jobs, files, run } = setupSearch([5, 6, 7, ...Array<number>(15).fill(4)])
+    files[1]!.name = 'other/file-0'
+    jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: [], searchRemaining: true })
+    await run()
+    const names = jobs.search.mock.calls.flatMap(([batch]) => batch)
+    expect(names).toEqual(['file-2', 'file-0', ...files.slice(3, 13).map((f) => f.name.slice(6))])
+  })
+
+  it('keeps a same-name file in the prompt when only the other copy matches', async () => {
+    const { jobs, files, run } = setupSearch([8, 8])
+    files[1]!.name = 'private\\file-0'
+    jobs.matchHashes
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: '1', sourceUri: 'https://example.invalid/second' }])
+    await run()
+    expect(jobs.search).toHaveBeenCalledExactlyOnceWith(['file-0'], expect.any(AbortSignal))
+    expect(jobs.approve).toHaveBeenCalledWith([files[0]], {
+      attemptedNames: ['file-0'],
+      remaining: 11,
+      beforeUpload: 'finished'
+    })
+  })
+
+  it('keeps an approved workspace copy when the remaining search fails', async () => {
+    const { jobs, run } = setupSearch([3, 4])
+    jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: ['0'], searchRemaining: true })
+    jobs.search.mockRejectedValue(new Error('Offline'))
+    expect(await run()).toMatchObject({
+      uploaded: [{ id: '0', blobId: 'saved' }],
+      leftOut: ['1'],
+      search: 'failed'
+    })
+  })
+
+  it('uses no more than twelve early searches and never repeats a miss', async () => {
+    const { jobs, run } = setupSearch(Array<number>(14).fill(5))
+    jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: [], searchRemaining: true })
+    await run()
+    expect(jobs.search).toHaveBeenCalledOnce()
+    expect(jobs.search.mock.calls[0]?.[0]).toHaveLength(12)
+  })
+
+  it('bypasses the upload prompt only when the new source matches the fingerprint', async () => {
+    const { jobs, run } = setupSearch([5])
+    jobs.matchHashes
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: '0', sourceUri: 'https://example.invalid/verified' }])
+    const result = await run()
+    expect(result?.matches).toHaveLength(1)
+    expect(jobs.approve).not.toHaveBeenCalled()
+    expect(jobs.createBlob).not.toHaveBeenCalled()
+  })
+
+  it('skips a pending search without approving a transfer or accepting late results', async () => {
+    const { jobs, run, skip, files } = setupSearch([5])
+    const pending = Promise.withResolvers<void>()
+    jobs.search.mockImplementation(async () => {
+      skip.abort()
+      await pending.promise
+    })
+    await run()
+    expect(jobs.search.mock.calls[0]?.[1].aborted).toBe(true)
+    expect(jobs.approve).toHaveBeenCalledWith(files, {
+      attemptedNames: ['file-0'],
+      remaining: 11,
+      beforeUpload: 'skipped'
+    })
+    pending.resolve()
+    await pending.promise
+    expect(jobs.matchHashes).toHaveBeenCalledOnce()
+    expect(jobs.createBlob).not.toHaveBeenCalled()
+  })
+
+  it('keeps the upload optional if the search fails', async () => {
+    const { jobs, run, files } = setupSearch([5])
+    jobs.search.mockRejectedValue(new Error('Offline'))
+    await run()
+    expect(jobs.approve).toHaveBeenCalledWith(
+      files,
+      expect.objectContaining({ beforeUpload: 'failed' })
+    )
+    expect(jobs.createBlob).not.toHaveBeenCalled()
+  })
+
+  it('cancels the whole flow when the parent stops during search', async () => {
+    const { jobs, run, controller } = setupSearch([5])
+    jobs.search.mockImplementation(async () => controller.abort())
+    await expect(run()).rejects.toMatchObject({ name: 'AbortError' })
+    expect(jobs.approve).not.toHaveBeenCalled()
+    expect(jobs.createBlob).not.toHaveBeenCalled()
+  })
+})
