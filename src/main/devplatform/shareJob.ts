@@ -1,0 +1,194 @@
+import { randomUUID } from 'node:crypto'
+import type {
+  LocalShareJob,
+  LocalShareRequest,
+  LocalShareStep
+} from '@comfyorg/desktop-host-contract/src/types/localSharing'
+import type { ComfyBuilderClient } from '../comfybuilder/client'
+import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
+import type { inspectShare } from './buildContents'
+import { shareChecks } from './shareChecks'
+import { prepareLocalShare } from './shareSelection'
+import { stagingModelUpload } from './shareUpload'
+import { shareUploadReview } from './shareUploadReview'
+
+export type ShareScan = Awaited<ReturnType<typeof inspectShare>>
+
+function step(id: 'build' | 'upload', done: number, total: number): LocalShareStep {
+  return {
+    id,
+    done,
+    total,
+    state: done === total ? 'done' : 'running',
+    progress: total ? done / total : 1,
+    lines: []
+  }
+}
+
+export function localShareJob(
+  request: LocalShareRequest,
+  scan: ShareScan,
+  workspaceId: string,
+  current: () => Promise<void>,
+  changed: () => void
+) {
+  const { installationId, removedModels, removedNodes } = request
+  const { contents, read, checkFile } = scan
+  const nodes = contents.nodes.filter((n) => !removedNodes.includes(n.name))
+  const models = contents.models.filter((m) => !removedModels.includes(m.name))
+  const checks = shareChecks(nodes.length, models.length)
+  const stop = new AbortController()
+  const skip = new AbortController()
+  const { signal } = stop
+  let state: LocalShareJob = {
+    id: randomUUID(),
+    installationId,
+    name: request.name.trim(),
+    createdAt: new Date().toISOString(),
+    sizeBytes: [...nodes, ...models].reduce(
+      (size, item) => size + item.sizeBytes,
+      contents.baseSizeBytes
+    ),
+    phase: 'find',
+    steps: checks.steps(),
+    missingModels: [],
+    searchingOnline: false,
+    uploadsMissingModels: false,
+    buildId: null
+  }
+  function update(patch: Partial<LocalShareJob>) {
+    signal.throwIfAborted()
+    state = { ...state, ...patch }
+    changed()
+  }
+  const review = shareUploadReview(signal, (missingModels) => {
+    update({ phase: 'ask', steps: checks.steps(true), missingModels, searchingOnline: false })
+  })
+  async function guard() {
+    signal.throwIfAborted()
+    await current()
+    signal.throwIfAborted()
+  }
+  async function run(
+    client: Pick<ComfyBuilderClient, 'modelLookups'>,
+    capture: () => Promise<SnapshotUploadEnvelope>
+  ) {
+    try {
+      await guard()
+      const lookup = await client.modelLookups(signal)
+      await guard()
+      const snapshot = await capture()
+      await guard()
+      let total = 0
+      let completed = 0
+      let lastProgress = 0
+      const result = await prepareLocalShare(
+        { installationId, contents },
+        snapshot,
+        {
+          ...request,
+          kind: 'share',
+          targetOs: ['windows'],
+          runsOnCloud: false
+        },
+        {
+          ...lookup,
+          read,
+          checkFile,
+          skipSearch: skip.signal,
+          onNode: async (name, type) => update({ steps: checks.node(name, type) }),
+          onCheck: async (check) => update({ steps: checks.model(check) }),
+          matchNames: async (files) => {
+            await guard()
+            update({ steps: checks.begin('catalog') })
+            return lookup.matchNames(files)
+          },
+          matchHashes: async (files) => {
+            await guard()
+            if (!state.searchingOnline) update({ steps: checks.begin('fingerprint') })
+            return lookup.matchHashes(files)
+          },
+          search: async (names, searchSignal) => {
+            await guard()
+            searchSignal.throwIfAborted()
+            update({ steps: checks.online(names), searchingOnline: true })
+            try {
+              await lookup.search(names, searchSignal)
+            } finally {
+              if (!signal.aborted && state.phase === 'find') update({ searchingOnline: false })
+            }
+          },
+          approve: async (files, budget) => {
+            await guard()
+            const decision = await review.approve(files, budget)
+            await guard()
+            if (decision.action === 'continue') {
+              total = files.reduce(
+                (sum, f) => sum + (decision.uploadIds.includes(f.id) ? f.size : 0),
+                0
+              )
+              update({ phase: 'after', uploadsMissingModels: total > 0, missingModels: [] })
+            }
+            return decision
+          },
+          progress: (_id, stage, done, size) => {
+            if (stage !== 'upload') return
+            if (done === size || Date.now() - lastProgress >= 150) {
+              lastProgress = Date.now()
+              update({ steps: [...checks.steps(true), step('upload', completed + done, total)] })
+            }
+            if (done === size) completed += size
+          },
+          createBlob: async (input) => {
+            await guard()
+            return lookup.createBlob(input)
+          },
+          upload: async (...args) => {
+            await guard()
+            return stagingModelUpload(workspaceId, read)(...args)
+          },
+          saveDraft: async (envelope, selected) => {
+            await guard()
+            update({
+              phase: 'after',
+              searchingOnline: false,
+              steps: [
+                ...checks.steps(true),
+                ...(total ? [step('upload', total, total)] : []),
+                step('build', 0, 1)
+              ]
+            })
+            return lookup.saveDraft(envelope, selected)
+          }
+        },
+        signal
+      )
+      if (!result || result.draft.workspaceId !== workspaceId || !result.draft.buildId)
+        throw new Error('No draft.')
+      update({
+        phase: 'done',
+        buildId: result.draft.buildId,
+        steps: state.steps.map((s) => (s.id === 'build' ? step('build', 1, 1) : s))
+      })
+    } catch {
+      if (!signal.aborted)
+        update({
+          phase: 'failed',
+          missingModels: [],
+          searchingOnline: false,
+          steps: state.steps.map((s) => (s.state === 'running' ? { ...s, state: 'failed' } : s))
+        })
+    }
+  }
+  return {
+    state: () => state,
+    run,
+    approve: review.approveUpload,
+    skipSearch() {
+      if (!state.searchingOnline) throw new Error('No search in progress.')
+      skip.abort()
+      update({ searchingOnline: false })
+    },
+    cancel: () => stop.abort()
+  }
+}

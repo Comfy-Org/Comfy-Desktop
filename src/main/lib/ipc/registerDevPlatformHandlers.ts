@@ -56,7 +56,8 @@ import {
 } from './shared'
 import { allocateInstallIdentity } from './installIdentity'
 import * as settings from '../../settings'
-import { inspectLocalBuild } from '../../devplatform/buildContents'
+import { registerLocalSharing } from './registerLocalSharing'
+import { inspectShare } from '../../devplatform/buildContents'
 import { listInstallModels } from '../installModelList'
 import { COMFYBUILDER_INSTALL_DEFAULTS } from '../../sources/comfybuilder/constants'
 import type { InstallationRecord } from '../../installations'
@@ -331,6 +332,7 @@ export function registerDevPlatformHandlers(): void {
   )
 
   if (typeof __DESKTOP_BUILD_SHARING__ !== 'undefined' && __DESKTOP_BUILD_SHARING__) {
+    const sharing = registerLocalSharing()
     ipcMain.handle(
       DEVPLATFORM_CHANNELS.getBuildContents,
       async (event, installationId: unknown) => {
@@ -361,27 +363,30 @@ export function registerDevPlatformHandlers(): void {
         const inst = await load()
         const dirs =
           (settings.get('modelsDirs') as string[] | undefined) ?? settings.defaults.modelsDirs
-        let contents
+        const panel = sharing(event)
+        if ((await destinationWorkspaceId(inst, session.status())) !== workspaceId)
+          throw new Error('Switch to the installation workspace.')
+        let scan
         try {
-          contents = await inspectLocalBuild(
-            inst,
-            dirs,
-            sourceMap[inst.sourceId]!.getLaunchCommand(inst)
-          )
+          scan = await inspectShare(inst, dirs, sourceMap[inst.sourceId]!.getLaunchCommand(inst))
         } catch {
           throw new Error('Could not read the local build.')
         }
-        const current = await load()
-        if (
-          current.installPath !== inst.installPath ||
-          current.sourceId !== inst.sourceId ||
-          current.workspaceId !== inst.workspaceId ||
-          current.launchArgs !== inst.launchArgs ||
-          !isPanelSender(event.sender) ||
-          event.senderFrame !== event.sender.mainFrame
-        )
-          throw new Error('Local build changed.')
-        return contents
+        const currentInstall = async () => {
+          const current = await load()
+          if (
+            current.installPath !== inst.installPath ||
+            current.sourceId !== inst.sourceId ||
+            current.workspaceId !== inst.workspaceId ||
+            current.launchArgs !== inst.launchArgs ||
+            !isPanelSender(event.sender) ||
+            event.senderFrame !== event.sender.mainFrame
+          )
+            throw new Error('Local build changed.')
+        }
+        await currentInstall()
+        if (!panel.active()) throw new Error('Local build changed.')
+        return { ...scan.contents, reviewId: panel.remember(inst, scan, currentInstall) }
       }
     )
   }

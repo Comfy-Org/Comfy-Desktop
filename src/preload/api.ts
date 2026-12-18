@@ -384,6 +384,19 @@ export function buildElectronApi(): ElectronApi {
       openAgentApp: (app, prompt) => ipcRenderer.invoke('comfybuilder:openAgentApp', app, prompt),
       ...(typeof __DESKTOP_BUILD_SHARING__ !== 'undefined' && __DESKTOP_BUILD_SHARING__
         ? {
+            localSharing: {
+              options: () => ipcRenderer.invoke('comfybuilder:shareOptions'),
+              list: () => ipcRenderer.invoke('comfybuilder:shareList'),
+              start: (request) => ipcRenderer.invoke('comfybuilder:shareStart', request),
+              approve: (id, names) => ipcRenderer.invoke('comfybuilder:shareApprove', id, names),
+              skipSearch: (id) => ipcRenderer.invoke('comfybuilder:shareSkipSearch', id),
+              cancel: (id) => ipcRenderer.invoke('comfybuilder:shareCancel', id),
+              onChange: (callback) => {
+                const handler = () => callback()
+                ipcRenderer.on('comfybuilder:shareChanged', handler)
+                return () => ipcRenderer.removeListener('comfybuilder:shareChanged', handler)
+              }
+            },
             getBuildContents: (installationId: string | null) =>
               ipcRenderer.invoke('comfybuilder:getBuildContents', installationId)
           }

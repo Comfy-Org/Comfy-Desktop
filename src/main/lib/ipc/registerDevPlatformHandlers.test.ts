@@ -70,7 +70,7 @@ vi.mock('../../cloud/deploymentSignIn', () => ({
 }))
 
 vi.mock('../cloudAuthEvents', () => ({
-  cloudAuthEvents: { emit: mocks.cloudAuthChanged }
+  cloudAuthEvents: { emit: mocks.cloudAuthChanged, on: vi.fn(), off: vi.fn() }
 }))
 
 vi.mock('./registerCreditBalanceHandlers', () => ({
@@ -163,7 +163,10 @@ vi.mock(import('../telemetry'), async (importOriginal) => ({
   emit: mocks.emitTelemetry
 }))
 
-vi.mock('../../devplatform/buildContents', () => ({ inspectLocalBuild: mocks.inspectLocalBuild }))
+vi.mock('../../devplatform/buildContents', () => ({
+  inspectShare: async (...args: unknown[]) => ({ contents: await mocks.inspectLocalBuild(...args) })
+}))
+vi.mock('../snapshots/store', () => ({ captureState: vi.fn() }))
 
 vi.mock('../installModelList', () => ({
   listInstallModels: mocks.listInstallModels
@@ -209,7 +212,13 @@ function registerHostWithPanel(key: number, opts: { destroyed?: boolean; none?: 
 
 function panelEvent(key = 1) {
   const mainFrame = {}
-  const webContents = { isDestroyed: () => false, send: vi.fn(), mainFrame }
+  const webContents = {
+    isDestroyed: () => false,
+    send: vi.fn(),
+    mainFrame,
+    once: vi.fn(),
+    removeListener: vi.fn()
+  }
   comfyWindows.set(key, {
     panelView: { webContents },
     comfyView: hostedView()
@@ -795,6 +804,9 @@ describe('registerDevPlatformHandlers', () => {
       expect(mocks.handle.mock.calls.map(([channel]) => channel)).not.toContain(
         'comfybuilder:getBuildContents'
       )
+      expect(
+        mocks.handle.mock.calls.filter(([name]) => String(name).startsWith('comfybuilder:share'))
+      ).toEqual([])
       expect(handler('comfybuilder:listWorkspaces')).toBeDefined()
     } finally {
       vi.unstubAllEnvs()
@@ -812,10 +824,22 @@ describe('registerDevPlatformHandlers', () => {
 
     const channel = 'comfybuilder:getBuildContents'
 
+    it('rejects job commands from subframes, signed-out panels and stale reviews', async () => {
+      const event = panelEvent()
+      const start = handler('comfybuilder:shareStart')
+      expect(() => start({ ...event, senderFrame: {} }, {})).toThrow('Invalid sharing request.')
+      expect(() => start(event, { reviewId: 'missing' })).toThrow('Review the local build again.')
+      mocks.status.mockReturnValue({ signedIn: false })
+      expect(() => handler('comfybuilder:shareList')(event)).toThrow('Invalid sharing request.')
+    })
+
     it('reads by installation id without saving or sending a snapshot', async () => {
       const contents = { nodes: [], models: [], baseSizeBytes: 20, comfyuiVersion: 'v1' }
       mocks.inspectLocalBuild.mockResolvedValueOnce(contents)
-      await expect(handler(channel)(panelEvent(), 'local-1')).resolves.toEqual(contents)
+      await expect(handler(channel)(panelEvent(), 'local-1')).resolves.toEqual({
+        ...contents,
+        reviewId: expect.any(String)
+      })
       expect(mocks.inspectLocalBuild).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'local-1' }),
         ['/shared/models'],

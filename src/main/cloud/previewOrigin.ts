@@ -1,3 +1,4 @@
+const STAGING_CLOUD_ORIGIN = 'https://stagingcloud.comfy.org'
 const STAGING_PLATFORM_API_ORIGIN = 'https://stagingplatformapi.comfy.org'
 const STAGING_PLATFORM_WEB_ORIGIN = 'https://stagingplatform.comfy.org'
 
@@ -5,8 +6,11 @@ const CLOUD_PREVIEW_ORIGIN = /^https:\/\/(?:fe-)?pr-[1-9]\d*\.testenvs\.comfy\.o
 
 export function stagingCloudPreviewOrigin(mode: string, origin: string | undefined): string | null {
   if (mode !== 'staging-preview') return null
+  if (origin === STAGING_CLOUD_ORIGIN) return origin
   if (!origin || !CLOUD_PREVIEW_ORIGIN.test(origin) || URL.parse(origin)?.origin !== origin) {
-    throw new Error('COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN must be a Cloud PR preview HTTPS origin')
+    throw new Error(
+      'COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN must be a Cloud PR preview HTTPS origin or the staging Cloud origin'
+    )
   }
   return origin
 }
@@ -16,7 +20,10 @@ export function stagingPreviewPlatformApiOrigin(
   origin: string | undefined
 ): string | null {
   if (!previewOrigin) return null
-  if (origin !== STAGING_PLATFORM_API_ORIGIN && origin !== previewOrigin) {
+  if (
+    origin !== STAGING_PLATFORM_API_ORIGIN &&
+    (previewOrigin === STAGING_CLOUD_ORIGIN || origin !== previewOrigin)
+  ) {
     throw new Error(
       'COMFY_DESKTOP_STAGING_PREVIEW_PLATFORM_API_ORIGIN must be the staging Platform API or the pinned Cloud preview HTTPS origin'
     )
@@ -30,6 +37,7 @@ export function stagingPreviewPlatformWebOrigin(
 ): string | null {
   if (!apiOrigin) return null
   if (apiOrigin === STAGING_PLATFORM_API_ORIGIN) {
+    if (origin === STAGING_CLOUD_ORIGIN) return origin
     if (!origin || origin === STAGING_PLATFORM_WEB_ORIGIN) return STAGING_PLATFORM_WEB_ORIGIN
   } else if (origin === apiOrigin) {
     return origin

@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest'
 import os from 'node:os'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
+import { localShareJob } from './shareJob'
 import { prepareLocalShare } from './shareSelection'
 
 vi.mock('../lib/paths', () => ({ dataDir: () => os.tmpdir() }))
@@ -139,4 +140,56 @@ it('stops before saving when a file changes during reuse', async () => {
   await expect(run()).rejects.toThrow('file changed')
   expect(jobs.createBlob).toHaveBeenCalledOnce()
   expect(jobs.saveDraft).not.toHaveBeenCalled()
+})
+
+function startSharing() {
+  const { request, preview, jobs, snapshot } = setup()
+  const ready = Promise.withResolvers<void>()
+  const current = vi.fn(async () => {})
+  const job = localShareJob(
+    { ...request, reviewId: 'review' },
+    {
+      contents: preview.contents,
+      inventory: { models: snapshot.models, truncated: false },
+      read: jobs.read,
+      checkFile: jobs.checkFile
+    },
+    'workspace',
+    current,
+    () => {
+      if (job.state().phase === 'ask') ready.resolve()
+    }
+  )
+  const running = job.run(
+    { modelLookups: async () => ({ ...jobs, maxModels: 512, searchAvailable: () => false }) },
+    async () => snapshot
+  )
+  return { jobs, job, current, running, ready: ready.promise }
+}
+
+it('saves the reviewed draft only after approval, reusing the matching workspace upload', async () => {
+  const { jobs, job, running, ready } = startSharing()
+  await ready
+  expect(job.state().missingModels.map((m) => m.name)).toEqual(['loras/one.pt'])
+  expect(jobs.createBlob).not.toHaveBeenCalled()
+  expect(() => job.approve(['vae/one.pt'])).toThrow()
+  job.approve(['loras/one.pt'])
+  await running
+  expect(job.state()).toMatchObject({ phase: 'done', buildId: 'draft' })
+  expect(jobs.createBlob).toHaveBeenCalledOnce()
+  expect(jobs.saveDraft).toHaveBeenCalledOnce()
+})
+
+it.each(['cancel', 'workspace change'])('stops on %s during review', async (action) => {
+  const { jobs, job, running, ready, current } = startSharing()
+  await ready
+  if (action === 'cancel') job.cancel()
+  else {
+    current.mockRejectedValueOnce(new Error('Workspace changed'))
+    job.approve(['loras/one.pt'])
+  }
+  await running
+  expect(jobs.createBlob).not.toHaveBeenCalled()
+  expect(jobs.saveDraft).not.toHaveBeenCalled()
+  expect(() => job.approve([])).toThrow()
 })
