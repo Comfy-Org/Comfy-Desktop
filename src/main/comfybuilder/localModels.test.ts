@@ -50,9 +50,10 @@ it('asks Comfy first, searches approved names and verifies the answer before pro
   const approve = vi.fn()
   const result = await deployModels(
     [{ ...file, name: 'nested/' + filename }],
-    { ids: [file.id], allowCivitAI: false, searchLarge: true },
+    { ids: [file.id], searchLarge: true },
     {
       ...jobs,
+      confirmSearch: async () => true,
       largeModelBytes: 3,
       approve,
       progress: vi.fn(),
@@ -90,7 +91,7 @@ it('rejects wrong bytes and never requests external hash sharing', async () => {
     ...empty,
     results: [{ ...match, sha256: 'b'.repeat(64) }]
   })
-  expect(await jobs.matchHashes([{ ...file, sha256 }], true)).toEqual([])
+  expect(await jobs.matchHashes([{ ...file, sha256 }])).toEqual([])
   expect(requests).toEqual([
     {
       path: '/v1/models/by-hash',
@@ -145,9 +146,10 @@ it('drops a stale search choice if Cloud disables search during matching', async
   const { jobs, controller, requests } = await session(empty, { ...empty, searchAvailable: false })
   const result = await deployModels(
     [file],
-    { ids: [file.id], allowCivitAI: false, searchLarge: true },
+    { ids: [file.id], searchLarge: true },
     {
       ...jobs,
+      confirmSearch: async () => true,
       largeModelBytes: 1,
       read: async function* () {
         yield data

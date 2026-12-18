@@ -14,6 +14,8 @@ type Jobs = Parameters<typeof deployModels>[2]
 function setup() {
   const controller = new AbortController()
   const jobs = {
+    searchAvailable: () => true,
+    confirmSearch: vi.fn<NonNullable<Jobs['confirmSearch']>>(async () => true),
     matchNames: vi.fn<Jobs['matchNames']>(async () => []),
     knownSha256: vi.fn<(id: string) => string | undefined>(() => undefined),
     read: vi.fn(async function* (id: string) {
@@ -28,8 +30,7 @@ function setup() {
     upload: vi.fn(async () => {}),
     search: vi.fn<Jobs['search']>(async () => {})
   }
-  const run = (ids: string[]) =>
-    deployModels(inventory, { ids, allowCivitAI: false }, jobs, controller.signal)
+  const run = (ids: string[]) => deployModels(inventory, { ids }, jobs, controller.signal)
   return { controller, jobs, run }
 }
 
@@ -49,15 +50,15 @@ describe('local model deployment', () => {
       true,
       true
     ])
-    await expect(
-      deployModels(files, { ids: ['1'], allowCivitAI: false }, jobs, controller.signal)
-    ).rejects.toThrow('Unsupported')
+    await expect(deployModels(files, { ids: ['1'] }, jobs, controller.signal)).rejects.toThrow(
+      'Unsupported'
+    )
     expect(jobs.matchNames).not.toHaveBeenCalled()
   })
 
   it('rejects excess choices and duplicate destinations before sending a filename', async () => {
     const { jobs, controller } = setup()
-    const selection = { ids: ['0', '1'], allowCivitAI: false }
+    const selection = { ids: ['0', '1'] }
     await expect(
       deployModels(inventory, selection, { ...jobs, maxModels: 1 }, controller.signal)
     ).rejects.toThrow('Too many')
@@ -87,8 +88,7 @@ describe('local model deployment', () => {
         ...inventory[index],
         name: 'model-' + index + '.safetensors',
         sha256: expect.stringMatching(/^[a-f0-9]{64}$/)
-      })),
-      false
+      }))
     )
     expect(jobs.approve).toHaveBeenCalledWith([inventory[2]], {
       attemptedNames: [],
@@ -232,7 +232,7 @@ function setupSearch(sizes: number[]) {
   const run = (searchLarge = true) =>
     deployModels(
       files,
-      { ids: files.map((file) => file.id), allowCivitAI: false, searchLarge },
+      { ids: files.map((file) => file.id), searchLarge },
       { ...jobs, largeModelBytes: 5, skipSearch: skip.signal },
       controller.signal
     )
@@ -257,11 +257,10 @@ describe('search before uploading large models', () => {
     jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: ['0'], searchRemaining: true })
     const result = await run()
     expect(jobs.search).toHaveBeenNthCalledWith(1, ['file-2', 'file-0'], expect.any(AbortSignal))
-    expect(jobs.matchHashes).toHaveBeenNthCalledWith(
-      2,
-      [expect.objectContaining({ id: '0' }), expect.objectContaining({ id: '2' })],
-      false
-    )
+    expect(jobs.matchHashes).toHaveBeenNthCalledWith(2, [
+      expect.objectContaining({ id: '0' }),
+      expect.objectContaining({ id: '2' })
+    ])
     expect(jobs.approve).toHaveBeenCalledWith([files[0], files[1]], {
       attemptedNames: ['file-2', 'file-0'],
       remaining: 10,
@@ -377,4 +376,29 @@ describe('search before uploading large models', () => {
     expect(jobs.approve).not.toHaveBeenCalled()
     expect(jobs.createBlob).not.toHaveBeenCalled()
   })
+})
+
+it('does not treat a requested search or skipped upload as permission to send names', async () => {
+  const { jobs, run } = setupSearch([8, 4])
+  jobs.confirmSearch.mockResolvedValue(false)
+  jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: [], searchRemaining: true })
+  const result = await run()
+  expect(jobs.confirmSearch.mock.calls).toEqual([
+    ['large', ['file-0']],
+    ['remaining', ['file-0', 'file-1']]
+  ])
+  expect(jobs.search).not.toHaveBeenCalled()
+  expect(jobs.createBlob).not.toHaveBeenCalled()
+  expect(result?.leftOut).toEqual(['0', '1'])
+})
+
+it('charges a failed online search to the same limit and never retries the disclosed names', async () => {
+  const { jobs, run } = setupSearch([8, 7, ...Array<number>(14).fill(2)])
+  jobs.search.mockRejectedValueOnce(new Error('Search failed'))
+  jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: [], searchRemaining: true })
+  await run()
+  expect(jobs.confirmSearch.mock.calls).toEqual([
+    ['large', ['file-0', 'file-1']],
+    ['remaining', Array.from({ length: 10 }, (_, index) => 'file-' + (index + 2))]
+  ])
 })

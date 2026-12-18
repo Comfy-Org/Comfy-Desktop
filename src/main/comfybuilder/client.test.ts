@@ -108,7 +108,7 @@ describe('ComfyBuilderClient', () => {
     const upload = vi.fn()
     const result = await deployModelDraft(
       { ...snapshotExport(), models: inventory },
-      { ids: ['0', '1', '2'], allowCivitAI: false, searchLarge: true },
+      { ids: ['0', '1', '2'], searchLarge: true },
       {
         ...session,
         largeModelBytes: 1,

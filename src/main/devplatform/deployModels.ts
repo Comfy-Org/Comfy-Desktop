@@ -44,12 +44,13 @@ export type DraftModel = { type: string; filename: string } & (
 
 interface ModelJobs {
   searchAvailable?: () => boolean
+  confirmSearch?: (stage: 'large' | 'remaining', names: string[]) => Promise<boolean>
   maxModels?: number
   matchNames: (files: Pick<FileChoice, 'id' | 'name'>[]) => Promise<NameCandidate[]>
   knownSha256?: (id: string) => string | undefined
   read: (id: string, signal: AbortSignal) => AsyncIterable<Uint8Array>
   progress: (id: string, stage: 'hash' | 'upload', done: number, total: number) => void
-  matchHashes: (files: HashedFile[], allowCivitAI: boolean) => Promise<Match[]>
+  matchHashes: (files: HashedFile[]) => Promise<Match[]>
   approve: (files: FileChoice[], budget: SearchBudget) => Promise<Approval>
   largeModelBytes?: number
   skipSearch?: AbortSignal
@@ -218,13 +219,7 @@ async function searchFiles(
   await jobs.search(names, signal)
   signal.throwIfAborted()
   const targets = files.filter((file) => names.includes(basename(file)))
-  await unmatched(
-    targets,
-    64,
-    (batch) => jobs.matchHashes(batch.map(lookupFile), false),
-    matches,
-    signal
-  )
+  await unmatched(targets, 64, (batch) => jobs.matchHashes(batch.map(lookupFile)), matches, signal)
   signal.throwIfAborted()
   const found = new Set(matches.map((match) => match.id))
   return files.filter((file) => !found.has(file.id))
@@ -315,7 +310,7 @@ function draftModels(
 
 export async function deployModels(
   inventory: FileChoice[],
-  choice: { ids: string[]; allowCivitAI: boolean; searchLarge?: boolean },
+  choice: { ids: string[]; searchLarge?: boolean },
   jobs: ModelJobs,
   signal: AbortSignal
 ) {
@@ -329,24 +324,29 @@ export async function deployModels(
   )
   if (destinations.size !== files.length)
     throw new Error('Two models would use the same destination.')
-  const allowCivitAI = choice.allowCivitAI === true
   const matches: VerifiedMatch[] = []
   const hashed = await unresolvedByName(files, jobs, matches, signal)
   const hashMisses = await unmatched(
     hashed,
     64,
-    (batch) => jobs.matchHashes(batch.map(lookupFile), allowCivitAI),
+    (batch) => jobs.matchHashes(batch.map(lookupFile)),
     matches,
     signal
   )
   signal.throwIfAborted()
-  const available = () => jobs.searchAvailable?.() !== false
+  const available = () => jobs.searchAvailable?.() === true
+  async function approvedNames(stage: 'large' | 'remaining', proposed: string[]) {
+    if (!proposed.length || !jobs.confirmSearch) return []
+    const allowed = await jobs.confirmSearch(stage, [...proposed])
+    signal.throwIfAborted()
+    return allowed === true && available() ? proposed : []
+  }
   const minimum = jobs.largeModelBytes ?? LARGE_MODEL_BYTES
   const large =
     available() && choice.searchLarge === true && !jobs.skipSearch?.aborted
       ? hashMisses.filter((file) => file.size >= minimum).sort((a, b) => b.size - a.size)
       : []
-  const names = searchNames(large, new Set())
+  const names = await approvedNames('large', searchNames(large, new Set()))
   const first = await runSearch(hashMisses, names, jobs, matches, signal, jobs.skipSearch)
   const unresolved = first.files
   signal.throwIfAborted()
@@ -375,7 +375,9 @@ export async function deployModels(
   for (const file of accepted) uploaded.push(await uploadApproved(file, jobs, signal))
   const leftOut = unresolved.filter((file) => !accepted.has(file))
   const later =
-    available() && approval.searchRemaining === true ? searchNames(leftOut, new Set(names)) : []
+    available() && approval.searchRemaining === true
+      ? await approvedNames('remaining', searchNames(leftOut, new Set(names)))
+      : []
   const last = await runSearch(leftOut, later, jobs, matches, signal)
   return {
     matches,
