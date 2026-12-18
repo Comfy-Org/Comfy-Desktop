@@ -463,9 +463,14 @@ test('Signed out, See all workflows on Home opens the full catalog, and a workfl
     .poll(() => ctx.panel.allText(HOME_WORKFLOW_TITLES), LONG_WAIT)
     .toEqual([FEATURED_WORKFLOW_TITLE])
 
-  expect(await ctx.panel.click('[data-testid="home-all-workflows"]')).toBe(true)
+  const allWorkflows = '[data-testid="home-all-workflows"]'
   const catalogCard = '[data-testid="workflow-card-catalog-only"]'
-  await ctx.panel.waitForVisible(catalogCard)
+  // The link can be clicked before Home has finished re-rendering after the sign-out, and that
+  // click is lost. Click again until the catalog opens and shows the card.
+  await expect(async () => {
+    if (!(await ctx.panel.exists(catalogCard))) await ctx.panel.click(allWorkflows)
+    await ctx.panel.waitForVisible(catalogCard, { timeout: 3_000 })
+  }).toPass(LONG_WAIT)
   expect(await ctx.panel.click(catalogCard)).toBe(true)
   const dialogTitle = '[role="dialog"] h2'
   await ctx.panel.waitForVisible(dialogTitle)
