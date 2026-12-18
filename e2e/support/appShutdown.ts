@@ -7,6 +7,7 @@ const EXIT_POLL_MS = 100
 export const EXIT_SETTLE_MS = 2_000
 export const MIN_PROCESS_QUERY_MS = 500
 export const LATE_RECOVERY_MS = 2_000
+const WINDOWS_POWERSHELL_QUERY_MS = 5_000
 
 export interface ShutdownTarget {
   launcher: ChildProcess | undefined
@@ -118,7 +119,11 @@ export function processStartTime(
       '-Command',
       `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { $p.StartTime.ToFileTimeUtc() }`
     ],
-    { encoding: 'utf8', timeout: timeoutMs, windowsHide: true }
+    {
+      encoding: 'utf8',
+      timeout: Math.max(timeoutMs, WINDOWS_POWERSHELL_QUERY_MS),
+      windowsHide: true
+    }
   )
   if (result.status !== 0) {
     throw new ProcessLookupError(`[e2e-harness] could not read the start time of process ${pid}`)

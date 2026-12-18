@@ -357,7 +357,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     rendererGuard.stop()
     await shutdown()
     if (!reuseDir) {
-      await rm(homeDir, { recursive: true, force: true })
+      await rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
     }
     const unexpected = rendererGuard.unexpected()
     expect.soft(unexpected, rendererErrorSummary(unexpected)).toEqual([])
