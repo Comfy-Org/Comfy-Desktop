@@ -17,6 +17,11 @@ def api(path):
     return json.loads(run("gh", "api", f"repos/{env['GITHUB_REPOSITORY']}/{path}"))
 
 
+def api_items(path):
+    pages = json.loads(run("gh", "api", "--paginate", "--slurp", f"repos/{env['GITHUB_REPOSITORY']}/{path}"))
+    return [item for page in pages for item in page]
+
+
 def prepared(version, sha):
     path = f".github/desktop-releases/{version}.json"
     if not run("git", "ls-tree", "--name-only", sha, "--", path):
@@ -78,9 +83,7 @@ def release_pr():
     if number:
         pulls = [api(f"pulls/{number}")]
     else:
-        path = f"repos/{env['GITHUB_REPOSITORY']}/commits/{sha}/pulls"
-        pages = json.loads(run("gh", "api", "--paginate", "--slurp", path))
-        pulls = [pr for page in pages for pr in page]
+        pulls = api_items(f"commits/{sha}/pulls")
     matches = [pr["number"] for pr in pulls if pr["merged_at"] and pr["merge_commit_sha"] == sha
                and pr["base"]["ref"] == base]
     if len(matches) != 1:
@@ -174,12 +177,22 @@ def verify_change(parent, commit, package):
         raise ValueError("Only the RC suffix may change")
 
 
-def verify_admin(merger):
-    if not merger or merger["type"] != "User":
-        raise ValueError("A Desktop admin must merge the Stable PR")
-    access = api(f"collaborators/{merger['login']}/permission")
-    if access["permission"] != "admin" or access["user"]["id"] != merger["id"]:
-        raise ValueError("The Stable PR merger must be a Desktop admin")
+def verify_admin_approval(pr):
+    decisions = {}
+    for review in api_items(f"pulls/{pr['number']}/reviews"):
+        user = review["user"]
+        if user and user["type"] == "User" and review["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            decisions[user["id"]] = review
+
+    for review in decisions.values():
+        if (review["state"] != "APPROVED" or review["commit_id"] != pr["head"]["sha"]
+                or not review["submitted_at"] or review["submitted_at"] > pr["merged_at"]):
+            continue
+        reviewer = review["user"]
+        access = api(f"collaborators/{reviewer['login']}/permission")
+        if access["permission"] == "admin" and access["user"]["id"] == reviewer["id"]:
+            return
+    raise ValueError("A Desktop admin must approve the final Stable PR commit before merge")
 
 
 def verify_ci(number, head, branch):
@@ -201,11 +214,11 @@ def verified_version():
     sha = env.get("MERGE_SHA", env["GITHUB_SHA"])
     if not pr["merged"] or pr["merge_commit_sha"] != sha:
         raise ValueError("Expected the merged Stable commit")
-    verify_admin(pr["merged_by"])
     parent = run("git", "rev-parse", sha + "^")
     version, base, branch, package = candidate(parent)
     verify_proposal(pr, base, branch)
     verify_change(parent, sha, package)
+    verify_admin_approval(pr)
     head = pr["head"]["sha"]
     commit = api(f"git/commits/{head}")
     if ([item["sha"] for item in commit["parents"]] != [parent]

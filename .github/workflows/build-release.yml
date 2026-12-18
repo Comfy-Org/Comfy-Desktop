@@ -37,17 +37,21 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - run: python3 scripts/test-stable.py
-      - name: Check repository permission lookup with the workflow token
+      - name: Check review and permission lookups with the workflow token
         if: github.event.pull_request.user.type == 'User'
         env:
           GH_TOKEN: ${{ github.token }}
           LOGIN: ${{ github.event.pull_request.user.login }}
-        run: gh api "repos/$GITHUB_REPOSITORY/collaborators/$LOGIN/permission" | jq -e '.permission != null' >/dev/null
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews" | jq -e 'type == "array"' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/collaborators/$LOGIN/permission" | jq -e '.permission != null' >/dev/null
 
   resolve-pr:
     if: >

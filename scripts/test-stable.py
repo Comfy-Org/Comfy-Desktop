@@ -90,6 +90,8 @@ class ReleaseFixture(unittest.TestCase):
         self.calls = []
 
         def fixture(*args):
+            if args == ("gh", "api", "--paginate", "--slurp", "repos/org/desktop/pulls/42/reviews"):
+                return json.dumps(self.review_pages)
             if args[0] == "gh":
                 self.calls.append(args)
                 return "fixture"
@@ -105,12 +107,16 @@ class ReleaseFixture(unittest.TestCase):
         self.admin = dict(login="owner", type="User", id=123)
         stable.run("git", "commit", "--amend", "-qm", "Stable squash")
         self.sha = stable.run("git", "rev-parse", "HEAD")
-        self.merged = dict(self.pr, state="closed", merged=True, merge_commit_sha=self.sha, merged_by=self.admin)
+        self.merged = dict(self.pr, state="closed", merged=True, merge_commit_sha=self.sha,
+                           merged_at="2026-12-18T01:34:08Z", merged_by=dict(login="writer", type="User", id=456))
+        self.approval = dict(user=self.admin, state="APPROVED", commit_id=head, submitted_at="2026-12-18T01:33:37Z")
+        self.review_pages = [[self.approval]]
         self.commit = dict(parents=[dict(sha=self.base)], tree=dict(sha=stable.run("git", "rev-parse", "HEAD^{tree}")))
         self.ci = dict(head_sha=head, head_branch=self.pr["head"]["ref"], head_repository=self.pr["head"]["repo"],
                        status="completed", conclusion="success", pull_requests=[dict(number=42)])
         self.responses = {
             "pulls/42": self.merged,
+            "collaborators/writer/permission": dict(user=self.merged["merged_by"], permission="write"),
             "collaborators/owner/permission": dict(user=self.admin, permission="admin"),
             f"git/commits/{head}": self.commit,
             f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=1": dict(workflow_runs=[self.ci]),
@@ -173,7 +179,7 @@ class ReleaseFixture(unittest.TestCase):
         with patch.dict(stable.env, MERGE_SHA=self.sha, HEAD_REF=self.pr["head"]["ref"]):
             stable.verify_tag()
 
-    def test_admin_merge_promotes_without_reviews_or_dispatch(self):
+    def test_admin_approval_allows_writer_merge_through_distribution(self):
         with patch.dict(stable.env, GITHUB_ACTOR="unrelated"):
             self.verify()
         self.assertEqual(len(self.calls), 1)
@@ -202,19 +208,45 @@ class ReleaseFixture(unittest.TestCase):
                                        env=env, text=True)
         self.assertEqual(args.strip(), "workflow run build-release.yml --repo org/desktop --ref v1.4.0 --field pr_number=42")
 
-    def test_only_the_actual_human_admin_can_authorize(self):
-        for merger in [None, dict(self.admin, type="Bot"), dict(self.admin, id=456)]:
-            self.merged["merged_by"] = merger
+    def test_admin_merger_cannot_replace_approval_on_the_final_head(self):
+        self.merged["merged_by"] = self.admin
+        for reviews in [[], [dict(self.approval, commit_id=self.base)], [dict(self.approval, state="DISMISSED")],
+                        [dict(self.approval, submitted_at="2026-12-18T01:34:09Z")],
+                        [dict(self.approval, user=None)], [dict(self.approval, user=dict(self.admin, type="Bot"))]]:
+            self.review_pages = [reviews]
+            with self.subTest(reviews=reviews), self.assertRaisesRegex(ValueError, "admin"):
+                self.verify()
+
+    def test_latest_decision_per_reviewer_across_pages(self):
+        for state in ["CHANGES_REQUESTED", "DISMISSED"]:
+            self.review_pages = [[self.approval], [dict(self.approval, state=state)]]
             with self.assertRaisesRegex(ValueError, "admin"):
                 self.verify()
-        self.merged["merged_by"] = self.admin
+        self.review_pages = [[dict(self.approval, state="CHANGES_REQUESTED")],
+                             [self.approval, dict(self.approval, state="COMMENTED"),
+                              dict(self.approval, user=self.merged["merged_by"])]]
+        self.verify()
+
+    def test_only_a_verified_admin_approval_counts(self):
+        access = self.responses["collaborators/owner/permission"]
         for role in ["read", "write", "maintain", None]:
-            self.responses["collaborators/owner/permission"]["permission"] = role
-            with patch.dict(stable.env, GITHUB_ACTOR="owner"), self.assertRaisesRegex(ValueError, "admin"):
+            access["permission"] = role
+            with self.assertRaisesRegex(ValueError, "admin"):
                 self.verify()
+        access.update(permission="admin", user=dict(self.admin, id=456))
+        with self.assertRaisesRegex(ValueError, "admin"):
+            self.verify()
         self.api.side_effect = [self.merged, PermissionError("Lookup denied")]
         with self.assertRaises(PermissionError):
             self.verify()
+
+    def test_release_and_distribution_recheck_approval(self):
+        self.review_pages = [[]]
+        with patch.dict(stable.env, GITHUB_SHA=self.sha, GITHUB_REF_NAME="v1.4.0"), patch.object(stable, "publish") as publish:
+            for check in [stable.verify_release, stable.distribute]:
+                with self.assertRaisesRegex(ValueError, "admin"):
+                    check()
+            publish.assert_not_called()
 
     def test_ci_after_github_drops_the_merged_pr_link(self):
         self.ci["pull_requests"] = []
