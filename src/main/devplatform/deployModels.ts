@@ -67,7 +67,7 @@ interface ModelJobs {
   }) => Promise<{ blobId: string; deduplicated: boolean; uploadUrl?: string }>
   upload: (
     file: HashedFile,
-    url: string,
+    destination: { blobId: string; uploadUrl: string },
     signal: AbortSignal,
     progress: (done: number) => void
   ) => Promise<void>
@@ -210,7 +210,8 @@ async function uploadApproved(file: HashedFile, jobs: ModelJobs, signal: AbortSi
   signal.throwIfAborted()
   if (!blob.blobId) throw new Error('Missing upload ID.')
   if (blob.deduplicated === false && blob.uploadUrl) {
-    await jobs.upload(file, blob.uploadUrl, signal, progress)
+    const { blobId, uploadUrl } = blob
+    await jobs.upload(lookupFile(file), { blobId, uploadUrl }, signal, progress)
   } else if (blob.deduplicated !== true) {
     throw new Error('Missing upload destination.')
   }
