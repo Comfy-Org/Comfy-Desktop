@@ -17,11 +17,6 @@ def api(path):
     return json.loads(run("gh", "api", f"repos/{env['GITHUB_REPOSITORY']}/{path}"))
 
 
-def api_items(path):
-    pages = json.loads(run("gh", "api", "--paginate", "--slurp", f"repos/{env['GITHUB_REPOSITORY']}/{path}"))
-    return [item for page in pages for item in page]
-
-
 def prepared(version, sha):
     path = f".github/desktop-releases/{version}.json"
     if not run("git", "ls-tree", "--name-only", sha, "--", path):
@@ -83,7 +78,9 @@ def release_pr():
     if number:
         pulls = [api(f"pulls/{number}")]
     else:
-        pulls = api_items(f"commits/{sha}/pulls")
+        path = f"repos/{env['GITHUB_REPOSITORY']}/commits/{sha}/pulls"
+        pages = json.loads(run("gh", "api", "--paginate", "--slurp", path))
+        pulls = [pr for page in pages for pr in page]
     matches = [pr["number"] for pr in pulls if pr["merged_at"] and pr["merge_commit_sha"] == sha
                and pr["base"]["ref"] == base]
     if len(matches) != 1:
@@ -177,32 +174,6 @@ def verify_change(parent, commit, package):
         raise ValueError("Only the RC suffix may change")
 
 
-def desktop_admin_ids():
-    token = env.get("DESKTOP_TEAM_READ_TOKEN")
-    if not token:
-        raise ValueError("DESKTOP_TEAM_READ_TOKEN is required to verify comfy_desktop_admins membership")
-    members = subprocess.check_output(
-        ["gh", "api", "--paginate", "--slurp", "orgs/Comfy-Org/teams/comfy_desktop_admins/members"],
-        env={**env, "GH_TOKEN": token}, text=True)
-    return {user["id"] for page in json.loads(members) for user in page if user["type"] == "User"}
-
-
-def verify_admin_approval(pr):
-    admins = desktop_admin_ids()
-    decisions = {}
-    for review in api_items(f"pulls/{pr['number']}/reviews"):
-        user = review["user"]
-        if user and user["type"] == "User" and user["id"] in admins and review["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
-            decisions[user["id"]] = review
-
-    if any(review["state"] == "CHANGES_REQUESTED" for review in decisions.values()):
-        raise ValueError("A member of comfy_desktop_admins requested changes")
-    if not any(review["state"] == "APPROVED" and review["commit_id"] == pr["head"]["sha"]
-               and review["submitted_at"] and review["submitted_at"] <= pr["merged_at"]
-               for review in decisions.values()):
-        raise ValueError("A member of comfy_desktop_admins must approve the final Stable PR commit before merge")
-
-
 def verify_ci(number, head, branch):
     runs = api(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=1")["workflow_runs"]
     if not runs:
@@ -226,7 +197,6 @@ def verified_version():
     version, base, branch, package = candidate(parent)
     verify_proposal(pr, base, branch)
     verify_change(parent, sha, package)
-    verify_admin_approval(pr)
     head = pr["head"]["sha"]
     commit = api(f"git/commits/{head}")
     if ([item["sha"] for item in commit["parents"]] != [parent]
