@@ -9,6 +9,7 @@ interface LocalSelection {
   name: string
   removedNodes: string[]
   removedModels: string[]
+  searchLargeNames?: string[]
   runsOnCloud: boolean
   targetOs: string[]
 }
@@ -38,7 +39,9 @@ export async function prepareLocalShare(
   preview: { installationId: string; contents: LocalBuildContents },
   snapshot: SnapshotUploadEnvelope,
   request: LocalSelection,
-  jobs: Parameters<typeof deployModelDraft>[2],
+  jobs: Omit<Parameters<typeof deployModelDraft>[2], 'confirmSearch'> & {
+    onNode?: (name: string, type: 'git' | 'cnr' | 'file') => Promise<void>
+  },
   signal: AbortSignal
 ) {
   signal.throwIfAborted()
@@ -70,10 +73,39 @@ export async function prepareLocalShare(
   const ids = snapshot.models.flatMap((model, index) =>
     models.has(localModelName(model)) ? [String(index)] : []
   )
+  const customNodes = enabled.filter((node) => nodes.has(node.dirName))
+  for (const node of customNodes) {
+    signal.throwIfAborted()
+    await jobs.onNode?.(node.dirName, node.type)
+  }
+  signal.throwIfAborted()
   const selected = {
     ...snapshot,
     installationName: request.name.trim(),
-    snapshots: [{ ...install, customNodes: enabled.filter((node) => nodes.has(node.dirName)) }]
+    snapshots: [{ ...install, customNodes }]
   }
-  return deployModelDraft(selected, { ids, searchLarge: true }, jobs, signal)
+  const large = new Set(request.searchLargeNames)
+  const remaining = new Set<string>()
+  return deployModelDraft(
+    selected,
+    { ids, searchLarge: large.size > 0 },
+    {
+      ...jobs,
+      async approve(files, budget) {
+        const approval = await jobs.approve(files, budget)
+        if (
+          approval.action === 'continue' &&
+          approval.searchRemaining &&
+          !approval.uploadIds.length
+        )
+          for (const name of approval.searchNames ?? []) remaining.add(name)
+        return approval
+      },
+      async confirmSearch(stage, proposed) {
+        const allowed = stage === 'large' ? large : remaining
+        return proposed.every((name) => allowed.has(name))
+      }
+    },
+    signal
+  )
 }

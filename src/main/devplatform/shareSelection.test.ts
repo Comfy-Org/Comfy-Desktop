@@ -56,6 +56,8 @@ function setup() {
     matchNames: vi.fn(async () => []),
     matchHashes: vi.fn(async () => []),
     progress: vi.fn(),
+    onNode: vi.fn(),
+    onCheck: vi.fn(),
     read: vi.fn(async function* () {
       yield Uint8Array.of(0, 1, 2)
     }),
@@ -75,7 +77,7 @@ function setup() {
   }
   const run = () =>
     prepareLocalShare(preview, snapshot, request, jobs, new AbortController().signal)
-  return { request, snapshot, jobs, run }
+  return { request, snapshot, jobs, run, preview }
 }
 
 it('honors folder-qualified exclusions, saved packages and a share without a Cloud deployment', async () => {
@@ -105,3 +107,45 @@ it('stops before lookup when the installation, reviewed list or size changes', a
   expect(jobs.matchNames).not.toHaveBeenCalled()
   expect(jobs.saveDraft).not.toHaveBeenCalled()
 })
+
+it('shows only enabled, selected packs and verified model outcomes', async () => {
+  const { jobs, run } = setup()
+  await run()
+  expect(jobs.onNode.mock.calls).toEqual([['kept', 'git']])
+  expect(jobs.onCheck.mock.calls).toEqual([
+    [{ pass: 'catalog', name: 'loras/one.pt', result: 'unknown' }],
+    [{ pass: 'fingerprint', name: 'loras/one.pt', result: 'unknown' }]
+  ])
+})
+
+it.each([
+  [[], [], 0],
+  [['other.pt'], [], 0],
+  [['one.pt'], [], 1],
+  [[], ['one.pt'], 1],
+  [['one.pt'], ['one.pt'], 1]
+] as const)(
+  'uses only names allowed for this search and never repeats them',
+  async (early, later, count) => {
+    const { jobs, request, snapshot, preview } = setup()
+    await prepareLocalShare(
+      preview,
+      snapshot,
+      { ...request, searchLargeNames: [...early] },
+      {
+        ...jobs,
+        largeModelBytes: 3,
+        searchAvailable: () => true,
+        approve: async () => ({
+          action: 'continue',
+          uploadIds: [],
+          searchRemaining: true,
+          searchNames: [...later]
+        })
+      },
+      new AbortController().signal
+    )
+    expect(jobs.search).toHaveBeenCalledTimes(count)
+    expect(jobs.createBlob).not.toHaveBeenCalled()
+  }
+)

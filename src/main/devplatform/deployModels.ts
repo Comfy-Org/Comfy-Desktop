@@ -15,7 +15,8 @@ interface HashedFile extends FileChoice {
 }
 
 type Approval =
-  { action: 'cancel' } | { action: 'continue'; uploadIds: string[]; searchRemaining: boolean }
+  | { action: 'cancel' }
+  | { action: 'continue'; uploadIds: string[]; searchRemaining: boolean; searchNames?: string[] }
 
 type SearchState = 'idle' | 'finished' | 'skipped' | 'failed'
 
@@ -42,7 +43,14 @@ export type DraftModel = { type: string; filename: string } & (
   { sourceUri: string; sha256: string } | { blobId: string }
 )
 
+export type ModelCheck = {
+  pass: 'catalog' | 'fingerprint' | 'web'
+  name: string
+  result: 'verified' | 'different' | 'unknown'
+}
+
 interface ModelJobs {
+  onCheck?: (check: ModelCheck) => Promise<void>
   searchAvailable?: () => boolean
   confirmSearch?: (stage: 'large' | 'remaining', names: string[]) => Promise<boolean>
   maxModels?: number
@@ -54,6 +62,7 @@ interface ModelJobs {
   approve: (files: FileChoice[], budget: SearchBudget) => Promise<Approval>
   largeModelBytes?: number
   skipSearch?: AbortSignal
+  skipRemainingSearch?: AbortSignal
   createBlob: (request: {
     kind: 'model'
     filename: string
@@ -104,7 +113,8 @@ async function unmatched<T extends HashedFile>(
   batchSize: number,
   match: (batch: T[]) => Promise<Match[]>,
   matches: VerifiedMatch[],
-  signal: AbortSignal
+  signal: AbortSignal,
+  onCheck?: ModelJobs['onCheck']
 ): Promise<T[]> {
   const remaining: T[] = []
   for (let start = 0; start < files.length; start += batchSize) {
@@ -120,7 +130,16 @@ async function unmatched<T extends HashedFile>(
     )
     const byId = new Map(batch.map((file) => [file.id, file.sha256]))
     for (const answer of answers) matches.push({ ...answer, sha256: byId.get(answer.id)! })
-    remaining.push(...batch.filter((file) => !matched.has(file)))
+    for (const file of batch) {
+      signal.throwIfAborted()
+      const verified = matched.has(file)
+      if (!verified) remaining.push(file)
+      await onCheck?.({
+        pass: 'fingerprint',
+        name: file.folder + '/' + file.name,
+        result: verified ? 'verified' : 'unknown'
+      })
+    }
   }
   return remaining
 }
@@ -161,15 +180,20 @@ async function unresolvedByName(
           ? { ...file, sha256: known.toLowerCase() }
           : await hashFile(file, jobs, signal)
       const candidate = byId.get(file.id)
-      if (
+      const verified =
         candidate?.sourceUri &&
         candidate.sizeBytes === file.size &&
         candidate.sha256?.toLowerCase() === local.sha256
-      ) {
+      if (verified) {
         matches.push({ id: file.id, sourceUri: candidate.sourceUri, sha256: local.sha256 })
       } else {
         remaining.push(local)
       }
+      await jobs.onCheck?.({
+        pass: 'catalog',
+        name: file.folder + '/' + file.name,
+        result: verified ? 'verified' : candidate ? 'different' : 'unknown'
+      })
     }
   }
   return remaining
@@ -198,7 +222,7 @@ async function uploadApproved(file: HashedFile, jobs: ModelJobs, signal: AbortSi
   return { id: file.id, blobId: blob.blobId }
 }
 
-function searchNames(files: FileChoice[], attempted: Set<string>): string[] {
+export function searchNames(files: FileChoice[], attempted: Set<string>): string[] {
   const names = new Set<string>()
   for (const file of files) {
     if (attempted.size + names.size >= SEARCH_LIMIT) break
@@ -235,6 +259,7 @@ async function runSearch(
 ): Promise<{ files: HashedFile[]; state: SearchState }> {
   signal.throwIfAborted()
   if (!names.length) return { files, state: 'idle' }
+  if (skip?.aborted) return { files, state: 'skipped' }
   const searchSignal = skip ? AbortSignal.any([signal, skip]) : signal
   const skipped = Promise.withResolvers<HashedFile[]>()
   const stop = () => skipped.resolve(files)
@@ -331,10 +356,24 @@ export async function deployModels(
     64,
     (batch) => jobs.matchHashes(batch.map(lookupFile)),
     matches,
-    signal
+    signal,
+    jobs.onCheck
   )
   signal.throwIfAborted()
   const available = () => jobs.searchAvailable?.() === true
+  async function reportSearch(targets: HashedFile[], names: string[], state: SearchState) {
+    if (state !== 'finished' || !jobs.onCheck) return
+    const found = new Set(matches.map((match) => match.id))
+    for (const file of targets) {
+      signal.throwIfAborted()
+      if (names.includes(basename(file)))
+        await jobs.onCheck({
+          pass: 'web',
+          name: file.folder + '/' + file.name,
+          result: found.has(file.id) ? 'verified' : 'unknown'
+        })
+    }
+  }
   async function approvedNames(stage: 'large' | 'remaining', proposed: string[]) {
     if (!proposed.length || !jobs.confirmSearch) return []
     const allowed = await jobs.confirmSearch(stage, [...proposed])
@@ -348,6 +387,7 @@ export async function deployModels(
       : []
   const names = await approvedNames('large', searchNames(large, new Set()))
   const first = await runSearch(hashMisses, names, jobs, matches, signal, jobs.skipSearch)
+  await reportSearch(hashMisses, names, first.state)
   const unresolved = first.files
   signal.throwIfAborted()
   if (!unresolved.length) {
@@ -378,7 +418,9 @@ export async function deployModels(
     available() && approval.searchRemaining === true
       ? await approvedNames('remaining', searchNames(leftOut, new Set(names)))
       : []
-  const last = await runSearch(leftOut, later, jobs, matches, signal)
+  const last = await runSearch(leftOut, later, jobs, matches, signal, jobs.skipRemainingSearch)
+  await reportSearch(leftOut, later, last.state)
+  signal.throwIfAborted()
   return {
     matches,
     uploaded,
