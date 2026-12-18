@@ -177,22 +177,30 @@ def verify_change(parent, commit, package):
         raise ValueError("Only the RC suffix may change")
 
 
+def desktop_admin_ids():
+    token = env.get("DESKTOP_TEAM_READ_TOKEN")
+    if not token:
+        raise ValueError("DESKTOP_TEAM_READ_TOKEN is required to verify comfy_desktop_admins membership")
+    members = subprocess.check_output(
+        ["gh", "api", "--paginate", "--slurp", "orgs/Comfy-Org/teams/comfy_desktop_admins/members"],
+        env={**env, "GH_TOKEN": token}, text=True)
+    return {user["id"] for page in json.loads(members) for user in page if user["type"] == "User"}
+
+
 def verify_admin_approval(pr):
+    admins = desktop_admin_ids()
     decisions = {}
     for review in api_items(f"pulls/{pr['number']}/reviews"):
         user = review["user"]
-        if user and user["type"] == "User" and review["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+        if user and user["type"] == "User" and user["id"] in admins and review["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
             decisions[user["id"]] = review
 
-    for review in decisions.values():
-        if (review["state"] != "APPROVED" or review["commit_id"] != pr["head"]["sha"]
-                or not review["submitted_at"] or review["submitted_at"] > pr["merged_at"]):
-            continue
-        reviewer = review["user"]
-        access = api(f"collaborators/{reviewer['login']}/permission")
-        if access["permission"] == "admin" and access["user"]["id"] == reviewer["id"]:
-            return
-    raise ValueError("A Desktop admin must approve the final Stable PR commit before merge")
+    if any(review["state"] == "CHANGES_REQUESTED" for review in decisions.values()):
+        raise ValueError("A member of comfy_desktop_admins requested changes")
+    if not any(review["state"] == "APPROVED" and review["commit_id"] == pr["head"]["sha"]
+               and review["submitted_at"] and review["submitted_at"] <= pr["merged_at"]
+               for review in decisions.values()):
+        raise ValueError("A member of comfy_desktop_admins must approve the final Stable PR commit before merge")
 
 
 def verify_ci(number, head, branch):

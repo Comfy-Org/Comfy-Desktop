@@ -11,6 +11,20 @@ spec.loader.exec_module(stable)
 
 
 class Promotion(unittest.TestCase):
+    def test_team_lookup_requires_a_dedicated_credential(self):
+        with patch.dict(stable.env, GH_TOKEN="repo", DESKTOP_TEAM_READ_TOKEN=""), self.assertRaisesRegex(ValueError, "TOKEN"):
+            stable.desktop_admin_ids()
+
+    def test_team_lookup_includes_all_pages_and_only_people(self):
+        pages = [[dict(id=123, type="User")], [dict(id=456, type="Bot"), dict(id=789, type="User")]]
+        with patch.dict(stable.env, GH_TOKEN="repo", DESKTOP_TEAM_READ_TOKEN="team"):
+            with patch.object(subprocess, "check_output", return_value=json.dumps(pages)) as lookup:
+                self.assertEqual(stable.desktop_admin_ids(), {123, 789})
+                self.assertEqual(lookup.call_args.args[0][-1], "orgs/Comfy-Org/teams/comfy_desktop_admins/members")
+                self.assertEqual(lookup.call_args.kwargs["env"]["GH_TOKEN"], "team")
+                self.assertEqual(stable.env["GH_TOKEN"], "repo")
+
+
     def test_published_rc_precedes_stable(self):
         rc = dict(id="rc", appVersion="1.4.0-rc.2", releasedAt="yesterday")
         build = dict(id="good", appVersion="1.4.0", status="succeeded")
@@ -111,13 +125,12 @@ class ReleaseFixture(unittest.TestCase):
                            merged_at="2026-12-18T01:34:08Z", merged_by=dict(login="writer", type="User", id=456))
         self.approval = dict(user=self.admin, state="APPROVED", commit_id=head, submitted_at="2026-12-18T01:33:37Z")
         self.review_pages = [[self.approval]]
+        self.members = self.enterContext(patch.object(stable, "desktop_admin_ids", return_value={123, 789}))
         self.commit = dict(parents=[dict(sha=self.base)], tree=dict(sha=stable.run("git", "rev-parse", "HEAD^{tree}")))
         self.ci = dict(head_sha=head, head_branch=self.pr["head"]["ref"], head_repository=self.pr["head"]["repo"],
                        status="completed", conclusion="success", pull_requests=[dict(number=42)])
         self.responses = {
             "pulls/42": self.merged,
-            "collaborators/writer/permission": dict(user=self.merged["merged_by"], permission="write"),
-            "collaborators/owner/permission": dict(user=self.admin, permission="admin"),
             f"git/commits/{head}": self.commit,
             f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=1": dict(workflow_runs=[self.ci]),
             "git/ref/heads/release/1.4.0": dict(object=dict(sha=self.sha)),
@@ -227,16 +240,24 @@ class ReleaseFixture(unittest.TestCase):
                               dict(self.approval, user=self.merged["merged_by"])]]
         self.verify()
 
-    def test_only_a_verified_admin_approval_counts(self):
-        access = self.responses["collaborators/owner/permission"]
-        for role in ["read", "write", "maintain", None]:
-            access["permission"] = role
-            with self.assertRaisesRegex(ValueError, "admin"):
-                self.verify()
-        access.update(permission="admin", user=dict(self.admin, id=456))
-        with self.assertRaisesRegex(ValueError, "admin"):
+    def test_repo_admin_outside_the_team_cannot_authorize(self):
+        self.responses["collaborators/owner/permission"] = dict(user=self.admin, permission="admin")
+        self.members.return_value = {789}
+        with self.assertRaisesRegex(ValueError, "comfy_desktop_admins"):
             self.verify()
-        self.api.side_effect = [self.merged, PermissionError("Lookup denied")]
+
+    def test_another_team_members_change_request_blocks_promotion(self):
+        objection = dict(self.approval, state="CHANGES_REQUESTED", user=dict(self.admin, id=789, login="second"))
+        self.review_pages = [[self.approval], [objection]]
+        with self.assertRaisesRegex(ValueError, "requested changes"):
+            self.verify()
+        self.review_pages.append([dict(objection, state="DISMISSED")])
+        self.verify()
+        self.review_pages = [[self.approval, dict(objection, user=self.merged["merged_by"])]]
+        self.verify()
+
+    def test_team_lookup_failure_stops_promotion(self):
+        self.members.side_effect = PermissionError("Lookup denied")
         with self.assertRaises(PermissionError):
             self.verify()
 

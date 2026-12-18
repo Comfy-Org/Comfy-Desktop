@@ -43,19 +43,11 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/test-stable.py
-      - name: Verify team review visibility
+      - name: Check review lookup with the workflow token
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api graphql -f query='query {
-            repository(owner:"Comfy-Org", name:"Comfy-Desktop") {
-              pullRequest(number:2840) {
-                latestOpinionatedReviews(first:100) {
-                  nodes { state onBehalfOf(first:100) { nodes { combinedSlug } } }
-                }
-              }
-            }
-          }' | jq -e '[.data.repository.pullRequest.latestOpinionatedReviews.nodes[].onBehalfOf.nodes[].combinedSlug] | index("Comfy-Org/comfy_desktop_admins") != null'
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews" | jq -e 'type == "array"' >/dev/null
 
   resolve-pr:
     if: >
@@ -566,6 +558,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.resolve-pr.outputs.number }}
+          DESKTOP_TEAM_READ_TOKEN: ${{ secrets.DESKTOP_TEAM_READ_TOKEN }}
           SKIP_REAL_COMFY: ${{ inputs.skip_real_comfy }}
         run: python3 .github/scripts/stable.py release
 
@@ -765,5 +758,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TODESKTOP_EMAIL: ${{ secrets.TODESKTOP_EMAIL }}
           TODESKTOP_ACCESS_TOKEN: ${{ secrets.TODESKTOP_ACCESS_TOKEN }}
+          DESKTOP_TEAM_READ_TOKEN: ${{ secrets.DESKTOP_TEAM_READ_TOKEN }}
           BUILD_ID: ${{ needs.build.outputs.build_id }}
         run: python3 .github/scripts/stable.py distribute
