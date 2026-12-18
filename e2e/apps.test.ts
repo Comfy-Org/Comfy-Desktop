@@ -465,8 +465,6 @@ test('Signed out, See all workflows on Home opens the full catalog, and a workfl
 
   const allWorkflows = '[data-testid="home-all-workflows"]'
   const catalogCard = '[data-testid="workflow-card-catalog-only"]'
-  // The link can be clicked before Home has finished re-rendering after the sign-out, and that
-  // click is lost. Click again until the catalog opens and shows the card.
   await expect(async () => {
     if (!(await ctx.panel.exists(catalogCard))) await ctx.panel.click(allWorkflows)
     await ctx.panel.waitForVisible(catalogCard, { timeout: 3_000 })
