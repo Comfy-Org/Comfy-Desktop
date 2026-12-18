@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+import runpy
 import subprocess
 import tempfile
 import unittest
@@ -58,6 +59,12 @@ class PrepareTest(unittest.TestCase):
         api = 'gh() { echo "$RUN"; }\n'
         self.env.update(RUN=json.dumps(run))
         self.execute(api + verify)
+        jobs = 'gh() { if [[ "$2" == */jobs ]]; then echo "$JOBS"; else echo "$RUN"; fi; }\n'
+        auto = json.dumps(dict(run, display_title="Prepare Desktop minor"))
+        job = dict(name="Prepare Desktop 1.4.0", conclusion="success")
+        self.execute(jobs + verify, RUN=auto, JOBS=json.dumps(dict(jobs=[job])))
+        for invalid in [[], [job, job], [dict(job, conclusion="failure")], [dict(job, name="Prepare Desktop 1.5.0")]]:
+            self.execute(jobs + verify, False, RUN=auto, JOBS=json.dumps(dict(jobs=invalid)))
         self.execute(api + verify, False, GITHUB_ACTOR="other")
         self.execute(api + verify, False, RUN=json.dumps(dict(run, conclusion="cancelled")))
         self.execute(api + verify, False, BRANCH="release/1.5.0")
@@ -95,25 +102,44 @@ class PrepareTest(unittest.TestCase):
         self.execute(create, False)
         self.assertEqual(self.execute_git("ls-remote", "origin", ref).split()[0], pin)
 
-    def test_preflight_rejects_bad_sources_existing_refs_and_stale_targets(self):
-        preflight = step("prepare-release", "prepare", "Check release target")
+    def test_select_first_free_version(self):
+        select = runpy.run_path(str(workflows.parent / "scripts/next-desktop-version.py"))["select_version"]
+        for bump, expected in [("patch", "1.3.4"), ("minor", "1.4.0"), ("major", "2.0.0")]:
+            self.assertEqual(select(bump, "1.3.3", "1.2.9", set()), expected)
+        occupied = {"1.3.4", "1.3.5", "1.3.7", "1.4.0", "2.0.0"}
+        for bump, expected in [("patch", "1.3.6"), ("minor", "1.5.0"), ("major", "3.0.0")]:
+            self.assertEqual(select(bump, "1.2.5", "1.3.3", occupied), expected)
+        self.assertEqual(select("patch", "1.3.10", "1.3.9", set()), "1.3.11")
+        for bad in ["1.2.6-rc.1", "v1.2.3", "1.4", "01.4.0"]:
+            with self.assertRaises(ValueError):
+                select("minor", bad, "1.2.3", set())
+
+    def test_select_uses_live_refs_and_stops_on_api_errors(self):
+        script = step("prepare-release", "select", "Select release target")
+        (self.root / ".github/scripts").symlink_to(workflows.parent / "scripts")
+        (self.root / "package.json").write_text('{"version":"1.2.5"}')
         api = """
         gh() {
           case "$2" in
-            *contents*) echo '{"version":"1.2.5"}' | base64 ;;
-            *) echo "$REFS" ;;
+            */releases/latest) echo '{"tag_name":"v1.3.3"}' ;;
+            */heads/release/) echo '[{"ref":"refs/heads/release/1.3.4"}]' ;;
+            */tags/v) echo '[{"ref":"refs/tags/v1.3.5-rc.2"},{"ref":"refs/tags/v1.3.6"}]' ;;
+            */tags/desktop-shell/cuts/release/)
+              test "$GH_TOKEN" = platform || return 1
+              echo '[{"ref":"refs/tags/desktop-shell/cuts/release/1.3.7"}]' ;;
+            *) return 1 ;;
           esac
         }
+        gh "$@"
         """
-        self.env.update(VERSION="1.4.0", GITHUB_REF="refs/heads/main", REFS="[]")
-        self.execute(api + preflight)
-        self.assertIn("must be newer", self.execute(api + preflight, False, VERSION="1.2.5"))
-        self.assertIn("stable version on main", self.execute(api.replace("1.2.5", "1.2.6-rc.1") + preflight, False))
-        for bad in ["v1.2.3", "1.4", "01.4.0", "1.2.5", "1.2.4", "1.4.0; true"]:
-            self.execute(api + preflight, False, VERSION=bad)
-        self.execute(api + preflight, False, GITHUB_REF="refs/heads/other")
-        for ref in ["heads/release/1.4.0", "tags/v1.4.0", "tags/v1.4.0-rc.1"]:
-            self.execute(api + preflight, False, REFS=json.dumps([{"ref": "refs/" + ref}]))
+        stub = self.root / "gh"
+        stub.write_text("#!/bin/bash\n" + api)
+        stub.chmod(0o755)
+        self.env["PATH"] = str(self.root) + os.pathsep + self.env["PATH"]
+        self.env.update(BUMP="patch", GH_TOKEN="desktop", PLATFORM_TOKEN="platform")
+        self.execute(script)
+        self.assertEqual((self.root / "output").read_text().strip(), "version=1.3.8")
+        self.execute(script, False, PLATFORM_TOKEN="invalid")
 
     def test_dependency_bump_requires_manual_dispatch(self):
         events = subprocess.check_output([
@@ -124,7 +150,7 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual(json.loads(events), ["workflow_dispatch"])
 
     def test_open_bump_blocks_preparation_and_pin_until_resolved(self):
-        for workflow, job in [("prepare-release", "prepare"), ("desktop-shell-cut", "pin")]:
+        for workflow, job in [("prepare-release", "select"), ("desktop-shell-cut", "pin")]:
             guard = step(workflow, job, "Check for a pending shell-ui update")
             api = """
             gh() {

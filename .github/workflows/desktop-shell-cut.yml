@@ -98,11 +98,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$GITHUB_ACTOR" == 'cloud-code-bot[bot]' && "$PREPARE" == true && "$DESKTOP_RUN" =~ ^[1-9][0-9]*$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DESKTOP_RUN" |
-            jq -e --arg cut "$CUT" --arg target "Prepare Desktop ${BRANCH#release/}" '
-              .event == "workflow_dispatch" and .path == ".github/workflows/prepare-release.yml" and
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DESKTOP_RUN")
+          title=$(jq -er --arg cut "$CUT" '
+            select(.event == "workflow_dispatch" and .path == ".github/workflows/prepare-release.yml" and
               .head_branch == "main" and .head_sha == $cut and .conclusion == "success" and
-              .actor.type == "User" and .display_title == $target'
+              .actor.type == "User") | .display_title' <<< "$run")
+          target="Prepare Desktop ${BRANCH#release/}"
+          if [[ "$title" =~ ^Prepare\ Desktop\ (patch|minor|major)$ ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DESKTOP_RUN/jobs" |
+              jq -e --arg target "$target" '
+                [.jobs[] | select(.name | startswith("Prepare Desktop ")) | [.name, .conclusion]]
+                == [[$target, "success"]]'
+          else
+            test "$title" = "$target"
+          fi
       - name: Check for a pending shell-ui update
         if: inputs.prepare
         shell: bash

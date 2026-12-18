@@ -254,7 +254,7 @@ Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
 [Desktop 1.4.0 flow](docs/desktop-direct.png)
 
-1. From `main`, run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) with `1.4.0`. Use a stable version higher than the one on main. Leave the release branch uncreated. Close or merge any pending manual Shell UI dependency update first.
+1. From `main`, run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) and choose `patch`, `minor` or `major`. The workflow bumps the higher of main and GitHub Latest and skips occupied branches, tags and Shell UI reservations. From `1.3.3`, a patch tries `1.3.4`, then `1.3.5` and so on. A minor starts at `1.4.0` and a major at `2.0.0`. The examples below use a minor bump. Close or merge any pending manual Shell UI dependency update first.
 2. Compatibility checks and package verification run automatically. Desktop creates `release/1.4.0` with the exact Shell UI version, lockfile integrity and original run ID in `.github/desktop-releases/1.4.0.json`. Desktop main keeps its pin. The bot opens the RC version PR and merges it after CI. No reviewer app or engineering approval PR is required.
 3. After GitHub publishes the packaged RC, the bot opens a Stable version PR against `release/1.4.0`. QA tests the linked `1.4.0-rc.1` and can share feedback in Slack or review the PR on GitHub. Formal QA approval is optional.
 4. Check the release notes and wait for green CI. Check the older-branch exception below before merging. Anyone GitHub allows to squash-merge the generated Stable PR can start promotion. GitHub branch rules determine which reviews are required. On an unprotected release branch, promotion can proceed without a review.
