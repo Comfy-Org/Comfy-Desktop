@@ -77,7 +77,25 @@ test.afterAll(async () => {
 })
 
 test('a first beta activation raises a nonblocking notice over live ComfyUI @linux @macos', async () => {
-  await clickInstallTile(ctx.panel, INSTALL_NAME)
+  const startedTile = `[data-testid="chooser-tile-progress-${INSTALL_ID}"]`
+  const launchStarted = async (): Promise<boolean> =>
+    (await ctx.panel.exists(startedTile)) || (await comfyWindowShowsPort(ctx.app, port))
+  // The tile appears before the chooser takes launches, so a click that lands early starts
+  // nothing and the wait below times out. Click again until the launch shows it began.
+  await expect
+    .poll(
+      async () => {
+        if (await launchStarted()) return true
+        await clickInstallTile(ctx.panel, INSTALL_NAME)
+        return false
+      },
+      {
+        timeout: 30_000,
+        intervals: [3_000],
+        message: 'the install tile click never started a launch'
+      }
+    )
+    .toBe(true)
 
   await ctx.panel.waitFor(() => comfyWindowShowsPort(ctx.app, port), {
     timeout: 90_000,
