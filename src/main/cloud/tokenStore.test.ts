@@ -27,6 +27,8 @@ vi.mock('fs', async (importOriginal) => {
   const spied = {
     ...actual,
     renameSync: vi.fn(actual.renameSync),
+    rmSync: vi.fn(actual.rmSync),
+    readFileSync: vi.fn(actual.readFileSync),
     writeFileSync: vi.fn(actual.writeFileSync),
     openSync: vi.fn(actual.openSync),
     fsyncSync: vi.fn(actual.fsyncSync)
@@ -46,6 +48,7 @@ import {
   activateWorkspace,
   addPendingRevocation,
   clearTokens,
+  endGrant,
   dropWorkspaceToken,
   flushVault,
   getAuthStatus,
@@ -808,6 +811,304 @@ describe('grant vault', () => {
       expect(clearTokens()).toBe(true)
 
       expect(vaultDirEntries()).toEqual([])
+    })
+  })
+
+  describe('a sign-out that cannot delete the vault', () => {
+    function refusedVaultPath(): string {
+      return path.join(electronState.userData, 'comfy-cloud-auth.refused')
+    }
+
+    function lockVaultFile(): () => void {
+      const realRmSync = vi.mocked(storeFs.rmSync).getMockImplementation()!
+      const unlock = (): void => {
+        vi.mocked(storeFs.rmSync).mockImplementation(realRmSync)
+      }
+      vi.mocked(storeFs.rmSync).mockImplementation((target, options) => {
+        if (target === vaultPath()) throw Object.assign(new Error('locked'), { code: 'EBUSY' })
+        realRmSync(target, options)
+      })
+      onTestFinished(unlock)
+      return unlock
+    }
+
+    function restartProcess(): void {
+      _resetForTest()
+    }
+
+    it('keeps the grant signed out while the vault file is still on disk', () => {
+      saveGrant(tokens('user-1', 'w1'))
+      lockVaultFile()
+
+      expect(clearTokens()).toBe(false)
+
+      expect(fs.existsSync(vaultPath())).toBe(true)
+      expect(getAuthStatus()).toEqual({ signedIn: false })
+      expect(loadGrant()).toBeNull()
+      expect(loadGrantOrigin()).toBeNull()
+      expect(loadActiveWorkspaceId()).toBeNull()
+    })
+
+    it('keeps the grant signed out after a restart', () => {
+      saveGrant(tokens('user-1', 'w1'))
+      lockVaultFile()
+      clearTokens()
+
+      restartProcess()
+
+      expect(getAuthStatus()).toEqual({ signedIn: false })
+      expect(loadGrant()).toBeNull()
+      expect(eventsNamed(STORED_SESSION_RESTORED_EVENT)).toEqual([])
+    })
+
+    it('records the refusal without the token', () => {
+      const grant = tokens('user-1', 'w1')
+      saveGrant(grant)
+      lockVaultFile()
+      clearTokens()
+
+      const refusal = fs.readFileSync(refusedVaultPath(), 'utf-8')
+      expect(refusal).not.toContain(grant.refreshToken)
+      expect(refusal).not.toContain(grant.accessToken)
+    })
+
+    it('deletes the vault and the refusal once deletion works on a later read', () => {
+      saveGrant(tokens('user-1', 'w1'))
+      const unlock = lockVaultFile()
+      clearTokens()
+      unlock()
+      restartProcess()
+
+      expect(loadGrant()).toBeNull()
+
+      expect(fs.existsSync(vaultPath())).toBe(false)
+      expect(fs.existsSync(refusedVaultPath())).toBe(false)
+    })
+
+    it('lifts the refusal when a new sign-in stores a grant', () => {
+      saveGrant(tokens('user-1', 'w1'))
+      lockVaultFile()
+      clearTokens()
+      const next = tokens('user-1', 'w1', '-next')
+
+      expect(saveGrant(next)).toBe(true)
+      restartProcess()
+
+      expect(loadGrant()).toEqual(next)
+      expect(getAuthStatus()).toMatchObject({ signedIn: true, workspaceId: 'w1' })
+      expect(fs.existsSync(refusedVaultPath())).toBe(false)
+    })
+
+    function lockRefusalFile(): () => void {
+      const lockedRmSync = vi.mocked(storeFs.rmSync).getMockImplementation()!
+      vi.mocked(storeFs.rmSync).mockImplementation((target, options) => {
+        if (target === refusedVaultPath()) {
+          throw Object.assign(new Error('locked'), { code: 'EPERM' })
+        }
+        lockedRmSync(target, options)
+      })
+      return () => {
+        vi.mocked(storeFs.rmSync).mockImplementation(lockedRmSync)
+      }
+    }
+
+    function blockRefusalRewrite(): () => void {
+      const realRenameSync = vi.mocked(storeFs.renameSync).getMockImplementation()!
+      vi.mocked(storeFs.renameSync).mockImplementation((from, to) => {
+        if (to === refusedVaultPath()) throw Object.assign(new Error('denied'), { code: 'EACCES' })
+        realRenameSync(from, to)
+      })
+      const unblock = (): void => {
+        vi.mocked(storeFs.renameSync).mockImplementation(realRenameSync)
+      }
+      onTestFinished(unblock)
+      return unblock
+    }
+
+    function signOutUnreadableVault(): void {
+      saveGrant(tokens('user-1', 'w1'))
+      lockVaultFile()
+      vi.mocked(storeFs.readFileSync).mockImplementationOnce(() => {
+        throw Object.assign(new Error('denied'), { code: 'EACCES' })
+      })
+      clearTokens()
+    }
+
+    it('keeps a new sign-in after a restart even when the refusal file can be neither removed nor rewritten', () => {
+      signOutUnreadableVault()
+      lockRefusalFile()
+      blockRefusalRewrite()
+      const next = tokens('user-1', 'w1', '-next')
+
+      expect(saveGrant(next)).toBe(true)
+      expect(fs.existsSync(refusedVaultPath())).toBe(true)
+      restartProcess()
+
+      expect(loadGrant()).toEqual(next)
+      expect(getAuthStatus()).toMatchObject({ signedIn: true, workspaceId: 'w1' })
+    })
+
+    it('keeps a new sign-in after a crash between writing it and clearing the refusal', () => {
+      saveGrant(tokens('user-1', 'w1'))
+      lockVaultFile()
+      clearTokens()
+      const marker = fs.readFileSync(refusedVaultPath(), 'utf-8')
+      const next = tokens('user-1', 'w1', '-next')
+      expect(saveGrant(next)).toBe(true)
+      fs.writeFileSync(refusedVaultPath(), marker)
+      restartProcess()
+
+      expect(loadGrant()).toEqual(next)
+    })
+
+    it.each(['*', 'refresh:', '-'])(
+      'ignores a legacy or unreadable refusal marker %j so it cannot reject a fresh grant',
+      (legacy) => {
+        const next = tokens('user-1', 'w1', '-next')
+        saveGrant(next)
+        fs.writeFileSync(refusedVaultPath(), legacy)
+        restartProcess()
+
+        expect(loadGrant()).toEqual(next)
+      }
+    )
+
+    it('ignores a refusal marker that cannot be read', () => {
+      const next = tokens('user-1', 'w1', '-next')
+      saveGrant(next)
+      fs.writeFileSync(refusedVaultPath(), 'refresh:unrelated')
+      const realRead = vi.mocked(storeFs.readFileSync).getMockImplementation()!
+      vi.mocked(storeFs.readFileSync).mockImplementation(((target: unknown, options: unknown) => {
+        if (target === refusedVaultPath()) {
+          throw Object.assign(new Error('denied'), { code: 'EACCES' })
+        }
+        return realRead(target as never, options as never)
+      }) as typeof realRead)
+      restartProcess()
+
+      expect(loadGrant()).toEqual(next)
+      vi.mocked(storeFs.readFileSync).mockImplementation(realRead)
+    })
+
+    it('names the grant this copy holds when another copy replaced the vault on disk', () => {
+      const held = tokens('user-1', 'w1')
+      saveGrant(held)
+      const other = tokens('user-1', 'w1', '-other')
+      fs.writeFileSync(
+        vaultPath(),
+        safeStorage.encryptString(
+          JSON.stringify({
+            version: 2,
+            subject: 'user-1',
+            grant: other,
+            activeWorkspaceId: 'w1',
+            workspaceTokens: {}
+          })
+        )
+      )
+      lockVaultFile()
+
+      clearTokens()
+      restartProcess()
+
+      expect(loadGrant()).toEqual(other)
+    })
+
+    it('keeps the refusal when a new sign-in could not be written over the refused vault', () => {
+      saveGrant(tokens('user-1', 'w1'))
+      lockVaultFile()
+      clearTokens()
+      vi.mocked(storeFs.renameSync).mockImplementationOnce(() => {
+        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+      })
+
+      expect(saveGrant(tokens('user-1', 'w1', '-next'))).toBe(false)
+      restartProcess()
+
+      expect(loadGrant()).toBeNull()
+    })
+
+    it('refuses whatever vault is on disk when it could be neither read nor deleted', () => {
+      saveGrant(tokens('user-1', 'w1'))
+      lockVaultFile()
+      vi.mocked(storeFs.readFileSync).mockImplementationOnce(() => {
+        throw Object.assign(new Error('denied'), { code: 'EACCES' })
+      })
+
+      clearTokens()
+      restartProcess()
+
+      expect(loadGrant()).toBeNull()
+      expect(getAuthStatus()).toEqual({ signedIn: false })
+    })
+
+    it('keeps the refused grant refused when its refresh token was stripped before sign-out', () => {
+      const grant = tokens('user-1', 'w1')
+      saveGrant(grant)
+      vi.mocked(storeFs.renameSync).mockImplementationOnce(() => {
+        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+      })
+      endGrant(grant.accessToken)
+      lockVaultFile()
+
+      clearTokens()
+      restartProcess()
+
+      expect(loadGrant()).toBeNull()
+    })
+
+    it('keeps the stored grant refused when signing out an unsaved successor cannot delete it', () => {
+      const refused = tokens('user-1', 'w1')
+      saveGrant(refused)
+      lockVaultFile()
+      clearTokens()
+      const realRenameSync = vi.mocked(storeFs.renameSync).getMockImplementation()!
+      const refusalFile = refusedVaultPath()
+      vi.mocked(storeFs.renameSync).mockImplementation((from, to) => {
+        if (to === refusalFile) {
+          realRenameSync(from, to)
+          return
+        }
+        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+      })
+      onTestFinished(() => {
+        vi.mocked(storeFs.renameSync).mockImplementation(realRenameSync)
+      })
+      expect(saveGrant(tokens('user-1', 'w1', '-next'))).toBe(false)
+
+      clearTokens()
+      expect(loadGrant()).toBeNull()
+      restartProcess()
+
+      expect(loadGrant()).toBeNull()
+    })
+
+    it('keeps the refusal when a copy that cached the refused grant saves it again', () => {
+      const grant = tokens('user-1', 'w1')
+      saveGrant(grant)
+      const unlock = lockVaultFile()
+      clearTokens()
+      const marker = fs.readFileSync(refusedVaultPath(), 'utf-8')
+      unlock()
+      expect(clearTokens()).toBe(true)
+      saveGrant(grant)
+      fs.writeFileSync(refusedVaultPath(), marker)
+
+      saveWorkspaceNames(grant.accessToken, [])
+
+      expect(fs.existsSync(refusedVaultPath())).toBe(true)
+      restartProcess()
+      expect(loadGrant()).toBeNull()
+    })
+
+    it('writes no refusal when the vault is deleted', () => {
+      saveGrant(tokens('user-1', 'w1'))
+
+      expect(clearTokens()).toBe(true)
+
+      expect(fs.existsSync(vaultPath())).toBe(false)
+      expect(fs.existsSync(refusedVaultPath())).toBe(false)
+      expect(getAuthStatus()).toEqual({ signedIn: false })
     })
   })
 
