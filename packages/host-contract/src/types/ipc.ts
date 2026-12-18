@@ -169,6 +169,20 @@ export interface InstallBuildRequest {
 
 export type AgentApp = 'claude' | 'codex'
 
+export interface LocalBuildItem {
+  name: string
+  sizeBytes: number
+  type: string
+  lastUsedDaysAgo: number | null
+}
+
+export interface LocalBuildContents {
+  comfyuiVersion: string
+  baseSizeBytes: number
+  nodes: LocalBuildItem[]
+  models: LocalBuildItem[]
+}
+
 export interface DeployHandoff {
   workspace: { id: string; name: string }
   snapshotPath: string
@@ -1817,6 +1831,7 @@ export interface ElectronApi {
     installBuild(request: InstallBuildRequest): Promise<InstallBuildResult>
     promoteLocalInstance(installationId: string): Promise<PromoteLocalInstanceResult>
     openAgentApp(app: AgentApp, prompt: string): Promise<boolean>
+    getBuildContents?(installationId: string | null): Promise<LocalBuildContents>
     prepareDeployHandoff(installationId: string): Promise<DeployHandoffResult>
     listCloudBuilds?(): Promise<DevPlatformCloudBuild[]>
     runCloudBuildAction?(

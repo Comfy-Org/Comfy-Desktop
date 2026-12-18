@@ -45,6 +45,7 @@ const mocks = vi.hoisted(() => ({
   getSnapshotCount: vi.fn(),
   buildUploadEnvelope: vi.fn(),
   listInstallModels: vi.fn(),
+  inspectLocalBuild: vi.fn(),
   settingsGet: vi.fn((_key: string): unknown => undefined),
   broadcastToRenderer: vi.fn(),
   operationAborts: new Map<string, AbortController>(),
@@ -142,7 +143,7 @@ vi.mock('./shared', () => ({
   findDuplicatePath: mocks.findDuplicatePath,
   defaultInstallDir: mocks.defaultInstallDir,
   sourceMap: {
-    standalone: { category: 'local' },
+    standalone: { category: 'local', getLaunchCommand: () => null },
     desktop: { category: 'local' },
     comfybuilder: { category: 'local' },
     cloud: { category: 'cloud' }
@@ -161,6 +162,8 @@ vi.mock(import('../telemetry'), async (importOriginal) => ({
   ...(await importOriginal()),
   emit: mocks.emitTelemetry
 }))
+
+vi.mock('../../devplatform/buildContents', () => ({ inspectLocalBuild: mocks.inspectLocalBuild }))
 
 vi.mock('../installModelList', () => ({
   listInstallModels: mocks.listInstallModels
@@ -779,6 +782,74 @@ describe('registerDevPlatformHandlers', () => {
     expect(mocks.allowDesktopWorkspace).toHaveBeenLastCalledWith('w1')
     expect(mocks.clearVersionCache).toHaveBeenCalledOnce()
     expect(win.webContents.send).toHaveBeenCalledExactlyOnceWith('comfybuilder:authChanged', status)
+  })
+
+  it('omits sharing from normal releases even with a staging URL in the environment', () => {
+    vi.stubEnv(
+      'COMFY_DESKTOP_STAGING_PREVIEW_PLATFORM_API_ORIGIN',
+      'https://stagingplatformapi.comfy.org'
+    )
+    try {
+      mocks.handle.mockClear()
+      registerDevPlatformHandlers()
+      expect(mocks.handle.mock.calls.map(([channel]) => channel)).not.toContain(
+        'comfybuilder:getBuildContents'
+      )
+      expect(handler('comfybuilder:listWorkspaces')).toBeDefined()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  describe('reading a local build', () => {
+    beforeEach(() => {
+      vi.stubGlobal('__DESKTOP_BUILD_SHARING__', true)
+      mocks.handle.mockClear()
+      registerDevPlatformHandlers()
+    })
+
+    afterEach(() => vi.unstubAllGlobals())
+
+    const channel = 'comfybuilder:getBuildContents'
+
+    it('reads by installation id without saving or sending a snapshot', async () => {
+      const contents = { nodes: [], models: [], baseSizeBytes: 20, comfyuiVersion: 'v1' }
+      mocks.inspectLocalBuild.mockResolvedValueOnce(contents)
+      await expect(handler(channel)(panelEvent(), 'local-1')).resolves.toEqual(contents)
+      expect(mocks.inspectLocalBuild).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'local-1' }),
+        ['/shared/models'],
+        null
+      )
+      expect(mocks.saveSnapshot).not.toHaveBeenCalled()
+      expect(mocks.createBuildDraft).not.toHaveBeenCalled()
+    })
+
+    it('rejects subframes, missing selections and managed builds before scanning', async () => {
+      await expect(
+        handler(channel)({ ...panelEvent(), senderFrame: {} }, 'local-1')
+      ).rejects.toThrow()
+      await expect(handler(channel)(panelEvent(), null)).rejects.toThrow()
+      mocks.get.mockResolvedValueOnce({
+        sourceId: 'comfybuilder',
+        status: 'installed',
+        installPath: '/managed'
+      })
+      await expect(handler(channel)(panelEvent(), 'managed')).rejects.toThrow()
+      expect(mocks.inspectLocalBuild).not.toHaveBeenCalled()
+    })
+
+    it('discards a scan after a workspace change and keeps local errors private', async () => {
+      mocks.inspectLocalBuild.mockRejectedValueOnce(new Error('/private/path'))
+      await expect(handler(channel)(panelEvent(), 'local-1')).rejects.toThrow(
+        'Could not read the local build.'
+      )
+      mocks.inspectLocalBuild.mockImplementationOnce(async () => {
+        mocks.status.mockReturnValue({ signedIn: true, workspaceId: 'w2' })
+        return { nodes: [], models: [] }
+      })
+      await expect(handler(channel)(panelEvent(), 'local-1')).rejects.toThrow('unavailable')
+    })
   })
 
   describe('getting a build ready for an agent', () => {

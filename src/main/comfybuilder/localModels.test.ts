@@ -1,0 +1,192 @@
+import { createHash } from 'node:crypto'
+import { afterEach, expect, it, vi } from 'vitest'
+import { deployModels } from '../devplatform/deployModels'
+import { ComfyBuilderClient } from './client'
+
+const filename = 'one.safetensors'
+const file = { id: 'first', folder: 'loras', name: filename, size: 3 }
+const data = Uint8Array.of(1, 2, 3)
+const sha256 = createHash('sha256').update(data).digest('hex')
+const sourceUri = 'https://civitai.com/api/download/models/123'
+const match = { origin: 'table', sourceUri, sha256, sizeBytes: 3 }
+const empty = { searchAvailable: true, results: [{}] }
+const name = { kind: 'model', name: filename }
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+async function session(...responses: unknown[]) {
+  const controller = new AbortController()
+  const access = vi.fn(async () => 'synthetic')
+  const requests: { path: string; body: unknown }[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init: RequestInit) => {
+      if (init.method === 'GET') return Response.json({ searchAvailable: true, maxModels: 512 })
+      requests.push({ path: new URL(url).pathname, body: JSON.parse(String(init.body)) })
+      const response = responses.shift()
+      if (typeof response === 'function') return response()
+      if (!response) throw new Error('Unexpected request')
+      return Response.json(response)
+    })
+  )
+  const client = new ComfyBuilderClient({
+    baseUrl: 'https://example.invalid',
+    auth: { getAccessToken: access }
+  })
+  const jobs = await client.modelLookups(controller.signal)
+  return { jobs, controller, requests, access }
+}
+
+it('asks Comfy first, searches approved names and verifies the answer before prompting', async () => {
+  const { jobs, controller, requests } = await session(
+    empty,
+    empty,
+    { ...empty, searches: [name] },
+    { names: [{ ...name, state: 'added' }] },
+    { ...empty, results: [match] }
+  )
+  const approve = vi.fn()
+  const result = await deployModels(
+    [{ ...file, name: 'nested/' + filename }],
+    { ids: [file.id] },
+    {
+      ...jobs,
+      approve,
+      progress: vi.fn(),
+      createBlob: vi.fn(),
+      upload: vi.fn(),
+      read: async function* () {
+        yield data
+      }
+    },
+    controller.signal
+  )
+  expect(result?.matches).toEqual([{ id: file.id, sourceUri, sha256 }])
+  expect(approve).not.toHaveBeenCalled()
+  const hashRequest = {
+    path: '/v1/models/by-hash',
+    body: { models: [{ folder: 'loras', filename, sizeBytes: 3, sha256 }] }
+  }
+  expect(requests).toEqual([
+    { path: '/v1/models/local', body: { filenames: [filename] } },
+    hashRequest,
+    { path: '/v1/models/local', body: { filenames: [filename], searchOnline: true } },
+    { path: '/v1/workflows/searches', body: { names: [name] } },
+    hashRequest
+  ])
+})
+
+it('keeps matches from a new catalog host alongside existing sources', async () => {
+  const added = 'https://models.example.invalid/pinned/123'
+  const response = { ...empty, results: [{ ...match, sourceUri: added }, match] }
+  const { jobs } = await session(response, response)
+  const files = [file, { ...file, id: 'second', name: 'copy.safetensors' }]
+  const expected = [
+    { id: file.id, sourceUri: added },
+    { id: 'second', sourceUri }
+  ]
+  expect(await jobs.matchNames(files)).toEqual(
+    expected.map((item) => ({ ...item, sha256, sizeBytes: file.size }))
+  )
+  expect(await jobs.matchHashes(files.map((entry) => ({ ...entry, sha256 })))).toEqual(expected)
+})
+
+it.each([
+  'http://models.example.invalid/123',
+  'https://user:pass@models.example.invalid/123',
+  'https://models.example.invalid/123#fragment'
+])('rejects an unsafe catalog URL %s', async (unsafe) => {
+  const { jobs } = await session({ ...empty, results: [{ ...match, sourceUri: unsafe }] })
+  await expect(jobs.matchNames([file])).rejects.toThrow('Invalid model source.')
+})
+
+it('never tries the legacy provider search on an older server', async () => {
+  const { jobs, requests } = await session(() => new Response(null, { status: 404 }))
+  await expect(jobs.matchNames([file])).rejects.toMatchObject({ status: 404 })
+  expect(requests).toEqual([{ path: '/v1/models/local', body: { filenames: [filename] } }])
+})
+
+it('rejects wrong bytes and never requests external hash sharing', async () => {
+  const { jobs, requests } = await session({
+    ...empty,
+    results: [{ ...match, sha256: 'b'.repeat(64) }]
+  })
+  expect(await jobs.matchHashes([{ ...file, sha256 }])).toEqual([])
+  expect(requests).toEqual([
+    {
+      path: '/v1/models/by-hash',
+      body: { models: [{ folder: 'loras', filename, sizeBytes: 3, sha256 }] }
+    }
+  ])
+})
+
+it('does not send paths, oversized batches or requests after an account change', async () => {
+  const { jobs, requests, access, controller } = await session()
+  await expect(jobs.matchNames([{ id: 'other', name: 'private/' + filename }])).rejects.toThrow()
+  await expect(
+    jobs.search(
+      Array.from({ length: 13 }, (_, i) => i + '.safetensors'),
+      controller.signal
+    )
+  ).rejects.toThrow()
+  access.mockResolvedValue('changed')
+  await expect(jobs.matchNames([file])).rejects.toThrow('session changed')
+  expect(requests).toEqual([])
+})
+
+it('never polls an unapproved name or a node search', async () => {
+  const { jobs, requests, controller } = await session({
+    ...empty,
+    searches: [{ ...name, name: 'other.safetensors' }]
+  })
+  await expect(jobs.search([filename], controller.signal)).rejects.toThrow(
+    'Unexpected model search names'
+  )
+  expect(requests).toHaveLength(1)
+})
+
+it('cancels only the search started by this attempt', async () => {
+  const stop = new AbortController()
+  const { jobs, requests } = await session(
+    { ...empty, searches: [name], searchId: 'started-here' },
+    () => {
+      stop.abort()
+      return Response.json({ names: [{ ...name, state: 'searching' }] })
+    },
+    { cancelled: [filename] }
+  )
+  await expect(jobs.search([filename], stop.signal)).rejects.toThrow()
+  expect(requests.at(-1)).toEqual({
+    path: '/v1/workflows/searches/cancel',
+    body: { kind: 'model', searchId: 'started-here' }
+  })
+})
+
+it('drops a stale search choice if Cloud disables search during matching', async () => {
+  const { jobs, controller, requests } = await session(empty, { ...empty, searchAvailable: false })
+  const result = await deployModels(
+    [file],
+    { ids: [file.id] },
+    {
+      ...jobs,
+      read: async function* () {
+        yield data
+      },
+      progress: vi.fn(),
+      upload: vi.fn(),
+      approve: async (_, budget) => {
+        expect(budget.remaining).toBe(0)
+        return { action: 'continue', uploadIds: [] }
+      }
+    },
+    controller.signal
+  )
+  expect(result?.resolvedModels).toEqual([])
+  expect(result?.leftOut).toEqual([file.id])
+  expect(requests.map((request) => request.path)).toEqual([
+    '/v1/models/local',
+    '/v1/models/by-hash'
+  ])
+})
