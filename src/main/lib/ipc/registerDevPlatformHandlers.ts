@@ -56,6 +56,7 @@ import {
 } from './shared'
 import { allocateInstallIdentity } from './installIdentity'
 import * as settings from '../../settings'
+import { inspectLocalBuild } from '../../devplatform/buildContents'
 import { listInstallModels } from '../installModelList'
 import { COMFYBUILDER_INSTALL_DEFAULTS } from '../../sources/comfybuilder/constants'
 import type { InstallationRecord } from '../../installations'
@@ -84,6 +85,7 @@ export const DEVPLATFORM_CHANNELS = {
   installBuild: 'comfybuilder:installBuild',
   promoteLocalInstance: 'comfybuilder:promoteLocalInstance',
   openAgentApp: 'comfybuilder:openAgentApp',
+  getBuildContents: 'comfybuilder:getBuildContents',
   prepareDeployHandoff: 'comfybuilder:prepareDeployHandoff'
 } as const
 
@@ -327,6 +329,57 @@ export function registerDevPlatformHandlers(): void {
       }
     }
   )
+
+  ipcMain.handle(DEVPLATFORM_CHANNELS.getBuildContents, async (event, installationId: unknown) => {
+    if (
+      !isPanelSender(event.sender) ||
+      event.senderFrame !== event.sender.mainFrame ||
+      typeof installationId !== 'string' ||
+      !installationId
+    )
+      throw new Error('Invalid build request.')
+
+    const generation = session.currentAuthGeneration()
+    const workspaceId = session.status().workspaceId
+    const load = async () => {
+      const inst = await installations.get(installationId)
+      if (
+        !inst ||
+        !isPromotableLocalInstallation(inst) ||
+        inst.sourceId === COMFYBUILDER_SOURCE_ID ||
+        promoting.has(installationId) ||
+        _operationAborts.has(installationId) ||
+        generation !== session.currentAuthGeneration() ||
+        workspaceId !== session.status().workspaceId
+      )
+        throw new Error('Local build unavailable.')
+      return inst
+    }
+    const inst = await load()
+    const dirs =
+      (settings.get('modelsDirs') as string[] | undefined) ?? settings.defaults.modelsDirs
+    let contents
+    try {
+      contents = await inspectLocalBuild(
+        inst,
+        dirs,
+        sourceMap[inst.sourceId]!.getLaunchCommand(inst)
+      )
+    } catch {
+      throw new Error('Could not read the local build.')
+    }
+    const current = await load()
+    if (
+      current.installPath !== inst.installPath ||
+      current.sourceId !== inst.sourceId ||
+      current.workspaceId !== inst.workspaceId ||
+      current.launchArgs !== inst.launchArgs ||
+      !isPanelSender(event.sender) ||
+      event.senderFrame !== event.sender.mainFrame
+    )
+      throw new Error('Local build changed.')
+    return contents
+  })
 
   ipcMain.handle(
     DEVPLATFORM_CHANNELS.prepareDeployHandoff,

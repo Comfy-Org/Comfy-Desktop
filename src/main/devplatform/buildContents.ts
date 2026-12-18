@@ -1,0 +1,101 @@
+import { lstat, readdir, stat } from 'node:fs/promises'
+import path from 'node:path'
+import type { LocalBuildContents } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type { InstallationRecord } from '../installations'
+import type { LaunchCommand } from '../types/sources'
+import {
+  listInstallModels,
+  MAX_SCANNED_ENTRIES,
+  MODEL_FILE_EXTENSIONS
+} from '../lib/installModelList'
+import { scanCustomNodes } from '../lib/nodes'
+import { comfyStartDir, lastArgValue, resolveFolderArg } from '../lib/startupArgFolders'
+import { parseArgs } from '../lib/util'
+import { formatComfyVersion } from '../lib/version'
+
+const excluded = new Set([
+  '__pycache__',
+  'custom_nodes',
+  'input',
+  'output',
+  'models',
+  'temp',
+  'user',
+  'venv'
+])
+
+function localSizeReader() {
+  let remaining = MAX_SCANNED_ENTRIES
+  return async function size(target: string): Promise<number> {
+    if (--remaining < 0) throw new Error('Local build too large to inspect.')
+    const info = await lstat(target)
+    if (info.isFile()) return info.size
+    if (!info.isDirectory()) return 0
+    let total = 0
+    for (const name of await readdir(target)) {
+      if (
+        name.startsWith('.') ||
+        excluded.has(name.toLowerCase()) ||
+        MODEL_FILE_EXTENSIONS.has(path.extname(name).toLowerCase())
+      )
+        continue
+      total += await size(path.join(target, name))
+    }
+    return total
+  }
+}
+
+export function localModelName(model: { folder: string; name: string }): string {
+  return model.folder + '/' + model.name
+}
+
+export async function inspectLocalBuild(
+  inst: InstallationRecord,
+  shared: string[],
+  launch: LaunchCommand | null
+): Promise<LocalBuildContents> {
+  const core = comfyStartDir(inst)
+  const args = launch?.args ?? parseArgs(typeof inst.launchArgs === 'string' ? inst.launchArgs : '')
+  const adopted = inst.adopted && typeof inst.adoptedBaseDir === 'string' ? inst.adoptedBaseDir : ''
+  const configured = lastArgValue(args, '--base-directory')
+  const base = configured ?? adopted
+  const root = base ? resolveFolderArg(base, () => launch?.cwd ?? core) : core
+  if (!(await stat(path.join(core, 'main.py'))).isFile() || !(await stat(root)).isDirectory()) {
+    throw new Error('Invalid local build.')
+  }
+  const packs = await scanCustomNodes(root, true)
+  const inventory = await listInstallModels(inst, shared, () =>
+    adopted && !configured ? { ...launch, args: ['--base-directory', root, ...args] } : launch
+  )
+  if (inventory.truncated) throw new Error('Incomplete model list.')
+  const size = localSizeReader()
+  const nodes = []
+  for (const pack of packs) {
+    if (!pack.enabled) continue
+    nodes.push({
+      name: pack.dirName,
+      type: pack.type,
+      sizeBytes: await size(path.join(root, 'custom_nodes', pack.dirName)),
+      lastUsedDaysAgo: null
+    })
+  }
+  const models = inventory.models.map((model) => ({
+    name: localModelName(model),
+    type: model.folder,
+    sizeBytes: model.size,
+    lastUsedDaysAgo: null
+  }))
+  if (new Set(models.map((item) => item.name)).size !== models.length) {
+    throw new Error('Ambiguous model selection.')
+  }
+  return {
+    comfyuiVersion: inst.comfyVersion
+      ? formatComfyVersion(inst.comfyVersion, 'short')
+      : typeof inst.version === 'string'
+        ? inst.version
+        : 'unknown',
+    baseSizeBytes: await size(core),
+    nodes,
+    models
+  }
+}
