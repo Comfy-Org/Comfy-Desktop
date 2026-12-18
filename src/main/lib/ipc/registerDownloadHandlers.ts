@@ -13,6 +13,7 @@ import {
   startModelDownload,
   subscribeToInstallationModelJobs
 } from '../comfyDownloadManager'
+import { shouldAutoOpenAgent } from '../agentAutoOpen'
 import { getDeviceId, getIdClass } from '../deviceId'
 import { isSecurePublicDownloadUrl } from '../downloadUrlPolicy'
 import { openModelAccessPageWindow } from '../modelAccessPage'
@@ -27,6 +28,13 @@ export function registerDownloadHandlers(): void {
   answerBridge<string | undefined>('desktop2-get-install-id', undefined, () =>
     getIdClass() === 'machine_derived' ? getDeviceId() : undefined
   )
+
+  answerBridge('desktop2-should-auto-open-agent', false, (event) => {
+    const installationId = findInstallationIdByComfySender(event.sender)
+    return (
+      installationId !== null && shouldAutoOpenAgent({ viewId: event.sender.id, installationId })
+    )
+  })
 
   handleBridge('desktop2-open-model-access-page', false, (event, payload?: { url?: unknown }) =>
     openModelAccessPageWindow(event.sender, payload?.url)

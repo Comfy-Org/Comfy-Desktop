@@ -141,6 +141,7 @@ import { getInitialAnonymousDistinctId } from './lib/websiteAnonymousIdentity'
 import { recoverPendingIdentityRotation } from './lib/pendingIdentityMerge'
 import { initExperiments } from './lib/experiments'
 import { initCloudFreeRuns } from './lib/cloudFreeRuns'
+import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
 import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
 import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
@@ -1280,6 +1281,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       distinctId: installationId,
       betaEnabled: settings.peekBetaFeaturesEnabled()
     }).then(prefetchEnrolledAgents)
+
+    void initAgentAutoOpen({ distinctId: installationId })
 
     void initWorkspaceMintSwitchFlag({ distinctId: installationId })
 
