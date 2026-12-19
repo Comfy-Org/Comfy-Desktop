@@ -23,6 +23,10 @@ vi.mock('electron', () => ({
 }))
 
 import { HOSTED_WORKSPACE_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
+import * as billing from '../cloud/billingHandoff'
+import * as external from '../lib/openExternal'
+import * as storage from '../auth/cloudViewSession/storageStrength'
+import { getCloudSession } from '../devplatform/session'
 import * as telemetry from '../lib/telemetry'
 import * as experiments from '../lib/experiments'
 import { changeShellRenderer } from '../shellPreview/renderer'
@@ -168,6 +172,94 @@ describe('packaged Home startup', () => {
     Object.assign(app, { isPackaged: false })
     vi.restoreAllMocks()
     vi.useRealTimers()
+  })
+
+  function billingSetup() {
+    const { entry, webContents } = setup()
+    vi.mocked(experiments.getFlag).mockReturnValue(true)
+    hostedWorkspace.attachHostedWorkspace(entry)
+    hostedWorkspace.registerHostedWorkspaceIpc()
+    const open = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([name]) => name === 'pre-comfyui:open-billing')?.[1]
+    if (!open) throw new Error('Missing hosted billing handler')
+    vi.spyOn(storage, 'keepsTokensInOsKeychain').mockReturnValue(true)
+    const cloud = getCloudSession()
+    vi.spyOn(cloud, 'getGrantAccessToken').mockResolvedValue('grant')
+    const issue = vi.spyOn(billing, 'issueBillingHandoff').mockResolvedValue({
+      status: 'issued',
+      entryUrl: 'https://platform.comfy.org/billing/handoff#token=once'
+    })
+    const launch = vi.spyOn(external, 'tryOpenExternalUrl').mockResolvedValue(true)
+    const invoke = (page: string, frame = webContents.mainFrame) =>
+      open(
+        {
+          sender: webContents,
+          senderFrame: frame
+        } as unknown as Electron.IpcMainInvokeEvent,
+        page,
+        'ws1'
+      )
+    return { invoke, launch, issue, webContents, cloud }
+  }
+
+  it.each(['billing', 'plans'])(
+    'opens hosted %s with the scoped handoff in the system browser',
+    async (page) => {
+      const { invoke, issue, launch } = billingSetup()
+      await expect(invoke(page)).resolves.toBe(true)
+      expect(issue).toHaveBeenCalledWith('grant', {
+        receiver: 'platform',
+        workspaceId: 'ws1',
+        clientVersion: '0.0.0-test'
+      })
+      expect(launch).toHaveBeenCalledOnce()
+      const url = new URL(launch.mock.calls[0]![0] as string)
+      expect(url.origin + url.pathname).toBe('https://platform.comfy.org/billing/handoff')
+      expect(url.searchParams.get('view')).toBe(page === 'plans' ? 'plans' : null)
+      expect(url.hash).toBe('#token=once')
+    }
+  )
+
+  it('refuses other frames and arbitrary destinations before minting', async () => {
+    const { invoke, issue, webContents } = billingSetup()
+    await expect(invoke('billing', { ...webContents.mainFrame })).rejects.toThrow('Refused hosted')
+    await expect(invoke('other')).resolves.toBe(false)
+    expect(issue).not.toHaveBeenCalled()
+  })
+
+  it('keeps the browser closed when the keychain or handoff is unavailable', async () => {
+    const { invoke, issue, launch } = billingSetup()
+    vi.mocked(storage.keepsTokensInOsKeychain).mockReturnValueOnce(false)
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(issue).not.toHaveBeenCalled()
+    issue.mockResolvedValueOnce({ status: 'refused' })
+    await expect(invoke('plans')).resolves.toBe(false)
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('drops handoffs after navigation or account change and rejects unexpected receivers', async () => {
+    const { invoke, issue, launch, webContents, cloud } = billingSetup()
+    issue.mockResolvedValueOnce({
+      status: 'issued',
+      entryUrl: 'https://other.test/billing/handoff#token=once'
+    })
+    await expect(invoke('plans')).resolves.toBe(false)
+    const generation = vi.spyOn(cloud, 'currentAuthGeneration').mockReturnValue(1)
+    for (const change of [
+      () => generation.mockReturnValue(2),
+      () => webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+    ]) {
+      issue.mockImplementationOnce(async () => {
+        change()
+        return {
+          status: 'issued',
+          entryUrl: 'https://platform.comfy.org/billing/handoff#token=once'
+        }
+      })
+      await expect(invoke('billing')).resolves.toBe(false)
+    }
+    expect(launch).not.toHaveBeenCalled()
   })
 
   it('recreates the panel after a failed switch closes the old view', async () => {

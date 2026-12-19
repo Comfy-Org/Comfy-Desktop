@@ -1,3 +1,6 @@
+import { productLink } from '@comfyorg/desktop-host-contract/src/shared/productLink'
+import { issueBillingHandoff } from '../cloud/billingHandoff'
+import { PLATFORM_WEB_BASE_URL } from '../devplatform/config'
 import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { app, ipcMain, session } from 'electron'
 import type { IpcMainInvokeEvent, Rectangle, WebContentsView } from 'electron'
@@ -241,27 +244,64 @@ export async function resetHostedWorkspaceCache(): Promise<void> {
   }
 }
 
+async function hostedGrant(event: IpcMainInvokeEvent, workspace: HostedWorkspace) {
+  if (
+    !allowsHostedSessionToken(
+      workspace.origin,
+      CLOUD_CONFIG.issuer,
+      !app.isPackaged && process.env['E2E'] === '1'
+    ) ||
+    !keepsTokensInOsKeychain()
+  )
+    return null
+  const cloud = getCloudSession()
+  const generation = cloud.currentAuthGeneration()
+  const navigation = workspace.navigation
+  const current = (): boolean => {
+    requireHostedSender(event)
+    return workspace.navigation === navigation && cloud.currentAuthGeneration() === generation
+  }
+  const grant = await cloud.getGrantAccessToken()
+  return current() && grant ? { grant, current } : null
+}
+
 export function registerHostedWorkspaceIpc(): void {
-  ipcMain.handle(channels.sessionToken, async (event): Promise<string | null> => {
+  ipcMain.handle(channels.openBilling, async (event, page: unknown, workspaceId: unknown) => {
     const { workspace } = bridgeCaller(event)
     if (
-      !allowsHostedSessionToken(
-        workspace.origin,
-        CLOUD_CONFIG.issuer,
-        !app.isPackaged && process.env['E2E'] === '1'
-      ) ||
-      !keepsTokensInOsKeychain()
+      (page !== 'billing' && page !== 'plans') ||
+      typeof workspaceId !== 'string' ||
+      !workspaceId.trim()
     )
-      return null
-    const cloud = getCloudSession()
-    const generation = cloud.currentAuthGeneration()
-    const navigation = workspace.navigation
-    const current = (): boolean => {
-      requireHostedSender(event)
-      return workspace.navigation === navigation && cloud.currentAuthGeneration() === generation
-    }
-    const grant = await cloud.getGrantAccessToken()
-    if (!current() || !grant || !holdsWebSessionScope(grant)) return null
+      return false
+    const session = await hostedGrant(event, workspace)
+    if (!session) return false
+    const result = await issueBillingHandoff(session.grant, {
+      workspaceId,
+      receiver: 'platform',
+      clientVersion: app.getVersion()
+    })
+    if (!session.current() || result.status !== 'issued') return false
+    const url = URL.parse(result.entryUrl)
+    if (
+      !url ||
+      url.protocol !== 'https:' ||
+      url.origin !== new URL(PLATFORM_WEB_BASE_URL).origin ||
+      url.username ||
+      url.password ||
+      url.pathname !== '/billing/handoff' ||
+      url.search ||
+      !/^#token=[^&]+$/.test(url.hash)
+    )
+      return false
+    if (page === 'plans') url.searchParams.set('view', 'plans')
+    return tryOpenExternalUrl(productLink(url.href, 'sidebar_workspace_settings'))
+  })
+  ipcMain.handle(channels.sessionToken, async (event): Promise<string | null> => {
+    const { workspace } = bridgeCaller(event)
+    const session = await hostedGrant(event, workspace)
+    if (!session || !holdsWebSessionScope(session.grant)) return null
+    const { grant, current } = session
     const result = await requestWebSessionToken(grant)
     if (!current() || result.kind !== 'minted' || !isCurrentWebSessionToken(result.customToken))
       return null
