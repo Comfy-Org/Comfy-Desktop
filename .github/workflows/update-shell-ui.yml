@@ -44,21 +44,10 @@ jobs:
           ref: main
           persist-credentials: false
 
-      - name: Wait for open shell-ui updates and release preparations
-        id: pending
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -o pipefail
-          count=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --paginate --slurp |
-            jq -r '[.[][] | select(.head.repo.id == .base.repo.id) | .head.ref |
-              select(. == "bot/update-shell-ui" or startswith("bot/prepare/release/"))] | length')
-          echo "count=$count" >> "$GITHUB_OUTPUT"
-
       - name: Find the highest release branch pin
         id: daily
         shell: bash
-        if: github.event_name == 'schedule' && steps.pending.outputs.count == '0'
+        if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -78,7 +67,7 @@ jobs:
 
       - name: Find a newer release with a verified public tarball
         id: version
-        if: steps.pending.outputs.count == '0' && (github.event_name != 'schedule' || steps.daily.outputs.version != '')
+        if: github.event_name != 'schedule' || steps.daily.outputs.version != ''
         env:
           REQUESTED_VERSION: ${{ steps.daily.outputs.version || inputs.version }}
         run: |
@@ -95,8 +84,20 @@ jobs:
         run: |
           pnpm --registry=https://registry.npmjs.org add --workspace-root "@comfyorg/shell-ui@$SHELL_UI_VERSION" "$SAVE_FLAG" --save-exact --lockfile-only --ignore-scripts
 
-      - name: Mint bot app token
+      - name: Wait for open shell-ui updates and release preparations
+        id: pending
         if: steps.version.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          count=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --paginate --slurp |
+            jq -r '[.[][] | select(.head.repo.id == .base.repo.id) | .head.ref |
+              select(. == "bot/update-shell-ui" or startswith("bot/prepare/release/"))] | length')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
+      - name: Mint bot app token
+        if: steps.pending.outputs.count == '0'
         id: app
         uses: actions/create-github-app-token@v3
         with:
@@ -107,7 +108,7 @@ jobs:
 
       - name: Open shell-ui dependency PR
         id: pr
-        if: steps.version.outputs.version != ''
+        if: steps.pending.outputs.count == '0'
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1
         with:
           token: ${{ steps.app.outputs.token }}
