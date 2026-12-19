@@ -119,11 +119,7 @@ export function processStartTime(
       '-Command',
       `$p = Get-Process -Id ${pid} -ErrorAction SilentlyContinue; if ($p) { $p.StartTime.ToFileTimeUtc() }`
     ],
-    {
-      encoding: 'utf8',
-      timeout: Math.max(timeoutMs, WINDOWS_POWERSHELL_QUERY_MS),
-      windowsHide: true
-    }
+    { encoding: 'utf8', timeout: timeoutMs, windowsHide: true }
   )
   if (result.status !== 0) {
     throw new ProcessLookupError(`[e2e-harness] could not read the start time of process ${pid}`)
@@ -192,10 +188,13 @@ export function createShutdown(
   let lastKnownAlive: number[] = []
   let lastKnownHelpers: number[] = []
 
-  const queryTimeoutMs = (): number =>
+  const queryTimeoutMs = (floorMs = MIN_PROCESS_QUERY_MS): number =>
     shutdownStopBy === undefined || recoveryStopBy === undefined
       ? FORCED_EXIT_DEADLINE_MS
-      : Math.min(Math.max(MIN_PROCESS_QUERY_MS, msUntil(shutdownStopBy)), msUntil(recoveryStopBy))
+      : Math.min(Math.max(floorMs, msUntil(shutdownStopBy)), msUntil(recoveryStopBy))
+
+  const startTimeQueryMs = (): number =>
+    queryTimeoutMs(process.platform === 'win32' ? WINDOWS_POWERSHELL_QUERY_MS : undefined)
 
   const helpersListedIn = (processes: Map<number, ListedProcess>): number[] =>
     [...helpers]
@@ -249,7 +248,7 @@ export function createShutdown(
   const forgetAppIfItsPidWasReused = (): void => {
     if (appPid === undefined || target.appStartTime === undefined) return
     if (!isPidAliveWithin(appPid, queryTimeoutMs())) return
-    const startTime = readStartTime(appPid, queryTimeoutMs())
+    const startTime = readStartTime(appPid, startTimeQueryMs())
     if (startTime === undefined) {
       if (!isPidAliveWithin(appPid, queryTimeoutMs())) return
       throw new ProcessLookupError(
