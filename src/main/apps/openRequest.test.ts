@@ -1129,3 +1129,129 @@ describe('promptPrefill sanitization and delivery in meta', () => {
     ).toBeNull()
   })
 })
+
+describe('workflow-bound search attribution stamping (F28)', () => {
+  const graph = { nodes: [{ id: 1, type: 'SaveImage' }] }
+
+  it('does not stamp an unrelated activeWorkflow when the user switches tabs mid-load', async () => {
+    const loadGate = deferred<boolean>()
+    const unrelatedTab: Record<string, unknown> = {
+      path: 'workflows/Other Tab.json',
+      searchId: 'srch_existing',
+      searchSessionId: 'sess_existing'
+    }
+    const workflows = {
+      activeWorkflow: { path: 'workflows/Initial.json' } as Record<string, unknown>,
+      getWorkflowByPath: () => null
+    }
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      loadGraphData: () => loadGate.promise,
+      extensionManager: { workflow: workflows }
+    })
+
+    const run = runInNewContext(
+      openGraphScript(graph, 'Wan 2.2', {
+        searchId: 'srch_new',
+        searchSessionId: 'sess_new',
+        templateName: 'video_wan2_2_14b_t2v'
+      }),
+      context
+    ) as Promise<boolean>
+
+    workflows.activeWorkflow = unrelatedTab
+    loadGate.resolve(true)
+    expect(await run).toBe(true)
+
+    expect(unrelatedTab).toEqual({
+      path: 'workflows/Other Tab.json',
+      searchId: 'srch_existing',
+      searchSessionId: 'sess_existing'
+    })
+  })
+
+  it('stamps the launched workflow by path or return value even if activeWorkflow switched mid-load', async () => {
+    const loadGate = deferred<boolean>()
+    const launchedTab: Record<string, unknown> = { path: 'workflows/Wan 2.2.json' }
+    const otherTab: Record<string, unknown> = { path: 'workflows/Other Tab.json' }
+    const registered = new Map<string, Record<string, unknown>>()
+    const workflows = {
+      activeWorkflow: otherTab,
+      getWorkflowByPath: (workflowPath: string) => registered.get(workflowPath) ?? null
+    }
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      loadGraphData: () => {
+        registered.set('workflows/Wan 2.2.json', launchedTab)
+        return loadGate.promise
+      },
+      extensionManager: { workflow: workflows }
+    })
+
+    const run = runInNewContext(
+      openGraphScript(graph, 'Wan 2.2', {
+        searchId: 'srch_new',
+        searchSessionId: 'sess_new',
+        templateName: 'video_wan2_2_14b_t2v'
+      }),
+      context
+    ) as Promise<boolean>
+
+    loadGate.resolve(true)
+    expect(await run).toBe(true)
+
+    expect(launchedTab).toEqual({
+      path: 'workflows/Wan 2.2.json',
+      searchId: 'srch_new',
+      searchSessionId: 'sess_new',
+      templateName: 'video_wan2_2_14b_t2v'
+    })
+    expect(otherTab).toEqual({ path: 'workflows/Other Tab.json' })
+  })
+
+  it('clears stale searchSessionId and searchId on a matching workflow when absent from meta', async () => {
+    const matchingTab: Record<string, unknown> = {
+      path: 'workflows/Flux Portrait.json',
+      searchId: 'srch_stale',
+      searchSessionId: 'sess_stale'
+    }
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      loadGraphData: () => matchingTab,
+      extensionManager: {
+        workflow: {
+          activeWorkflow: matchingTab,
+          getWorkflowByPath: () => null
+        }
+      }
+    })
+
+    expect(
+      await runInNewContext(
+        openGraphScript(graph, 'Flux Portrait', { searchId: 'srch_fresh' }),
+        context
+      )
+    ).toBe(true)
+    expect(matchingTab).toEqual({
+      path: 'workflows/Flux Portrait.json',
+      searchId: 'srch_fresh'
+    })
+
+    expect(
+      await runInNewContext(
+        openGraphScript(graph, 'Flux Portrait', { templateName: 'image_flux2' }),
+        context
+      )
+    ).toBe(true)
+    expect(matchingTab).toEqual({
+      path: 'workflows/Flux Portrait.json',
+      templateName: 'image_flux2'
+    })
+  })
+})

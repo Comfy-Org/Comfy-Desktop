@@ -250,13 +250,6 @@ export interface TemplateSearchQueryOptions {
   browseDefault?: boolean
 }
 
-export interface OpenTemplateOptions {
-  searchId?: string | null
-  searchSessionId?: string | null
-}
-
-export type OpenTemplateOutcome = 'opened' | 'launch' | 'refused'
-
 export function opensInAWindow(launchMode: unknown): boolean {
   return (launchMode ?? 'window') === 'window'
 }

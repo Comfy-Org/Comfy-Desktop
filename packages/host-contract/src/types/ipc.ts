@@ -12,8 +12,6 @@ import type {
   CatalogSearchVisibility,
   CatalogTemplateKind,
   CatalogWorkflowHardware,
-  OpenTemplateOptions,
-  OpenTemplateOutcome,
   TemplateSearchAgentCreateHit,
   TemplateSearchAnswer,
   TemplateSearchAppHit,
@@ -54,8 +52,6 @@ export type {
   CatalogSearchVisibility,
   CatalogTemplateKind,
   CatalogWorkflowHardware,
-  OpenTemplateOptions,
-  OpenTemplateOutcome,
   TemplateSearchAgentCreateHit,
   TemplateSearchAnswer,
   TemplateSearchAppHit,
@@ -1806,11 +1802,6 @@ export interface ElectronApi {
     query: string,
     options?: TemplateSearchQueryOptions | string | null
   ): Promise<TemplateSearchResponse>
-  openTemplateInBuild?(
-    installationId: string,
-    templateId: string,
-    options?: OpenTemplateOptions
-  ): Promise<OpenTemplateOutcome>
   downloadCatalogWorkflowFile(
     id: string,
     build: string,

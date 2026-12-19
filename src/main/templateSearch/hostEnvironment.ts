@@ -6,7 +6,7 @@ import type {
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { getAuthStatus } from '../cloud/tokenStore'
 import { hardwareWithin } from '../lib/agentClientContext'
-import { isVirtualGpu, isVirtualMachineGpu } from '../lib/gpu'
+import { isVirtualGpu, isVirtualMachineGpu, normalizeLinuxDiscreteVramMb } from '../lib/gpu'
 import { huggingFaceSession } from '../lib/huggingFaceSession'
 
 export const APPLE_SILICON_UNIFIED_MEMORY_RATIO = 0.75
@@ -19,8 +19,6 @@ export const INCOMPATIBLE_HARDWARE_BADGES: ReadonlySet<TemplateSearchHardwareBad
 
 const HARDWARE_PROBE_WAIT_MS = 1500
 const WINDOWS_32_BIT_FIELD_MB = 4096
-const LINUX_PCIE_BAR_CEILING_MB = 1024
-const LINUX_PCIE_BAR_CEILING_GB = 1
 const HUGGING_FACE_COOKIE_URL = 'https://huggingface.co'
 const HF_AUTH_COOKIE_NAMES: ReadonlySet<string> = new Set(['token', 'hf-chat', 'logged_in'])
 
@@ -119,9 +117,10 @@ export function buildHardwareProfile(
     const winOverflow = platform === 'win32' && mb !== null && fillsWindows32BitField(mb)
     const linuxNonNvidiaBar =
       platform === 'linux' &&
-      backend !== 'cuda' &&
-      ((mb !== null && mb <= LINUX_PCIE_BAR_CEILING_MB) ||
-        (mb === null && gb !== null && gb <= LINUX_PCIE_BAR_CEILING_GB))
+      normalizeLinuxDiscreteVramMb(
+        mb !== null && mb > 0 ? mb : gb !== null && gb > 0 ? gb * 1024 : null,
+        backend === 'cuda'
+      ) === null
     if (!winOverflow && !linuxNonNvidiaBar && gb !== null && gb > 0) {
       vramGb = roundGb(gb)
     } else if (!winOverflow && !linuxNonNvidiaBar && mb !== null && mb > 0) {

@@ -1481,7 +1481,7 @@ describe('stamping search attribution onto loaded catalog workflows', () => {
     const scripts = entry.loadedGraphs()
     expect(scripts).toHaveLength(1)
 
-    const activeWorkflow: Record<string, unknown> = {}
+    const activeWorkflow: Record<string, unknown> = { path: 'workflows/Wan 2.2 14B.json' }
     const loadGraphData = vi.fn().mockResolvedValue(true)
     const fakeWindow = {
       app: {
@@ -1508,6 +1508,7 @@ describe('stamping search attribution onto loaded catalog workflows', () => {
       templateName: 'video_wan2_2_14B_t2v'
     })
     expect(activeWorkflow).toEqual({
+      path: 'workflows/Wan 2.2 14B.json',
       searchId: 'srch_101',
       searchSessionId: 'sess_202',
       templateName: 'video_wan2_2_14B_t2v'

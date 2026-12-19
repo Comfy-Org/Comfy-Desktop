@@ -470,8 +470,6 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     const scannedZeroMissingCtx: CatalogResolutionContext = {
       ...ctx,
       buildTemplates: {
-        templatesDir: '/templates',
-        models: [],
         missingModelsByTemplate: new Map([['image_flux2', 0]]),
         labels: new Map()
       }
@@ -579,8 +577,6 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       hostEnv: SIGNED_OUT_8GB_ENV,
       comfyuiVersion: '0.3.20',
       buildTemplates: {
-        templatesDir: '/templates',
-        models: [],
         missingModelsByTemplate: new Map([
           ['image_flux2_fp8', 0],
           ['image_moss_t2i', 2]
@@ -590,6 +586,10 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     }) as Record<string, unknown>
 
     expect(req.ready_ids).toEqual(['image_flux2_fp8'])
+    expect(req.surface).toBe('local_templates')
+    expect(req).not.toHaveProperty('partner_enabled')
+    expect(req).not.toHaveProperty('templates')
+    expect(req).not.toHaveProperty('models')
     expect(req.hardware).toMatchObject({
       backend: 'cuda',
       vram_gb: 8,
@@ -923,9 +923,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       appsById: new Map(),
       appsByUid: new Map(),
       buildTemplates: {
-        templatesDir: null,
         labels: new Map(),
-        models: [],
         missingModelsByTemplate: new Map([
           ['ready_local', 0],
           ['hf_gated', 0],
@@ -1071,9 +1069,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       apps: [],
       hostEnv: SIGNED_OUT_8GB_ENV,
       buildTemplates: {
-        templatesDir: null,
         labels: new Map(),
-        models: [],
         missingModelsByTemplate: new Map([
           ['flux_newer', 0],
           ['flux_compat', 0]
@@ -1190,9 +1186,10 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     expect(capturedWire).toMatchObject({
       query: '',
       browse_default: true,
-      partner_enabled: true,
+      surface: 'local_templates',
       filter_mode: 'all'
     })
+    expect(capturedWire).not.toHaveProperty('partner_enabled')
     expect(semRes.kind).toBe('result')
     if (semRes.kind === 'result') {
       expect(semRes.result.matchedRegion).toBe('default_starter_slate')

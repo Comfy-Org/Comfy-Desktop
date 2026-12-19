@@ -10,15 +10,8 @@ export interface TemplateLabel {
   category: string | null
 }
 
-export interface ModelFile {
-  tags: string[]
-  loader_path: string
-}
-
 export interface BuildTemplates {
-  templatesDir: string | null
   labels: ReadonlyMap<string, TemplateLabel>
-  models: ModelFile[] | null
   missingModelsByTemplate: ReadonlyMap<string, number>
 }
 
@@ -88,9 +81,8 @@ async function inspectBuildModels(
   templateDirs: string[],
   templates: IndexedTemplate[],
   checkOnDisk: ModelOnDisk
-): Promise<{ models: ModelFile[]; missingByTemplate: Map<string, number> }> {
+): Promise<Map<string, number>> {
   const checked = new Map<string, boolean>()
-  const models: ModelFile[] = []
   const missingByTemplate = new Map<string, number>()
 
   for (const template of templates) {
@@ -106,16 +98,13 @@ async function inspectBuildModels(
       if (present === undefined) {
         present = await checkOnDisk(model.directory, model.filename)
         checked.set(key, present)
-        if (present && folder) {
-          models.push({ tags: [`model_type:${folder}`], loader_path: model.filename })
-        }
       }
       if (!present) missingCount++
     }
     missingByTemplate.set(template.name, missingCount)
   }
 
-  return { models, missingByTemplate }
+  return missingByTemplate
 }
 
 export async function readBuildTemplates(
@@ -133,13 +122,11 @@ export async function readBuildTemplates(
       category: template.category
     })
   }
-  const inspected = found
+  const missingModelsByTemplate = found
     ? await inspectBuildModels(templateDirs, templates, checkOnDisk)
-    : { models: null, missingByTemplate: new Map<string, number>() }
+    : new Map<string, number>()
   return {
-    templatesDir: found?.dir ?? null,
     labels,
-    models: inspected.models,
-    missingModelsByTemplate: inspected.missingByTemplate
+    missingModelsByTemplate
   }
 }

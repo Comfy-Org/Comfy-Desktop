@@ -80,9 +80,7 @@ export interface SearchRequestParams {
   browseDefault?: boolean
 }
 
-function wireSurfaceFor(surface: TemplateSearchSurface | undefined): string {
-  return surface === 'desktop_explore' ? 'local_templates' : 'local_templates'
-}
+const WIRE_SURFACE = 'local_templates'
 
 function collectReadyIds(
   readyIds: readonly string[] | undefined,
@@ -110,7 +108,6 @@ export function searchRequest({
   readyIds,
   comfyuiVersion,
   filterMode = 'all',
-  surface = 'desktop_home',
   partnersOff = false,
   browseDefault = false
 }: SearchRequestParams): object {
@@ -123,16 +120,13 @@ export function searchRequest({
     query,
     top_k: RESULT_LIMIT,
     limit: RESULT_LIMIT,
-    surface: wireSurfaceFor(surface),
+    surface: WIRE_SURFACE,
     filter_mode: filterMode,
     hf_authenticated: hostEnv.hfAuthenticated,
     cloud_signed_in: hostEnv.cloudSignedIn,
-    partner_enabled: !partnersOff,
     hardware,
     ...(browseDefault ? { browse_default: true } : {}),
     ...(readyIdsList.length > 0 ? { ready_ids: readyIdsList } : {}),
-    ...(buildTemplates?.templatesDir ? { templates: { dir: buildTemplates.templatesDir } } : {}),
-    ...(buildTemplates?.models ? { models: buildTemplates.models } : {}),
     ...(partnersOff ? { exclude: ['partner'] } : {})
   }
 }

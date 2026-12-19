@@ -270,11 +270,17 @@ export function sanitizeWorkflowLoadAttribution(
   }
 }
 
-const STAMP_ACTIVE_WORKFLOW =
-  `try{var active=app.extensionManager&&app.extensionManager.workflow&&app.extensionManager.workflow.activeWorkflow;` +
-  `if(active&&typeof active==='object'&&meta){` +
-  `if(meta.searchId){active.searchId=meta.searchId;if(meta.searchSessionId)active.searchSessionId=meta.searchSessionId;}` +
-  `if(meta.templateName&&!active.templateName)active.templateName=meta.templateName;` +
+const STAMP_LAUNCHED_WORKFLOW =
+  `try{var wfStore=app.extensionManager&&app.extensionManager.workflow;` +
+  `var expectedPath='workflows/'+name+'.json';` +
+  `var matchesTarget=function(wf){return !!wf&&typeof wf==='object'&&(wf.path===expectedPath||wf.key===expectedPath||wf.filename===name)};` +
+  `var target=r&&typeof r==='object'&&!Array.isArray(r)&&(matchesTarget(r)||'path' in r||'filename' in r||'key' in r||'changeTracker' in r)?r:null;` +
+  `if(!target&&wfStore&&typeof wfStore.getWorkflowByPath==='function'){var byPath=wfStore.getWorkflowByPath(expectedPath);if(byPath&&typeof byPath==='object')target=byPath;}` +
+  `if(!target&&wfStore&&matchesTarget(wfStore.activeWorkflow))target=wfStore.activeWorkflow;` +
+  `if(target&&meta){` +
+  `if(meta.searchId){target.searchId=meta.searchId;if(meta.searchSessionId)target.searchSessionId=meta.searchSessionId;else delete target.searchSessionId;}` +
+  `else{delete target.searchId;delete target.searchSessionId;}` +
+  `if(meta.templateName&&!target.templateName)target.templateName=meta.templateName;` +
   `}}catch(e){}`
 
 function loadScript(
@@ -304,7 +310,7 @@ function loadScript(
     NAME_NO_WORKFLOW_USES +
     `var data=JSON.parse(dataText);var view=JSON.parse(viewText);var meta=JSON.parse(metaText);` +
     `return Promise.resolve(${call})` +
-    `.then(function(r){if(r===false)return false;${STAMP_ACTIVE_WORKFLOW}return true},function(){return false});` +
+    `.then(function(r){if(r===false)return false;${STAMP_LAUNCHED_WORKFLOW}return true},function(){return false});` +
     `})(${JSON.stringify(JSON.stringify(data))},${JSON.stringify(name)},${JSON.stringify(JSON.stringify(view))},${JSON.stringify(JSON.stringify(meta))})`
   )
 }
