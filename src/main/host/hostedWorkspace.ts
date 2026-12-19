@@ -10,7 +10,7 @@ import { requestWebSessionToken } from '../auth/cloudViewSession/client'
 import { keepsTokensInOsKeychain } from '../auth/cloudViewSession/storageStrength'
 import { holdsWebSessionScope, isCurrentWebSessionToken } from '../cloud/claims'
 import { CLOUD_CONFIG } from '../cloud/config'
-import { getCloudSession } from '../devplatform/session'
+import { getCloudSession, rejectAccessToken } from '../devplatform/session'
 import sources from '../sources'
 import { emit, launchId, stageStartupEvent } from '../lib/telemetry'
 import { getFlag, getFlagAsync } from '../lib/experiments'
@@ -274,14 +274,16 @@ export function registerHostedWorkspaceIpc(): void {
       !workspaceId.trim()
     )
       return false
-    const session = await hostedGrant(event, workspace)
-    if (!session) return false
-    const result = await issueBillingHandoff(session.grant, {
+    const caller = await hostedGrant(event, workspace)
+    if (!caller) return false
+    const result = await issueBillingHandoff(caller.grant, {
       workspaceId,
       receiver: 'platform',
       clientVersion: app.getVersion()
     })
-    if (!session.current() || result.status !== 'issued') return false
+    if (!caller.current()) return false
+    if (result.status === 'sign_in_again') rejectAccessToken(caller.grant)
+    if (result.status !== 'issued') return false
     const url = URL.parse(result.entryUrl)
     if (
       !url ||
@@ -299,9 +301,9 @@ export function registerHostedWorkspaceIpc(): void {
   })
   ipcMain.handle(channels.sessionToken, async (event): Promise<string | null> => {
     const { workspace } = bridgeCaller(event)
-    const session = await hostedGrant(event, workspace)
-    if (!session || !holdsWebSessionScope(session.grant)) return null
-    const { grant, current } = session
+    const caller = await hostedGrant(event, workspace)
+    if (!caller || !holdsWebSessionScope(caller.grant)) return null
+    const { grant, current } = caller
     const result = await requestWebSessionToken(grant)
     if (!current() || result.kind !== 'minted' || !isCurrentWebSessionToken(result.customToken))
       return null

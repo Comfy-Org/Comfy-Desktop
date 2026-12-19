@@ -26,7 +26,7 @@ import { HOSTED_WORKSPACE_CHANNELS } from '@comfyorg/desktop-host-contract/src/t
 import * as billing from '../cloud/billingHandoff'
 import * as external from '../lib/openExternal'
 import * as storage from '../auth/cloudViewSession/storageStrength'
-import { getCloudSession } from '../devplatform/session'
+import * as cloudSession from '../devplatform/session'
 import * as telemetry from '../lib/telemetry'
 import * as experiments from '../lib/experiments'
 import { changeShellRenderer } from '../shellPreview/renderer'
@@ -184,7 +184,7 @@ describe('packaged Home startup', () => {
       .mock.calls.find(([name]) => name === 'pre-comfyui:open-billing')?.[1]
     if (!open) throw new Error('Missing hosted billing handler')
     vi.spyOn(storage, 'keepsTokensInOsKeychain').mockReturnValue(true)
-    const cloud = getCloudSession()
+    const cloud = cloudSession.getCloudSession()
     vi.spyOn(cloud, 'getGrantAccessToken').mockResolvedValue('grant')
     const issue = vi.spyOn(billing, 'issueBillingHandoff').mockResolvedValue({
       status: 'issued',
@@ -235,6 +235,18 @@ describe('packaged Home startup', () => {
     expect(issue).not.toHaveBeenCalled()
     issue.mockResolvedValueOnce({ status: 'refused' })
     await expect(invoke('plans')).resolves.toBe(false)
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('rejects only the grant that Cloud refused with a sign-in request', async () => {
+    const { invoke, issue, launch } = billingSetup()
+    const reject = vi.spyOn(cloudSession, 'rejectAccessToken').mockImplementation(() => {})
+    issue.mockResolvedValueOnce({ status: 'refused' })
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(reject).not.toHaveBeenCalled()
+    issue.mockResolvedValueOnce({ status: 'sign_in_again' })
+    await expect(invoke('plans')).resolves.toBe(false)
+    expect(reject).toHaveBeenCalledExactlyOnceWith('grant')
     expect(launch).not.toHaveBeenCalled()
   })
 
