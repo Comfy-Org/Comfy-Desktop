@@ -8,12 +8,12 @@ $answer = $env:COMFY_UNINSTALL_ANSWER -replace '^[\s\ufeff]+|[\s\ufeff]+$', ''
 if (!$answer -or $answer.Length -gt 500) { exit 1 }
 
 $answer = $answer -replace 'sk-[a-z0-9_-]{20,}|hf_[a-z0-9]{20,}|(?:github_pat_|ghp_|glpat-|npm_)[a-z0-9_-]{12,}', '[REDACTED]'
-$answer = $answer -replace '(Authorization\s*[:=]\s*(?:Basic|Bearer|token)\s+)[^\s,;]+', '$1[REDACTED]'
-$answer = $answer -replace 'Bearer\s+[a-z0-9._/+_-]{12,}', 'Bearer [REDACTED]'
+$answer = $answer -replace '(Authorization[\s\ufeff]*[:=][\s\ufeff]*(?:Basic|Bearer|token)[\s\ufeff]+)[^\s,;]+', '$1[REDACTED]'
+$answer = $answer -replace 'Bearer[\s\ufeff]+[a-z0-9._/+_-]{12,}', 'Bearer [REDACTED]'
 $answer = $answer -replace '//[^\s@/]*:[^\s@/]*@', '//[REDACTED]@'
 
 $secretKey = '(?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|passwd)'
-$assignment = '([\x22\x27]?(?<![a-z0-9_])(?:[a-z0-9_-]+[_-])?' + $secretKey + '(?![a-z0-9_])[\x22\x27]?\s*[:=]\s*)'
+$assignment = '([\x22\x27]?(?<![a-z0-9_])(?:[a-z0-9_-]+[_-])?' + $secretKey + '(?![a-z0-9_])[\x22\x27]?[\s\ufeff]*[:=][\s\ufeff]*)'
 $value = '(?!\[REDACTED\])(?:\x22(?:\\.|[^\x22\\])*\x22|\x27(?:\\.|[^\x27\\])*\x27|[^\s,;\]}]+)'
 $answer = $answer -replace ($assignment + $value), '$1[REDACTED]'
 $answer = $answer -replace ('([?&]' + $secretKey + '=)[^&#\s]*'), '$1[REDACTED]'
@@ -21,9 +21,12 @@ $answer = $answer -replace ('([?&]' + $secretKey + '=)[^&#\s]*'), '$1[REDACTED]'
 $profileRoot = '([\\/](?:Users|home)(?:(?:\\\\)+|(?:\\?/)+|\\))'
 $profileName = '(?:\\u[0-9a-f]{4}|\\x[89a-f][0-9a-f]|[^\\/\x22\r\n])+'
 $answer = $answer -replace ($profileRoot + $profileName), '$1[REDACTED]'
-$latin = 'a-z\u00c0-\u024f\u1e00-\u1eff\p{M}'
-$email = '[' + $latin + '0-9._%+-]+@[' + $latin + '0-9.-]+\.[' + $latin + ']{2,}'
-$answer = $answer -replace $email, '[REDACTED]'
+$excludeCjk = '-[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]'
+foreach ($exclude in @($excludeCjk, '')) {
+    $localPart = '[\p{L}\p{M}\p{N}._%+\x2d' + $exclude + ']+'
+    $domain = '[\p{L}\p{M}\p{N}.-]+\.[\p{L}\p{M}' + $exclude + ']{2,}'
+    $answer = $answer -replace ($localPart + '@' + $domain), '[REDACTED]'
+}
 
 $id = [guid]::NewGuid().ToString()
 $body = @{

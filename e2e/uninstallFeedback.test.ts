@@ -65,6 +65,8 @@ test('the uninstall sender redacts pasted details like the in-app survey @window
     JSON.stringify({ path: 'D:\\Users\\Bjorn\\models', password: 'two words' }),
     'sk-abcdefghijklmnopqrst hf_abcdefghijklmnopqrst ghp_abcdefghijkl',
     'Authorization: Bearer short',
+    'Authorization:\uFEFFBearer\uFEFFshort',
+    'password\uFEFF=\uFEFF"two words"',
     'Bearer abcdefghijkl API_KEY=private',
     'https://user:pass@example.org/log?token=secret',
     '我的邮箱是anna@qq.com谢谢',
@@ -80,6 +82,14 @@ test('the uninstall sender masks accented email addresses @windows', async () =>
   const { properties } = JSON.parse((await submit(answer)).stdout)
   expect(properties['$survey_response_139a4ea9-eb67-4934-a811-f817c9ed9bfa']).toBe(
     '[REDACTED] [REDACTED] [REDACTED] [REDACTED].'
+  )
+})
+
+test('the uninstall sender masks non-Latin addresses and keeps adjacent text @windows', async () => {
+  const answer = 'иван@example.com иван99@пример.рф 用户@example.com 我的邮箱是anna@qq.com谢谢'
+  const { properties } = JSON.parse((await submit(answer)).stdout)
+  expect(properties['$survey_response_139a4ea9-eb67-4934-a811-f817c9ed9bfa']).toBe(
+    '[REDACTED] [REDACTED] [REDACTED] 我的邮箱是[REDACTED]谢谢'
   )
 })
 
