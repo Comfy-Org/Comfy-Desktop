@@ -53,8 +53,8 @@ importers:
         specifier: ^1.1.0
         version: 1.1.0
       posthog-node:
-        specifier: ^5.73.1
-        version: 5.73.1(@opentelemetry/api@1.9.1)(rxjs@7.8.2)
+        specifier: ^6.10.0
+        version: 6.10.0(@opentelemetry/api@1.9.1)(rxjs@7.8.2)
       semver:
         specifier: ^7.8.6
         version: 7.8.6
@@ -806,11 +806,11 @@ packages:
   '@polka/url@1.0.0-next.29':
     resolution: {integrity: sha512-wwQAWhWSuHaag8c4q/KN/vCoeOJYshAIvMQwD4GpSb3OiZklFfvAgmj0VCBBImRpuF/aFgIRzllXlVX93Jevww==}
 
-  '@posthog/core@1.67.3':
-    resolution: {integrity: sha512-BAVJB+ADAjFNBVZKCRbMi5+WMJaSFHHIEId0/ebvAwhOVIMmK4mVrktGGjx9zJBHLe82JdQVVRhpaOwLgoBMgA==}
+  '@posthog/core@1.73.4':
+    resolution: {integrity: sha512-1m9ePRLT5iVVUElUEGTTUVtIKrBhoPkQuSt0H9vwLziwT4w4BLk6Rb33gKFg2BzFM7yT1tE6sXBSIZsr6yUK9Q==}
 
-  '@posthog/types@1.425.1':
-    resolution: {integrity: sha512-mh7jyQ5lN+XCeOnMdYkBEFtO/G0TxeLOKTWNH6E6OZjxS4nVM0Tb2xQt+FG5DCFM9qzL2HmuX6A793TwlJVDvw==}
+  '@posthog/types@1.429.1':
+    resolution: {integrity: sha512-+LyEf1t7t2y/8XGijKA4Rbt+1AsHXfVShPmabiBiIxQnHdzGy3wk3dB0ex3LPxsG8/B09cnQeVHjKY7hHFimIg==}
 
   '@rolldown/binding-android-arm-eabi@1.2.19':
     resolution: {integrity: sha512-e+Ebe0WT+9tbXmNKPIiC8YrWAHYwug3m6i4p3rZGGulfZri1jtI4HslT+OZnFf/OIHowWF71DTlHwXBP2SiA7A==}
@@ -2749,9 +2749,9 @@ packages:
     resolution: {integrity: sha512-RVHEU9/Pp1Fnjr/MpAJsZoADukCKhfIi15OunEYiGktIkYLkPVvC1sioWolGDS7XByMTx9m/IGbro0Js13zhnQ==}
     engines: {node: ^10 || ^12 || >=14}
 
-  posthog-node@5.73.1:
-    resolution: {integrity: sha512-Fznjod4zWWxjJnR5rgbWqyxKcsD8K/duv8rXBS1wzBwFRn6Tiu+UATbGP2OouSebci7RKpU59aqjM3g2DQ0Lbw==}
-    engines: {node: ^20.20.0 || >=22.22.0}
+  posthog-node@6.10.0:
+    resolution: {integrity: sha512-nv7uqNV40UGlNiS+9IJyY1WV0Ip4Nq0gF7Gme2axewZI5La6zZDzCbBkbDiH/wxETpsPEWkERrmsjLanPzD+jw==}
+    engines: {node: '>=22.22.0'}
     peerDependencies:
       '@opentelemetry/api': ^1.2.0
       '@react-email/render': ^2.1.0
@@ -4003,11 +4003,11 @@ snapshots:
 
   '@polka/url@1.0.0-next.29': {}
 
-  '@posthog/core@1.67.3':
+  '@posthog/core@1.73.4':
     dependencies:
-      '@posthog/types': 1.425.1
+      '@posthog/types': 1.429.1
 
-  '@posthog/types@1.425.1': {}
+  '@posthog/types@1.429.1': {}
 
   '@rolldown/binding-android-arm-eabi@1.2.19':
     optional: true
@@ -5995,9 +5995,9 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.2
 
-  posthog-node@5.73.1(@opentelemetry/api@1.9.1)(rxjs@7.8.2):
+  posthog-node@6.10.0(@opentelemetry/api@1.9.1)(rxjs@7.8.2):
     dependencies:
-      '@posthog/core': 1.67.3
+      '@posthog/core': 1.73.4
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
       rxjs: 7.8.2
