@@ -108,12 +108,14 @@ function text(value: unknown): string | null {
 export function catalogWorkflowsUrl(
   surface: string | null,
   limit = HOME_WORKFLOW_LIMIT,
-  cursor?: string
+  cursor?: string,
+  locale?: string
 ): string {
   const url = new URL(CATALOG_ITEMS_PATH, CLOUD_CONFIG.issuer)
   url.searchParams.set('type', 'workflow')
   if (surface) url.searchParams.set('surface', surface)
   url.searchParams.set('limit', String(limit))
+  if (locale) url.searchParams.set('locale', locale)
   if (cursor) url.searchParams.set('cursor', cursor)
   return url.toString()
 }
@@ -612,25 +614,54 @@ function isCatalogItemsUrl(url: string): boolean {
   return URL.canParse(url) && new URL(url).pathname === CATALOG_ITEMS_PATH
 }
 
-function fetchPage(url: string): Promise<unknown> {
+function fetchPage(read: (signal: AbortSignal) => Promise<unknown>): Promise<unknown> {
   if (!catalogPagesForgotten) {
     catalogPagesForgotten = true
     forgetCachedResponses(isCatalogItemsUrl)
   }
   return withinTimeout(async (signal) => {
     const startedAt = performance.now()
-    const options = { refresh: true, remember: false, signal }
     try {
-      return await fetchJSON(url, options)
+      return await read(signal)
     } catch (err) {
       const wait = retryAfterMs(err)
       if (!Number.isFinite(wait) || wait >= FETCH_TIMEOUT_MS - (performance.now() - startedAt)) {
         throw err
       }
       await delay(wait, undefined, { signal })
-      return fetchJSON(url, options)
+      return read(signal)
     }
   }, 'Catalog workflows')
+}
+
+function catalogLocale(locale: string): string {
+  return locale === 'zh' ? 'zh-CN' : locale
+}
+
+function rejectedCatalogQuery(response: unknown): boolean {
+  const body = asRecord(response)
+  return body?.code === 'INVALID_REQUEST' && body.message === 'invalid catalog query'
+}
+
+function catalogPageReader(locale: string) {
+  let requestedLocale: string | undefined = catalogLocale(locale)
+  return (surface: string | null, cursor?: string) =>
+    fetchPage(async (signal) => {
+      const request = () =>
+        fetchJSON(catalogWorkflowsUrl(surface, CATALOG_PAGE_SIZE, cursor, requestedLocale), {
+          refresh: true,
+          remember: false,
+          matchBadRequest: requestedLocale && !cursor ? rejectedCatalogQuery : undefined,
+          signal
+        })
+      try {
+        return await request()
+      } catch (error) {
+        if (asRecord(error)?.matchedBadRequest !== true) throw error
+        requestedLocale = undefined
+        return request()
+      }
+    }).then(catalogPage)
 }
 
 async function fetchTemplateIndex(): Promise<TemplateIndex> {
@@ -642,13 +673,13 @@ async function fetchTemplateIndex(): Promise<TemplateIndex> {
 async function homeTemplates(
   surface: string | null,
   locale: string,
-  templates: TemplateIndex
+  templates: TemplateIndex,
+  readPage: ReturnType<typeof catalogPageReader>
 ): Promise<ResolvedWorkflow[]> {
   const found: ResolvedWorkflow[] = []
   let cursor: string | undefined
   for (let pages = 0; pages < MAX_HOME_CATALOG_PAGES; pages++) {
-    const url = catalogWorkflowsUrl(surface, CATALOG_PAGE_SIZE, cursor)
-    const page = catalogPage(await fetchPage(url))
+    const page = await readPage(surface, cursor)
     const native = page.items.filter((item) => isNativeTemplate(item, templates))
     found.push(
       ...workflowsFrom(
@@ -664,8 +695,9 @@ async function homeTemplates(
 
 async function fetchHomeWorkflows(locale: string): Promise<ResolvedWorkflow[]> {
   const templates = await fetchTemplateIndex()
-  const forDesktop = await homeTemplates(DESKTOP_SURFACE, locale, templates)
-  return forDesktop.length > 0 ? forDesktop : homeTemplates(null, locale, templates)
+  const readPage = catalogPageReader(locale)
+  const forDesktop = await homeTemplates(DESKTOP_SURFACE, locale, templates, readPage)
+  return forDesktop.length > 0 ? forDesktop : homeTemplates(null, locale, templates, readPage)
 }
 
 async function templateIndexIfReadable(): Promise<TemplateIndex | null> {
@@ -681,15 +713,14 @@ type PageArrived = (itemsSoFar: unknown[]) => void
 
 async function fetchCatalogItems(
   surface: string | null,
+  readPage: ReturnType<typeof catalogPageReader>,
   pageArrived: PageArrived
 ): Promise<unknown[]> {
   const items: unknown[] = []
   const seen = new Set<string>()
   let cursor: string | undefined
   do {
-    const page = catalogPage(
-      await fetchPage(catalogWorkflowsUrl(surface, CATALOG_PAGE_SIZE, cursor))
-    )
+    const page = await readPage(surface, cursor)
     items.push(...page.items)
     if (page.items.length > 0) pageArrived([...items])
     cursor = page.nextCursor ?? undefined
@@ -705,6 +736,7 @@ async function fetchCatalogItems(
 
 interface SavedCatalog {
   issuer: string
+  locale?: string
   loadedAt: number
   items: unknown[]
 }
@@ -729,6 +761,7 @@ async function readSavedCatalogFile(): Promise<SavedCatalog | null> {
     }
     return {
       issuer: saved.issuer,
+      locale: typeof saved.locale === 'string' ? saved.locale : undefined,
       loadedAt: typeof saved.loadedAt === 'number' ? saved.loadedAt : 0,
       items: saved.items
     }
@@ -738,7 +771,8 @@ async function readSavedCatalogFile(): Promise<SavedCatalog | null> {
 }
 
 let catalogWrites: Promise<void> = Promise.resolve()
-let catalogSaves = 0
+let catalogRequestId = 0
+let lastSavedRequestId = 0
 
 async function writeSavedCatalog(contents: string): Promise<void> {
   try {
@@ -748,11 +782,17 @@ async function writeSavedCatalog(contents: string): Promise<void> {
   }
 }
 
-function saveCatalog(fetched: unknown[], loadedAt = 0): Promise<void> {
+function saveCatalog(
+  fetched: unknown[],
+  locale: string,
+  requestId: number,
+  loadedAt = 0
+): Promise<void> {
+  if (requestId < lastSavedRequestId) return catalogWrites
   const languages = shownLanguages()
   const items = fetched.flatMap((item) => savedFieldsOf(item, languages) ?? [])
-  const saved = { issuer: CLOUD_CONFIG.issuer, loadedAt, items }
-  catalogSaves++
+  const saved = { issuer: CLOUD_CONFIG.issuer, locale: catalogLocale(locale), loadedAt, items }
+  lastSavedRequestId = requestId
   savedCatalog = Promise.resolve(saved)
   const contents = JSON.stringify({ version: SAVED_CATALOG_VERSION, ...saved })
   catalogWrites = catalogWrites.then(() => writeSavedCatalog(contents))
@@ -766,14 +806,21 @@ async function savedCatalogFor(
   savedCatalog ??= readSavedCatalogFile()
   const saved = await savedCatalog
   if (saved?.issuer !== CLOUD_CONFIG.issuer) return null
-  if (options?.freshOnly && !cacheIsFresh(saved.loadedAt)) return null
+  if (options?.freshOnly) {
+    if (!cacheIsFresh(saved.loadedAt)) return null
+    if (saved.locale && saved.locale !== catalogLocale(locale) && locale !== 'en') return null
+  }
   const workflows = uniqueWorkflows(workflowsFrom(saved.items, locale))
   return workflows.length > 0 ? { locale, loadedAt: saved.loadedAt, workflows } : null
 }
 
-async function fetchDesktopCatalogItems(pageArrived: PageArrived): Promise<unknown[]> {
-  const forDesktop = await fetchCatalogItems(DESKTOP_SURFACE, pageArrived)
-  return forDesktop.length > 0 ? forDesktop : fetchCatalogItems(null, pageArrived)
+async function fetchDesktopCatalogItems(
+  locale: string,
+  pageArrived: PageArrived
+): Promise<unknown[]> {
+  const readPage = catalogPageReader(locale)
+  const forDesktop = await fetchCatalogItems(DESKTOP_SURFACE, readPage, pageArrived)
+  return forDesktop.length > 0 ? forDesktop : fetchCatalogItems(null, readPage, pageArrived)
 }
 
 function listedItems(fetched: unknown[], templates: TemplateIndex | null): unknown[] {
@@ -815,19 +862,24 @@ function announceArrivingPages(
 }
 
 async function fetchCatalogWorkflows(locale: string): Promise<ResolvedWorkflow[]> {
+  const requestId = ++catalogRequestId
   const readingTemplates = templateIndexIfReadable()
-  const fetched = await fetchDesktopCatalogItems(announceArrivingPages(locale, readingTemplates))
+  const fetched = await fetchDesktopCatalogItems(
+    locale,
+    announceArrivingPages(locale, readingTemplates)
+  )
   const templates = await readingTemplates
   const items = listedItems(fetched, templates)
   const workflows = uniqueWorkflows(workflowsFrom(items, locale))
   if (workflows.length === 0) return workflows
   if (templates !== null) {
-    void saveCatalog(items, Date.now())
+    void saveCatalog(items, locale, requestId, Date.now())
     return workflows
   }
-  const savesBefore = catalogSaves
+  const savedBefore = lastSavedRequestId
   const saved = await savedCatalogFor(locale)
-  if (saved === null && catalogSaves === savesBefore) void saveCatalog(items)
+  if (saved === null && savedBefore === lastSavedRequestId)
+    void saveCatalog(items, locale, requestId)
   return workflows
 }
 

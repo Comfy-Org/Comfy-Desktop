@@ -70,6 +70,36 @@ describe('fetchJSON — happy path preserved by refactor', () => {
     expect(requests.length).toBe(1)
   })
 
+  it('retains only the result of an opted-in bad request check', async () => {
+    const body = { code: 'INVALID_REQUEST', extra: 'private field' }
+    const result = fetchJSON('https://cloud.comfy.org/api/v1/catalog/items', {
+      matchBadRequest: (response) => (response as typeof body).code === 'INVALID_REQUEST'
+    })
+    requests[0]!.emit('response', makeResponse(400, JSON.stringify(body)))
+    await expect(result).rejects.toMatchObject({
+      message: 'HTTP 400',
+      status: 400,
+      matchedBadRequest: true
+    })
+    await expect(result).rejects.not.toHaveProperty('response')
+  })
+
+  it('keeps unrelated 400 responses out of the error', async () => {
+    const result = fetchJSON('https://api.github.com/user')
+    requests[0]!.emit('response', makeResponse(400, '{"message":"private field"}'))
+    await expect(result).rejects.toMatchObject({ message: 'HTTP 400', status: 400 })
+    await expect(result).rejects.not.toHaveProperty('response')
+    await expect(result).rejects.not.toHaveProperty('matchedBadRequest')
+  })
+
+  it('does not classify a non-JSON bad request', async () => {
+    const result = fetchJSON('https://cloud.comfy.org/api/v1/catalog/items', {
+      matchBadRequest: () => true
+    })
+    requests[0]!.emit('response', makeResponse(400, 'Bad Request'))
+    await expect(result).rejects.not.toHaveProperty('matchedBadRequest')
+  })
+
   it('exposes Retry-After on an HTTP error', async () => {
     const result = fetchJSON(PRIMARY)
     requests[0]!.emit('response', makeResponse(503, '', { 'retry-after': '1' }))
