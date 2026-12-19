@@ -40,7 +40,7 @@
     "category": "public.app-category.graphics-design"
   },
   "dmg": {
-    "title": "Comfy Desktop",
+    "title": "Comfy",
     "background": "./resources/dmg/background.tiff",
     "iconSize": 84,
     "iconTextSize": 11,

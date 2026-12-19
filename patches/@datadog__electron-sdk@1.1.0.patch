@@ -1,0 +1,106 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index fab38749bfff7ac049978b10fad474a33f882475..918734327ca0f4241ad6fefec7e0324e8c2b823f 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -3508,6 +3508,7 @@ class SessionManager {
+         this.expireSession();
+     }
+     stop() {
++        electron.app.off('browser-window-focus', this.onWindowFocus);
+         this.clearTimers();
+         setSampledSessionActive(false);
+         if (this.activitySubscription) {
+@@ -3529,6 +3530,8 @@ class SessionManager {
+             this.createNewSession();
+         }
+         this.consentSubscription = this.trackingConsentManager.subscribe((change) => this.onConsentChange(change));
++        this.onWindowFocus = () => this.updateActivity();
++        electron.app.on('browser-window-focus', this.onWindowFocus);
+         this.activitySubscription = this.eventManager.registerHandler({
+             canHandle: (event) => event.kind === EventKind.LIFECYCLE && event.lifecycle === LifecycleKind.END_USER_ACTIVITY,
+             handle: () => {
+@@ -3584,17 +3587,26 @@ class SessionManager {
+         this.createNewSession();
+         this.eventManager.notify({ kind: EventKind.LIFECYCLE, lifecycle: LifecycleKind.SESSION_RENEW });
+     }
++    hasVisibleWindow() {
++        return electron.BrowserWindow.getAllWindows().some(window => window.isVisible() && !window.isMinimized());
++    }
+     scheduleInactivityTimeout() {
+         if (this.inactivityTimeoutId !== undefined) {
+             clearTimeout(this.inactivityTimeoutId);
+         }
+-        this.inactivityTimeoutId = setTimeout(() => this.expireSession(), SESSION_EXPIRATION_DELAY);
++        this.inactivityTimeoutId = setTimeout(() => {
++            if (this.hasVisibleWindow()) this.updateActivity();
++            else this.expireSession();
++        }, SESSION_EXPIRATION_DELAY);
+     }
+     scheduleSessionTimeout(createdAt) {
+         const now = Date.now();
+         const remainingTime = SESSION_TIME_OUT_DELAY - (now - createdAt);
+         if (remainingTime > 0) {
+-            this.sessionTimeoutId = setTimeout(() => this.expireSession(), remainingTime);
++            this.sessionTimeoutId = setTimeout(() => {
++                this.expireSession();
++                if (this.hasVisibleWindow()) this.updateActivity();
++            }, remainingTime);
+         }
+         else {
+             this.expireSession();
+diff --git a/dist/index.mjs b/dist/index.mjs
+index 443fc96ad928ce6a0785ff747a7d4d74f5515768..a587cd74bedce2865938bf8ba2ea5c570b16a4b0 100644
+--- a/dist/index.mjs
++++ b/dist/index.mjs
+@@ -1,4 +1,4 @@
+-import { app, screen, ipcMain, crashReporter, webContents } from 'electron';
++import { app, screen, ipcMain, crashReporter, webContents, BrowserWindow } from 'electron';
+ import { isDeepStrictEqual } from 'node:util';
+ import * as path from 'node:path';
+ import path__default from 'node:path';
+@@ -3485,6 +3485,7 @@ class SessionManager {
+         this.expireSession();
+     }
+     stop() {
++        app.off('browser-window-focus', this.onWindowFocus);
+         this.clearTimers();
+         setSampledSessionActive(false);
+         if (this.activitySubscription) {
+@@ -3506,6 +3507,8 @@ class SessionManager {
+             this.createNewSession();
+         }
+         this.consentSubscription = this.trackingConsentManager.subscribe((change) => this.onConsentChange(change));
++        this.onWindowFocus = () => this.updateActivity();
++        app.on('browser-window-focus', this.onWindowFocus);
+         this.activitySubscription = this.eventManager.registerHandler({
+             canHandle: (event) => event.kind === EventKind.LIFECYCLE && event.lifecycle === LifecycleKind.END_USER_ACTIVITY,
+             handle: () => {
+@@ -3561,17 +3564,26 @@ class SessionManager {
+         this.createNewSession();
+         this.eventManager.notify({ kind: EventKind.LIFECYCLE, lifecycle: LifecycleKind.SESSION_RENEW });
+     }
++    hasVisibleWindow() {
++        return BrowserWindow.getAllWindows().some(window => window.isVisible() && !window.isMinimized());
++    }
+     scheduleInactivityTimeout() {
+         if (this.inactivityTimeoutId !== undefined) {
+             clearTimeout(this.inactivityTimeoutId);
+         }
+-        this.inactivityTimeoutId = setTimeout(() => this.expireSession(), SESSION_EXPIRATION_DELAY);
++        this.inactivityTimeoutId = setTimeout(() => {
++            if (this.hasVisibleWindow()) this.updateActivity();
++            else this.expireSession();
++        }, SESSION_EXPIRATION_DELAY);
+     }
+     scheduleSessionTimeout(createdAt) {
+         const now = Date.now();
+         const remainingTime = SESSION_TIME_OUT_DELAY - (now - createdAt);
+         if (remainingTime > 0) {
+-            this.sessionTimeoutId = setTimeout(() => this.expireSession(), remainingTime);
++            this.sessionTimeoutId = setTimeout(() => {
++                this.expireSession();
++                if (this.hasVisibleWindow()) this.updateActivity();
++            }, remainingTime);
+         }
+         else {
+             this.expireSession();

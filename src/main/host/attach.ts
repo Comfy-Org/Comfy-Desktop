@@ -129,7 +129,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   const refreshOsWindowTitle = (): void => {
     if (comfyWindow.isDestroyed()) return
     const suffix = currentPageTitle ? ` · ${currentPageTitle}` : ''
-    comfyWindow.setTitle(`${currentInstallName}${suffix} · Comfy Desktop v${APP_VERSION}`)
+    comfyWindow.setTitle(`${currentInstallName}${suffix} · Comfy v${APP_VERSION}`)
   }
   refreshOsWindowTitle()
 
@@ -427,17 +427,19 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
     _event: Electron.Event,
     details: Electron.RenderProcessGoneDetails
   ): void => {
-    forwardDatadogError({
-      source: 'comfy-window-render-process-gone',
-      message: `Comfy window renderer process exited (${details.reason})`,
-      level: 'error',
-      context: {
-        origin: 'main-process',
-        installationId: entry.installationId ?? '(detached)',
-        reason: details.reason,
-        exitCode: details.exitCode
-      }
-    })
+    if (details.reason !== 'crashed' && details.reason !== 'clean-exit') {
+      forwardDatadogError({
+        source: 'comfy-window-render-process-gone',
+        message: `Comfy window renderer process exited (${details.reason})`,
+        level: 'error',
+        context: {
+          origin: 'main-process',
+          installationId: entry.installationId ?? '(detached)',
+          reason: details.reason,
+          exitCode: details.exitCode
+        }
+      })
+    }
     userAttention.setNeeded(false)
     if (navigator.reloadAfterCrash() === 'gave-up') reportCrashReloadsStopped(details)
   }

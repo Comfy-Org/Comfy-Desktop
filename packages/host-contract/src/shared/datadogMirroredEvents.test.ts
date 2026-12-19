@@ -21,8 +21,6 @@ describe('isDatadogMirroredEvent', () => {
 
   it.each([
     ['comfy.platform.session.started', true],
-    ['comfy.platform.app.unclean_exit', true],
-    ['comfy.platform.app.crash_dumps_found', true],
     ['comfy.platform.install.completed', true],
     ['comfy.platform.app_update.install_outcome', true],
     ['comfy.platform.telemetry.relay_dropped', true],

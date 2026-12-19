@@ -28,6 +28,7 @@ import * as billing from '../cloud/billingHandoff'
 import * as external from '../lib/openExternal'
 import * as storage from '../auth/cloudViewSession/storageStrength'
 import * as cloudSession from '../devplatform/session'
+import * as installations from '../installations'
 import * as telemetry from '../lib/telemetry'
 import * as experiments from '../lib/experiments'
 import { changeShellRenderer } from '../shellPreview/renderer'
@@ -166,7 +167,7 @@ describe('packaged Home startup', () => {
     vi.spyOn(experiments, 'getFlag').mockReturnValue(undefined)
     vi.spyOn(experiments, 'getFlagAsync').mockResolvedValue(true)
     Object.assign(app, { isPackaged: true })
-    return { entry, loadURL, close, webContents }
+    return { entry, loadURL, close, webContents, view }
   }
 
   afterEach(() => {
@@ -179,7 +180,7 @@ describe('packaged Home startup', () => {
     const { entry, webContents } = setup()
     vi.mocked(experiments.getFlag).mockReturnValue(true)
     hostedWorkspace.attachHostedWorkspace(entry)
-    hostedWorkspace.registerHostedWorkspaceIpc()
+    hostedWorkspace.registerHostedWorkspaceIpc(vi.fn())
     const open = vi
       .mocked(ipcMain.handle)
       .mock.calls.find(([name]) => name === 'pre-comfyui:open-billing')?.[1]
@@ -299,6 +300,18 @@ describe('packaged Home startup', () => {
     expect(launch).not.toHaveBeenCalled()
   })
 
+  it('ignores a late billing rejection after the primary grant changes', async () => {
+    const { invoke, issue, launch, cloud } = billingSetup()
+    const reject = vi.spyOn(cloudSession, 'rejectAccessToken').mockImplementation(() => {})
+    issue.mockImplementationOnce(async () => {
+      vi.mocked(cloud.isCurrentGrant).mockReturnValue(false)
+      return { status: 'sign_in_again' }
+    })
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(reject).not.toHaveBeenCalled()
+    expect(launch).not.toHaveBeenCalled()
+  })
+
   it('processes a rejected billing grant even after Home navigates', async () => {
     const { invoke, issue, launch, webContents } = billingSetup()
     const reject = vi.spyOn(cloudSession, 'rejectAccessToken').mockImplementation(() => {})
@@ -362,13 +375,55 @@ describe('packaged Home startup', () => {
     expect(launch).not.toHaveBeenCalled()
   })
 
+  it('opens only a current local build from the visible hosted Home', async () => {
+    const { entry, webContents, view } = setup()
+    vi.mocked(experiments.getFlag).mockReturnValue(true)
+    const open = vi.fn().mockResolvedValue(undefined)
+    hostedWorkspace.registerHostedWorkspaceIpc(open)
+    hostedWorkspace.attachHostedWorkspace(entry)
+    const event = {
+      sender: webContents,
+      senderFrame: webContents.mainFrame
+    } as unknown as Electron.IpcMainInvokeEvent
+    const invoke = (channel: string, id?: string) => {
+      const handler = vi
+        .mocked(ipcMain.handle)
+        .mock.calls.findLast(([name]) => name === channel)?.[1]
+      if (!handler) throw new Error('Missing hosted handler')
+      return handler(event, id)
+    }
+    const build = {
+      id: 'local',
+      name: 'Local',
+      sourceId: 'standalone',
+      createdAt: '',
+      installPath: '/build'
+    }
+    const get = vi.spyOn(installations, 'get').mockResolvedValue(build)
+    const pick = () => invoke(HOSTED_WORKSPACE_CHANNELS.openBuild, build.id)
+    expect(await pick()).toBe(false)
+    await invoke(HOSTED_WORKSPACE_CHANNELS.panelReady)
+    vi.spyOn(view, 'getVisible').mockReturnValue(true)
+    get.mockResolvedValueOnce(null).mockResolvedValueOnce({ ...build, sourceId: 'remote' })
+    expect(await pick()).toBe(false)
+    expect(await pick()).toBe(false)
+    expect(open).not.toHaveBeenCalled()
+    expect(await pick()).toBe(true)
+    expect(open).toHaveBeenCalledExactlyOnceWith(build.id, entry.windowKey)
+    const stale = pick()
+    webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+    expect(await stale).toBe(false)
+    expect(open).toHaveBeenCalledOnce()
+    hostedWorkspace.destroyHostedWorkspace(entry)
+  })
+
   it('recreates the panel after a failed switch closes the old view', async () => {
     const { entry, close, loadURL, webContents: home } = setup()
     vi.mocked(experiments.getFlag).mockReturnValue(true)
     hostedWorkspace.attachHostedWorkspace(entry)
     expect(loadURL).toHaveBeenCalledOnce()
     const { webContents } = setup()
-    hostedWorkspace.registerHostedWorkspaceIpc()
+    hostedWorkspace.registerHostedWorkspaceIpc(vi.fn())
     const ready = vi
       .mocked(ipcMain.handle)
       .mock.calls.find(([channel]) => channel === HOSTED_WORKSPACE_CHANNELS.panelReady)?.[1]
@@ -413,7 +468,7 @@ describe('packaged Home startup', () => {
   it('counts one bridge result per call and classifies refused frames without reporting URLs', async () => {
     const { entry, webContents, loadURL } = setup()
     const emit = vi.spyOn(telemetry, 'emit').mockImplementation(() => {})
-    hostedWorkspace.registerHostedWorkspaceIpc()
+    hostedWorkspace.registerHostedWorkspaceIpc(vi.fn())
     const version = vi
       .mocked(ipcMain.handle)
       .mock.calls.find(([channel]) => channel === HOSTED_WORKSPACE_CHANNELS.version)?.[1]
@@ -447,7 +502,7 @@ describe('packaged Home startup', () => {
     expect(loadURL).not.toHaveBeenCalled()
   })
 
-  it.each(['Builds', 'native dialog'])(
+  it.each(['Builds', 'native dialog', 'in-place launch'])(
     'preserves %s while the first flag resolves',
     async (target) => {
       const { entry, webContents } = setup()
@@ -455,9 +510,11 @@ describe('packaged Home startup', () => {
       vi.mocked(experiments.getFlagAsync).mockReturnValue(flag.promise)
       const setObscured = (obscured: boolean) => {
         if (target === 'Builds') hostedWorkspace.selectHostedWorkspaceHome(entry, !obscured)
+        else if (target === 'in-place launch')
+          entry.previewInstallationId = obscured ? 'local' : null
         else hostedWorkspace.setHostedWorkspaceNativeDialog(entry, obscured)
       }
-      hostedWorkspace.registerHostedWorkspaceIpc()
+      hostedWorkspace.registerHostedWorkspaceIpc(vi.fn())
       const ready = vi
         .mocked(ipcMain.handle)
         .mock.calls.find(([channel]) => channel === HOSTED_WORKSPACE_CHANNELS.panelReady)?.[1]

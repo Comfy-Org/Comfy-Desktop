@@ -117,7 +117,19 @@
     "toggleFullScreen": "Toggle full screen",
     "bringAllToFront": "Bring all to front"
   },
+  "tray": {
+    "showApp": "Show Comfy"
+  },
+  "quitDesktop": {
+    "messageOne": "Quit Comfy? This will close the running ComfyUI build.",
+    "messageMany": "Quit Comfy? This will close {count} running ComfyUI builds."
+  },
+  "closeWindow": {
+    "messageQuits": "Close this window? This quits Comfy.",
+    "messageStopsAndQuits": "Close this window? This stops ComfyUI and quits Comfy."
+  },
   "fileMenu": {
+    "exitAllWindows": "Quit Comfy",
     "performanceTests": "Performance tests",
     "benchmarks": "Benchmarks",
     "skipOnboarding": "Skip onboarding",
@@ -145,10 +157,10 @@
     "stay": "Stay"
   },
   "browserSignIn": {
-    "complete": "Authorization complete",
+    "complete": "Return to Comfy Desktop",
     "invalid": "Invalid sign-in response",
     "unsuccessful": "Sign-in unsuccessful",
-    "completeHint": "You can close this window and return to Comfy Desktop.",
+    "completeHint": "Access granted. You can close this tab.",
     "invalidHint": "This sign-in response was not recognized. Return to Comfy Desktop and try again.",
     "unsuccessfulHint": "Return to Comfy Desktop and try signing in again. You can close this window.",
     "localNote": "This page is served locally by Comfy Desktop.",

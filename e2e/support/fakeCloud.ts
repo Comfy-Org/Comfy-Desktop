@@ -119,7 +119,11 @@ export class FakeCloud {
         for (const url of opened.slice(followed)) {
           followed += 1
           onOpened(url)
-          if (url.startsWith(this.url)) await fetch(url).catch(() => {})
+          if (url.startsWith(this.url)) {
+            await fetch(url)
+              .then((response) => response.arrayBuffer())
+              .catch(() => {})
+          }
         }
         await new Promise((resolve) => setTimeout(resolve, 100))
       }

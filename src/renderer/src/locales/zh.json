@@ -117,7 +117,19 @@
     "toggleFullScreen": "切换全屏模式",
     "bringAllToFront": "前置全部窗口"
   },
+  "tray": {
+    "showApp": "显示 Comfy"
+  },
+  "quitDesktop": {
+    "messageOne": "要退出 Comfy 吗？这将关闭正在运行的 ComfyUI 构建。",
+    "messageMany": "要退出 Comfy 吗？这将关闭 {count} 个正在运行的 ComfyUI 构建。"
+  },
+  "closeWindow": {
+    "messageQuits": "要关闭此窗口吗？这将退出 Comfy。",
+    "messageStopsAndQuits": "要关闭此窗口吗？这将停止 ComfyUI 并退出 Comfy。"
+  },
   "fileMenu": {
+    "exitAllWindows": "退出 Comfy",
     "performanceTests": "性能测试",
     "benchmarks": "基准比较",
     "skipOnboarding": "跳过引导",
@@ -145,10 +157,10 @@
     "stay": "留下"
   },
   "browserSignIn": {
-    "complete": "授权完成",
+    "complete": "返回 Comfy Desktop",
     "invalid": "登录响应无效",
     "unsuccessful": "未能登录",
-    "completeHint": "你可以关闭此窗口并返回 Comfy Desktop。",
+    "completeHint": "已授权。你可以关闭此标签页。",
     "invalidHint": "无法识别此登录响应。请返回 Comfy Desktop 重试。",
     "unsuccessfulHint": "请返回 Comfy Desktop 重新登录。你可以关闭此窗口。",
     "localNote": "此页面由 Comfy Desktop 在本机提供。",
