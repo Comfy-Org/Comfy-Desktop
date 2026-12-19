@@ -11,6 +11,12 @@ import { huggingFaceSession } from '../lib/huggingFaceSession'
 
 export const APPLE_SILICON_UNIFIED_MEMORY_RATIO = 0.75
 
+export const INCOMPATIBLE_HARDWARE_BADGES: ReadonlySet<TemplateSearchHardwareBadge> = new Set([
+  'below_min_vram',
+  'below_min_ram',
+  'unsupported_backend'
+])
+
 const HARDWARE_PROBE_WAIT_MS = 1500
 const WINDOWS_32_BIT_FIELD_MB = 4096
 const LINUX_PCIE_BAR_CEILING_MB = 1024
@@ -136,6 +142,14 @@ const FAST_WORKFLOW_RE =
   /(?:^|[^a-z0-9])(?:turbo|distill(?:ed)?|flash|klein|schnell|int8|fp4|nvfp4|ltx2[._]?5|fasth3|birefnet|rmbg|seedvr2_3b)(?:$|[^a-z0-9])/i
 const SLOW_VIDEO_RE = /(?:^|[^a-z0-9])(?:14b|wan2[._]?2_14b)(?:$|[^a-z0-9])/i
 const OS_RAM_HEADROOM_GB = 6
+const STAGING_RAM_FLOOR_GB = 12
+
+export function activationVramFloorGb(residentGb: number): number {
+  if (residentGb <= 0) return 0
+  if (residentGb >= 24) return 8
+  if (residentGb >= 8) return 6
+  return 4
+}
 
 function isUnifiedMemoryHardware(hardware: SidecarHardwareWire): boolean {
   const backend = hardware.backend?.trim().toLowerCase() ?? ''
@@ -202,64 +216,47 @@ export function evaluateHardwareFit(
   ) {
     return 'unsupported_backend'
   }
+  const residentGb = spec.residentGb ?? 0
+  if (residentGb <= 0) return 'ok'
   const unified = isUnifiedMemoryHardware(hardware)
   const { effectiveVramGb, effectiveRamGb } = effectiveMemoryBudgets(hardware)
-  const minVram = spec.minVramGb ?? 0
-  const recVram = spec.recVramGb ?? 0
-  const minRam = spec.minRamGb ?? 0
-  const minTotalMem = spec.minTotalMemGb ?? 0
-
-  if (effectiveVramGb !== null && minVram > 0 && effectiveVramGb < minVram) {
+  if (unified) {
+    if (effectiveVramGb !== null && effectiveVramGb < residentGb) {
+      return 'below_min_ram'
+    }
+    return 'ok'
+  }
+  if (effectiveVramGb !== null && effectiveVramGb <= 0) {
     return 'below_min_vram'
   }
-  if (effectiveRamGb !== null && minRam > 0 && effectiveRamGb < minRam) {
-    return 'below_min_ram'
-  }
-  if (unified && minTotalMem > 0 && effectiveVramGb !== null) {
-    if (effectiveVramGb < Math.max(minVram, minTotalMem)) {
-      return 'below_min_ram'
+  if (spec.vramBound === true) {
+    if (effectiveVramGb !== null && effectiveVramGb < residentGb) {
+      return 'below_min_vram'
+    }
+  } else {
+    const actFloor = activationVramFloorGb(residentGb)
+    if (effectiveVramGb !== null && effectiveVramGb < actFloor) {
+      return 'below_min_vram'
     }
   }
   if (
-    !unified &&
-    minTotalMem > 0 &&
     effectiveRamGb !== null &&
-    effectiveVramGb !== null &&
-    effectiveVramGb + Math.max(0, effectiveRamGb - OS_RAM_HEADROOM_GB) < minTotalMem
+    residentGb >= STAGING_RAM_FLOOR_GB &&
+    effectiveRamGb < STAGING_RAM_FLOOR_GB
   ) {
     return 'below_min_ram'
   }
-  if (effectiveVramGb !== null && recVram > 0 && effectiveVramGb < recVram) {
+  if (
+    effectiveVramGb !== null &&
+    effectiveRamGb !== null &&
+    effectiveVramGb + Math.max(0, effectiveRamGb - OS_RAM_HEADROOM_GB) < residentGb
+  ) {
+    return 'below_min_ram'
+  }
+  if (effectiveVramGb !== null && residentGb > effectiveVramGb) {
     return 'below_rec_vram'
   }
   return 'ok'
-}
-
-export function computeRequiredRamGb(
-  spec: CatalogWorkflowHardware | null | undefined,
-  hardware: SidecarHardwareWire | null | undefined,
-  badge: TemplateSearchHardwareBadge,
-  mpsRatio = APPLE_SILICON_UNIFIED_MEMORY_RATIO
-): number | null {
-  if (!spec || badge !== 'below_min_ram') return null
-  let req = spec.minRamGb && spec.minRamGb > 0 ? spec.minRamGb : 0
-  if (hardware) {
-    const minTotalMem = spec.minTotalMemGb ?? 0
-    const minVram = spec.minVramGb ?? 0
-    if (isUnifiedMemoryHardware(hardware)) {
-      const ratio = Math.min(1, Math.max(0.05, mpsRatio))
-      const needUnified = Math.max(minVram, minTotalMem)
-      if (needUnified > 0) {
-        req = Math.max(req, Math.ceil(needUnified / ratio))
-      }
-    } else if (minTotalMem > 0) {
-      const { effectiveVramGb } = effectiveMemoryBudgets(hardware, mpsRatio)
-      if (effectiveVramGb !== null) {
-        req = Math.max(req, Math.ceil(minTotalMem - effectiveVramGb + OS_RAM_HEADROOM_GB))
-      }
-    }
-  }
-  return req > 0 ? Math.ceil(req) : null
 }
 
 export function computeSpeedTier(params: {
@@ -272,11 +269,7 @@ export function computeSpeedTier(params: {
   title?: string
 }): TemplateSearchSpeedTier | null {
   if (!params.openSource || !hasHardwareConstraints(params.hardware)) return null
-  if (
-    params.badge === 'below_min_vram' ||
-    params.badge === 'below_min_ram' ||
-    params.badge === 'unsupported_backend'
-  ) {
+  if (INCOMPATIBLE_HARDWARE_BADGES.has(params.badge)) {
     return 'slow'
   }
   const ident = `${params.itemId} ${params.title ?? ''}`
@@ -285,8 +278,8 @@ export function computeSpeedTier(params: {
   if (modality === 'video' && SLOW_VIDEO_RE.test(ident) && !isFastName) {
     return 'slow'
   }
-  const minTotalMem = params.spec?.minTotalMemGb ?? 0
-  if (isFastName || (minTotalMem > 0 && minTotalMem <= 18 && modality !== 'video')) {
+  const residentGb = params.spec?.residentGb ?? 0
+  if (isFastName || (residentGb > 0 && residentGb <= 18 && modality !== 'video')) {
     return 'fast'
   }
   return 'normal'

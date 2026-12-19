@@ -116,9 +116,7 @@ beforeAll(async () => {
                   openSource: true,
                   workflowUrl: `/api/v1/catalog/media/${UID_OK}/${VER_OK}`,
                   hardware: {
-                    min_vram_gb: 6,
-                    rec_vram_gb: 12,
-                    min_total_mem_gb: 16,
+                    resident_gb: 16,
                     provenance: 'measured'
                   }
                 },
@@ -130,8 +128,7 @@ beforeAll(async () => {
                   openSource: true,
                   workflowUrl: `/api/v1/catalog/media/${UID_404}/${VER_404}`,
                   hardware: {
-                    min_vram_gb: 6,
-                    rec_vram_gb: 12,
+                    resident_gb: 12,
                     provenance: 'measured'
                   }
                 }
@@ -221,9 +218,8 @@ describe('unmocked search -> listedWorkflow -> fetchEditorGraph -> launchCatalog
             why: ['best_match'],
             hardware_provenance: 'measured',
             hardware_badge: 'ok',
-            min_vram_gb: 6,
-            rec_vram_gb: 12,
-            min_total_mem_gb: 16,
+            resident_gb: 16,
+            vram_bound: false,
             speed_tier: 'fast',
             badges: []
           },

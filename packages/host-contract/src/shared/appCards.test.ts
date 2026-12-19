@@ -78,7 +78,7 @@ describe('the Apps cards built from the comfy.org apps list', () => {
           aliases: ['rmbg app', '去掉背景'],
           sample_searches: ['remove background', '抠图'],
           requires_hf_auth: false,
-          hardware: { min_vram_gb: 6, rec_vram_gb: 8, provenance: 'measured' }
+          hardware: { resident_gb: 8, provenance: 'measured' }
         })
       ],
       location
@@ -95,7 +95,7 @@ describe('the Apps cards built from the comfy.org apps list', () => {
       aliases: ['rmbg app', '去掉背景'],
       sampleSearches: ['remove background', '抠图'],
       requiresHfAuth: false,
-      hardware: { minVramGb: 6, recVramGb: 8, provenance: 'measured' }
+      hardware: { residentGb: 8, provenance: 'measured' }
     })
   })
 })

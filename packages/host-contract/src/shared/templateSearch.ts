@@ -27,10 +27,8 @@ export type TemplateSearchHardwareBadge =
 export type TemplateSearchSpeedTier = 'fast' | 'normal' | 'slow'
 
 export interface CatalogWorkflowHardware {
-  minVramGb: number | null
-  recVramGb: number | null
-  minRamGb?: number | null
-  minTotalMemGb?: number | null
+  residentGb: number | null
+  vramBound?: boolean
   provenance: TemplateSearchHardwareProvenance
   supportedBackends?: string[]
 }
@@ -130,11 +128,8 @@ interface TemplateSearchBaseItemHit {
   reliabilityDemoted: boolean
   hardwareBadge: TemplateSearchHardwareBadge
   hardwareProvenance: TemplateSearchHardwareProvenance
-  minVramGb: number | null
-  recVramGb: number | null
-  minRamGb: number | null
-  minTotalMemGb?: number | null
-  requiredRamGb?: number | null
+  residentGb: number | null
+  vramBound?: boolean
   speedTier?: TemplateSearchSpeedTier | null
   downloadBytes: number | null
   downloadSizeEstimated?: boolean
@@ -339,15 +334,12 @@ export function parseCatalogHardware(raw: unknown): CatalogWorkflowHardware | nu
   const record = raw as Record<string, unknown>
   const num = (value: unknown): number | null =>
     typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
-  const bytesToGb = (value: unknown): number | null => {
-    const bytes = num(value)
-    return bytes !== null && bytes > 0 ? Math.round((bytes / 1024 ** 3) * 100) / 100 : null
-  }
-  const minVramGb = num(record.min_vram_gb ?? record.minVramGb) ?? bytesToGb(record.vram_min_bytes)
-  const recVramGb = num(record.rec_vram_gb ?? record.recVramGb) ?? bytesToGb(record.vram_rec_bytes)
-  const minRamGb = num(record.min_ram_gb ?? record.minRamGb) ?? bytesToGb(record.ram_min_bytes)
-  const minTotalMemGb =
-    num(record.min_total_mem_gb ?? record.minTotalMemGb) ?? bytesToGb(record.total_mem_min_bytes)
+  const residentGb =
+    num(record.resident_gb ?? record.residentGb) ??
+    num(record.min_total_mem_gb ?? record.minTotalMemGb) ??
+    num(record.min_vram_gb ?? record.minVramGb)
+  const rawVramBound = record.vram_bound ?? record.vramBound
+  const vramBound = typeof rawVramBound === 'boolean' ? rawVramBound : undefined
   const rawProv =
     typeof record.provenance === 'string' ? record.provenance.trim().toLowerCase() : ''
   const provenance: TemplateSearchHardwareProvenance =
@@ -364,20 +356,16 @@ export function parseCatalogHardware(raw: unknown): CatalogWorkflowHardware | nu
       ]
     : []
   if (
-    minVramGb === null &&
-    recVramGb === null &&
-    minRamGb === null &&
-    minTotalMemGb === null &&
+    residentGb === null &&
+    vramBound === undefined &&
     rawProv === '' &&
     supportedBackends.length === 0
   ) {
     return null
   }
   return {
-    minVramGb,
-    recVramGb,
-    ...(minRamGb !== null && { minRamGb }),
-    ...(minTotalMemGb !== null && { minTotalMemGb }),
+    residentGb,
+    ...(vramBound !== undefined && { vramBound }),
     provenance,
     ...(supportedBackends.length > 0 && { supportedBackends })
   }

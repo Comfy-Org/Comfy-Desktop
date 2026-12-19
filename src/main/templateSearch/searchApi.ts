@@ -23,7 +23,7 @@ import {
 import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { BuildTemplates } from './buildTemplates'
 import {
-  computeRequiredRamGb,
+  INCOMPATIBLE_HARDWARE_BADGES,
   evaluateHardwareFit,
   type SearchHostEnvironment
 } from './hostEnvironment'
@@ -48,11 +48,7 @@ const HARDWARE_BADGES = new Set<TemplateSearchHardwareBadge>([
   'unsupported_backend'
 ])
 
-export const INCOMPATIBLE_HARDWARE_BADGES: ReadonlySet<TemplateSearchHardwareBadge> = new Set([
-  'below_min_vram',
-  'below_min_ram',
-  'unsupported_backend'
-])
+export { INCOMPATIBLE_HARDWARE_BADGES }
 
 const HARDWARE_PROVENANCES = new Set<TemplateSearchHardwareProvenance>([
   'measured',
@@ -269,22 +265,16 @@ function resolveHitHardware(
 ): {
   hardwareBadge: TemplateSearchHardwareBadge
   hardwareProvenance: TemplateSearchHardwareProvenance
-  minVramGb: number | null
-  recVramGb: number | null
-  minRamGb: number | null
-  minTotalMemGb: number | null
-  requiredRamGb: number | null
+  residentGb: number | null
+  vramBound: boolean | undefined
   speedTier: TemplateSearchSpeedTier | null
 } {
   const rawProv = hardwareProvenanceOf(raw.hardware_provenance)
-  const rawMinVram = numOrNull(raw.min_vram_gb)
-  const rawRecVram = numOrNull(raw.rec_vram_gb)
-  const rawMinRam = numOrNull(raw.min_ram_gb)
-  const rawMinTotalMem = numOrNull(raw.min_total_mem_gb)
-  const rawRequiredRam = numOrNull(raw.required_ram_gb)
+  const rawResidentGb =
+    numOrNull(raw.resident_gb) ?? numOrNull(raw.min_total_mem_gb) ?? numOrNull(raw.min_vram_gb)
+  const rawVramBound = typeof raw.vram_bound === 'boolean' ? raw.vram_bound : undefined
   const rawSpeedTier = speedTierOf(raw.speed_tier)
-  const sidecarCalibrated =
-    rawProv !== 'unknown' || rawMinVram !== null || rawMinTotalMem !== null || rawSpeedTier !== null
+  const sidecarCalibrated = rawProv !== 'unknown' || rawResidentGb !== null || rawSpeedTier !== null
 
   if (sidecarCalibrated) {
     const hardwareBadge: TemplateSearchHardwareBadge = partner
@@ -293,11 +283,8 @@ function resolveHitHardware(
     return {
       hardwareBadge,
       hardwareProvenance: rawProv !== 'unknown' ? rawProv : (hardwareSpec?.provenance ?? 'unknown'),
-      minVramGb: rawMinVram,
-      recVramGb: rawRecVram,
-      minRamGb: rawMinRam,
-      minTotalMemGb: rawMinTotalMem,
-      requiredRamGb: partner ? null : rawRequiredRam,
+      residentGb: rawResidentGb,
+      vramBound: rawVramBound,
       speedTier: partner ? null : rawSpeedTier
     }
   }
@@ -310,13 +297,8 @@ function resolveHitHardware(
   return {
     hardwareBadge,
     hardwareProvenance: hardwareSpec?.provenance ?? rawProv,
-    minVramGb: hardwareSpec?.minVramGb ?? rawMinVram,
-    recVramGb: hardwareSpec?.recVramGb ?? rawRecVram,
-    minRamGb: hardwareSpec?.minRamGb ?? rawMinRam,
-    minTotalMemGb: hardwareSpec?.minTotalMemGb ?? rawMinTotalMem,
-    requiredRamGb: partner
-      ? null
-      : (rawRequiredRam ?? computeRequiredRamGb(hardwareSpec, hostEnv.hardware, hardwareBadge)),
+    residentGb: hardwareSpec?.residentGb ?? rawResidentGb,
+    vramBound: hardwareSpec?.vramBound ?? rawVramBound,
     speedTier: partner ? null : rawSpeedTier
   }
 }
@@ -438,11 +420,8 @@ function resolveAppHit(
     reliabilityDemoted,
     hardwareBadge,
     hardwareProvenance,
-    minVramGb: hardware.minVramGb,
-    recVramGb: hardware.recVramGb,
-    minRamGb: hardware.minRamGb,
-    minTotalMemGb: hardware.minTotalMemGb,
-    requiredRamGb: hardware.requiredRamGb,
+    residentGb: hardware.residentGb,
+    ...(hardware.vramBound !== undefined && { vramBound: hardware.vramBound }),
     speedTier: hardware.speedTier,
     downloadBytes: null,
     needs: inputsFromHit(raw.inputs, tags, undefined, app.inputModalities),
@@ -584,11 +563,8 @@ function resolveWorkflowHit(
     reliabilityDemoted,
     hardwareBadge,
     hardwareProvenance,
-    minVramGb: hardware.minVramGb,
-    recVramGb: hardware.recVramGb,
-    minRamGb: hardware.minRamGb,
-    minTotalMemGb: hardware.minTotalMemGb,
-    requiredRamGb: hardware.requiredRamGb,
+    residentGb: hardware.residentGb,
+    ...(hardware.vramBound !== undefined && { vramBound: hardware.vramBound }),
     speedTier: hardware.speedTier,
     downloadBytes,
     ...(downloadBytes !== null && { downloadSizeEstimated }),

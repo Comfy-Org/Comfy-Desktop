@@ -43,9 +43,7 @@ function workflowHit(over: Partial<TemplateSearchWorkflowHit> = {}): TemplateSea
     reliabilityDemoted: false,
     hardwareBadge: 'ok',
     hardwareProvenance: 'measured',
-    minVramGb: 6,
-    recVramGb: 8,
-    minRamGb: null,
+    residentGb: 8,
     downloadBytes: null,
     needs: [],
     badges: [],
@@ -81,9 +79,7 @@ function appHit(over: Partial<TemplateSearchAppHit> = {}): TemplateSearchAppHit 
     reliabilityDemoted: false,
     hardwareBadge: 'ok',
     hardwareProvenance: 'measured',
-    minVramGb: 6,
-    recVramGb: 8,
-    minRamGb: null,
+    residentGb: 8,
     downloadBytes: null,
     needs: ['image'],
     badges: [],
@@ -143,24 +139,34 @@ describe('templateSearch shared host contract', () => {
     ])
   })
 
-  it('parses catalog hardware records with provenance normalization', () => {
+  it('parses catalog hardware records with provenance normalization and legacy fallback', () => {
     expect(
       parseCatalogHardware({
-        min_vram_gb: 8,
-        rec_vram_gb: 12,
+        resident_gb: 12,
+        vram_bound: true,
         provenance: 'measured',
         supported_backends: ['CUDA', 'mps']
       })
     ).toEqual({
-      minVramGb: 8,
-      recVramGb: 12,
+      residentGb: 12,
+      vramBound: true,
       provenance: 'measured',
       supportedBackends: ['cuda', 'mps']
     })
 
+    expect(
+      parseCatalogHardware({
+        min_total_mem_gb: 24,
+        min_vram_gb: 8,
+        provenance: 'estimated'
+      })
+    ).toEqual({
+      residentGb: 24,
+      provenance: 'estimated'
+    })
+
     expect(parseCatalogHardware({ min_vram_gb: 6, provenance: 'unrecognized' })).toEqual({
-      minVramGb: 6,
-      recVramGb: null,
+      residentGb: 6,
       provenance: 'unknown'
     })
 

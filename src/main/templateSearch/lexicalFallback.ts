@@ -21,7 +21,6 @@ import {
 import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { BuildTemplates } from './buildTemplates'
 import {
-  computeRequiredRamGb,
   computeSpeedTier,
   evaluateHardwareFit,
   type SearchHostEnvironment
@@ -375,9 +374,6 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
       const hardwareBadge: TemplateSearchHardwareBadge = partner
         ? 'ok'
         : evaluateHardwareFit(hardwareSpec, params.hostEnv.hardware)
-      const requiredRamGb = partner
-        ? null
-        : computeRequiredRamGb(hardwareSpec, params.hostEnv.hardware, hardwareBadge)
       const speedTier = computeSpeedTier({
         spec: hardwareSpec,
         hardware: params.hostEnv.hardware,
@@ -427,11 +423,8 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
         reliabilityDemoted: false,
         hardwareBadge,
         hardwareProvenance,
-        minVramGb: hardwareSpec?.minVramGb ?? null,
-        recVramGb: hardwareSpec?.recVramGb ?? null,
-        minRamGb: hardwareSpec?.minRamGb ?? null,
-        minTotalMemGb: hardwareSpec?.minTotalMemGb ?? null,
-        requiredRamGb,
+        residentGb: hardwareSpec?.residentGb ?? null,
+        ...(hardwareSpec?.vramBound !== undefined && { vramBound: hardwareSpec.vramBound }),
         speedTier,
         downloadBytes: null,
         needs,
@@ -489,9 +482,6 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
     const hardwareBadge: TemplateSearchHardwareBadge = partner
       ? 'ok'
       : evaluateHardwareFit(hardwareSpec, params.hostEnv.hardware)
-    const requiredRamGb = partner
-      ? null
-      : computeRequiredRamGb(hardwareSpec, params.hostEnv.hardware, hardwareBadge)
     const speedTier = computeSpeedTier({
       spec: hardwareSpec,
       hardware: params.hostEnv.hardware,
@@ -567,11 +557,8 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
       reliabilityDemoted,
       hardwareBadge,
       hardwareProvenance,
-      minVramGb: hardwareSpec?.minVramGb ?? null,
-      recVramGb: hardwareSpec?.recVramGb ?? null,
-      minRamGb: hardwareSpec?.minRamGb ?? null,
-      minTotalMemGb: hardwareSpec?.minTotalMemGb ?? null,
-      requiredRamGb,
+      residentGb: hardwareSpec?.residentGb ?? null,
+      ...(hardwareSpec?.vramBound !== undefined && { vramBound: hardwareSpec.vramBound }),
       speedTier,
       downloadBytes,
       ...(downloadBytes !== null && { downloadSizeEstimated }),

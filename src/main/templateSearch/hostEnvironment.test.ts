@@ -23,8 +23,8 @@ vi.mock('../lib/agentClientContext', () => ({
 
 import {
   APPLE_SILICON_UNIFIED_MEMORY_RATIO,
+  activationVramFloorGb,
   buildHardwareProfile,
-  computeRequiredRamGb,
   computeSpeedTier,
   effectiveMemoryBudgets,
   evaluateHardwareFit,
@@ -57,18 +57,16 @@ describe('hostEnvironment hardware & auth context', () => {
       effectiveRamGb: 16
     })
 
+    expect(evaluateHardwareFit({ residentGb: 12, provenance: 'measured' }, mac16)).toBe('ok')
+    expect(evaluateHardwareFit({ residentGb: 16, provenance: 'measured' }, mac16)).toBe(
+      'below_min_ram'
+    )
     expect(
-      evaluateHardwareFit({ minVramGb: 10, recVramGb: 12, provenance: 'measured' }, mac16)
-    ).toBe('ok')
-    expect(
-      evaluateHardwareFit({ minVramGb: 10, recVramGb: 16, provenance: 'measured' }, mac16)
-    ).toBe('below_rec_vram')
-    expect(
-      evaluateHardwareFit({ minVramGb: 16, recVramGb: 24, provenance: 'measured' }, mac16)
-    ).toBe('below_min_vram')
+      evaluateHardwareFit({ residentGb: 16, vramBound: true, provenance: 'measured' }, mac16)
+    ).toBe('below_min_ram')
     expect(
       evaluateHardwareFit(
-        { minVramGb: 8, recVramGb: 12, provenance: 'measured', supportedBackends: ['cuda'] },
+        { residentGb: 8, provenance: 'measured', supportedBackends: ['cuda'] },
         mac16
       )
     ).toBe('unsupported_backend')
@@ -127,10 +125,7 @@ describe('hostEnvironment hardware & auth context', () => {
     expect(linuxAmdSmallBar512.backend).toBe('rocm')
     expect(linuxAmdSmallBar512.vram_gb).toBeNull()
     expect(
-      evaluateHardwareFit(
-        { minVramGb: 12, recVramGb: 16, provenance: 'measured' },
-        linuxAmdSmallBar512
-      )
+      evaluateHardwareFit({ residentGb: 12, provenance: 'measured' }, linuxAmdSmallBar512)
     ).toBe('ok')
   })
 
@@ -147,42 +142,144 @@ describe('hostEnvironment hardware & auth context', () => {
     expect(isCloudSignedIn()).toBe(true)
   })
 
-  it('enforces 2-rule minTotalMemGb on discrete GPUs, MPS unified memory, and CPU eff_vram=0', () => {
-    const rtx8g16r = buildHardwareProfile(
-      {
-        gpu_vendor: 'NVIDIA',
-        gpu_model: 'NVIDIA GeForce RTX 4060',
-        gpu_vram_mb: 8192,
-        gpu_vram_gb: 8
-      },
-      { platform: 'linux', arch: 'x64', systemRamGb: 16 }
-    )
-    const rtx8g32r = buildHardwareProfile(
-      {
-        gpu_vendor: 'NVIDIA',
-        gpu_model: 'NVIDIA GeForce RTX 4060',
-        gpu_vram_mb: 8192,
-        gpu_vram_gb: 8
-      },
-      { platform: 'linux', arch: 'x64', systemRamGb: 32 }
-    )
-    const spec24 = {
-      minVramGb: 8,
-      recVramGb: 16,
-      minTotalMemGb: 24,
-      provenance: 'measured' as const
-    }
-    expect(evaluateHardwareFit(spec24, rtx8g16r)).toBe('below_min_ram')
-    expect(computeRequiredRamGb(spec24, rtx8g16r, 'below_min_ram')).toBe(22)
-    expect(evaluateHardwareFit(spec24, rtx8g32r)).toBe('below_rec_vram')
+  it('enforces residentGb, vramBound, global activation/staging floors, unified MPS, and CPU rules', () => {
+    expect(activationVramFloorGb(0)).toBe(0)
+    expect(activationVramFloorGb(6)).toBe(4)
+    expect(activationVramFloorGb(8)).toBe(6)
+    expect(activationVramFloorGb(23)).toBe(6)
+    expect(activationVramFloorGb(24)).toBe(8)
+    expect(activationVramFloorGb(44)).toBe(8)
+
+    const makeNvidia = (vramGb: number, ramGb: number) =>
+      buildHardwareProfile(
+        {
+          gpu_vendor: 'NVIDIA',
+          gpu_model: 'NVIDIA GeForce RTX',
+          gpu_vram_mb: vramGb * 1024,
+          gpu_vram_gb: vramGb
+        },
+        { platform: 'linux', arch: 'x64', systemRamGb: ramGb }
+      )
+
+    const rtx4g64r = makeNvidia(4, 64)
+    const rtx8g16r = makeNvidia(8, 16)
+    const rtx8g64r = makeNvidia(8, 64)
+    const rtx12g8r = makeNvidia(12, 8)
+    const rtx12g16r = makeNvidia(12, 16)
+    const rtx24g64r = makeNvidia(24, 64)
+    const rtx48g64r = makeNvidia(48, 64)
+
+    const h3Spec = { residentGb: 44, provenance: 'measured' as const }
+    const h3On8g16r = evaluateHardwareFit(h3Spec, rtx8g16r)
+    expect(h3On8g16r).toBe('below_min_ram')
+    expect(
+      computeSpeedTier({
+        spec: h3Spec,
+        hardware: rtx8g16r,
+        badge: h3On8g16r,
+        openSource: true,
+        outputModality: 'video',
+        itemId: 'video_h3_t2v',
+        title: 'H3 Video'
+      })
+    ).toBe('slow')
+
+    const h3On8g64r = evaluateHardwareFit(h3Spec, rtx8g64r)
+    expect(h3On8g64r).toBe('below_rec_vram')
+    expect(
+      computeSpeedTier({
+        spec: h3Spec,
+        hardware: rtx8g64r,
+        badge: h3On8g64r,
+        openSource: true,
+        outputModality: 'video',
+        itemId: 'video_h3_t2v',
+        title: 'H3 Video'
+      })
+    ).toBe('normal')
+
+    const h3On24g64r = evaluateHardwareFit(h3Spec, rtx24g64r)
+    expect(h3On24g64r).toBe('below_rec_vram')
+    expect(
+      computeSpeedTier({
+        spec: h3Spec,
+        hardware: rtx24g64r,
+        badge: h3On24g64r,
+        openSource: true,
+        outputModality: 'video',
+        itemId: 'video_h3_t2v',
+        title: 'H3 Video'
+      })
+    ).toBe('normal')
+    expect(evaluateHardwareFit(h3Spec, rtx48g64r)).toBe('ok')
+
+    const h3On4g64r = evaluateHardwareFit(h3Spec, rtx4g64r)
+    expect(h3On4g64r).toBe('below_min_vram')
+    expect(
+      computeSpeedTier({
+        spec: h3Spec,
+        hardware: rtx4g64r,
+        badge: h3On4g64r,
+        openSource: true,
+        outputModality: 'video',
+        itemId: 'video_h3_t2v',
+        title: 'H3 Video'
+      })
+    ).toBe('slow')
+
+    const ideogram46 = { residentGb: 12, vramBound: true, provenance: 'measured' as const }
+    const ideoOn8g64r = evaluateHardwareFit(ideogram46, rtx8g64r)
+    expect(ideoOn8g64r).toBe('below_min_vram')
+    expect(
+      computeSpeedTier({
+        spec: ideogram46,
+        hardware: rtx8g64r,
+        badge: ideoOn8g64r,
+        openSource: true,
+        outputModality: 'image',
+        itemId: 'image_ideogram_46',
+        title: 'Ideogram 4.6'
+      })
+    ).toBe('slow')
+
+    const ideoOn12g16r = evaluateHardwareFit(ideogram46, rtx12g16r)
+    expect(ideoOn12g16r).toBe('ok')
+    expect(
+      computeSpeedTier({
+        spec: ideogram46,
+        hardware: rtx12g16r,
+        badge: ideoOn12g16r,
+        openSource: true,
+        outputModality: 'image',
+        itemId: 'image_ideogram_46',
+        title: 'Ideogram 4.6'
+      })
+    ).toBe('fast')
+
+    const stagingSpec = { residentGb: 14, provenance: 'measured' as const }
+    const stagingBadge = evaluateHardwareFit(stagingSpec, rtx12g8r)
+    expect(stagingBadge).toBe('below_min_ram')
+    expect(
+      computeSpeedTier({
+        spec: stagingSpec,
+        hardware: rtx12g8r,
+        badge: stagingBadge,
+        openSource: true,
+        outputModality: 'image',
+        itemId: 'image_staging_test',
+        title: 'Staging Test'
+      })
+    ).toBe('slow')
 
     const mac24 = buildHardwareProfile(null, {
       platform: 'darwin',
       arch: 'arm64',
       systemRamGb: 24
     })
-    expect(evaluateHardwareFit(spec24, mac24)).toBe('below_min_ram')
-    expect(computeRequiredRamGb(spec24, mac24, 'below_min_ram')).toBe(32)
+    expect(evaluateHardwareFit({ residentGb: 18, provenance: 'measured' }, mac24)).toBe('ok')
+    expect(evaluateHardwareFit({ residentGb: 24, provenance: 'measured' }, mac24)).toBe(
+      'below_min_ram'
+    )
 
     const cpuOnly = buildHardwareProfile(
       { gpu_vendor: null, gpus: [{ model: 'VMware SVGA 3D' }] },
@@ -190,12 +287,14 @@ describe('hostEnvironment hardware & auth context', () => {
     )
     expect(cpuOnly.backend).toBe('cpu')
     expect(effectiveMemoryBudgets(cpuOnly)).toEqual({ effectiveVramGb: 0, effectiveRamGb: 32 })
-    expect(evaluateHardwareFit(spec24, cpuOnly)).toBe('below_min_vram')
+    expect(evaluateHardwareFit({ residentGb: 12, provenance: 'measured' }, cpuOnly)).toBe(
+      'below_min_vram'
+    )
 
     expect(
       computeSpeedTier({
-        spec: { minVramGb: 6, recVramGb: 12, minTotalMemGb: 16, provenance: 'measured' },
-        hardware: rtx8g32r,
+        spec: { residentGb: 16, provenance: 'measured' },
+        hardware: rtx8g64r,
         badge: 'ok',
         openSource: true,
         outputModality: 'image',
@@ -205,9 +304,9 @@ describe('hostEnvironment hardware & auth context', () => {
     ).toBe('fast')
     expect(
       computeSpeedTier({
-        spec: spec24,
-        hardware: rtx8g16r,
-        badge: 'below_min_ram',
+        spec: { residentGb: 24, provenance: 'measured' },
+        hardware: rtx24g64r,
+        badge: 'ok',
         openSource: true,
         outputModality: 'video',
         itemId: 'video_wan2_2_14b_t2v',
@@ -216,8 +315,8 @@ describe('hostEnvironment hardware & auth context', () => {
     ).toBe('slow')
     expect(
       computeSpeedTier({
-        spec: spec24,
-        hardware: rtx8g32r,
+        spec: h3Spec,
+        hardware: rtx24g64r,
         badge: 'ok',
         openSource: false,
         outputModality: 'video',

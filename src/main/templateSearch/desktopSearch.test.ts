@@ -48,7 +48,7 @@ function makeWorkflow(over: Partial<CatalogWorkflow> = {}): CatalogWorkflow {
     media: [],
     tutorialUrl: null,
     aliases: ['去掉背景', '抠图'],
-    hardware: { minVramGb: 6, recVramGb: 8, provenance: 'measured' },
+    hardware: { residentGb: 8, provenance: 'measured' },
     ...over
   }
 }
@@ -65,7 +65,7 @@ function makeApp(over: Partial<AppCard> = {}): AppCard {
     inputModalities: ['image'],
     aliases: ['rmbg app', '去掉背景'],
     sampleSearches: ['remove background', '抠图'],
-    hardware: { minVramGb: 6, recVramGb: 8, provenance: 'measured' },
+    hardware: { residentGb: 8, provenance: 'measured' },
     ...over
   }
 }
@@ -90,7 +90,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       title: 'Wan 2.2 14B Image to Video',
       models: ['Wan 2.2 14B'],
       requiresHfAuth: true,
-      hardware: { minVramGb: 16, recVramGb: 24, provenance: 'measured' }
+      hardware: { residentGb: 16, vramBound: true, provenance: 'measured' }
     })
     const partnerWf = makeWorkflow({
       id: '22222222-2222-4222-8222-222222222222',
@@ -237,7 +237,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       models: ['Wan 2.2 14B'],
       aliases: ['wan 2.2'],
       requiresHfAuth: true,
-      hardware: { minVramGb: 16, recVramGb: 24, provenance: 'estimated' }
+      hardware: { residentGb: 24, provenance: 'estimated' }
     })
     const app = makeApp()
 
@@ -904,9 +904,8 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       templateName: 'heavy_vram',
       title: 'Heavy VRAM',
       hardware: {
-        minVramGb: 24,
-        recVramGb: 32,
-        minRamGb: null,
+        residentGb: 24,
+        vramBound: true,
         provenance: 'measured'
       }
     })
@@ -1290,7 +1289,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       id: 'wf-calibrated-1',
       templateName: 'image_z_image_turbo',
       title: 'Z-Image Turbo',
-      hardware: { minVramGb: 24, recVramGb: 32, provenance: 'estimated' }
+      hardware: { residentGb: 44, provenance: 'estimated' }
     })
     const badSubgraphWf = makeWorkflow({
       id: 'wf-bad-subgraph',
@@ -1326,11 +1325,8 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
             why: ['best_match'],
             hardware_provenance: 'measured',
             hardware_badge: 'ok',
-            min_vram_gb: 6,
-            rec_vram_gb: 12,
-            min_ram_gb: 16,
-            min_total_mem_gb: 18,
-            required_ram_gb: null,
+            resident_gb: 12,
+            vram_bound: false,
             speed_tier: 'fast',
             prompt_target: {
               node_id: 6,
@@ -1381,11 +1377,8 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     if (first && isWorkflowSearchHit(first)) {
       expect(first.hardwareBadge).toBe('ok')
       expect(first.hardwareProvenance).toBe('measured')
-      expect(first.minVramGb).toBe(6)
-      expect(first.recVramGb).toBe(12)
-      expect(first.minRamGb).toBe(16)
-      expect(first.minTotalMemGb).toBe(18)
-      expect(first.requiredRamGb).toBeNull()
+      expect(first.residentGb).toBe(12)
+      expect(first.vramBound).toBe(false)
       expect(first.speedTier).toBe('fast')
       expect(first.badges).not.toContain('below_min_vram')
       expect(first.promptTarget).toEqual({
@@ -1407,6 +1400,35 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     if (second && isWorkflowSearchHit(second)) {
       expect(second.promptTarget).toBeUndefined()
     }
+
+    const legacyParsed = parseSearchReply(
+      {
+        answer: 'templates',
+        data: { version: '2.0.0', catalog: '24b0bcfd1f25fc6c' },
+        results: [
+          {
+            id: 'image_z_image_turbo',
+            resource_uid: staleCatalogWf.id,
+            template_name: 'image_z_image_turbo',
+            open_source: true,
+            fit: 0.9,
+            hardware_provenance: 'measured',
+            hardware_badge: 'ok',
+            min_total_mem_gb: 18,
+            min_vram_gb: 6,
+            speed_tier: 'fast'
+          }
+        ]
+      },
+      ctx,
+      { query: 'z image' }
+    )
+    const legacyFirst = legacyParsed?.results[0]
+    expect(legacyFirst && isWorkflowSearchHit(legacyFirst)).toBe(true)
+    if (legacyFirst && isWorkflowSearchHit(legacyFirst)) {
+      expect(legacyFirst.residentGb).toBe(18)
+      expect(legacyFirst.speedTier).toBe('fast')
+    }
   })
 
   it('expands lexical jargon, enforces word-boundary matching, and sorts by Design D monotonic tiers (T0 <= T1 <= T2)', () => {
@@ -1417,7 +1439,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       description: 'Fast text-to-image workflow.',
       models: ['Z-Image'],
       aliases: [],
-      hardware: { minVramGb: 6, recVramGb: 8, minTotalMemGb: 16, provenance: 'measured' }
+      hardware: { residentGb: 16, provenance: 'measured' }
     })
     const wantDescWf = makeWorkflow({
       id: 'wf-want-desc',
@@ -1434,7 +1456,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       description: 'Generate video with Wan 2.2 5B.',
       models: ['Wan 2.2 5B'],
       aliases: [],
-      hardware: { minVramGb: 8, recVramGb: 16, minTotalMemGb: 24, provenance: 'measured' }
+      hardware: { residentGb: 24, provenance: 'measured' }
     })
     const wanHfWf = makeWorkflow({
       id: 'wf-wan-hf',
@@ -1444,7 +1466,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       models: ['Wan'],
       aliases: [],
       requiresHfAuth: true,
-      hardware: { minVramGb: 8, recVramGb: 8, minTotalMemGb: 20, provenance: 'measured' }
+      hardware: { residentGb: 20, provenance: 'measured' }
     })
     const wanOomWf = makeWorkflow({
       id: 'wf-wan-oom',
@@ -1453,7 +1475,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       description: 'Exact title Wan requiring 24 GB VRAM.',
       models: ['Wan'],
       aliases: ['wan'],
-      hardware: { minVramGb: 24, recVramGb: 32, minTotalMemGb: 48, provenance: 'measured' }
+      hardware: { residentGb: 48, provenance: 'measured' }
     })
 
     const baseArgs = {

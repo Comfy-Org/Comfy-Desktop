@@ -1855,7 +1855,7 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
               sample_searches: ['fast portrait', '文生图'],
               requires_hf_auth: true,
               reliability_demoted: false,
-              hardware: { min_vram_gb: 6, rec_vram_gb: 8, provenance: 'measured' },
+              hardware: { resident_gb: 8, provenance: 'measured' },
               requires_custom_nodes: ['Comfy-Org/desktop-nodes']
             }
           })
@@ -1875,7 +1875,7 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
       sampleSearches: ['fast portrait', '文生图'],
       requiresHfAuth: true,
       reliabilityDemoted: false,
-      hardware: { minVramGb: 6, recVramGb: 8, provenance: 'measured' }
+      hardware: { residentGb: 8, provenance: 'measured' }
     })
 
     await vi.waitFor(() => expect(mockedWriteSaved).toHaveBeenCalled())
@@ -1889,7 +1889,7 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
     expect(listedWorkflow('z-turbo-uid')).toMatchObject({
       templateName: 'image_z_image_turbo',
       requiresHfAuth: true,
-      hardware: { minVramGb: 6, recVramGb: 8, provenance: 'measured' }
+      hardware: { residentGb: 8, provenance: 'measured' }
     })
   })
 
@@ -1969,7 +1969,7 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
                   title: 'FLUX Fill',
                   searchVisibility: 'generic',
                   requiresHfAuth: true,
-                  hardware: { min_vram_gb: 12, rec_vram_gb: 16, provenance: 'measured' }
+                  hardware: { resident_gb: 16, provenance: 'measured' }
                 },
                 {
                   uid: 'wf-hidden',
@@ -2021,7 +2021,7 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
     expect(overlaid[0]).toMatchObject({
       id: 'wf-1',
       requiresHfAuth: true,
-      hardware: { minVramGb: 12, recVramGb: 16, provenance: 'measured' }
+      hardware: { residentGb: 16, provenance: 'measured' }
     })
 
     const searchableOverlay = await readLocalTemplatesOverlay({
@@ -2043,7 +2043,7 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
                   title: 'FLUX Fill',
                   searchVisibility: 'generic',
                   requiresHfAuth: true,
-                  hardware: { min_vram_gb: 12, rec_vram_gb: 16, provenance: 'measured' }
+                  hardware: { resident_gb: 16, provenance: 'measured' }
                 },
                 {
                   uid: 'wf-wan22',
@@ -2060,7 +2060,7 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
                   thumbnailUrls: ['/api/v1/catalog/media/ab12/cd34'],
                   searchVisibility: 'generic',
                   requiresHfAuth: false,
-                  hardware: { min_vram_gb: 16, rec_vram_gb: 24, provenance: 'measured' }
+                  hardware: { resident_gb: 24, provenance: 'measured' }
                 },
                 {
                   uid: 'wf-bad-url',
@@ -2101,7 +2101,7 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
       canOpenLocal: true,
       canOpenCloud: false,
       downloadBytes: 28_000_000_000,
-      hardware: { minVramGb: 16, recVramGb: 24, provenance: 'measured' }
+      hardware: { residentGb: 24, provenance: 'measured' }
     })
     expect(mergedSearchable[3]?.thumbnailUrl).toContain('/catalog-media/ab12/cd34')
     expect(listedWorkflow('wf-wan22')).toMatchObject({
