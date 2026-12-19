@@ -104,6 +104,9 @@ describe('createSearchService flag gating, idle trim/stop, and Windows unlock', 
 
     const ans = await service.search(() => ({ query: 'wan 2.2' }))
     expect(ans.kind).toBe('answer')
+    if (ans.kind === 'answer') {
+      expect(ans.bundleVersion).toBe('v1-snap-1')
+    }
 
     await vi.advanceTimersByTimeAsync(2_100)
     expect(trimmed).toHaveBeenCalledOnce()

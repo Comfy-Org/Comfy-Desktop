@@ -24,6 +24,8 @@ vi.mock('../lib/agentClientContext', () => ({
 import {
   APPLE_SILICON_UNIFIED_MEMORY_RATIO,
   buildHardwareProfile,
+  computeRequiredRamGb,
+  computeSpeedTier,
   effectiveMemoryBudgets,
   evaluateHardwareFit,
   isCloudSignedIn,
@@ -143,5 +145,84 @@ describe('hostEnvironment hardware & auth context', () => {
     mockState.signedIn = true
     expect(await isHuggingFaceAuthenticated(1000)).toBe(true)
     expect(isCloudSignedIn()).toBe(true)
+  })
+
+  it('enforces 2-rule minTotalMemGb on discrete GPUs, MPS unified memory, and CPU eff_vram=0', () => {
+    const rtx8g16r = buildHardwareProfile(
+      {
+        gpu_vendor: 'NVIDIA',
+        gpu_model: 'NVIDIA GeForce RTX 4060',
+        gpu_vram_mb: 8192,
+        gpu_vram_gb: 8
+      },
+      { platform: 'linux', arch: 'x64', systemRamGb: 16 }
+    )
+    const rtx8g32r = buildHardwareProfile(
+      {
+        gpu_vendor: 'NVIDIA',
+        gpu_model: 'NVIDIA GeForce RTX 4060',
+        gpu_vram_mb: 8192,
+        gpu_vram_gb: 8
+      },
+      { platform: 'linux', arch: 'x64', systemRamGb: 32 }
+    )
+    const spec24 = {
+      minVramGb: 8,
+      recVramGb: 16,
+      minTotalMemGb: 24,
+      provenance: 'measured' as const
+    }
+    expect(evaluateHardwareFit(spec24, rtx8g16r)).toBe('below_min_ram')
+    expect(computeRequiredRamGb(spec24, rtx8g16r, 'below_min_ram')).toBe(22)
+    expect(evaluateHardwareFit(spec24, rtx8g32r)).toBe('below_rec_vram')
+
+    const mac24 = buildHardwareProfile(null, {
+      platform: 'darwin',
+      arch: 'arm64',
+      systemRamGb: 24
+    })
+    expect(evaluateHardwareFit(spec24, mac24)).toBe('below_min_ram')
+    expect(computeRequiredRamGb(spec24, mac24, 'below_min_ram')).toBe(32)
+
+    const cpuOnly = buildHardwareProfile(
+      { gpu_vendor: null, gpus: [{ model: 'VMware SVGA 3D' }] },
+      { platform: 'win32', arch: 'x64', systemRamGb: 32 }
+    )
+    expect(cpuOnly.backend).toBe('cpu')
+    expect(effectiveMemoryBudgets(cpuOnly)).toEqual({ effectiveVramGb: 0, effectiveRamGb: 32 })
+    expect(evaluateHardwareFit(spec24, cpuOnly)).toBe('below_min_vram')
+
+    expect(
+      computeSpeedTier({
+        spec: { minVramGb: 6, recVramGb: 12, minTotalMemGb: 16, provenance: 'measured' },
+        hardware: rtx8g32r,
+        badge: 'ok',
+        openSource: true,
+        outputModality: 'image',
+        itemId: 'image_z_image_turbo',
+        title: 'Z-Image Turbo'
+      })
+    ).toBe('fast')
+    expect(
+      computeSpeedTier({
+        spec: spec24,
+        hardware: rtx8g16r,
+        badge: 'below_min_ram',
+        openSource: true,
+        outputModality: 'video',
+        itemId: 'video_wan2_2_14b_t2v',
+        title: 'Wan 2.2 14B'
+      })
+    ).toBe('slow')
+    expect(
+      computeSpeedTier({
+        spec: spec24,
+        hardware: rtx8g32r,
+        badge: 'ok',
+        openSource: false,
+        outputModality: 'video',
+        itemId: 'api_kling_t2v'
+      })
+    ).toBeNull()
   })
 })

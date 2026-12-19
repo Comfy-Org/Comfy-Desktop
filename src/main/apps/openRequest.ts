@@ -175,6 +175,35 @@ function nonNegativeSafeInt(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
 }
 
+function sanitizeSubgraphPromptTarget(
+  raw: unknown
+): NonNullable<TemplateSearchPromptPrefill['target']['subgraphTarget']> | undefined {
+  if (!isRecord(raw)) return undefined
+  const subNodeId = nonNegativeSafeInt(raw.nodeId)
+  const subWidgetName = nonEmptyBoundedString(raw.widgetName, MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH)
+  const subWidgetIndex = nonNegativeSafeInt(raw.widgetIndex)
+  if (subNodeId === null || !subWidgetName || subWidgetIndex === null) return undefined
+  let subgraphId: string | undefined
+  if (raw.subgraphId !== undefined && raw.subgraphId !== null) {
+    const parsed = nonEmptyBoundedString(raw.subgraphId, MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH)
+    if (!parsed) return undefined
+    subgraphId = parsed
+  }
+  let nodeType: string | undefined
+  if (raw.nodeType !== undefined && raw.nodeType !== null) {
+    const parsed = nonEmptyBoundedString(raw.nodeType, MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH)
+    if (!parsed) return undefined
+    nodeType = parsed
+  }
+  return {
+    ...(subgraphId ? { subgraphId } : {}),
+    nodeId: subNodeId,
+    ...(nodeType ? { nodeType } : {}),
+    widgetName: subWidgetName,
+    widgetIndex: subWidgetIndex
+  }
+}
+
 export function sanitizePromptPrefill(raw: unknown): TemplateSearchPromptPrefill | undefined {
   if (!isRecord(raw)) return undefined
   const text = nonEmptyBoundedString(raw.text, MAX_PROMPT_PREFILL_TEXT_LENGTH)
@@ -192,19 +221,8 @@ export function sanitizePromptPrefill(raw: unknown): TemplateSearchPromptPrefill
   let subgraphTarget:
     NonNullable<TemplateSearchPromptPrefill['target']['subgraphTarget']> | undefined
   if (raw.target.subgraphTarget !== undefined && raw.target.subgraphTarget !== null) {
-    if (!isRecord(raw.target.subgraphTarget)) return undefined
-    const subNodeId = nonNegativeSafeInt(raw.target.subgraphTarget.nodeId)
-    const subWidgetName = nonEmptyBoundedString(
-      raw.target.subgraphTarget.widgetName,
-      MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH
-    )
-    const subWidgetIndex = nonNegativeSafeInt(raw.target.subgraphTarget.widgetIndex)
-    if (subNodeId === null || !subWidgetName || subWidgetIndex === null) return undefined
-    subgraphTarget = {
-      nodeId: subNodeId,
-      widgetName: subWidgetName,
-      widgetIndex: subWidgetIndex
-    }
+    subgraphTarget = sanitizeSubgraphPromptTarget(raw.target.subgraphTarget)
+    if (!subgraphTarget) return undefined
   }
 
   return {

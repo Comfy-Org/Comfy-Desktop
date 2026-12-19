@@ -24,10 +24,13 @@ export type TemplateSearchHardwareProvenance = 'measured' | 'estimated' | 'unkno
 export type TemplateSearchHardwareBadge =
   'ok' | 'below_rec_vram' | 'below_min_vram' | 'below_min_ram' | 'unsupported_backend'
 
+export type TemplateSearchSpeedTier = 'fast' | 'normal' | 'slow'
+
 export interface CatalogWorkflowHardware {
   minVramGb: number | null
   recVramGb: number | null
   minRamGb?: number | null
+  minTotalMemGb?: number | null
   provenance: TemplateSearchHardwareProvenance
   supportedBackends?: string[]
 }
@@ -130,6 +133,9 @@ interface TemplateSearchBaseItemHit {
   minVramGb: number | null
   recVramGb: number | null
   minRamGb: number | null
+  minTotalMemGb?: number | null
+  requiredRamGb?: number | null
+  speedTier?: TemplateSearchSpeedTier | null
   downloadBytes: number | null
   downloadSizeEstimated?: boolean
   needs: TemplateSearchInput[]
@@ -143,7 +149,9 @@ interface TemplateSearchBaseItemHit {
 }
 
 export interface TemplateSearchSubgraphPromptTarget {
+  subgraphId?: string
   nodeId: number
+  nodeType?: string
   widgetName: string
   widgetIndex: number
 }
@@ -338,6 +346,8 @@ export function parseCatalogHardware(raw: unknown): CatalogWorkflowHardware | nu
   const minVramGb = num(record.min_vram_gb ?? record.minVramGb) ?? bytesToGb(record.vram_min_bytes)
   const recVramGb = num(record.rec_vram_gb ?? record.recVramGb) ?? bytesToGb(record.vram_rec_bytes)
   const minRamGb = num(record.min_ram_gb ?? record.minRamGb) ?? bytesToGb(record.ram_min_bytes)
+  const minTotalMemGb =
+    num(record.min_total_mem_gb ?? record.minTotalMemGb) ?? bytesToGb(record.total_mem_min_bytes)
   const rawProv =
     typeof record.provenance === 'string' ? record.provenance.trim().toLowerCase() : ''
   const provenance: TemplateSearchHardwareProvenance =
@@ -357,6 +367,7 @@ export function parseCatalogHardware(raw: unknown): CatalogWorkflowHardware | nu
     minVramGb === null &&
     recVramGb === null &&
     minRamGb === null &&
+    minTotalMemGb === null &&
     rawProv === '' &&
     supportedBackends.length === 0
   ) {
@@ -366,6 +377,7 @@ export function parseCatalogHardware(raw: unknown): CatalogWorkflowHardware | nu
     minVramGb,
     recVramGb,
     ...(minRamGb !== null && { minRamGb }),
+    ...(minTotalMemGb !== null && { minTotalMemGb }),
     provenance,
     ...(supportedBackends.length > 0 && { supportedBackends })
   }

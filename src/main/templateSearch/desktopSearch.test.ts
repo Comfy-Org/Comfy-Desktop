@@ -1284,4 +1284,204 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       expect(appHit.launchKind).toBe('app_workflow')
     }
   })
+
+  it('trusts calibrated sidecar hardware and speedTier over stale catalog hardware, preserves F06 subgraph identity, and prefers bundleVersion (F11)', () => {
+    const staleCatalogWf = makeWorkflow({
+      id: 'wf-calibrated-1',
+      templateName: 'image_z_image_turbo',
+      title: 'Z-Image Turbo',
+      hardware: { minVramGb: 24, recVramGb: 32, provenance: 'estimated' }
+    })
+    const badSubgraphWf = makeWorkflow({
+      id: 'wf-bad-subgraph',
+      templateName: 'image_bad_subgraph',
+      title: 'Bad Subgraph Target'
+    })
+    const ctx: CatalogResolutionContext = {
+      workflowsByUid: new Map([
+        [staleCatalogWf.id, staleCatalogWf],
+        [badSubgraphWf.id, badSubgraphWf]
+      ]),
+      workflowsByTemplateName: new Map([
+        ['image_z_image_turbo', staleCatalogWf],
+        ['image_bad_subgraph', badSubgraphWf]
+      ]),
+      appsById: new Map(),
+      appsByUid: new Map(),
+      cccSnapshotId: '24b0bcfd1f25fc6c',
+      hostEnv: SIGNED_OUT_8GB_ENV
+    }
+
+    const parsed = parseSearchReply(
+      {
+        answer: 'templates',
+        data: { version: '2.0.0', catalog: '24b0bcfd1f25fc6c' },
+        results: [
+          {
+            id: 'image_z_image_turbo',
+            resource_uid: staleCatalogWf.id,
+            template_name: 'image_z_image_turbo',
+            open_source: true,
+            fit: 0.96,
+            why: ['best_match'],
+            hardware_provenance: 'measured',
+            hardware_badge: 'ok',
+            min_vram_gb: 6,
+            rec_vram_gb: 12,
+            min_ram_gb: 16,
+            min_total_mem_gb: 18,
+            required_ram_gb: null,
+            speed_tier: 'fast',
+            prompt_target: {
+              node_id: 6,
+              node_type: 'SubgraphWrapper',
+              widget_name: 'text',
+              widget_index: 0,
+              subgraph_target: {
+                subgraph_id: 'sub-uuid-99',
+                node_id: 12,
+                node_type: 'CLIPTextEncode',
+                widget_name: 'prompt',
+                widget_index: 1
+              }
+            }
+          },
+          {
+            id: 'image_bad_subgraph',
+            resource_uid: badSubgraphWf.id,
+            template_name: 'image_bad_subgraph',
+            open_source: true,
+            fit: 0.72,
+            prompt_target: {
+              node_id: 6,
+              node_type: 'SubgraphWrapper',
+              widget_name: 'text',
+              widget_index: 0,
+              subgraph_target: {
+                subgraph_id: '   ',
+                node_id: 12,
+                widget_name: 'prompt',
+                widget_index: 1
+              }
+            }
+          }
+        ]
+      },
+      ctx,
+      {
+        query: 'z image',
+        bundleVersion: 'ste-w3-v3-24b0bcfd1f25fc6c-90ab12cd'
+      }
+    )
+
+    expect(parsed?.dataVersion).toBe('ste-w3-v3-24b0bcfd1f25fc6c-90ab12cd')
+    expect(parsed?.searchBankRevision).toBe('ste-w3-v3-24b0bcfd1f25fc6c-90ab12cd')
+    const first = parsed?.results[0]
+    expect(first && isWorkflowSearchHit(first)).toBe(true)
+    if (first && isWorkflowSearchHit(first)) {
+      expect(first.hardwareBadge).toBe('ok')
+      expect(first.hardwareProvenance).toBe('measured')
+      expect(first.minVramGb).toBe(6)
+      expect(first.recVramGb).toBe(12)
+      expect(first.minRamGb).toBe(16)
+      expect(first.minTotalMemGb).toBe(18)
+      expect(first.requiredRamGb).toBeNull()
+      expect(first.speedTier).toBe('fast')
+      expect(first.badges).not.toContain('below_min_vram')
+      expect(first.promptTarget).toEqual({
+        nodeId: 6,
+        nodeType: 'SubgraphWrapper',
+        widgetName: 'text',
+        widgetIndex: 0,
+        subgraphTarget: {
+          subgraphId: 'sub-uuid-99',
+          nodeId: 12,
+          nodeType: 'CLIPTextEncode',
+          widgetName: 'prompt',
+          widgetIndex: 1
+        }
+      })
+    }
+    const second = parsed?.results[1]
+    expect(second && isWorkflowSearchHit(second)).toBe(true)
+    if (second && isWorkflowSearchHit(second)) {
+      expect(second.promptTarget).toBeUndefined()
+    }
+  })
+
+  it('expands lexical jargon, enforces word-boundary matching, and sorts by Design D monotonic tiers (T0 <= T1 <= T2)', () => {
+    const t2iFastWf = makeWorkflow({
+      id: 'wf-t2i-fast',
+      templateName: 'image_z_image_turbo',
+      title: 'Z-Image Turbo Text to Image',
+      description: 'Fast text-to-image workflow.',
+      models: ['Z-Image'],
+      aliases: [],
+      hardware: { minVramGb: 6, recVramGb: 8, minTotalMemGb: 16, provenance: 'measured' }
+    })
+    const wantDescWf = makeWorkflow({
+      id: 'wf-want-desc',
+      templateName: 'image_resolution_tool',
+      title: 'High Resolution Enhancer',
+      description: 'Use whenever you want higher resolution outputs.',
+      models: ['ESRGAN'],
+      aliases: []
+    })
+    const wanFitWf = makeWorkflow({
+      id: 'wf-wan-5b',
+      templateName: 'video_wan2_2_5b_ti2v',
+      title: 'Wan 2.2 5B Image to Video',
+      description: 'Generate video with Wan 2.2 5B.',
+      models: ['Wan 2.2 5B'],
+      aliases: [],
+      hardware: { minVramGb: 8, recVramGb: 16, minTotalMemGb: 24, provenance: 'measured' }
+    })
+    const wanHfWf = makeWorkflow({
+      id: 'wf-wan-hf',
+      templateName: 'video_wan_gated',
+      title: 'Wan Gated Edition',
+      description: 'Wan workflow requiring HF login.',
+      models: ['Wan'],
+      aliases: [],
+      requiresHfAuth: true,
+      hardware: { minVramGb: 8, recVramGb: 8, minTotalMemGb: 20, provenance: 'measured' }
+    })
+    const wanOomWf = makeWorkflow({
+      id: 'wf-wan-oom',
+      templateName: 'video_wan_ultra',
+      title: 'Wan',
+      description: 'Exact title Wan requiring 24 GB VRAM.',
+      models: ['Wan'],
+      aliases: ['wan'],
+      hardware: { minVramGb: 24, recVramGb: 32, minTotalMemGb: 48, provenance: 'measured' }
+    })
+
+    const baseArgs = {
+      workflows: [t2iFastWf, wantDescWf, wanFitWf, wanHfWf, wanOomWf],
+      apps: [],
+      hostEnv: SIGNED_OUT_8GB_ENV,
+      cccSnapshotId: 'snap-lex-p1',
+      filterMode: 'all' as const,
+      surface: 'desktop_home' as const,
+      partnersShown: true,
+      searchArm: 'control' as const,
+      searchEngine: 'legacy_client' as const,
+      degradedReason: 'flag_off' as const,
+      availability: { kind: 'off' as const }
+    }
+
+    const t2iRes = runLexicalFallbackSearch({ ...baseArgs, query: 't2i' })
+    expect(t2iRes.results.map((r) => r.id)).toContain('image_z_image_turbo')
+
+    const wan22Res = runLexicalFallbackSearch({ ...baseArgs, query: 'wan22' })
+    expect(wan22Res.results.map((r) => r.id)).toContain('video_wan2_2_5b_ti2v')
+
+    const solRes = runLexicalFallbackSearch({ ...baseArgs, query: 'sol' })
+    expect(solRes.results).toEqual([])
+
+    const wanRes = runLexicalFallbackSearch({ ...baseArgs, query: 'wan' })
+    const wanIds = wanRes.results.map((r) => r.id)
+    expect(wanIds).not.toContain('image_resolution_tool')
+    expect(wanIds).toEqual(['video_wan2_2_5b_ti2v', 'video_wan_gated', 'video_wan_ultra'])
+  })
 })

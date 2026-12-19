@@ -1008,7 +1008,9 @@ describe('promptPrefill sanitization and delivery in meta', () => {
       widgetName: 'text',
       widgetIndex: 0,
       subgraphTarget: {
+        subgraphId: 'sg-1234',
         nodeId: 12,
+        nodeType: 'CLIPTextEncode',
         widgetName: 'prompt',
         widgetIndex: 1
       }
@@ -1046,7 +1048,9 @@ describe('promptPrefill sanitization and delivery in meta', () => {
           widgetName: 'text',
           widgetIndex: 0,
           subgraphTarget: {
+            subgraphId: 'sg-1234',
             nodeId: 12,
+            nodeType: 'CLIPTextEncode',
             widgetName: 'prompt',
             widgetIndex: 1
           }
@@ -1071,7 +1075,9 @@ describe('promptPrefill sanitization and delivery in meta', () => {
           widgetName: 'text',
           widgetIndex: 0,
           subgraphTarget: {
+            subgraphId: 'sg-1234',
             nodeId: 12,
+            nodeType: 'CLIPTextEncode',
             widgetName: 'prompt',
             widgetIndex: 1
           }
@@ -1096,6 +1102,24 @@ describe('promptPrefill sanitization and delivery in meta', () => {
       sanitizePromptPrefill({
         text: 'ok',
         target: { ...VALID_PREFILL.target, subgraphTarget: { nodeId: 'bad' } }
+      })
+    ).toBeUndefined()
+    expect(
+      sanitizePromptPrefill({
+        text: 'ok',
+        target: {
+          ...VALID_PREFILL.target,
+          subgraphTarget: { ...VALID_PREFILL.target.subgraphTarget, subgraphId: '   ' }
+        }
+      })
+    ).toBeUndefined()
+    expect(
+      sanitizePromptPrefill({
+        text: 'ok',
+        target: {
+          ...VALID_PREFILL.target,
+          subgraphTarget: { ...VALID_PREFILL.target.subgraphTarget, nodeType: 42 }
+        }
       })
     ).toBeUndefined()
     expect(

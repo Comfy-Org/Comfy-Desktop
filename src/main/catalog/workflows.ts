@@ -1177,6 +1177,7 @@ export interface LocalTemplateOverlayItem {
   collection: CatalogWorkflowCollection | null
   requiresCustomNodes: boolean
   templateKind: CatalogTemplateKind | null
+  isApp: boolean | null
   searchVisibility: CatalogSearchVisibility | null
   taskCategory: string | null
   aliases: string[]
@@ -1318,6 +1319,12 @@ export function parseLocalTemplatesOverlay(
           template.requiresCustomNodes ?? template.requires_custom_nodes
         ),
         templateKind: templateKindFor(template.templateKind ?? template.template_kind),
+        isApp:
+          typeof template.isApp === 'boolean'
+            ? template.isApp
+            : typeof template.is_app === 'boolean'
+              ? template.is_app
+              : null,
         searchVisibility: searchVisibilityFor(
           template.searchVisibility ?? template.search_visibility
         ),
@@ -1559,6 +1566,8 @@ export function applyLocalTemplatesOverlay(
             !card.templateName && { templateName: metaEntry.templateName }),
           ...(metaEntry?.templateKind !== undefined &&
             metaEntry.templateKind !== null && { templateKind: metaEntry.templateKind }),
+          ...(metaEntry?.isApp !== undefined &&
+            metaEntry.isApp !== null && { isApp: metaEntry.isApp }),
           ...(metaEntry?.searchVisibility !== undefined &&
             metaEntry.searchVisibility !== null && {
               searchVisibility: metaEntry.searchVisibility
@@ -1587,6 +1596,7 @@ export function applyLocalTemplatesOverlay(
       ...(localEntry.templateName &&
         !card.templateName && { templateName: localEntry.templateName }),
       ...(localEntry.templateKind !== null && { templateKind: localEntry.templateKind }),
+      ...(localEntry.isApp !== null && { isApp: localEntry.isApp }),
       ...(localEntry.searchVisibility !== null && {
         searchVisibility: localEntry.searchVisibility
       }),
@@ -1684,6 +1694,7 @@ function overlayItemToResolvedWorkflow(
     ...(entry.curatorRank !== null && { curatorRank: entry.curatorRank }),
     ...(entry.collection !== null && { collection: entry.collection }),
     ...(entry.templateKind !== null && { templateKind: entry.templateKind }),
+    ...(entry.isApp !== null && { isApp: entry.isApp }),
     ...(entry.searchVisibility !== null && { searchVisibility: entry.searchVisibility }),
     ...(entry.taskCategory !== null && { taskCategory: entry.taskCategory }),
     ...(entry.aliases.length > 0 && { aliases: entry.aliases }),

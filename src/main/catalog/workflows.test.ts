@@ -38,6 +38,7 @@ import {
   listedWorkflow,
   listHomeWorkflows,
   onCatalogWorkflowsArriving,
+  parseLocalTemplatesOverlay,
   readCloudTemplatesOverlay,
   readLocalTemplatesOverlay,
   savedCatalogWorkflows,
@@ -2436,5 +2437,51 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
     expect(listedWorkflow('wf-hidden-cloud')).toBeUndefined()
     expect(listedWorkflow('hidden_in_cloud_tpl')).toBeUndefined()
     expect(listedWorkflow('wf-visible-both')?.card.id).toBe('wf-visible-both')
+  })
+
+  it('preserves isApp on suffixless overlay-only app-mode workflows (F10)', () => {
+    const overlay = parseLocalTemplatesOverlay(
+      {
+        categories: [
+          {
+            title: 'Apps',
+            type: 'image',
+            templates: [
+              {
+                uid: 'wf-qwen-illu',
+                name: 'template_qwen_image_illustration_lora',
+                title: 'Qwen Image Illustration LoRA',
+                openSource: true,
+                isApp: true,
+                workflowUrl: '/api/v1/catalog/media/qwen1/v1'
+              },
+              {
+                uid: 'wf-gummy-qwen',
+                name: 'template_sugar_coated_gummy_style_qwen',
+                title: 'Sugar Coated Gummy Style',
+                openSource: true,
+                is_app: true,
+                workflowUrl: '/api/v1/catalog/media/gummy1/v1'
+              }
+            ]
+          }
+        ]
+      },
+      { issuer: CLOUD_CONFIG.issuer, snapshotId: 'snap-f10', loadedAt: 1000 }
+    )
+    const merged = mergeSearchableCatalogWorkflows([], overlay, null)
+    expect(merged).toHaveLength(2)
+    expect(merged[0]).toMatchObject({
+      id: 'wf-qwen-illu',
+      templateName: 'template_qwen_image_illustration_lora',
+      isApp: true
+    })
+    expect(merged[1]).toMatchObject({
+      id: 'wf-gummy-qwen',
+      templateName: 'template_sugar_coated_gummy_style_qwen',
+      isApp: true
+    })
+    expect(listedWorkflow('wf-qwen-illu')?.card.isApp).toBe(true)
+    expect(listedWorkflow('wf-gummy-qwen')?.card.isApp).toBe(true)
   })
 })

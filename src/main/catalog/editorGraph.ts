@@ -12,7 +12,9 @@ async function downloadEditorGraph(url: string): Promise<Record<string, unknown>
     redirect: 'error',
     signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS)
   })
-  if (!response.ok || !response.body) throw new Error('Workflow download failed')
+  if (!response.ok || !response.body) {
+    throw new Error(`Workflow download failed (HTTP ${response.status}) for ${url}`)
+  }
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let bytes = 0

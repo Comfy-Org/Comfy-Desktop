@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import type { WebContents } from 'electron'
 import type {
   CatalogWorkflowFile,
@@ -257,12 +258,29 @@ interface CatalogLaunch {
 
 const launchesUnderWay = new WeakMap<WebContents, Map<string, Promise<CatalogWorkflowLaunch>>>()
 
-function launchKey({ workflow, target, workspaceId, downloadMissing }: CatalogLaunch): string {
+function launchKey({
+  workflow,
+  target,
+  workspaceId,
+  downloadMissing,
+  attribution
+}: CatalogLaunch): string {
+  const prefillHash = attribution?.promptPrefill
+    ? crypto
+        .createHash('sha256')
+        .update(JSON.stringify(attribution.promptPrefill))
+        .digest('hex')
+        .slice(0, 16)
+    : null
   return JSON.stringify([
     workflow.card.id,
     target.where === 'local' ? target.build : null,
     workspaceId,
-    downloadMissing
+    downloadMissing,
+    attribution?.searchId ?? null,
+    attribution?.searchSessionId ?? null,
+    attribution?.openSource ?? null,
+    prefillHash
   ])
 }
 
@@ -284,6 +302,15 @@ export async function launchCatalogWorkflow(
     !workflow ||
     (target.where === 'local' ? !workflow.card.canOpenLocal : !workflow.card.canOpenCloud)
   ) {
+    console.warn('[catalog-launch] unknown_or_disallowed_workflow', {
+      id: typeof id === 'string' ? id : null,
+      where: target?.where ?? null,
+      hasTarget: Boolean(target),
+      hasWorkspaceId: Boolean(workspaceId),
+      foundWorkflow: Boolean(workflow),
+      canOpenLocal: workflow?.card.canOpenLocal ?? false,
+      canOpenCloud: workflow?.card.canOpenCloud ?? false
+    })
     return { opened: false, error: t('workflowLaunch.openFailed') }
   }
 
@@ -335,7 +362,14 @@ async function openListedWorkflow(
       return { opened: false, error: t('workflowLaunch.openFailed') }
     }
     const graph = workflow.editorGraphUrl
-      ? await fetchEditorGraph(workflow.editorGraphUrl).catch(() => null)
+      ? await fetchEditorGraph(workflow.editorGraphUrl).catch((err: unknown) => {
+          console.warn('[catalog-launch] editor_graph_fetch_failed', {
+            id: workflow.card.id,
+            editorGraphUrl: workflow.editorGraphUrl,
+            error: err instanceof Error ? err.message : String(err)
+          })
+          return null
+        })
       : null
     if (!scope.isCurrent()) return { opened: false, error: t('workflowLaunch.openFailed') }
     if (graph && target.where === 'local' && downloadMissing) {
@@ -357,8 +391,18 @@ async function openListedWorkflow(
         scope
       )
     }
+    console.warn('[catalog-launch] no_graph_or_cloud_prompt', {
+      id: workflow.card.id,
+      where: target.where,
+      editorGraphUrl: workflow.editorGraphUrl
+    })
     return { opened: false, error: t('workflowLaunch.openFailed') }
-  } catch {
+  } catch (err) {
+    console.warn('[catalog-launch] unexpected_error', {
+      id: workflow.card.id,
+      where: target.where,
+      error: err instanceof Error ? err.message : String(err)
+    })
     return { opened: false, error: t('workflowLaunch.openFailed') }
   }
 }

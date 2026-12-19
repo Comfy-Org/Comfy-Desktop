@@ -377,7 +377,7 @@ export function createSearchService(deps: SearchServiceDeps) {
           roundTripMs: Math.round(now() - postedAt),
           partnerSwitch: sidecar.ready.partner,
           snapshotId: sidecar.ready.catalogSnapshotId ?? bundle.snapshotId ?? null,
-          bundleVersion: sidecar.ready.bundleVersion ?? bundle.version
+          bundleVersion: bundle.version || sidecar.ready.bundleVersion
         }
       } catch (err) {
         if (!(err instanceof SidecarRequestError) || !err.unreachable) throw err

@@ -15,13 +15,18 @@ import {
   type TemplateSearchPromptTarget,
   type TemplateSearchResult,
   type TemplateSearchShowMoreRelated,
+  type TemplateSearchSpeedTier,
   type TemplateSearchSubgraphPromptTarget,
   type TemplateSearchSurface,
   type TemplateSearchWorkflowHit
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { BuildTemplates } from './buildTemplates'
-import { evaluateHardwareFit, type SearchHostEnvironment } from './hostEnvironment'
+import {
+  computeRequiredRamGb,
+  evaluateHardwareFit,
+  type SearchHostEnvironment
+} from './hostEnvironment'
 import { asRecord } from './json'
 
 export const RESULT_LIMIT = 24
@@ -54,6 +59,8 @@ const HARDWARE_PROVENANCES = new Set<TemplateSearchHardwareProvenance>([
   'estimated',
   'unknown'
 ])
+
+const SPEED_TIERS = new Set<TemplateSearchSpeedTier>(['fast', 'normal', 'slow'])
 
 export interface CatalogResolutionContext {
   workflowsByUid: ReadonlyMap<string, CatalogWorkflow>
@@ -173,8 +180,30 @@ function parseSubgraphPromptTarget(raw: unknown): TemplateSearchSubgraphPromptTa
   const nodeId = intOrNull(rec.node_id ?? rec.nodeId)
   const widgetName = optString(rec.widget_name ?? rec.widgetName)
   const widgetIndex = intOrNull(rec.widget_index ?? rec.widgetIndex)
-  if (nodeId === null || !widgetName || widgetIndex === null || widgetIndex < 0) return undefined
-  return { nodeId, widgetName, widgetIndex }
+  if (nodeId === null || nodeId < 0 || !widgetName || widgetIndex === null || widgetIndex < 0) {
+    return undefined
+  }
+  const rawSubgraphId = rec.subgraph_id ?? rec.subgraphId
+  let subgraphId: string | undefined
+  if (rawSubgraphId !== undefined && rawSubgraphId !== null) {
+    const parsedSubgraphId = optString(rawSubgraphId)
+    if (!parsedSubgraphId) return undefined
+    subgraphId = parsedSubgraphId
+  }
+  const rawNodeType = rec.node_type ?? rec.nodeType
+  let nodeType: string | undefined
+  if (rawNodeType !== undefined && rawNodeType !== null) {
+    const parsedNodeType = optString(rawNodeType)
+    if (!parsedNodeType) return undefined
+    nodeType = parsedNodeType
+  }
+  return {
+    ...(subgraphId ? { subgraphId } : {}),
+    nodeId,
+    ...(nodeType ? { nodeType } : {}),
+    widgetName,
+    widgetIndex
+  }
 }
 
 function parsePromptTarget(raw: unknown): TemplateSearchPromptTarget | undefined {
@@ -184,10 +213,22 @@ function parsePromptTarget(raw: unknown): TemplateSearchPromptTarget | undefined
   const nodeType = optString(rec.node_type ?? rec.nodeType)
   const widgetName = optString(rec.widget_name ?? rec.widgetName)
   const widgetIndex = intOrNull(rec.widget_index ?? rec.widgetIndex)
-  if (nodeId === null || !nodeType || !widgetName || widgetIndex === null || widgetIndex < 0) {
+  if (
+    nodeId === null ||
+    nodeId < 0 ||
+    !nodeType ||
+    !widgetName ||
+    widgetIndex === null ||
+    widgetIndex < 0
+  ) {
     return undefined
   }
-  const subgraphTarget = parseSubgraphPromptTarget(rec.subgraph_target ?? rec.subgraphTarget)
+  const rawSubgraph = rec.subgraph_target ?? rec.subgraphTarget
+  let subgraphTarget: TemplateSearchSubgraphPromptTarget | undefined
+  if (rawSubgraph !== undefined && rawSubgraph !== null) {
+    subgraphTarget = parseSubgraphPromptTarget(rawSubgraph)
+    if (!subgraphTarget) return undefined
+  }
   return {
     nodeId,
     nodeType,
@@ -212,6 +253,72 @@ function hardwareProvenanceOf(value: unknown): TemplateSearchHardwareProvenance 
     HARDWARE_PROVENANCES.has(value as TemplateSearchHardwareProvenance)
     ? (value as TemplateSearchHardwareProvenance)
     : 'unknown'
+}
+
+function speedTierOf(value: unknown): TemplateSearchSpeedTier | null {
+  return typeof value === 'string' && SPEED_TIERS.has(value as TemplateSearchSpeedTier)
+    ? (value as TemplateSearchSpeedTier)
+    : null
+}
+
+function resolveHitHardware(
+  raw: Record<string, unknown>,
+  hardwareSpec: CatalogWorkflow['hardware'] | null | undefined,
+  partner: boolean,
+  hostEnv: SearchHostEnvironment
+): {
+  hardwareBadge: TemplateSearchHardwareBadge
+  hardwareProvenance: TemplateSearchHardwareProvenance
+  minVramGb: number | null
+  recVramGb: number | null
+  minRamGb: number | null
+  minTotalMemGb: number | null
+  requiredRamGb: number | null
+  speedTier: TemplateSearchSpeedTier | null
+} {
+  const rawProv = hardwareProvenanceOf(raw.hardware_provenance)
+  const rawMinVram = numOrNull(raw.min_vram_gb)
+  const rawRecVram = numOrNull(raw.rec_vram_gb)
+  const rawMinRam = numOrNull(raw.min_ram_gb)
+  const rawMinTotalMem = numOrNull(raw.min_total_mem_gb)
+  const rawRequiredRam = numOrNull(raw.required_ram_gb)
+  const rawSpeedTier = speedTierOf(raw.speed_tier)
+  const sidecarCalibrated =
+    rawProv !== 'unknown' || rawMinVram !== null || rawMinTotalMem !== null || rawSpeedTier !== null
+
+  if (sidecarCalibrated) {
+    const hardwareBadge: TemplateSearchHardwareBadge = partner
+      ? 'ok'
+      : hardwareBadgeOf(raw.hardware_badge)
+    return {
+      hardwareBadge,
+      hardwareProvenance: rawProv !== 'unknown' ? rawProv : (hardwareSpec?.provenance ?? 'unknown'),
+      minVramGb: rawMinVram,
+      recVramGb: rawRecVram,
+      minRamGb: rawMinRam,
+      minTotalMemGb: rawMinTotalMem,
+      requiredRamGb: partner ? null : rawRequiredRam,
+      speedTier: partner ? null : rawSpeedTier
+    }
+  }
+
+  const hardwareBadge: TemplateSearchHardwareBadge = partner
+    ? 'ok'
+    : hardwareSpec
+      ? evaluateHardwareFit(hardwareSpec, hostEnv.hardware)
+      : hardwareBadgeOf(raw.hardware_badge)
+  return {
+    hardwareBadge,
+    hardwareProvenance: hardwareSpec?.provenance ?? rawProv,
+    minVramGb: hardwareSpec?.minVramGb ?? rawMinVram,
+    recVramGb: hardwareSpec?.recVramGb ?? rawRecVram,
+    minRamGb: hardwareSpec?.minRamGb ?? rawMinRam,
+    minTotalMemGb: hardwareSpec?.minTotalMemGb ?? rawMinTotalMem,
+    requiredRamGb: partner
+      ? null
+      : (rawRequiredRam ?? computeRequiredRamGb(hardwareSpec, hostEnv.hardware, hardwareBadge)),
+    speedTier: partner ? null : rawSpeedTier
+  }
 }
 
 function inputsFromHit(
@@ -299,14 +406,8 @@ function resolveAppHit(
   const cloudAccountRequired =
     (partner && !ctx.hostEnv.cloudSignedIn) || rawBadges.has('cloud_account_required')
   const reliabilityDemoted = rawBadges.has('reliability_demoted')
-  const hardwareSpec = app.hardware ?? null
-  const hardwareProvenance =
-    hardwareSpec?.provenance ?? hardwareProvenanceOf(raw.hardware_provenance)
-  const hardwareBadge = partner
-    ? 'ok'
-    : hardwareSpec
-      ? evaluateHardwareFit(hardwareSpec, ctx.hostEnv.hardware)
-      : hardwareBadgeOf(raw.hardware_badge)
+  const hardware = resolveHitHardware(raw, app.hardware, partner, ctx.hostEnv)
+  const { hardwareBadge, hardwareProvenance } = hardware
 
   const coverThumb = app.covers[0]?.stillUrl ?? app.covers[0]?.url ?? null
   const pinSlot =
@@ -337,9 +438,12 @@ function resolveAppHit(
     reliabilityDemoted,
     hardwareBadge,
     hardwareProvenance,
-    minVramGb: hardwareSpec?.minVramGb ?? numOrNull(raw.min_vram_gb),
-    recVramGb: hardwareSpec?.recVramGb ?? numOrNull(raw.rec_vram_gb),
-    minRamGb: hardwareSpec?.minRamGb ?? numOrNull(raw.min_ram_gb),
+    minVramGb: hardware.minVramGb,
+    recVramGb: hardware.recVramGb,
+    minRamGb: hardware.minRamGb,
+    minTotalMemGb: hardware.minTotalMemGb,
+    requiredRamGb: hardware.requiredRamGb,
+    speedTier: hardware.speedTier,
     downloadBytes: null,
     needs: inputsFromHit(raw.inputs, tags, undefined, app.inputModalities),
     badges: collectBadges({
@@ -410,14 +514,8 @@ function resolveWorkflowHit(
   const reliabilityDemoted =
     workflow.reliabilityDemoted === true || rawBadges.has('reliability_demoted')
 
-  const hardwareSpec = workflow.hardware ?? null
-  const hardwareProvenance =
-    hardwareSpec?.provenance ?? hardwareProvenanceOf(raw.hardware_provenance)
-  const hardwareBadge = partner
-    ? 'ok'
-    : hardwareSpec
-      ? evaluateHardwareFit(hardwareSpec, ctx.hostEnv.hardware)
-      : hardwareBadgeOf(raw.hardware_badge)
+  const hardware = resolveHitHardware(raw, workflow.hardware, partner, ctx.hostEnv)
+  const { hardwareBadge, hardwareProvenance } = hardware
 
   const missingCount = templateName
     ? ctx.buildTemplates?.missingModelsByTemplate.get(templateName)
@@ -486,9 +584,12 @@ function resolveWorkflowHit(
     reliabilityDemoted,
     hardwareBadge,
     hardwareProvenance,
-    minVramGb: hardwareSpec?.minVramGb ?? numOrNull(raw.min_vram_gb),
-    recVramGb: hardwareSpec?.recVramGb ?? numOrNull(raw.rec_vram_gb),
-    minRamGb: hardwareSpec?.minRamGb ?? numOrNull(raw.min_ram_gb),
+    minVramGb: hardware.minVramGb,
+    recVramGb: hardware.recVramGb,
+    minRamGb: hardware.minRamGb,
+    minTotalMemGb: hardware.minTotalMemGb,
+    requiredRamGb: hardware.requiredRamGb,
+    speedTier: hardware.speedTier,
     downloadBytes,
     ...(downloadBytes !== null && { downloadSizeEstimated }),
     needs: inputsFromHit(raw.inputs, tags, workflow.inputKinds),
@@ -684,7 +785,7 @@ export function parseSearchReply(
   const agentCreate = offerReason ? buildAgentCreateHit(offerReason) : null
 
   const dataObj = asRecord(reply.data)
-  const dataVersion = optString(dataObj?.version) ?? options?.bundleVersion ?? null
+  const dataVersion = optString(options?.bundleVersion) ?? optString(dataObj?.version) ?? null
   const replyCatalog = optString(dataObj?.catalog)
   const cccSnapshotId = replyCatalog ?? ctx.cccSnapshotId
   const matchedRegion = optString(reply.matched_region)
