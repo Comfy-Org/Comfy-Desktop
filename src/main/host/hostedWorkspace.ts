@@ -255,11 +255,16 @@ async function hostedGrant(event: IpcMainInvokeEvent, workspace: HostedWorkspace
   )
     return null
   const cloud = getCloudSession()
-  const generation = cloud.currentAuthGeneration()
+  const authGeneration = cloud.currentAuthGeneration()
+  const grantGeneration = cloud.currentGrantGeneration()
   const navigation = workspace.navigation
   const current = (): boolean => {
     requireHostedSender(event)
-    return workspace.navigation === navigation && cloud.currentAuthGeneration() === generation
+    return (
+      workspace.navigation === navigation &&
+      cloud.currentAuthGeneration() === authGeneration &&
+      cloud.currentGrantGeneration() === grantGeneration
+    )
   }
   const grant = await cloud.getGrantAccessToken()
   return current() && grant ? { grant, current } : null
@@ -281,9 +286,8 @@ export function registerHostedWorkspaceIpc(): void {
       receiver: 'platform',
       clientVersion: app.getVersion()
     })
-    if (!caller.current()) return false
     if (result.status === 'sign_in_again') rejectAccessToken(caller.grant)
-    if (result.status !== 'issued') return false
+    if (result.status !== 'issued' || !caller.current()) return false
     const url = URL.parse(result.entryUrl)
     if (
       !url ||

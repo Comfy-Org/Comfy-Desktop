@@ -274,6 +274,18 @@ describe('packaged Home startup', () => {
     expect(launch).not.toHaveBeenCalled()
   })
 
+  it('processes a rejected billing grant even after Home navigates', async () => {
+    const { invoke, issue, launch, webContents } = billingSetup()
+    const reject = vi.spyOn(cloudSession, 'rejectAccessToken').mockImplementation(() => {})
+    issue.mockImplementationOnce(async () => {
+      webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+      return { status: 'sign_in_again' }
+    })
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(reject).toHaveBeenCalledExactlyOnceWith('grant')
+    expect(launch).not.toHaveBeenCalled()
+  })
+
   it('drops handoffs after navigation or account change and rejects unexpected receivers', async () => {
     const { invoke, issue, launch, webContents, cloud } = billingSetup()
     issue.mockResolvedValueOnce({
@@ -282,8 +294,10 @@ describe('packaged Home startup', () => {
     })
     await expect(invoke('plans')).resolves.toBe(false)
     const generation = vi.spyOn(cloud, 'currentAuthGeneration').mockReturnValue(1)
+    const grantGeneration = vi.spyOn(cloud, 'currentGrantGeneration').mockReturnValue(1)
     for (const change of [
       () => generation.mockReturnValue(2),
+      () => grantGeneration.mockReturnValue(2),
       () => webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
     ]) {
       issue.mockImplementationOnce(async () => {
