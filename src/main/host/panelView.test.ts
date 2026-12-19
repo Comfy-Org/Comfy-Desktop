@@ -237,7 +237,15 @@ describe('packaged Home startup', () => {
     vi.spyOn(installations, 'get').mockResolvedValue(null)
     expect(await show({ page: 'stop', id: 'missing' })).toBe(false)
     expect(panel.sent).toEqual([])
-    for (const page of ['assets', 'search', 'chooser', 'new-install', 'settings']) {
+    for (const page of [
+      'assets',
+      'search',
+      'chooser',
+      'new-install',
+      'settings',
+      'sign-in',
+      'sign-out'
+    ]) {
       expect(await show({ page, path: '/ignored' })).toBe(true)
       expect(panel.sent.at(-1)).toEqual({
         channel: 'comfy-panel:desktop-home-action',

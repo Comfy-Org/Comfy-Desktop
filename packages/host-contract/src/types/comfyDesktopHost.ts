@@ -18,7 +18,7 @@ export interface HostedWorkspaceBuild {
 }
 
 export type DesktopHomeAction =
-  | { page: 'assets' | 'chooser' | 'new-install' | 'settings' | 'search' }
+  | { page: 'assets' | 'chooser' | 'new-install' | 'settings' | 'search' | 'sign-in' | 'sign-out' }
   | { page: 'template' | 'stop' | 'build'; id: string }
 
 export interface DesktopHomeAccount {

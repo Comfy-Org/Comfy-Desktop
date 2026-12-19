@@ -299,6 +299,8 @@ function desktopAction(input: unknown): DesktopHomeAction | null {
     case 'new-install':
     case 'settings':
     case 'search':
+    case 'sign-in':
+    case 'sign-out':
       return { page }
     case 'template':
     case 'stop':
