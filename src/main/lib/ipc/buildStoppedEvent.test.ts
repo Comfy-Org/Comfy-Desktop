@@ -27,6 +27,7 @@ vi.mock('../../installations', async (importOriginal) => ({
 
 import {
   BUILD_STOPPED,
+  _isStopping,
   _removeSession,
   sessionLifecycleEvents,
   _test_addRunningSession,
@@ -44,6 +45,23 @@ afterEach(() => {
 })
 
 describe('telling Desktop a build stopped', () => {
+  it.each([
+    { target: 'build-a', stopping: ['build-a'] },
+    { target: undefined, stopping: ['build-a', 'build-b'] }
+  ])('reports stopping builds before completing stop for $target', async ({ target, stopping }) => {
+    const builds = ['build-a', 'build-b']
+    for (const id of builds) _test_addRunningSession(id, id)
+    const snapshots: string[][] = []
+    const capture = () => snapshots.push(builds.filter(_isStopping))
+    sessionLifecycleEvents.on('changed', capture)
+    try {
+      await stopRunning(target)
+      expect(snapshots).toEqual([stopping, []])
+    } finally {
+      sessionLifecycleEvents.off('changed', capture)
+    }
+  })
+
   it('tells it when the build is stopped from anywhere, not only the Stop button', async () => {
     _test_addRunningSession('build-a', 'Build A')
 
