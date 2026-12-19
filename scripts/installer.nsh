@@ -1,3 +1,7 @@
+!define /redef PRODUCT_NAME "Comfy"
+!define /redef SHORTCUT_NAME "Comfy"
+!define /redef UNINSTALL_DISPLAY_NAME "Comfy ${VERSION}"
+
 !include 'MUI2.nsh'
 !include 'FileFunc.nsh'
 !include 'LogicLib.nsh'
@@ -227,6 +231,14 @@
 !macroend
 
 !macro customInstall
+  !ifdef DO_NOT_CREATE_DESKTOP_SHORTCUT
+    ${If} $keepShortcuts == "true"
+    ${AndIf} $oldShortcutName == "Comfy Desktop"
+    ${AndIf} ${FileExists} "$oldDesktopLink"
+    ${AndIfNot} ${FileExists} "$newDesktopLink"
+      Rename "$oldDesktopLink" "$newDesktopLink"
+    ${EndIf}
+  !endif
   SetDetailsPrint both
   !insertmacro persistWebsiteAnonymousIdFromInstallerName
   DetailPrint "  Application files installed to: $INSTDIR"
@@ -484,8 +496,8 @@
     System::Call 'user32::MoveWindow(p $mui.Button.Next, i r1, i r2, i r3, i r4, i 1)'
 
     ShowWindow $mui.FinishPage.Text ${SW_HIDE}
-    ${NSD_SetText} $mui.FinishPage.Title "Comfy Desktop was removed"
-    ${NSD_CreateLabel} 120u 44u 195u 18u "Why are you uninstalling Comfy Desktop?"
+    ${NSD_SetText} $mui.FinishPage.Title "Comfy was removed"
+    ${NSD_CreateLabel} 120u 44u 195u 18u "Why are you uninstalling Comfy?"
     Pop $0
     SetCtlColors $0 "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
     nsDialogs::CreateControl EDIT ${DEFAULT_STYLES}|${WS_TABSTOP}|${ES_MULTILINE}|${ES_WANTRETURN}|${ES_AUTOVSCROLL}|${WS_VSCROLL} ${WS_EX_CLIENTEDGE} 120u 64u 195u 48u ""

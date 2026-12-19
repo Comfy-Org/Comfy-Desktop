@@ -38,8 +38,7 @@ if [ "$(uname -s)" != "Darwin" ]; then
   exit 1
 fi
 
-if pgrep -x "Comfy" >/dev/null 2>&1 \
-   || pgrep -x "Comfy Desktop"     >/dev/null 2>&1 \
+if pgrep -x "Comfy Desktop"     >/dev/null 2>&1 \
    || pgrep -x "ComfyUI Desktop 2.0" >/dev/null 2>&1 \
    || pgrep -x "ComfyUI Launcher"  >/dev/null 2>&1; then
   echo "Comfy Desktop / Launcher is running. Please quit it first (Cmd+Q),"

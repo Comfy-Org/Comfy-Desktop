@@ -18,7 +18,7 @@
   "pnpmVersion": "10.28.1",
   "packageJson": {
     "extends": "package.json",
-    "productName": "Comfy",
+    "productName": "Comfy Desktop",
     "devDependencies": {
       "electron": "45.3.2",
       "electron-builder": null

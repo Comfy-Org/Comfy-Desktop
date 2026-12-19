@@ -26,7 +26,6 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $runningNames = @(
-  'Comfy',
   'Comfy Desktop',
   'ComfyUI Desktop 2.0',
   'ComfyUI Launcher',

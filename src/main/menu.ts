@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu } from 'electron'
+import { BrowserWindow, Menu } from 'electron'
 import type { BaseWindow, MenuItemConstructorOptions } from 'electron'
 import { t } from './lib/i18n'
 
@@ -18,7 +18,7 @@ export function removeAppMenu(window: BrowserWindow): void {
 }
 
 function macAppMenu(onCheckForUpdates?: () => void): MenuItemConstructorOptions {
-  const name = app.name
+  const name = 'Comfy'
   const submenu: MenuItemConstructorOptions[] = [
     { role: 'about', label: t('appMenu.about', { name }) }
   ]
@@ -38,7 +38,7 @@ function macAppMenu(onCheckForUpdates?: () => void): MenuItemConstructorOptions 
     { type: 'separator' },
     { role: 'quit', label: t('appMenu.quit', { name }) }
   )
-  return onCheckForUpdates ? { label: name, submenu } : { role: 'appMenu', submenu }
+  return onCheckForUpdates ? { label: name, submenu } : { role: 'appMenu', label: name, submenu }
 }
 
 function macEditMenu(): MenuItemConstructorOptions {
