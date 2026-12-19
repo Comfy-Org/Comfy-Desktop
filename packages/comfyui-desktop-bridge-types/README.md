@@ -46,8 +46,12 @@ and nothing else of the bridge above: `window.comfyDesktopAuth`, Desktop's
 account session, `window.comfyDesktopLocal`, a ComfyUI on this computer,
 `window.comfyDesktopTelemetry`, the page's usage events,
 `window.comfyDesktopOutputs`, Desktop's output dialog,
-`window.comfyDesktopAssets`, the person's pictures for the page's inputs, and
-`window.comfyDesktopRuns`, where the page says when a run starts and ends.
+`window.comfyDesktopAssets`, the person's pictures for the page's inputs,
+`window.comfyDesktopRuns`, where the page says when a run starts and ends, and
+`window.comfyDesktopFeedback`, Desktop's feedback form for the app.
+`open()` shows the form over the Apps view. Desktop sends the answers itself,
+tagged with the page's app, and the page never sees them. Desktop builds
+before it do not have it, so show a feedback button only when it is there.
 `reportRun({ running, runs })` can also list the page's runs, with where each
 runs, its state and its step, for Desktop's run overview. Desktop builds
 before the run overview ignore `runs`.
@@ -63,6 +67,7 @@ offers Stop again.
 import type {
   ComfyDesktopHostedAssetsBridge,
   ComfyDesktopHostedAuthBridge,
+  ComfyDesktopHostedFeedbackBridge,
   ComfyDesktopHostedLocalBridge,
   ComfyDesktopHostedOutputsBridge,
   ComfyDesktopHostedRunsBridge,
@@ -77,6 +82,7 @@ declare global {
     comfyDesktopOutputs?: ComfyDesktopHostedOutputsBridge
     comfyDesktopAssets?: ComfyDesktopHostedAssetsBridge
     comfyDesktopRuns?: ComfyDesktopHostedRunsBridge
+    comfyDesktopFeedback?: ComfyDesktopHostedFeedbackBridge
   }
 }
 ```

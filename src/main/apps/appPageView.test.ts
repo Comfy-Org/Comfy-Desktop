@@ -124,6 +124,7 @@ import {
 } from './appsPages'
 import {
   APP_OPENED_EVENT,
+  APP_FEEDBACK_ASKED_CHANNEL,
   APP_OUTPUT_ACTION_CHANNEL,
   APP_OUTPUTS_CHANNEL,
   APP_BACK_TO_LIST_ASKED_CHANNEL,
@@ -141,6 +142,9 @@ import {
   closeAppPage,
   closeDraftPages,
   closeStaffPagesOfOtherAccounts,
+  askAppFeedback,
+  feedbackAskedIn,
+  forgetFeedbackAsked,
   hideAppPage,
   loadedAppPage,
   noteAppPageRunning,
@@ -2230,6 +2234,89 @@ describe('outputs an app page shows', () => {
     await openCutout({ ...PLACEMENT, focus: true })
 
     expect(hostedPage().webContents.focus).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('feedback an app page asks for', () => {
+  function pageContents(): WebContents {
+    return hostedPage().webContents as unknown as WebContents
+  }
+
+  function askedFromPage(): boolean {
+    return askAppFeedback(pageContents(), loadedAppPage(pageContents())!)
+  }
+
+  beforeEach(async () => {
+    await openCutout()
+    finishLoading()
+  })
+
+  it('tells the panel which app to take feedback for, and gives the panel the keyboard', () => {
+    expect(askedFromPage()).toBe(true)
+
+    expect(sentToPanel(APP_FEEDBACK_ASKED_CHANNEL)).toEqual([[APP_FEEDBACK_ASKED_CHANNEL, CUTOUT]])
+    expect(panel.webContents.focus).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the keyboard alone while the window is in the background', () => {
+    hostWindow.focused = false
+
+    expect(askedFromPage()).toBe(true)
+    expect(panel.webContents.focus).not.toHaveBeenCalled()
+  })
+
+  it('asks nothing while the app is not on screen', () => {
+    hideAppPage(panelContents())
+
+    expect(askedFromPage()).toBe(false)
+    expect(sentToPanel(APP_FEEDBACK_ASKED_CHANNEL)).toEqual([])
+    expect(feedbackAskedIn(panelContents())).toBeNull()
+  })
+
+  it('asks nothing from a page that was replaced while Desktop checked it', () => {
+    const sentFrom = loadedAppPage(pageContents())!
+    finishLoading()
+
+    expect(askAppFeedback(pageContents(), sentFrom)).toBe(false)
+    expect(feedbackAskedIn(panelContents())).toBeNull()
+  })
+
+  it('asks nothing for contents Desktop does not host', () => {
+    const other = new FakeContents() as unknown as WebContents
+
+    expect(askAppFeedback(other, { appId: CUTOUT, document: 1 })).toBe(false)
+  })
+
+  it('remembers the app the form is for while the form covers the page', () => {
+    expect(feedbackAskedIn(panelContents())).toBeNull()
+    askedFromPage()
+
+    hideAppPage(panelContents())
+
+    expect(feedbackAskedIn(panelContents())?.appId).toBe(CUTOUT)
+  })
+
+  it('names no app to the panel of another window', () => {
+    askedFromPage()
+
+    expect(feedbackAskedIn(new FakeContents() as unknown as WebContents)).toBeNull()
+  })
+
+  it('forgets the app once the page that asked is replaced', () => {
+    askedFromPage()
+
+    finishLoading()
+
+    expect(feedbackAskedIn(panelContents())).toBeNull()
+  })
+
+  it('forgets the app once its feedback is sent, so one ask sends once', () => {
+    askedFromPage()
+    const asked = feedbackAskedIn(panelContents())!
+
+    forgetFeedbackAsked(panelContents(), asked)
+
+    expect(feedbackAskedIn(panelContents())).toBeNull()
   })
 })
 
