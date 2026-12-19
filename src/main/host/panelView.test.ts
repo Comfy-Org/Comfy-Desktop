@@ -298,7 +298,7 @@ describe('packaged Home startup', () => {
     expect(loadURL).not.toHaveBeenCalled()
   })
 
-  it.each(['Builds', 'native dialog'])(
+  it.each(['Builds', 'native dialog', 'in-place launch'])(
     'preserves %s while the first flag resolves',
     async (target) => {
       const { entry, webContents } = setup()
@@ -306,6 +306,8 @@ describe('packaged Home startup', () => {
       vi.mocked(experiments.getFlagAsync).mockReturnValue(flag.promise)
       const setObscured = (obscured: boolean) => {
         if (target === 'Builds') hostedWorkspace.selectHostedWorkspaceHome(entry, !obscured)
+        else if (target === 'in-place launch')
+          entry.previewInstallationId = obscured ? 'local' : null
         else hostedWorkspace.setHostedWorkspaceNativeDialog(entry, obscured)
       }
       hostedWorkspace.registerHostedWorkspaceIpc(vi.fn())

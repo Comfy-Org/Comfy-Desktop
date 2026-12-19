@@ -162,7 +162,11 @@ export function layoutHostedWorkspace(entry: ComfyWindowEntry, bounds: Rectangle
   const workspace = workspaces.get(entry)
   if (!workspace || workspace.view.webContents.isDestroyed()) return false
   const show =
-    bounds !== null && workspace.ready && workspace.homeSelected && !workspace.nativeDialogOpen
+    bounds !== null &&
+    entry.previewInstallationId === null &&
+    workspace.ready &&
+    workspace.homeSelected &&
+    !workspace.nativeDialogOpen
   if (show) workspace.view.setBounds(bounds)
   workspace.view.setVisible(show)
   return show

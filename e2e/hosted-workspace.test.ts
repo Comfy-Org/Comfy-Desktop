@@ -39,6 +39,7 @@ function launchHostedWorkspace(
   url: string,
   options: {
     enabled?: boolean
+    openComfyInNewWindow?: boolean
     profileDir?: string
     resetHostedWorkspaceCache?: boolean
     cloud?: FakeCloud
@@ -54,7 +55,11 @@ function launchHostedWorkspace(
       COMFY_HOSTED_WORKSPACE: enabled ? '1' : '0',
       COMFY_WORKSPACE_URL: url
     },
-    settings: { firstUseCompleted: true, startPage: 'home' },
+    settings: {
+      firstUseCompleted: true,
+      startPage: 'home',
+      openComfyInNewWindow: options.openComfyInNewWindow ?? true
+    },
     installations: [
       { id: 'local-build', name: 'Local build', sourceId: 'standalone' },
       { id: 'remote-build', name: 'Remote build', sourceId: 'remote' }
@@ -150,7 +155,9 @@ test('hosted Home opens a local build through the Desktop picker @macos @windows
   })
   const url = server.origin + '/'
   try {
-    const { application, cleanup } = await launchHostedWorkspace(url)
+    const { application, cleanup } = await launchHostedWorkspace(url, {
+      openComfyInNewWindow: false
+    })
     try {
       const page = new WebContentsPage(application, url)
       await expect.poll(() => visiblePanel(application, url)).toBe(url)
@@ -158,6 +165,7 @@ test('hosted Home opens a local build through the Desktop picker @macos @windows
       await expect
         .poll(() => getIpcInvocations(application, 'open-build'))
         .toEqual([{ installationId: 'local-build', route: 'start-from' }])
+      await expect.poll(() => visiblePanel(application, url)).toContain('panel.html')
     } finally {
       await cleanup()
     }
