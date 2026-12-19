@@ -1,26 +1,74 @@
 name: Update shell-ui dependency
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/update-shell-ui.yml
+      - .github/scripts/shell-ui-public.mjs
+      - scripts/test-prepare-release.py
+  schedule:
+    - cron: '23 8 * * *'
   workflow_dispatch:
+    inputs:
+      version:
+        description: Exact shell-ui version (defaults to npm latest)
+        type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: update-shell-ui-dependency
-  cancel-in-progress: false
-  queue: max
-
 jobs:
+  verify-update:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-prepare-release.py
+
   bump:
     if: github.repository == 'Comfy-Org/Comfy-Desktop' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    concurrency:
+      group: update-shell-ui-dependency
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      pull-requests: read
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           ref: main
           persist-credentials: false
+
+      - name: Wait for open shell-ui updates and release preparations
+        id: pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          count=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --paginate --slurp |
+            jq -r '[.[][] | select(.head.repo.id == .base.repo.id) | .head.ref |
+              select(. == "bot/update-shell-ui" or startswith("bot/prepare/release/"))] | length')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
+      - name: Find the highest release branch pin
+        id: daily
+        shell: bash
+        if: github.event_name == 'schedule' && steps.pending.outputs.count == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commits=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/release/" \
+            --jq '.[] | select(.ref | test("^refs/heads/release/[0-9]+[.][0-9]+[.][0-9]+$")) | .object.sha')
+          version=$(for sha in $commits; do
+            gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$sha" -H 'Accept: application/vnd.github.raw+json' \
+              --jq '.devDependencies["@comfyorg/shell-ui"] // .dependencies["@comfyorg/shell-ui"] // empty' || exit 1
+          done | jq -Rrs 'split("\n") | map(select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))) | max_by(split(".") | map(tonumber)) // empty')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@v6
 
@@ -30,8 +78,11 @@ jobs:
 
       - name: Find a newer release with a verified public tarball
         id: version
+        if: steps.pending.outputs.count == '0' && (github.event_name != 'schedule' || steps.daily.outputs.version != '')
+        env:
+          REQUESTED_VERSION: ${{ steps.daily.outputs.version || inputs.version }}
         run: |
-          candidate=$(node .github/scripts/shell-ui-public.mjs next)
+          candidate=$(node .github/scripts/shell-ui-public.mjs next "$REQUESTED_VERSION")
           read -r version save_flag <<< "$candidate"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "save-flag=$save_flag" >> "$GITHUB_OUTPUT"
@@ -45,6 +96,7 @@ jobs:
           pnpm --registry=https://registry.npmjs.org add --workspace-root "@comfyorg/shell-ui@$SHELL_UI_VERSION" "$SAVE_FLAG" --save-exact --lockfile-only --ignore-scripts
 
       - name: Mint bot app token
+        if: steps.version.outputs.version != ''
         id: app
         uses: actions/create-github-app-token@v3
         with:
@@ -53,20 +105,9 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
-      - name: Wait for open shell-ui updates and release preparations
-        id: pending
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-        run: |
-          set -o pipefail
-          count=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" --paginate --slurp |
-            jq -r '[.[][] | select(.head.repo.id == .base.repo.id) | .head.ref |
-              select(. == "bot/update-shell-ui" or startswith("bot/prepare/release/"))] | length')
-          echo "count=$count" >> "$GITHUB_OUTPUT"
-
       - name: Open shell-ui dependency PR
         id: pr
-        if: steps.pending.outcome == 'success' && steps.pending.outputs.count == '0'
+        if: steps.version.outputs.version != ''
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1
         with:
           token: ${{ steps.app.outputs.token }}

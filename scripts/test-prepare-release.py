@@ -93,7 +93,12 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual(self.execute_git("ls-remote", "origin", "refs/heads/main").split()[0], later)
         ref = "refs/heads/release/1.4.0"
         self.assertEqual(self.execute_git("ls-remote", "origin", ref).split()[0], pin)
-        self.assertIn("prepared_sha=" + pin, self.execute('gh() { echo "$@"; }\n' + rc, PIN_SHA=pin))
+        commands = self.execute('gh() { echo "$@"; }\n' + rc, PIN_SHA=pin).splitlines()
+        self.assertIn("prepared_sha=" + pin, commands[0])
+        self.assertEqual(commands[1], "workflow run update-shell-ui.yml --repo org/desktop --ref main -f version=0.3.0")
+        warning = self.execute('gh() { test "$3" = version-bump.yml; }\n' + rc, PIN_SHA=pin)
+        self.assertIn("::warning::", warning)
+        self.execute('gh() { return 1; }\n' + rc, False, PIN_SHA=pin)
         self.execute_git("checkout", "--detach", self.sha)
         self.record.parent.mkdir(parents=True, exist_ok=True)
         self.record.write_text("{}")
@@ -141,27 +146,71 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual((self.root / "output").read_text().strip(), "version=1.3.8")
         self.execute(script, False, PLATFORM_TOKEN="invalid")
 
-    def test_dependency_bump_requires_manual_dispatch(self):
-        events = subprocess.check_output([
-            "ruby", "-ryaml", "-rjson", "-e",
-            'puts YAML.load_file(ARGV[0]).fetch(true).keys.to_json',
-            workflows / "update-shell-ui.yml",
-        ], text=True)
-        self.assertEqual(json.loads(events), ["workflow_dispatch"])
+    def test_daily_sync_selects_highest_release_pin_and_fails_on_missing_access(self):
+        discover = step("update-shell-ui", "bump", "Find the highest release branch pin")
+        api = """
+        gh() {
+          case "$2" in
+            */heads/release/) printf '%s\\n' a b c ;;
+            *ref=a) echo 0.10.1 ;;
+            *ref=b) echo 0.9.9 ;;
+            *ref=c) test "$GH_TOKEN" = read || return 1 ;;
+            *) return 1 ;;
+          esac
+        }
+        """
+        self.execute(api + discover, GH_TOKEN="read")
+        self.assertEqual((self.root / "output").read_text().strip(), "version=0.10.1")
+        self.execute(api + discover, False, GH_TOKEN="denied")
+        (self.root / "output").unlink()
+        self.execute('gh() { :; }\n' + discover)
+        self.assertEqual((self.root / "output").read_text().strip(), "version=")
 
-    def test_open_bump_blocks_preparation_and_pin_until_resolved(self):
-        for workflow, job in [("prepare-release", "select"), ("desktop-shell-cut", "pin")]:
-            guard = step(workflow, job, "Check for a pending shell-ui update")
-            api = """
-            gh() {
-              [[ "$2" == "repos/org/desktop/pulls?state=open&base=main&head=org:bot/update-shell-ui" ]] || exit 2
-              echo "$PULLS"
+    def test_pending_main_updates_skip_duplicates_and_ignore_forks(self):
+        check = step("update-shell-ui", "bump", "Wait for open shell-ui updates and release preparations")
+        for branch, repo, count in [("bot/update-shell-ui", 1, 1), ("bot/prepare/release/1.4.0", 1, 1),
+                                    ("bot/update-shell-ui", 2, 0), ("feature", 1, 0)]:
+            pr = dict(head=dict(ref=branch, repo=dict(id=repo)), base=dict(repo=dict(id=1)))
+            self.execute('gh() { echo "$PULLS"; }\n' + check, PULLS=json.dumps([[pr]]))
+            self.assertEqual((self.root / "output").read_text().splitlines()[-1], f"count={count}")
+        self.execute('gh() { return 1; }\n' + check, False)
+
+    def test_explicit_pin_checks_tarball_and_never_downgrades(self):
+        script = workflows.parent / "scripts/shell-ui-public.mjs"
+        (self.root / "package.json").write_text('{"devDependencies":{"@comfyorg/shell-ui":"0.6.0"}}')
+        (self.root / "registry.mjs").write_text("""
+            import {createHash} from 'node:crypto'
+            const bytes = 'fixture'
+            const tarball = 'https://registry.npmjs.org/@comfyorg/shell-ui/-/shell-ui-0.6.1.tgz'
+            const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64')
+            globalThis.fetch = async url => {
+              if (url === tarball) return new Response(process.env.BYTES)
+              if (url.endsWith('/0.6.1') || url.endsWith('/latest'))
+                return Response.json({name:'@comfyorg/shell-ui',version:'0.6.1',dist:{tarball,integrity}})
+              throw Error(url)
             }
-            """
-            self.execute(api + guard, PULLS="[]")
-            blocked = self.execute(api + guard, False, PULLS='[{"html_url":"https://example.org/pull/42"}]')
-            self.assertIn("https://example.org/pull/42", blocked)
-            self.execute("gh() { return 1; }\n" + guard, False)
+        """)
+        run = f'node --import ./registry.mjs "{script}" next "$VERSION"'
+        for version in ["0.6.1", ""]:
+            self.assertEqual(self.execute(run, VERSION=version, BYTES="fixture").strip(), "0.6.1 --save-dev")
+        for version in ["0.6.0", "0.5.9"]:
+            self.assertEqual(self.execute(run, VERSION=version), "")
+        for version in ["0.6.1", "0.7.0-rc.1", "latest", "0.7.0\nextra=pin"]:
+            self.execute(run, False, VERSION=version, BYTES="corrupt")
+
+    def test_open_bump_blocks_legacy_main_pin(self):
+        workflow, job = "desktop-shell-cut", "pin"
+        guard = step(workflow, job, "Check for a pending shell-ui update")
+        api = """
+        gh() {
+          [[ "$2" == "repos/org/desktop/pulls?state=open&base=main&head=org:bot/update-shell-ui" ]] || exit 2
+          echo "$PULLS"
+        }
+        """
+        self.execute(api + guard, PULLS="[]")
+        blocked = self.execute(api + guard, False, PULLS='[{"html_url":"https://example.org/pull/42"}]')
+        self.assertIn("https://example.org/pull/42", blocked)
+        self.execute("gh() { return 1; }\n" + guard, False)
 
     def test_record_maintenance_skips_branch_creation(self):
         verify = step("prepare-release", "cut", "Verify merged release pin")
@@ -220,7 +269,8 @@ class PrepareTest(unittest.TestCase):
             self.execute(api + request, MERGE_SHA=self.sha, MANIFEST=manifest)
         self.assertEqual(calls.read_text().splitlines(), [
             "workflow run version-bump.yml --repo org/desktop --ref main "
-            f"-f target_branch=release/1.4.0 -f hotfix_sha={self.sha} -f channel=rc"
+            f"-f target_branch=release/1.4.0 -f hotfix_sha={self.sha} -f channel=rc",
+            "workflow run update-shell-ui.yml --repo org/desktop --ref main -f version=0.2.1"
         ])
 
     def test_hotfix_bump_requires_current_merge_and_next_patch(self):
