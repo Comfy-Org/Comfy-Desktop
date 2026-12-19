@@ -19,6 +19,7 @@
   "include": [
     "scripts/eslint/**/*.ts",
     "scripts/desktop-font.d.mts",
+    "scripts/authorizationPages.mts",
     "electron.vite.config.*",
     "src/main/**/*",
     "src/preload/**/*",
