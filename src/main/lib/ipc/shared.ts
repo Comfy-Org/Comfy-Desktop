@@ -714,6 +714,7 @@ export function openPath(targetPath: string): Promise<string> {
         (err) => {
           if (!err) return resolve('')
           const child = spawn('xdg-open', [targetPath], { stdio: 'ignore', detached: true })
+          child.on('error', () => {})
           child.unref()
           resolve('')
         }
