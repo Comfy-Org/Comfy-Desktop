@@ -40,6 +40,7 @@ import type { FieldOption } from './shared'
 import type { InstallationRecord } from '../../installations'
 import * as mainTelemetry from '../telemetry'
 import { getDeviceId } from '../deviceId'
+import { resolveChassisType } from '../chassis'
 import { searchCustomNodes } from '../customNodeSearch'
 import { isOpenableExternalUrl, openExternalUrl } from '../openExternal'
 import { getCachedWorkspaceName } from '../../cloud/tokenStore'
@@ -596,7 +597,7 @@ export function registerAppHandlers(): void {
   ipcMain.handle('get-chassis-type', () => {
     chassisType ??= si
       .chassis()
-      .then(({ type }) => type || null)
+      .then(({ type }) => resolveChassisType(type, process.platform))
       .catch(() => {
         chassisType = undefined
         return null
