@@ -91,12 +91,12 @@ export function recordExposure(
 ): void {
   const dedupKey = `${experimentKey}:${variant}`
   if (exposedThisSession.has(dedupKey)) return
-  exposedThisSession.add(dedupKey)
-  mainTelemetry.capture(EVENTS.EXPERIMENT.EXPOSED, {
+  const sent = mainTelemetry.capture(EVENTS.EXPERIMENT.EXPOSED, {
     experiment_key: experimentKey,
     variant,
     source
   })
+  if (sent) exposedThisSession.add(dedupKey)
 }
 
 export function _resetForTest(): void {

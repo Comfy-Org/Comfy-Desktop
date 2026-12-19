@@ -4081,4 +4081,35 @@ describe('telemetry SDK-level volume guards', () => {
 
     expect(exceptions).toHaveLength(telemetry.EXCEPTION_REPEAT_CAP)
   })
+
+  it('recursively scrubs PII inside shown_items arrays and nested objects before PostHog dispatch (N02)', () => {
+    captured.length = 0
+    const token = 'hf_' + 'AbCdEf1234567890AbCdEf1234567890'
+    telemetry.capture('comfy.platform.templates.search', {
+      shown_items: [
+        {
+          id: 'ana@example.com /Users/alice/ComfyUI/secret.json',
+          pos: 0,
+          rank_path: `token=${token}`
+        }
+      ],
+      nested_meta: {
+        contact: 'bob@example.org',
+        path: '/Users/bob/private/model.safetensors'
+      }
+    })
+
+    const event = captured.find((c) => c.event === 'comfy.platform.templates.search')
+    expect(event).toBeDefined()
+    const shownItems = event?.properties?.shown_items as Record<string, unknown>[]
+    expect(shownItems).toHaveLength(1)
+    expect(shownItems[0]?.id).not.toContain('ana@example.com')
+    expect(shownItems[0]?.id).not.toContain('/Users/alice/')
+    expect(shownItems[0]?.rank_path).not.toContain(token)
+    expect(shownItems[0]?.pos).toBe(0)
+
+    const nestedMeta = event?.properties?.nested_meta as Record<string, unknown>
+    expect(nestedMeta.contact).not.toContain('bob@example.org')
+    expect(nestedMeta.path).not.toContain('/Users/bob/')
+  })
 })

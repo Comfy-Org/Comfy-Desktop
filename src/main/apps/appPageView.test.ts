@@ -2632,4 +2632,68 @@ describe('an app with a page_test', () => {
       [APP_OPENED_EVENT, { app_id: UPSCALE }]
     ])
   })
+
+  it('attaches sanitized search attribution to the single app_opened telemetry event', async () => {
+    expect(
+      await showAppPage(
+        panelContents(),
+        CUTOUT,
+        { ...PLACEMENT, justOpened: true },
+        {
+          searchAttribution: {
+            searchId: 'srch_123',
+            searchSessionId: 'sess_456',
+            searchArm: 'treatment',
+            searchEngine: 'semantic_v1',
+            openSource: 'launcher_search',
+            position: 0,
+            rank: 0,
+            resourceUid: 'bc34aa12-781e-41d1-8c21-5505e78f046e',
+            templateId: 'bc34aa12-781e-41d1-8c21-5505e78f046e',
+            recordType: 'app',
+            fromPage: 'home',
+            inputMethod: 'typed',
+            resultsToPickMs: 842.4,
+            sessionMs: 1930.8
+          }
+        }
+      )
+    ).toBe('loading')
+
+    expect(
+      await showAppPage(
+        panelContents(),
+        CUTOUT,
+        { ...PLACEMENT, justOpened: false },
+        {
+          searchAttribution: {
+            searchId: 'srch_ignored_on_resize'
+          }
+        }
+      )
+    ).toBe('loading')
+
+    expect(openedEvents()).toEqual([
+      [
+        APP_OPENED_EVENT,
+        {
+          app_id: CUTOUT,
+          search_id: 'srch_123',
+          search_session_id: 'sess_456',
+          search_arm: 'treatment',
+          search_engine: 'semantic_v1',
+          open_source: 'launcher_search',
+          position: 0,
+          rank: 0,
+          resource_uid: 'bc34aa12-781e-41d1-8c21-5505e78f046e',
+          template_id: 'bc34aa12-781e-41d1-8c21-5505e78f046e',
+          record_type: 'app',
+          from_page: 'home',
+          input_method: 'typed',
+          results_to_pick_ms: 842,
+          session_ms: 1931
+        }
+      ]
+    ])
+  })
 })

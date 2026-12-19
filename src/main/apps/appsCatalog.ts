@@ -7,8 +7,10 @@ import {
   appPageUrl,
   appsListEntries
 } from '@comfyorg/desktop-host-contract/src/shared/appCards'
+import { parseCatalogHardware } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 import type { AppsLocation } from '@comfyorg/desktop-host-contract/src/shared/appsLocation'
 import type { AppCard } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { currentCatalogUrl } from '../catalog/catalogConfig'
 import { savedInstallationId } from '../lib/deviceId'
 import { fetchJSON } from '../lib/fetch'
 import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
@@ -251,6 +253,139 @@ export async function listApps(): Promise<AppCard[]> {
   return (await loadApps()).map((app) => app.card)
 }
 
+const CATALOG_APPS_PATH = '/api/v1/catalog/items?type=app&surface=desktop_starters&limit=100'
+const HUB_APP_PREFIX = '/hub/apps/'
+const APP_METADATA_TTL_MS = 5 * 60 * 1000
+
+interface CatalogAppMetadata {
+  resourceUid: string | null
+  workflowUid: string | null
+  openSource?: boolean
+  outputType: string | null
+  inputModalities: string[]
+  taskCategory: string | null
+  aliases: string[]
+  sampleSearches: string[]
+  requiresHfAuth?: boolean
+  hardware: AppCard['hardware']
+}
+
+let cachedAppMetadata: {
+  issuer: string
+  expiresAt: number
+  byId: ReadonlyMap<string, CatalogAppMetadata>
+} | null = null
+
+function textOf(value: unknown, max = 256): string | null {
+  if (typeof value !== 'string' || value.length > max) return null
+  return value.trim() || null
+}
+
+function listOf(value: unknown, maxItems: number, maxLen: number): string[] {
+  if (!Array.isArray(value)) return []
+  const items = value.flatMap((entry) => {
+    const item = textOf(entry, maxLen)
+    return item ? [item] : []
+  })
+  return [...new Set(items)].slice(0, maxItems)
+}
+
+function appIdFromCatalogItem(record: JsonRecord, data: JsonRecord): string | null {
+  const direct = textOf(data.slug, 80)
+  if (direct && !direct.includes('/')) return direct
+  const recordSlug = textOf(record.slug, 120)
+  if (recordSlug?.startsWith(HUB_APP_PREFIX)) {
+    const tail = recordSlug.slice(HUB_APP_PREFIX.length)
+    return tail && !tail.includes('/') ? tail : null
+  }
+  return null
+}
+
+async function readCatalogAppsMetadata(): Promise<ReadonlyMap<string, CatalogAppMetadata>> {
+  const issuer = currentCatalogUrl()
+  if (
+    cachedAppMetadata &&
+    cachedAppMetadata.issuer === issuer &&
+    Date.now() < cachedAppMetadata.expiresAt
+  ) {
+    return cachedAppMetadata.byId
+  }
+  try {
+    const url = new URL(CATALOG_APPS_PATH, issuer).toString()
+    const raw = await fetchList(url)
+    const items = asRecord(raw)?.items
+    const byId = new Map<string, CatalogAppMetadata>()
+    for (const entry of Array.isArray(items) ? items : []) {
+      const record = asRecord(entry)
+      const data = asRecord(record?.data)
+      if (!record || !data || record.deleted === true || record.enabled === false) continue
+      if (data.search_visibility === 'hidden') continue
+      const appId = appIdFromCatalogItem(record, data)
+      if (!appId || byId.has(appId)) continue
+      byId.set(appId, {
+        resourceUid: textOf(record.uid, 80) ?? textOf(data.uid, 80),
+        workflowUid: textOf(data.workflow_uid, 80),
+        ...(typeof data.open_source === 'boolean' && { openSource: data.open_source }),
+        outputType: textOf(data.output_type, 32),
+        inputModalities: listOf(data.input_modalities, 12, 32),
+        taskCategory: textOf(data.task_category, 80),
+        aliases: listOf(data.aliases, 20, 80),
+        sampleSearches: listOf(data.sample_searches, 5, 120),
+        ...(typeof data.requires_hf_auth === 'boolean' && {
+          requiresHfAuth: data.requires_hf_auth
+        }),
+        hardware: parseCatalogHardware(data.hardware)
+      })
+    }
+    cachedAppMetadata = { issuer, expiresAt: Date.now() + APP_METADATA_TTL_MS, byId }
+    return byId
+  } catch {
+    return cachedAppMetadata?.issuer === issuer ? cachedAppMetadata.byId : new Map()
+  }
+}
+
+export async function listSearchableApps(): Promise<AppCard[]> {
+  const location = currentAppsLocation()
+  const listUrl = appsListUrl(location)
+  let baseCards: AppCard[]
+  if (cache && cache.listUrl === listUrl && cache.apps.length > 0) {
+    baseCards = cache.apps.map((item) => item.card)
+  } else {
+    baseCards = await listApps().catch(async () => {
+      const saved = await savedAppsFor(listUrl, location).catch(() => null)
+      return saved ? saved.map((item) => item.card) : []
+    })
+  }
+  if (baseCards.length === 0) return []
+  const needsEnrichment = baseCards.some((card) => !card.resourceUid || !card.aliases)
+  const metadata = needsEnrichment
+    ? await readCatalogAppsMetadata()
+    : new Map<string, CatalogAppMetadata>()
+  return baseCards.map((card) => {
+    const meta = metadata.get(card.id)
+    if (!meta) return card
+    return {
+      ...card,
+      ...(!card.resourceUid && meta.resourceUid && { resourceUid: meta.resourceUid }),
+      ...(!card.workflowUid && meta.workflowUid && { workflowUid: meta.workflowUid }),
+      ...(card.openSource === undefined &&
+        meta.openSource !== undefined && {
+          openSource: meta.openSource
+        }),
+      ...(!card.outputType && meta.outputType && { outputType: meta.outputType }),
+      ...(!card.inputModalities &&
+        meta.inputModalities.length > 0 && { inputModalities: meta.inputModalities }),
+      ...(!card.taskCategory && meta.taskCategory && { taskCategory: meta.taskCategory }),
+      ...(!card.aliases && meta.aliases.length > 0 && { aliases: meta.aliases }),
+      ...(!card.sampleSearches &&
+        meta.sampleSearches.length > 0 && { sampleSearches: meta.sampleSearches }),
+      ...(card.requiresHfAuth === undefined &&
+        meta.requiresHfAuth !== undefined && { requiresHfAuth: meta.requiresHfAuth }),
+      ...(!card.hardware && meta.hardware && { hardware: meta.hardware })
+    }
+  })
+}
+
 function listedApp(id: string): ListedApp | null {
   return cache?.apps.find((app) => app.card.id === id) ?? null
 }
@@ -283,4 +418,5 @@ export function _resetAppsCatalogForTest(): void {
   cache = null
   inFlight = null
   savedList = null
+  cachedAppMetadata = null
 }

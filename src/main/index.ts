@@ -16,6 +16,7 @@ import { recordHomeTourAudience } from './lib/homeTourAudience'
 import { prepareRestartFromPicker } from './lib/ipc/pickerRestart'
 import { requestHomeTourReplay } from './lib/ipc/registerHomeTourHandlers'
 import type { ExitCallbackInfo } from './lib/ipc'
+import { initTemplateSearchFlag } from './templateSearch/templateSearchFlag'
 import { closeAllPopouts } from './lib/popoutWindows'
 import { disposeAllTerminals } from './lib/terminal'
 import * as updater from './lib/updater'
@@ -1265,6 +1266,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
 
     void initWorkspaceMintSwitchFlag({ distinctId: installationId })
 
+    void initTemplateSearchFlag({ distinctId: installationId })
+
     getCloudSession().resumeRevocations()
 
     mainTelemetry.capture(EVENTS.APP.LANGUAGE_RESOLVED, {
@@ -1911,6 +1914,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     flushOperationOutput()
     cleanupTempDownloads()
     stopAgentPrefetches()
+    void ipc.stopTemplateSearch()
   })
 
   app.on(
