@@ -263,20 +263,21 @@ async function hostedGrant(event: IpcMainInvokeEvent, workspace: HostedWorkspace
   const authGeneration = cloud.currentAuthGeneration()
   const grantGeneration = cloud.currentGrantGeneration()
   const navigation = workspace.navigation
+  const grant = await cloud.getGrantAccessToken()
+  if (!grant) return null
+  const currentGrant = (): boolean =>
+    cloud.currentAuthGeneration() === authGeneration &&
+    cloud.currentGrantGeneration() === grantGeneration &&
+    cloud.isCurrentGrant(grant)
   const current = (): boolean => {
+    if (!currentGrant() || workspace.navigation !== navigation) return false
     try {
-      if (requireHostedSender(event).workspace !== workspace) return false
+      return requireHostedSender(event).workspace === workspace
     } catch {
       return false
     }
-    return (
-      workspace.navigation === navigation &&
-      cloud.currentAuthGeneration() === authGeneration &&
-      cloud.currentGrantGeneration() === grantGeneration
-    )
   }
-  const grant = await cloud.getGrantAccessToken()
-  return current() && grant ? { grant, current } : null
+  return { grant, current, currentGrant }
 }
 
 export function registerHostedWorkspaceIpc(
@@ -291,23 +292,19 @@ export function registerHostedWorkspaceIpc(
     )
       return false
     const grants = getViewWorkspaceGrants()
-    if (!grants.mayHold(event.sender, workspaceId)) return false
+    const approved = () => grants.mayHold(event.sender, workspaceId)
+    if (!approved()) return false
     const caller = await hostedGrant(event, workspace)
-    if (!caller) return false
-    const authorized = (): boolean =>
-      caller.current() &&
-      getCloudSession().isCurrentGrant(caller.grant) &&
-      grants.mayHold(event.sender, workspaceId)
-    if (!authorized()) return false
+    if (!caller || !caller.current() || !approved()) return false
     const result = await issueBillingHandoff(caller.grant, {
       workspaceId,
       receiver: 'platform',
       clientVersion: app.getVersion()
     })
-    if (result.status === 'sign_in_again' && getCloudSession().isCurrentGrant(caller.grant)) {
+    if (result.status === 'sign_in_again' && caller.currentGrant() && approved()) {
       rejectAccessToken(caller.grant)
     }
-    if (result.status !== 'issued' || !authorized()) return false
+    if (result.status !== 'issued' || !caller.current() || !approved()) return false
     const url = URL.parse(result.entryUrl)
     if (
       !url ||
@@ -323,7 +320,7 @@ export function registerHostedWorkspaceIpc(
   ipcMain.handle(channels.sessionToken, async (event): Promise<string | null> => {
     const { workspace } = bridgeCaller(event)
     const caller = await hostedGrant(event, workspace)
-    if (!caller || !holdsWebSessionScope(caller.grant)) return null
+    if (!caller || !caller.current() || !holdsWebSessionScope(caller.grant)) return null
     const { grant, current } = caller
     const result = await requestWebSessionToken(grant)
     if (!current() || result.kind !== 'minted' || !isCurrentWebSessionToken(result.customToken))

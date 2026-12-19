@@ -26,6 +26,8 @@ import { HOSTED_WORKSPACE_CHANNELS } from '@comfyorg/desktop-host-contract/src/t
 import { getViewWorkspaceGrants } from '../lib/viewWorkspaceGrants'
 import * as billing from '../cloud/billingHandoff'
 import * as external from '../lib/openExternal'
+import * as webSession from '../auth/cloudViewSession/client'
+import { WEB_SESSION_SCOPE } from '../cloud/config'
 import * as storage from '../auth/cloudViewSession/storageStrength'
 import * as cloudSession from '../devplatform/session'
 import * as installations from '../installations'
@@ -299,6 +301,48 @@ describe('packaged Home startup', () => {
     expect(issue).toHaveBeenCalledOnce()
     expect(launch).not.toHaveBeenCalled()
   })
+
+  it('withholds a web session minted while the primary grant is rejected', async () => {
+    const { cloud, webContents } = billingSetup()
+    const handler = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === HOSTED_WORKSPACE_CHANNELS.sessionToken)?.[1]
+    if (!handler) throw new Error('Missing hosted session handler')
+    const event = {
+      sender: webContents,
+      senderFrame: webContents.mainFrame
+    } as unknown as Electron.IpcMainInvokeEvent
+    const token = (claims: object) =>
+      'header.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.sig'
+    vi.mocked(cloud.getGrantAccessToken).mockResolvedValue(token({ scope: WEB_SESSION_SCOPE }))
+    const iat = Math.floor(Date.now() / 1000)
+    const customToken = token({ iat, exp: iat + 300 })
+    const mint = vi
+      .spyOn(webSession, 'requestWebSessionToken')
+      .mockResolvedValue({ kind: 'minted', customToken })
+    await expect(handler(event)).resolves.toBe(customToken)
+    mint.mockImplementationOnce(async () => {
+      vi.mocked(cloud.isCurrentGrant).mockReturnValue(false)
+      return { kind: 'minted', customToken }
+    })
+    await expect(handler(event)).resolves.toBeNull()
+  })
+
+  it.each(['switch started', 'workspace changed'])(
+    'ignores a late billing rejection after a %s',
+    async (change) => {
+      const { cloud, invoke, issue, mayHold } = billingSetup()
+      const reject = vi.spyOn(cloudSession, 'rejectAccessToken').mockImplementation(() => {})
+      const generation = vi.spyOn(cloud, 'currentAuthGeneration').mockReturnValue(1)
+      issue.mockImplementationOnce(async () => {
+        if (change === 'switch started') generation.mockReturnValue(2)
+        else mayHold.mockReturnValue(false)
+        return { status: 'sign_in_again' }
+      })
+      await expect(invoke('billing')).resolves.toBe(false)
+      expect(reject).not.toHaveBeenCalled()
+    }
+  )
 
   it('ignores a late billing rejection after the primary grant changes', async () => {
     const { invoke, issue, launch, cloud } = billingSetup()
