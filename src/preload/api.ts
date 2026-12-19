@@ -685,7 +685,11 @@ export function buildElectronApi(): ElectronApi {
     onDesktopHomeAction: (callback) => {
       const handler = (_event: IpcRendererEvent, action: DesktopHomeAction) => callback(action)
       ipcRenderer.on('comfy-panel:desktop-home-action', handler)
-      return () => ipcRenderer.removeListener('comfy-panel:desktop-home-action', handler)
+      ipcRenderer.send('comfy-panel:desktop-home-listening', true)
+      return () => {
+        ipcRenderer.removeListener('comfy-panel:desktop-home-action', handler)
+        ipcRenderer.send('comfy-panel:desktop-home-listening', false)
+      }
     },
     onShowHomePage: (callback) => {
       const handler = () => callback()

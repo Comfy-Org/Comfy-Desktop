@@ -54,6 +54,7 @@ interface HostedWorkspace extends HomeState {
   view: WebContentsView
   origin: string
   ready: boolean
+  requiresHomeActions?: boolean
   dispose: () => void
   deadline?: NodeJS.Timeout
   navigation: number
@@ -314,6 +315,13 @@ function desktopAction(input: unknown): DesktopHomeAction | null {
 export function registerHostedWorkspaceIpc(
   openBuild: (id: string, windowKey: number) => Promise<void>
 ): void {
+  const listening = new WeakSet<Electron.WebFrameMain>()
+  ipcMain.on('comfy-panel:desktop-home-listening', (event, enabled: unknown) => {
+    const frame = event.senderFrame
+    if (!frame || frame !== event.sender.mainFrame) return
+    if (enabled === true) listening.add(frame)
+    else listening.delete(frame)
+  })
   ipcMain.handle(channels.sessionToken, async (event): Promise<string | null> => {
     const { workspace } = bridgeCaller(event)
     if (
@@ -340,7 +348,8 @@ export function registerHostedWorkspaceIpc(
     return result.customToken
   })
   ipcMain.handle(channels.account, (event) => {
-    bridgeCaller(event)
+    const { workspace } = bridgeCaller(event)
+    workspace.requiresHomeActions = true
     const { signedIn, workspaceId } = getCloudSession().status()
     return { signedIn, workspaceId }
   })
@@ -358,6 +367,7 @@ export function registerHostedWorkspaceIpc(
     }
     const panel = entry.panelView?.webContents
     if (!panel || panel.isDestroyed() || panel.isLoadingMainFrame()) return false
+    if (!listening.has(panel.mainFrame)) return false
     panel.send('comfy-panel:desktop-home-action', action)
     return true
   })
@@ -395,6 +405,10 @@ export function registerHostedWorkspaceIpc(
   ipcMain.handle(channels.panelReady, (event) => {
     const { entry, workspace } = bridgeCaller(event)
     if (workspace.ready) return
+    if (workspace.requiresHomeActions) {
+      const panel = entry.panelView?.webContents
+      if (!panel || panel.isDestroyed() || !listening.has(panel.mainFrame)) return
+    }
     clearTimeout(workspace.deadline)
     workspace.ready = true
     entry.layoutViews()

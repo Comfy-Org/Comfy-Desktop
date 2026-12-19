@@ -215,7 +215,7 @@ describe('packaged Home startup', () => {
 
   it('only forwards allowed actions from the visible Home to its own panel', async () => {
     const { entry, webContents, view } = setup()
-    const panel = makeWc()
+    const panel = Object.assign(makeWc(), { mainFrame: {} })
     entry.panelView = { webContents: panel } as unknown as WebContentsView
     vi.mocked(experiments.getFlag).mockReturnValue(true)
     hostedWorkspace.registerHostedWorkspaceIpc(vi.fn())
@@ -236,7 +236,16 @@ describe('packaged Home startup', () => {
     expect(await show({ page: 'stop' })).toBe(false)
     vi.spyOn(installations, 'get').mockResolvedValue(null)
     expect(await show({ page: 'stop', id: 'missing' })).toBe(false)
+    expect(await show({ page: 'settings' })).toBe(false)
     expect(panel.sent).toEqual([])
+    const subscribe = vi
+      .mocked(ipcMain.on)
+      .mock.calls.findLast(([channel]) => channel === 'comfy-panel:desktop-home-listening')?.[1]
+    const sender = {
+      sender: panel,
+      senderFrame: panel.mainFrame
+    } as unknown as Electron.IpcMainEvent
+    subscribe?.(sender, true)
     for (const page of [
       'assets',
       'search',
@@ -254,6 +263,8 @@ describe('packaged Home startup', () => {
     }
     expect(await show({ page: 'template', id: 'example' })).toBe(true)
     expect(panel.sent.at(-1)?.args).toEqual([{ page: 'template', id: 'example' }])
+    subscribe?.(sender, false)
+    expect(await show({ page: 'settings' })).toBe(false)
     hostedWorkspace.destroyHostedWorkspace(entry)
   })
 
