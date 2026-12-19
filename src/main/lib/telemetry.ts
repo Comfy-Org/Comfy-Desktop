@@ -5,12 +5,8 @@ import {
 import { randomUUID } from 'node:crypto'
 import { app } from 'electron'
 import { PostHog } from 'posthog-node'
-import {
-  configureCrashWatcher,
-  setCrashReportingConsent,
-  setCrashInstallationId
-} from './crashWatcher'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { setDatadogConsent } from './datadog'
 
 export type FeatureFlagValue = string | boolean
 
@@ -537,7 +533,7 @@ export function _test_resetVolumeGuards(): void {
 export function setConsentState(state: ConsentState): void {
   const previous = consentState
   consentState = state
-  setCrashReportingConsent(state === 'granted')
+  setDatadogConsent(state === 'granted')
   if (state !== 'granted') {
     void client?.flush().catch(() => {})
     if (state === 'denied') discardDeferredTelemetry()
@@ -566,7 +562,6 @@ export interface InitOptions {
   appEnv: string
   deploymentEnv?: 'prod' | 'staging' | 'test' | undefined
   isPackaged: boolean
-  crashDumpsDir?: string
   sessionStartProps?: Record<string, TelemetryValue>
 }
 
@@ -611,19 +606,6 @@ export function initTelemetry(opts: InitOptions): void {
     })
   } catch {
     client = null
-  }
-
-  if (opts.crashDumpsDir && canEmit()) {
-    configureCrashWatcher({
-      pid: process.pid,
-      startedAt: Date.now() - Math.round(process.uptime() * 1000),
-      dumpsDir: opts.crashDumpsDir,
-      posthog: { apiKey: cfg.apiKey, host: cfg.host },
-      properties: {
-        ...withDefaultTelemetryOrigin(postHogProperties({}), 'desktop_main'),
-        launch_id: launchId
-      }
-    })
   }
 
   pendingSessionStart = {
@@ -843,7 +825,6 @@ export function bindAnonymousId(
   nextAnonymousDistinctId = null
   boundUserId = null
   installationIdProperty = installationId
-  setCrashInstallationId(installationId)
   defaultEventProperties = { ...defaultEventProperties, installation_id: installationId }
   if (consentState !== 'denied' && Object.keys(properties).length > 0) {
     pendingPersonSet = {

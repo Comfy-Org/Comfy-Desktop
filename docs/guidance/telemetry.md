@@ -38,28 +38,24 @@ process exits, Electron reports the crash as `desktop_main`. Use `source`,
 Older builds can omit attribution. Keep missing and unknown origins separate
 when filtering by component.
 
-## Main process exits
+## Native crashes
 
-With telemetry enabled and consent granted, a separate process watches the
-Electron main process. After an unexpected exit it sends one of two events
-to PostHog and, in production, Datadog Logs. Look for the event name in the
-log message. The renderer that normally forwards events to RUM may be gone.
+With telemetry enabled, Desktop reports native crashes through the
+[Datadog Electron SDK](https://github.com/DataDog/electron-sdk#tracking-consent)
+on the next launch. Desktop counts the previous run's dumps first and keeps
+up to three for the SDK. The SDK processes them locally, checks consent at
+the time of the crash and sends structured errors. Raw dumps stay on disk
+until they are processed and deleted. A user who never reopens Desktop
+won't appear in this signal.
 
-- `comfy.platform.app.crashed` means Crashpad wrote a dump matching the main
-  process ID during this launch.
-- `comfy.platform.app.unclean_exit` means the main process died without a
-  matching dump. Force quits can trigger it. Keep it out of confirmed crash rates.
+In Datadog RUM, filter for `service:comfyui-desktop-2-main @error.is_crash:true`.
+Group by `@context.desktop_release` and OS. The SDK's `version` tag can identify
+the newer build that sent the report after an update. Keep the Electron
+SDK's sessions separate from the renderer's Browser RUM sessions.
 
-Group by `app_version` and `platform`, and count distinct `installation_id`
-values for impact. The reporter uses `launch_id` as the PostHog distinct ID.
-Dump files, local paths and process IDs stay on the device. Delivery requires
-the reporter to survive and reach the destination. Desktop does not replay
-these events on startup.
-
-Older releases sent `comfy.platform.app.crash_dumps_found` and
-`comfy.platform.app.unclean_exit` on the next launch. Those events can
-overlap, and the version on the reporting launch can differ from the one
-that exited.
+The existing `comfy.platform.app.crash_dumps_found` action can describe
+the same crashes. Don't add those counts together. An unclean exit alone
+doesn't establish that a native crash occurred.
 
 ## Add a new name
 

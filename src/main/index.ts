@@ -48,8 +48,9 @@ import { flushLastSessionSync, recordDashboardSurface } from './lib/lastSession'
 import { registerProcessErrorHandlers } from './lib/processErrorHandlers'
 import { registerOutputFilesScheme, registerOutputFolderHandlers } from './lib/outputFolders'
 import { initAppLog, flushOperationOutput } from './lib/appLog'
+import { initDatadog } from './lib/datadog'
 import { pruneCrashDumps } from './lib/crashDumps'
-import { endRunCleanly, resumeRun } from './lib/crashWatcher'
+import { beginRun, endRunCleanly, previousRunEvents, resumeRun } from './lib/runMarker'
 import { createStartupReentryGate } from './lib/startupReentryGate'
 import { registerTitleTooltipIpc } from './popups/titleTooltip'
 import { registerTitleCoachmarkIpc } from './popups/titleCoachmark'
@@ -1193,8 +1194,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
 
     migrateXdgPaths()
     persistWinDataRootChoice()
-    const crashDumpsDir = app.getPath('crashDumps')
-    pruneCrashDumps({ dir: crashDumpsDir })
+    const previousRun = beginRun({ appVersion: APP_VERSION })
+    pruneCrashDumps()
 
     const locale = (settings.get('language') as string | undefined) || app.getLocale().split('-')[0]
     i18n.init(locale)
@@ -1222,19 +1223,27 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       appEnv: app.isPackaged ? 'prod-v2' : 'dev',
       deploymentEnv: app.isPackaged ? cloudEnvironment(CLOUD_ISSUER) : 'test',
       isPackaged: app.isPackaged,
-      crashDumpsDir,
       sessionStartProps: {
         prior_session_unclean: priorSessionUnclean
       }
     })
     mainTelemetry.setConsentState(initialConsent)
     mainTelemetry.installAppHooks()
+    for (const { event, properties } of previousRunEvents(previousRun, priorSessionUnclean)) {
+      mainTelemetry.stageStartupEvent(event, properties)
+    }
 
     const existingInstallation = hasCompletedFirstLaunch() || hasPersistedDeviceId()
     recordHomeTourAudience(existingInstallation)
     const { legacyId } = await initDeviceId()
     clearLegacyIdentityRetryMarker()
     const installationId = getDeviceId()
+    await initDatadog({
+      isPackaged: app.isPackaged,
+      production: cloudEnvironment(CLOUD_ISSUER) === 'prod',
+      installationId,
+      appVersion: APP_VERSION
+    })
     const sacState = await sacStateRead
     console.info('[sac-state] init: state=', sacState)
     mainTelemetry.setSmartAppControlState(sacState)

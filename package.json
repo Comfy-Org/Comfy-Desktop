@@ -80,6 +80,7 @@
     "7zip-bin": "^5.2.0",
     "@comfyorg/desktop-host-contract": "workspace:*",
     "@datadog/browser-rum": "7.17.1",
+    "@datadog/electron-sdk": "1.1.0",
     "@todesktop/runtime": "^2.1.4",
     "@typeform/embed": "^6.1.2",
     "@xterm/addon-fit": "^0.10.0",

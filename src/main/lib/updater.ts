@@ -35,7 +35,7 @@ import {
 } from './quit-state'
 import { _broadcastToRenderer, cancelAll, keepsComfyRunningWhenWindowCloses } from './ipc/shared'
 import { deriveAppChannel, emit as emitTelemetry } from './telemetry'
-import { endRunCleanly, resumeRun } from './crashWatcher'
+import { endRunCleanly, resumeRun } from './runMarker'
 import { knownComfyProcesses } from './comfyProcessRecord'
 import { buildErrorFields, errorTail } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import { scrubAll } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'

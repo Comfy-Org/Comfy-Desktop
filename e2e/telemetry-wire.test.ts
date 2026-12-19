@@ -4,6 +4,8 @@ import {
   type PostHogEvent
 } from './support/postHogCollector'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { text } from 'node:stream/consumers'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -415,58 +417,82 @@ test('first use sends nothing before consent, then the decision, the setup funne
   }
 })
 
-for (const { cause, expectedEvent, platforms } of [
-  {
-    cause: 'force kill',
-    expectedEvent: 'comfy.platform.app.unclean_exit',
-    platforms: '@macos @linux @windows'
-  },
-  { cause: 'native crash', expectedEvent: 'comfy.platform.app.crashed', platforms: '@macos' }
-]) {
-  test(`reports a main process ${cause} without a relaunch ${platforms}`, async () => {
-    const collector = await startPostHogCollector()
+test('Datadog reports a native crash on the next launch @macos', async () => {
+  const profileDir = await mkdtemp(join(tmpdir(), 'comfy-crash-e2e-'))
+  const posthog = await startPostHogCollector()
+  const events: { type: string; error?: { is_crash?: boolean } }[] = []
+  const errors: unknown[] = []
+  const server = createServer(async (request, response) => {
     try {
-      const ctx = await launchWithCollector({
-        posthogPort: collector.port,
-        settings: { firstUseCompleted: true, telemetryEnabled: true }
+      expect(request.headers['dd-api-key']).toBe('desktop-e2e')
+      expect(request.headers['dd-evp-origin']).toBe('electron')
+      expect(request.headers['content-type']).toBe('application/json')
+      events.push(...JSON.parse(await text(request)))
+      response.writeHead(202).end()
+    } catch (error) {
+      errors.push(error)
+      response.writeHead(400).end()
+    }
+  })
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject).listen(0, '127.0.0.1', resolve)
+    })
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Expected a local Datadog port')
+    const launch = (telemetryEnabled: boolean, posthogPort?: number) =>
+      launchWithCollector({
+        profileDir,
+        settings: { firstUseCompleted: true, telemetryEnabled },
+        extraEnv: { E2E_DATADOG_PORT: String(address.port) },
+        ...(posthogPort === undefined ? {} : { posthogPort })
       })
-      try {
-        if (cause === 'force kill') {
-          const pid = await ctx.app.evaluate(() => process.pid)
-          process.kill(pid, 'SIGKILL')
-        } else {
+    const crashes = () => events.filter((event) => event.error?.is_crash)
+    for (const granted of [false, true]) {
+      await test.step(granted ? 'Crash after opting in' : 'Crash with telemetry off', async () => {
+        const ctx = await launch(granted)
+        try {
+          const closed = ctx.app.waitForEvent('close')
           await ctx.app.evaluate(() => {
             setTimeout(() => process.crash(), 100)
           })
+          await closed
+          expect(crashes()).toHaveLength(0)
+        } finally {
+          await ctx.cleanup()
         }
-        const reports = () =>
-          eventsNamed(
-            collector.events,
-            'comfy.platform.app.unclean_exit',
-            'comfy.platform.app.crashed'
-          )
-        await expect.poll(reports, { timeout: 12_000 }).toHaveLength(1)
-        expect(reports()[0]).toMatchObject({
-          event: expectedEvent,
-          properties: {
-            client: 'desktop',
-            telemetry_origin: 'desktop_main',
-            $process_person_profile: false,
-            app_version: expect.stringMatching(/.+/),
-            platform: process.platform,
-            installation_id: expect.any(String),
-            launch_id: expect.any(String),
-            uptime_ms: expect.any(Number)
-          }
-        })
-        expect(collector.errors).toEqual([])
-        expect(reports()[0]?.distinct_id).toBe(reports()[0]?.properties.launch_id)
-        expect(containsLocalPath(reports(), ctx.homeDir.replaceAll('\\', '/'))).toBe(false)
-      } finally {
-        await ctx.cleanup()
-      }
-    } finally {
-      await collector.close()
+      })
     }
-  })
-}
+    const restarted = await launch(true, posthog.port)
+    try {
+      await expect.poll(crashes, { timeout: 20_000 }).toHaveLength(1)
+      await expect
+        .poll(() => eventsNamed(posthog.events, 'comfy.platform.app.crash_dumps_found'), {
+          timeout: 15_000
+        })
+        .toHaveLength(1)
+    } finally {
+      await restarted.cleanup()
+    }
+    expect(errors).toEqual([])
+    expect(crashes()).toHaveLength(1)
+    expect(crashes()[0]).toMatchObject({
+      type: 'error',
+      service: expect.stringMatching(/-main$/),
+      version: expect.any(String),
+      context: {
+        telemetry_origin: 'desktop_main',
+        product_version: expect.any(String),
+        desktop_release: expect.any(String)
+      },
+      usr: { id: expect.any(String) },
+      error: { is_crash: true, threads: expect.any(Array) }
+    })
+    expect(containsLocalPath(events, profileDir.replaceAll('\\', '/'))).toBe(false)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+    await posthog.close()
+    await rm(profileDir, { recursive: true, force: true })
+  }
+})

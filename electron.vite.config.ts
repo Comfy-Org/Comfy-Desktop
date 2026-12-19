@@ -1,7 +1,8 @@
 import { createRequire } from 'module'
 import { dirname, resolve } from 'path'
 import { readFileSync } from 'node:fs'
-import { normalizePath } from 'vite'
+import { loadEnv, normalizePath } from 'vite'
+import { datadogVitePlugin } from '@datadog/electron-sdk/vite-plugin'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
@@ -74,17 +75,11 @@ process.env.VITE_DATADOG_RUM_SERVICE = resolveDatadogService(process.env)
 
 const config = defineConfig({
   main: {
-    plugins: [tailwindcss()],
     build: {
       externalizeDeps: { exclude: [HOST_CONTRACT] },
       sourcemap: 'hidden',
       rollupOptions: {
-        external: ['node-pty'],
-        input: {
-          index: resolve(__dirname, 'src/main/index.ts'),
-          crashReporter: resolve(__dirname, 'src/main/crashReporter.ts')
-        },
-        output: { chunkFileNames: '[name]-[hash].js' }
+        external: ['node-pty']
       }
     }
   },
@@ -140,6 +135,10 @@ const config = defineConfig({
 })
 
 export default defineConfig(({ command, mode }) => {
+  const rum = loadEnv(mode, process.cwd(), 'VITE_DATADOG_RUM_')
+  const datadogEnabled = !['0', 'false', 'off'].includes(
+    (rum.VITE_DATADOG_RUM_ENABLED ?? '').trim().toLowerCase()
+  )
   const previewOrigin =
     command === 'build'
       ? stagingCloudPreviewOrigin(mode, process.env.COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN)
@@ -156,17 +155,24 @@ export default defineConfig(({ command, mode }) => {
     ...config,
     main: {
       ...config.main,
+      plugins: [tailwindcss(), datadogEnabled && datadogVitePlugin()],
       define: {
-        __DESKTOP_CRASH_LOGS__: JSON.stringify({
-          enabled: !['0', 'false', 'off'].includes(
-            (process.env.VITE_DATADOG_RUM_ENABLED ?? '').trim().toLowerCase()
-          ),
-          token: process.env.VITE_DATADOG_RUM_CLIENT_TOKEN ?? 'pub5b0afc7fe0411fcebad80bb87274d711',
-          site: process.env.VITE_DATADOG_RUM_SITE ?? 'us5.datadoghq.com',
-          service: process.env.VITE_DATADOG_RUM_SERVICE,
-          version: process.env.VITE_DATADOG_RUM_VERSION,
-          env: process.env.VITE_DATADOG_RUM_ENV ?? 'prod-v2'
-        }),
+        __DESKTOP_DATADOG__: JSON.stringify(
+          datadogEnabled
+            ? {
+                clientToken: (
+                  rum.VITE_DATADOG_RUM_CLIENT_TOKEN || 'pub5b0afc7fe0411fcebad80bb87274d711'
+                ).trim(),
+                applicationId: (
+                  rum.VITE_DATADOG_RUM_APPLICATION_ID || '74a97924-20d7-4890-8e55-0c2b87193373'
+                ).trim(),
+                site: (rum.VITE_DATADOG_RUM_SITE || 'us5.datadoghq.com').trim(),
+                env: (rum.VITE_DATADOG_RUM_ENV || 'prod-v2').trim(),
+                service: process.env.VITE_DATADOG_RUM_SERVICE + '-main',
+                version: process.env.VITE_DATADOG_RUM_VERSION
+              }
+            : null
+        ),
         __DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY__: JSON.stringify(
           process.env.COMFY_DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY || ''
         ),
