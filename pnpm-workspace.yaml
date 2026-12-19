@@ -4,3 +4,6 @@ packages:
 linkWorkspacePackages: true
 catalog:
   '@comfyorg/desktop-host-contract': 0.1.0
+
+minimumReleaseAgeExclude:
+  - '@comfyorg/shell-ui'
