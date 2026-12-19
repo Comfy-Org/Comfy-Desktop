@@ -1,4 +1,5 @@
 export const HOSTED_WORKSPACE_CHANNELS = {
+  openBilling: 'pre-comfyui:open-billing',
   sessionToken: 'pre-comfyui:session-token',
   version: 'pre-comfyui:version',
   listBuilds: 'pre-comfyui:list-builds',
@@ -27,6 +28,7 @@ export interface DesktopHomeAccount {
 }
 
 export interface ComfyDesktopHost {
+  openBilling(page: 'billing' | 'plans', workspaceId: string): Promise<boolean>
   sessionToken(): Promise<string | null>
   version(): Promise<string>
   account?(): Promise<DesktopHomeAccount>

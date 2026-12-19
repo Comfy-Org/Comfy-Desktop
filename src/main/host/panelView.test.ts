@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 vi.mock('electron', () => ({
   app: {
@@ -23,6 +23,13 @@ vi.mock('electron', () => ({
 }))
 
 import { HOSTED_WORKSPACE_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
+import { getViewWorkspaceGrants } from '../lib/viewWorkspaceGrants'
+import * as billing from '../cloud/billingHandoff'
+import * as external from '../lib/openExternal'
+import * as webSession from '../auth/cloudViewSession/client'
+import { WEB_SESSION_SCOPE } from '../cloud/config'
+import * as storage from '../auth/cloudViewSession/storageStrength'
+import * as cloudSession from '../devplatform/session'
 import * as installations from '../installations'
 import * as telemetry from '../lib/telemetry'
 import * as experiments from '../lib/experiments'
@@ -169,6 +176,262 @@ describe('packaged Home startup', () => {
     Object.assign(app, { isPackaged: false })
     vi.restoreAllMocks()
     vi.useRealTimers()
+  })
+
+  function billingSetup() {
+    const { entry, webContents } = setup()
+    onTestFinished(() => hostedWorkspace.destroyHostedWorkspace(entry))
+    vi.mocked(experiments.getFlag).mockReturnValue(true)
+    hostedWorkspace.attachHostedWorkspace(entry)
+    hostedWorkspace.registerHostedWorkspaceIpc(vi.fn())
+    const open = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([name]) => name === 'pre-comfyui:open-billing')?.[1]
+    if (!open) throw new Error('Missing hosted billing handler')
+    vi.spyOn(storage, 'keepsTokensInOsKeychain').mockReturnValue(true)
+    const mayHold = vi.spyOn(getViewWorkspaceGrants(), 'mayHold').mockReturnValue(true)
+    const cloud = cloudSession.getCloudSession()
+    vi.spyOn(cloud, 'isCurrentGrant').mockReturnValue(true)
+    vi.spyOn(cloud, 'getGrantAccessToken').mockResolvedValue('grant')
+    const issue = vi.spyOn(billing, 'issueBillingHandoff').mockResolvedValue({
+      status: 'issued',
+      entryUrl: 'https://platform.comfy.org/billing/handoff#token=once'
+    })
+    const launch = vi.spyOn(external, 'tryOpenExternalUrl').mockResolvedValue(true)
+    const invoke = (page: string, frame = webContents.mainFrame) =>
+      open(
+        {
+          sender: webContents,
+          senderFrame: frame
+        } as unknown as Electron.IpcMainInvokeEvent,
+        page,
+        'ws1'
+      )
+    return { invoke, launch, issue, webContents, cloud, mayHold }
+  }
+
+  it.each(['billing', 'plans'])(
+    'opens hosted %s with the scoped handoff in the system browser',
+    async (page) => {
+      const { invoke, issue, launch } = billingSetup()
+      await expect(invoke(page)).resolves.toBe(true)
+      expect(issue).toHaveBeenCalledWith('grant', {
+        receiver: 'platform',
+        workspaceId: 'ws1',
+        clientVersion: '0.0.0-test'
+      })
+      expect(launch).toHaveBeenCalledOnce()
+      const url = new URL(launch.mock.calls[0]![0] as string)
+      expect(url.origin + url.pathname).toBe('https://platform.comfy.org/billing/handoff')
+      expect(url.searchParams.get('view')).toBe(page === 'plans' ? 'plans' : null)
+      expect(url.hash).toBe('#token=once')
+    }
+  )
+
+  it('keeps the Cloud handoff path, query and fragment when opening Plans', async () => {
+    const { invoke, issue, launch } = billingSetup()
+    issue.mockResolvedValueOnce({
+      status: 'issued',
+      entryUrl: 'https://platform.comfy.org/account/start?source=desktop#handoff=once'
+    })
+    await expect(invoke('plans')).resolves.toBe(true)
+    const url = new URL(launch.mock.calls[0]![0] as string)
+    expect(url.pathname).toBe('/account/start')
+    expect(url.searchParams.get('source')).toBe('desktop')
+    expect(url.searchParams.get('view')).toBe('plans')
+    expect(url.hash).toBe('#handoff=once')
+  })
+
+  it.each(['http://platform.comfy.org/', 'https://user:pass@platform.comfy.org/'])(
+    'refuses an unsafe billing receiver %s',
+    async (entryUrl) => {
+      const { invoke, issue, launch } = billingSetup()
+      issue.mockResolvedValueOnce({ status: 'issued', entryUrl })
+      await expect(invoke('billing')).resolves.toBe(false)
+      expect(launch).not.toHaveBeenCalled()
+    }
+  )
+
+  it('refuses other frames and arbitrary destinations before minting', async () => {
+    const { invoke, issue, webContents } = billingSetup()
+    await expect(invoke('billing', { ...webContents.mainFrame })).rejects.toThrow('Refused hosted')
+    await expect(invoke('other')).resolves.toBe(false)
+    expect(issue).not.toHaveBeenCalled()
+  })
+
+  it('keeps the browser closed when the keychain or handoff is unavailable', async () => {
+    const { invoke, issue, launch } = billingSetup()
+    vi.mocked(storage.keepsTokensInOsKeychain).mockReturnValueOnce(false)
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(issue).not.toHaveBeenCalled()
+    issue.mockResolvedValueOnce({ status: 'refused' })
+    await expect(invoke('plans')).resolves.toBe(false)
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('rejects only the grant that Cloud refused with a sign-in request', async () => {
+    const { invoke, issue, launch } = billingSetup()
+    const reject = vi.spyOn(cloudSession, 'rejectAccessToken').mockImplementation(() => {})
+    issue.mockResolvedValueOnce({ status: 'refused' })
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(reject).not.toHaveBeenCalled()
+    issue.mockResolvedValueOnce({ status: 'sign_in_again' })
+    await expect(invoke('plans')).resolves.toBe(false)
+    expect(reject).toHaveBeenCalledExactlyOnceWith('grant')
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('stops before requesting billing if Home detaches while getting the grant', async () => {
+    const { invoke, issue, launch, webContents, cloud } = billingSetup()
+    vi.mocked(cloud.getGrantAccessToken).mockImplementationOnce(async () => {
+      Object.assign(webContents.mainFrame, { detached: true })
+      return 'grant'
+    })
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(issue).not.toHaveBeenCalled()
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('discards the issued handoff if Home changes origin', async () => {
+    const { invoke, issue, launch, webContents } = billingSetup()
+    issue.mockImplementationOnce(async () => {
+      webContents.mainFrame.origin = 'https://other.test'
+      return { status: 'issued', entryUrl: 'https://platform.comfy.org/billing/handoff#token=once' }
+    })
+    await expect(invoke('plans')).resolves.toBe(false)
+    expect(issue).toHaveBeenCalledOnce()
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('withholds a web session minted while the primary grant is rejected', async () => {
+    const { cloud, webContents } = billingSetup()
+    const handler = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === HOSTED_WORKSPACE_CHANNELS.sessionToken)?.[1]
+    if (!handler) throw new Error('Missing hosted session handler')
+    const event = {
+      sender: webContents,
+      senderFrame: webContents.mainFrame
+    } as unknown as Electron.IpcMainInvokeEvent
+    const token = (claims: object) =>
+      'header.' + Buffer.from(JSON.stringify(claims)).toString('base64url') + '.sig'
+    vi.mocked(cloud.getGrantAccessToken).mockResolvedValue(token({ scope: WEB_SESSION_SCOPE }))
+    const iat = Math.floor(Date.now() / 1000)
+    const customToken = token({ iat, exp: iat + 300 })
+    const mint = vi
+      .spyOn(webSession, 'requestWebSessionToken')
+      .mockResolvedValue({ kind: 'minted', customToken })
+    await expect(handler(event)).resolves.toBe(customToken)
+    mint.mockImplementationOnce(async () => {
+      vi.mocked(cloud.isCurrentGrant).mockReturnValue(false)
+      return { kind: 'minted', customToken }
+    })
+    await expect(handler(event)).resolves.toBeNull()
+  })
+
+  it.each(['switch started', 'workspace changed'])(
+    'ignores a late billing rejection after a %s',
+    async (change) => {
+      const { cloud, invoke, issue, mayHold } = billingSetup()
+      const reject = vi.spyOn(cloudSession, 'rejectAccessToken').mockImplementation(() => {})
+      const generation = vi.spyOn(cloud, 'currentAuthGeneration').mockReturnValue(1)
+      issue.mockImplementationOnce(async () => {
+        if (change === 'switch started') generation.mockReturnValue(2)
+        else mayHold.mockReturnValue(false)
+        return { status: 'sign_in_again' }
+      })
+      await expect(invoke('billing')).resolves.toBe(false)
+      expect(reject).not.toHaveBeenCalled()
+    }
+  )
+
+  it('refuses billing during a pending workspace switch before requesting a grant', async () => {
+    const { invoke, issue, cloud } = billingSetup()
+    const pending = vi.spyOn(cloud, 'isAuthTransitionPending').mockReturnValue(true)
+    const reject = vi.spyOn(cloudSession, 'rejectAccessToken').mockImplementation(() => {})
+    issue.mockResolvedValue({ status: 'sign_in_again' })
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(reject).not.toHaveBeenCalled()
+    expect(issue).not.toHaveBeenCalled()
+    expect(cloud.getGrantAccessToken).not.toHaveBeenCalled()
+    pending.mockReturnValue(false)
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(reject).toHaveBeenCalledExactlyOnceWith('grant')
+  })
+
+  it('ignores a late billing rejection after the primary grant changes', async () => {
+    const { invoke, issue, launch, cloud } = billingSetup()
+    const reject = vi.spyOn(cloudSession, 'rejectAccessToken').mockImplementation(() => {})
+    issue.mockImplementationOnce(async () => {
+      vi.mocked(cloud.isCurrentGrant).mockReturnValue(false)
+      return { status: 'sign_in_again' }
+    })
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(reject).not.toHaveBeenCalled()
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('processes a rejected billing grant even after Home navigates', async () => {
+    const { invoke, issue, launch, webContents } = billingSetup()
+    const reject = vi.spyOn(cloudSession, 'rejectAccessToken').mockImplementation(() => {})
+    issue.mockImplementationOnce(async () => {
+      webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+      return { status: 'sign_in_again' }
+    })
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(reject).toHaveBeenCalledExactlyOnceWith('grant')
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('requires workspace approval before issuing and opening a billing handoff', async () => {
+    const { invoke, issue, launch, mayHold, webContents } = billingSetup()
+    mayHold.mockReturnValueOnce(false)
+    await expect(invoke('plans')).resolves.toBe(false)
+    expect(mayHold).toHaveBeenCalledWith(webContents, 'ws1')
+    expect(issue).not.toHaveBeenCalled()
+    issue.mockImplementationOnce(async () => {
+      mayHold.mockReturnValue(false)
+      return { status: 'issued', entryUrl: 'https://platform.comfy.org/billing/handoff#token=once' }
+    })
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(issue).toHaveBeenCalledOnce()
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('drops a handoff if another request has invalidated its grant', async () => {
+    const { invoke, issue, cloud, launch } = billingSetup()
+    issue.mockImplementationOnce(async () => {
+      vi.mocked(cloud.isCurrentGrant).mockReturnValue(false)
+      return { status: 'issued', entryUrl: 'https://platform.comfy.org/billing/handoff#token=once' }
+    })
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('drops handoffs after navigation or account change and rejects unexpected receivers', async () => {
+    const { invoke, issue, launch, webContents, cloud } = billingSetup()
+    issue.mockResolvedValueOnce({
+      status: 'issued',
+      entryUrl: 'https://other.test/billing/handoff#token=once'
+    })
+    await expect(invoke('plans')).resolves.toBe(false)
+    const generation = vi.spyOn(cloud, 'currentAuthGeneration').mockReturnValue(1)
+    const grantGeneration = vi.spyOn(cloud, 'currentGrantGeneration').mockReturnValue(1)
+    for (const change of [
+      () => generation.mockReturnValue(2),
+      () => grantGeneration.mockReturnValue(2),
+      () => webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false })
+    ]) {
+      issue.mockImplementationOnce(async () => {
+        change()
+        return {
+          status: 'issued',
+          entryUrl: 'https://platform.comfy.org/billing/handoff#token=once'
+        }
+      })
+      await expect(invoke('billing')).resolves.toBe(false)
+    }
+    expect(launch).not.toHaveBeenCalled()
   })
 
   it('opens only a current local build from the visible hosted Home', async () => {
