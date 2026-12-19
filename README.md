@@ -265,7 +265,7 @@ Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
 After requesting the first RC or a hotfix RC, Desktop queues [Update shell-ui dependency](../../actions/workflows/update-shell-ui.yml) with the exact release pin. The bot opens a separate PR against `main` and requests auto-merge after checks. Release preparation does not wait for this PR. The updater skips equal or older versions and leaves open dependency and preparation PRs alone.
 
-At 08:23 UTC daily, the updater retries with the highest stable Shell UI pin across `release/X.Y.Z` branches. This also covers older branches whose hotfix workflow only requests an RC. To retry sooner, dispatch the updater from `main` with the exact version. An empty manual input selects npm `latest`.
+At 08:23 UTC daily, the updater retries with the highest stable Shell UI pin across `release/X.Y.Z` branches. This also covers older branches whose hotfix workflow only requests an RC. To run the same check now, dispatch the updater from `main` with the version blank. Enter an exact published version to override the lookup.
 
 **Older release branches** may still call `verify_admin` in their own `.github/scripts/stable.py`. On those branches a repository admin must squash-merge the Stable PR, including after a Shell UI hotfix. If someone else already merged it, rerunning cannot change the recorded merger. Inspect the branch and tags, prepare a fresh tagged RC and have an admin merge its new Stable PR. Do not create the tag by hand.
 

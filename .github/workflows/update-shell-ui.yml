@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Exact shell-ui version (defaults to npm latest)
+        description: Exact shell-ui version (blank uses the highest stable release branch pin)
         type: string
 
 permissions:
@@ -44,13 +44,18 @@ jobs:
           ref: main
           persist-credentials: false
 
-      - name: Find the highest release branch pin
-        id: daily
+      - name: Resolve the requested or highest release branch pin
+        id: release
         shell: bash
-        if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
+          if [[ -n "$REQUESTED_VERSION" ]]; then
+            [[ "$REQUESTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            echo "version=$REQUESTED_VERSION" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           commits=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/release/" \
             --jq '.[] | select(.ref | test("^refs/heads/release/[0-9]+[.][0-9]+[.][0-9]+$")) | .object.sha')
           version=$(for sha in $commits; do
@@ -67,9 +72,9 @@ jobs:
 
       - name: Find a newer release with a verified public tarball
         id: version
-        if: github.event_name != 'schedule' || steps.daily.outputs.version != ''
+        if: steps.release.outputs.version != ''
         env:
-          REQUESTED_VERSION: ${{ steps.daily.outputs.version || inputs.version }}
+          REQUESTED_VERSION: ${{ steps.release.outputs.version }}
         run: |
           candidate=$(node .github/scripts/shell-ui-public.mjs next "$REQUESTED_VERSION")
           read -r version save_flag <<< "$candidate"

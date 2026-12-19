@@ -146,8 +146,8 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual((self.root / "output").read_text().strip(), "version=1.3.8")
         self.execute(script, False, PLATFORM_TOKEN="invalid")
 
-    def test_daily_sync_selects_highest_release_pin_and_fails_on_missing_access(self):
-        discover = step("update-shell-ui", "bump", "Find the highest release branch pin")
+    def test_blank_input_selects_highest_release_pin_and_fails_on_missing_access(self):
+        discover = step("update-shell-ui", "bump", "Resolve the requested or highest release branch pin")
         api = """
         gh() {
           case "$2" in
@@ -159,9 +159,13 @@ class PrepareTest(unittest.TestCase):
           esac
         }
         """
+        self.env["REQUESTED_VERSION"] = ""
         self.execute(api + discover, GH_TOKEN="read")
         self.assertEqual((self.root / "output").read_text().strip(), "version=0.10.1")
         self.execute(api + discover, False, GH_TOKEN="denied")
+        self.execute('gh() { exit 1; }\n' + discover, REQUESTED_VERSION="0.8.1")
+        self.assertEqual((self.root / "output").read_text().splitlines()[-1], "version=0.8.1")
+        self.execute(api + discover, False, REQUESTED_VERSION="0.7.0\nextra=pin")
         (self.root / "output").unlink()
         self.execute('gh() { :; }\n' + discover)
         self.assertEqual((self.root / "output").read_text().strip(), "version=")
@@ -185,14 +189,14 @@ class PrepareTest(unittest.TestCase):
             const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64')
             globalThis.fetch = async url => {
               if (url === tarball) return new Response(process.env.BYTES)
-              if (url.endsWith('/0.6.1') || url.endsWith('/latest'))
+              if (url.endsWith('/0.6.1'))
                 return Response.json({name:'@comfyorg/shell-ui',version:'0.6.1',dist:{tarball,integrity}})
               throw Error(url)
             }
         """)
         run = f'node --import ./registry.mjs "{script}" next "$VERSION"'
-        for version in ["0.6.1", ""]:
-            self.assertEqual(self.execute(run, VERSION=version, BYTES="fixture").strip(), "0.6.1 --save-dev")
+        self.assertEqual(self.execute(run, VERSION="0.6.1", BYTES="fixture").strip(), "0.6.1 --save-dev")
+        self.execute(run, False, VERSION="", BYTES="fixture")
         for version in ["0.6.0", "0.5.9"]:
             self.assertEqual(self.execute(run, VERSION=version), "")
         for version in ["0.6.1", "0.7.0-rc.1", "latest", "0.7.0\nextra=pin"]:

@@ -15,7 +15,7 @@ Most Desktop screens are not in this repo. They come from the npm package `@comf
 - When a screen needs new data from Electron, land the host-contract change here first. Platform reads the host contract from a pinned commit of this repo (the `@comfyorg/desktop-host-contract` line in its `pnpm-workspace.yaml`), so the platform PR moves that pin to the merged commit. Platform CI then builds this repo's `main` against the new shell-ui.
 - To see a platform change in Desktop, run `pnpm link <platform checkout>/packages/shell-ui` and then `pnpm run dev`. Use `pnpm run preview` to see it in a browser. Never commit the link.
 - Run Prepare Desktop release on main to publish Shell UI and pin it on the new release branch. QA can review the packaged RC. Anyone with merge permission can squash-merge the generated Stable PR after CI to start promotion. See [Releasing](README.md#releasing) for retries and existing branches.
-- Release cuts and merged Shell UI hotfixes queue a separate main dependency PR. Daily reconciliation retries missed updates. Run Update shell-ui dependency manually with an exact version to retry sooner or leave it blank for npm latest.
+- Release cuts and merged Shell UI hotfixes queue a separate main dependency PR. Daily reconciliation retries missed updates. Run Update shell-ui dependency manually with an exact version to retry sooner or leave it blank for the highest stable Shell UI pin across Desktop release branches.
 
 ## Testing principles
 
