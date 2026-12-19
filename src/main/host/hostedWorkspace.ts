@@ -173,7 +173,7 @@ function loadHostedWorkspace(entry: ComfyWindowEntry, url: URL, state: HomeState
   })
   contents.on('did-navigate', () => {
     workspace.requiresHomeActions = false
-    if (workspace.ready) startDeadline()
+    if (workspace.pageReady) startDeadline()
     workspace.pageReady = false
     workspace.ready = false
     entry.layoutViews()
@@ -322,13 +322,21 @@ function desktopAction(input: unknown): DesktopHomeAction | null {
 export function registerHostedWorkspaceIpc(
   openBuild: (id: string, windowKey: number) => Promise<void>
 ): void {
-  const listening = new WeakSet<Electron.WebFrameMain>()
+  const panelListeners = new WeakMap<Electron.WebContents, Electron.WebFrameMain | null>()
+  function isListening(panel: Electron.WebContents) {
+    const frame = panelListeners.get(panel)
+    return !!frame && !panel.isDestroyed() && frame === panel.mainFrame
+  }
+  function setPanelListener(panel: Electron.WebContents, frame: Electron.WebFrameMain | null) {
+    panelListeners.set(panel, frame)
+    for (const [entry, workspace] of workspaces) {
+      if (entry.panelView?.webContents === panel) syncReadiness(entry, workspace)
+    }
+  }
   function syncReadiness(entry: ComfyWindowEntry, workspace: HostedWorkspace) {
     const panel = entry.panelView?.webContents
     const ready =
-      workspace.pageReady &&
-      (!workspace.requiresHomeActions ||
-        (!!panel && !panel.isDestroyed() && listening.has(panel.mainFrame)))
+      workspace.pageReady && (!workspace.requiresHomeActions || (!!panel && isListening(panel)))
     if (workspace.ready === ready) return
     workspace.ready = ready
     if (ready) clearTimeout(workspace.deadline)
@@ -340,11 +348,13 @@ export function registerHostedWorkspaceIpc(
   ipcMain.on('comfy-panel:desktop-home-listening', (event, enabled: unknown) => {
     const frame = event.senderFrame
     if (!frame || frame !== event.sender.mainFrame) return
-    if (enabled === true) listening.add(frame)
-    else listening.delete(frame)
-    for (const [entry, workspace] of workspaces) {
-      if (entry.panelView?.webContents === event.sender) syncReadiness(entry, workspace)
+    const panel = event.sender
+    if (!panelListeners.has(panel)) {
+      const reset = () => setPanelListener(panel, null)
+      panel.on('render-process-gone', reset)
+      panel.on('did-navigate', reset)
     }
+    setPanelListener(panel, enabled === true ? frame : null)
   })
   ipcMain.handle(channels.sessionToken, async (event): Promise<string | null> => {
     const { workspace } = bridgeCaller(event)
@@ -395,7 +405,7 @@ export function registerHostedWorkspaceIpc(
     }
     const panel = entry.panelView?.webContents
     if (!panel || panel.isDestroyed() || panel.isLoadingMainFrame()) return false
-    if (!listening.has(panel.mainFrame)) return false
+    if (!isListening(panel)) return false
     const { ipc } = panel.mainFrame
     const reply = 'comfy-panel:desktop-home-result:' + crypto.randomUUID()
     return new Promise<boolean>((resolve) => {
