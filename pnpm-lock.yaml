@@ -62,8 +62,8 @@ importers:
         specifier: ^1.9.1
         version: 1.9.1
       systeminformation:
-        specifier: ^5.33.22
-        version: 5.33.22
+        specifier: ^6.0.2
+        version: 6.0.2
       tar:
         specifier: ^7.5.23
         version: 7.5.23
@@ -3005,9 +3005,9 @@ packages:
     engines: {node: '>=16'}
     hasBin: true
 
-  systeminformation@5.33.22:
-    resolution: {integrity: sha512-RXcsXv2cXGTJljCratq2iJxc4XRuelHEek8OOCKn4gq+73EytipintntC6rqaw/iHOOZdiLTPFRrwjV3IVk2+g==}
-    engines: {node: '>=10.0.0'}
+  systeminformation@6.0.2:
+    resolution: {integrity: sha512-Gf4gIen6xdwP+fQ+zCszeEGl36TJOa0TsxkjGL4VO4yzMnwI2OJnPLiiux2E4As4ZxrvbVKSy60Cq0uvDS1naQ==}
+    engines: {node: '>=20.0.0'}
     os: [darwin, linux, win32, freebsd, openbsd, netbsd, sunos, android]
     hasBin: true
 
@@ -6252,7 +6252,7 @@ snapshots:
       picocolors: 1.1.1
       sax: 1.6.1
 
-  systeminformation@5.33.22: {}
+  systeminformation@6.0.2: {}
 
   tailwind-merge@2.6.1: {}
 
