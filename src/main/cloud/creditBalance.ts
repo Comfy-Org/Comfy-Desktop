@@ -24,6 +24,7 @@ export class CreditBalance {
   private state: CreditBalanceState = { status: 'loading' }
   private inFlight: Promise<void> | null = null
   private forceQueued = false
+  private authVersion = 0
   private lastFetchAt = Number.NEGATIVE_INFINITY
 
   constructor(
@@ -40,6 +41,7 @@ export class CreditBalance {
   }
 
   authChanged(): void {
+    this.authVersion += 1
     this.publish({ status: 'loading' })
     void this.refresh(true)
   }
@@ -95,6 +97,7 @@ export class CreditBalance {
 
   private async fetchOnce(): Promise<void> {
     this.lastFetchAt = Date.now()
+    const authVersion = this.authVersion
     let next: CreditBalanceState | null
     try {
       const token = await this.session.getAccessToken()
@@ -108,13 +111,12 @@ export class CreditBalance {
             ? null
             : { status: 'error' }
     }
+    const refetch = this.forceQueued
+    const sameAuth = authVersion === this.authVersion
     this.inFlight = null
-    if (this.forceQueued) {
-      this.forceQueued = false
-      void this.refresh(true)
-    } else if (next) {
-      this.publish(next)
-    }
+    this.forceQueued = false
+    if (next && sameAuth && !(refetch && next.status === 'error')) this.publish(next)
+    if (refetch) void this.refresh(true)
   }
 
   private publish(state: CreditBalanceState): void {

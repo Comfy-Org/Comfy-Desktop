@@ -102,6 +102,31 @@ describe('credit balance handlers', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
+  it('broadcasts what a focus refresh read when the after-run read fires during it and fails', async () => {
+    await mocks.handlers.get('credit-balance:refresh')?.()
+    handlers.refreshCreditBalanceAfterRun()
+    await vi.advanceTimersByTimeAsync(handlers.AFTER_RUN_REFRESH_DELAY_MS - 1)
+    let answerFocusRead!: (value: Response) => void
+    fetchMock
+      .mockReturnValueOnce(new Promise((resolve) => (answerFocusRead = resolve)))
+      .mockResolvedValueOnce(new Response('{}', { status: 503 }))
+    handlers.refreshCreditBalance()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    answerFocusRead(new Response(JSON.stringify({ amount_micros: 85 })))
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
+    await expect(mocks.handlers.get('credit-balance:refresh')?.()).resolves.toEqual({
+      status: 'ready',
+      cents: 85
+    })
+    expect(mocks.broadcast).toHaveBeenLastCalledWith('credit-balance:changed', {
+      status: 'ready',
+      cents: 85
+    })
+  })
+
   it('keeps normal refresh calls within 30 seconds cached', async () => {
     await mocks.handlers.get('credit-balance:refresh')?.()
     await vi.advanceTimersByTimeAsync(10_000)
