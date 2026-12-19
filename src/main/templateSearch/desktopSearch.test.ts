@@ -24,7 +24,12 @@ import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/s
 import { createDesktopSearch, effectiveComfyUIVersion } from './desktopSearch'
 import { runLexicalFallbackSearch } from './lexicalFallback'
 import type { SearchHostEnvironment } from './hostEnvironment'
-import { parseSearchReply, searchRequest, type CatalogResolutionContext } from './searchApi'
+import {
+  parseSearchReply,
+  resolveBundleRevision,
+  searchRequest,
+  type CatalogResolutionContext
+} from './searchApi'
 
 function makeWorkflow(over: Partial<CatalogWorkflow> = {}): CatalogWorkflow {
   return {
@@ -1644,5 +1649,13 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     expect(lexRes.results[0]?.lexScore).toBeGreaterThan(0.7)
     expect(lexRes.results[0]?.sizeGb).toBe(14)
     expect(lexRes.results[0]?.versionIncompatible).toBe(true)
+
+    expect(resolveBundleRevision(null, '2.0.0', null)).toBeNull()
+    expect(resolveBundleRevision('2.0.0', null, null)).toBeNull()
+    expect(resolveBundleRevision('2.0.0', '2.0.0', 'snap-f11')).toBe('snap-f11')
+    expect(resolveBundleRevision(null, '0.1.0', null)).toBe('0.1.0')
+    expect(resolveBundleRevision('0.1.0-snap-abcd1234', '2.0.0', 'snap-f11')).toBe(
+      '0.1.0-snap-abcd1234'
+    )
   })
 })

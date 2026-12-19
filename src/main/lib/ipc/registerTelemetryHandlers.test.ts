@@ -677,4 +677,72 @@ describe('registerTelemetryHandlers', () => {
 
     expect(mocks.captureExceptionAndForward).not.toHaveBeenCalled()
   })
+
+  it('preserves bounded shallow shown_items records on comfy.platform.templates.search and rejects unsafe entries (N01)', () => {
+    const shownItems = Array.from({ length: 7 }, (_, pos) => ({
+      id: `wf:item-${pos}`,
+      pos,
+      rank_path: pos === 0 ? 'semantic' : 'lexical',
+      tier: 'fits',
+      sem_score: 0.9 - pos * 0.05,
+      lex_score: 0.4,
+      quality_score: 0.85,
+      speed_tier: 'fast',
+      hw_badge: 'ok',
+      resident_gb: 12,
+      size_gb: 6.4,
+      version_incompatible: false,
+      is_partner: false,
+      is_ready: pos % 2 === 0
+    }))
+
+    listener('telemetry:capture')(FROM_PANEL, {
+      event: 'comfy.platform.templates.search',
+      properties: {
+        search_id: 'srch-n01',
+        shown_items: shownItems
+      }
+    })
+
+    expect(mocks.capture).toHaveBeenCalledTimes(1)
+    const [eventName, sent] = mocks.capture.mock.calls[0]! as [string, Record<string, unknown>]
+    expect(eventName).toBe('comfy.platform.templates.search')
+    expect(sent.search_id).toBe('srch-n01')
+    expect(sent.shown_items).toEqual(shownItems)
+
+    mocks.capture.mockClear()
+    const protoPolluted = JSON.parse('{"__proto__":{"polluted":true},"id":"wf:bad"}') as Record<
+      string,
+      unknown
+    >
+    listener('telemetry:capture')(FROM_PANEL, {
+      event: 'comfy.platform.templates.search',
+      properties: {
+        shown_items: [protoPolluted]
+      }
+    })
+    expect((mocks.capture.mock.calls[0]![1] as Record<string, unknown>).shown_items).toBeUndefined()
+
+    mocks.capture.mockClear()
+    listener('telemetry:capture')(FROM_PANEL, {
+      event: 'comfy.platform.templates.search',
+      properties: {
+        shown_items: [{ id: 'wf:nested', nested: { bad: 1 } }]
+      }
+    })
+    expect((mocks.capture.mock.calls[0]![1] as Record<string, unknown>).shown_items).toBeUndefined()
+
+    mocks.capture.mockClear()
+    const oversized = Array.from({ length: 30 }, (_, pos) => ({ id: `wf:${pos}`, pos }))
+    listener('telemetry:capture')(FROM_PANEL, {
+      event: 'comfy.platform.templates.search',
+      properties: {
+        shown_items: oversized
+      }
+    })
+    const capped = (mocks.capture.mock.calls[0]![1] as Record<string, unknown>)
+      .shown_items as unknown[]
+    expect(capped).toHaveLength(24)
+    expect(capped[23]).toEqual({ id: 'wf:23', pos: 23 })
+  })
 })

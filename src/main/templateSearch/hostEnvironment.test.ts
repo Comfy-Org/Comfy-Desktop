@@ -58,6 +58,10 @@ describe('hostEnvironment hardware & auth context', () => {
       effectiveVramGb: 12,
       effectiveRamGb: 16
     })
+    expect(effectiveMemoryBudgets(mac16, 1 / 3)).toEqual({
+      effectiveVramGb: 5.3333,
+      effectiveRamGb: 16
+    })
 
     expect(evaluateHardwareFit({ residentGb: 12, provenance: 'measured' }, mac16)).toBe('ok')
     expect(evaluateHardwareFit({ residentGb: 16, provenance: 'measured' }, mac16)).toBe(

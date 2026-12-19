@@ -160,20 +160,23 @@ function rawFitOf(value: unknown): number | null {
 }
 
 const STATIC_SCHEMA_VERSION_RE = /^\d+\.\d+\.\d+$/
+const REJECTED_INVENTED_VERSION = '2.0.0'
 
 function isStaticSchemaVersion(value: string | null): boolean {
   return value !== null && STATIC_SCHEMA_VERSION_RE.test(value)
 }
 
-function resolveBundleRevision(
+export function resolveBundleRevision(
   bundleVersion: string | null,
   replyVersion: string | null,
   snapshotId: string | null
 ): string | null {
-  if (bundleVersion && !isStaticSchemaVersion(bundleVersion)) return bundleVersion
-  if (replyVersion && !isStaticSchemaVersion(replyVersion)) return replyVersion
+  const cleanBundle = bundleVersion === REJECTED_INVENTED_VERSION ? null : bundleVersion
+  const cleanReply = replyVersion === REJECTED_INVENTED_VERSION ? null : replyVersion
+  if (cleanBundle && !isStaticSchemaVersion(cleanBundle)) return cleanBundle
+  if (cleanReply && !isStaticSchemaVersion(cleanReply)) return cleanReply
   if (snapshotId) return snapshotId
-  return bundleVersion ?? replyVersion ?? null
+  return cleanBundle ?? cleanReply ?? null
 }
 
 function finiteNumOrNull(value: unknown): number | null {

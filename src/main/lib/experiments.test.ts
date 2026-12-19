@@ -265,5 +265,25 @@ describe('experiments', () => {
         })
       ])
     })
+
+    it('does not burn session dedup when capture declines pre-consent and fires once consent is granted (N04)', () => {
+      telemetry.setConsentState('undecided')
+      experiments.recordExposure('desktop_template_search_v1', 'off', 'remote')
+      expect(captured.filter((c) => c.event === 'comfy.platform.experiment.exposed')).toHaveLength(
+        0
+      )
+
+      telemetry.setConsentState('granted')
+      experiments.recordExposure('desktop_template_search_v1', 'off', 'remote')
+      experiments.recordExposure('desktop_template_search_v1', 'off', 'remote')
+
+      const events = captured.filter((c) => c.event === 'comfy.platform.experiment.exposed')
+      expect(events).toHaveLength(1)
+      expect(events[0]?.properties).toMatchObject({
+        experiment_key: 'desktop_template_search_v1',
+        variant: 'off',
+        source: 'remote'
+      })
+    })
   })
 })

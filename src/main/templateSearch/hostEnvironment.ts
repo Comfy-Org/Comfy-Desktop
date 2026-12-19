@@ -175,10 +175,11 @@ export function effectiveMemoryBudgets(
 ): { effectiveVramGb: number | null; effectiveRamGb: number | null } {
   const unified = isUnifiedMemoryHardware(hardware)
   if (unified) {
+    const ratio = Math.min(1, Math.max(0.05, mpsRatio))
     const pool = hardware.unified_ram_gb ?? hardware.ram_gb
     if (pool !== null && pool > 0) {
       return {
-        effectiveVramGb: roundGb(pool * mpsRatio),
+        effectiveVramGb: Math.round(pool * ratio * 10_000) / 10_000,
         effectiveRamGb: pool
       }
     }
