@@ -4,8 +4,10 @@ import {
   type PostHogEvent
 } from './support/postHogCollector'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { text } from 'node:stream/consumers'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { launchApp, type AppContext, type SeedOptions } from './launchApp'
 import { closeTitlePopupIfOpen } from './support/cdpPages'
@@ -412,5 +414,129 @@ test('first use sends nothing before consent, then the decision, the setup funne
     expectWireInvariants(collector, [ctx.homeDir])
   } finally {
     await collector.close()
+  }
+})
+
+test('Datadog reports a native crash on the next launch @macos', async () => {
+  const profileDir = await mkdtemp(join(tmpdir(), 'comfy-crash-e2e-'))
+  const posthog = await startPostHogCollector()
+  const events: {
+    session: { id: string }
+    action?: { type: string; target?: { name: string } }
+    error?: { is_crash?: boolean; message: string }
+  }[] = []
+  const errors: unknown[] = []
+  const server = createServer(async (request, response) => {
+    try {
+      expect(request.headers['dd-api-key']).toBe('desktop-e2e')
+      expect(request.headers['dd-evp-origin']).toBe('electron')
+      expect(request.headers['content-type']).toBe('application/json')
+      events.push(...JSON.parse(await text(request)))
+      response.writeHead(202).end()
+    } catch (error) {
+      errors.push(error)
+      response.writeHead(400).end()
+    }
+  })
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject).listen(0, '127.0.0.1', resolve)
+    })
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Expected a local Datadog port')
+    const launch = (telemetryEnabled: boolean) =>
+      launchWithCollector({
+        profileDir,
+        posthogPort: posthog.port,
+        requires: [resolve('e2e/support/datadogSessionTimer.cjs')],
+        settings: { firstUseCompleted: true, telemetryEnabled },
+        extraEnv: { E2E_DATADOG_PORT: String(address.port) }
+      })
+    const passInactivityLimit = (ctx: AppContext) =>
+      ctx.app.evaluate(() => {
+        const clock = globalThis as unknown as { fireDatadogInactivityTimer(): void }
+        clock.fireDatadogInactivityTimer()
+      })
+    const crashes = () => events.filter((event) => event.error?.is_crash)
+    for (const granted of [false, true]) {
+      await test.step(
+        granted
+          ? 'Crash after 15 minutes with a visible window and no shell clicks'
+          : 'Crash with telemetry off',
+        async () => {
+          const ctx = await launch(granted)
+          try {
+            if (granted) await passInactivityLimit(ctx)
+            const closed = ctx.app.waitForEvent('close')
+            await ctx.app.evaluate(() => {
+              setTimeout(() => process.crash(), 100)
+            })
+            await closed
+            expect(crashes()).toHaveLength(0)
+          } finally {
+            await ctx.cleanup()
+          }
+        }
+      )
+    }
+    const rejections = () =>
+      events.filter((event) => event.error?.message.includes('desktop-e2e-rejection'))
+    const restarted = await launch(true)
+    try {
+      await expect.poll(crashes, { timeout: 20_000 }).toHaveLength(1)
+      await passInactivityLimit(restarted)
+      await exerciseShellActions(restarted)
+      await restarted.app.evaluate(() => {
+        setTimeout(() => {
+          void Promise.reject(new Error('desktop-e2e-rejection token=redact-me'))
+        }, 0)
+      })
+      await expect.poll(rejections, { timeout: 15_000 }).toHaveLength(1)
+    } finally {
+      await restarted.cleanup()
+    }
+    expect(errors).toEqual([])
+    expect(rejections()).toHaveLength(1)
+    const sessionId = rejections()[0]!.session.id
+    expect(sessionId).toEqual(expect.any(String))
+    expect(
+      events.filter(
+        (event) => event.session?.id === sessionId && event.action?.target?.name === SESSION_STARTED
+      )
+    ).toHaveLength(1)
+    expect(
+      events.filter(
+        (event) =>
+          event.session?.id === sessionId && event.action?.target?.name === INSTALL_NOT_STARTED
+      )
+    ).toHaveLength(1)
+    expect(events.some((event) => event.action?.type === 'click')).toBe(false)
+    expect(rejections()[0]).toMatchObject({
+      error: {
+        message: 'desktop-e2e-rejection token=[REDACTED]',
+        handling: 'unhandled',
+        source_type: 'nodejs'
+      }
+    })
+    expect(JSON.stringify(events)).not.toContain('redact-me')
+    expect(crashes()).toHaveLength(1)
+    expect(crashes()[0]).toMatchObject({
+      type: 'error',
+      service: expect.stringMatching(/-main$/),
+      version: expect.any(String),
+      context: {
+        telemetry_origin: 'desktop_main',
+        product_version: expect.any(String),
+        desktop_release: expect.any(String)
+      },
+      usr: { id: expect.any(String) },
+      error: { is_crash: true, threads: expect.any(Array) }
+    })
+    expect(containsLocalPath(events, profileDir.replaceAll('\\', '/'))).toBe(false)
+  } finally {
+    await posthog.close()
+    server.closeAllConnections()
+    server.close()
+    await rm(profileDir, { recursive: true, force: true })
   }
 })

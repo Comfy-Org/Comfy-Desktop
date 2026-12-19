@@ -1,7 +1,8 @@
 import { createRequire } from 'module'
 import { dirname, resolve } from 'path'
 import { readFileSync } from 'node:fs'
-import { normalizePath } from 'vite'
+import { loadEnv, normalizePath } from 'vite'
+import { datadogVitePlugin } from '@datadog/electron-sdk/vite-plugin'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
@@ -137,6 +138,10 @@ const config = defineConfig({
 })
 
 export default defineConfig(({ command, mode }) => {
+  const rum = loadEnv(mode, process.cwd(), 'VITE_DATADOG_RUM_')
+  const datadogEnabled = !['0', 'false', 'off'].includes(
+    (rum.VITE_DATADOG_RUM_ENABLED ?? '').trim().toLowerCase()
+  )
   const previewOrigin =
     command === 'build'
       ? stagingCloudPreviewOrigin(mode, process.env.COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN)
@@ -160,7 +165,24 @@ export default defineConfig(({ command, mode }) => {
     preload: { ...config.preload, define: sharing },
     main: {
       ...config.main,
+      plugins: [...(config.main?.plugins ?? []), datadogEnabled && datadogVitePlugin()],
       define: {
+        __DESKTOP_DATADOG__: JSON.stringify(
+          datadogEnabled
+            ? {
+                clientToken: (
+                  rum.VITE_DATADOG_RUM_CLIENT_TOKEN || 'pub5b0afc7fe0411fcebad80bb87274d711'
+                ).trim(),
+                applicationId: (
+                  rum.VITE_DATADOG_RUM_APPLICATION_ID || '74a97924-20d7-4890-8e55-0c2b87193373'
+                ).trim(),
+                site: (rum.VITE_DATADOG_RUM_SITE || 'us5.datadoghq.com').trim(),
+                env: (rum.VITE_DATADOG_RUM_ENV || 'prod-v2').trim(),
+                service: process.env.VITE_DATADOG_RUM_SERVICE + '-main',
+                version: process.env.VITE_DATADOG_RUM_VERSION
+              }
+            : null
+        ),
         ...sharing,
         __STAGING_SHARE_BUCKET__: JSON.stringify(shareBucket),
         __STAGING_CLOUD_PREVIEW_ORIGIN__: JSON.stringify(previewOrigin),

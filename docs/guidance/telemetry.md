@@ -38,6 +38,35 @@ process exits, Electron reports the crash as `desktop_main`. Use `source`,
 Older builds can omit attribution. Keep missing and unknown origins separate
 when filtering by component.
 
+## Electron errors and native crashes
+
+The [Datadog Electron SDK](https://github.com/DataDog/electron-sdk#tracking-consent)
+starts Crashpad and captures unhandled main-process JavaScript errors.
+Desktop sets consent before opening windows. On the next launch the SDK
+processes native dumps locally, checks consent at the time of the crash and
+deletes processed files. A user who never reopens Desktop won't appear in
+this signal. Exits without a dump also won't produce a native crash report.
+
+In Datadog RUM, filter for `service:comfyui-desktop-2-main @error.is_crash:true`.
+Group by `@context.desktop_release` and OS. The SDK's `version` tag can identify
+the newer build that sent the report after an update.
+
+Desktop's local pages send Browser RUM events through the Electron SDK.
+Browser actions, errors and performance measurements keep their browser service
+and share a session ID with main-process reports. Count each session ID once.
+Automatic click tracking stays off. Editor pages do not have access to the bridge.
+
+The pinned Electron SDK normally expires a session after 15 minutes without a
+bridged click. Desktop patches its session manager to keep the session active
+while a window is visible, including during editor use and long installs. At
+the four-hour limit a visible window starts a new session. If all windows are
+hidden or minimized when a timer fires, the session expires. Focusing a window
+resumes reporting with consent. Crashes during the gap can be missed.
+
+Older releases emitted `comfy.platform.app.crash_dumps_found` and
+`comfy.platform.app.unclean_exit` as actions. Keep those historical counts
+separate from the SDK's native crash errors.
+
 ## Add a new name
 
 1. Write a behavior test that performs the action and checks the exact event
