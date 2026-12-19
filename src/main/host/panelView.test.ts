@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 vi.mock('electron', () => ({
   app: {
@@ -180,6 +180,7 @@ describe('packaged Home startup', () => {
 
   function billingSetup() {
     const { entry, webContents } = setup()
+    onTestFinished(() => hostedWorkspace.destroyHostedWorkspace(entry))
     vi.mocked(experiments.getFlag).mockReturnValue(true)
     hostedWorkspace.attachHostedWorkspace(entry)
     hostedWorkspace.registerHostedWorkspaceIpc(vi.fn())
@@ -344,6 +345,20 @@ describe('packaged Home startup', () => {
     }
   )
 
+  it('refuses billing during a pending workspace switch before requesting a grant', async () => {
+    const { invoke, issue, cloud } = billingSetup()
+    const pending = vi.spyOn(cloud, 'isAuthTransitionPending').mockReturnValue(true)
+    const reject = vi.spyOn(cloudSession, 'rejectAccessToken').mockImplementation(() => {})
+    issue.mockResolvedValue({ status: 'sign_in_again' })
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(reject).not.toHaveBeenCalled()
+    expect(issue).not.toHaveBeenCalled()
+    expect(cloud.getGrantAccessToken).not.toHaveBeenCalled()
+    pending.mockReturnValue(false)
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(reject).toHaveBeenCalledExactlyOnceWith('grant')
+  })
+
   it('ignores a late billing rejection after the primary grant changes', async () => {
     const { invoke, issue, launch, cloud } = billingSetup()
     const reject = vi.spyOn(cloudSession, 'rejectAccessToken').mockImplementation(() => {})
@@ -461,6 +476,79 @@ describe('packaged Home startup', () => {
     hostedWorkspace.destroyHostedWorkspace(entry)
   })
 
+  it('only forwards allowed actions from the visible Home to its own panel', async () => {
+    const { entry, webContents, view } = setup()
+    const panel = Object.assign(makeWc(), { mainFrame: { ipc: new EventEmitter() } })
+    entry.panelView = { webContents: panel } as unknown as WebContentsView
+    vi.mocked(experiments.getFlag).mockReturnValue(true)
+    hostedWorkspace.registerHostedWorkspaceIpc(vi.fn())
+    hostedWorkspace.attachHostedWorkspace(entry)
+    const event = {
+      sender: webContents,
+      senderFrame: webContents.mainFrame
+    } as unknown as Electron.IpcMainInvokeEvent
+    const invoke = (channel: string, input?: unknown) =>
+      vi
+        .mocked(ipcMain.handle)
+        .mock.calls.findLast(([name]) => name === channel)?.[1](event, input)
+    const show = (input: unknown) => invoke(HOSTED_WORKSPACE_CHANNELS.action, input)
+    await invoke(HOSTED_WORKSPACE_CHANNELS.panelReady)
+    expect(await show({ page: 'assets' })).toBe(false)
+    vi.spyOn(view, 'getVisible').mockReturnValue(true)
+    expect(await show({ page: 'delete' })).toBe(false)
+    expect(await show({ page: 'stop' })).toBe(false)
+    vi.spyOn(installations, 'get').mockResolvedValue(null)
+    expect(await show({ page: 'stop', id: 'missing' })).toBe(false)
+    expect(await show({ page: 'settings' })).toBe(false)
+    expect(panel.sent).toEqual([])
+    const subscribe = vi
+      .mocked(ipcMain.on)
+      .mock.calls.findLast(([channel]) => channel === 'comfy-panel:desktop-home-listening')?.[1]
+    const sender = {
+      sender: panel,
+      senderFrame: panel.mainFrame
+    } as unknown as Electron.IpcMainEvent
+    subscribe?.(sender, true)
+    vi.useFakeTimers()
+    const ignored = show({ page: 'settings' })
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await ignored).toBe(false)
+    expect(panel.mainFrame.ipc.eventNames()).toEqual([])
+    vi.useRealTimers()
+    const reply = (accepted: boolean) => {
+      const channel = panel.sent.at(-1)?.args[1]
+      expect(typeof channel).toBe('string')
+      panel.mainFrame.ipc.emit(String(channel), {}, accepted)
+    }
+    const rejected = show({ page: 'settings' })
+    reply(false)
+    expect(await rejected).toBe(false)
+    for (const page of [
+      'assets',
+      'search',
+      'chooser',
+      'new-install',
+      'settings',
+      'sign-in',
+      'sign-out'
+    ]) {
+      const result = show({ page, path: '/ignored' })
+      reply(true)
+      expect(await result).toBe(true)
+      expect(panel.sent.at(-1)).toEqual({
+        channel: 'comfy-panel:desktop-home-action',
+        args: [{ page }, expect.any(String)]
+      })
+    }
+    const template = show({ page: 'template', id: 'example' })
+    reply(true)
+    expect(await template).toBe(true)
+    expect(panel.sent.at(-1)?.args[0]).toEqual({ page: 'template', id: 'example' })
+    subscribe?.(sender, false)
+    expect(await show({ page: 'settings' })).toBe(false)
+    hostedWorkspace.destroyHostedWorkspace(entry)
+  })
+
   it('recreates the panel after a failed switch closes the old view', async () => {
     const { entry, close, loadURL, webContents: home } = setup()
     vi.mocked(experiments.getFlag).mockReturnValue(true)
@@ -507,6 +595,31 @@ describe('packaged Home startup', () => {
     expect(stage.mock.calls).toEqual([
       ['comfy.platform.workspace.' + outcome, { launch_id: expect.any(String) }]
     ])
+  })
+
+  it('falls back once when the loaded main frame loses connectivity', async () => {
+    const { entry, webContents, loadURL, close } = setup()
+    const stage = vi.spyOn(telemetry, 'stageStartupEvent').mockImplementation(() => {})
+    hostedWorkspace.registerHostedWorkspaceIpc(vi.fn())
+    hostedWorkspace.attachHostedWorkspace(entry)
+    await vi.waitFor(() => expect(loadURL).toHaveBeenCalled())
+    const ready = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.findLast(([name]) => name === HOSTED_WORKSPACE_CHANNELS.panelReady)?.[1]
+    ready?.({
+      sender: webContents,
+      senderFrame: webContents.mainFrame
+    } as unknown as Electron.IpcMainInvokeEvent)
+    const bounds = { x: 0, y: 0, width: 800, height: 600 }
+    webContents.emit('ipc-message', { senderFrame: {} }, 'pre-comfyui:offline')
+    expect(hostedWorkspace.layoutHostedWorkspace(entry, bounds)).toBe(true)
+    webContents.emit('ipc-message', { senderFrame: webContents.mainFrame }, 'pre-comfyui:offline')
+    webContents.emit('did-fail-load', {}, -106, '', '', true)
+    expect(hostedWorkspace.layoutHostedWorkspace(entry, bounds)).toBe(false)
+    expect(close).toHaveBeenCalledOnce()
+    expect(stage).toHaveBeenCalledExactlyOnceWith('comfy.platform.workspace.built_in_offline', {
+      launch_id: expect.any(String)
+    })
   })
 
   it('counts one bridge result per call and classifies refused frames without reporting URLs', async () => {

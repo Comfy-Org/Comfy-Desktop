@@ -189,6 +189,11 @@ test('the hosted workspace admits only its configured origin and reveals on read
     res.end(
       '<main>Workspace fixture</main>' +
         '<button id="list-builds">List local builds</button><output id="local-builds"></output>' +
+        '<button id="assets">Assets</button><output id="accepted"></output>' +
+        '<script>document.querySelector("#assets").onclick = async () => {' +
+        'const accepted = await window.comfyDesktopHost.showDesktop({page:"assets"});' +
+        'document.querySelector("#accepted").textContent = String(accepted);' +
+        '};</script>' +
         '<script>document.querySelector("#list-builds").onclick = async () => {' +
         'const builds = await window.comfyDesktopHost.builds.list();' +
         'document.querySelector("#local-builds").textContent = builds.map(({ name }) => name).join(", ");' +
@@ -213,10 +218,12 @@ test('the hosted workspace admits only its configured origin and reveals on read
       await expect.poll(() => visiblePanel(application, url)).toMatch(/^file:.*\/panel\.html/)
       expect(await native.evaluate('typeof window.comfyDesktopHost')).toBe('undefined')
       expect(await page.evaluate('Object.keys(window.comfyDesktopHost).sort()')).toEqual([
+        'account',
         'builds',
         'openBilling',
         'panelReady',
         'sessionToken',
+        'showDesktop',
         'version'
       ])
       expect(await page.evaluate('[typeof window.api, typeof require, typeof process]')).toEqual([
@@ -226,8 +233,12 @@ test('the hosted workspace admits only its configured origin and reveals on read
       ])
       expect(await page.evaluate('window.comfyDesktopHost.version()')).toMatch(/^\d+\.\d+\.\d+/)
       expect(await page.evaluate('window.comfyDesktopHost.builds.list()')).toEqual([
-        { id: 'local-build', name: 'Local build' }
+        { id: 'local-build', name: 'Local build', state: 'ready', workspaceId: undefined }
       ])
+
+      expect(await page.evaluate("window.comfyDesktopHost.showDesktop({page:'assets'})")).toBe(
+        false
+      )
 
       const partitionPath = await application.evaluate(
         ({ app, webContents, session }, contentsId) => {
@@ -255,6 +266,16 @@ test('the hosted workspace admits only its configured origin and reveals on read
       await expect.poll(() => visiblePanel(application, url)).toBe(url)
       expect(await page.click('#list-builds')).toBe(true)
       await expect.poll(() => page.textOf('#local-builds')).toBe('Local build')
+      expect(await page.click('#assets')).toBe(true)
+      await expect.poll(() => page.textOf('#accepted')).toMatch(/^(true|false)$/)
+      if ((await page.textOf('#accepted')) === 'false') {
+        expect(await visiblePanel(application, url)).toBe(url)
+        expect(await native.click('[data-testid="app-sidebar-assets"]')).toBe(true)
+      }
+      await native.waitForVisible('[data-testid="assets-view"]')
+      await expect.poll(() => visiblePanel(application, url)).toContain('panel.html')
+      expect(await native.click('[data-testid="app-sidebar-home"]')).toBe(true)
+      await expect.poll(() => visiblePanel(application, url)).toBe(url)
 
       await application.evaluate(({ webContents }) => {
         const panel = webContents
@@ -468,7 +489,7 @@ test('an unavailable hosted workspace leaves the native panel usable @macos @win
   }
 })
 
-test('losing the hosted network before reload returns to the native panel @macos @windows', async () => {
+test('losing the hosted network returns to the native panel without reloading @macos @windows', async () => {
   const allowed = await serve((_req, res) => {
     res.setHeader('content-type', 'text/html')
     res.setHeader('cache-control', 'no-store')
@@ -497,15 +518,6 @@ test('losing the hosted network before reload returns to the native panel @macos
           uploadThroughput: -1
         })
       }, id)
-      await expect.poll(() => page.evaluate('navigator.onLine')).toBe(false)
-      const loadError = await application.evaluate(({ webContents }, id) => {
-        const hosted = webContents.fromId(id)!
-        return new Promise<string>((resolve) => {
-          hosted.once('did-fail-load', (_event, _code, description) => resolve(description))
-          hosted.reloadIgnoringCache()
-        })
-      }, id)
-      expect(loadError).toBe('ERR_INTERNET_DISCONNECTED')
       await expect.poll(() => visiblePanel(application, url)).toMatch(/^file:.*\/panel\.html/)
       expect(await native.click('[data-testid="app-sidebar-assets"]')).toBe(true)
       await native.waitForVisible('[data-testid="assets-view"]')

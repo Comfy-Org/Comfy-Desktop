@@ -1591,6 +1591,20 @@ describe('CloudSession.switchWorkspace reauthorize', () => {
     })
   })
 
+  it('reports a pending transition until the destination workspace is active', async () => {
+    saveGrant(grantOn('w1'))
+    const session = new CloudSession()
+    const pending = deferred<Response>()
+    mintReply = () => pending.promise
+    const switching = session.switchWorkspace('w2')
+    await vi.waitFor(() => expect(mintRequests).toHaveLength(1))
+    expect(session.currentWorkspaceId()).toBe('w1')
+    expect(session.isAuthTransitionPending()).toBe(true)
+    pending.resolve(minted('w2'))
+    await expect(switching).resolves.toMatchObject({ workspaceId: 'w2', reached: true })
+    expect(session.isAuthTransitionPending()).toBe(false)
+  })
+
   it('a different account in the browser replaces the vault', async () => {
     saveGrant(grantOn('w1'))
     const held = new CloudSession()
