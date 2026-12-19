@@ -683,7 +683,18 @@ export function buildElectronApi(): ElectronApi {
       return () => ipcRenderer.removeListener('settings-changed', handler)
     },
     onDesktopHomeAction: (callback) => {
-      const handler = (_event: IpcRendererEvent, action: DesktopHomeAction) => callback(action)
+      const handler = async (
+        _event: IpcRendererEvent,
+        action: DesktopHomeAction,
+        reply: string
+      ) => {
+        try {
+          await callback(action)
+          ipcRenderer.send(reply, true)
+        } catch {
+          ipcRenderer.send(reply, false)
+        }
+      }
       ipcRenderer.on('comfy-panel:desktop-home-action', handler)
       ipcRenderer.send('comfy-panel:desktop-home-listening', true)
       return () => {

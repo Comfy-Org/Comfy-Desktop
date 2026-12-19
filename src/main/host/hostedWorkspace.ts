@@ -368,8 +368,25 @@ export function registerHostedWorkspaceIpc(
     const panel = entry.panelView?.webContents
     if (!panel || panel.isDestroyed() || panel.isLoadingMainFrame()) return false
     if (!listening.has(panel.mainFrame)) return false
-    panel.send('comfy-panel:desktop-home-action', action)
-    return true
+    const { ipc } = panel.mainFrame
+    const reply = 'comfy-panel:desktop-home-result:' + crypto.randomUUID()
+    return new Promise<boolean>((resolve) => {
+      const timeout = setTimeout(() => finish(false), 5000)
+      function finish(accepted: boolean) {
+        clearTimeout(timeout)
+        ipc.off(reply, receive)
+        resolve(accepted)
+      }
+      function receive(_event: Electron.IpcMainEvent, accepted: unknown) {
+        finish(accepted === true)
+      }
+      ipc.once(reply, receive)
+      try {
+        panel.send('comfy-panel:desktop-home-action', action, reply)
+      } catch {
+        finish(false)
+      }
+    })
   })
   ipcMain.handle(channels.version, (event) => {
     bridgeCaller(event)

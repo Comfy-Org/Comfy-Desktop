@@ -215,7 +215,7 @@ describe('packaged Home startup', () => {
 
   it('only forwards allowed actions from the visible Home to its own panel', async () => {
     const { entry, webContents, view } = setup()
-    const panel = Object.assign(makeWc(), { mainFrame: {} })
+    const panel = Object.assign(makeWc(), { mainFrame: { ipc: new EventEmitter() } })
     entry.panelView = { webContents: panel } as unknown as WebContentsView
     vi.mocked(experiments.getFlag).mockReturnValue(true)
     hostedWorkspace.registerHostedWorkspaceIpc(vi.fn())
@@ -246,6 +246,20 @@ describe('packaged Home startup', () => {
       senderFrame: panel.mainFrame
     } as unknown as Electron.IpcMainEvent
     subscribe?.(sender, true)
+    vi.useFakeTimers()
+    const ignored = show({ page: 'settings' })
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await ignored).toBe(false)
+    expect(panel.mainFrame.ipc.eventNames()).toEqual([])
+    vi.useRealTimers()
+    const reply = (accepted: boolean) => {
+      const channel = panel.sent.at(-1)?.args[1]
+      expect(typeof channel).toBe('string')
+      panel.mainFrame.ipc.emit(String(channel), {}, accepted)
+    }
+    const rejected = show({ page: 'settings' })
+    reply(false)
+    expect(await rejected).toBe(false)
     for (const page of [
       'assets',
       'search',
@@ -255,14 +269,18 @@ describe('packaged Home startup', () => {
       'sign-in',
       'sign-out'
     ]) {
-      expect(await show({ page, path: '/ignored' })).toBe(true)
+      const result = show({ page, path: '/ignored' })
+      reply(true)
+      expect(await result).toBe(true)
       expect(panel.sent.at(-1)).toEqual({
         channel: 'comfy-panel:desktop-home-action',
-        args: [{ page }]
+        args: [{ page }, expect.any(String)]
       })
     }
-    expect(await show({ page: 'template', id: 'example' })).toBe(true)
-    expect(panel.sent.at(-1)?.args).toEqual([{ page: 'template', id: 'example' }])
+    const template = show({ page: 'template', id: 'example' })
+    reply(true)
+    expect(await template).toBe(true)
+    expect(panel.sent.at(-1)?.args[0]).toEqual({ page: 'template', id: 'example' })
     subscribe?.(sender, false)
     expect(await show({ page: 'settings' })).toBe(false)
     hostedWorkspace.destroyHostedWorkspace(entry)
