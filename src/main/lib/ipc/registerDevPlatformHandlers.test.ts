@@ -891,12 +891,12 @@ describe('registerDevPlatformHandlers', () => {
       expect(mocks.modelLookups).not.toHaveBeenCalled()
     })
 
-    it('names an unsupported model and accepts the same review after excluding it', async () => {
+    it('keeps a filename with spaces when the user excludes an unsupported model', async () => {
       const panel = await reviewLocalBuild(1, 'local-1', [
-        { folder: 'vae', name: 'valid.pt', size: 3 },
-        { folder: 'loras', name: 'video/my model.pt', size: 7 }
+        { folder: 'vae', name: 'video/my model.pt', size: 3 },
+        { folder: 'loras', name: 'video/my..model.pt', size: 7 }
       ])
-      const name = 'loras/video/my model.pt'
+      const name = 'loras/video/my..model.pt'
       expect(panel.tryStart()).toEqual({ error: 'unsupported-model', name })
       expect(panel.list()).toEqual([])
       expect(mocks.modelLookups).not.toHaveBeenCalled()
