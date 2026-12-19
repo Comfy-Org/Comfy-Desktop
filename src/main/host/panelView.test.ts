@@ -141,6 +141,7 @@ describe('packaged Home startup', () => {
     const mainFrame = { origin: 'https://app.comfy.org', url: 'https://app.comfy.org/' }
     const webContents = Object.assign(new EventEmitter(), {
       mainFrame,
+      send: vi.fn(),
       loadFile: vi.fn().mockResolvedValue(undefined),
       loadURL,
       close,
@@ -259,6 +260,11 @@ describe('packaged Home startup', () => {
       expect(close).not.toHaveBeenCalled()
       subscribe?.(sender, false)
       expect(visible()).toBe(false)
+      installations.installationEvents.emit('changed')
+      expect(webContents.send).toHaveBeenCalledWith(HOSTED_WORKSPACE_CHANNELS.buildsChanged)
+      subscribe?.(sender, true)
+      expect(visible()).toBe(true)
+      subscribe?.(sender, false)
       vi.advanceTimersByTime(12000)
       expect(close).toHaveBeenCalledOnce()
     }

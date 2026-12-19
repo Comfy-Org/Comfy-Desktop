@@ -109,7 +109,7 @@ function loadHostedWorkspace(entry: ComfyWindowEntry, url: URL, state: HomeState
   entry.window.contentView.addChildView(view)
 
   const notify = () => {
-    if (workspace.ready && !view.webContents.isDestroyed())
+    if (workspace.pageReady && !view.webContents.isDestroyed())
       view.webContents.send(channels.buildsChanged)
   }
   const accountChanged = () => {

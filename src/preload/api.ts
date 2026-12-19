@@ -699,7 +699,9 @@ export function buildElectronApi(): ElectronApi {
       ipcRenderer.send('comfy-panel:desktop-home-listening', true)
       return () => {
         ipcRenderer.removeListener('comfy-panel:desktop-home-action', handler)
-        ipcRenderer.send('comfy-panel:desktop-home-listening', false)
+        if (ipcRenderer.listenerCount('comfy-panel:desktop-home-action') === 0) {
+          ipcRenderer.send('comfy-panel:desktop-home-listening', false)
+        }
       }
     },
     onShowHomePage: (callback) => {
