@@ -23,7 +23,7 @@ import {
 import type { ComfyWindowEntry } from './registry'
 
 const PARTITION = 'persist:pre-comfyui'
-const HOSTED_WORKSPACE_FLAG = 'desktop_hosted_workspace'
+const HOSTED_WORKSPACE_FLAG = 'desktop_hosted_workspace_v2'
 const READINESS_TIMEOUT_MS = 12_000
 const ERR_INTERNET_DISCONNECTED = -106
 const ERR_ABORTED = -3

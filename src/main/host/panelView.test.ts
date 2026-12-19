@@ -240,8 +240,26 @@ describe('packaged Home startup', () => {
     ])
   })
 
-  it('loads hosted Home when the first flag fetch enables it', async () => {
+  it.each(['cached', 'fresh'])(
+    'keeps bundled Home for a %s desktop_hosted_workspace rollout',
+    async (source) => {
+      const { entry, loadURL } = setup()
+      const rollout = (key: string) => (key === 'desktop_hosted_workspace' ? true : undefined)
+      vi.mocked(experiments.getFlag).mockImplementation((key) =>
+        source === 'cached' ? rollout(key) : undefined
+      )
+      vi.mocked(experiments.getFlagAsync).mockImplementation(async (key) => rollout(key))
+      hostedWorkspace.attachHostedWorkspace(entry)
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(loadURL).not.toHaveBeenCalled()
+    }
+  )
+
+  it('loads hosted Home when the first fetch enables the new rollout', async () => {
     const { entry, loadURL } = setup()
+    vi.mocked(experiments.getFlagAsync).mockImplementation(
+      async (key) => key === 'desktop_hosted_workspace_v2'
+    )
     hostedWorkspace.attachHostedWorkspace(entry)
     await vi.waitFor(() => expect(loadURL).toHaveBeenCalledWith('https://app.comfy.org/'))
     hostedWorkspace.destroyHostedWorkspace(entry)
