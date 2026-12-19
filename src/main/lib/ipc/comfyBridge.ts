@@ -31,6 +31,7 @@ export const COMFY_BRIDGE_CALLERS = {
   'desktop2-download-template-input-asset': installPage,
   'desktop2-open-terminal': installPage,
   'desktop2-open-terminal-popout': installPage,
+  'desktop2-get-local-mcp-tools': localInstallPage,
   'model-download-pause': installPageOrDesktop,
   'model-download-resume': installPageOrDesktop,
   'model-download-cancel': installPageOrDesktop,

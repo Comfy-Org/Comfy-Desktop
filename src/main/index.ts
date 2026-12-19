@@ -81,6 +81,7 @@ import { prefetchEnrolledAgents } from './lib/agentPrefetch'
 import { hasActiveTemplateDownloads } from './sources/standalone/templateDownloadTask'
 import { registerAssetDownloadHandlers } from './lib/ipc/registerAssetDownloadHandlers'
 import { registerDownloadHandlers } from './lib/ipc/registerDownloadHandlers'
+import { registerLocalMcpHandlers } from './lib/ipc/registerLocalMcpHandlers'
 import { registerTemplateInputAssetHandlers } from './lib/ipc/registerTemplateInputAssetHandlers'
 import { emitInstanceStartedTelemetry } from './lib/ipc/sessionStartTelemetry'
 import { emitStorageTelemetry } from './lib/ipc/storageTelemetry'
@@ -1747,6 +1748,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     registerPickerSettingsIpc({ quitForRelaunch: quitApp })
     initializeShellPreview()
     registerDownloadHandlers()
+    registerLocalMcpHandlers()
     registerAssetDownloadHandlers({ findInstallationIdForWindow })
     registerTemplateInputAssetHandlers({
       findInstallationIdForWindow,
