@@ -54,7 +54,9 @@ interface HostedWorkspace extends HomeState {
   view: WebContentsView
   origin: string
   ready: boolean
+  pageReady: boolean
   requiresHomeActions?: boolean
+  startDeadline: () => void
   dispose: () => void
   deadline?: NodeJS.Timeout
   navigation: number
@@ -112,6 +114,7 @@ function loadHostedWorkspace(entry: ComfyWindowEntry, url: URL, state: HomeState
   }
   const accountChanged = () => {
     if (view.webContents.isDestroyed()) return
+    workspace.pageReady = false
     workspace.ready = false
     entry.layoutViews()
     startDeadline()
@@ -129,6 +132,8 @@ function loadHostedWorkspace(entry: ComfyWindowEntry, url: URL, state: HomeState
     view,
     origin: url.origin,
     ready: false,
+    pageReady: false,
+    startDeadline,
     ...state,
     navigation: 0
   }
@@ -167,7 +172,9 @@ function loadHostedWorkspace(entry: ComfyWindowEntry, url: URL, state: HomeState
     workspace.navigation += 1
   })
   contents.on('did-navigate', () => {
+    workspace.requiresHomeActions = false
     if (workspace.ready) startDeadline()
+    workspace.pageReady = false
     workspace.ready = false
     entry.layoutViews()
   })
@@ -316,11 +323,28 @@ export function registerHostedWorkspaceIpc(
   openBuild: (id: string, windowKey: number) => Promise<void>
 ): void {
   const listening = new WeakSet<Electron.WebFrameMain>()
+  function syncReadiness(entry: ComfyWindowEntry, workspace: HostedWorkspace) {
+    const panel = entry.panelView?.webContents
+    const ready =
+      workspace.pageReady &&
+      (!workspace.requiresHomeActions ||
+        (!!panel && !panel.isDestroyed() && listening.has(panel.mainFrame)))
+    if (workspace.ready === ready) return
+    workspace.ready = ready
+    if (ready) clearTimeout(workspace.deadline)
+    else workspace.startDeadline()
+    entry.layoutViews()
+    if (ready && entry.window.isFocused() && workspace.view.getVisible())
+      workspace.view.webContents.focus()
+  }
   ipcMain.on('comfy-panel:desktop-home-listening', (event, enabled: unknown) => {
     const frame = event.senderFrame
     if (!frame || frame !== event.sender.mainFrame) return
     if (enabled === true) listening.add(frame)
     else listening.delete(frame)
+    for (const [entry, workspace] of workspaces) {
+      if (entry.panelView?.webContents === event.sender) syncReadiness(entry, workspace)
+    }
   })
   ipcMain.handle(channels.sessionToken, async (event): Promise<string | null> => {
     const { workspace } = bridgeCaller(event)
@@ -348,8 +372,9 @@ export function registerHostedWorkspaceIpc(
     return result.customToken
   })
   ipcMain.handle(channels.account, (event) => {
-    const { workspace } = bridgeCaller(event)
+    const { entry, workspace } = bridgeCaller(event)
     workspace.requiresHomeActions = true
+    syncReadiness(entry, workspace)
     const { signedIn, workspaceId } = getCloudSession().status()
     return { signedIn, workspaceId }
   })
@@ -357,6 +382,9 @@ export function registerHostedWorkspaceIpc(
     const { entry, workspace } = bridgeCaller(event)
     const action = desktopAction(input)
     if (!action || !workspace.ready || !workspace.view.getVisible()) return false
+    workspace.requiresHomeActions = true
+    syncReadiness(entry, workspace)
+    if (!workspace.ready) return false
     const navigation = workspace.navigation
     if (action.page === 'build' || action.page === 'stop') {
       const build = await getInstallation(action.id)
@@ -421,14 +449,7 @@ export function registerHostedWorkspaceIpc(
   })
   ipcMain.handle(channels.panelReady, (event) => {
     const { entry, workspace } = bridgeCaller(event)
-    if (workspace.ready) return
-    if (workspace.requiresHomeActions) {
-      const panel = entry.panelView?.webContents
-      if (!panel || panel.isDestroyed() || !listening.has(panel.mainFrame)) return
-    }
-    clearTimeout(workspace.deadline)
-    workspace.ready = true
-    entry.layoutViews()
-    if (entry.window.isFocused() && workspace.view.getVisible()) event.sender.focus()
+    workspace.pageReady = true
+    syncReadiness(entry, workspace)
   })
 }

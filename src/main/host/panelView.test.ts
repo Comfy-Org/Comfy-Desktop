@@ -213,6 +213,57 @@ describe('packaged Home startup', () => {
     hostedWorkspace.destroyHostedWorkspace(entry)
   })
 
+  it.each(['account first', 'ready first', 'action first'])(
+    'waits for the native panel and reveals Home on subscription with %s',
+    async (order) => {
+      vi.useFakeTimers()
+      const { entry, webContents, close, view } = setup()
+      const panel = Object.assign(makeWc(), { mainFrame: {} })
+      entry.panelView = { webContents: panel } as unknown as WebContentsView
+      vi.mocked(experiments.getFlag).mockReturnValue(true)
+      hostedWorkspace.registerHostedWorkspaceIpc(vi.fn())
+      hostedWorkspace.attachHostedWorkspace(entry)
+      const event = { sender: webContents, senderFrame: webContents.mainFrame }
+      const invoke = (channel: string, input?: unknown) =>
+        vi
+          .mocked(ipcMain.handle)
+          .mock.calls.findLast(([name]) => name === channel)?.[1](
+            event as unknown as Electron.IpcMainInvokeEvent,
+            input
+          )
+      const visible = () =>
+        hostedWorkspace.layoutHostedWorkspace(entry, {
+          x: 0,
+          y: 0,
+          width: 800,
+          height: 600
+        })
+      if (order === 'account first') await invoke(HOSTED_WORKSPACE_CHANNELS.account)
+      await invoke(HOSTED_WORKSPACE_CHANNELS.panelReady)
+      if (order === 'ready first') await invoke(HOSTED_WORKSPACE_CHANNELS.account)
+      if (order === 'action first') {
+        vi.spyOn(view, 'getVisible').mockReturnValue(true)
+        expect(await invoke(HOSTED_WORKSPACE_CHANNELS.action, { page: 'assets' })).toBe(false)
+      }
+      expect(visible()).toBe(false)
+      const subscribe = vi
+        .mocked(ipcMain.on)
+        .mock.calls.findLast(([channel]) => channel === 'comfy-panel:desktop-home-listening')?.[1]
+      const sender = {
+        sender: panel,
+        senderFrame: panel.mainFrame
+      } as unknown as Electron.IpcMainEvent
+      subscribe?.(sender, true)
+      expect(visible()).toBe(true)
+      vi.advanceTimersByTime(12000)
+      expect(close).not.toHaveBeenCalled()
+      subscribe?.(sender, false)
+      expect(visible()).toBe(false)
+      vi.advanceTimersByTime(12000)
+      expect(close).toHaveBeenCalledOnce()
+    }
+  )
+
   it('only forwards allowed actions from the visible Home to its own panel', async () => {
     const { entry, webContents, view } = setup()
     const panel = Object.assign(makeWc(), { mainFrame: { ipc: new EventEmitter() } })
