@@ -2,7 +2,7 @@ import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEven
 import { app, ipcMain, session } from 'electron'
 import type { IpcMainInvokeEvent, Rectangle, WebContentsView } from 'electron'
 import path from 'path'
-import { list as listInstallations } from '../installations'
+import { get as getInstallation, list as listInstallations } from '../installations'
 import { requestWebSessionToken } from '../auth/cloudViewSession/client'
 import { keepsTokensInOsKeychain } from '../auth/cloudViewSession/storageStrength'
 import { holdsWebSessionScope, isCurrentWebSessionToken } from '../cloud/claims'
@@ -241,7 +241,9 @@ export async function resetHostedWorkspaceCache(): Promise<void> {
   }
 }
 
-export function registerHostedWorkspaceIpc(): void {
+export function registerHostedWorkspaceIpc(
+  openBuild: (id: string, windowKey: number) => Promise<void>
+): void {
   ipcMain.handle(channels.sessionToken, async (event): Promise<string | null> => {
     const { workspace } = bridgeCaller(event)
     if (
@@ -280,6 +282,23 @@ export function registerHostedWorkspaceIpc(): void {
     return builds
       .filter(({ sourceId }) => localSourceIds.has(sourceId))
       .map(({ id, name }) => ({ id, name }))
+  })
+  ipcMain.handle(channels.openBuild, async (event, id: unknown): Promise<boolean> => {
+    const { entry, workspace } = bridgeCaller(event)
+    if (typeof id !== 'string' || !id || !workspace.ready || !workspace.view.getVisible())
+      return false
+    const navigation = workspace.navigation
+    const build = await getInstallation(id)
+    requireHostedSender(event)
+    if (
+      !build ||
+      !localSourceIds.has(build.sourceId) ||
+      navigation !== workspace.navigation ||
+      !workspace.view.getVisible()
+    )
+      return false
+    await openBuild(id, entry.windowKey)
+    return true
   })
   ipcMain.handle(channels.panelReady, (event) => {
     const { entry, workspace } = bridgeCaller(event)

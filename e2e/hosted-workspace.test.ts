@@ -10,7 +10,7 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication } from '@playwright/test'
 import { WebContentsPage, waitForWebContents } from './support/cdpPages'
-import { getShellOpenExternalCalls } from './support/devHooks'
+import { getIpcInvocations, getShellOpenExternalCalls } from './support/devHooks'
 import { buildTestLaunch, launchLauncherApp } from './support/electronHarness'
 import { evalWithRetry } from './support/evalRetry'
 
@@ -131,6 +131,33 @@ test('Home stays bundled and makes no Workspace request when disabled @macos @wi
       await native.waitForVisible('[data-testid="home-view"]')
       expect(await visiblePanel(application, url)).toContain('panel.html')
       expect(requests).toBe(0)
+    } finally {
+      await cleanup()
+    }
+  } finally {
+    await server.close()
+  }
+})
+
+test('hosted Home opens a local build through the Desktop picker @macos @windows', async () => {
+  const server = await serve((_req, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end(`<button id="open">Open local build</button>
+      <script>
+        document.querySelector('#open').onclick = () => window.comfyDesktopHost.builds.open('local-build')
+        window.comfyDesktopHost.panelReady()
+      </script>`)
+  })
+  const url = server.origin + '/'
+  try {
+    const { application, cleanup } = await launchHostedWorkspace(url)
+    try {
+      const page = new WebContentsPage(application, url)
+      await expect.poll(() => visiblePanel(application, url)).toBe(url)
+      expect(await page.click('#open')).toBe(true)
+      await expect
+        .poll(() => getIpcInvocations(application, 'open-build'))
+        .toEqual([{ installationId: 'local-build', route: 'start-from' }])
     } finally {
       await cleanup()
     }
