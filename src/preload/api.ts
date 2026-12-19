@@ -229,7 +229,7 @@ export function buildElectronApi(): ElectronApi {
       ipcRenderer.on('apps:feedback-asked', handler)
       return () => ipcRenderer.removeListener('apps:feedback-asked', handler)
     },
-    sendAppFeedback: (feedback) => ipcRenderer.invoke('apps:send-feedback', feedback),
+    sendAppFeedback: (appId, feedback) => ipcRenderer.invoke('apps:send-feedback', appId, feedback),
     getBuildStorageSnapshot: () => ipcRenderer.invoke('comfy-window:build-storage-snapshot'),
     openGlobalSettings: (tab, opts) =>
       ipcRenderer.send(

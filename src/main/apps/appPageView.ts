@@ -1048,17 +1048,22 @@ export function askAppFeedback(contents: WebContents, sentFrom: LoadedAppPage): 
   return false
 }
 
-export function feedbackAskedIn(panel: WebContents): LoadedAppPage | null {
+function feedbackHostOf(panel: WebContents): HostedPage | null {
   const host = hostOf(panel)
-  const hosted = host && hostedFor(host)
-  const asked = hosted?.feedback
-  return hosted && asked && isStillLoaded(hosted, asked) ? asked : null
+  return host && hostedFor(host)
 }
 
-export function forgetFeedbackAsked(panel: WebContents, page: LoadedAppPage): void {
-  const host = hostOf(panel)
-  const hosted = host && hostedFor(host)
-  if (hosted?.feedback === page) hosted.feedback = null
+export function takeFeedbackAsked(panel: WebContents, appId: string): LoadedAppPage | null {
+  const hosted = feedbackHostOf(panel)
+  const asked = hosted?.feedback
+  if (!hosted || !asked || !isStillLoaded(hosted, asked) || asked.appId !== appId) return null
+  hosted.feedback = null
+  return asked
+}
+
+export function restoreFeedbackAsked(panel: WebContents, page: LoadedAppPage): void {
+  const hosted = feedbackHostOf(panel)
+  if (hosted && hosted.feedback === null && isStillLoaded(hosted, page)) hosted.feedback = page
 }
 
 export function _resetForTest(): void {

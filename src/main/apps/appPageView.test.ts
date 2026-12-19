@@ -143,8 +143,8 @@ import {
   closeDraftPages,
   closeStaffPagesOfOtherAccounts,
   askAppFeedback,
-  feedbackAskedIn,
-  forgetFeedbackAsked,
+  restoreFeedbackAsked,
+  takeFeedbackAsked,
   hideAppPage,
   loadedAppPage,
   noteAppPageRunning,
@@ -2270,7 +2270,7 @@ describe('feedback an app page asks for', () => {
 
     expect(askedFromPage()).toBe(false)
     expect(sentToPanel(APP_FEEDBACK_ASKED_CHANNEL)).toEqual([])
-    expect(feedbackAskedIn(panelContents())).toBeNull()
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)).toBeNull()
   })
 
   it('asks nothing from a page that was replaced while Desktop checked it', () => {
@@ -2278,7 +2278,7 @@ describe('feedback an app page asks for', () => {
     finishLoading()
 
     expect(askAppFeedback(pageContents(), sentFrom)).toBe(false)
-    expect(feedbackAskedIn(panelContents())).toBeNull()
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)).toBeNull()
   })
 
   it('asks nothing for contents Desktop does not host', () => {
@@ -2287,36 +2287,63 @@ describe('feedback an app page asks for', () => {
     expect(askAppFeedback(other, { appId: CUTOUT, document: 1 })).toBe(false)
   })
 
-  it('remembers the app the form is for while the form covers the page', () => {
-    expect(feedbackAskedIn(panelContents())).toBeNull()
+  it('hands the ask over once, while the form covers the page', () => {
     askedFromPage()
-
     hideAppPage(panelContents())
 
-    expect(feedbackAskedIn(panelContents())?.appId).toBe(CUTOUT)
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)?.appId).toBe(CUTOUT)
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)).toBeNull()
   })
 
-  it('names no app to the panel of another window', () => {
+  it('hands nothing over for an app other than the one that asked', () => {
     askedFromPage()
 
-    expect(feedbackAskedIn(new FakeContents() as unknown as WebContents)).toBeNull()
+    expect(takeFeedbackAsked(panelContents(), UPSCALE)).toBeNull()
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)?.appId).toBe(CUTOUT)
   })
 
-  it('forgets the app once the page that asked is replaced', () => {
+  it('hands nothing over to the panel of another window', () => {
+    askedFromPage()
+
+    expect(takeFeedbackAsked(new FakeContents() as unknown as WebContents, CUTOUT)).toBeNull()
+  })
+
+  it('forgets the ask once the page that asked is replaced', () => {
     askedFromPage()
 
     finishLoading()
 
-    expect(feedbackAskedIn(panelContents())).toBeNull()
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)).toBeNull()
   })
 
-  it('forgets the app once its feedback is sent, so one ask sends once', () => {
+  it('puts a taken ask back when sending it failed, so the person can try again', () => {
     askedFromPage()
-    const asked = feedbackAskedIn(panelContents())!
+    const taken = takeFeedbackAsked(panelContents(), CUTOUT)!
 
-    forgetFeedbackAsked(panelContents(), asked)
+    restoreFeedbackAsked(panelContents(), taken)
 
-    expect(feedbackAskedIn(panelContents())).toBeNull()
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)).toBe(taken)
+  })
+
+  it('keeps a newer ask in place of a failed older one', () => {
+    askedFromPage()
+    const older = takeFeedbackAsked(panelContents(), CUTOUT)!
+    finishLoading()
+    askedFromPage()
+
+    restoreFeedbackAsked(panelContents(), older)
+
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)).not.toBe(older)
+  })
+
+  it('puts nothing back for a page that was replaced while sending', () => {
+    askedFromPage()
+    const taken = takeFeedbackAsked(panelContents(), CUTOUT)!
+    finishLoading()
+
+    restoreFeedbackAsked(panelContents(), taken)
+
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)).toBeNull()
   })
 })
 

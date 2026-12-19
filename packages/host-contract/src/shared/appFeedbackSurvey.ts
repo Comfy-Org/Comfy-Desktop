@@ -3,6 +3,12 @@ import type { AppFeedbackTopic } from '../types/ipc'
 export const APP_FEEDBACK_SURVEY_ID = 'pending-app-feedback-survey'
 export const APP_FEEDBACK_MAX_LENGTH = 500
 
+const PENDING_SURVEY_PREFIX = 'pending-'
+
+export function isAppFeedbackSurveyReady(surveyId: string = APP_FEEDBACK_SURVEY_ID): boolean {
+  return surveyId.length > 0 && !surveyId.startsWith(PENDING_SURVEY_PREFIX)
+}
+
 const TOPIC_QUESTION_ID = 'pending-app-feedback-topic-question'
 const DETAILS_QUESTION_ID = 'pending-app-feedback-details-question'
 

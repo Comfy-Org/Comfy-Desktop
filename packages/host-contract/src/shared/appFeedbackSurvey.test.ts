@@ -5,7 +5,8 @@ import {
   APP_FEEDBACK_MAX_LENGTH,
   APP_FEEDBACK_SURVEY_ID,
   APP_FEEDBACK_TOPIC_CHOICES,
-  appFeedbackSurveyProperties
+  appFeedbackSurveyProperties,
+  isAppFeedbackSurveyReady
 } from './appFeedbackSurvey'
 
 const TOPIC = '$survey_response_pending-app-feedback-topic-question'
@@ -63,5 +64,17 @@ describe('appFeedbackSurveyProperties', () => {
 
   it('sends nothing without an app', () => {
     expect(appFeedbackSurveyProperties(FEEDBACK, '', 's')).toBeNull()
+  })
+})
+
+describe('isAppFeedbackSurveyReady', () => {
+  it('stays off while the survey ID is a placeholder', () => {
+    expect(APP_FEEDBACK_SURVEY_ID.startsWith('pending-')).toBe(isAppFeedbackSurveyReady() === false)
+    expect(isAppFeedbackSurveyReady('pending-app-feedback-survey')).toBe(false)
+    expect(isAppFeedbackSurveyReady('')).toBe(false)
+  })
+
+  it('turns on for a real PostHog survey ID', () => {
+    expect(isAppFeedbackSurveyReady('01a2343d-1c38-0000-a548-a72573a062c2')).toBe(true)
   })
 })

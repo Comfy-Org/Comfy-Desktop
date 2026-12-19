@@ -1706,7 +1706,7 @@ export interface ElectronApi {
   sendAppOutputAction(action: AppOutputAction): void
   sendAppRequest(request: AppRequest | string): Promise<boolean>
   onAppFeedbackAsked?(callback: (appId: string) => void): () => void
-  sendAppFeedback?(feedback: AppFeedback): Promise<boolean>
+  sendAppFeedback?(appId: string, feedback: AppFeedback): Promise<boolean>
   getBuildStorageSnapshot(): Promise<BuildStorageSnapshot>
   openGlobalSettings(
     tab?: 'general' | 'updates' | 'storage' | 'advanced' | 'logs',

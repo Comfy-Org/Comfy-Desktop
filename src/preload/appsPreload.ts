@@ -14,6 +14,7 @@ import type {
   ComfyDesktopLocalEvent,
   ComfyDesktopOutputAction
 } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import { isAppFeedbackSurveyReady } from '@comfyorg/desktop-host-contract/src/shared/appFeedbackSurvey'
 import { createRunReporter } from './appRunWatcher'
 
 const auth: Required<ComfyDesktopHostedAuthBridge> = {
@@ -100,7 +101,7 @@ const feedback: ComfyDesktopHostedFeedbackBridge = {
   open: () => ipcRenderer.invoke('apps-feedback:open')
 }
 
-contextBridge.exposeInMainWorld('comfyDesktopFeedback', feedback)
+if (isAppFeedbackSurveyReady()) contextBridge.exposeInMainWorld('comfyDesktopFeedback', feedback)
 
 const runReporter = createRunReporter(
   document,
