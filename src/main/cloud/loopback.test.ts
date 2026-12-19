@@ -39,8 +39,9 @@ describe('loopback listener', () => {
     expect(invalid.body).toContain('<html lang="zh">')
     expect(invalid.body).toContain('登录响应无效')
     const success = await get(`${listener.redirectUri}?state=st&code=real`)
-    expect(success.body).toContain('授权完成')
-    expect(success.body).toContain('此页面由 Comfy Desktop 在本机提供。')
+    expect(success.body).toContain('<html lang="zh">')
+    expect(success.body).toContain('返回 Comfy Desktop')
+    expect(success.body).toContain('已授权。你可以关闭此标签页。')
     expect(await listener.waitForCode()).toEqual({ code: 'real' })
 
     listener = await startLoopbackListener({ expectedState: 'st', timeoutMs: 5000 })
@@ -55,11 +56,13 @@ describe('loopback listener', () => {
     const codeP = listener.waitForCode()
     const response = await get(`${listener.redirectUri}?state=st&code=the-code`)
     expect(response).toMatchObject({ status: 200, contentType: 'text/html; charset=utf-8' })
-    expect(response.body).toContain('Authorization complete')
-    expect(response.body).toContain('You can close this window and return to Comfy Desktop.')
-    expect(response.body).toContain('This page is served locally by Comfy Desktop.')
+    expect(response.body).toContain('<html lang="en">')
+    expect(response.body).toContain('Return to Comfy Desktop')
+    expect(response.body).toContain('Access granted. You can close this tab.')
+    expect(response.body).not.toContain('<script')
     expect(response.body).toContain('<style>')
     expect(await codeP).toEqual({ code: 'the-code' })
+    await expect(get(listener.redirectUri)).rejects.toThrow()
   })
 
   it('ignores a wrong-state callback (400) and keeps listening (not aborted)', async () => {

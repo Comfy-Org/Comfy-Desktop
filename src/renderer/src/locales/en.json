@@ -145,10 +145,10 @@
     "stay": "Stay"
   },
   "browserSignIn": {
-    "complete": "Authorization complete",
+    "complete": "Return to Comfy Desktop",
     "invalid": "Invalid sign-in response",
     "unsuccessful": "Sign-in unsuccessful",
-    "completeHint": "You can close this window and return to Comfy Desktop.",
+    "completeHint": "Access granted. You can close this tab.",
     "invalidHint": "This sign-in response was not recognized. Return to Comfy Desktop and try again.",
     "unsuccessfulHint": "Return to Comfy Desktop and try signing in again. You can close this window.",
     "localNote": "This page is served locally by Comfy Desktop.",

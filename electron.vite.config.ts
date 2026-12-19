@@ -8,6 +8,7 @@ import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import { desktopFont } from './scripts/desktop-font.mjs'
 import tailwindcss from '@tailwindcss/vite'
+import { authorizationPages } from './scripts/authorizationPages.mjs'
 import {
   stagingCloudPreviewOrigin,
   stagingPreviewPlatformApiOrigin,
@@ -76,6 +77,7 @@ process.env.VITE_DATADOG_RUM_SERVICE = resolveDatadogService(process.env)
 
 const config = defineConfig({
   main: {
+    plugins: [tailwindcss(), authorizationPages()],
     build: {
       externalizeDeps: { exclude: [HOST_CONTRACT] },
       sourcemap: 'hidden',
@@ -163,7 +165,7 @@ export default defineConfig(({ command, mode }) => {
     preload: { ...config.preload, define: sharing },
     main: {
       ...config.main,
-      plugins: [tailwindcss(), datadogEnabled && datadogVitePlugin()],
+      plugins: [...(config.main?.plugins ?? []), datadogEnabled && datadogVitePlugin()],
       define: {
         __DESKTOP_DATADOG__: JSON.stringify(
           datadogEnabled
