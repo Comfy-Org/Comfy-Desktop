@@ -411,6 +411,11 @@ export class CloudSession {
     return grant.accessToken === this.rejectedAccessToken
   }
 
+  isCurrentGrant(accessToken: string): boolean {
+    const grant = loadGrant()
+    return grant?.accessToken === accessToken && !this.isRejected(grant)
+  }
+
   async getGrantAccessToken(): Promise<string | null> {
     const grant = loadGrant()
     if (!grant || this.isRejected(grant)) return null

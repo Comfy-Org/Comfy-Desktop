@@ -14,6 +14,7 @@ import { getCloudSession, rejectAccessToken } from '../devplatform/session'
 import sources from '../sources'
 import { emit, launchId, stageStartupEvent } from '../lib/telemetry'
 import { getFlag, getFlagAsync } from '../lib/experiments'
+import { getViewWorkspaceGrants } from '../lib/viewWorkspaceGrants'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
 import { HOSTED_WORKSPACE_CHANNELS as channels } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
@@ -283,15 +284,22 @@ export function registerHostedWorkspaceIpc(): void {
       !workspaceId.trim()
     )
       return false
+    const grants = getViewWorkspaceGrants()
+    if (!grants.mayHold(event.sender, workspaceId)) return false
     const caller = await hostedGrant(event, workspace)
     if (!caller) return false
+    const authorized = (): boolean =>
+      caller.current() &&
+      getCloudSession().isCurrentGrant(caller.grant) &&
+      grants.mayHold(event.sender, workspaceId)
+    if (!authorized()) return false
     const result = await issueBillingHandoff(caller.grant, {
       workspaceId,
       receiver: 'platform',
       clientVersion: app.getVersion()
     })
     if (result.status === 'sign_in_again') rejectAccessToken(caller.grant)
-    if (result.status !== 'issued' || !caller.current()) return false
+    if (result.status !== 'issued' || !authorized()) return false
     const url = URL.parse(result.entryUrl)
     if (
       !url ||

@@ -3541,7 +3541,9 @@ describe('CloudSession ends a grant Cloud refuses to refresh', () => {
     const onSignedOut = vi.fn()
     const login = session.login()
 
+    expect(session.isCurrentGrant(grant.accessToken)).toBe(true)
     session.asTokenProvider(onSignedOut).onUnauthorized?.(grant.accessToken)
+    expect(session.isCurrentGrant(grant.accessToken)).toBe(false)
 
     expect(session.isSignedIn()).toBe(true)
     await expect(session.getAccessToken()).resolves.toBeNull()

@@ -23,6 +23,7 @@ vi.mock('electron', () => ({
 }))
 
 import { HOSTED_WORKSPACE_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
+import { getViewWorkspaceGrants } from '../lib/viewWorkspaceGrants'
 import * as billing from '../cloud/billingHandoff'
 import * as external from '../lib/openExternal'
 import * as storage from '../auth/cloudViewSession/storageStrength'
@@ -184,7 +185,9 @@ describe('packaged Home startup', () => {
       .mock.calls.find(([name]) => name === 'pre-comfyui:open-billing')?.[1]
     if (!open) throw new Error('Missing hosted billing handler')
     vi.spyOn(storage, 'keepsTokensInOsKeychain').mockReturnValue(true)
+    const mayHold = vi.spyOn(getViewWorkspaceGrants(), 'mayHold').mockReturnValue(true)
     const cloud = cloudSession.getCloudSession()
+    vi.spyOn(cloud, 'isCurrentGrant').mockReturnValue(true)
     vi.spyOn(cloud, 'getGrantAccessToken').mockResolvedValue('grant')
     const issue = vi.spyOn(billing, 'issueBillingHandoff').mockResolvedValue({
       status: 'issued',
@@ -200,7 +203,7 @@ describe('packaged Home startup', () => {
         page,
         'ws1'
       )
-    return { invoke, launch, issue, webContents, cloud }
+    return { invoke, launch, issue, webContents, cloud, mayHold }
   }
 
   it.each(['billing', 'plans'])(
@@ -305,6 +308,31 @@ describe('packaged Home startup', () => {
     })
     await expect(invoke('billing')).resolves.toBe(false)
     expect(reject).toHaveBeenCalledExactlyOnceWith('grant')
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('requires workspace approval before issuing and opening a billing handoff', async () => {
+    const { invoke, issue, launch, mayHold, webContents } = billingSetup()
+    mayHold.mockReturnValueOnce(false)
+    await expect(invoke('plans')).resolves.toBe(false)
+    expect(mayHold).toHaveBeenCalledWith(webContents, 'ws1')
+    expect(issue).not.toHaveBeenCalled()
+    issue.mockImplementationOnce(async () => {
+      mayHold.mockReturnValue(false)
+      return { status: 'issued', entryUrl: 'https://platform.comfy.org/billing/handoff#token=once' }
+    })
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(issue).toHaveBeenCalledOnce()
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('drops a handoff if another request has invalidated its grant', async () => {
+    const { invoke, issue, cloud, launch } = billingSetup()
+    issue.mockImplementationOnce(async () => {
+      vi.mocked(cloud.isCurrentGrant).mockReturnValue(false)
+      return { status: 'issued', entryUrl: 'https://platform.comfy.org/billing/handoff#token=once' }
+    })
+    await expect(invoke('billing')).resolves.toBe(false)
     expect(launch).not.toHaveBeenCalled()
   })
 
