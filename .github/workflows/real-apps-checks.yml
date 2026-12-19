@@ -1,0 +1,63 @@
+name: Real apps checks
+
+on:
+  pull_request:
+    paths:
+      - 'e2e/real-*.test.ts'
+      - 'e2e/support/real*.ts'
+      - 'e2e/support/spendCap*.ts'
+      - 'playwright.config.ts'
+      - 'src/main/cloud/creditBalance*.ts'
+      - 'src/main/lib/ipc/registerCreditBalanceHandlers*.ts'
+      - 'src/main/lib/ipc/registerAppsTelemetryHandlers*.ts'
+      - '.github/workflows/real-apps*.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-apps-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Real apps checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Unit tests for the spend cap, the run summary and the balance refresh
+        run: >-
+          pnpm exec vitest run --project node
+          e2e/support/spendCap.test.ts
+          e2e/support/realSummary.test.ts
+          src/main/cloud/creditBalance.test.ts
+          src/main/lib/ipc/registerCreditBalanceHandlers.test.ts
+          src/main/lib/ipc/registerAppsTelemetryHandlers.test.ts
+
+      - name: Typecheck the E2E tests
+        run: pnpm run typecheck:e2e
+
+      - name: List what each real-apps tier would run
+        shell: bash
+        run: |
+          set -euo pipefail
+          for project in real-apps-free real-apps-free-titled real-apps-paid real-apps-session real-apps-report; do
+            count=$(pnpm exec playwright test --list --project="$project" | grep -c '›' || true)
+            echo "$project: $count tests" | tee -a "$GITHUB_STEP_SUMMARY"
+          done

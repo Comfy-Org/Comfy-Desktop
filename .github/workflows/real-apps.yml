@@ -1,0 +1,178 @@
+name: Real apps
+
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: free spends nothing; paid runs the chosen runs on Comfy Cloud under the spend cap
+        type: choice
+        options: [free, paid]
+        default: free
+      runs:
+        description: 'Paid runs as APP:run pairs, for example "RB:birefnet HDR:picture P2I:smoke"'
+        type: string
+        default: 'RB:birefnet HDR:picture'
+      spend_cap_cents:
+        description: Stop starting paid runs once this many cents are spent (1 to 300)
+        type: number
+        default: 50
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-apps-cloud-session
+  cancel-in-progress: false
+
+jobs:
+  approve-paid:
+    name: Approve paid runs
+    if: github.event_name == 'workflow_dispatch' && inputs.tier == 'paid'
+    runs-on: ubuntu-latest
+    environment: real-apps-paid
+    steps:
+      - name: Check the spend cap
+        env:
+          CAP: ${{ inputs.spend_cap_cents }}
+          RUNS: ${{ inputs.runs }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$CAP" =~ ^[0-9]+$ ]] && (( CAP >= 1 && CAP <= 300 )) || {
+            echo "::error::spend_cap_cents must be a whole number from 1 to 300, not $CAP"
+            exit 1
+          }
+          for pair in $RUNS; do
+            [[ "$pair" =~ ^(RB|HDR|EP|EV|PA|CS|PS|VG|P2I):[a-z0-9-]+$ ]] || {
+              echo "::error::not an APP:run pair: $pair"
+              exit 1
+            }
+          done
+          echo "Approved: $RUNS under a cap of $CAP cents" >> "$GITHUB_STEP_SUMMARY"
+
+  real-apps:
+    name: Real apps (${{ github.event_name == 'workflow_dispatch' && inputs.tier || 'free' }})
+    needs: approve-paid
+    if: >-
+      !cancelled() && (github.event_name == 'schedule' || inputs.tier == 'free' || needs.approve-paid.result == 'success')
+    runs-on: windows-latest
+    environment: real-apps
+    timeout-minutes: 180
+    env:
+      TIER: ${{ github.event_name == 'workflow_dispatch' && inputs.tier || 'free' }}
+      REAL_APPS_REQUIRE_SIGN_IN: '1'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Bundle app
+        run: pnpm exec electron-vite build
+
+      - name: Keep the test profile and the ledger outside the checkout
+        shell: bash
+        run: |
+          echo "REAL_APPS_PROFILE_DIR=$RUNNER_TEMP/real-apps-profile" >> "$GITHUB_ENV"
+          echo "REAL_APPS_SPEND_LEDGER=$RUNNER_TEMP/spend-ledger.json" >> "$GITHUB_ENV"
+          echo "REAL_APPS_ROTATED_TOKEN_FILE=$RUNNER_TEMP/rotated-sign-in" >> "$GITHUB_ENV"
+
+      - name: Sign the test profile in with the CI account
+        env:
+          REAL_APPS_CLOUD_REFRESH_TOKEN: ${{ secrets.REAL_APPS_CLOUD_REFRESH_TOKEN }}
+        run: pnpm exec playwright test --project=real-apps-session -g "seed the Comfy Cloud sign-in"
+
+      - name: Free tier, nothing reaches Comfy Cloud as a run
+        if: env.TIER == 'free'
+        env:
+          REAL_APPS_TIER: free
+        run: pnpm run test:e2e:real-apps:free
+
+      - name: Pick the paid runs
+        if: env.TIER == 'paid'
+        env:
+          RUNS: ${{ inputs.runs }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          declare -A files=(
+            [RB]=e2e/real-rb.test.ts [HDR]=e2e/real-hdr.test.ts [EP]=e2e/real-ep.test.ts
+            [EV]=e2e/real-ev-pa.test.ts [PA]=e2e/real-ev-pa.test.ts [CS]=e2e/real-swap.test.ts
+            [PS]=e2e/real-swap.test.ts [VG]=e2e/real-vg-runs.test.ts
+          )
+          declare -A runs=()
+          picked=()
+          for pair in $RUNS; do
+            [[ "$pair" =~ ^(RB|HDR|EP|EV|PA|CS|PS|VG|P2I):[a-z0-9-]+$ ]] || { echo "::error::bad pair $pair"; exit 1; }
+            app=${pair%%:*}
+            run=${pair#*:}
+            if [[ "$app" == P2I ]]; then
+              picked+=("e2e/real-p2i-$run.test.ts")
+              continue
+            fi
+            runs[$app]="${runs[$app]:+${runs[$app]},}$run"
+            picked+=("${files[$app]}")
+          done
+          for app in "${!runs[@]}"; do
+            echo "${app}_PAID=1" >> "$GITHUB_ENV"
+            echo "${app}_RUNS=${runs[$app]}" >> "$GITHUB_ENV"
+          done
+          echo "REAL_APPS_FILES=$(printf '%s\n' "${picked[@]}" | sort -u | tr '\n' ' ')" >> "$GITHUB_ENV"
+
+      - name: Paid tier, under the spend cap
+        if: env.TIER == 'paid'
+        env:
+          REAL_APPS_TIER: paid
+          REAL_APPS_SPEND_CAP_CENTS: ${{ inputs.spend_cap_cents }}
+        shell: bash
+        run: pnpm exec playwright test --project=real-apps-paid $REAL_APPS_FILES
+
+      - name: Summary of the findings
+        if: always()
+        run: pnpm run test:e2e:real-apps:report
+
+      - name: Read the rotated sign-in back from the test profile
+        id: rotated
+        if: always()
+        run: pnpm exec playwright test --project=real-apps-session -g "save the rotated refresh token"
+
+      - name: Keep the rotated sign-in for the next run
+        if: always() && steps.rotated.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ secrets.REAL_APPS_SECRET_WRITER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh secret set REAL_APPS_CLOUD_REFRESH_TOKEN --env real-apps --repo "$GITHUB_REPOSITORY" < "$REAL_APPS_ROTATED_TOKEN_FILE"
+          rm -f "$REAL_APPS_ROTATED_TOKEN_FILE"
+
+      - name: Forget the sign-in on the runner
+        if: always()
+        shell: bash
+        run: rm -rf "$REAL_APPS_PROFILE_DIR" "$REAL_APPS_ROTATED_TOKEN_FILE"
+
+      - name: Upload the findings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: real-apps-${{ env.TIER }}-findings
+          path: |
+            real-evidence/**/findings.json
+            real-evidence/**/network-problems-*.json
+            real-evidence/summary.md
+            ${{ runner.temp }}/spend-ledger.json
+          retention-days: 14
+          if-no-files-found: ignore

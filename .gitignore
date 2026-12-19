@@ -45,3 +45,6 @@ docs/telemetry.md
 __pycache__/
 *.pyc
 coverage/
+
+# Evidence written by the real-site app tests (e2e/real-p2i-*.test.ts)
+real-evidence/
