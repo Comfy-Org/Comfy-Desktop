@@ -172,7 +172,7 @@ let dmgFolder = CGPoint(x: 405, y: 190)
 func drawDMGBackground(scale: Double) -> Canvas {
     let canvas = Canvas(widthPt: dmgCanvasWidth, heightPt: dmgCanvasHeight, scale: scale)
     canvas.fill(ink)
-    canvas.text("Comfy Desktop", centerX: 270, top: 52, font: formula("Medium", 22), color: warmWhite)
+    canvas.text("Comfy", centerX: 270, top: 52, font: formula("Medium", 22), color: warmWhite)
     canvas.text("Drag to Applications to install", centerX: 270, top: 84, font: formula("Regular", 13), color: canvasColor)
     let cardWidth = 128.0, cardHeight = 128.0, cardTopAboveIcon = 57.0
     for icon in [dmgApp, dmgFolder] {
@@ -195,7 +195,7 @@ func drawWindowsSidebar(connected: Bool) -> Canvas {
     let card = (x: 14.0, y: 56.0, width: 100.0, height: 100.0)
     canvas.nodeCard(x: card.x, y: card.y, width: card.width, height: card.height, band: 22)
     canvas.image(logoPath, centerX: card.x + card.width / 2, centerY: card.y + 39, size: 50)
-    canvas.text("Comfy Desktop", centerX: card.x + card.width / 2, top: card.y + card.height - 17,
+    canvas.text("Comfy", centerX: card.x + card.width / 2, top: card.y + card.height - 17,
                 font: formula("Medium", 11), color: ink)
     let next = (x: 64.0, y: 232.0)
     canvas.nodeCard(x: next.x, y: next.y, width: 140, height: 130, band: 0)

@@ -1,3 +1,7 @@
+!define /redef PRODUCT_NAME "Comfy"
+!define /redef SHORTCUT_NAME "Comfy"
+!define /redef UNINSTALL_DISPLAY_NAME "Comfy ${VERSION}"
+
 !include 'MUI2.nsh'
 !include 'FileFunc.nsh'
 !include 'LogicLib.nsh'
@@ -151,7 +155,7 @@
     ${If} $R8 == "ERR"
       DetailPrint "Microsoft Visual C++ Redistributable was not installed (permission prompt declined)."
       BringToFront
-      MessageBox MB_ABORTRETRYIGNORE|MB_ICONEXCLAMATION "Comfy Desktop needs the Microsoft Visual C++ Redistributable. Installing it requires Windows permission, and that prompt was declined.$\n$\nRetry — show the permission prompt again (recommended)$\nIgnore — install ComfyUI anyway (it may not start until the Redistributable is installed)$\nAbort — stop and exit Setup" /SD IDABORT IDRETRY vcRedistAttempt IDIGNORE vcRedistIgnore
+      MessageBox MB_ABORTRETRYIGNORE|MB_ICONEXCLAMATION "Comfy needs the Microsoft Visual C++ Redistributable. Installing it requires Windows permission, and that prompt was declined.$\n$\nRetry — show the permission prompt again (recommended)$\nIgnore — install ComfyUI anyway (it may not start until the Redistributable is installed)$\nAbort — stop and exit Setup" /SD IDABORT IDRETRY vcRedistAttempt IDIGNORE vcRedistIgnore
       SetErrorLevel 2
       Quit
     ${EndIf}
@@ -168,7 +172,7 @@
   ${EndIf}
 
   DetailPrint ""
-  DetailPrint "Step 2 of 3: Comfy Desktop application files"
+  DetailPrint "Step 2 of 3: Comfy application files"
   DetailPrint "  Extracting to $INSTDIR (this may take a minute)..."
 
   Pop $R9
@@ -227,6 +231,14 @@
 !macroend
 
 !macro customInstall
+  !ifdef DO_NOT_CREATE_DESKTOP_SHORTCUT
+    ${If} $keepShortcuts == "true"
+    ${AndIf} $oldShortcutName == "Comfy Desktop"
+    ${AndIf} ${FileExists} "$oldDesktopLink"
+    ${AndIfNot} ${FileExists} "$newDesktopLink"
+      Rename "$oldDesktopLink" "$newDesktopLink"
+    ${EndIf}
+  !endif
   SetDetailsPrint both
   !insertmacro persistWebsiteAnonymousIdFromInstallerName
   DetailPrint "  Application files installed to: $INSTDIR"
@@ -236,7 +248,7 @@
   DetailPrint ""
   DetailPrint "Step 3 of 3: Finishing up"
   DetailPrint "  Cleaning up temporary files..."
-  DetailPrint "  Comfy Desktop is ready to launch."
+  DetailPrint "  Comfy is ready to launch."
 !macroend
 
 !macro customFinishPage
@@ -310,7 +322,7 @@
       Abort
     ${EndIf}
 
-    !insertmacro MUI_HEADER_TEXT "Choose what to remove" "Comfy Desktop's logs, caches and temporary files are always removed."
+    !insertmacro MUI_HEADER_TEXT "Choose what to remove" "Comfy's logs, caches and temporary files are always removed."
 
     nsDialogs::Create 1018
     Pop $comfyRemoveDialog
@@ -323,7 +335,7 @@
     ${If} $comfyRemoveInstances == ${BST_CHECKED}
       ${NSD_Check} $comfyRemoveInstancesCheckbox
     ${EndIf}
-    ${NSD_CreateLabel} 12u 13u 92% 16u "Removes every ComfyUI build Comfy Desktop created and everything in it, including a build's own input and output if it does not use the shared ones."
+    ${NSD_CreateLabel} 12u 13u 92% 16u "Removes every ComfyUI build Comfy created and everything in it, including a build's own input and output if it does not use the shared ones."
     Pop $0
 
     ${NSD_CreateCheckbox} 0 33u 100% 12u "Delete all model files"
@@ -331,7 +343,7 @@
     ${If} $comfyRemoveModels == ${BST_CHECKED}
       ${NSD_Check} $comfyRemoveModelsCheckbox
     ${EndIf}
-    ${NSD_CreateLabel} 12u 46u 92% 16u "Removes the shared models folder Comfy Desktop downloads into. Model folders you added yourself are kept."
+    ${NSD_CreateLabel} 12u 46u 92% 16u "Removes the shared models folder Comfy downloads into. Model folders you added yourself are kept."
     Pop $0
 
     ${NSD_CreateCheckbox} 0 66u 100% 12u "Delete shared input and output files"
@@ -342,7 +354,7 @@
     ${NSD_CreateLabel} 12u 79u 92% 16u "Removes the shared input and output folders. Folders you picked outside a deleted build are kept."
     Pop $0
 
-    ${NSD_CreateLabel} 0 102u 100% 16u "Unchecked boxes keep their data, except files inside a deleted build. Installing Comfy Desktop again will find what is kept."
+    ${NSD_CreateLabel} 0 102u 100% 16u "Unchecked boxes keep their data, except files inside a deleted build. Installing Comfy again will find what is kept."
     Pop $0
 
     nsDialogs::Show
@@ -373,7 +385,7 @@
   ${EndIf}
 
   ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-    DetailPrint "Removing Comfy Desktop data..."
+    DetailPrint "Removing Comfy data..."
     nsExec::Exec /TIMEOUT=1800000 '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --uninstall-cleanup$1'
     Pop $0
     DetailPrint "  Data cleanup finished: $0"
@@ -484,8 +496,8 @@
     System::Call 'user32::MoveWindow(p $mui.Button.Next, i r1, i r2, i r3, i r4, i 1)'
 
     ShowWindow $mui.FinishPage.Text ${SW_HIDE}
-    ${NSD_SetText} $mui.FinishPage.Title "Comfy Desktop was removed"
-    ${NSD_CreateLabel} 120u 44u 195u 18u "Why are you uninstalling Comfy Desktop?"
+    ${NSD_SetText} $mui.FinishPage.Title "Comfy was removed"
+    ${NSD_CreateLabel} 120u 44u 195u 18u "Why are you uninstalling Comfy?"
     Pop $0
     SetCtlColors $0 "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
     nsDialogs::CreateControl EDIT ${DEFAULT_STYLES}|${WS_TABSTOP}|${ES_MULTILINE}|${ES_WANTRETURN}|${ES_AUTOVSCROLL}|${WS_VSCROLL} ${WS_EX_CLIENTEDGE} 120u 64u 195u 48u ""

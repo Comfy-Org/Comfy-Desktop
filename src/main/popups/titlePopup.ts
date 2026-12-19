@@ -573,7 +573,7 @@ export function buildTitlePopupMenuItems(entry: ComfyWindowEntry): TitlePopupMen
     { id: 'exit-window', label: 'Close window', labelKey: 'fileMenu.exitWindow' },
     {
       id: 'close-all-windows',
-      label: 'Quit Comfy Desktop',
+      label: 'Quit Comfy',
       labelKey: 'fileMenu.exitAllWindows'
     }
   )
