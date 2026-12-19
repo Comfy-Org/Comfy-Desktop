@@ -259,7 +259,11 @@ async function hostedGrant(event: IpcMainInvokeEvent, workspace: HostedWorkspace
   const grantGeneration = cloud.currentGrantGeneration()
   const navigation = workspace.navigation
   const current = (): boolean => {
-    requireHostedSender(event)
+    try {
+      if (requireHostedSender(event).workspace !== workspace) return false
+    } catch {
+      return false
+    }
     return (
       workspace.navigation === navigation &&
       cloud.currentAuthGeneration() === authGeneration &&

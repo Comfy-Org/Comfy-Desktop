@@ -274,6 +274,28 @@ describe('packaged Home startup', () => {
     expect(launch).not.toHaveBeenCalled()
   })
 
+  it('stops before requesting billing if Home detaches while getting the grant', async () => {
+    const { invoke, issue, launch, webContents, cloud } = billingSetup()
+    vi.mocked(cloud.getGrantAccessToken).mockImplementationOnce(async () => {
+      Object.assign(webContents.mainFrame, { detached: true })
+      return 'grant'
+    })
+    await expect(invoke('billing')).resolves.toBe(false)
+    expect(issue).not.toHaveBeenCalled()
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('discards the issued handoff if Home changes origin', async () => {
+    const { invoke, issue, launch, webContents } = billingSetup()
+    issue.mockImplementationOnce(async () => {
+      webContents.mainFrame.origin = 'https://other.test'
+      return { status: 'issued', entryUrl: 'https://platform.comfy.org/billing/handoff#token=once' }
+    })
+    await expect(invoke('plans')).resolves.toBe(false)
+    expect(issue).toHaveBeenCalledOnce()
+    expect(launch).not.toHaveBeenCalled()
+  })
+
   it('processes a rejected billing grant even after Home navigates', async () => {
     const { invoke, issue, launch, webContents } = billingSetup()
     const reject = vi.spyOn(cloudSession, 'rejectAccessToken').mockImplementation(() => {})
