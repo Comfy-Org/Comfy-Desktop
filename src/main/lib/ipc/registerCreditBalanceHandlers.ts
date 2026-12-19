@@ -27,7 +27,9 @@ export function creditBalanceAuthChanged(): void {
 
 export function refreshCreditBalanceAfterRun(): void {
   clearTimeout(afterRunRefresh)
-  afterRunRefresh = setTimeout(refreshCreditBalance, AFTER_RUN_REFRESH_DELAY_MS)
+  afterRunRefresh = setTimeout(() => {
+    void creditBalance.refresh(true)
+  }, AFTER_RUN_REFRESH_DELAY_MS)
 }
 
 export function registerCreditBalanceHandlers(): void {
