@@ -237,6 +237,25 @@ describe('TitlePopupApp', { timeout: 20_000 }, () => {
     expect(wrapper.vm.$i18n.locale).toBe('zh')
   })
 
+  it('updates the open downloads popup when switching to Traditional Chinese (Taiwan)', async () => {
+    const { default: TitlePopupApp } = await import('./TitlePopupApp.vue')
+    const wrapper = mount(TitlePopupApp)
+    await flushPromises()
+    bridgeState.configCallbacks.forEach((cb) => cb({ kind: 'downloads', theme: POPUP_THEME }))
+    await flushPromises()
+    expect(wrapper.text()).toContain('No downloads yet')
+
+    const switchLocale = bridgeState.localeChangedCallbacks[0]!
+    switchLocale({ locale: 'zh-TW', messages: {} })
+    await flushPromises()
+    expect(wrapper.text()).toContain('尚無下載項目')
+
+    switchLocale({ locale: 'en', messages: {} })
+    await flushPromises()
+    expect(wrapper.text()).toContain('No downloads yet')
+    wrapper.unmount()
+  })
+
   it('renders the menu view by default and reflects items pushed via config', async () => {
     const { default: TitlePopupApp } = await import('./TitlePopupApp.vue')
     const wrapper = mount(TitlePopupApp)
