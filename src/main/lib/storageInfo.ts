@@ -1,6 +1,5 @@
 import path from 'path'
 import si from 'systeminformation'
-import type { Systeminformation } from 'systeminformation'
 import { probePcieLinkCaps, deviceLookupKey, type PcieLinkCaps } from './pcieInfo'
 
 export type StorageClass =
@@ -34,10 +33,14 @@ export interface DriveInfo {
   driveKey: string | null
 }
 
+type Volume = Awaited<ReturnType<typeof si.fsSize>>[number]
+type BlockDevice = Awaited<ReturnType<typeof si.blockDevices>>[number]
+type Disk = Awaited<ReturnType<typeof si.diskLayout>>[number]
+
 interface StorageSnapshot {
-  fsSize: Systeminformation.FsSizeData[]
-  blockDevices: Systeminformation.BlockDevicesData[]
-  diskLayout: Systeminformation.DiskLayoutData[]
+  fsSize: Volume[]
+  blockDevices: BlockDevice[]
+  diskLayout: Disk[]
   pcie: Map<string, PcieLinkCaps>
 }
 
@@ -189,9 +192,9 @@ function normalizeMedia(raw: string | null | undefined): MediaType {
 }
 
 function classify(
-  volume: Systeminformation.FsSizeData | null,
-  bd: Systeminformation.BlockDevicesData | null,
-  dl: Systeminformation.DiskLayoutData | null,
+  volume: Volume | null,
+  bd: BlockDevice | null,
+  dl: Disk | null,
   fallbackKey: string | null,
   pcie: Map<string, PcieLinkCaps>
 ): DriveInfo {
@@ -257,7 +260,7 @@ function classify(
 }
 
 function networkInfo(
-  volume: Systeminformation.FsSizeData | null,
+  volume: Volume | null,
   key: string,
   fsType: string | null = normalizeFsType(volume?.type)
 ): DriveInfo {
@@ -342,11 +345,8 @@ function resolveWindows(p: string, snap: StorageSnapshot): DriveInfo {
   return classify(volume, bd, dl, `vol:${letter}`, snap.pcie)
 }
 
-function findPosixVolume(
-  resolved: string,
-  volumes: Systeminformation.FsSizeData[]
-): Systeminformation.FsSizeData | null {
-  let best: Systeminformation.FsSizeData | null = null
+function findPosixVolume(resolved: string, volumes: Volume[]): Volume | null {
+  let best: Volume | null = null
   let bestLen = -1
   for (const v of volumes) {
     let mount = (v.mount ?? '').trim()
