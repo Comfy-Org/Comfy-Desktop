@@ -172,8 +172,7 @@ function loadHostedWorkspace(entry: ComfyWindowEntry, url: URL, state: HomeState
     workspace.navigation += 1
   })
   contents.on('did-navigate', () => {
-    workspace.requiresHomeActions = false
-    if (workspace.pageReady) startDeadline()
+    startDeadline()
     workspace.pageReady = false
     workspace.ready = false
     entry.layoutViews()

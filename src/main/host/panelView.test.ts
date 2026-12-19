@@ -260,6 +260,7 @@ describe('packaged Home startup', () => {
       panel,
       visible,
       close,
+      ready: () => invoke(HOSTED_WORKSPACE_CHANNELS.panelReady),
       listen: (enabled: boolean) => subscribe?.(sender, enabled)
     }
   }
@@ -293,6 +294,30 @@ describe('packaged Home startup', () => {
       hostedWorkspace.destroyHostedWorkspace(entry)
     }
   )
+
+  it('restarts the deadline when navigation replaces an unready page', () => {
+    vi.useFakeTimers()
+    const { entry, webContents, close } = setup()
+    vi.mocked(experiments.getFlag).mockReturnValue(true)
+    hostedWorkspace.attachHostedWorkspace(entry)
+    vi.advanceTimersByTime(5000)
+    webContents.emit('did-navigate')
+    vi.advanceTimersByTime(11999)
+    expect(close).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  it('keeps built-in Home visible across navigation until native actions return', async () => {
+    const { entry, webContents, visible, listen, ready } = await startWithLatePanel('account first')
+    listen(false)
+    webContents.emit('did-navigate')
+    await ready()
+    expect(visible()).toBe(false)
+    listen(true)
+    expect(visible()).toBe(true)
+    hostedWorkspace.destroyHostedWorkspace(entry)
+  })
 
   it('gives a new hosted page its own deadline during panel recovery', async () => {
     const { webContents, close, listen } = await startWithLatePanel('account first')
