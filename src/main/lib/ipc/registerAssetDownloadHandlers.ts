@@ -1,4 +1,5 @@
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow } from 'electron'
+import { handleBridge } from './comfyBridge'
 import { findEntryByComfySender } from '../../host/registry'
 import { get as getInstallation } from '../../installations'
 import type { InstallationRecord } from '../../installations'
@@ -29,8 +30,9 @@ function resolveOutputDir(inst: InstallationRecord): string | null {
 export function registerAssetDownloadHandlers(opts: {
   findInstallationIdForWindow: (win: BrowserWindow) => string | undefined
 }): void {
-  ipcMain.handle(
+  handleBridge(
     'desktop2-download-asset',
+    false,
     async (
       event,
       { url, filename, authToken }: { url: unknown; filename: unknown; authToken?: unknown }

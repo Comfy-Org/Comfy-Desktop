@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import * as telemetry from './telemetry'
 
 interface BootPhaseEntry {
@@ -44,7 +45,7 @@ export function flushBootPhasesOnFailure(installationId: string): string | null 
   let lastPhase: string | null = null
   for (const entry of buf.entries) {
     lastPhase = entry.phase
-    telemetry.emit('comfy.desktop.comfyui.boot_phase', {
+    telemetry.emit(EVENTS.COMFYUI.BOOT_PHASE, {
       installation_id: buf.installationId,
       variant: buf.variant,
       phase: entry.phase,

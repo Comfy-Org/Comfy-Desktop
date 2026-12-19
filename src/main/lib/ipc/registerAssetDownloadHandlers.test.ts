@@ -17,6 +17,10 @@ vi.mock('../../host/registry', () => ({
   findEntryByComfySender: mocks.findEntryByComfySender
 }))
 
+vi.mock('../../apps/appsPages', () => ({ isAppsPageSender: () => false }))
+vi.mock('../embeddedSession', () => ({ isTrustedSender: () => false }))
+vi.mock('../logsPopoutWindow', () => ({ findLogsPopoutInstallationIdBySender: () => null }))
+
 vi.mock('../../installations', () => ({ get: mocks.getInstallation }))
 
 vi.mock('../../settings', () => ({
@@ -28,16 +32,22 @@ vi.mock('../comfyDownloadManager', () => ({ startAssetDownload: mocks.startAsset
 
 import { assetUrlCheckFor, registerAssetDownloadHandlers } from './registerAssetDownloadHandlers'
 
-type Handler = (event: { sender: unknown }, payload: Record<string, unknown>) => Promise<boolean>
+type Handler = (
+  event: { sender: unknown; senderFrame: unknown },
+  payload: Record<string, unknown>
+) => Promise<boolean>
 
 function sender(url: string) {
-  return { getURL: () => url }
+  return { getURL: () => url, mainFrame: { processId: 3, routingId: 1, url } }
 }
 
 function downloadAsset(senderUrl: string, payload: Record<string, unknown>): Promise<boolean> {
   const call = mocks.handle.mock.calls.find(([name]) => name === 'desktop2-download-asset')
   expect(call).toBeDefined()
-  return (call![1] as Handler)({ sender: sender(senderUrl) }, payload)
+  const page = sender(senderUrl)
+  return Promise.resolve(
+    (call![1] as Handler)({ sender: page, senderFrame: page.mainFrame }, payload)
+  )
 }
 
 const REMOTE = 'http://192.168.1.20:8188'
@@ -54,6 +64,13 @@ describe('desktop2-download-asset URL validation', () => {
     mocks.getInstallation.mockResolvedValue({ id: 'inst-1' })
     mocks.startAssetDownload.mockResolvedValue(true)
     registerAssetDownloadHandlers({ findInstallationIdForWindow: () => 'inst-1' })
+  })
+
+  it('rejects a different site even when it requests an asset from its own origin', async () => {
+    const url = 'https://elsewhere.example/image.png'
+    await expect(downloadAsset(url, { url, filename: 'image.png' })).resolves.toBe(false)
+    expect(mocks.getInstallation).not.toHaveBeenCalled()
+    expect(mocks.startAssetDownload).not.toHaveBeenCalled()
   })
 
   it('starts a download from the attached ComfyUI server and passes the policy on', async () => {

@@ -30,7 +30,7 @@ import {
   startTemplateDownloadTask,
   subscribeTemplateDownload
 } from '../sources/standalone/templateDownloadTask'
-import { resolveTemplateModelsFromJson } from '../sources/standalone/templateModels'
+import { resolveTemplateModelsFromJson } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import type { InstallationRecord } from '../installations'
 import type { FieldOption } from '../types/sources'
 import type {

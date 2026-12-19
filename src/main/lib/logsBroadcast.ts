@@ -3,10 +3,12 @@ import { writeOperationOutput } from './appLog'
 
 const MAX_BUFFER_CHARS = 256 * 1024
 
+type MayReceiveLogs = (installationId: string, contents: WebContents) => boolean
+
 interface InstallLogState {
   buffer: string[]
   bufferSize: number
-  subscribers: Set<WebContents>
+  subscribers: Map<WebContents, MayReceiveLogs>
 }
 
 const states = new Map<string, InstallLogState>()
@@ -14,7 +16,7 @@ const states = new Map<string, InstallLogState>()
 function ensureState(installationId: string): InstallLogState {
   let s = states.get(installationId)
   if (!s) {
-    s = { buffer: [], bufferSize: 0, subscribers: new Set() }
+    s = { buffer: [], bufferSize: 0, subscribers: new Map() }
     states.set(installationId, s)
   }
   return s
@@ -34,8 +36,8 @@ export function appendLog(installationId: string, text: string): void {
   state.buffer.push(text)
   state.bufferSize += text.length
   evictUntilBelowCap(state)
-  for (const wc of state.subscribers) {
-    if (wc.isDestroyed()) {
+  for (const [wc, mayReceive] of state.subscribers) {
+    if (wc.isDestroyed() || !mayReceive(installationId, wc)) {
       state.subscribers.delete(wc)
       continue
     }
@@ -50,12 +52,16 @@ export interface LogsRestore {
   buffer: string[]
 }
 
-export function subscribeLogs(installationId: string, wc: WebContents): LogsRestore {
+export function subscribeLogs(
+  installationId: string,
+  wc: WebContents,
+  mayReceive: MayReceiveLogs
+): LogsRestore {
   const state = ensureState(installationId)
-  state.subscribers.add(wc)
-  wc.once('destroyed', () => {
-    state.subscribers.delete(wc)
-  })
+  if (!state.subscribers.has(wc)) {
+    wc.once('destroyed', () => state.subscribers.delete(wc))
+  }
+  state.subscribers.set(wc, mayReceive)
   return {
     installationId,
     buffer: state.buffer.slice()

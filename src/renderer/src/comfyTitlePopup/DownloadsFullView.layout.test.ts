@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 
-import '../assets/main.css'
+import '@renderer/assets/main.css'
 import DownloadsFullView from './DownloadsFullView.vue'
 import type { PopupDownloadsState } from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 
@@ -119,8 +119,8 @@ describe('DownloadsFullView layout', () => {
     const rows = [...document.querySelectorAll<HTMLElement>('.dlm-row')]
     expect(rows.map((row) => row.className.match(/is-\w+/)![0])).toEqual([
       'is-active',
-      'is-completed',
-      'is-error'
+      'is-error',
+      'is-completed'
     ])
     const right = (el: Element) => el.getBoundingClientRect().right
     const primaries = rows.map((row) => right(row.querySelector('.dlm-primary .dlm-btn')!))
@@ -153,19 +153,19 @@ describe('DownloadsFullView layout', () => {
     })
     const rows = [...document.querySelectorAll<HTMLElement>('.dlm-row')]
     const kinds = rows.map((row) => row.className.match(/is-\w+/)![0])
-    expect(kinds).toEqual(['is-active', 'is-paused', 'is-completed', 'is-error'])
+    expect(kinds).toEqual(['is-active', 'is-paused', 'is-error', 'is-completed'])
     const buttons = rows.map((row) => row.querySelector<HTMLElement>('.dlm-primary .dlm-btn')!)
     expect(buttons.map((b) => b.textContent!.trim())).toEqual([
       'Pause',
       'Resume',
-      'Show in Finder',
-      'Try again'
+      'Try again',
+      'Show in Finder'
     ])
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
       'Pause',
       'Resume',
-      null,
-      'Try again'
+      'Try again',
+      null
     ])
     for (const b of buttons) expect(b.querySelector('svg')!.getBoundingClientRect().width).toBe(14)
     expect(buttons[0]!.querySelector('.lucide-pause')).not.toBeNull()

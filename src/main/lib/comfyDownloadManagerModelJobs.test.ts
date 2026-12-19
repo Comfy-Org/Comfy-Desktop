@@ -4,6 +4,7 @@ import os from 'os'
 import path from 'path'
 
 const netState = vi.hoisted(() => ({ online: true }))
+const partitionSessions = vi.hoisted(() => new Map<string, { partition: string }>())
 
 vi.mock('electron', () => ({
   app: {
@@ -22,7 +23,14 @@ vi.mock('electron', () => ({
   shell: {},
   nativeImage: {},
   net: { isOnline: () => netState.online },
-  session: { defaultSession: {}, fromPartition: vi.fn(() => ({})) }
+  session: {
+    defaultSession: {},
+    fromPartition: vi.fn((partition: string) => {
+      const known = partitionSessions.get(partition) ?? { partition }
+      partitionSessions.set(partition, known)
+      return known
+    })
+  }
 }))
 
 interface FakeTransfer {
@@ -33,6 +41,8 @@ interface FakeTransfer {
     directory: string
     filename: string
     session?: unknown
+    sessionName?: string
+    retryAfterStall?: boolean
     sha256?: string
     validateUrl?: (url: string) => boolean
     onProgress?: (p: { receivedBytes: number; totalBytes: number }) => void
@@ -95,7 +105,8 @@ const revalidateStagedPair = vi.fn((finalPath: string) => {
   }
   return null
 })
-vi.mock('./modelDownloadStaging', () => ({
+vi.mock('./modelDownloadStaging', async (importOriginal) => ({
+  ...(await importOriginal<typeof ModelDownloadStagingModule>()),
   removeStagedArtifacts: (p: string) => removeStagedArtifacts(p),
   ensureStagedPlaceholder: (p: string, meta: unknown) => ensureStagedPlaceholder(p, meta),
   scanForStagedDownloads: (roots: string[]) => scanForStagedDownloads(roots),
@@ -114,6 +125,10 @@ vi.mock('../host/registry', async (importOriginal) => {
   const actual = await importOriginal<typeof RegistryModule>()
   return {
     ...actual,
+    findEntryByComfySender: (wc: Electron.WebContents) =>
+      viewInstallations.has(wc)
+        ? { installationId: viewInstallations.get(wc), comfyUrl: 'https://install.example' }
+        : actual.findEntryByComfySender(wc),
     findInstallationIdByComfySender: (wc: Electron.WebContents) =>
       viewInstallations.get(wc) ?? actual.findInstallationIdByComfySender(wc)
   }
@@ -142,7 +157,9 @@ import type * as ComfyDownloadManager from './comfyDownloadManager'
 import type * as InstallationsModule from '../installations'
 import type * as RegistryModule from '../host/registry'
 import type * as ModelDownloadPathsModule from './modelDownloadPaths'
+import type * as ModelDownloadStagingModule from './modelDownloadStaging'
 import { getModelsBaseDir } from './modelDownloadPaths'
+import { huggingFaceSession } from './huggingFaceSession'
 import { _registerExtraBroadcastTarget, _unregisterExtraBroadcastTarget } from './ipc/broadcast'
 
 let mod: typeof ComfyDownloadManager
@@ -203,6 +220,366 @@ function uniqueName(): string {
 function activeRows(): ComfyDownloadManager.DownloadProgress[] {
   return mod.getDownloadsTrayState().active
 }
+
+describe('app model downloads', () => {
+  const stall = { outcome: 'error', error: 'Download stalled: no data for 60s', stalled: true }
+
+  async function start(source: 'app' | 'template' = 'app', installationId?: string) {
+    const filename = uniqueName()
+    const before = transfers.length
+    const job = await mod.startManagedModelJob({
+      url: `https://models.example/${filename}`,
+      filename,
+      directory: 'embeddings',
+      installationId,
+      source
+    })
+    await waitForTransfers(before + 1)
+    return { job, first: transfers[before]! }
+  }
+
+  it('keeps the same job and staged file until the second request succeeds', async () => {
+    const { job, first } = await start()
+    first.opts.onProgress?.({ receivedBytes: 3, totalBytes: 10 })
+    const before = transfers.length
+    first.resolve(stall)
+    await waitForTransfers(before + 1)
+    const retry = transfers[before]!
+    expect(first.opts.retryAfterStall).toBe(false)
+    expect(retry.opts.retryAfterStall).toBe(true)
+    expect(retry.opts.jobId).toBe(job.id)
+    expect(retry.opts.finalPath).toBe(job.savePath)
+    expect(removeStagedArtifacts).not.toHaveBeenCalledWith(job.savePath)
+    expect(mod.getDownloadsTrayState().recent.some((row) => row.id === job.id)).toBe(false)
+    retry.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+    expect(mod.getDownloadsTrayState().recent.filter((row) => row.id === job.id)).toEqual([
+      expect.objectContaining({ status: 'completed' })
+    ])
+  })
+
+  it('stops after a second stall and keeps Try again available after other downloads', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.resolve(stall)
+    await waitForTransfers(before + 1)
+    transfers[before]!.resolve(stall)
+    await flush()
+    expect(transfers).toHaveLength(before + 1)
+    await expect(job.completion).resolves.toMatchObject({ status: 'error', error: stall.error })
+    const completed = await start()
+    completed.first.resolve({
+      outcome: 'completed',
+      savePath: completed.job.savePath,
+      finalBytes: 10
+    })
+    await completed.job.completion
+    for (let i = 0; i < 11; i++) {
+      const other = await start('template')
+      other.first.resolve({ outcome: 'completed', savePath: other.job.savePath, finalBytes: 10 })
+      await other.job.completion
+    }
+    const { recent } = mod.getDownloadsTrayState()
+    expect(recent.find((row) => row.id === job.id)?.status).toBe('error')
+    expect(recent.find((row) => row.id === completed.job.id)?.status).toBe('completed')
+    const count = transfers.length
+    expect(mod.retryDownload(job.id)).toBe(true)
+    await waitForTransfers(count + 1)
+    expect(transfers[count]!.opts.url).toBe(job.url)
+    expect(transfers[count]!.opts.retryAfterStall).toBe(true)
+    transfers[count]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await flush()
+  })
+
+  it('requests a model list refresh only after Try again succeeds for an app model', async () => {
+    const refresh = vi.fn()
+    mod.downloadEvents.on('app-model-retry-completed', refresh)
+    try {
+      for (const [source, outcome] of [
+        ['template', 'completed'],
+        ['app', 'error'],
+        ['app', 'cancelled'],
+        ['app', 'completed']
+      ] as const) {
+        const { job, first } = await start(source, 'original-build')
+        first.resolve({ outcome: 'error', error: 'HTTP 503' })
+        await job.completion
+        const before = transfers.length
+        expect(mod.retryDownload(job.id)).toBe(true)
+        await waitForTransfers(before + 1)
+        expect(refresh).not.toHaveBeenCalled()
+        transfers[before]!.resolve(
+          outcome === 'completed'
+            ? { outcome, savePath: job.savePath, finalBytes: 10 }
+            : { outcome, error: 'HTTP 503' }
+        )
+        await flush()
+      }
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(refresh).toHaveBeenCalledWith('original-build')
+    } finally {
+      mod.downloadEvents.off('app-model-retry-completed', refresh)
+    }
+  })
+
+  it('waits for Resume when paused while a stalled request is closing', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.pause.mockReturnValue(false)
+    first.resolve(stall)
+    expect(mod.pauseModelDownload(job.id)).toBe(true)
+    await flush()
+    expect(transfers).toHaveLength(before)
+    expect(activeRows().find((row) => row.id === job.id)?.status).toBe('paused')
+    expect(mod.resumeModelDownload(job.id)).toBe(true)
+    await waitForTransfers(before + 1)
+    expect(transfers[before]!.opts.retryAfterStall).toBe(true)
+    transfers[before]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+  })
+
+  it('keeps post-stall verification when a transfer stalls during sleep', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.pause.mockReturnValue(false)
+    mod.suspendActiveModelDownloadsForSleep()
+    first.resolve(stall)
+    await flush()
+    expect(transfers).toHaveLength(before)
+    await mod.resumeModelDownloadsAfterWake()
+    await waitForTransfers(before + 1)
+    expect(transfers[before]!.opts.retryAfterStall).toBe(true)
+    transfers[before]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+  })
+
+  it.each(['comfyui', 'template'] as const)(
+    'verifies a stalled %s download on wake when an app shares the job',
+    async (source) => {
+      const { isSecurePublicDownloadUrl } = await import('./downloadUrlPolicy')
+      const filename = uniqueName()
+      const opts = {
+        url: `https://models.example/${filename}`,
+        filename,
+        directory: 'embeddings',
+        validateUrl: isSecurePublicDownloadUrl
+      }
+      const before = transfers.length
+      const owner = await mod.startManagedModelJob({ ...opts, source })
+      await waitForTransfers(before + 1)
+      const app = await mod.startManagedModelJob({ ...opts, source: 'app' })
+      expect(app.id).toBe(owner.id)
+      const first = transfers[before]!
+      first.pause.mockReturnValue(false)
+      mod.suspendActiveModelDownloadsForSleep()
+      first.resolve(stall)
+      await flush()
+      expect(transfers).toHaveLength(before + 1)
+      await mod.resumeModelDownloadsAfterWake()
+      await waitForTransfers(before + 2)
+      const resumed = transfers[before + 1]!
+      expect(resumed.opts.retryAfterStall).toBe(true)
+      resumed.resolve(stall)
+      await flush()
+      expect(transfers).toHaveLength(before + 2)
+      await expect(app.completion).resolves.toMatchObject({ status: 'error' })
+    }
+  )
+
+  it('keeps post-stall verification when Resume races stream shutdown', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.pause.mockReturnValue(false)
+    expect(mod.pauseModelDownload(job.id)).toBe(true)
+    expect(mod.resumeModelDownload(job.id)).toBe(true)
+    first.resolve(stall)
+    await waitForTransfers(before + 1)
+    expect(transfers[before]!.opts.retryAfterStall).toBe(true)
+    transfers[before]!.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+  })
+
+  it('keeps the retry when paused before the retry session is ready', async () => {
+    const { job, first } = await start('app', 'stall-retry-install')
+    const before = transfers.length
+    const gate = deferred()
+    const lookup = vi.fn<(id: string) => Promise<unknown>>(async () => {
+      await gate.promise
+      return null
+    })
+    overrides.installationsGet = lookup
+    try {
+      first.resolve(stall)
+      await vi.waitFor(() => expect(lookup).toHaveBeenCalledWith('stall-retry-install'))
+      expect(mod.pauseModelDownload(job.id)).toBe(true)
+    } finally {
+      overrides.installationsGet = null
+      gate.resolve()
+    }
+    await flush()
+    expect(transfers).toHaveLength(before)
+
+    expect(mod.resumeModelDownload(job.id)).toBe(true)
+    await waitForTransfers(before + 1)
+    expect(transfers[before]!.opts.retryAfterStall).toBe(true)
+    transfers[before]!.resolve(stall)
+    await waitForTransfers(before + 2)
+    const retry = transfers[before + 1]!
+    expect(retry.opts.jobId).toBe(job.id)
+    retry.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+  })
+
+  it('honors cancellation while a stalled request is closing', async () => {
+    const { job, first } = await start()
+    const before = transfers.length
+    first.cancel.mockReturnValue(false)
+    first.resolve(stall)
+    expect(mod.cancelModelDownload(job.id)).toBe(true)
+    await flush()
+    expect(transfers).toHaveLength(before)
+    await expect(job.completion).resolves.toEqual({ status: 'cancelled' })
+  })
+
+  it('does not retry an access denial or change template retries', async () => {
+    for (const source of ['app', 'template'] as const) {
+      const { job, first } = await start(source)
+      const before = transfers.length
+      first.resolve(source === 'app' ? { outcome: 'error', error: 'HTTP 403' } : stall)
+      await flush()
+      expect(transfers).toHaveLength(before)
+      await expect(job.completion).resolves.toMatchObject({ status: 'error' })
+    }
+  })
+})
+
+describe('disk space pauses', () => {
+  it('keeps the job open at the saved byte count and disarms expiry on resume', async () => {
+    const filename = uniqueName()
+    const job = await mod.startManagedModelJob({
+      url: `https://models.example/${filename}`,
+      filename,
+      directory: 'checkpoints'
+    })
+    await flush()
+    const first = transfers.at(-1)!
+    first.opts.onProgress?.({ receivedBytes: 90, totalBytes: 100 })
+    const warn = vi.fn()
+    mod.downloadEvents.on('disk-space-required', warn)
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      const expiresAt = Date.now() + 1_000
+      first.resolve({
+        outcome: 'paused',
+        spacePause: { expiresAt, receivedBytes: 75, totalBytes: 100 }
+      })
+      await flush()
+      const row = () => activeRows().find((entry) => entry.id === job.id)
+      expect(row()).toMatchObject({
+        status: 'paused',
+        needsDiskSpace: true,
+        receivedBytes: 75,
+        progress: 0.75
+      })
+      expect(warn).toHaveBeenCalledExactlyOnceWith(job.id)
+      expect(mod.resumeModelDownload(job.id)).toBe(true)
+      await flush()
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(row()?.status).toBe('downloading')
+      expect(row()?.needsDiskSpace).toBeUndefined()
+      expect(removeStagedArtifacts).not.toHaveBeenCalledWith(job.savePath)
+      const resumed = transfers.at(-1)!
+      expect(resumed).not.toBe(first)
+      resumed.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 100 })
+      await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+    } finally {
+      mod.downloadEvents.off('disk-space-required', warn)
+      vi.useRealTimers()
+      mod.cancelModelDownload(job.id)
+    }
+  })
+
+  it('requests the tray for an unrecoverable disk error but not for a manual pause', async () => {
+    const filename = uniqueName()
+    const job = await mod.startManagedModelJob({
+      url: `https://models.example/${filename}`,
+      filename,
+      directory: 'checkpoints'
+    })
+    const warn = vi.fn()
+    mod.downloadEvents.on('disk-space-required', warn)
+    try {
+      await flush()
+      expect(mod.pauseModelDownload(job.id)).toBe(true)
+      await flush()
+      expect(warn).not.toHaveBeenCalled()
+      expect(mod.resumeModelDownload(job.id)).toBe(true)
+      await flush()
+      transfers.at(-1)!.resolve({ outcome: 'error', error: 'Disk full', code: 'disk-space' })
+      await expect(job.completion).resolves.toMatchObject({ status: 'error' })
+      expect(warn).toHaveBeenCalledExactlyOnceWith(job.id)
+      expect(mod.getDownloadsTrayState().recent.find((d) => d.id === job.id)?.needsDiskSpace).toBe(
+        true
+      )
+    } finally {
+      mod.downloadEvents.off('disk-space-required', warn)
+      mod.dismissRecentDownload(job.id)
+    }
+  })
+
+  it('cleans up expired disk pauses on restart and while open, leaving manual pauses alone', async () => {
+    mod._test_resetModelDownloadsInit()
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    const paused = (spacePauseExpiresAt?: number) => {
+      const filename = uniqueName()
+      return {
+        finalPath: path.join(getModelsBaseDir(), 'checkpoints', filename),
+        stagedBytes: 300,
+        meta: {
+          version: 2,
+          jobId: filename,
+          filename,
+          directory: 'checkpoints',
+          expectedSize: 500,
+          url: `https://models.example/${filename}`,
+          spacePauseExpiresAt
+        }
+      }
+    }
+    const expired = paused(Date.now() - 1)
+    const recent = paused(Date.now() + 1000)
+    const manual = paused()
+    const cancelled = paused(Date.now() + 1000)
+    const replaced = paused(Date.now() + 1000)
+    const downloads = [expired, recent, manual, cancelled, replaced]
+    scanForStagedDownloads.mockResolvedValueOnce({ unsafeFinalPaths: [], downloads })
+    const warn = vi.fn()
+    mod.downloadEvents.on('disk-space-required', warn)
+    try {
+      await mod.initializeModelDownloads()
+      expect(warn).not.toHaveBeenCalled()
+      const row = (job: typeof recent) => activeRows().find((entry) => entry.id === job.meta.jobId)
+      expect(row(expired)).toBeUndefined()
+      expect(removeStagedArtifacts).toHaveBeenCalledWith(expired.finalPath)
+      expect(row(recent)?.needsDiskSpace).toBe(true)
+      expect(mod.cancelModelDownload(cancelled.meta.jobId)).toBe(true)
+      expect(removeStagedArtifacts).toHaveBeenCalledWith(cancelled.finalPath)
+      replaced.meta.spacePauseExpiresAt = undefined
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(row(recent)).toBeUndefined()
+      expect(removeStagedArtifacts).toHaveBeenCalledWith(recent.finalPath)
+      expect(row(manual)?.status).toBe('paused')
+      expect(row(manual)?.needsDiskSpace).toBeUndefined()
+      expect(removeStagedArtifacts).not.toHaveBeenCalledWith(manual.finalPath)
+      expect(removeStagedArtifacts).not.toHaveBeenCalledWith(replaced.finalPath)
+    } finally {
+      mod.downloadEvents.off('disk-space-required', warn)
+      vi.useRealTimers()
+      for (const job of downloads) mod.cancelModelDownload(job.meta.jobId)
+      mod._test_resetModelDownloadsInit()
+    }
+  })
+})
 
 describe('managed model root locks', () => {
   it('blocks admission inside a locked root until it is released', async () => {
@@ -450,6 +827,32 @@ describe('managed model-job identity (issue #1322)', () => {
 
     expect(mod.retryDownload(h.id)).toBe(false)
 
+    expect(mod.cancelModelDownload(fresh!.id!)).toBe(true)
+    await flush()
+  })
+
+  it('retries a job started with its own session in that same session', async () => {
+    const name = uniqueName()
+    const url = `https://host.example/${name}`
+    const signedIn = { partition: 'persist:huggingface' } as unknown as Electron.Session
+    const before = transfers.length
+    const h = await mod.startManagedModelJob({
+      url,
+      filename: name,
+      directory: 'checkpoints',
+      session: signedIn
+    })
+    await waitForTransfers(before + 1)
+    expect(transfers[before]!.opts.session).toBe(signedIn)
+    transfers[before]!.resolve({ outcome: 'error', error: 'network gone' })
+    await expect(h.completion).resolves.toEqual({ status: 'error', error: 'network gone' })
+    await flush()
+
+    expect(mod.retryDownload(h.id)).toBe(true)
+    await waitForTransfers(before + 2)
+
+    expect(transfers[before + 1]!.opts.session).toBe(signedIn)
+    const fresh = activeRows().find((r) => r.url === url)
     expect(mod.cancelModelDownload(fresh!.id!)).toBe(true)
     await flush()
   })
@@ -1545,6 +1948,38 @@ describe('destination-keyed retry (issue #1322)', () => {
     mod._test_resetModelDownloadsInit()
   })
 
+  it('keeps a failed model in the tray while another install downloads the same file', async () => {
+    const filename = uniqueName()
+    const opts = {
+      url: `https://models.example/${filename}`,
+      filename,
+      directory: 'embeddings',
+      source: 'app' as const
+    }
+    const before = transfers.length
+    const first = await mod.startManagedModelJob(opts)
+    await waitForTransfers(before + 1)
+    transfers[before]!.resolve({ outcome: 'error', error: 'HTTP 403' })
+    await expect(first.completion).resolves.toMatchObject({ status: 'error' })
+
+    const second = await mod.startManagedModelJob({
+      ...opts,
+      destinationBaseDir: path.join(getModelsBaseDir(), 'other')
+    })
+    await waitForTransfers(before + 2)
+    const failure = expect.objectContaining({ id: first.id, status: 'error' })
+    expect(mod.getDownloadsTrayState().recent).toContainEqual(failure)
+    transfers[before + 1]!.resolve({ outcome: 'completed', savePath: second.savePath })
+    await second.completion
+    expect(mod.getDownloadsTrayState().recent).toContainEqual(failure)
+    expect(mod.retryDownload(opts.url)).toBe(false)
+    expect(mod.retryDownload(first.id)).toBe(true)
+    await waitForTransfers(before + 3)
+    expect(transfers[before + 2]!.opts.finalPath).toBe(first.savePath)
+    transfers[before + 2]!.resolve({ outcome: 'completed', savePath: first.savePath })
+    await flush()
+  })
+
   it('refuses a retry while another job owns the same canonical destination', async () => {
     const name = uniqueName()
     const url = `https://host.example/${name}`
@@ -1557,6 +1992,8 @@ describe('destination-keyed retry (issue #1322)', () => {
 
     const h2 = await mod.startManagedModelJob({ url, filename: name, directory: 'checkpoints' })
     await waitForTransfers(before + 2)
+    expect(mod.getDownloadsTrayState().recent.some((row) => row.id === h1.id)).toBe(false)
+    expect(mod.getAllDownloads().some((row) => row.id === h1.id)).toBe(true)
     expect(mod.retryDownload(h1.id)).toBe(false)
 
     expect(mod.cancelModelDownload(h2.id)).toBe(true)
@@ -1606,6 +2043,7 @@ describe('renderer model-job snapshot', () => {
   }
 
   interface FakeContents {
+    getURL: () => string
     isDestroyed: () => boolean
     send: ReturnType<typeof vi.fn>
     once: (event: string, listener: () => void) => void
@@ -1623,6 +2061,7 @@ describe('renderer model-job snapshot', () => {
     const navigatedListeners: (() => void)[] = []
     let destroyed = opts.destroyed === true
     const contents: FakeContents = {
+      getURL: () => 'https://install.example/',
       isDestroyed: () => destroyed,
       send: vi.fn(),
       once: (event, listener) => {
@@ -1757,6 +2196,21 @@ describe('renderer model-job snapshot', () => {
     await first.completion
     await flush()
   })
+  it('stops delivering a listed job when a view leaves its installation site', async () => {
+    const installationId = uniqueInstallationId()
+    const job = await startJob(installationId)
+    const transfer = transfers.at(-1)!
+    const contents = fakeContents({ installationId })
+    mod.subscribeToInstallationModelJobs(installationId, contents as never)
+
+    contents.getURL = () => 'https://elsewhere.example/'
+    transfer.resolve({ outcome: 'completed', savePath: job.savePath })
+    await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
+    await flush()
+
+    expect(progressEvents(contents)).toEqual([])
+  })
+
   it('stops delivering a listed job to a view re-attached to another installation', async () => {
     const installationId = uniqueInstallationId()
     const job = await startJob(installationId)
@@ -2871,6 +3325,128 @@ describe('sha-256 expectations and install-local roots', () => {
       fs.rmSync(installRoot, { recursive: true, force: true })
     }
   })
+
+  it('saves the Hugging Face session name with a job started in that session', async () => {
+    const name = uniqueName()
+    const before = transfers.length
+    const placeholdersBefore = ensureStagedPlaceholder.mock.calls.length
+    const h = await mod.startManagedModelJob({
+      url: `https://huggingface.co/owner/repo/resolve/main/${name}`,
+      filename: name,
+      directory: 'checkpoints',
+      session: huggingFaceSession()
+    })
+    await waitForTransfers(before + 1)
+    const placeholder = ensureStagedPlaceholder.mock.calls
+      .slice(placeholdersBefore)
+      .find(([finalPath]) => finalPath === h.savePath)
+    expect(placeholder?.[1]).toMatchObject({ sessionName: 'huggingface' })
+    expect(transfers[before]!.opts.session).toBe(huggingFaceSession())
+    expect(transfers[before]!.opts.sessionName).toBe('huggingface')
+
+    expect(mod.cancelModelDownload(h.id)).toBe(true)
+    await expect(h.completion).resolves.toEqual({ status: 'cancelled' })
+    await flush()
+  })
+
+  it('resumes and retries a restored Hugging Face download in the Hugging Face session', async () => {
+    mod._test_resetModelDownloadsInit()
+    const { installRoot, modelsRoot } = installLocalRoot('cdm-hydrated-hf-')
+    const dest = path.join(modelsRoot, 'diffusion_models', 'gated.safetensors')
+    const url = 'https://huggingface.co/owner/gated/resolve/main/gated.safetensors'
+    scanForStagedDownloads.mockResolvedValueOnce({
+      unsafeFinalPaths: [],
+      downloads: [
+        {
+          meta: {
+            version: 2,
+            url,
+            expectedSize: 1000,
+            directory: 'diffusion_models',
+            filename: 'gated.safetensors',
+            installationId: 'restored-hf-install',
+            sessionName: 'huggingface'
+          },
+          finalPath: dest,
+          stagedBytes: 100
+        }
+      ]
+    })
+    overrides.installationsGet = async (id: string) => ({ id, browserPartition: 'unique' })
+    try {
+      await mod.initializeModelDownloads()
+      const row = activeRows().find((r) => r.filename === 'gated.safetensors')!
+      let before = transfers.length
+      expect(mod.resumeModelDownload(row.id!)).toBe(true)
+      await waitForTransfers(before + 1)
+      expect(transfers[before]!.opts.finalPath).toBe(dest)
+      expect(transfers[before]!.opts.session).toBe(huggingFaceSession())
+      expect(transfers[before]!.opts.sessionName).toBe('huggingface')
+      transfers[before]!.resolve({ outcome: 'error', error: 'network gone' })
+      await flush()
+
+      before = transfers.length
+      expect(mod.retryDownload(row.id!)).toBe(true)
+      await waitForTransfers(before + 1)
+      expect(transfers[before]!.opts.session).toBe(huggingFaceSession())
+      expect(transfers[before]!.opts.sessionName).toBe('huggingface')
+
+      expect(mod.cancelModelDownload(transfers[before]!.opts.jobId as string)).toBe(true)
+      await flush()
+    } finally {
+      overrides.installationsGet = null
+      fs.rmSync(installRoot, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    ['without a session name', {}],
+    ['with a session name it does not know', { sessionName: 'persist:shared' }]
+  ])(
+    'resumes a restored download saved %s in its installation session',
+    async (_label, sessionField) => {
+      mod._test_resetModelDownloadsInit()
+      const { installRoot, modelsRoot } = installLocalRoot('cdm-hydrated-install-')
+      const filename = `older-${uniqueName()}`
+      const dest = path.join(modelsRoot, 'checkpoints', filename)
+      scanForStagedDownloads.mockResolvedValueOnce({
+        unsafeFinalPaths: [],
+        downloads: [
+          {
+            meta: {
+              version: 2,
+              url: `https://huggingface.co/owner/open/resolve/main/${filename}`,
+              expectedSize: 1000,
+              directory: 'checkpoints',
+              filename,
+              installationId: 'restored-older-install',
+              ...sessionField
+            },
+            finalPath: dest,
+            stagedBytes: 100
+          }
+        ]
+      })
+      overrides.installationsGet = async (id: string) => ({ id, browserPartition: 'unique' })
+      try {
+        await mod.initializeModelDownloads()
+        const row = activeRows().find((r) => r.filename === filename)!
+        const before = transfers.length
+        expect(mod.resumeModelDownload(row.id!)).toBe(true)
+        await waitForTransfers(before + 1)
+        expect(transfers[before]!.opts.session).toEqual({
+          partition: 'persist:restored-older-install'
+        })
+        expect(transfers[before]!.opts.sessionName).toBeUndefined()
+
+        expect(mod.cancelModelDownload(transfers[before]!.opts.jobId as string)).toBe(true)
+        await flush()
+      } finally {
+        overrides.installationsGet = null
+        fs.rmSync(installRoot, { recursive: true, force: true })
+      }
+    }
+  )
 })
 
 describe('model download speed', () => {

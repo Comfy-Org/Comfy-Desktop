@@ -5,9 +5,9 @@ import path from 'node:path'
 import type * as Http from 'node:http'
 import type * as Https from 'node:https'
 import { expect, test } from '@playwright/test'
-import en from '../locales/en.json'
+import en from '@comfyorg/shell-ui/locales/en.json'
 import { launchApp, type AppContext } from './launchApp'
-import { FakeCloud, type FakeReply } from './support/fakeCloud'
+import { FAKE_CLOUD_SUBJECT, FakeCloud, type FakeReply } from './support/fakeCloud'
 import { captureHostWindow } from './support/windowCapture'
 import { openPicker } from './support/navMatrixHelpers'
 import { findWebContentsId, titlePopupPage, WebContentsPage } from './support/cdpPages'
@@ -31,7 +31,6 @@ let ctx: AppContext | null = null
 let userDataDir: string
 let browserOpens: string[]
 let stopBrowser: () => Promise<void> = async () => {}
-let inheritedEnv: Record<string, string | undefined>
 
 function panel(): AppContext['panel'] {
   if (!ctx) throw new Error('app is not running')
@@ -42,7 +41,7 @@ async function launch(
   settings: Record<string, unknown> = { firstUseCompleted: true },
   installations?: SeedInstallation[]
 ) {
-  ctx = await launchApp({ userDataDir, settings, installations })
+  ctx = await launchApp({ userDataDir, settings, installations, extraEnv: cloud.electronEnv() })
   const actual = await ctx.app.evaluate(({ app }) => app.getPath('userData'))
   expect(await realpath(actual), 'the run stays off the real profile').toBe(userDataDir)
   stopBrowser = cloud.completeSignInsLikeABrowser(ctx.app, (url) => browserOpens.push(url))
@@ -118,20 +117,6 @@ function consecutive<T>(values: T[]): T[] {
 
 test.setTimeout(120_000)
 
-test.beforeAll(() => {
-  inheritedEnv = {
-    COMFY_CLOUD_ISSUER: process.env['COMFY_CLOUD_ISSUER'],
-    COMFY_BUILDER_BASE_URL: process.env['COMFY_BUILDER_BASE_URL']
-  }
-})
-
-test.afterAll(() => {
-  for (const [key, value] of Object.entries(inheritedEnv)) {
-    if (value === undefined) delete process.env[key]
-    else process.env[key] = value
-  }
-})
-
 test.beforeEach(async () => {
   cloud = new FakeCloud((_req, res, url) => {
     if (url.pathname !== '/team-a-build') return false
@@ -140,8 +125,6 @@ test.beforeEach(async () => {
     return true
   })
   await cloud.start()
-  process.env['COMFY_CLOUD_ISSUER'] = cloud.url
-  process.env['COMFY_BUILDER_BASE_URL'] = cloud.url
   userDataDir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'comfy-workspace-switch-e2e-')))
   browserOpens = []
 })
@@ -254,7 +237,8 @@ test('Comfy Cloud stays available and reopens in the selected team or Personal w
       launchMode: 'window'
     }
   ])
-  await ctx!.app.evaluate(async ({ session, net }, baseUrl) => {
+  const cloudSession = { baseUrl: cloud.url, subject: FAKE_CLOUD_SUBJECT }
+  await ctx!.app.evaluate(async ({ session, net }, { baseUrl, subject }) => {
     const mainProcess = globalThis.process
     const https = mainProcess.getBuiltinModule('node:https') as typeof Https
     const http = mainProcess.getBuiltinModule('node:http') as typeof Http
@@ -273,6 +257,12 @@ test('Comfy Cloud stays available and reopens in the selected team or Personal w
       if (url.hostname !== 'cloud.comfy.org') {
         return net.fetch(request, { bypassCustomProtocolHandlers: true })
       }
+      if (url.pathname === '/api/auth/session') {
+        if (request.headers.get('origin') !== url.origin) {
+          return Response.json({ code: 'origin_not_allowed' }, { status: 403 })
+        }
+        return Response.json({ user: { id: subject } })
+      }
       return new Response(
         `<html><body><script>
           const url = new URL(location.href)
@@ -290,7 +280,7 @@ test('Comfy Cloud stays available and reopens in the selected team or Personal w
         { headers: { 'content-type': 'text/html' } }
       )
     })
-  }, cloud.url)
+  }, cloudSession)
 
   expect(await panel().click('[data-testid="app-sidebar-home"]')).toBe(true)
   const cloudInstallId = await panel().evaluate<string>(

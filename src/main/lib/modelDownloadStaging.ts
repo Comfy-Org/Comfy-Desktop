@@ -1,8 +1,9 @@
 import { createHash } from 'crypto'
 import fs from 'fs'
 import path from 'path'
-import { ALLOWED_EXTENSIONS } from './downloadFilename'
+import { ALLOWED_EXTENSIONS } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import type { DownloadUrlPolicyName } from './downloadUrlPolicy'
+import type { DownloadSessionName } from './huggingFaceSession'
 
 export const STAGING_SUFFIX = '.part'
 export const STAGING_META_SUFFIX = '.part.dl-meta'
@@ -19,6 +20,7 @@ export interface StagedDownloadMeta {
   version: 2 | 3
   jobId?: string
   url: string
+  responseUrlSha256?: string
   expectedSize: number
   etag?: string
   lastModified?: string
@@ -28,7 +30,10 @@ export interface StagedDownloadMeta {
   sha256?: string
   segments?: StagedSegment[]
   segmentsFromMirror?: boolean
+  restoreEmpty?: boolean
+  spacePauseExpiresAt?: number
   urlPolicy?: DownloadUrlPolicyName
+  sessionName?: DownloadSessionName
 }
 
 export function stagingPathFor(finalPath: string): string {
@@ -71,6 +76,9 @@ function parseStagedMeta(raw: Partial<StagedDownloadMeta> | null): StagedDownloa
     typeof raw.expectedSize !== 'number'
   ) {
     return null
+  }
+  if (!Number.isSafeInteger(raw.spacePauseExpiresAt) || (raw.spacePauseExpiresAt ?? 0) <= 0) {
+    delete raw.spacePauseExpiresAt
   }
   if (raw.version === 2 && raw.segments === undefined) return raw as StagedDownloadMeta
   if (raw.version === 3 && segmentsCoverExactly(raw.segments, raw.expectedSize)) {
@@ -120,7 +128,9 @@ export function removeStagedArtifacts(finalPath: string): boolean {
   const metaPath = stagingMetaPathFor(finalPath)
   try {
     fs.unlinkSync(stagingPathFor(finalPath))
-  } catch {}
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return false
+  }
   try {
     fs.unlinkSync(metaPath)
   } catch {}
@@ -289,18 +299,51 @@ export async function installStagedAtFinal(
   } catch {}
 }
 
+export function skipEmptyDownload(meta: StagedDownloadMeta): boolean {
+  if (meta.version !== 2 || meta.spacePauseExpiresAt) return false
+  if (meta.restoreEmpty !== undefined) return meta.restoreEmpty === false
+  return (
+    !!meta.jobId &&
+    !!meta.installationId &&
+    meta.expectedSize === 0 &&
+    !meta.sessionName &&
+    !meta.sha256 &&
+    !meta.etag &&
+    !meta.lastModified &&
+    !meta.responseUrlSha256
+  )
+}
+
 export function ensureStagedPlaceholder(finalPath: string, meta: StagedDownloadMeta): boolean {
   const metaPath = stagingMetaPathFor(finalPath)
   const stagingPath = stagingPathFor(finalPath)
   const existing = readStagedMeta(metaPath)
   if (existing !== null) {
+    const adoptingEmpty =
+      meta.restoreEmpty &&
+      !!meta.jobId &&
+      existing.version === 2 &&
+      !existing.spacePauseExpiresAt &&
+      revalidateStagedPair(finalPath)?.stagedBytes === 0
+    if (adoptingEmpty && skipEmptyDownload(existing)) return writeStagedMeta(metaPath, meta)
+    const ownerChanged =
+      adoptingEmpty &&
+      existing.restoreEmpty === true &&
+      existing.jobId !== meta.jobId &&
+      existing.url === meta.url &&
+      existing.directory === meta.directory &&
+      existing.filename === meta.filename &&
+      existing.installationId === meta.installationId
     const sha256Changed = !!meta.sha256 && existing.sha256 !== meta.sha256
     const policyChanged = !!meta.urlPolicy && existing.urlPolicy !== meta.urlPolicy
-    if (sha256Changed || policyChanged) {
+    const sessionChanged = !!meta.sessionName && existing.sessionName !== meta.sessionName
+    if (ownerChanged || sha256Changed || policyChanged || sessionChanged) {
       const updated = {
         ...existing,
+        ...(ownerChanged ? { jobId: meta.jobId } : {}),
         ...(sha256Changed ? { sha256: meta.sha256 } : {}),
-        ...(policyChanged ? { urlPolicy: meta.urlPolicy } : {})
+        ...(policyChanged ? { urlPolicy: meta.urlPolicy } : {}),
+        ...(sessionChanged ? { sessionName: meta.sessionName } : {})
       }
       if (!writeStagedMeta(metaPath, updated)) return false
     }

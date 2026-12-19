@@ -57,6 +57,7 @@ vi.mock('../../comfyDownloadManager', async (importOriginal) => {
 })
 
 const launchHarness = vi.hoisted(() => ({
+  onLaunch: null as null | ((info: { url?: string }) => void),
   launchCommand: null as null | Record<string, unknown>,
   plans: [] as unknown[],
   schemaNames: ['enable-assets', 'listen', 'feature-flag'] as string[],
@@ -118,11 +119,35 @@ vi.mock('../../deviceId', async (importOriginal) => ({
 }))
 
 const sessionPaths = vi.hoisted(() => ({ made: 0 }))
+const deploymentPick = vi.hoisted(() => ({
+  preset: vi.fn(async (..._args: unknown[]) => true),
+  restore: vi.fn(async (..._args: unknown[]) => {}),
+  undo: vi.fn(async (..._args: unknown[]): Promise<Record<string, unknown>> => ({}))
+}))
+vi.mock('../../../cloud/deploymentPick', () => ({
+  undoDesktopDeploymentPicks: (inst: unknown) => deploymentPick.undo(inst),
+  reapplyDesktopDeploymentPicks: vi.fn(async () => {}),
+  pickDeploymentForLaunch: async (
+    inst: unknown,
+    pageUrl: string,
+    workspaceId: string,
+    deploymentId: string,
+    stillWanted: () => boolean
+  ) => {
+    await deploymentPick.preset(inst, pageUrl, workspaceId, deploymentId)
+    if (stillWanted()) return 'picked'
+    await deploymentPick.restore(inst, pageUrl, workspaceId)
+    return 'abandoned'
+  }
+}))
 
 vi.mock('../shared', async (importOriginal) => {
   const actual = await importOriginal<typeof SharedModule>()
   return {
     ...actual,
+    get _onLaunch() {
+      return launchHarness.onLaunch ?? actual._onLaunch
+    },
     createSessionPath: () => `${actual.createSessionPath()}-${process.pid}-${++sessionPaths.made}`,
     sourceMap: {
       ...actual.sourceMap,
@@ -247,6 +272,32 @@ vi.mock('../../comfyProcessRecord', () => ({
   },
   markStopRequested: () => {},
   listRecords: () => []
+}))
+
+const dbLockLeftover = vi.hoisted(() => ({
+  cleared: false,
+  calls: 0
+}))
+vi.mock('../../comfyDbLock', async (importOriginal) => ({
+  ...(await importOriginal<typeof ComfyDbLockModule>()),
+  clearUpdateLeftover: async () => {
+    dbLockLeftover.calls += 1
+    return {
+      holder: dbLockLeftover.cleared
+        ? {
+            pid: 5151,
+            source: 'restart_manager',
+            sameInstall: true,
+            name: 'python.exe',
+            runsMainPy: true,
+            ageS: 900,
+            startedMs: null,
+            startToken: 'start-5151'
+          }
+        : null,
+      cleared: dbLockLeftover.cleared
+    }
+  }
 }))
 
 const vcRuntime = vi.hoisted(() => ({
@@ -395,6 +446,7 @@ import { previewCoreBetaArgs } from '../../coreBetaPreview'
 import type { ActionContext } from './types'
 import type { BlockingSession } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type * as ComfyDownloadManagerModule from '../../comfyDownloadManager'
+import type * as ComfyDbLockModule from '../../comfyDbLock'
 import type { createExecutionTap } from '../../executionTap'
 import type { createHardwareTap } from '../../hardwareTap'
 import type { LaunchProgressTracker } from '@comfyorg/desktop-host-contract/src/shared/launchProgress'
@@ -449,7 +501,7 @@ import {
 } from '../../agentRequirementsLaunch'
 import type { PrefetchRequest } from '../../agentRequirementsLaunch'
 import { getLogDir } from '../../logRotation'
-import en from '../../../../../locales/en.json'
+import en from '@comfyorg/shell-ui/locales/en.json'
 
 const switchAgent = (enabled: boolean): void => {
   settingsModule.set('agentEnabled', enabled)
@@ -1829,10 +1881,10 @@ describe('core beta report placement', () => {
       }
     }
     const appliedEvent = (): Record<string, unknown> | undefined =>
-      events.filter((e) => e.event === 'comfy.desktop.core_beta.applied').at(-1)?.properties
+      events.filter((e) => e.event === 'comfy.platform.core_beta.applied').at(-1)?.properties
 
     const missedEvent = (): Record<string, unknown> | undefined =>
-      events.find((e) => e.event === 'comfy.desktop.core_beta.campaign_missed')?.properties
+      events.find((e) => e.event === 'comfy.platform.core_beta.campaign_missed')?.properties
 
     const HASHING = { arg: '--enable-asset-hashing', minCoreVersion: '0.3.80' }
     const belowFloor = { head: 'e'.repeat(40), ancestry: new Map<string, boolean>() }
@@ -1862,7 +1914,7 @@ describe('core beta report placement', () => {
       expect(spawnArgs.indexOf('--enable-agent')).toBe(spawnArgs.indexOf('--enable-assets') + 1)
       expect(launchHarness.recordWrites).toEqual([[KEY, '--enable-agent', 1]])
       expect(
-        events.find((e) => e.event === 'comfy.desktop.core_beta.enrolled')?.properties
+        events.find((e) => e.event === 'comfy.platform.core_beta.enrolled')?.properties
       ).toEqual({
         key: KEY,
         arg: '--enable-agent',
@@ -1900,7 +1952,7 @@ describe('core beta report placement', () => {
       }
       expect(await handleLaunch(ctxFor(id))).toMatchObject({ ok: false, cancelled: true })
       expect(launchHarness.recordWrites).toEqual([])
-      expect(reportedEvents()).not.toContain('comfy.desktop.core_beta.enrolled')
+      expect(reportedEvents()).not.toContain('comfy.platform.core_beta.enrolled')
     })
 
     it.each([
@@ -1926,7 +1978,7 @@ describe('core beta report placement', () => {
       await new Promise((resolve) => setImmediate(resolve))
       expect(spawnArgs).toContain('--enable-agent')
       expect(launchHarness.recordWrites).toEqual([])
-      expect(reportedEvents()).not.toContain('comfy.desktop.core_beta.enrolled')
+      expect(reportedEvents()).not.toContain('comfy.platform.core_beta.enrolled')
       expect(sent.join(''), 'the decision is still logged').toContain('[core-beta] --enable-agent')
     })
 
@@ -1936,7 +1988,7 @@ describe('core beta report placement', () => {
       await handleLaunch(ctxFor('campaign-hold'))
       expect(spawnArgs).toContain('--enable-agent')
       expect(launchHarness.recordWrites).toEqual([])
-      expect(reportedEvents()).not.toContain('comfy.desktop.core_beta.enrolled')
+      expect(reportedEvents()).not.toContain('comfy.platform.core_beta.enrolled')
       expect(appliedEvent()).toMatchObject({ campaign_args: [`${KEY}:--enable-agent:1`] })
       expect(missedEvent()).toBeUndefined()
     })
@@ -2017,7 +2069,7 @@ describe('core beta report placement', () => {
 
         expect(spawnArgs).not.toContain('--enable-agent')
         expect(launchHarness.recordWrites).toEqual([])
-        expect(reportedEvents()).not.toContain('comfy.desktop.core_beta.enrolled')
+        expect(reportedEvents()).not.toContain('comfy.platform.core_beta.enrolled')
       })
 
       it('withholds the agent the beta flag grants, until switched back on', async () => {
@@ -2053,7 +2105,7 @@ describe('core beta report placement', () => {
         args.map((arg) => arg.replace('campaign-non-member', 'campaign-none'))
       expect(normalise(spawnArgs)).toEqual(without)
       expect(appliedEvent()).toEqual(withoutApplied)
-      expect(events.filter((e) => e.event === 'comfy.desktop.core_beta.applied')).toHaveLength(2)
+      expect(events.filter((e) => e.event === 'comfy.platform.core_beta.applied')).toHaveLength(2)
     })
 
     it('applies the arg but counts no enrolment when the record cannot be written', async () => {
@@ -2061,7 +2113,7 @@ describe('core beta report placement', () => {
       serveCampaign('enrol')
       await handleLaunch(ctxFor('campaign-write-fails'))
       expect(spawnArgs).toContain('--enable-agent')
-      expect(reportedEvents()).not.toContain('comfy.desktop.core_beta.enrolled')
+      expect(reportedEvents()).not.toContain('comfy.platform.core_beta.enrolled')
       expect(appliedEvent(), 'running, but not counted as active').not.toHaveProperty(
         'campaign_args'
       )
@@ -2129,7 +2181,7 @@ describe('core beta report placement', () => {
         const result = recordCampaignEnrolments({ applied: [enrolment], misses: [] })
         expect(launchHarness.recordWrites).toEqual([])
         expect(reportedEvents(), 'no second enrolled event').not.toContain(
-          'comfy.desktop.core_beta.enrolled'
+          'comfy.platform.core_beta.enrolled'
         )
         expect(result).toEqual({ applied: [enrolment], misses: [] })
       })
@@ -2223,8 +2275,8 @@ describe('core beta report placement', () => {
 
     expect(res.ok).toBe(true)
     expect(sent.join('')).toContain('[core-beta] --enable-assets')
-    expect(reportedEvents()).toContain('comfy.desktop.core_beta.applied')
-    expect(reportedEvents()).toContain('comfy.desktop.core_beta.opt_state')
+    expect(reportedEvents()).toContain('comfy.platform.core_beta.applied')
+    expect(reportedEvents()).toContain('comfy.platform.core_beta.opt_state')
   })
 
   describe('settings.json and its .bak unreadable', () => {
@@ -2304,6 +2356,260 @@ describe('core beta report placement', () => {
 
       expect(result.ok).toBe(true)
       expect(localWhileConnecting).toBe(false)
+    })
+
+    it('picks the deployment for the Cloud page before it opens there', async () => {
+      const installationId = 'harness-cloud-deployment'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      const inst = {
+        ...ctx.inst,
+        id: installationId,
+        sourceId: 'cloud',
+        remoteUrl: 'https://cloud.comfy.org/'
+      }
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst,
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(result.cloudDeploymentId).toBe('d1')
+      expect(deploymentPick.preset).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: installationId }),
+        result.url,
+        'team-a',
+        'd1'
+      )
+    })
+
+    it('undoes the build pick Desktop made before plain Comfy Cloud opens', async () => {
+      const installationId = 'harness-cloud-plain-undo'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      const steps: string[] = []
+      deploymentPick.undo.mockClear()
+      deploymentPick.undo.mockImplementationOnce(async () => {
+        steps.push('undo')
+        return {}
+      })
+      launchHarness.onLaunch = () => steps.push('open')
+      onTestFinished(() => {
+        launchHarness.onLaunch = null
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(deploymentPick.undo).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: installationId })
+      )
+      expect(steps).toEqual(['undo', 'open'])
+    })
+
+    it('opens the workspace picked while the build pick is being undone', async () => {
+      const installationId = 'harness-cloud-plain-undo-moved'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.undo.mockClear()
+      deploymentPick.undo.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+        return {}
+      })
+      const launched: Array<string | undefined> = []
+      launchHarness.onLaunch = (info) => launched.push(info.url)
+      onTestFinished(() => {
+        launchHarness.onLaunch = null
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(deploymentPick.undo).toHaveBeenCalledOnce()
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-b')
+      expect(launched).toHaveLength(1)
+      expect(new URL(launched[0]!).searchParams.get('workspace')).toBe('team-b')
+    })
+
+    it('keeps the build pick when Comfy Cloud opens at a deployment', async () => {
+      const installationId = 'harness-cloud-deployment-keeps-pick'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.undo.mockClear()
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.cloudDeploymentId).toBe('d1')
+      expect(deploymentPick.undo).not.toHaveBeenCalled()
+    })
+
+    it('stays cancelled when Cancel lands while the deployment is being picked', async () => {
+      const installationId = 'harness-cloud-deployment-cancel'
+      deploymentPick.restore.mockClear()
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.preset.mockImplementationOnce(async () => {
+        _operationAborts.get(installationId)?.abort()
+        return true
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result).toEqual({ ok: false, cancelled: true })
+      expect(_runningSessions.has(installationId)).toBe(false)
+      expect(deploymentPick.restore).toHaveBeenCalledOnce()
+    })
+
+    it('opens the settled picker workspace, without the deployment, when it changes during the pick', async () => {
+      const installationId = 'harness-cloud-deployment-moved'
+      const ctx = ctxFor(installationId)
+      const session = getCloudSession()
+      vi.spyOn(session, 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.restore.mockClear()
+      deploymentPick.undo.mockClear()
+      deploymentPick.preset.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'personal')
+        vi.spyOn(session, 'listWorkspaces').mockImplementationOnce(async () => {
+          _setActiveLaunchPickerWorkspace(installationId, 'team-c')
+          throw new Error('Workspace list unavailable')
+        })
+        return true
+      })
+      const launched: Array<string | undefined> = []
+      launchHarness.onLaunch = (info) => launched.push(info.url)
+      onTestFinished(() => {
+        launchHarness.onLaunch = null
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-c')
+      expect(result.cloudDeploymentId).toBeUndefined()
+      expect(launched).toHaveLength(1)
+      expect(new URL(launched[0]!).searchParams.get('workspace')).toBe('team-c')
+      expect(new URL(launched[0]!).searchParams.has('deployment')).toBe(false)
+      expect(deploymentPick.restore).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(String),
+        'team-a'
+      )
+      expect(deploymentPick.undo).toHaveBeenCalledOnce()
+    })
+
+    it('picks the deployment again when the picker comes back while the earlier pick is restored', async () => {
+      const installationId = 'harness-cloud-deployment-back'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      launchHarness.waitForUrl = async () => {}
+      deploymentPick.preset.mockClear()
+      deploymentPick.preset.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+        return true
+      })
+      deploymentPick.restore.mockImplementationOnce(async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-a')
+      })
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(result.cloudDeploymentId).toBe('d1')
+      expect(deploymentPick.preset).toHaveBeenCalledTimes(2)
+      expect(deploymentPick.preset).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.any(String),
+        'team-a',
+        'd1'
+      )
+    })
+
+    it('opens the new picker workspace without the deployment when it changes before the pick', async () => {
+      const installationId = 'harness-cloud-deployment-moved-early'
+      const ctx = ctxFor(installationId)
+      vi.spyOn(getCloudSession(), 'status').mockReturnValue({ signedIn: true })
+      deploymentPick.preset.mockClear()
+      launchHarness.waitForUrl = async () => {
+        _setActiveLaunchPickerWorkspace(installationId, 'team-b')
+      }
+
+      const result = await handleLaunch({
+        ...ctx,
+        inst: {
+          ...ctx.inst,
+          id: installationId,
+          sourceId: 'cloud',
+          remoteUrl: 'https://cloud.comfy.org/'
+        },
+        actionData: { pickerWorkspaceId: 'team-a', cloudDeploymentId: 'd1' }
+      })
+
+      expect(result.ok).toBe(true)
+      expect(new URL(result.url!).searchParams.get('workspace')).toBe('team-b')
+      expect(result.cloudDeploymentId).toBeUndefined()
+      expect(deploymentPick.preset).not.toHaveBeenCalled()
     })
 
     it('opens Cloud in the latest picker workspace requested while it connects', async () => {
@@ -2442,9 +2748,9 @@ describe('core beta report placement', () => {
 
     await handleLaunch(ctxFor('harness-commit-attribution'))
 
-    const applied = events.find((e) => e.event === 'comfy.desktop.core_beta.applied')
+    const applied = events.find((e) => e.event === 'comfy.platform.core_beta.applied')
     expect(applied?.properties).toMatchObject({ core_commit: head, core_version_label: 'v0.3.81' })
-    const boot = events.find((e) => e.event === 'comfy.desktop.comfyui.boot_started')
+    const boot = events.find((e) => e.event === 'comfy.platform.comfyui.boot_started')
     expect(boot?.properties).toMatchObject({ core_commit: head, core_version_label: 'v0.3.81' })
   })
 
@@ -2464,7 +2770,7 @@ describe('core beta report placement', () => {
   it("attributes a not-git install's events to its recorded commit", async () => {
     await handleLaunch(ctxFor('harness-record-attribution'))
 
-    const applied = events.find((e) => e.event === 'comfy.desktop.core_beta.applied')
+    const applied = events.find((e) => e.event === 'comfy.platform.core_beta.applied')
     expect(applied?.properties).toMatchObject({
       core_commit: '61e5e3b5a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4'
     })
@@ -2868,13 +3174,13 @@ describe('core beta report placement', () => {
 
     expect(res.ok).toBe(true)
     expect(spawnArgs).toContain('--enable-assets')
-    expect(reportedEvents()).toContain('comfy.desktop.core_beta.applied')
-    expect(reportedEvents()).toContain('comfy.desktop.core_beta.opt_state')
+    expect(reportedEvents()).toContain('comfy.platform.core_beta.applied')
+    expect(reportedEvents()).toContain('comfy.platform.core_beta.opt_state')
   })
 
   it('continues a skip-port launch when beta telemetry reporting throws', async () => {
     vi.mocked(telemetry.emit).mockImplementation((event) => {
-      if (event === 'comfy.desktop.core_beta.applied') throw new Error('sink unavailable')
+      if (event === 'comfy.platform.core_beta.applied') throw new Error('sink unavailable')
     })
 
     const res = await handleLaunch(ctxFor('harness-skip-port-telemetry-throws'))
@@ -2914,7 +3220,7 @@ describe('core beta report placement', () => {
     child.stdout.emit('data', Buffer.from('[assets-event] assets.enabled hashing_enabled=false\n'))
 
     const assetsEvents = events.filter(
-      (e) => e.event === 'comfy.desktop.comfyui.assets.assets.enabled'
+      (e) => e.event === 'comfy.platform.comfyui.assets.assets.enabled'
     )
     expect(assetsEvents).toHaveLength(1)
     expect(assetsEvents[0]!.properties).toMatchObject({ core_beta_flags: expected })
@@ -2945,7 +3251,7 @@ describe('core beta report placement', () => {
     expect(spawnArgs).toContain('--enable-assets')
 
     const assetsEvents = events.filter(
-      (e) => e.event === 'comfy.desktop.comfyui.assets.assets.enabled'
+      (e) => e.event === 'comfy.platform.comfyui.assets.assets.enabled'
     )
     expect(assetsEvents).toHaveLength(1)
     expect(assetsEvents[0]!.properties).toMatchObject({ core_beta_flags: [] })
@@ -2962,10 +3268,10 @@ describe('core beta report placement', () => {
     child.stdout.emit('data', Buffer.from('[agent-event] agent_started duration_ms=12\n'))
     child.stderr.emit('data', Buffer.from('[agent-event] agent_exited code=1\n'))
 
-    const agentEvents = events.filter((e) => e.event.startsWith('comfy.desktop.comfyui.agent.'))
+    const agentEvents = events.filter((e) => e.event.startsWith('comfy.platform.comfyui.agent.'))
     expect(agentEvents.map((e) => [e.event, e.properties])).toEqual([
-      ['comfy.desktop.comfyui.agent.agent_started', expect.objectContaining({ duration_ms: 12 })],
-      ['comfy.desktop.comfyui.agent.agent_exited', expect.objectContaining({ code: 1 })]
+      ['comfy.platform.comfyui.agent.agent_started', expect.objectContaining({ duration_ms: 12 })],
+      ['comfy.platform.comfyui.agent.agent_exited', expect.objectContaining({ code: 1 })]
     ])
     for (const { properties } of agentEvents) {
       expect(properties, "the launch's own attribution, not a default").toMatchObject({
@@ -2987,7 +3293,7 @@ describe('core beta report placement', () => {
 
     expect(
       events
-        .filter((e) => e.event === 'comfy.desktop.comfyui.agent.unknown_events_dropped')
+        .filter((e) => e.event === 'comfy.platform.comfyui.agent.unknown_events_dropped')
         .map((e) => e.properties),
       'reported as it is seen, with no flush to wait for'
     ).toEqual([
@@ -3031,9 +3337,9 @@ describe('core beta report placement', () => {
     children[1]!.stdout.emit('data', Buffer.from('2\n'))
     children[1]!.stdout.emit('data', Buffer.from('[agent-event] agent_started\n'))
     expect(
-      events.filter((e) => e.event.startsWith('comfy.desktop.comfyui.agent.')).map((e) => e.event),
+      events.filter((e) => e.event.startsWith('comfy.platform.comfyui.agent.')).map((e) => e.event),
       'the cut-off code=1 must not complete as code=12 after the respawn'
-    ).toEqual(['comfy.desktop.comfyui.agent.agent_started'])
+    ).toEqual(['comfy.platform.comfyui.agent.agent_started'])
   })
 
   it.each([
@@ -3090,7 +3396,7 @@ describe('core beta report placement', () => {
         '--enable-asset-hashing',
         '--cpu'
       ])
-      expect(reportedEvents()).not.toContain('comfy.desktop.core_beta.applied')
+      expect(reportedEvents()).not.toContain('comfy.platform.core_beta.applied')
     }
   )
 
@@ -3103,8 +3409,8 @@ describe('core beta report placement', () => {
 
     expect(res).toMatchObject({ ok: false, cancelled: true })
     expect(sent.join('')).not.toContain('[core-beta]')
-    expect(reportedEvents()).not.toContain('comfy.desktop.core_beta.applied')
-    expect(reportedEvents()).not.toContain('comfy.desktop.core_beta.opt_state')
+    expect(reportedEvents()).not.toContain('comfy.platform.core_beta.applied')
+    expect(reportedEvents()).not.toContain('comfy.platform.core_beta.opt_state')
   })
 
   it('does not report when cancelled at the normal-path pre-spawn gate', async () => {
@@ -3123,8 +3429,8 @@ describe('core beta report placement', () => {
 
     expect(res).toMatchObject({ ok: false, cancelled: true })
     expect(sent.join('')).not.toContain('[core-beta]')
-    expect(reportedEvents()).not.toContain('comfy.desktop.core_beta.applied')
-    expect(reportedEvents()).not.toContain('comfy.desktop.core_beta.opt_state')
+    expect(reportedEvents()).not.toContain('comfy.platform.core_beta.applied')
+    expect(reportedEvents()).not.toContain('comfy.platform.core_beta.opt_state')
   })
 
   it('reports once and drops both unterminated assets tails before a port-conflict retry without resetting caps', async () => {
@@ -3140,11 +3446,11 @@ describe('core beta report placement', () => {
     launchHarness.spawn = () => {
       if (children.length === 1) {
         expect(
-          events.filter((e) => e.event === 'comfy.desktop.comfyui.assets.assets.enabled'),
+          events.filter((e) => e.event === 'comfy.platform.comfyui.assets.assets.enabled'),
           "a killed attempt's unterminated line is never parsed"
         ).toHaveLength(0)
         expect(
-          events.filter((e) => e.event === 'comfy.desktop.comfyui.assets.scanner.stat_failed'),
+          events.filter((e) => e.event === 'comfy.platform.comfyui.assets.scanner.stat_failed'),
           "a killed attempt's unterminated line is never parsed"
         ).toHaveLength(0)
       }
@@ -3175,7 +3481,7 @@ describe('core beta report placement', () => {
     expect(res.ok).toBe(true)
     expect(attempt).toBe(2)
     expect(children).toHaveLength(2)
-    expect(events.filter((e) => e.event === 'comfy.desktop.core_beta.opt_state')).toHaveLength(1)
+    expect(events.filter((e) => e.event === 'comfy.platform.core_beta.opt_state')).toHaveLength(1)
     expect(sent.join('').match(/\[core-beta\]/g) ?? []).toHaveLength(1)
     children[1]!.stdout.emit(
       'data',
@@ -3186,19 +3492,19 @@ describe('core beta report placement', () => {
     expect(
       events.filter(
         (e) =>
-          e.event === 'comfy.desktop.comfyui.assets.assets.enabled' ||
-          e.event === 'comfy.desktop.comfyui.assets.scanner.stat_failed'
+          e.event === 'comfy.platform.comfyui.assets.assets.enabled' ||
+          e.event === 'comfy.platform.comfyui.assets.scanner.stat_failed'
       ),
       "beginBoot must drop the killed attempt's tails; each is a valid record once a newline arrives"
     ).toEqual([])
     expect(
-      events.filter((e) => e.event === 'comfy.desktop.comfyui.assets.seeder.scan_started')
+      events.filter((e) => e.event === 'comfy.platform.comfyui.assets.seeder.scan_started')
     ).toHaveLength(60)
-    const bootEvents = events.filter((e) => e.event.startsWith('comfy.desktop.comfyui.boot_'))
+    const bootEvents = events.filter((e) => e.event.startsWith('comfy.platform.comfyui.boot_'))
     expect(bootEvents.map((e) => e.event)).toEqual([
-      'comfy.desktop.comfyui.boot_started',
-      'comfy.desktop.comfyui.boot_started',
-      'comfy.desktop.comfyui.boot_completed'
+      'comfy.platform.comfyui.boot_started',
+      'comfy.platform.comfyui.boot_started',
+      'comfy.platform.comfyui.boot_completed'
     ])
     expect(bootEvents.every((e) => e.properties?.assets_enabled === true)).toBe(true)
     expect(bootEvents.map((e) => e.properties?.core_beta_flags)).toEqual([
@@ -3243,10 +3549,10 @@ describe('core beta report placement', () => {
 
       expect(res.ok).toBe(true)
       expect(spawnArgs.includes('--enable-assets')).toBe(expected)
-      const bootEvents = events.filter((e) => e.event.startsWith('comfy.desktop.comfyui.boot_'))
+      const bootEvents = events.filter((e) => e.event.startsWith('comfy.platform.comfyui.boot_'))
       expect(bootEvents.map((e) => e.event)).toEqual([
-        'comfy.desktop.comfyui.boot_started',
-        'comfy.desktop.comfyui.boot_completed'
+        'comfy.platform.comfyui.boot_started',
+        'comfy.platform.comfyui.boot_completed'
       ])
       for (const { properties } of bootEvents) {
         expect(properties).toMatchObject({
@@ -3279,9 +3585,9 @@ describe('core beta report placement', () => {
 
     expect(res.ok).toBe(true)
     expect(spawnArgs).toContain('--enable-assets')
-    const booted = events.find((e) => e.event === 'comfy.desktop.comfyui.boot_started')
+    const booted = events.find((e) => e.event === 'comfy.platform.comfyui.boot_started')
     expect(booted?.properties).toMatchObject({ assets_enabled: true, core_beta_flags: [] })
-    expect(events.some((e) => e.event === 'comfy.desktop.core_beta.applied')).toBe(false)
+    expect(events.some((e) => e.event === 'comfy.platform.core_beta.applied')).toBe(false)
     expect(peekBetaActivationNotice(id)).toBeNull()
     expect(_runningSessions.get(id)?.coreBetaArgs).toEqual([])
     expect(sent.join('')).toContain('[assets] --enable-assets passed')
@@ -3304,11 +3610,13 @@ describe('core beta report placement', () => {
 
     expect(res.ok).toBe(false)
     const bootEvents = events.filter((e) =>
-      ['comfy.desktop.comfyui.boot_started', 'comfy.desktop.comfyui.boot_failed'].includes(e.event)
+      ['comfy.platform.comfyui.boot_started', 'comfy.platform.comfyui.boot_failed'].includes(
+        e.event
+      )
     )
     expect(bootEvents.map((e) => e.event)).toEqual([
-      'comfy.desktop.comfyui.boot_started',
-      'comfy.desktop.comfyui.boot_failed'
+      'comfy.platform.comfyui.boot_started',
+      'comfy.platform.comfyui.boot_failed'
     ])
     expect(bootEvents.every((e) => e.properties?.assets_enabled === true)).toBe(true)
     expect(bootEvents.map((e) => e.properties?.core_beta_flags)).toEqual([
@@ -3349,9 +3657,9 @@ describe('core beta report placement', () => {
     const res = await handleLaunch(ctxFor('harness-schema-unavailable'))
 
     expect(res.ok).toBe(true)
-    const optState = events.find((e) => e.event === 'comfy.desktop.core_beta.opt_state')
+    const optState = events.find((e) => e.event === 'comfy.platform.core_beta.opt_state')
     expect(optState?.properties).toMatchObject({ opted_in: true })
-    expect(reportedEvents()).not.toContain('comfy.desktop.core_beta.applied')
+    expect(reportedEvents()).not.toContain('comfy.platform.core_beta.applied')
   })
 
   describe('session record of the applied grants (settings beta-args pill)', () => {
@@ -3631,7 +3939,7 @@ describe('Performance Test guardrail', () => {
     expect(spawned, 'no ComfyUI was started').toBe(0)
     expect(events).toEqual([
       {
-        event: 'comfy.desktop.performance_test.refused',
+        event: 'comfy.platform.performance_test.refused',
         properties: { installation_id: 'guard-bench', other_count: blockingSessions.length }
       }
     ])
@@ -3717,9 +4025,9 @@ describe('Performance Test guardrail', () => {
     const results = await Promise.all([first, second])
 
     expect(results.map((r) => r.ok)).toEqual([true, false])
-    expect(events.filter((e) => e.event === 'comfy.desktop.performance_test.refused')).toEqual([
+    expect(events.filter((e) => e.event === 'comfy.platform.performance_test.refused')).toEqual([
       {
-        event: 'comfy.desktop.performance_test.refused',
+        event: 'comfy.platform.performance_test.refused',
         properties: { installation_id: 'guard-other', other_count: 1 }
       }
     ])
@@ -3806,8 +4114,8 @@ describe('Performance Test guardrail', () => {
     child!.emit('close', 0, null)
     await vi.waitFor(() => {
       for (const name of [
-        'comfy.desktop.comfyui.asset_scan_error',
-        'comfy.desktop.execution.session_summary'
+        'comfy.platform.comfyui.asset_scan_error',
+        'comfy.platform.execution.session_summary'
       ]) {
         expect(events.find((e) => e.event === name)?.properties, name).toMatchObject({
           session_kind: 'performance_test'
@@ -3828,7 +4136,7 @@ describe('Performance Test guardrail', () => {
 
     await vi.waitFor(() =>
       expect(
-        events.find((e) => e.event === 'comfy.desktop.comfyui.exited')?.properties
+        events.find((e) => e.event === 'comfy.platform.comfyui.exited')?.properties
       ).toMatchObject({ session_kind: 'performance_test' })
     )
   })
@@ -3847,7 +4155,7 @@ describe('Performance Test guardrail', () => {
     await stopRunning('guard-bench')
     audited()
     await vi.waitFor(() =>
-      expect(events.some((e) => e.event === 'comfy.desktop.comfyui.exited')).toBe(true)
+      expect(events.some((e) => e.event === 'comfy.platform.comfyui.exited')).toBe(true)
     )
     sessionLifecycleEvents.off('changed', onChanged)
 
@@ -3878,8 +4186,8 @@ describe('Performance Test guardrail', () => {
     child!.emit('close', 0, null)
     await vi.waitFor(() => {
       for (const name of [
-        'comfy.desktop.comfyui.exited',
-        'comfy.desktop.execution.session_summary'
+        'comfy.platform.comfyui.exited',
+        'comfy.platform.execution.session_summary'
       ]) {
         expect(events.find((e) => e.event === name)?.properties, name).toMatchObject({
           session_kind: 'normal'
@@ -3915,7 +4223,7 @@ describe('emitCoreBetaTelemetry', () => {
       optedIn: true
     })
 
-    const applied = captured.find((c) => c.event === 'comfy.desktop.core_beta.applied')
+    const applied = captured.find((c) => c.event === 'comfy.platform.core_beta.applied')
     expect(applied!.ctx).toEqual({
       args: ['--enable-assets'],
       core_version: '0.3.81',
@@ -3935,7 +4243,7 @@ describe('emitCoreBetaTelemetry', () => {
       optedIn: true
     })
 
-    const applied = captured.find((c) => c.event === 'comfy.desktop.core_beta.applied')
+    const applied = captured.find((c) => c.event === 'comfy.platform.core_beta.applied')
     expect(applied!.ctx).toMatchObject({ args: [], dropped_unsupported: ['--enable-assets'] })
   })
 
@@ -3949,7 +4257,7 @@ describe('emitCoreBetaTelemetry', () => {
       optedIn: false
     })
 
-    expect(captured.map((c) => c.event)).toEqual(['comfy.desktop.core_beta.opt_state'])
+    expect(captured.map((c) => c.event)).toEqual(['comfy.platform.core_beta.opt_state'])
     expect(captured[0]!.ctx).toEqual({ opted_in: false })
   })
 
@@ -3964,8 +4272,8 @@ describe('emitCoreBetaTelemetry', () => {
     })
 
     expect(captured.map((c) => c.event)).toEqual([
-      'comfy.desktop.core_beta.applied',
-      'comfy.desktop.core_beta.opt_state'
+      'comfy.platform.core_beta.applied',
+      'comfy.platform.core_beta.opt_state'
     ])
   })
 
@@ -3982,8 +4290,8 @@ describe('emitCoreBetaTelemetry', () => {
     })
 
     expect(captured.map((c) => c.event)).toEqual([
-      'comfy.desktop.core_beta.applied',
-      'comfy.desktop.core_beta.opt_state'
+      'comfy.platform.core_beta.applied',
+      'comfy.platform.core_beta.opt_state'
     ])
   })
 })
@@ -4181,7 +4489,7 @@ describe('agent requirements at launch', () => {
     expect(
       vi.mocked(telemetry.emit).mock.calls.map(([event]) => event),
       'a download failure is handed to the background download, not reported as a core failure'
-    ).not.toContain('comfy.desktop.agent_requirements_core')
+    ).not.toContain('comfy.platform.agent_requirements_core')
   })
 
   it('launches with a failure caption, and reports it, when no download can fix core file', async () => {
@@ -4205,10 +4513,10 @@ describe('agent requirements at launch', () => {
     expect(
       vi
         .mocked(telemetry.emit)
-        .mock.calls.filter(([event]) => event === 'comfy.desktop.agent_requirements_core')
+        .mock.calls.filter(([event]) => event === 'comfy.platform.agent_requirements_core')
     ).toEqual([
       [
-        'comfy.desktop.agent_requirements_core',
+        'comfy.platform.agent_requirements_core',
         {
           installation_id: 'agent-reqs-core-unsolvable',
           install_outcome: 'exited',
@@ -4277,9 +4585,16 @@ describe('agent requirements at launch', () => {
     const overrideEvents = (): Record<string, unknown>[] =>
       vi
         .mocked(telemetry.emit)
-        .mock.calls.filter(([event]) => event === 'comfy.desktop.agent_requirements_override')
+        .mock.calls.filter(([event]) => event === 'comfy.platform.agent_requirements_override')
         .map(([, props]) => props as Record<string, unknown>)
-    const overrideState = (): unknown => launchHarness.records!.get(ID)?.agentRequirementsOverride
+    const overrideState = (): unknown => {
+      const state = launchHarness.records!.get(ID)?.agentRequirementsOverride as
+        Record<string, unknown> | undefined
+      if (!state) return state
+      const { desktopVersion, ...counts } = state
+      expect(desktopVersion, 'the count belongs to the running Desktop').toBe(getAppVersion())
+      return counts
+    }
 
     const launchCommand = (...extra: string[]): Record<string, unknown> => ({
       cmd: process.execPath,
@@ -4480,6 +4795,31 @@ describe('agent requirements at launch', () => {
       installed = []
       await launchAndPrint()
       expect(installed).toEqual([CORE_WITH_GO])
+    })
+
+    it('tries the same version again once Desktop has been upgraded', async () => {
+      serveCampaign({ 'comfy-agent': '0.2.3' })
+      launchHarness.records!.set(ID, {
+        id: ID,
+        agentRequirementsOverride: {
+          signature: 'comfy-agent==0.2.3',
+          failures: 2,
+          startFailures: 2,
+          desktopVersion: `${getAppVersion()}-before-the-upgrade`
+        }
+      } as never)
+
+      await launchAndPrint({ lines: ['[agent-event] agent_started duration_ms=1'] })
+
+      expect(installed).toEqual([OVERRIDDEN])
+      expect(overrideEvents()).toEqual([
+        expect.objectContaining({ decision: 'applied', pins: 'comfy-agent==0.2.3' })
+      ])
+      expect(overrideState()).toEqual({
+        signature: 'comfy-agent==0.2.3',
+        failures: 0,
+        startFailures: 0
+      })
     })
 
     it('goes back to core file through the standalone launch path too', async () => {
@@ -5157,7 +5497,7 @@ describe('agent requirements at launch', () => {
         .mocked(telemetry.emit)
         .mock.calls.filter(
           ([name, props]) =>
-            name === 'comfy.desktop.agent_requirements_override' &&
+            name === 'comfy.platform.agent_requirements_override' &&
             (props as Record<string, unknown>).decision === 'kept_installed'
         )
         .map(([, props]) => props)
@@ -5233,14 +5573,15 @@ describe('agent requirements at launch', () => {
       expect(pipHarness.calls).toHaveLength(1)
     })
 
-    it('leaves the agent off when the installed version is one that failed to start', async () => {
+    it('leaves the agent off when the installed version is one that failed to start, even after a Desktop upgrade', async () => {
       const ctx = ctxFor('agent-no-answer-start-failed')
       ctx.inst = {
         ...ctx.inst,
         agentRequirementsOverride: {
           signature: 'comfy-agent==0.1.0rc5',
           failures: 2,
-          startFailures: 2
+          startFailures: 2,
+          desktopVersion: `${getAppVersion()}-before-the-upgrade`
         }
       } as InstallationRecord
 
@@ -5462,6 +5803,8 @@ describe('prior ComfyUI process handling at launch', () => {
     ownership.onResolve = null
     ownership.holderIsInstall = false
     ownership.tracked = []
+    dbLockLeftover.cleared = false
+    dbLockLeftover.calls = 0
     setArgs('--enable-assets')
     const record = ((event: string, properties?: Record<string, unknown>) => {
       events.push({ event, properties })
@@ -5490,6 +5833,108 @@ describe('prior ComfyUI process handling at launch', () => {
     blocked: null
   }
 
+  describe('ComfyUI failure hardware', () => {
+    const probe = vi.fn(async () => ({ gpu_model: 'NVIDIA GeForce RTX 5090', gpu_tier: 'high' }))
+
+    beforeEach(() => {
+      vi.spyOn(settingsModule, 'telemetryConsent').mockReturnValue(true)
+      setHardwareProbe(probe.mockClear())
+    })
+
+    afterEach(() => setHardwareProbe(null))
+
+    it.each([false, true])(
+      'reports the selected device on the execution error and crash (skipPortWait=%s)',
+      async (skipPortWait) => {
+        launchHarness.launchCommand = { ...launchHarness.launchCommand!, skipPortWait }
+        expect((await handleLaunch(ctxFor('gpu-crash'))).ok).toBe(true)
+        const child = children[0]!
+        child.stderr.emit(
+          'data',
+          Buffer.from(
+            '[INFO] Total VRAM 16380 MB, total RAM 65536 MB\n' +
+              '[INFO] Device: cuda:1 NVIDIA RTX 4080 : native\n' +
+              '[INFO] Device: cuda:0 NVIDIA RTX 5090 : native\n' +
+              'Traceback (most recent call last):\nRuntimeError: out of memory\n\nnext line\n'
+          )
+        )
+        const gpu = {
+          device_type: 'cuda',
+          device_index: 1,
+          device_count: 2,
+          gpu_model: 'NVIDIA RTX 4080',
+          vram_mb: 16380,
+          vram_gb: 16
+        }
+        for (const name of [
+          'comfy.platform.comfyui.accelerator_detected',
+          'comfy.platform.execution.error'
+        ]) {
+          expect(eventsNamed(name)).toEqual([expect.objectContaining(gpu)])
+        }
+        child.emit('close', 1, null)
+        await vi.waitFor(() =>
+          expect(eventsNamed('comfy.platform.comfyui.exited')).toEqual([
+            expect.objectContaining({ ...gpu, crashed: true })
+          ])
+        )
+        expect(probe).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    it('leaves normal exits unchanged', async () => {
+      expect((await handleLaunch(ctxFor('gpu-clean-exit'))).ok).toBe(true)
+      const child = children[0]!
+      child.stdout.emit('data', Buffer.from('Device: cuda:0 NVIDIA RTX 4080\n'))
+      child.emit('close', 0, null)
+      await vi.waitFor(() => expect(eventsNamed('comfy.platform.comfyui.exited')).toHaveLength(1))
+      const [exit] = eventsNamed('comfy.platform.comfyui.exited')
+      expect(exit).toMatchObject({ crashed: false })
+      expect(exit).not.toHaveProperty('gpu_model')
+      expect(exit).not.toHaveProperty('system_gpu_model')
+    })
+
+    it('uses the final device line on boot failure even without a trailing newline', async () => {
+      launchHarness.waitForPort = async () => {
+        children[0]!.stdout.emit(
+          'data',
+          Buffer.from('Device: xpu:0 Intel(R) Arc(TM) A770 Graphics')
+        )
+        throw new Error('boot timed out')
+      }
+      expect((await handleLaunch(ctxFor('gpu-boot-failed'))).ok).toBe(false)
+      expect(eventsNamed('comfy.platform.comfyui.boot_failed')).toEqual([
+        expect.objectContaining({ device_type: 'xpu', gpu_model: 'Intel(R) Arc(TM) A770 Graphics' })
+      ])
+    })
+
+    it('keeps a pending traceback with its own GPU when a retry fails before device selection', async () => {
+      launchHarness.waitForPort = async () => {
+        if (children.length > 1) throw new Error('boot timed out')
+        const first = children[0]!
+        first.stderr.emit(
+          'data',
+          Buffer.from(
+            'Device: cuda:1 NVIDIA RTX 4080\n' +
+              'Traceback (most recent call last):\nOSError: [Errno 98] Address already in use\n'
+          )
+        )
+        first.emit('close', 1, null)
+        return new Promise<void>(() => {})
+      }
+      expect((await handleLaunch(ctxFor('gpu-retry'))).ok).toBe(false)
+      expect(children).toHaveLength(2)
+      expect(eventsNamed('comfy.platform.execution.error')).toEqual([
+        expect.objectContaining({ gpu_model: 'NVIDIA RTX 4080' })
+      ])
+      const [failed] = eventsNamed('comfy.platform.comfyui.boot_failed')
+      expect(failed).toMatchObject({ system_gpu_model: 'NVIDIA GeForce RTX 5090' })
+      expect(failed).not.toHaveProperty('gpu_model')
+      expect(failed).not.toHaveProperty('device_type')
+      expect(probe).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('records every spawn under the session key, joined to the boot id', async () => {
     const res = await handleLaunch(ctxFor('prior-records'))
 
@@ -5498,7 +5943,7 @@ describe('prior ComfyUI process handling at launch', () => {
       { sessionKey: 'prior-records', opts: expect.objectContaining({ stopBusy: false }) }
     ])
     expect(ownership.tracked).toHaveLength(1)
-    const [started] = eventsNamed('comfy.desktop.comfyui.boot_started')
+    const [started] = eventsNamed('comfy.platform.comfyui.boot_started')
     expect(ownership.tracked[0]).toMatchObject({
       sessionKey: 'prior-records',
       installationId: 'prior-records',
@@ -5507,7 +5952,7 @@ describe('prior ComfyUI process handling at launch', () => {
       bootId: started?.boot_id
     })
     expect(started?.port_bumped_from).toBeNull()
-    expect(eventsNamed('comfy.desktop.comfyui.prior_process_found')).toHaveLength(0)
+    expect(eventsNamed('comfy.platform.comfyui.prior_process_found')).toHaveLength(0)
   })
 
   it('reports a terminated orphan and launches on the port it freed', async () => {
@@ -5517,7 +5962,7 @@ describe('prior ComfyUI process handling at launch', () => {
 
     expect(res.ok).toBe(true)
     expect(res.port).toBe(PORT)
-    expect(eventsNamed('comfy.desktop.comfyui.prior_process_found')).toEqual([
+    expect(eventsNamed('comfy.platform.comfyui.prior_process_found')).toEqual([
       {
         installation_id: 'prior-terminated',
         action: 'terminated',
@@ -5541,7 +5986,7 @@ describe('prior ComfyUI process handling at launch', () => {
     expect(launchHarness.portFreeWaits).toEqual([PORT])
     expect(res.ok).toBe(true)
     expect(res.port).toBe(PORT)
-    const [started] = eventsNamed('comfy.desktop.comfyui.boot_started')
+    const [started] = eventsNamed('comfy.platform.comfyui.boot_started')
     expect(started).toMatchObject({ port: PORT, port_bumped_from: null })
   })
 
@@ -5579,7 +6024,7 @@ describe('prior ComfyUI process handling at launch', () => {
     expect(res.portConflict).toEqual({ port: PORT, pids: [777], isComfy: true, priorBusy: true })
     expect(children).toHaveLength(0)
     expect(_operationAborts.has('prior-busy')).toBe(false)
-    expect(eventsNamed('comfy.desktop.comfyui.prior_process_found')[0]).toMatchObject({
+    expect(eventsNamed('comfy.platform.comfyui.prior_process_found')[0]).toMatchObject({
       action: 'busy_left'
     })
   })
@@ -5605,7 +6050,7 @@ describe('prior ComfyUI process handling at launch', () => {
       priorUnknown: true
     })
     expect(children).toHaveLength(0)
-    expect(eventsNamed('comfy.desktop.comfyui.prior_process_found')[0]).toMatchObject({
+    expect(eventsNamed('comfy.platform.comfyui.prior_process_found')[0]).toMatchObject({
       action: 'busy_left',
       queue_unknown: true
     })
@@ -5711,7 +6156,7 @@ describe('prior ComfyUI process handling at launch', () => {
     const res = await handleLaunch(ctxFor('prior-left-holder'))
 
     expect(res.portConflict).toEqual({ port: PORT, pids: [31337], isComfy: true })
-    expect(eventsNamed('comfy.desktop.comfyui.prior_process_found')).toHaveLength(1)
+    expect(eventsNamed('comfy.platform.comfyui.prior_process_found')).toHaveLength(1)
   })
 
   it('launches as before when the check itself fails', async () => {
@@ -5734,7 +6179,7 @@ describe('prior ComfyUI process handling at launch', () => {
     expect(res.portConflict).toEqual({ port: PORT, pids: [31337], isComfy: true })
     expect(res.message).toBe('errors.portConflictSameInstall')
     expect(children).toHaveLength(0)
-    expect(eventsNamed('comfy.desktop.comfyui.prior_process_found')).toEqual([
+    expect(eventsNamed('comfy.platform.comfyui.prior_process_found')).toEqual([
       expect.objectContaining({ action: 'left', proof: 'none', age_ms: null })
     ])
   })
@@ -5795,7 +6240,7 @@ describe('prior ComfyUI process handling at launch', () => {
 
     expect(res.ok).toBe(true)
     expect(res.port).toBe(launchHarness.nextPort)
-    const [started] = eventsNamed('comfy.desktop.comfyui.boot_started')
+    const [started] = eventsNamed('comfy.platform.comfyui.boot_started')
     expect(started?.port_bumped_from).toBe(PORT)
   })
 
@@ -5816,7 +6261,7 @@ describe('prior ComfyUI process handling at launch', () => {
 
     expect(res.ok).toBe(true)
     expect(res.port).toBe(launchHarness.nextPort)
-    const [started] = eventsNamed('comfy.desktop.comfyui.boot_started')
+    const [started] = eventsNamed('comfy.platform.comfyui.boot_started')
     expect(started?.port_bumped_from).toBe(PORT)
   })
 
@@ -5910,7 +6355,7 @@ describe('prior ComfyUI process handling at launch', () => {
 
     expect(res.ok).toBe(false)
     expect(children).toHaveLength(1)
-    expect(eventsNamed('comfy.desktop.comfyui.boot_failed')).toHaveLength(1)
+    expect(eventsNamed('comfy.platform.comfyui.boot_failed')).toHaveLength(1)
   })
 
   it('does not blame the database lock when assets are off (ComfyUI only logs it then)', async () => {
@@ -5932,7 +6377,7 @@ describe('prior ComfyUI process handling at launch', () => {
 
     expect(res.ok).toBe(false)
     expect(res.message).not.toBe('errors.comfyDbLocked')
-    const [failed] = eventsNamed('comfy.desktop.comfyui.boot_failed')
+    const [failed] = eventsNamed('comfy.platform.comfyui.boot_failed')
     expect(failed?.error_class).not.toBe('comfyui_db_locked')
   })
 
@@ -5955,7 +6400,7 @@ describe('prior ComfyUI process handling at launch', () => {
     expect(res.ok).toBe(false)
     expect(res.message).toBe('errors.comfyDbLocked')
     await vi.waitFor(() =>
-      expect(eventsNamed('comfy.desktop.comfyui.boot_failed')).toEqual([
+      expect(eventsNamed('comfy.platform.comfyui.boot_failed')).toEqual([
         expect.objectContaining({
           error_class: 'comfyui_db_locked',
           lock_holder_pid: null,
@@ -5967,6 +6412,84 @@ describe('prior ComfyUI process handling at launch', () => {
         })
       ])
     )
+  })
+
+  const lockedOnFirstBoot = (): void => {
+    launchHarness.waitForPort = async () => {
+      if (children.length > 1) return
+      const first = children[0]!
+      first.stderr.emit(
+        'data',
+        Buffer.from('Database is locked. Another ComfyUI process is already using this database.\n')
+      )
+      first.emit('close', 1, null)
+      return new Promise<void>(() => {})
+    }
+  }
+
+  it('stops a ComfyUI the Desktop update left holding the database and launches again', async () => {
+    dbLockLeftover.cleared = true
+    lockedOnFirstBoot()
+
+    const res = await handleLaunch(ctxFor('update-leftover-cleared'))
+
+    expect(res.ok).toBe(true)
+    expect(children).toHaveLength(2)
+    expect(dbLockLeftover.calls).toBe(1)
+    expect(eventsNamed('comfy.platform.comfyui.boot_failed')).toEqual([])
+    expect(eventsNamed('comfy.platform.comfyui.boot_started').at(-1)).toMatchObject({
+      db_lock_retry_count: 1
+    })
+    expect(eventsNamed('comfy.platform.comfyui.boot_completed')).toEqual([
+      expect.objectContaining({ db_lock_retry_count: 1 })
+    ])
+  })
+
+  it('keeps the database-lock failure when the holder is not an update leftover', async () => {
+    lockedOnFirstBoot()
+
+    const res = await handleLaunch(ctxFor('update-leftover-not-ours'))
+
+    expect(res.ok).toBe(false)
+    expect(res.message).toBe('errors.comfyDbLocked')
+    expect(children).toHaveLength(1)
+    expect(dbLockLeftover.calls).toBe(1)
+    await vi.waitFor(() =>
+      expect(eventsNamed('comfy.platform.comfyui.boot_failed')).toEqual([
+        expect.objectContaining({ error_class: 'comfyui_db_locked', db_lock_retry_count: 0 })
+      ])
+    )
+  })
+
+  it('retries a database lock at most once', async () => {
+    dbLockLeftover.cleared = true
+    launchHarness.waitForPort = async () => {
+      const child = children.at(-1)!
+      child.stderr.emit(
+        'data',
+        Buffer.from('Database is locked. Another ComfyUI process is already using this database.\n')
+      )
+      child.emit('close', 1, null)
+      return new Promise<void>(() => {})
+    }
+
+    const res = await handleLaunch(ctxFor('update-leftover-once'))
+
+    expect(res.ok).toBe(false)
+    expect(res.message).toBe('errors.comfyDbLocked')
+    expect(children).toHaveLength(2)
+    expect(dbLockLeftover.calls).toBe(1)
+  })
+
+  it('does not look for an update leftover when assets are off', async () => {
+    setArgs()
+    dbLockLeftover.cleared = true
+    lockedOnFirstBoot()
+
+    await handleLaunch(ctxFor('update-leftover-assets-off'))
+
+    expect(dbLockLeftover.calls).toBe(0)
+    expect(children).toHaveLength(1)
   })
 
   const failBootWith = (stderr: string, exitCode = 1): void => {
@@ -5996,7 +6519,7 @@ describe('prior ComfyUI process handling at launch', () => {
 
     expect(res.message).toBe('errors.comfyDbLocked')
     await vi.waitFor(() =>
-      expect(eventsNamed('comfy.desktop.comfyui.boot_failed')).toEqual([
+      expect(eventsNamed('comfy.platform.comfyui.boot_failed')).toEqual([
         expect.objectContaining({
           error_class: 'comfyui_db_locked',
           assets_startup_failure: 'in_use',
@@ -6019,7 +6542,7 @@ describe('prior ComfyUI process handling at launch', () => {
       `${what}\nMove that file aside and start again.\n` +
         'Or start ComfyUI without the assets system: --disable-assets'
     )
-    const [failed] = eventsNamed('comfy.desktop.comfyui.boot_failed')
+    const [failed] = eventsNamed('comfy.platform.comfyui.boot_failed')
     expect(failed).toMatchObject({ assets_startup_failure: kind })
     expect(failed?.error_class).not.toBe('comfyui_db_locked')
   })
@@ -6033,7 +6556,7 @@ describe('prior ComfyUI process handling at launch', () => {
     expect(res.message).toBe(
       'Process exited with code 1\n\nTraceback (most recent call last):\nRuntimeError: CUDA error'
     )
-    const [failed] = eventsNamed('comfy.desktop.comfyui.boot_failed')
+    const [failed] = eventsNamed('comfy.platform.comfyui.boot_failed')
     expect(failed).toMatchObject({ assets_startup_failure: null })
   })
 
@@ -6218,17 +6741,17 @@ describe('prior ComfyUI process handling at launch', () => {
       expect(output.join('')).toContain(
         '[assets] --enable-assets withheld: the asset database is from a newer ComfyUI\n'
       )
-      expect(eventsNamed('comfy.desktop.comfyui.boot_started')).toEqual([
+      expect(eventsNamed('comfy.platform.comfyui.boot_started')).toEqual([
         expect.objectContaining({ assets_enabled: true, assets_retry_count: 0 }),
         expect.objectContaining({ assets_enabled: false, assets_retry_count: 1 })
       ])
-      expect(eventsNamed('comfy.desktop.comfyui.boot_completed')).toEqual([
+      expect(eventsNamed('comfy.platform.comfyui.boot_completed')).toEqual([
         expect.objectContaining({ assets_enabled: false, assets_retry_count: 1 })
       ])
-      expect(eventsNamed('comfy.desktop.comfyui.boot_failed')).toEqual([])
+      expect(eventsNamed('comfy.platform.comfyui.boot_failed')).toEqual([])
       const bootIds = [
-        ...eventsNamed('comfy.desktop.comfyui.boot_started'),
-        ...eventsNamed('comfy.desktop.comfyui.boot_completed')
+        ...eventsNamed('comfy.platform.comfyui.boot_started'),
+        ...eventsNamed('comfy.platform.comfyui.boot_completed')
       ].map((props) => props?.boot_id)
       expect(new Set(bootIds).size).toBe(1)
       expect(bootIds[0]).toEqual(expect.any(String))
@@ -6241,7 +6764,7 @@ describe('prior ComfyUI process handling at launch', () => {
 
       expect(res.ok).toBe(false)
       expect(children).toHaveLength(2)
-      expect(eventsNamed('comfy.desktop.comfyui.boot_failed')).toEqual([
+      expect(eventsNamed('comfy.platform.comfyui.boot_failed')).toEqual([
         expect.objectContaining({ retry_count: 1, assets_retry_count: 1 })
       ])
     })
@@ -6264,7 +6787,7 @@ describe('prior ComfyUI process handling at launch', () => {
 
       expect(res.ok).toBe(false)
       expect(children).toHaveLength(1)
-      expect(eventsNamed('comfy.desktop.comfyui.boot_failed')).toEqual([
+      expect(eventsNamed('comfy.platform.comfyui.boot_failed')).toEqual([
         expect.objectContaining({ assets_enabled: true, assets_retry_count: 0 })
       ])
     })
@@ -6465,7 +6988,9 @@ describe('describeLockHolder', () => {
         sameInstall: true,
         name: 'python',
         runsMainPy: true,
-        ageS: 192
+        ageS: 192,
+        startedMs: null,
+        startToken: 'tok-13708'
       })
     ).toBe(
       'holder pid 13708, source restart_manager, same install true, name python, runs main.py true, running 192s'

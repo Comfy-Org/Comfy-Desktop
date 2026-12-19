@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import type { TitleBarRun } from '../types/ipc'
+import type { TitleBarRun } from '@renderer/types/ipc'
 
 export const STOP_ANSWER_MS = 5000
 

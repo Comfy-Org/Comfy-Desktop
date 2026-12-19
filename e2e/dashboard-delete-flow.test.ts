@@ -62,6 +62,22 @@ test('chooser shows the seeded tile @windows @macos @linux', async () => {
   ).toBe(INSTALL_NAME)
 })
 
+test('a regular build exposes no local sharing controls or bridge @windows @macos @linux', async () => {
+  await ctx.panel.waitForVisible(byTestId(TID.dashboardTile(INSTALL_ID)))
+  expect(
+    await ctx.panel.evaluate(`(() => {
+      const builder = window.api.comfybuilder
+      return {
+        listBuilds: typeof builder.listBuilds,
+        inspect: 'getBuildContents' in builder,
+        share: 'localSharing' in builder
+      }
+    })()`)
+  ).toEqual({ listBuilds: 'function', inspect: false, share: false })
+  expect(await ctx.panel.exists('[data-testid="local-deploy-share"]')).toBe(false)
+  expect(await ctx.panel.exists('[data-testid="local-deploy-dialog"]')).toBe(false)
+})
+
 test('Uninstall from the ⋯ menu asks in the shared confirm box, with the folder, without invoking get-detail-sections @windows @macos @linux', async () => {
   await resetIpcInvocations(ctx.app, 'get-detail-sections')
 

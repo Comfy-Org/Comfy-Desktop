@@ -4,7 +4,7 @@ Rules the Desktop UI follows on top of `@comfyorg/design-system`. Each rule name
 
 ## Reference
 
-When `@comfyorg/design-system` and these rules don't decide how a component looks or behaves, follow shadcn/ui. Text sizes always come from the Desktop type scale in `design-system-theme.css`: `text-ui` 13px, `text-heading` 16px, `text-subtitle` 18px, `text-title` 22px and `text-display` 34px. Where shadcn uses a Tailwind size, take the nearest step of that scale; add a step there instead of writing a pixel size.
+When `@comfyorg/design-system` and these rules don't decide how a component looks or behaves, follow shadcn/ui. Text sizes always come from the design system's scale: `text-2xs` 10px, `text-xs` 12px, `text-sm` 14px, `text-base` 16px, `text-lg` 18px, `text-xl` 20px, `text-2xl` 24px and up. Body text is `text-sm`, secondary text `text-xs`. Desktop has no type tokens of its own and no pixel sizes such as `text-[13px]`.
 
 ## Destructive actions
 

@@ -16,6 +16,7 @@ import {
   pendingScanIsCurrent,
   commandLineIsInstall,
   holderIsInstall,
+  knownComfyProcesses,
   listRecords,
   markStopRequested,
   probeQueue,
@@ -1377,6 +1378,30 @@ describe('findWindowsSurvivors (a ComfyUI that restarted itself with os.execv)',
 
   it('never returns Desktop itself', () => {
     expect(findWindowsSurvivors([row(process.pid, 101, at(-1), venvMain)], ctx)).toEqual([])
+  })
+})
+
+describe('knownComfyProcesses', () => {
+  it('lists each started child, tree member and lingering process once, by start time', () => {
+    const a = record({
+      sessionKey: 'a',
+      childPid: 10,
+      childStartTime: 't10',
+      tree: [{ pid: 11, startTime: 't11' }],
+      lingering: [{ pid: 12, startTime: 't12' }],
+      pendingScan: { known: [{ pid: 11, startTime: 't11' }], exitedAt: '1' }
+    })
+    const b = record({ sessionKey: 'b', childPid: 20, childStartTime: null })
+    expect(knownComfyProcesses([a, b])).toEqual([
+      { pid: 10, startTime: 't10' },
+      { pid: 11, startTime: 't11' },
+      { pid: 12, startTime: 't12' }
+    ])
+  })
+
+  it('reads the record store by default', () => {
+    writeRecord(record({ sessionKey: 'c', childPid: 30, childStartTime: 't30' }))
+    expect(knownComfyProcesses()).toEqual([{ pid: 30, startTime: 't30' }])
   })
 })
 

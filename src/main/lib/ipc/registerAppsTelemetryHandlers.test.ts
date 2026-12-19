@@ -75,9 +75,10 @@ describe('usage events from the hosted Apps page', () => {
     listener?.(EVENT, RUN)
 
     await vi.waitFor(() =>
-      expect(mocks.capture).toHaveBeenCalledWith('comfy.desktop.apps.run_started', {
+      expect(mocks.capture).toHaveBeenCalledWith('comfy.platform.apps.run_started', {
         where: 'cloud',
-        app_id: 'remove-background'
+        app_id: 'remove-background',
+        telemetry_origin: 'app_page'
       })
     )
   })
@@ -92,10 +93,19 @@ describe('usage events from the hosted Apps page', () => {
     ).toBe(true)
 
     expect(mocks.capture.mock.calls).toEqual([
-      ['comfy.desktop.apps.click', { target: 'run', app_id: 'remove-background' }],
       [
-        'comfy.desktop.apps.example_used',
-        { example: 'dance-1', first: true, index: 2, app_id: 'remove-background' }
+        'comfy.platform.apps.click',
+        { target: 'run', app_id: 'remove-background', telemetry_origin: 'app_page' }
+      ],
+      [
+        'comfy.platform.apps.example_used',
+        {
+          example: 'dance-1',
+          first: true,
+          index: 2,
+          app_id: 'remove-background',
+          telemetry_origin: 'app_page'
+        }
       ]
     ])
   })
@@ -108,9 +118,10 @@ describe('usage events from the hosted Apps page', () => {
       props: { app: 'remove-background', app_id: 'remove-background', target: 'run' }
     })
 
-    expect(mocks.capture).toHaveBeenCalledWith('comfy.desktop.apps.click', {
+    expect(mocks.capture).toHaveBeenCalledWith('comfy.platform.apps.click', {
       target: 'run',
-      app_id: 'upscale'
+      app_id: 'upscale',
+      telemetry_origin: 'app_page'
     })
   })
 
@@ -167,13 +178,16 @@ describe('usage events from the hosted Apps page', () => {
         prompt: 'a cat on the moon',
         file: '/Users/someone/me.png',
         app_version: '9.9.9',
-        installation_id: 'fake'
+        installation_id: 'fake',
+        telemetry_origin: 'desktop_main',
+        origin_role: 'title-bar'
       }
     })
 
-    expect(mocks.capture).toHaveBeenCalledWith('comfy.desktop.apps.run_started', {
+    expect(mocks.capture).toHaveBeenCalledWith('comfy.platform.apps.run_started', {
       where: 'cloud',
-      app_id: 'remove-background'
+      app_id: 'remove-background',
+      telemetry_origin: 'app_page'
     })
   })
 })

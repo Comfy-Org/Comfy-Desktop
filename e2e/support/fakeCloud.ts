@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import type { ElectronApplication } from 'playwright'
 import { getShellOpenExternalCalls } from './devHooks'
 
-const SUBJECT = 'user-e2e'
+export const FAKE_CLOUD_SUBJECT = 'user-e2e'
 
 export interface FakeWorkspace {
   id: string
@@ -44,7 +44,7 @@ export function claimsOf(req: IncomingMessage): BearerClaims {
 function tokenFor(workspaceId: string, lifetimeSeconds: number, scope?: string): string {
   const iat = Math.floor(Date.now() / 1000)
   return jwt({
-    sub: SUBJECT,
+    sub: FAKE_CLOUD_SUBJECT,
     email: 'e2e@example.com',
     workspace_id: workspaceId,
     workspace_type: 'team',
@@ -90,6 +90,14 @@ export class FakeCloud {
     return `http://127.0.0.1:${this.port}`
   }
 
+  electronEnv(): Record<string, string> {
+    return {
+      COMFY_CLOUD_ISSUER: this.url,
+      COMFY_BUILDER_BASE_URL: this.url,
+      COMFY_DEPLOY_BASE_URL: this.url
+    }
+  }
+
   async start(): Promise<void> {
     const server = createServer((req, res) => {
       void this.route(req, res)
@@ -111,7 +119,11 @@ export class FakeCloud {
         for (const url of opened.slice(followed)) {
           followed += 1
           onOpened(url)
-          if (url.startsWith(this.url)) await fetch(url).catch(() => {})
+          if (url.startsWith(this.url)) {
+            await fetch(url)
+              .then((response) => response.arrayBuffer())
+              .catch(() => {})
+          }
         }
         await new Promise((resolve) => setTimeout(resolve, 100))
       }
@@ -150,6 +162,9 @@ export class FakeCloud {
         canMint: claims.scope !== undefined
       })
       return reply(res, 200, { builds: [] })
+    }
+    if (url.pathname === '/v1/deployments') {
+      return reply(res, 200, { deployments: [] })
     }
     reply(res, 404, { code: 'NOT_FOUND' })
   }

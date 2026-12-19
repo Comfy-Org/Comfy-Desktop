@@ -38,18 +38,33 @@ function stubClient(opts: {
   builds?: Build[]
   versionsByBuild?: Record<string, BuildVersion[]>
   artifactsByVersion?: Record<string, Artifact[]>
+  cloudImageVersions?: string[]
 }) {
   return {
     listBuilds: vi.fn(async () => opts.builds ?? []),
     listVersions: vi.fn(async (id: string) => opts.versionsByBuild?.[id] ?? []),
     getVersion: vi.fn(async (id: string) => ({
       version: Number(id.replace('v', '')),
-      artifacts: opts.artifactsByVersion?.[id] ?? []
+      artifacts: opts.artifactsByVersion?.[id] ?? [],
+      hasCloudImage: opts.cloudImageVersions?.includes(id) ?? false
     }))
   }
 }
 
 describe('listBuildRows', () => {
+  it('says a build runs on Cloud when its latest version has a ready Cloud image', async () => {
+    const client = stubClient({
+      builds: [{ id: 'd1', name: 'Cloud only' }],
+      versionsByBuild: { d1: [version(1, 'complete')] },
+      cloudImageVersions: ['v1']
+    })
+
+    const [row] = await listBuildRows(client as never, { os: 'windows', gpu: 'nvidia' })
+
+    expect(row).toMatchObject({ state: 'platform-mismatch', runsOnCloud: true })
+    expect(row!.targetOs).toBeUndefined()
+  })
+
   it('marks a build installable when the latest complete version has a host artifact', async () => {
     const client = stubClient({
       builds: [

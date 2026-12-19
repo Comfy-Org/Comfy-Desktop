@@ -1,6 +1,7 @@
 import { BrowserWindow } from 'electron'
 import type { Event, Session, WebContents } from 'electron'
-import { findEntryByComfySender } from '../host/registry'
+import { findEntryByComfySender, findHostWindowByPanelSender } from '../host/registry'
+import { huggingFaceSession } from './huggingFaceSession'
 import {
   guardPermissionRequests,
   hasPermissionsWithheld,
@@ -118,21 +119,18 @@ async function loadAccessPage(accessWindow: BrowserWindow, url: string): Promise
   return !accessWindow.isDestroyed()
 }
 
-export async function openModelAccessPageWindow(
+async function showAccessWindow(
   sender: WebContents,
-  url: unknown
-): Promise<boolean> {
-  const repositoryPath = modelRepositoryPathFromUrl(url)
-  if (!repositoryPath || typeof url !== 'string') return false
-
-  const parent = findEntryByComfySender(sender)?.window
-  if (!parent || parent.isDestroyed()) return false
-
+  parent: BrowserWindow,
+  session: Session,
+  repositoryPath: string,
+  url: string
+): Promise<BrowserWindow | null> {
   let accessWindows = accessWindowsBySender.get(sender)
   const existing = accessWindows?.get(repositoryPath)
   if (existing && !existing.isDestroyed()) {
     existing.focus()
-    return true
+    return existing
   }
   if (!accessWindows) {
     accessWindows = new Map()
@@ -150,7 +148,7 @@ export async function openModelAccessPageWindow(
     show: false,
     autoHideMenuBar: true,
     webPreferences: {
-      session: sender.session,
+      session,
       preload: undefined,
       nodeIntegration: false,
       contextIsolation: true,
@@ -160,7 +158,7 @@ export async function openModelAccessPageWindow(
 
   const accessContents = accessWindow.webContents
   accessWindows.set(repositoryPath, accessWindow)
-  secureAccessWindow(accessWindow, sender.session)
+  secureAccessWindow(accessWindow, session)
 
   const destroyWithParent = () => {
     if (!accessWindow.isDestroyed()) accessWindow.destroy()
@@ -181,8 +179,48 @@ export async function openModelAccessPageWindow(
 
   if (!(await loadAccessPage(accessWindow, url))) {
     if (!accessWindow.isDestroyed()) accessWindow.destroy()
-    return false
+    return null
   }
 
+  return accessWindow
+}
+
+function windowClosed(window: BrowserWindow): Promise<void> {
+  if (window.isDestroyed()) return Promise.resolve()
+  return new Promise((resolve) => window.once('closed', () => resolve()))
+}
+
+export async function openModelAccessPageWindow(
+  sender: WebContents,
+  url: unknown
+): Promise<boolean> {
+  const repositoryPath = modelRepositoryPathFromUrl(url)
+  if (!repositoryPath || typeof url !== 'string') return false
+
+  const parent = findEntryByComfySender(sender)?.window
+  if (!parent || parent.isDestroyed()) return false
+
+  return (await showAccessWindow(sender, parent, sender.session, repositoryPath, url)) !== null
+}
+
+export async function openWorkflowModelAccessWindow(
+  sender: WebContents,
+  url: unknown
+): Promise<boolean> {
+  const repositoryPath = modelRepositoryPathFromUrl(url)
+  if (!repositoryPath || typeof url !== 'string') return false
+
+  const parent = findHostWindowByPanelSender(sender)
+  if (!parent || parent.isDestroyed()) return false
+
+  const accessWindow = await showAccessWindow(
+    sender,
+    parent,
+    huggingFaceSession(),
+    repositoryPath,
+    url
+  )
+  if (!accessWindow) return false
+  await windowClosed(accessWindow)
   return true
 }

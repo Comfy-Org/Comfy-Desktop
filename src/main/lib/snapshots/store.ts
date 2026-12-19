@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import fs from 'fs'
 import path from 'path'
 import { readGitHead } from '../git'
@@ -39,6 +40,18 @@ export function snapshotsDir(installPath: string): string {
   return path.join(installPath, SNAPSHOTS_DIR)
 }
 
+export async function ensureSnapshotsDir(installPath: string): Promise<string> {
+  const dir = snapshotsDir(installPath)
+  for (const folder of [path.dirname(dir), dir]) {
+    try {
+      await fs.promises.mkdir(folder)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+    }
+  }
+  return dir
+}
+
 function resolveSnapshotPath(installPath: string, filename: string): string | null {
   if (!filename || filename !== path.basename(filename)) return null
   if (!filename.endsWith('.json')) return null
@@ -70,12 +83,13 @@ export function formatTimestamp(date: Date): string {
 
 export async function captureState(
   installPath: string,
-  installation: InstallationRecord
+  installation: InstallationRecord,
+  reviewed?: { coreDir: string; customNodeRoot: string }
 ): Promise<Omit<Snapshot, 'createdAt' | 'trigger' | 'label' | 'version'>> {
-  const comfyuiDir = path.join(installPath, 'ComfyUI')
+  const comfyuiDir = reviewed?.coreDir ?? path.join(installPath, 'ComfyUI')
   const manifest = readManifest(installPath)
   const commit = readGitHead(comfyuiDir)
-  const customNodes = await scanCustomNodes(comfyuiDir)
+  const customNodes = await scanCustomNodes(reviewed?.customNodeRoot ?? comfyuiDir, !!reviewed)
 
   let pipPackages: Record<string, string> = {}
   const uvPath = getActiveUvPath(installation)
@@ -182,8 +196,7 @@ async function writeSnapshot(
     torchStack: data.torchStack
   }
 
-  const dir = snapshotsDir(installPath)
-  await fs.promises.mkdir(dir, { recursive: true })
+  const dir = await ensureSnapshotsDir(installPath)
   const suffix = Math.random().toString(16).slice(2, 8)
   const filename = `${formatTimestamp(now)}-${data.trigger}-${suffix}.json`
   const filePath = path.join(dir, filename)
@@ -281,7 +294,7 @@ function emitSnapshotCreated(opts: {
   deduplicatedPrevious: boolean
 }): void {
   if (opts.trigger === 'boot') return
-  telemetry.emit('comfy.desktop.snapshot.created', {
+  telemetry.emit(EVENTS.SNAPSHOT.CREATED, {
     installation_id: opts.installation.id,
     trigger: opts.trigger,
     custom_nodes_count: opts.customNodesCount,

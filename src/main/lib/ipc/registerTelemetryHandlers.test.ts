@@ -4,15 +4,21 @@ const mocks = vi.hoisted(() => ({
   capture: vi.fn(),
   captureExceptionAndForward: vi.fn((_error: unknown, _properties: unknown) => true),
   findEntryByComfySender: vi.fn(),
+  getConsentState: vi.fn(() => 'granted'),
+  getOpsFlagResult: vi.fn(),
+  getVersion: vi.fn(() => '1.2.5-beta.1'),
   getFlag: vi.fn(),
   handle: vi.fn(),
   on: vi.fn(),
   recordExposure: vi.fn(),
   reportFirebaseAuthState: vi.fn(),
-  registerPersonProperties: vi.fn()
+  registerPersonProperties: vi.fn(),
+  markTelemetryRelayTargetReady: vi.fn(),
+  relayRunImageOutput: vi.fn()
 }))
 
 vi.mock('electron', () => ({
+  app: { getVersion: mocks.getVersion },
   ipcMain: {
     handle: mocks.handle,
     on: mocks.on
@@ -20,14 +26,24 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('../../host/registry', () => ({
-  findEntryByComfySender: mocks.findEntryByComfySender
+  findEntryByComfySender: mocks.findEntryByComfySender,
+  findEntryByTitleBarSender: (sender: unknown) => (sender === TITLE_BAR ? { id: 9 } : null),
+  isPanelSender: (sender: unknown) => sender === PANEL
 }))
+
+vi.mock('../../apps/appsPages', () => ({ isAppsPageSender: () => false }))
+vi.mock('../embeddedSession', () => ({ isTrustedSender: () => false }))
+vi.mock('../logsPopoutWindow', () => ({ findLogsPopoutInstallationIdBySender: () => null }))
 
 vi.mock('../telemetry', () => ({
   asDeployment: (v: unknown) => (v === 'local' || v === 'cloud' || v === 'remote' ? v : null),
+  getConsentState: mocks.getConsentState,
+  getOpsFlagResult: mocks.getOpsFlagResult,
   emit: mocks.capture,
   captureExceptionAndForward: mocks.captureExceptionAndForward,
-  registerPersonProperties: mocks.registerPersonProperties
+  registerPersonProperties: mocks.registerPersonProperties,
+  relayRunImageOutput: mocks.relayRunImageOutput,
+  markTelemetryRelayTargetReady: mocks.markTelemetryRelayTargetReady
 }))
 
 vi.mock('../firebaseAuthIdentity', () => ({
@@ -42,6 +58,25 @@ vi.mock('../experiments', () => ({
 import { registerTelemetryHandlers } from './registerTelemetryHandlers'
 
 type IpcListener = (_event: unknown, payload: unknown) => void
+type PageEvent = { sender: unknown; senderFrame: unknown }
+
+const PANEL = { mainFrame: { processId: 8, routingId: 2, url: 'file:///panel.html' } }
+const TITLE_BAR = { mainFrame: { processId: 9, routingId: 3, url: 'file:///comfyTitleBar.html' } }
+const FROM_TITLE_BAR: PageEvent = { sender: TITLE_BAR, senderFrame: TITLE_BAR.mainFrame }
+const FROM_PANEL: PageEvent = { sender: PANEL, senderFrame: PANEL.mainFrame }
+const INSTALL_URL = 'http://127.0.0.1:8188'
+
+function installOf(sender: unknown): unknown {
+  return (sender as { install?: unknown } | null)?.install ?? null
+}
+
+function installPageEvent(install: Record<string, unknown> = {}): PageEvent {
+  return identityEvent(`${INSTALL_URL}/`, true, false, {
+    installationId: 'inst-1',
+    comfyUrl: INSTALL_URL,
+    ...install
+  })
+}
 
 function listener(channel: string): IpcListener {
   const call = mocks.on.mock.calls.find(([name]) => name === channel)
@@ -52,10 +87,11 @@ function listener(channel: string): IpcListener {
 function identityEvent(
   url: string,
   mainFrame: boolean = true,
-  equivalentWrapper: boolean = false
-): unknown {
+  equivalentWrapper: boolean = false,
+  install: Record<string, unknown> = { installationId: 'inst-1', comfyUrl: url }
+): PageEvent {
   const senderMainFrame = { url, processId: 100, routingId: 200 }
-  const sender = { mainFrame: senderMainFrame }
+  const sender = { mainFrame: senderMainFrame, install }
   return {
     sender,
     senderFrame: mainFrame
@@ -69,7 +105,222 @@ function identityEvent(
 describe('registerTelemetryHandlers', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.findEntryByComfySender.mockReset()
+    mocks.findEntryByComfySender.mockImplementation(installOf)
     registerTelemetryHandlers()
+  })
+
+  describe('legacy local editor Run image consent query', () => {
+    const channel = 'telemetry:localRunImageOutputEnabled'
+
+    async function query(sender = identityEvent('http://localhost:8188')) {
+      const call = mocks.handle.mock.calls.find(([name]) => name === channel)
+      expect(call).toBeDefined()
+      const handle = call![1] as (event: unknown) => boolean | Promise<boolean>
+      return handle(sender)
+    }
+
+    beforeEach(() => {
+      mocks.getConsentState.mockReturnValue('granted')
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'install',
+        comfyUrl: 'http://localhost:8188',
+        sourceCategory: 'local'
+      })
+    })
+
+    it('grants an opted-in local editor even when flag evaluation is unavailable', async () => {
+      mocks.getOpsFlagResult.mockResolvedValue({ kind: 'unreachable' })
+      await expect(query()).resolves.toBe(true)
+      expect(mocks.getOpsFlagResult).not.toHaveBeenCalled()
+    })
+
+    it.each(['denied', 'undecided'])('fails closed when consent is %s', async (consent) => {
+      mocks.getConsentState.mockReturnValue(consent)
+      await expect(query()).resolves.toBe(false)
+    })
+
+    it.each([
+      ['Cloud', { installationId: 'install', sourceCategory: 'cloud' }],
+      ['remote', { installationId: 'install', sourceCategory: 'remote' }],
+      ['unregistered', null],
+      ['unbound local', { installationId: null, sourceCategory: 'local' }]
+    ])('denies the %s editor', async (_label, entry) => {
+      mocks.findEntryByComfySender.mockReturnValue(entry)
+      await expect(query()).resolves.toBe(false)
+    })
+
+    it('denies editor subframes', async () => {
+      await expect(query(identityEvent('http://localhost:8188', false))).resolves.toBe(false)
+    })
+  })
+
+  describe('editor Run image output', () => {
+    const channel = 'telemetry:runImageOutput'
+    const started = 'app:workflow_run_image_output_started'
+    const resolved = 'app:workflow_run_image_output_resolved'
+    const receiver = { send: vi.fn() }
+
+    beforeEach(() => {
+      mocks.getConsentState.mockReturnValue('granted')
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'install',
+        comfyUrl: 'http://localhost:8188',
+        sourceCategory: 'local',
+        titleBarView: { webContents: receiver }
+      })
+    })
+
+    it('queues both vitals for the originating title bar with bounded editor context', () => {
+      const sender = identityEvent('http://localhost:8188')
+      const start = Date.now() - 250
+      const receive = listener(channel)
+      receive(sender, { name: started, properties: { started_at_unix_ms: start, duration_ms: 1 } })
+      receive(sender, {
+        name: resolved,
+        properties: {
+          started_at_unix_ms: start,
+          duration_ms: 250,
+          outcome: 'visible',
+          workspace_target: 'web',
+          execution_mode: 'cloud',
+          product_version: '8.8.8',
+          filename: 'private.png'
+        }
+      })
+      const context = {
+        started_at_unix_ms: start,
+        workspace_target: 'desktop',
+        product_version: '1.2.5-beta.1',
+        execution_mode: 'local',
+        output_kind: 'persisted_image',
+        telemetry_origin: 'hosted_frontend',
+        surface: 'vue_graph'
+      }
+      expect(receiver.send).not.toHaveBeenCalled()
+      expect(mocks.relayRunImageOutput.mock.calls).toEqual([
+        [receiver, started, { ...context, duration_ms: 1 }],
+        [receiver, resolved, { ...context, duration_ms: 250, outcome: 'visible' }]
+      ])
+      expect(mocks.capture).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['cache_only', 50],
+      ['freshness_unknown', 50],
+      ['queue_status_unknown', 120_000]
+    ])('forwards %s as a separate outcome', (outcome, duration) => {
+      const properties = { started_at_unix_ms: Date.now(), duration_ms: duration, outcome }
+      listener(channel)(identityEvent('http://localhost:8188'), { name: resolved, properties })
+      expect(mocks.relayRunImageOutput).toHaveBeenCalledWith(
+        receiver,
+        resolved,
+        expect.objectContaining(properties)
+      )
+    })
+
+    it('drops unknown queue outcomes before the deadline', () => {
+      listener(channel)(identityEvent('http://localhost:8188'), {
+        name: resolved,
+        properties: {
+          started_at_unix_ms: Date.now(),
+          duration_ms: 119_999,
+          outcome: 'queue_status_unknown'
+        }
+      })
+      expect(mocks.relayRunImageOutput).not.toHaveBeenCalled()
+    })
+
+    it('classifies Cloud from the sending installation', () => {
+      const cloudReceiver = { send: vi.fn() }
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'cloud-install',
+        comfyUrl: 'https://cloud.comfy.org',
+        sourceCategory: 'cloud',
+        titleBarView: { webContents: cloudReceiver }
+      })
+      const start = Date.now() - 120_000
+      listener(channel)(identityEvent('https://cloud.comfy.org'), {
+        name: resolved,
+        properties: {
+          started_at_unix_ms: start,
+          duration_ms: 120_000,
+          outcome: 'timed_out'
+        }
+      })
+      expect(mocks.relayRunImageOutput).toHaveBeenCalledWith(
+        cloudReceiver,
+        resolved,
+        expect.objectContaining({ execution_mode: 'cloud', outcome: 'timed_out' })
+      )
+    })
+
+    it.each([
+      ['local', 'denied'],
+      ['local', 'undecided'],
+      ['cloud', 'denied'],
+      ['cloud', 'undecided']
+    ])('drops %s events when consent is %s', (sourceCategory, consent) => {
+      mocks.getConsentState.mockReturnValue(consent)
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'install',
+        sourceCategory,
+        comfyUrl: sourceCategory === 'local' ? 'http://localhost:8188' : 'https://cloud.comfy.org',
+        titleBarView: { webContents: receiver }
+      })
+      const url = sourceCategory === 'local' ? 'http://localhost:8188' : 'https://cloud.comfy.org'
+      listener(channel)(identityEvent(url), {
+        name: started,
+        properties: { started_at_unix_ms: Date.now(), duration_ms: 1 }
+      })
+      expect(mocks.relayRunImageOutput).not.toHaveBeenCalled()
+    })
+
+    it('ignores subframes, unknown senders and unsupported installations', () => {
+      const payload = {
+        name: started,
+        properties: { started_at_unix_ms: Date.now(), duration_ms: 1 }
+      }
+      listener(channel)(identityEvent('http://localhost:8188', false), payload)
+      mocks.findEntryByComfySender.mockReturnValue(null)
+      listener(channel)(identityEvent('http://localhost:8188'), payload)
+      mocks.findEntryByComfySender.mockReturnValue({
+        installationId: 'install',
+        sourceCategory: 'remote',
+        comfyUrl: 'https://remote.example',
+        titleBarView: { webContents: receiver }
+      })
+      listener(channel)(identityEvent('https://remote.example'), payload)
+      expect(mocks.relayRunImageOutput).not.toHaveBeenCalled()
+    })
+
+    it('drops unknown names, invalid outcomes and unbounded timings', () => {
+      const sender = identityEvent('http://localhost:8188')
+      const properties = { started_at_unix_ms: Date.now(), duration_ms: 1 }
+      for (const payload of [
+        null,
+        { name: 'unrelated', properties },
+        { name: resolved, properties },
+        { name: resolved, properties: { ...properties, outcome: 'unexpected' } },
+        { name: resolved, properties: { ...properties, duration_ms: 120001, outcome: 'visible' } },
+        { name: started, properties: { ...properties, started_at_unix_ms: Number.NaN } }
+      ])
+        listener(channel)(sender, payload)
+      expect(mocks.relayRunImageOutput).not.toHaveBeenCalled()
+    })
+  })
+
+  it('marks the sending WebContents ready to relay Datadog signals', () => {
+    const sender = { id: 7 }
+    listener('telemetry:relayReady')({ sender }, undefined)
+
+    expect(mocks.markTelemetryRelayTargetReady).toHaveBeenCalledWith(sender)
+  })
+
+  it('ignores a relay-ready report with no sender', () => {
+    listener('telemetry:relayReady')(undefined, undefined)
+
+    expect(mocks.markTelemetryRelayTargetReady).not.toHaveBeenCalled()
   })
 
   it('caps event property keys, arrays, and strings', () => {
@@ -79,10 +330,16 @@ describe('registerTelemetryHandlers', () => {
     }
     for (let i = 0; i < 200; i++) properties[`key_${i}`] = i
 
-    listener('telemetry:capture')(null, { event: 'comfy.desktop.test', properties })
+    listener('telemetry:capture')(FROM_PANEL, {
+      event: 'comfy.platform.sidebar.page_opened',
+      properties
+    })
 
     const sent = mocks.capture.mock.calls[0]![1] as Record<string, unknown>
-    expect(Object.keys(sent)).toHaveLength(128)
+    const { telemetry_origin: origin, origin_role: role, ...payloadKeys } = sent
+    expect(Object.keys(payloadKeys)).toHaveLength(128)
+    expect(origin).toBe('desktop_renderer')
+    expect(role).toBe('panel')
     expect(sent.long).toBe('x'.repeat(2048))
     expect(sent.key_125).toBe(125)
     expect(sent.key_126).toBeUndefined()
@@ -98,8 +355,8 @@ describe('registerTelemetryHandlers', () => {
       { vendor: 'NVIDIA', model: 'RTX 4090', vram_mb: 24576 },
       { vendor: '', model: 'Microsoft Basic Render Driver', vram_mb: null }
     ]
-    listener('telemetry:capture')(null, {
-      event: 'comfy.desktop.session.system_info',
+    listener('telemetry:capture')(FROM_PANEL, {
+      event: 'comfy.platform.session.system_info',
       properties: {
         gpu_count: gpus.length,
         gpus,
@@ -116,8 +373,8 @@ describe('registerTelemetryHandlers', () => {
   it('gives allow-listed JSON keys a larger ceiling, clamps everything else', () => {
     const big = JSON.stringify(Array.from({ length: 500 }, (_, i) => ({ id: i, name: `n${i}` })))
     expect(big.length).toBeGreaterThan(2048)
-    listener('telemetry:capture')(null, {
-      event: 'comfy.desktop.session.installs_inventory',
+    listener('telemetry:capture')(FROM_PANEL, {
+      event: 'comfy.platform.session.installs_inventory',
       properties: {
         installs_json: big,
         sneaky_json: 'q'.repeat(3000),
@@ -161,13 +418,13 @@ describe('registerTelemetryHandlers', () => {
 
     expect(mocks.reportFirebaseAuthState).toHaveBeenNthCalledWith(
       1,
-      (signedInEvent as { sender: unknown }).sender,
+      signedInEvent.sender,
       { processId: 100, routingId: 200 },
       { status: 'signed_in', userId: 'firebase-uid-123' }
     )
     expect(mocks.reportFirebaseAuthState).toHaveBeenNthCalledWith(
       2,
-      (signedOutEvent as { sender: unknown }).sender,
+      signedOutEvent.sender,
       { processId: 100, routingId: 200 },
       { status: 'signed_out' }
     )
@@ -183,7 +440,7 @@ describe('registerTelemetryHandlers', () => {
 
     expect(mocks.reportFirebaseAuthState).toHaveBeenCalledTimes(1)
     expect(mocks.reportFirebaseAuthState).toHaveBeenCalledWith(
-      (equivalentMainFrame as { sender: unknown }).sender,
+      equivalentMainFrame.sender,
       { processId: 100, routingId: 200 },
       { status: 'signed_out' }
     )
@@ -198,14 +455,24 @@ describe('registerTelemetryHandlers', () => {
     expect(mocks.reportFirebaseAuthState).not.toHaveBeenCalled()
   })
 
-  it('forwards main frames for auth-scope validation and rejects subframes or malformed payloads', () => {
-    const fileEvent = identityEvent('file:///launcher/index.html')
-    const remoteEvent = identityEvent('https://attacker.example/')
-    listener('telemetry:firebaseAuthState')(fileEvent, {
+  it("forwards the install's own page for auth-scope validation and drops other sites, subframes and malformed payloads", () => {
+    const localEvent = installPageEvent()
+    const remoteEvent = identityEvent('https://remote.example.test/')
+    listener('telemetry:firebaseAuthState')(localEvent, {
       status: 'signed_in',
       userId: 'local-user'
     })
     listener('telemetry:firebaseAuthState')(remoteEvent, {
+      status: 'signed_out'
+    })
+    listener('telemetry:firebaseAuthState')(
+      identityEvent('https://attacker.example/', true, false, {
+        installationId: 'inst-1',
+        comfyUrl: 'https://cloud.comfy.org/'
+      }),
+      { status: 'signed_out' }
+    )
+    listener('telemetry:firebaseAuthState')(identityEvent('file:///launcher/index.html'), {
       status: 'signed_out'
     })
     listener('telemetry:firebaseAuthState')(identityEvent('https://cloud.comfy.org/', false), {
@@ -222,13 +489,13 @@ describe('registerTelemetryHandlers', () => {
     expect(mocks.reportFirebaseAuthState).toHaveBeenCalledTimes(2)
     expect(mocks.reportFirebaseAuthState).toHaveBeenNthCalledWith(
       1,
-      (fileEvent as { sender: unknown }).sender,
+      localEvent.sender,
       { processId: 100, routingId: 200 },
       { status: 'signed_in', userId: 'local-user' }
     )
     expect(mocks.reportFirebaseAuthState).toHaveBeenNthCalledWith(
       2,
-      (remoteEvent as { sender: unknown }).sender,
+      remoteEvent.sender,
       { processId: 100, routingId: 200 },
       { status: 'signed_out' }
     )
@@ -239,55 +506,92 @@ describe('registerTelemetryHandlers', () => {
       'tags relayed events with the deployment of the sender comfyView install',
       { sourceCategory: 'cloud' },
       { a: 1 },
-      { deployment: 'cloud', a: 1 }
+      { deployment: 'cloud', a: 1, telemetry_origin: 'hosted_frontend' }
     ],
     [
-      'leaves events untagged when the sender is not an attached comfyView',
+      'leaves events without a deployment when the sender is not an attached comfyView',
       null,
       { a: 1 },
-      { a: 1 }
+      { a: 1, telemetry_origin: 'desktop_renderer', origin_role: 'panel' }
     ],
     [
       'overwrites a payload deployment with the sender-derived value',
       { sourceCategory: 'local' },
       { deployment: 'cloud' },
-      { deployment: 'local' }
+      { deployment: 'local', telemetry_origin: 'hosted_frontend' }
     ],
     [
       'keeps a payload deployment when the sender is not an attached comfyView',
       null,
       { deployment: 'local' },
-      { deployment: 'local' }
+      { deployment: 'local', telemetry_origin: 'desktop_renderer', origin_role: 'panel' }
     ],
     [
       'ignores unknown source categories rather than emitting a junk tag',
       { sourceCategory: null },
       {},
-      {}
+      { telemetry_origin: 'hosted_frontend' }
     ],
     [
       'strips an invalid payload deployment even from non-comfyView senders',
       null,
       { deployment: 'banana' },
-      {}
+      { telemetry_origin: 'desktop_renderer', origin_role: 'panel' }
     ]
   ])('%s', (_case, entry, properties, expectedSent) => {
-    const sender = { id: 1 }
-    mocks.findEntryByComfySender.mockReturnValue(entry)
+    const event = entry ? installPageEvent(entry) : FROM_PANEL
 
-    listener('telemetry:capture')({ sender }, { event: 'execution_start', properties })
+    listener('telemetry:capture')(event, { event: 'execution_start', properties })
 
-    expect(mocks.findEntryByComfySender).toHaveBeenCalledWith(sender)
+    expect(mocks.findEntryByComfySender).toHaveBeenCalledWith(event.sender)
     expect(mocks.capture.mock.calls[0]![1]).toEqual(expectedSent)
   })
 
-  it('strips a payload client so the SDK default (desktop) applies', () => {
-    mocks.findEntryByComfySender.mockReturnValue(null)
+  it('takes nothing from a ComfyUI view that shows another site', () => {
+    const elsewhere = identityEvent('https://elsewhere.example.test/', true, false, {
+      installationId: 'inst-1',
+      comfyUrl: INSTALL_URL,
+      sourceCategory: 'local'
+    })
 
-    listener('telemetry:capture')(
-      { sender: { id: 6 } },
-      { event: 'execution_start', properties: { client: 'web', a: 1 } }
-    )
+    listener('telemetry:capture')(elsewhere, { event: 'execution_start', properties: { a: 1 } })
+    listener('telemetry:captureException')(elsewhere, { message: 'boom' })
+
+    expect(mocks.capture).not.toHaveBeenCalled()
+    expect(mocks.captureExceptionAndForward).not.toHaveBeenCalled()
+  })
+
+  it.each(['comfy.platform.sidebar.typo', 'comfy.desktop.sidebar.typo'])(
+    'rejects unregistered renderer event %s',
+    (event) => {
+      listener('telemetry:capture')(FROM_PANEL, { event })
+      expect(mocks.capture).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    ['comfy.desktop.sidebar.page_opened', 'comfy.platform.sidebar.page_opened'],
+    ['comfy.platform.apps.example_used', 'comfy.platform.apps.example_used'],
+    ['comfy.desktop.first_use.consent_decision', 'comfy.platform.first_use.consent_decision'],
+    ['comfy.desktop.feedback.submitted', 'comfy.platform.feedback.submitted'],
+    ['comfy.platform.feedback.submitted', 'comfy.platform.feedback.submitted'],
+    ['execution_start', 'execution_start'],
+    ['other.comfy.desktop.event', 'other.comfy.desktop.event']
+  ])('delivers renderer event %s once as %s', (event, expected) => {
+    listener('telemetry:capture')(FROM_PANEL, { event, properties: { client: 'web', count: 1 } })
+
+    expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(expected, {
+      count: 1,
+      telemetry_origin: 'desktop_renderer',
+      origin_role: 'panel'
+    })
+  })
+
+  it('strips a payload client so the SDK default (desktop) applies', () => {
+    listener('telemetry:capture')(FROM_PANEL, {
+      event: 'execution_start',
+      properties: { client: 'web', a: 1 }
+    })
 
     const sent = mocks.capture.mock.calls[0]![1] as Record<string, unknown>
     expect(sent.client).toBeUndefined()
@@ -295,20 +599,15 @@ describe('registerTelemetryHandlers', () => {
   })
 
   it('applies the same platform-axes handling to relayed exceptions', () => {
-    mocks.findEntryByComfySender.mockReturnValue({ sourceCategory: 'local' })
-
-    listener('telemetry:captureException')(
-      { sender: { id: 8 } },
-      {
-        message: 'boom',
-        stack: 'Error: boom\n at app.ts:1:1',
-        properties: {
-          client: 'web',
-          deployment: 'cloud',
-          error_type: 'workspace_auth_gate_initialization_failure'
-        }
+    listener('telemetry:captureException')(installPageEvent({ sourceCategory: 'local' }), {
+      message: 'boom',
+      stack: 'Error: boom\n at app.ts:1:1',
+      properties: {
+        client: 'web',
+        deployment: 'cloud',
+        error_type: 'workspace_auth_gate_initialization_failure'
       }
-    )
+    })
 
     const [err, sent] = mocks.captureExceptionAndForward.mock.calls[0]! as [
       Error,
@@ -321,12 +620,46 @@ describe('registerTelemetryHandlers', () => {
     expect(sent.client).toBeUndefined()
   })
 
+  describe('telemetry origin', () => {
+    it.each([
+      [FROM_PANEL, { telemetry_origin: 'desktop_renderer', origin_role: 'panel' }],
+      [FROM_TITLE_BAR, { telemetry_origin: 'desktop_renderer', origin_role: 'title-bar' }],
+      [
+        installPageEvent({ sourceCategory: 'remote' }),
+        { telemetry_origin: 'hosted_frontend', deployment: 'remote' }
+      ]
+    ] as const)('attributes actions and exceptions to the sender for %o', (sender, expected) => {
+      const properties = { telemetry_origin: 'desktop_main', origin_role: 'title-menu' }
+      listener('telemetry:capture')(sender, { event: 'comfy.platform.execution.error', properties })
+      listener('telemetry:captureException')(sender, { message: 'boom', properties })
+
+      expect(mocks.capture).toHaveBeenCalledExactlyOnceWith(
+        'comfy.platform.execution.error',
+        expected
+      )
+      expect(mocks.captureExceptionAndForward).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Error),
+        expected
+      )
+    })
+
+    it('rejects an unregistered sender even if it uses the panel URL and role', () => {
+      const sender = { mainFrame: { ...PANEL.mainFrame } }
+      const other = { sender, senderFrame: sender.mainFrame }
+      const properties = { telemetry_origin: 'desktop_renderer', origin_role: 'panel' }
+      listener('telemetry:capture')(other, { event: 'comfy.platform.execution.error', properties })
+      listener('telemetry:captureException')(other, { message: 'boom', properties })
+      expect(mocks.capture).not.toHaveBeenCalled()
+      expect(mocks.captureExceptionAndForward).not.toHaveBeenCalled()
+    })
+  })
+
   it('scrubs exception properties before applying string limits', () => {
     const secret = `password="${'private words '.repeat(200)}"`
-    listener('telemetry:captureException')(
-      { sender: { id: 8 } },
-      { message: 'boom', properties: { detail: secret, nested: { secret } } }
-    )
+    listener('telemetry:captureException')(FROM_PANEL, {
+      message: 'boom',
+      properties: { detail: secret, nested: { secret } }
+    })
 
     const [, sent] = mocks.captureExceptionAndForward.mock.calls[0]! as [
       Error,
@@ -334,5 +667,14 @@ describe('registerTelemetryHandlers', () => {
     ]
     expect(sent.detail).toBe('password=[REDACTED]')
     expect(sent.nested).toBeUndefined()
+  })
+
+  it('drops the benign ResizeObserver loop warning instead of reporting it', () => {
+    listener('telemetry:captureException')(FROM_PANEL, {
+      message: 'ResizeObserver loop completed with undelivered notifications.',
+      properties: { forwarded_source: 'renderer-window-error' }
+    })
+
+    expect(mocks.captureExceptionAndForward).not.toHaveBeenCalled()
   })
 })

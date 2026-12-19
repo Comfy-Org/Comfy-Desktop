@@ -42,6 +42,8 @@ export type BodyMode =
   | 'track'
   | 'load-snapshot'
 
+export type ZoomResetSource = 'titlebar' | 'menu' | 'shortcut'
+
 export interface ComfyWindowEntry {
   windowKey: number
   window: BrowserWindow
@@ -50,15 +52,19 @@ export interface ComfyWindowEntry {
   panelView: WebContentsView | null
   activePanel: ComfyPanelKey
   pendingOverlayReveal?: boolean
+  resetZoom?: (source: ZoomResetSource) => void
   overlayRevealTimer?: ReturnType<typeof setTimeout>
 
   lastTheme: { bg: string; text: string }
   layoutViews: () => void
   comfyUrl: string
   installationId: string | null
+  cloudDeploymentId?: string | null
   constructedPartition: string | null
   firstUseMode: FirstUseMode
   titleBarText: string
+  titleBarOverride?: string | null
+  leaveConsent?: 'ask' | 'refused' | null
   sourceCategory: string | null
   previewInstallationId: string | null
   coldStartPendingReveal: boolean
@@ -113,11 +119,24 @@ export function getEntryByInstallationId(installationId: string): ComfyWindowEnt
   return key === undefined ? undefined : comfyWindows.get(key)
 }
 
+export function findCloudDeploymentWindow(
+  installationId: string,
+  deploymentId: string
+): ComfyWindowEntry | null {
+  for (const entry of comfyWindows.values()) {
+    if (entry.window.isDestroyed()) continue
+    if (entry.installationId === installationId && entry.cloudDeploymentId === deploymentId) {
+      return entry
+    }
+  }
+  return null
+}
+
 function isInstallationShownInWindow(installationId: string): boolean {
   if (pendingAttachClaims.has(installationId)) return true
   for (const entry of comfyWindows.values()) {
     if (entry.window.isDestroyed()) continue
-    if (entry.installationId === installationId) return true
+    if (entry.installationId === installationId && entry.cloudDeploymentId == null) return true
     if (entry.previewInstallationId === installationId) return true
   }
   return false
@@ -132,6 +151,7 @@ export function canRestartFromPicker(
   installationId: string,
   launchingInstallationIds: readonly string[]
 ): boolean {
+  if (parentEntry.cloudDeploymentId != null) return false
   const boundInstallationId = parentEntry.installationId ?? parentEntry.previewInstallationId
   if (boundInstallationId != null) return boundInstallationId === installationId
   return unhostedLaunches(launchingInstallationIds).includes(installationId)
@@ -195,6 +215,7 @@ export function computeBodyMode(entry: ComfyWindowEntry): BodyMode {
     return entry.activePanel === 'comfy' ? 'chooser' : entry.activePanel
   }
   if (entry.activePanel !== 'comfy') return entry.activePanel
+  if (entry.cloudDeploymentId != null) return 'comfy'
   if (_isStopping(entry.installationId)) return 'comfy-lifecycle'
   return _runningSessions.has(entry.installationId) ? 'comfy' : 'comfy-lifecycle'
 }
@@ -373,7 +394,9 @@ export function routeBuildOpen(
 ): BuildOpenRoute {
   const own = findWindowForBuild(installationId)
   if (own) return { kind: 'focus', entry: own }
-  if (requester?.installationId === installationId) return { kind: 'ignore' }
+  if (requester?.installationId === installationId && requester.cloudDeploymentId == null) {
+    return { kind: 'ignore' }
+  }
   const homeRequester = requester && isHomeHostEntry(requester) ? requester : null
   if (launchingInstallationIds.includes(installationId)) {
     return { kind: 'show-starting', entry: homeRequester }

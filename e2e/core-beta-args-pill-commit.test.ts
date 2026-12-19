@@ -25,13 +25,11 @@ test.describe.configure({ mode: 'serial' })
 const INSTALL_ID = 'inst-beta-args-commit'
 const ARGS_FIELD = '[data-field-id="launchArgs"]'
 const PILL = `${ARGS_FIELD} .beta-args button`
-const UNREACHABLE_POSTHOG_HOST = 'http://127.0.0.1:1'
 
 let ctx: AppContext
 let installPath: string
 let repo: string
 const sha: Record<string, string> = {}
-let previousPosthogHost: string | undefined
 
 const INHERITED_GIT_STATE = [
   'GIT_DIR',
@@ -69,8 +67,6 @@ function commit(message: string): string {
 
 test.beforeAll(async () => {
   test.setTimeout(120_000)
-  previousPosthogHost = process.env['POSTHOG_HOST']
-  process.env['POSTHOG_HOST'] = UNREACHABLE_POSTHOG_HOST
   installPath = await mkdtemp(path.join(os.tmpdir(), 'comfyui-beta-args-commit-'))
   const port = await reserveFreePort()
   await writeFakeComfyInstall({ installPath, port })
@@ -116,8 +112,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await ctx?.cleanup()
   if (installPath) await rm(installPath, { recursive: true, force: true })
-  if (previousPosthogHost === undefined) delete process.env['POSTHOG_HOST']
-  else process.env['POSTHOG_HOST'] = previousPosthogHost
 })
 
 async function openStartupArgs(): Promise<WebContentsPage> {
@@ -139,8 +133,16 @@ const pillLabel = (popup: WebContentsPage): Promise<string | null> =>
   )
 
 async function openCounted(): Promise<WebContentsPage> {
-  await resetIpcInvocations(ctx.app, 'get-core-beta-args')
+  await resetIpcInvocations(ctx.app)
   return openStartupArgs()
+}
+
+async function betaArgsRequests(): Promise<{ started: number; answered: number }> {
+  const [started, answered] = await Promise.all([
+    getIpcInvocations(ctx.app, 'get-core-beta-args'),
+    getIpcInvocations(ctx.app, 'get-core-beta-args:answered')
+  ])
+  return { started: started.length, answered: answered.length }
 }
 
 async function betaArgsSlot(popup: WebContentsPage): Promise<'pill' | 'loading' | 'empty'> {
@@ -150,14 +152,15 @@ async function betaArgsSlot(popup: WebContentsPage): Promise<'pill' | 'loading' 
 
 async function expectAnsweredWithNoPill(popup: WebContentsPage, message: string): Promise<void> {
   await expect
-    .poll(async () => (await getIpcInvocations(ctx.app, 'get-core-beta-args')).length, {
-      timeout: 15_000,
-      intervals: [100, 200]
-    })
-    .toBeGreaterThanOrEqual(2)
-  await expect
-    .poll(() => betaArgsSlot(popup), { message, timeout: 15_000, intervals: [100, 200] })
-    .toBe('empty')
+    .poll(
+      async () => {
+        const { started, answered } = await betaArgsRequests()
+        const slot = await betaArgsSlot(popup)
+        return { atLeastTwoStarted: started >= 2, allAnswered: answered === started, slot }
+      },
+      { message, timeout: 15_000, intervals: [100, 200] }
+    )
+    .toEqual({ atLeastTwoStarted: true, allAnswered: true, slot: 'empty' })
   const deadline = Date.now() + 2_000
   while (Date.now() < deadline) {
     expect(await betaArgsSlot(popup), message).toBe('empty')

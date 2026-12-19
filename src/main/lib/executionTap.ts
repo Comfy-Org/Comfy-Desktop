@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import * as installationsApi from '../installations'
 import * as telemetry from './telemetry'
 import type { SessionKind } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
@@ -45,6 +46,7 @@ function isTracebackHeaderOrPrefix(line: string): boolean {
 }
 
 const MAX_PENDING_PROMPTS = 256
+const MAX_REPORTS_PER_SIGNATURE = 10
 const MAX_TRACEBACK_LINES = 200
 const MAX_TRACEBACK_CHARS = 16 * 1024
 const MAX_VALIDATION_LINES = 30
@@ -52,6 +54,7 @@ const VALIDATION_DETAIL = /^[*-]/
 
 export function createExecutionTap(opts: {
   installationId: string
+  getFailureGpuContext?: () => telemetry.TelemetryContext
   variant?: string | null
   release?: string | null
   coreBetaFlags?: readonly string[]
@@ -60,6 +63,7 @@ export function createExecutionTap(opts: {
   sessionKind?: SessionKind
 }): {
   ingest: (chunk: string, source: 'stdout' | 'stderr') => void
+  flushPendingErrors: () => void
   flushSummary: () => void
 } {
   const state: TapState = {
@@ -102,6 +106,26 @@ export function createExecutionTap(opts: {
     return ts === undefined ? null : Date.now() - ts
   }
 
+  const reportsBySignature = new Map<unknown, number>()
+  let suppressedErrorCount = 0
+
+  function emitError(fields: ReturnType<typeof buildErrorFields> & Record<string, unknown>): void {
+    const reports = reportsBySignature.get(fields.error_signature) ?? 0
+    if (reports >= MAX_REPORTS_PER_SIGNATURE) {
+      suppressedErrorCount++
+      return
+    }
+    if (telemetry.getConsentState() === 'granted') {
+      reportsBySignature.set(fields.error_signature, reports + 1)
+    }
+    telemetry.emit(EVENTS.EXECUTION.ERROR, {
+      ...baseContext,
+      ...opts.getFailureGpuContext?.(),
+      ...fields,
+      error_count: state.errorCount
+    })
+  }
+
   function emitFirstCompletedIfNeeded(): void {
     if (state.completedCount !== 1) return
     void (async () => {
@@ -110,7 +134,7 @@ export function createExecutionTap(opts: {
         if (!inst || (inst as Record<string, unknown>)['firstRunAt']) return
         const firstRunAt = new Date().toISOString()
         await installationsApi.update(state.installationId, { firstRunAt })
-        telemetry.emit('comfy.desktop.execution.first_completed', {
+        telemetry.emit(EVENTS.EXECUTION.FIRST_COMPLETED, {
           ...baseContext,
           first_run_at: firstRunAt
         })
@@ -134,13 +158,15 @@ export function createExecutionTap(opts: {
     }
     state.errorCount++
     const wallMs = consumePromptStart()
-    telemetry.emit('comfy.desktop.execution.error', {
-      ...baseContext,
+    emitError({
       ...buildErrorFields(exceptionLine),
       error_traceback: scrubAll(state.tracebackBuffer.join('\n')).slice(-MAX_TRACEBACK_CHARS),
-      error_count: state.errorCount,
       wall_clock_ms: wallMs
     })
+    resetTraceback()
+  }
+
+  function resetTraceback(): void {
     state.tracebackPhase = 'none'
     state.tracebackBuffer = []
     state.tracebackChars = 0
@@ -155,11 +181,9 @@ export function createExecutionTap(opts: {
     state.validationNodeId = null
     state.errorCount++
     const wallMs = consumePromptStart()
-    telemetry.emit('comfy.desktop.execution.error', {
-      ...baseContext,
+    emitError({
       ...buildErrorFields(block, { errorClass: 'validation_failed' }),
       error_bucket: 'validation',
-      error_count: state.errorCount,
       node_id: nodeId,
       wall_clock_ms: wallMs
     })
@@ -263,6 +287,22 @@ export function createExecutionTap(opts: {
 
   const pending: Record<'stdout' | 'stderr', string> = { stdout: '', stderr: '' }
 
+  function flushPendingErrors(): void {
+    for (const source of ['stdout', 'stderr'] as const) {
+      const partial = pending[source]
+      if (partial.length === 0) continue
+      pending[source] = ''
+      handleLine(partial, source)
+    }
+    emitValidationError()
+    if (state.tracebackBuffer.some((line) => EXCEPTION_LINE.test(line))) {
+      emitTracebackError()
+    } else {
+      resetTraceback()
+    }
+    state.promptStartTimes.length = 0
+  }
+
   return {
     ingest(chunk: string, source: 'stdout' | 'stderr'): void {
       pending[source] += chunk
@@ -280,27 +320,17 @@ export function createExecutionTap(opts: {
         emitTracebackError()
       }
     },
+    flushPendingErrors,
     flushSummary(): void {
       if (state.summaryFlushed) return
       state.summaryFlushed = true
-      for (const source of ['stdout', 'stderr'] as const) {
-        const partial = pending[source]
-        if (partial.length === 0) continue
-        pending[source] = ''
-        handleLine(partial, source)
-      }
-      emitValidationError()
-      if (
-        state.tracebackPhase !== 'none' &&
-        state.tracebackBuffer.some((l) => EXCEPTION_LINE.test(l))
-      ) {
-        emitTracebackError()
-      }
-      telemetry.emit('comfy.desktop.execution.session_summary', {
+      flushPendingErrors()
+      telemetry.emit(EVENTS.EXECUTION.SESSION_SUMMARY, {
         ...baseContext,
         started_count: state.startedCount,
         completed_count: state.completedCount,
-        error_count: state.errorCount
+        error_count: state.errorCount,
+        suppressed_error_count: suppressedErrorCount
       })
     }
   }

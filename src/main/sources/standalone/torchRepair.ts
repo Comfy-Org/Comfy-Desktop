@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import fs from 'fs'
 import path from 'path'
 import { stripPlatform, findSitePackages, getTorchVersion } from './envPaths'
@@ -253,7 +254,7 @@ export async function maybeRepairTorch(
       tools.sendOutput?.(
         `\nWARNING: could not recover PyTorch packages from an interrupted repair: ${(err as Error).message}\n`
       )
-      telemetry.emit('comfy.desktop.torch_repair.recovery_failed', { ...buildErrorFields(err) })
+      telemetry.emit(EVENTS.TORCH_REPAIR.RECOVERY_FAILED, { ...buildErrorFields(err) })
     }
   }
 
@@ -264,7 +265,7 @@ export async function maybeRepairTorch(
   const mismatch = getTorchVendorMismatch(installation)
   if (!mismatch) return false
 
-  telemetry.emit('comfy.desktop.torch_repair.detected', {
+  telemetry.emit(EVENTS.TORCH_REPAIR.DETECTED, {
     variant: mismatch.variantBase,
     installed_version: mismatch.installedVersion,
     installed_tag: mismatch.installedTag || 'none'
@@ -293,13 +294,13 @@ export async function maybeRepairTorch(
         ? { lastVerifiedTorchStack: result.restoredRef, observedTorchStack: null }
         : {})
     })
-    telemetry.emit('comfy.desktop.torch_repair.succeeded', { variant: mismatch.variantBase })
+    telemetry.emit(EVENTS.TORCH_REPAIR.SUCCEEDED, { variant: mismatch.variantBase })
     tools.sendOutput?.('GPU PyTorch restored.\n')
     return true
   }
 
   await tools.update({ torchRepair: { status: 'failed', attempts, at: Date.now() } })
-  telemetry.emit('comfy.desktop.torch_repair.failed', {
+  telemetry.emit(EVENTS.TORCH_REPAIR.FAILED, {
     variant: mismatch.variantBase,
     attempts,
     ...buildErrorFields(result.message)

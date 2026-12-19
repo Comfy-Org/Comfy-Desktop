@@ -1,3 +1,5 @@
+import { net } from 'electron'
+
 import { postJson, type JsonPostResponse, type RequestOpts } from './client'
 import type { FirebaseProjectConfig } from '../firebaseBridge/config'
 import {
@@ -8,6 +10,8 @@ import {
 } from '../firebaseBridge/oauth'
 
 const IDP_BASE = 'https://identitytoolkit.googleapis.com/v1'
+const SECURE_TOKEN_BASE = 'https://securetoken.googleapis.com/v1'
+const REFRESH_TIMEOUT_MS = 8000
 
 function assertOk(resp: JsonPostResponse, label: string): void {
   if (!resp.ok) {
@@ -57,6 +61,45 @@ export async function signInWithCustomToken(
     idToken: data.idToken,
     refreshToken: data.refreshToken,
     expiresIn: typeof data.expiresIn === 'string' ? data.expiresIn : '3600'
+  }
+}
+
+export async function refreshFirebaseIdToken(
+  apiKey: string,
+  refreshToken: string,
+  opts: RequestOpts = {}
+): Promise<SignInWithCustomTokenResponse> {
+  const timeout = AbortSignal.timeout(opts.timeoutMs ?? REFRESH_TIMEOUT_MS)
+  const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
+  const resp = await net.fetch(`${SECURE_TOKEN_BASE}/token?key=${apiKey}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken
+    }).toString(),
+    credentials: 'omit',
+    signal
+  })
+  if (!resp.ok) throw new Error(`securetoken ${resp.status}`)
+  const data = (await resp.json().catch(() => null)) as {
+    id_token?: unknown
+    refresh_token?: unknown
+    expires_in?: unknown
+  } | null
+  if (
+    !data ||
+    typeof data.id_token !== 'string' ||
+    data.id_token.length === 0 ||
+    typeof data.refresh_token !== 'string' ||
+    data.refresh_token.length === 0
+  ) {
+    throw new Error('securetoken returned without id_token/refresh_token')
+  }
+  return {
+    idToken: data.id_token,
+    refreshToken: data.refresh_token,
+    expiresIn: typeof data.expires_in === 'string' ? data.expires_in : '3600'
   }
 }
 

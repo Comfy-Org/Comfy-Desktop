@@ -3,6 +3,7 @@ import { session } from 'electron'
 import type { Session } from 'electron'
 
 import { CLOUD_CONFIG } from '../cloud/config'
+import { t, tForLocale } from '../lib/i18n'
 import { currentAppsLocation } from './appsConfig'
 import type { AppCard } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
@@ -213,14 +214,20 @@ export function draftCard(id: string, link: DraftLink, title: string): AppCard {
   return {
     id,
     title,
-    description: `Draft from ${source}`,
+    description: t('draftApp.description', { source }),
     covers: [],
     badges: [
       {
         id: 'draft',
         style: 'chip',
-        text: { en: 'Draft' },
-        description: { en: `Not published. From ${source}.` }
+        text: {
+          en: tForLocale('en', 'draftApp.badge'),
+          'zh-CN': tForLocale('zh', 'draftApp.badge')
+        },
+        description: {
+          en: tForLocale('en', 'draftApp.badgeDescription', { source }),
+          'zh-CN': tForLocale('zh', 'draftApp.badgeDescription', { source })
+        }
       }
     ]
   }
@@ -364,7 +371,9 @@ export async function registerDraft(
     ...link,
     id,
     owner,
-    card: draftCard(id, link, title),
+    get card() {
+      return draftCard(id, link, title)
+    },
     accepted:
       known !== undefined && known.owner === owner && isSameSource(known, link) && known.accepted,
     token: randomUUID()

@@ -15,10 +15,18 @@ concurrency:
 
 jobs:
   real-comfy:
-    name: Real ComfyUI (windows)
+    name: Real ComfyUI (windows, ${{ matrix.journey }})
     if: github.event_name != 'pull_request' || github.event.label.name == 'run-real-comfy'
     runs-on: windows-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - journey: editor
+            filter: --grep
+          - journey: lifecycle
+            filter: --grep-invert
 
     steps:
       - name: Checkout
@@ -47,13 +55,13 @@ jobs:
       - name: Run real ComfyUI tests
         env:
           REAL_COMFY_VARIANT: cpu
-        run: pnpm run test:e2e:real-comfy
+        run: pnpm run test:e2e:real-comfy ${{ matrix.filter }} "@sec-editor"
 
       - name: Upload Playwright failure artifacts
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-real-comfy-failure
+          name: playwright-real-comfy-${{ matrix.journey }}-failure
           path: |
             test-results/
             playwright-report/

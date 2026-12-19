@@ -20,6 +20,11 @@ export interface SystemModalEntry {
 const systemModalsByParent = new Map<number, SystemModalEntry>()
 const systemModalsByWebContents = new Map<number, SystemModalEntry>()
 
+export function hasSystemModal(parent: BrowserWindow): boolean {
+  const entry = systemModalsByParent.get(parent.id)
+  return !!(entry?.currentSpec || entry?.pendingSpec || entry?.nativeRequest)
+}
+
 function cancelEntry(entry: SystemModalEntry): void {
   const current = entry.currentCallback
   const pending = entry.pendingSpec?.callback
@@ -92,10 +97,18 @@ function answerWithNativeDialog(entry: SystemModalEntry): void {
   const parent = entry.view.parentWindow
   const request = { callback, abort: new AbortController() }
   entry.nativeRequest = request
+  const cancelOnClose = () => {
+    if (entry.nativeRequest === request) cancelEntry(entry)
+  }
+  parent.once('closed', cancelOnClose)
   const answer: Promise<SystemModalAction> = parent.isDestroyed()
     ? Promise.resolve('cancel')
     : askWithNativeDialog(parent, spec, request.abort.signal)
   void answer.then((action) => {
+    parent.removeListener('closed', cancelOnClose)
+    if (entry.view.isDestroyed() && systemModalsByParent.get(entry.view.parentWindowId) === entry) {
+      systemModalsByParent.delete(entry.view.parentWindowId)
+    }
     if (entry.nativeRequest !== request) return
     entry.nativeRequest = null
     try {
@@ -107,6 +120,7 @@ function answerWithNativeDialog(entry: SystemModalEntry): void {
 export function ensureSystemModal(parent: BrowserWindow): SystemModalEntry {
   const existing = systemModalsByParent.get(parent.id)
   if (existing && !existing.view.isDestroyed()) return existing
+  if (existing) cancelEntry(existing)
 
   let layoutBelowTitleBar: () => void = () => {}
   const detachResizeListener = (): void => {
@@ -128,7 +142,7 @@ export function ensureSystemModal(parent: BrowserWindow): SystemModalEntry {
     onDestroyed: () => {
       detachResizeListener()
       const cur = systemModalsByParent.get(parent.id)
-      if (cur && cur.view === view) {
+      if (cur && cur.view === view && !cur.nativeRequest) {
         cancelEntry(cur)
         systemModalsByParent.delete(parent.id)
       }
@@ -236,9 +250,9 @@ export function registerSystemModalIpc(): void {
       entry.pendingSpec = null
       entry.currentSpec = spec
       entry.currentCallback = callback
-      if (!entry.view.popup.webContents.isDestroyed()) {
-        entry.view.popup.webContents.send('comfy-systemmodal:set-modal', spec)
-      }
+    }
+    if (entry.currentSpec && !entry.view.popup.webContents.isDestroyed()) {
+      entry.view.popup.webContents.send('comfy-systemmodal:set-modal', entry.currentSpec)
       entry.view.scheduleShowFallback(200, () => showSystemModalNow(entry))
     }
   })

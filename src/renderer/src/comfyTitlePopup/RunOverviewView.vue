@@ -14,8 +14,8 @@ import {
   Square
 } from '@lucide/vue'
 import RunOverviewRow from './RunOverviewRow.vue'
-import type { TitleBarRun, TitleBarRunOverview } from '../types/ipc'
-import { formatPlaybackTime, formatRelativeFromMs } from '../lib/datetime'
+import type { TitleBarRun, TitleBarRunOverview } from '@renderer/types/ipc'
+import { formatPlaybackTime, formatRelativeFromMs } from '@renderer/lib/datetime'
 import {
   didNotStop,
   followReportedRuns,
@@ -182,7 +182,7 @@ function progressWidth(run: TitleBarRun): string {
         :data-testid="`run-overview-place-${place.where}`"
       >
         <h2
-          class="m-0 flex items-center gap-1.5 px-1 text-[12px] leading-4 font-medium text-muted-foreground"
+          class="m-0 flex items-center gap-1.5 px-1 text-xs leading-4 font-medium text-muted-foreground"
         >
           <Cloud v-if="place.where === 'cloud'" :size="14" aria-hidden="true" />
           <Laptop v-else :size="14" aria-hidden="true" />
@@ -221,7 +221,7 @@ function progressWidth(run: TitleBarRun): string {
               </template>
               <template v-if="run.canStop || (run.state === 'running' && run.startedAt)" #end>
                 <span
-                  class="shrink-0 text-right text-[12px] text-muted-foreground tabular-nums"
+                  class="shrink-0 text-right text-xs text-muted-foreground tabular-nums"
                   :class="timeSlotClass(run)"
                   data-testid="run-overview-time"
                   >{{ run.state === 'running' ? elapsed(run) : '' }}</span
@@ -263,7 +263,7 @@ function progressWidth(run: TitleBarRun): string {
         data-testid="run-overview-apps"
       >
         <h2
-          class="m-0 flex items-center gap-1.5 px-1 text-[12px] leading-4 font-medium text-muted-foreground"
+          class="m-0 flex items-center gap-1.5 px-1 text-xs leading-4 font-medium text-muted-foreground"
         >
           <AppWindow :size="14" aria-hidden="true" />
           <span class="truncate">{{ t('runOverview.otherApps') }}</span>
@@ -297,7 +297,7 @@ function progressWidth(run: TitleBarRun): string {
         <Button
           variant="muted-textonly"
           size="md"
-          class="w-full justify-between px-1 text-[12px] font-medium"
+          class="w-full justify-between px-1 text-xs font-medium"
           :aria-expanded="showFinished"
           data-testid="run-overview-finished-toggle"
           @click="toggleFinished"
@@ -344,7 +344,7 @@ function progressWidth(run: TitleBarRun): string {
                 <CircleCheck v-else :size="12" class="shrink-0" aria-hidden="true" />
               </template>
               <template #end>
-                <span class="flex shrink-0 items-center gap-1 text-[12px] text-muted-foreground">
+                <span class="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
                   <Cloud v-if="run.where === 'cloud'" :size="12" aria-hidden="true" />
                   <Laptop v-else :size="12" aria-hidden="true" />
                   {{ endedLabel(run) }}

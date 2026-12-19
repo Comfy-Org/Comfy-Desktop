@@ -77,6 +77,10 @@ export function registerSessionHandlers(): void {
     return { ok: free }
   })
 
+  ipcMain.on('run-action-events-flush', (event, flushId: unknown) => {
+    if (!event.sender.isDestroyed()) event.sender.send('run-action-events-flushed', flushId)
+  })
+
   ipcMain.handle(
     'run-action',
     async (

@@ -27,7 +27,11 @@ let handlers: Handlers
 beforeEach(async () => {
   vi.clearAllMocks()
   vi.useFakeTimers()
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', async (url: string) =>
+    url.endsWith('/billing/status') || url.endsWith('/features')
+      ? new Response('{}', { status: 404 })
+      : fetchMock()
+  )
   vi.resetModules()
   handlers = await import('./registerCreditBalanceHandlers')
   handlers.registerCreditBalanceHandlers()

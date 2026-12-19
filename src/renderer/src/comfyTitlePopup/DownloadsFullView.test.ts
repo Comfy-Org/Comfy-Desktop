@@ -1,7 +1,8 @@
+import sharedZh from '@locales/zh.json'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import zh from '@locales/zh.json'
-import { resetAppLocale, switchAppLocaleToChinese } from '../lib/switchAppLocale'
+import { setChromeTestLocale } from '../chromeTestLocale'
+import chromeZh from '../locales/zh.json'
 import type {
   PopupDownloadAction,
   PopupDownloadsState
@@ -129,7 +130,7 @@ describe('DownloadsFullView shared controls', () => {
 })
 
 describe('DownloadsFullView reveal action', () => {
-  afterEach(resetAppLocale)
+  afterEach(() => setChromeTestLocale('en'))
 
   const revealButton = (view: VueWrapper) =>
     view
@@ -143,17 +144,34 @@ describe('DownloadsFullView reveal action', () => {
   })
 
   it('translates the reveal action with the app locale', async () => {
-    switchAppLocaleToChinese()
+    setChromeTestLocale('zh')
     const view = await mountView()
-    expect(revealButton(view).text()).toBe(zh.assets.showInFinder)
+    expect(revealButton(view).text()).toBe(sharedZh.assets.showInFinder)
   })
 })
 
 describe('DownloadsFullView status lines', () => {
-  afterEach(resetAppLocale)
+  afterEach(() => setChromeTestLocale('en'))
+
+  it('offers Resume and Cancel with just the low-space instruction', async () => {
+    const entry = {
+      ...state.active[0]!,
+      status: 'paused' as const,
+      receivedBytes: 2 * 1024 ** 3,
+      needsDiskSpace: true
+    }
+    const view = await mountView({ active: [entry], recent: [] })
+    const row = view.get('.is-paused')
+    expect(row.find('.dlm-ring .lucide-triangle-alert').exists()).toBe(true)
+    expect(row.get('.dlm-sub').text()).toBe('Free up disk space to resume')
+    expect(row.text()).not.toContain('GB')
+    await row.get('.dlm-btn').trigger('click')
+    await row.get('.dlm-x').trigger('click')
+    expect(actions.map(({ action }) => action)).toEqual(['resume', 'cancel'])
+  })
 
   it('writes a paused download in the app language', async () => {
-    switchAppLocaleToChinese()
+    setChromeTestLocale('zh')
     const view = await mountView({
       active: [
         {
@@ -169,7 +187,7 @@ describe('DownloadsFullView status lines', () => {
 
     const row = view.findAll('.dlm-row').find((r) => r.text().includes('paused.bin'))!
     expect(row.get('.dlm-sub').text()).toBe(
-      zh.downloadsPopup.statusPaused.replace('{progress}', '25%')
+      chromeZh.downloadsPopup.statusPaused.replace('{progress}', '25%')
     )
   })
 
@@ -220,7 +238,7 @@ describe('DownloadsFullView status lines', () => {
   })
 
   it('writes time left and how long ago a download finished in the app language', async () => {
-    switchAppLocaleToChinese()
+    setChromeTestLocale('zh')
     const view = await mountView(timedState())
     expect(subtitles(view)).toEqual({
       secs: '50% · 剩余约 45 秒',

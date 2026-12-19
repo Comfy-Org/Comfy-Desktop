@@ -27,17 +27,13 @@ const PILL = `${ARGS_FIELD} .beta-args button`
 const MENU = '.beta-args-menu'
 const MANAGE = `${MENU} .ui-menu-item:not([aria-disabled])`
 const BETA_SWITCH = '.global-settings [data-field-id="betaFeaturesEnabled"] button[role="switch"]'
-const UNREACHABLE_POSTHOG_HOST = 'http://127.0.0.1:1'
 
 let ctx: AppContext
 let installPath: string
 let port: number
-let previousPosthogHost: string | undefined
 
 test.beforeAll(async () => {
   test.setTimeout(120_000)
-  previousPosthogHost = process.env['POSTHOG_HOST']
-  process.env['POSTHOG_HOST'] = UNREACHABLE_POSTHOG_HOST
   installPath = await mkdtemp(path.join(os.tmpdir(), 'comfyui-beta-args-stopped-'))
   port = await reserveFreePort()
   await writeFakeComfyInstall({ installPath, port })
@@ -78,8 +74,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await ctx?.cleanup()
   if (installPath) await rm(installPath, { recursive: true, force: true })
-  if (previousPosthogHost === undefined) delete process.env['POSTHOG_HOST']
-  else process.env['POSTHOG_HOST'] = previousPosthogHost
 })
 
 async function openStartupArgs(): Promise<WebContentsPage> {

@@ -118,6 +118,7 @@ export type ComfyDesktop2AuthState =
       /** Comfy user id (the access token's `sub`), not a Firebase uid. */
       userId: string
       email?: string
+      name?: string
       workspaceId?: string
     }
 
@@ -132,6 +133,7 @@ export type ComfyDesktop2BillingHandoff =
   | { status: 'disabled' }
 
 export interface ComfyDesktop2AuthBridge {
+  getCloudLaunchAccount?(): Promise<string | null>
   getState(): Promise<ComfyDesktop2AuthState>
   /** The workspace credential, only for an exact workspace Desktop's session
    *  is scoped to; null when signed out, disabled, or the scope is missing,
@@ -157,7 +159,8 @@ export interface ComfyDesktop2AuthBridge {
    *  unless the grant has ended, and a request for a workspace Desktop is already
    *  switching to shares that switch's result. */
   switchWorkspace(workspaceId: string): Promise<ComfyDesktop2AuthState>
-  /** Fires when Desktop signs in, signs out or switches workspace. */
+  /** Fires when Desktop signs in, signs out, switches workspace or receives an
+   *  updated account name or email on refresh. */
   onChanged(callback: (state: ComfyDesktop2AuthState) => void): () => void
   /** Issues a billing handoff with Desktop's credential and resolves with only its https entry URL; `intent` picks the landing page and `amountCents` the top-up amount. Absent on older Desktop builds. */
   issueBillingHandoff?(
@@ -540,7 +543,7 @@ export interface ComfyDesktopHostedRunsBridge {
 /**
  * Usage events from a Comfy page hosted in Desktop's Apps view. Desktop
  * exposes it to that page as `window.comfyDesktopTelemetry` and sends an event
- * as `comfy.desktop.apps.<name>` only when the person allows telemetry.
+ * as `comfy.platform.apps.<name>` only when the person allows telemetry.
  * `name` matches `^[a-z][a-z0-9_]{0,47}$`. Desktop sends these app events
  * itself and refuses them from a page: `app_opened`, `app_page_failed`,
  * `run_finished` (how a run on this computer ended, as `outcome`: `success`,
@@ -788,6 +791,30 @@ export interface ComfyDesktop2LogsBridge {
 }
 
 export interface ComfyDesktop2TelemetryBridge {
+  isLocalRunImageOutputEnabled?(): Promise<boolean>
+  captureRunImageOutput?(
+    ...args:
+      | [
+          name: 'app:workflow_run_image_output_started',
+          properties: { started_at_unix_ms: number; duration_ms: 1; outcome?: never }
+        ]
+      | [
+          name: 'app:workflow_run_image_output_resolved',
+          properties: {
+            started_at_unix_ms: number
+            duration_ms: number
+            outcome:
+              | 'visible'
+              | 'cache_only'
+              | 'freshness_unknown'
+              | 'submission_failed'
+              | 'execution_failed'
+              | 'cancelled'
+              | 'timed_out'
+              | 'queue_status_unknown'
+          }
+        ]
+  ): void
   capture(event: string, properties?: ComfyDesktop2TelemetryProperties): void
   /** Capture a hosted-frontend exception through Desktop's privacy and release-context boundary. */
   captureException?(error: ComfyDesktop2Error, properties?: ComfyDesktop2TelemetryProperties): void
@@ -806,6 +833,12 @@ export interface ComfyDesktop2Bridge {
    *  Undefined outside cloud-hosted pages or when the id is not
    *  machine-derived. Absent on Desktop builds predating it. */
   getInstallId?(): string | undefined
+  /** Whether the hosted frontend may open the agent panel or its consent card by
+   *  itself on this page. Desktop answers `true` at most once per device, to one local
+   *  install page on a launch after the first, while the latest `agent_auto_open` flag
+   *  value Desktop has fetched is on. Cloud and remote install pages always get `false`.
+   *  Absent on Desktop builds predating it, which the frontend treats as `false`. */
+  shouldAutoOpenAgent?(): boolean
   openTerminal?: () => Promise<boolean>
   /** Opens a model provider access page in the hosted frontend's browser session.
    *  Resolves `true` when the host has taken ownership of the request.
@@ -842,6 +875,9 @@ export interface ComfyDesktop2Bridge {
    *  taskbar entry (Windows, Linux) or bounces the dock icon once (macOS); focusing the
    *  window or sending `false` stops it. Absent on Desktop builds predating it. */
   setAttentionNeeded?: (needed: boolean) => void
+  /** Does what the title bar Home button does: focuses the window showing Home, or opens one.
+   *  Ignored while first-use setup hides that button. Absent on Desktop builds predating it. */
+  showHome?: () => void
   Terminal?: ComfyDesktop2TerminalBridge
   Logs?: ComfyDesktop2LogsBridge
   Telemetry?: ComfyDesktop2TelemetryBridge
