@@ -290,10 +290,7 @@ export function registerHostedWorkspaceIpc(): void {
       url.protocol !== 'https:' ||
       url.origin !== new URL(PLATFORM_WEB_BASE_URL).origin ||
       url.username ||
-      url.password ||
-      url.pathname !== '/billing/handoff' ||
-      url.search ||
-      !/^#token=[^&]+$/.test(url.hash)
+      url.password
     )
       return false
     if (page === 'plans') url.searchParams.set('view', 'plans')

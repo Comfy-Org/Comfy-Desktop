@@ -221,6 +221,30 @@ describe('packaged Home startup', () => {
     }
   )
 
+  it('keeps the Cloud handoff path, query and fragment when opening Plans', async () => {
+    const { invoke, issue, launch } = billingSetup()
+    issue.mockResolvedValueOnce({
+      status: 'issued',
+      entryUrl: 'https://platform.comfy.org/account/start?source=desktop#handoff=once'
+    })
+    await expect(invoke('plans')).resolves.toBe(true)
+    const url = new URL(launch.mock.calls[0]![0] as string)
+    expect(url.pathname).toBe('/account/start')
+    expect(url.searchParams.get('source')).toBe('desktop')
+    expect(url.searchParams.get('view')).toBe('plans')
+    expect(url.hash).toBe('#handoff=once')
+  })
+
+  it.each(['http://platform.comfy.org/', 'https://user:pass@platform.comfy.org/'])(
+    'refuses an unsafe billing receiver %s',
+    async (entryUrl) => {
+      const { invoke, issue, launch } = billingSetup()
+      issue.mockResolvedValueOnce({ status: 'issued', entryUrl })
+      await expect(invoke('billing')).resolves.toBe(false)
+      expect(launch).not.toHaveBeenCalled()
+    }
+  )
+
   it('refuses other frames and arbitrary destinations before minting', async () => {
     const { invoke, issue, webContents } = billingSetup()
     await expect(invoke('billing', { ...webContents.mainFrame })).rejects.toThrow('Refused hosted')
