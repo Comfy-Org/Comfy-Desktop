@@ -204,7 +204,7 @@ describe('unmocked search -> listedWorkflow -> fetchEditorGraph -> launchCatalog
       body: {
         protocol: 2,
         answer: 'templates',
-        data: { version: '2.0.0', catalog: 'seam-snap-001' },
+        data: { version: '0.1.0', catalog: 'seam-snap-001' },
         results: [
           {
             kind: 'template',

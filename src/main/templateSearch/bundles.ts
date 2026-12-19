@@ -334,7 +334,7 @@ function parseLocalManifest(raw: unknown): LocalManifestDoc | null {
     files.push({ path: rec.path, sha256, bytes })
   }
   return {
-    version: typeof doc.version === 'string' ? doc.version : '2.0.0',
+    version: typeof doc.version === 'string' ? doc.version : '0.1.0',
     modelVersion,
     snapshotId,
     files
@@ -637,7 +637,7 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
       }
       const localManifest = {
         format: 'comfy-search-bundle/1',
-        version: '2.0.0',
+        version: '0.1.0',
         model_version: parsed.modelVersion,
         ccc_snapshot_id: parsed.snapshotId,
         files: parsed.files.map((file) => ({

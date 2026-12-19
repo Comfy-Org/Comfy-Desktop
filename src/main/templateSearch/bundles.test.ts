@@ -380,6 +380,10 @@ describe('lean C2 flat files[] bundle downloader', () => {
     const key1 = bundleKeyFor('v1', 'snap-win', currentManifest.files)
     await store.download({ trigger: 'launch' })
     expect((await store.newest())?.version).toBe(key1)
+    const writtenManifest = JSON.parse(
+      fs.readFileSync(path.join(tempRoot, 'bundles', key1, 'manifest.json'), 'utf8')
+    ) as { version?: string }
+    expect(writtenManifest.version).toBe('0.1.0')
 
     activeVersion = key1
     etagCounter = 2

@@ -24,6 +24,8 @@ vi.mock('../lib/agentClientContext', () => ({
 import {
   APPLE_SILICON_UNIFIED_MEMORY_RATIO,
   activationVramFloorGb,
+  bucketRamGb,
+  bucketVramGb,
   buildHardwareProfile,
   computeSpeedTier,
   effectiveMemoryBudgets,
@@ -323,5 +325,46 @@ describe('hostEnvironment hardware & auth context', () => {
         itemId: 'api_kling_t2v'
       })
     ).toBeNull()
+  })
+
+  it('buckets coarse VRAM and RAM for v0 telemetry across discrete, MPS, CPU, and unknown hardware', () => {
+    const discrete = (vram: number | null, ram: number | null, backend = 'cuda') => ({
+      backend,
+      vram_gb: vram,
+      ram_gb: ram,
+      unified_ram_gb: null,
+      unified_memory: false
+    })
+    const mps = (ram: number) => ({
+      backend: 'mps',
+      vram_gb: null,
+      ram_gb: ram,
+      unified_ram_gb: ram,
+      unified_memory: true
+    })
+
+    expect(bucketVramGb(null)).toBe('unknown')
+    expect(bucketVramGb(discrete(null, 32, 'rocm'))).toBe('unknown')
+    expect(bucketVramGb(mps(16))).toBe('mps')
+    expect(bucketVramGb(discrete(null, 32, 'cpu'))).toBe('0')
+    expect(bucketVramGb(discrete(0, 32))).toBe('0')
+    expect(bucketVramGb(discrete(4, 16))).toBe('4')
+    expect(bucketVramGb(discrete(6, 16))).toBe('6')
+    expect(bucketVramGb(discrete(8, 16))).toBe('8')
+    expect(bucketVramGb(discrete(12, 32))).toBe('12')
+    expect(bucketVramGb(discrete(16, 32))).toBe('16')
+    expect(bucketVramGb(discrete(24, 64))).toBe('24+')
+    expect(bucketVramGb(discrete(48, 64))).toBe('24+')
+
+    expect(bucketRamGb(null)).toBe('unknown')
+    expect(bucketRamGb(discrete(8, null))).toBe('unknown')
+    expect(bucketRamGb(discrete(8, 8))).toBe('8')
+    expect(bucketRamGb(discrete(8, 10))).toBe('8')
+    expect(bucketRamGb(discrete(8, 16))).toBe('16')
+    expect(bucketRamGb(discrete(8, 20))).toBe('16')
+    expect(bucketRamGb(discrete(8, 32))).toBe('32')
+    expect(bucketRamGb(discrete(8, 48))).toBe('32')
+    expect(bucketRamGb(discrete(8, 64))).toBe('64+')
+    expect(bucketRamGb(mps(24))).toBe('32')
   })
 })

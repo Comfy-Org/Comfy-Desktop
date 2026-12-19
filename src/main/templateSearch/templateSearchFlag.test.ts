@@ -5,6 +5,9 @@ import {
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 
 const electronState = vi.hoisted(() => ({ isPackaged: false }))
+const exposureMocks = vi.hoisted(() => ({
+  recordExposure: vi.fn()
+}))
 const opsState = vi.hoisted(() => ({
   liveValue: {
     enabled: false,
@@ -21,6 +24,10 @@ vi.mock('electron', () => ({
       return electronState.isPackaged
     }
   }
+}))
+
+vi.mock('../lib/experiments', () => ({
+  recordExposure: exposureMocks.recordExposure
 }))
 
 vi.mock('../lib/opsFlag', () => ({
@@ -83,6 +90,7 @@ beforeEach(() => {
   delete process.env[TEMPLATE_SEARCH_MODE_ENV]
   delete process.env[TEMPLATE_SEARCH_OPEN_MODE_ENV]
   delete process.env[TEMPLATE_SEARCH_SHOW_MORE_RELATED_ENV]
+  exposureMocks.recordExposure.mockClear()
   _resetTemplateSearchFlagForTest()
 })
 
@@ -249,5 +257,53 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       templateOpenMode: 'options_sidebar',
       showMoreRelated: 'hidden'
     })
+  })
+
+  it('records desktop_template_search_v1 exposure for off, lexical, and semantic arms', async () => {
+    electronState.isPackaged = true
+    opsState.liveValue = {
+      enabled: false,
+      mode: 'off',
+      templateOpenMode: 'direct_no_download',
+      showMoreRelated: 'visible'
+    }
+    await initTemplateSearchFlag({ distinctId: 'user-off' })
+    expect((await getTemplateSearchConfig()).mode).toBe('off')
+    expect(exposureMocks.recordExposure).toHaveBeenCalledWith(
+      TEMPLATE_SEARCH_FLAG_KEY,
+      'off',
+      'remote'
+    )
+
+    exposureMocks.recordExposure.mockClear()
+    _resetTemplateSearchFlagForTest()
+    opsState.savedValue = {
+      enabled: true,
+      mode: 'lexical',
+      templateOpenMode: 'direct_no_download',
+      showMoreRelated: 'visible'
+    }
+    expect((await getTemplateSearchConfig()).mode).toBe('lexical')
+    expect(exposureMocks.recordExposure).toHaveBeenCalledWith(
+      TEMPLATE_SEARCH_FLAG_KEY,
+      'lexical',
+      'cache'
+    )
+
+    exposureMocks.recordExposure.mockClear()
+    _resetTemplateSearchFlagForTest()
+    opsState.liveValue = {
+      enabled: true,
+      mode: 'semantic',
+      templateOpenMode: 'direct_no_download',
+      showMoreRelated: 'visible'
+    }
+    await initTemplateSearchFlag({ distinctId: 'user-sem' })
+    expect((await getTemplateSearchConfig()).mode).toBe('semantic')
+    expect(exposureMocks.recordExposure).toHaveBeenCalledWith(
+      TEMPLATE_SEARCH_FLAG_KEY,
+      'semantic',
+      'remote'
+    )
   })
 })

@@ -9,7 +9,7 @@ function fakeReady(): SidecarReady {
     token: 't'.repeat(40),
     partner: true,
     catalogSnapshotId: 'snap-1',
-    bundleVersion: '2.0.0'
+    bundleVersion: '0.1.0'
   }
 }
 

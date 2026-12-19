@@ -15,12 +15,15 @@ import {
   type TemplateSearchOpenMode,
   type TemplateSearchResult,
   type TemplateSearchShowMoreRelated,
+  type TemplateSearchSpeedTier,
   type TemplateSearchSurface,
   type TemplateSearchWorkflowHit
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { BuildTemplates } from './buildTemplates'
 import {
+  bucketRamGb,
+  bucketVramGb,
   computeSpeedTier,
   evaluateHardwareFit,
   type SearchHostEnvironment
@@ -320,6 +323,21 @@ function classifyRunnabilityTier(params: {
   return 0
 }
 
+function classifyRankTier(params: {
+  partner: boolean
+  nearMatch: boolean
+  hardwareBadge: TemplateSearchHardwareBadge
+  speedTier: TemplateSearchSpeedTier | null
+}): string {
+  if (params.nearMatch) return 'also_try'
+  if (params.partner) return 'partner'
+  if (INCOMPATIBLE_HARDWARE_BADGES.has(params.hardwareBadge) || params.speedTier === 'slow') {
+    return 'slow'
+  }
+  if (params.hardwareBadge === 'below_rec_vram') return 'offload'
+  return 'fits'
+}
+
 function normalizeScore(baseScore: number): number {
   return Math.round(Math.min(1, Math.max(0, baseScore)) * 10_000) / 10_000
 }
@@ -400,6 +418,8 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
           : []
       })
 
+      const nearMatch = finalScore < 0.45
+      const lexScore = normalizeScore(rawScore)
       const hit: TemplateSearchAppHit = {
         kind: 'app',
         legalAction: 'open_app',
@@ -439,8 +459,13 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
         rawFit: finalScore,
         namedMatch,
         best: false,
-        nearMatch: finalScore < 0.45,
-        editorialPinSlot: null
+        nearMatch,
+        editorialPinSlot: null,
+        rankPath: nearMatch ? 'also_try' : namedMatch ? 'brand' : 'lexical',
+        rankTier: classifyRankTier({ partner, nearMatch, hardwareBadge, speedTier }),
+        lexScore,
+        sizeGb: null,
+        versionIncompatible: false
       }
       scored.push({ hit, tier, score: finalScore })
     }
@@ -530,6 +555,12 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
       !needsHfLogin &&
       !INCOMPATIBLE_HARDWARE_BADGES.has(hardwareBadge) &&
       missingCount === 0
+    const nearMatch = finalScore < 0.45
+    const lexScore = normalizeScore(rawScore)
+    const sizeGb =
+      wf.downloadBytes !== undefined && wf.downloadBytes !== null
+        ? Math.round((wf.downloadBytes / 1e9) * 100) / 100
+        : null
     const hit: TemplateSearchWorkflowHit = {
       kind: 'workflow',
       legalAction: 'open_workflow',
@@ -574,8 +605,13 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
       rawFit: finalScore,
       namedMatch,
       best: false,
-      nearMatch: finalScore < 0.45,
-      editorialPinSlot: null
+      nearMatch,
+      editorialPinSlot: null,
+      rankPath: nearMatch ? 'also_try' : namedMatch ? 'brand' : 'lexical',
+      rankTier: classifyRankTier({ partner, nearMatch, hardwareBadge, speedTier }),
+      lexScore,
+      sizeGb,
+      versionIncompatible: requiresUpdate
     }
     scored.push({ hit, tier, score: finalScore })
   }
@@ -602,6 +638,11 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
   const shouldOfferAgent = !nonMedia && effectiveResults.length === 0
   const agentCreate = shouldOfferAgent ? buildAgentCreateHit('zero_results') : null
 
+  const isStarterSlate = !params.query.trim()
+  const comfyuiVersion =
+    params.comfyuiVersion?.trim() || params.hostEnv.hardware.comfyui_version?.trim() || null
+  const backend = params.hostEnv.hardware.backend?.trim() || null
+
   return {
     answer,
     results: effectiveResults,
@@ -620,6 +661,17 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
     degradedReason: params.degradedReason,
     availability: params.availability,
     matchedRegion: null,
+    runnerUpRegion: null,
+    regionMargin: null,
+    routingPath: isStarterSlate ? 'starter_slate' : 'lexical',
+    isStarterSlate,
+    os: process.platform,
+    comfyuiVersion,
+    vramBucket: bucketVramGb(params.hostEnv.hardware),
+    ramBucket: bucketRamGb(params.hostEnv.hardware),
+    backend,
+    partnerEnabled: params.partnersShown,
+    signedIn: params.hostEnv.cloudSignedIn,
     shownIds: buildShownIds([...effectiveResults, ...effectiveAlsoTry]),
     partnerSwitch: false,
     partnersShown: params.partnersShown,

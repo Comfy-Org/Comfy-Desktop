@@ -201,6 +201,32 @@ export function effectiveMemoryBudgets(
   }
 }
 
+export function bucketVramGb(hardware: SidecarHardwareWire | null | undefined): string {
+  if (!hardware) return 'unknown'
+  if (isUnifiedMemoryHardware(hardware)) return 'mps'
+  const { effectiveVramGb } = effectiveMemoryBudgets(hardware)
+  if (effectiveVramGb === null || !Number.isFinite(effectiveVramGb)) return 'unknown'
+  if (effectiveVramGb <= 0) return '0'
+  if (effectiveVramGb < 6) return '4'
+  if (effectiveVramGb < 8) return '6'
+  if (effectiveVramGb < 12) return '8'
+  if (effectiveVramGb < 16) return '12'
+  if (effectiveVramGb < 24) return '16'
+  return '24+'
+}
+
+export function bucketRamGb(hardware: SidecarHardwareWire | null | undefined): string {
+  if (!hardware) return 'unknown'
+  const { effectiveRamGb } = effectiveMemoryBudgets(hardware)
+  if (effectiveRamGb === null || !Number.isFinite(effectiveRamGb) || effectiveRamGb <= 0) {
+    return 'unknown'
+  }
+  if (effectiveRamGb <= 10) return '8'
+  if (effectiveRamGb <= 20) return '16'
+  if (effectiveRamGb <= 48) return '32'
+  return '64+'
+}
+
 export function evaluateHardwareFit(
   spec: CatalogWorkflowHardware | null | undefined,
   hardware: SidecarHardwareWire | null | undefined

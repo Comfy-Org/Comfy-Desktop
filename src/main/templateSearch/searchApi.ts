@@ -1,3 +1,4 @@
+import semver from 'semver'
 import {
   buildShownIds,
   type TemplateSearchAgentCreateHit,
@@ -24,6 +25,8 @@ import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/s
 import type { BuildTemplates } from './buildTemplates'
 import {
   INCOMPATIBLE_HARDWARE_BADGES,
+  bucketRamGb,
+  bucketVramGb,
   evaluateHardwareFit,
   type SearchHostEnvironment
 } from './hostEnvironment'
@@ -156,8 +159,42 @@ function rawFitOf(value: unknown): number | null {
   return Math.round(value * 10_000) / 10_000
 }
 
+const STATIC_SCHEMA_VERSION_RE = /^\d+\.\d+\.\d+$/
+
+function isStaticSchemaVersion(value: string | null): boolean {
+  return value !== null && STATIC_SCHEMA_VERSION_RE.test(value)
+}
+
+function resolveBundleRevision(
+  bundleVersion: string | null,
+  replyVersion: string | null,
+  snapshotId: string | null
+): string | null {
+  if (bundleVersion && !isStaticSchemaVersion(bundleVersion)) return bundleVersion
+  if (replyVersion && !isStaticSchemaVersion(replyVersion)) return replyVersion
+  if (snapshotId) return snapshotId
+  return bundleVersion ?? replyVersion ?? null
+}
+
+function finiteNumOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.round(value * 10_000) / 10_000
+    : null
+}
+
 function numOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
+function isComfyUIBelowMin(
+  currentVersion: string | null | undefined,
+  minVersion: string | null | undefined
+): boolean {
+  if (!currentVersion || !minVersion) return false
+  const current = semver.coerce(currentVersion)
+  const minimum = semver.coerce(minVersion)
+  if (!current || !minimum) return false
+  return semver.lt(current, minimum)
 }
 
 function intOrNull(value: unknown): number | null {
@@ -390,6 +427,10 @@ function resolveAppHit(
     typeof raw.editorial_pin_slot === 'number' && Number.isInteger(raw.editorial_pin_slot)
       ? raw.editorial_pin_slot
       : null
+  const rawSizeGb = numOrNull(raw.size_gb) ?? numOrNull(raw.disk_gb)
+  const sizeGb = rawSizeGb !== null ? Math.round(rawSizeGb * 100) / 100 : null
+  const versionIncompatible =
+    typeof raw.version_incompatible === 'boolean' ? raw.version_incompatible : false
 
   const hit: TemplateSearchAppHit = {
     kind: 'app',
@@ -431,7 +472,14 @@ function resolveAppHit(
     namedMatch: why.has('named_model'),
     best: why.has('best_match'),
     nearMatch: why.has('near_match'),
-    editorialPinSlot: pinSlot
+    editorialPinSlot: pinSlot,
+    rankPath: optString(raw.rank_path),
+    rankTier: optString(raw.rank_tier),
+    semScore: finiteNumOrNull(raw.sem_score),
+    lexScore: finiteNumOrNull(raw.lex_score),
+    qualityScore: finiteNumOrNull(raw.quality_score),
+    sizeGb,
+    versionIncompatible
   }
   return { kind: 'matched', item: { hit, why } }
 }
@@ -444,6 +492,7 @@ function resolveWorkflowHit(
   rawBadges: ReadonlySet<string>,
   nameOverride: boolean,
   filterMode: TemplateSearchFilterMode,
+  comfyuiVersion: string | null,
   ctx: CatalogResolutionContext
 ): WireResolution {
   const rawUid =
@@ -527,6 +576,17 @@ function resolveWorkflowHit(
   const autoSwappedForVram = raw.auto_swapped_for_vram === true
   const promptTarget = parsePromptTarget(raw.prompt_target)
   const minComfyUIVersion = optString(raw.min_comfyui_version) ?? workflow.minComfyUIVersion ?? null
+  const rawSizeGb = numOrNull(raw.size_gb) ?? diskGb
+  const sizeGb =
+    rawSizeGb !== null
+      ? Math.round(rawSizeGb * 100) / 100
+      : workflow.downloadBytes !== undefined && workflow.downloadBytes !== null
+        ? Math.round((workflow.downloadBytes / 1e9) * 100) / 100
+        : null
+  const versionIncompatible =
+    typeof raw.version_incompatible === 'boolean'
+      ? raw.version_incompatible
+      : requiresUpdate || (!partner && isComfyUIBelowMin(comfyuiVersion, minComfyUIVersion))
 
   const hit: TemplateSearchWorkflowHit = {
     kind: 'workflow',
@@ -575,7 +635,14 @@ function resolveWorkflowHit(
     namedMatch: why.has('named_model'),
     best: why.has('best_match'),
     nearMatch: why.has('near_match'),
-    editorialPinSlot: pinSlot
+    editorialPinSlot: pinSlot,
+    rankPath: optString(raw.rank_path),
+    rankTier: optString(raw.rank_tier),
+    semScore: finiteNumOrNull(raw.sem_score),
+    lexScore: finiteNumOrNull(raw.lex_score),
+    qualityScore: finiteNumOrNull(raw.quality_score),
+    sizeGb,
+    versionIncompatible
   }
   return { kind: 'matched', item: { hit, why } }
 }
@@ -585,6 +652,7 @@ function rankedFromWire(
   nameOverride: boolean,
   filterMode: TemplateSearchFilterMode,
   partnersOff: boolean,
+  comfyuiVersion: string | null,
   ctx: CatalogResolutionContext
 ): WireResolution {
   const raw = asRecord(value)
@@ -596,7 +664,17 @@ function rankedFromWire(
 
   const resolved = isHostedAppWireHit(raw, rawId)
     ? resolveAppHit(raw, rawId, why, tags, rawBadges, ctx)
-    : resolveWorkflowHit(raw, rawId, why, tags, rawBadges, nameOverride, filterMode, ctx)
+    : resolveWorkflowHit(
+        raw,
+        rawId,
+        why,
+        tags,
+        rawBadges,
+        nameOverride,
+        filterMode,
+        comfyuiVersion,
+        ctx
+      )
   if (resolved.kind !== 'matched') return resolved
   if (partnersOff && resolved.item.hit.partner) return { kind: 'filtered' }
   const isAppHit = resolved.item.hit.kind === 'app' || resolved.item.hit.isAppModeTemplate
@@ -681,6 +759,7 @@ export function parseSearchReply(
     partnerSwitch?: boolean
     availability?: TemplateSearchAvailability
     bundleVersion?: string | null
+    comfyuiVersion?: string | null
     templateOpenMode?: TemplateSearchOpenMode
     showMoreRelated?: TemplateSearchShowMoreRelated
   }
@@ -692,6 +771,8 @@ export function parseSearchReply(
   const partnersShown = options?.partnersShown ?? true
   const partnersOff = !partnersShown
   const nameOverride = reply.name_override === true
+  const comfyuiVersion =
+    optString(options?.comfyuiVersion) ?? optString(ctx.hostEnv.hardware.comfyui_version) ?? null
 
   const dedupeKey = (hit: TemplateSearchItemHit): string =>
     hit.kind === 'app' ? `app:${hit.appId}` : `wf:${hit.resourceUid}`
@@ -700,7 +781,14 @@ export function parseSearchReply(
   let resolvedInCatalogCount = 0
   const ranked: RankedHit[] = []
   for (const value of reply.results) {
-    const outcome = rankedFromWire(value, nameOverride, filterMode, partnersOff, ctx)
+    const outcome = rankedFromWire(
+      value,
+      nameOverride,
+      filterMode,
+      partnersOff,
+      comfyuiVersion,
+      ctx
+    )
     if (outcome.kind !== 'unresolved') resolvedInCatalogCount++
     if (outcome.kind !== 'matched') continue
     const key = dedupeKey(outcome.item.hit)
@@ -711,7 +799,7 @@ export function parseSearchReply(
 
   const fallbackRanked = Array.isArray(reply.fallback_templates)
     ? reply.fallback_templates.flatMap((value) => {
-        const outcome = rankedFromWire(value, false, filterMode, partnersOff, ctx)
+        const outcome = rankedFromWire(value, false, filterMode, partnersOff, comfyuiVersion, ctx)
         if (outcome.kind !== 'matched') return []
         const key = dedupeKey(outcome.item.hit)
         if (seen.has(key)) return []
@@ -755,10 +843,25 @@ export function parseSearchReply(
   const agentCreate = offerReason ? buildAgentCreateHit(offerReason) : null
 
   const dataObj = asRecord(reply.data)
-  const dataVersion = optString(options?.bundleVersion) ?? optString(dataObj?.version) ?? null
   const replyCatalog = optString(dataObj?.catalog)
   const cccSnapshotId = replyCatalog ?? ctx.cccSnapshotId
+  const dataVersion = resolveBundleRevision(
+    optString(options?.bundleVersion),
+    optString(dataObj?.version),
+    cccSnapshotId
+  )
   const matchedRegion = optString(reply.matched_region)
+  const runnerUpRegion = optString(reply.runner_up_region)
+  const regionMargin = finiteNumOrNull(reply.region_margin)
+  const routingPath = optString(reply.routing_path)
+  const effectiveQuery = options?.query ?? optString(reply.query) ?? ''
+  const isStarterSlate =
+    typeof reply.is_starter_slate === 'boolean'
+      ? reply.is_starter_slate
+      : effectiveQuery.trim().length === 0
+  const vramBucket = bucketVramGb(ctx.hostEnv.hardware)
+  const ramBucket = bucketRamGb(ctx.hostEnv.hardware)
+  const backend = optString(ctx.hostEnv.hardware.backend)
 
   return {
     answer,
@@ -782,6 +885,17 @@ export function parseSearchReply(
       modelVersion: dataVersion
     },
     matchedRegion,
+    runnerUpRegion,
+    regionMargin,
+    routingPath,
+    isStarterSlate,
+    os: process.platform,
+    comfyuiVersion,
+    vramBucket,
+    ramBucket,
+    backend,
+    partnerEnabled: partnersShown,
+    signedIn: ctx.hostEnv.cloudSignedIn,
     shownIds: buildShownIds([...split.results, ...alsoTry]),
     partnerSwitch: options?.partnerSwitch ?? false,
     partnersShown,

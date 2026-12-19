@@ -369,6 +369,7 @@ export function createDesktopSearch({
       partnersShown: opts.partnersShown,
       partnerSwitch: sidecarOutcome.partnerSwitch,
       bundleVersion: sidecarOutcome.bundleVersion,
+      comfyuiVersion,
       templateOpenMode,
       showMoreRelated,
       availability: {

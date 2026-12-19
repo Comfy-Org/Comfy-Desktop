@@ -12,6 +12,7 @@ import {
   type TemplateSearchOpenMode,
   type TemplateSearchShowMoreRelated
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
+import { recordExposure, type ExperimentExposureSource } from '../lib/experiments'
 import { makeOpsFlag } from '../lib/opsFlag'
 import type { FeatureFlagValue } from '../lib/telemetry'
 
@@ -192,14 +193,17 @@ export function initTemplateSearchFlag(opts: {
   return flag.init(opts)
 }
 
-async function rawTemplateSearchConfig(): Promise<TemplateSearchConfig> {
+async function rawTemplateSearchConfig(): Promise<{
+  config: TemplateSearchConfig
+  source: ExperimentExposureSource
+}> {
   if (!booted) {
     const saved = flag.saved()
-    if (saved !== undefined) return saved
-    return flag.getLive()
+    if (saved !== undefined) return { config: saved, source: 'cache' }
+    return { config: await flag.getLive(), source: 'fallback' }
   }
   sessionAnswer ??= flag.getLive()
-  return sessionAnswer
+  return { config: await sessionAnswer, source: 'remote' }
 }
 
 export async function getTemplateSearchConfig(): Promise<TemplateSearchConfig> {
@@ -210,15 +214,23 @@ export async function getTemplateSearchConfig(): Promise<TemplateSearchConfig> {
   const forcedMode = devOpenModeOverride()
   const forcedShowMore = devShowMoreRelatedOverride()
   if (resolvedMode !== null && forcedMode !== null && forcedShowMore !== null) {
-    return {
+    const config: TemplateSearchConfig = {
       enabled: resolvedMode !== 'off',
       mode: resolvedMode,
       templateOpenMode: forcedMode,
       showMoreRelated: forcedShowMore
     }
+    recordExposure(TEMPLATE_SEARCH_FLAG_KEY, config.mode, 'fallback')
+    return config
   }
-  const base = await rawTemplateSearchConfig()
-  return withDevOverrides(base)
+  const { config: base, source } = await rawTemplateSearchConfig()
+  const resolved = withDevOverrides(base)
+  recordExposure(
+    TEMPLATE_SEARCH_FLAG_KEY,
+    resolved.mode,
+    resolvedMode !== null ? 'fallback' : source
+  )
+  return resolved
 }
 
 export function peekTemplateSearchConfig(): TemplateSearchConfig {
@@ -231,7 +243,7 @@ export async function isTemplateSearchFlagEnabled(): Promise<boolean> {
   if (modeOverride !== null) return modeOverride === 'semantic'
   const forced = devForceOverride()
   if (forced !== null) return forced
-  return (await rawTemplateSearchConfig()).mode === 'semantic'
+  return (await rawTemplateSearchConfig()).config.mode === 'semantic'
 }
 
 export function peekTemplateSearchFlagEnabled(): boolean {

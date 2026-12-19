@@ -90,14 +90,14 @@ describe('sidecar protocol 2 launcher and loopback client', () => {
           port: 51234,
           token,
           partner: true,
-          bundle: { version: '2.0.0', catalog: '3b201711f123b9f1' }
+          bundle: { version: '0.1.0', catalog: '3b201711f123b9f1' }
         })
       )
     ).toEqual({
       port: 51234,
       token,
       partner: true,
-      bundleVersion: '2.0.0',
+      bundleVersion: '0.1.0',
       catalogSnapshotId: '3b201711f123b9f1'
     })
 

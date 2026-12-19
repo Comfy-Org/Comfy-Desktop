@@ -106,12 +106,12 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       roundTripMs: 18,
       partnerSwitch: true,
       snapshotId: '3b201711f123b9f1',
-      bundleVersion: '2.0.0',
+      bundleVersion: '0.1.0',
       body: {
         protocol: 2,
         answer: 'templates',
         matched_region: 'image_remove_background',
-        data: { version: '2.0.0', catalog: '3b201711f123b9f1' },
+        data: { version: '0.1.0', catalog: '3b201711f123b9f1' },
         results: [
           {
             kind: 'template',
@@ -1311,7 +1311,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     const parsed = parseSearchReply(
       {
         answer: 'templates',
-        data: { version: '2.0.0', catalog: '24b0bcfd1f25fc6c' },
+        data: { version: '0.1.0', catalog: '24b0bcfd1f25fc6c' },
         results: [
           {
             id: 'image_z_image_turbo',
@@ -1401,7 +1401,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     const legacyParsed = parseSearchReply(
       {
         answer: 'templates',
-        data: { version: '2.0.0', catalog: '24b0bcfd1f25fc6c' },
+        data: { version: '0.1.0', catalog: '24b0bcfd1f25fc6c' },
         results: [
           {
             id: 'image_z_image_turbo',
@@ -1502,5 +1502,147 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     const wanIds = wanRes.results.map((r) => r.id)
     expect(wanIds).not.toContain('image_resolution_tool')
     expect(wanIds).toEqual(['video_wan2_2_5b_ti2v', 'video_wan_gated', 'video_wan_ultra'])
+  })
+
+  it('forwards v0 telemetry diagnostics, per-hit explainability, and real bundle revision over static 0.1.0', () => {
+    const turboWf = makeWorkflow({
+      id: 'wf-v0-turbo',
+      templateName: 'image_z_image_turbo',
+      title: 'Z-Image Turbo',
+      downloadBytes: 6_500_000_000,
+      minComfyUIVersion: '0.5.0',
+      hardware: { residentGb: 12, provenance: 'measured' }
+    })
+    const fallbackWf = makeWorkflow({
+      id: 'wf-v0-fallback',
+      templateName: 'image_flux2',
+      title: 'Flux 2',
+      downloadBytes: 14_000_000_000,
+      minComfyUIVersion: '0.9.0',
+      hardware: { residentGb: 16, provenance: 'measured' }
+    })
+    const ctx: CatalogResolutionContext = {
+      workflowsByUid: new Map([
+        [turboWf.id, turboWf],
+        [fallbackWf.id, fallbackWf]
+      ]),
+      workflowsByTemplateName: new Map([
+        ['image_z_image_turbo', turboWf],
+        ['image_flux2', fallbackWf]
+      ]),
+      appsById: new Map(),
+      appsByUid: new Map(),
+      cccSnapshotId: 'snap-v0-ctx',
+      hostEnv: SIGNED_OUT_8GB_ENV
+    }
+
+    const parsed = parseSearchReply(
+      {
+        answer: 'templates',
+        matched_region: 'image_t2i_general',
+        runner_up_region: 'image_portrait',
+        region_margin: 0.1425,
+        routing_path: 'semantic',
+        is_starter_slate: false,
+        data: { version: '0.1.0', catalog: 'snap-v0-abc' },
+        results: [
+          {
+            id: 'image_z_image_turbo',
+            resource_uid: turboWf.id,
+            template_name: 'image_z_image_turbo',
+            open_source: true,
+            fit: 0.94,
+            why: ['best_match'],
+            hardware_provenance: 'measured',
+            hardware_badge: 'ok',
+            resident_gb: 12,
+            speed_tier: 'fast',
+            rank_path: 'semantic',
+            rank_tier: 'fits',
+            sem_score: 0.8812,
+            lex_score: 0.41,
+            quality_score: 0.92,
+            size_gb: 6.4,
+            version_incompatible: false
+          },
+          {
+            id: 'image_flux2',
+            resource_uid: fallbackWf.id,
+            template_name: 'image_flux2',
+            open_source: true,
+            fit: 0.78,
+            why: [],
+            hardware_provenance: 'measured',
+            hardware_badge: 'ok',
+            resident_gb: 16,
+            speed_tier: 'normal'
+          }
+        ]
+      },
+      ctx,
+      {
+        query: 'fast portrait',
+        bundleVersion: '0.1.0',
+        comfyuiVersion: '0.6.0',
+        partnersShown: true
+      }
+    )
+
+    expect(parsed?.dataVersion).toBe('snap-v0-abc')
+    expect(parsed?.searchBankRevision).toBe('snap-v0-abc')
+    expect(parsed?.runnerUpRegion).toBe('image_portrait')
+    expect(parsed?.regionMargin).toBe(0.1425)
+    expect(parsed?.routingPath).toBe('semantic')
+    expect(parsed?.isStarterSlate).toBe(false)
+    expect(parsed?.os).toBe(process.platform)
+    expect(parsed?.comfyuiVersion).toBe('0.6.0')
+    expect(parsed?.vramBucket).toBe('8')
+    expect(parsed?.ramBucket).toBe('32')
+    expect(parsed?.backend).toBe('cuda')
+    expect(parsed?.partnerEnabled).toBe(true)
+    expect(parsed?.signedIn).toBe(false)
+
+    const first = parsed?.results[0]
+    expect(first?.rankPath).toBe('semantic')
+    expect(first?.rankTier).toBe('fits')
+    expect(first?.semScore).toBe(0.8812)
+    expect(first?.lexScore).toBe(0.41)
+    expect(first?.qualityScore).toBe(0.92)
+    expect(first?.sizeGb).toBe(6.4)
+    expect(first?.versionIncompatible).toBe(false)
+
+    const second = parsed?.results[1]
+    expect(second?.sizeGb).toBe(14)
+    expect(second?.versionIncompatible).toBe(true)
+
+    const lexRes = runLexicalFallbackSearch({
+      query: 'flux',
+      workflows: [turboWf, fallbackWf],
+      apps: [],
+      hostEnv: SIGNED_OUT_8GB_ENV,
+      comfyuiVersion: '0.6.0',
+      cccSnapshotId: 'snap-v0-abc',
+      filterMode: 'all',
+      surface: 'desktop_home',
+      partnersShown: false,
+      searchArm: 'control',
+      searchEngine: 'legacy_client',
+      degradedReason: 'flag_off',
+      availability: { kind: 'off' }
+    })
+    expect(lexRes.routingPath).toBe('lexical')
+    expect(lexRes.isStarterSlate).toBe(false)
+    expect(lexRes.os).toBe(process.platform)
+    expect(lexRes.comfyuiVersion).toBe('0.6.0')
+    expect(lexRes.vramBucket).toBe('8')
+    expect(lexRes.ramBucket).toBe('32')
+    expect(lexRes.backend).toBe('cuda')
+    expect(lexRes.partnerEnabled).toBe(false)
+    expect(lexRes.signedIn).toBe(false)
+    expect(lexRes.results[0]?.rankPath).toBe('brand')
+    expect(lexRes.results[0]?.rankTier).toBe('offload')
+    expect(lexRes.results[0]?.lexScore).toBeGreaterThan(0.7)
+    expect(lexRes.results[0]?.sizeGb).toBe(14)
+    expect(lexRes.results[0]?.versionIncompatible).toBe(true)
   })
 })

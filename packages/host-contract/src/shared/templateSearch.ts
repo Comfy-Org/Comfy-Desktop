@@ -141,6 +141,13 @@ interface TemplateSearchBaseItemHit {
   best: boolean
   nearMatch: boolean
   editorialPinSlot: number | null
+  rankPath?: string | null
+  rankTier?: string | null
+  semScore?: number | null
+  lexScore?: number | null
+  qualityScore?: number | null
+  sizeGb?: number | null
+  versionIncompatible?: boolean
 }
 
 export interface TemplateSearchSubgraphPromptTarget {
@@ -225,6 +232,17 @@ export interface TemplateSearchResult {
   degradedReason: TemplateSearchFallbackReason | null
   availability: TemplateSearchAvailability
   matchedRegion: string | null
+  runnerUpRegion?: string | null
+  regionMargin?: number | null
+  routingPath?: string | null
+  isStarterSlate?: boolean
+  os?: string | null
+  comfyuiVersion?: string | null
+  vramBucket?: string | null
+  ramBucket?: string | null
+  backend?: string | null
+  partnerEnabled?: boolean
+  signedIn?: boolean
   shownIds: string[]
   partnerSwitch: boolean
   partnersShown: boolean
