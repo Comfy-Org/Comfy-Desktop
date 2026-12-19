@@ -39,13 +39,13 @@ describe('Datadog Electron crash reporting', () => {
     vi.unstubAllEnvs()
   })
 
-  it('keeps renderer telemetry separate and uses the same installation ID only after consent', async () => {
+  it('bridges local pages and uses the same installation ID only after consent', async () => {
     const { initDatadog, setDatadogConsent } = await import('./datadog')
     await initDatadog(desktop)
     expect(sdk.init).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         ...build,
-        allowedRendererHosts: [],
+        allowedRendererHosts: ['file://'],
         trackingConsent: 'not-granted',
         traceSampleRate: 0,
         logsSampleRate: 0
@@ -89,8 +89,7 @@ describe('Datadog Electron crash reporting', () => {
     await initDatadog(desktop)
     expect(sdk.setGlobalContext).toHaveBeenCalledWith({
       product_version: '1.4.0',
-      desktop_release: build.version,
-      telemetry_origin: 'desktop_main'
+      desktop_release: build.version
     })
     const filter = sdk.init.mock.calls[0]![0].beforeSendRum!
     const crash = {
@@ -102,12 +101,34 @@ describe('Datadog Electron crash reporting', () => {
       view: { url: 'file:///secret', name: 'secret', referrer: 'secret' }
     }
     expect(filter(crash as unknown as RumEvent, { source: 'main' })).toBe(true)
+    expect(crash.context).toMatchObject({ telemetry_origin: 'desktop_main' })
     expect(crash.version).toBe('v1.3.0-hash')
     expect(JSON.stringify(crash)).not.toContain('secret')
     expect(
       filter({ type: 'error', error: { is_crash: false } } as RumEvent, { source: 'main' })
     ).toBe(false)
     expect(filter({ type: 'resource' } as RumEvent, { source: 'main' })).toBe(false)
+  })
+
+  it('keeps browser reports and uses automatic clicks only for session activity', async () => {
+    const { initDatadog } = await import('./datadog')
+    await initDatadog({ ...desktop, telemetryEnabled: true })
+    const filter = sdk.init.mock.calls[0]![0].beforeSendRum!
+    const fromRenderer = (event: unknown) => filter(event as RumEvent, { source: 'renderer' })
+
+    expect(fromRenderer({ type: 'action', action: { type: 'click' } })).toBe(false)
+    expect(fromRenderer({ type: 'action', action: { type: 'custom' } })).toBe(true)
+    expect(fromRenderer({ type: 'vital' })).toBe(true)
+    expect(fromRenderer({ type: 'resource' })).toBe(false)
+    const report = {
+      type: 'error',
+      context: { telemetry_origin: 'hosted_frontend' },
+      error: { message: 'failure token=secret', handling: 'handled', source_type: 'browser' },
+      view: { url: 'file:///secret', name: 'secret', referrer: 'secret' }
+    }
+    expect(fromRenderer(report)).toBe(true)
+    expect(report.context.telemetry_origin).toBe('hosted_frontend')
+    expect(JSON.stringify(report)).not.toContain('secret')
   })
 
   it('redacts unhandled Node errors and drops handled errors already sent by the app', async () => {

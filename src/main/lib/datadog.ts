@@ -35,21 +35,25 @@ export function setDatadogUser(installationId: string): void {
   if (consent === 'granted') active?.setUserInfo({ id: installationId })
 }
 
-const beforeSendRum: Datadog.RumBeforeSend = (event) => {
+const beforeSendRum: Datadog.RumBeforeSend = (event, { source }) => {
+  const renderer = source === 'renderer'
   if (event.execution_context) event.execution_context.name = event.execution_context.type
   if (event.view) {
     event.view.url = 'electron://desktop'
     event.view.name = 'Desktop'
     event.view.referrer = ''
   }
+  if (event.type === 'action') return renderer && event.action.type === 'custom'
+  if (event.type === 'vital') return renderer
   if (event.type !== 'error') return event.type === 'view' || event.type === 'execution_context'
+  if (!renderer) event.context = { ...event.context, telemetry_origin: 'desktop_main' }
   if (event.error.is_crash) {
     const crashedRelease = event.context?.desktop_release
     if (typeof crashedRelease === 'string') event.version = crashedRelease
     return true
   }
   const { error } = event
-  if (error.source_type !== 'nodejs' || error.handling !== 'unhandled') return false
+  if (!renderer && (error.source_type !== 'nodejs' || error.handling !== 'unhandled')) return false
   if (error.type && scrubAll(error.type) !== error.type) return false
   error.message = scrubAll(error.message).slice(0, ERROR_MESSAGE_MAX)
   if (error.stack) error.stack = scrubAll(error.stack).slice(0, ERROR_STACK_MAX)
@@ -86,7 +90,7 @@ export async function initDatadog(desktop: DesktopConfig): Promise<void> {
     const initialized = await sdk.init({
       ...config,
       trackingConsent: initialConsent,
-      allowedRendererHosts: [],
+      allowedRendererHosts: ['file://'],
       traceSampleRate: 0,
       logsSampleRate: 0,
       telemetrySampleRate: 0,
@@ -98,8 +102,7 @@ export async function initDatadog(desktop: DesktopConfig): Promise<void> {
     if (consent !== 'granted') sdk.clearUserInfo()
     sdk.setGlobalContext({
       product_version: desktop.appVersion,
-      desktop_release: config.version,
-      telemetry_origin: 'desktop_main'
+      desktop_release: config.version
     })
   } catch {
     console.warn('Could not initialize Datadog error reporting')

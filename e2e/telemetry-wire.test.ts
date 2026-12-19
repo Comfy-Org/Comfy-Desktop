@@ -419,7 +419,12 @@ test('first use sends nothing before consent, then the decision, the setup funne
 
 test('Datadog reports a native crash on the next launch @macos', async () => {
   const profileDir = await mkdtemp(join(tmpdir(), 'comfy-crash-e2e-'))
-  const events: { type: string; error?: { is_crash?: boolean; message: string } }[] = []
+  const posthog = await startPostHogCollector()
+  const events: {
+    session: { id: string }
+    action?: { type: string; target?: { name: string } }
+    error?: { is_crash?: boolean; message: string }
+  }[] = []
   const errors: unknown[] = []
   const server = createServer(async (request, response) => {
     try {
@@ -442,6 +447,7 @@ test('Datadog reports a native crash on the next launch @macos', async () => {
     const launch = (telemetryEnabled: boolean) =>
       launchWithCollector({
         profileDir,
+        posthogPort: posthog.port,
         settings: { firstUseCompleted: true, telemetryEnabled },
         extraEnv: { E2E_DATADOG_PORT: String(address.port) }
       })
@@ -466,6 +472,7 @@ test('Datadog reports a native crash on the next launch @macos', async () => {
     const restarted = await launch(true)
     try {
       await expect.poll(crashes, { timeout: 20_000 }).toHaveLength(1)
+      await openPage(restarted.panel, 'apps')
       await restarted.app.evaluate(() => {
         setTimeout(() => {
           void Promise.reject(new Error('desktop-e2e-rejection token=redact-me'))
@@ -477,6 +484,14 @@ test('Datadog reports a native crash on the next launch @macos', async () => {
     }
     expect(errors).toEqual([])
     expect(rejections()).toHaveLength(1)
+    const sessionId = rejections()[0]!.session.id
+    expect(sessionId).toEqual(expect.any(String))
+    expect(
+      events.filter(
+        (event) => event.session?.id === sessionId && event.action?.target?.name === SESSION_STARTED
+      )
+    ).toHaveLength(1)
+    expect(events.some((event) => event.action?.type === 'click')).toBe(false)
     expect(rejections()[0]).toMatchObject({
       error: {
         message: 'desktop-e2e-rejection token=[REDACTED]',
@@ -500,6 +515,7 @@ test('Datadog reports a native crash on the next launch @macos', async () => {
     })
     expect(containsLocalPath(events, profileDir.replaceAll('\\', '/'))).toBe(false)
   } finally {
+    await posthog.close()
     server.closeAllConnections()
     server.close()
     await rm(profileDir, { recursive: true, force: true })

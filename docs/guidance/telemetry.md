@@ -49,8 +49,17 @@ this signal. Exits without a dump also won't produce a native crash report.
 
 In Datadog RUM, filter for `service:comfyui-desktop-2-main @error.is_crash:true`.
 Group by `@context.desktop_release` and OS. The SDK's `version` tag can identify
-the newer build that sent the report after an update. Keep Electron sessions
-separate from the renderer's Browser RUM sessions.
+the newer build that sent the report after an update.
+
+Desktop's local pages send Browser RUM events through the Electron SDK.
+Browser actions, errors and performance measurements keep their browser service
+and share a session ID with main-process reports. Count each session ID once.
+Shell UI sends clicks through the bridge to renew the session. Desktop filters
+those automatic clicks before upload and keeps the existing named actions.
+
+After 15 minutes without a bridged click the SDK expires the session. A new click
+starts another one. Crashes during that gap can be missed, even if a background
+job is running. Activity on remote pages does not renew the Desktop session.
 
 Older releases emitted `comfy.platform.app.crash_dumps_found` and
 `comfy.platform.app.unclean_exit` as actions. Keep those historical counts
