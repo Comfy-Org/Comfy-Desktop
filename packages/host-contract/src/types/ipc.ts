@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import type { DesktopHomeAction } from './comfyDesktopHost'
 import type { LocalSharing } from './localSharing'
 import type { FirstUseMode } from '../shared/firstUseMode'
 import type { CustomNodeSearchResult } from '../shared/customNodeSearch'
@@ -1945,6 +1946,7 @@ export interface ElectronApi {
   onSuggestChineseMirrors(callback: () => void): Unsubscribe
   onSettingsChanged(callback: (data: { key: string }) => void): Unsubscribe
   onHomeTourReplayChanged(callback: (state: HomeTourReplayState) => void): Unsubscribe
+  onDesktopHomeAction?(callback: (action: DesktopHomeAction) => void): Unsubscribe
   onShowHomePage(callback: () => void): Unsubscribe
   onPanelSwitch(callback: (data: { panel: string; installationId?: string }) => void): Unsubscribe
   onPanelTriggerOverlay(

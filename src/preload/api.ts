@@ -1,3 +1,4 @@
+import type { DesktopHomeAction } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 import { ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import type {
@@ -680,6 +681,11 @@ export function buildElectronApi(): ElectronApi {
       const handler = (_event: IpcRendererEvent, data: unknown) => callback(data as { key: string })
       ipcRenderer.on('settings-changed', handler)
       return () => ipcRenderer.removeListener('settings-changed', handler)
+    },
+    onDesktopHomeAction: (callback) => {
+      const handler = (_event: IpcRendererEvent, action: DesktopHomeAction) => callback(action)
+      ipcRenderer.on('comfy-panel:desktop-home-action', handler)
+      return () => ipcRenderer.removeListener('comfy-panel:desktop-home-action', handler)
     },
     onShowHomePage: (callback) => {
       const handler = () => callback()
