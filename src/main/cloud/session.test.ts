@@ -3445,6 +3445,7 @@ describe('CloudSession ends a grant Cloud refuses to refresh', () => {
 
     await expect(request).resolves.toBeNull()
     expect(vaultOnDisk().grant).toEqual({ accessToken: grant.accessToken, expiresAt: PAST })
+    expect(session.isCurrentGrant(grant.accessToken)).toBe(false)
     await expect(session.getAccessToken()).resolves.toBe(grant.accessToken)
     expect(refresh).toHaveBeenCalledOnce()
 
@@ -3452,6 +3453,7 @@ describe('CloudSession ends a grant Cloud refuses to refresh', () => {
     await login
 
     expect(vaultOnDisk().grant).toEqual(fresh)
+    expect(session.isCurrentGrant(fresh.accessToken)).toBe(true)
     expect(signedOut).not.toHaveBeenCalled()
   })
 
