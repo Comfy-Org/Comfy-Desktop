@@ -18,7 +18,7 @@
   "pnpmVersion": "10.28.1",
   "packageJson": {
     "extends": "package.json",
-    "productName": "Comfy Desktop",
+    "productName": "Comfy",
     "devDependencies": {
       "electron": "45.3.2",
       "electron-builder": null
@@ -40,7 +40,7 @@
     "category": "public.app-category.graphics-design"
   },
   "dmg": {
-    "title": "Comfy Desktop",
+    "title": "Comfy",
     "background": "./resources/dmg/background.tiff",
     "iconSize": 84,
     "iconTextSize": 11,

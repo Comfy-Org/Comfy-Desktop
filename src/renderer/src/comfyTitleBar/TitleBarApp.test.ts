@@ -303,7 +303,7 @@ describe('TitleBarApp', () => {
     const { default: TitleBarApp } = await import('./TitleBarApp.vue')
     const wrapper = mount(TitleBarApp)
     await flushPromises()
-    bridgeState.titleChangedCallbacks.forEach((cb) => cb('Comfy Desktop'))
+    bridgeState.titleChangedCallbacks.forEach((cb) => cb('Comfy'))
     await flushPromises()
 
     expect(wrapper.find('[data-testid="title-build-name"]').exists()).toBe(false)
@@ -373,11 +373,11 @@ describe('TitleBarApp', () => {
     const { default: TitleBarApp } = await import('./TitleBarApp.vue')
     const wrapper = mount(TitleBarApp, { attachTo: document.body })
     await flushPromises()
-    bridgeState.titleChangedCallbacks.forEach((cb) => cb('Comfy Desktop'))
+    bridgeState.titleChangedCallbacks.forEach((cb) => cb('Comfy'))
     await flushPromises()
     expect(wrapper.find('.title-center').element.children.length).toBe(0)
     expect(wrapper.find('.title-install-pill').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('Comfy Desktop')
+    expect(wrapper.text()).not.toContain('Comfy')
     wrapper.unmount()
   })
 

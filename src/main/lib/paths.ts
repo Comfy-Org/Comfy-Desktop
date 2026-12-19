@@ -1,3 +1,4 @@
+import './packagedAppIdentity'
 import '../cloud/stagingPreviewProfileEntry'
 import { app } from 'electron'
 import path from 'path'

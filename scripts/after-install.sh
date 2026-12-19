@@ -1,7 +1,7 @@
 #!/bin/bash
 
 if apparmor_status --enabled > /dev/null 2>&1; then
-  APPARMOR_PROFILE_SOURCE='/opt/Comfy Desktop/resources/apparmor-profile'
+  APPARMOR_PROFILE_SOURCE='/opt/Comfy/resources/apparmor-profile'
   APPARMOR_PROFILE_TARGET='/etc/apparmor.d/comfyui-desktop-2'
   if apparmor_parser --skip-kernel-load --debug "$APPARMOR_PROFILE_SOURCE" > /dev/null 2>&1; then
     cp -f "$APPARMOR_PROFILE_SOURCE" "$APPARMOR_PROFILE_TARGET"

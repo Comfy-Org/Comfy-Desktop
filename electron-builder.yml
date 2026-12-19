@@ -1,5 +1,5 @@
 appId: com.todesktop.241012ess7yxs0e
-productName: Comfy Desktop
+productName: Comfy
 directories:
   buildResources: resources
 files:
@@ -22,7 +22,7 @@ asarUnpack:
   - node_modules/node-pty/**/*
 afterPack: ./scripts/afterPack.mjs
 protocols:
-  - name: Comfy Desktop
+  - name: Comfy
     schemes:
       - comfy
 publish:
@@ -56,7 +56,7 @@ mac:
       filter:
         - '**/*'
 dmg:
-  title: Comfy Desktop
+  title: Comfy
   backgroundColor: '#211927'
   iconSize: 84
   iconTextSize: 11

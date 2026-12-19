@@ -614,7 +614,7 @@ function createInstallWindow({
   const initialSourceCategory = sourceMap[installation.sourceId]?.category ?? null
 
   const { entry } = createHostWindow({
-    windowTitle: `${installation.name} · Comfy Desktop v${APP_VERSION}`,
+    windowTitle: `${installation.name} · Comfy v${APP_VERSION}`,
     boundsKey: cloudDeploymentId === undefined ? installationId : CLOUD_DEPLOYMENT_BOUNDS_KEY,
     initialTheme: { bg: COMFY_BG, text: '#dddddd' },
     titleBarOverlay:

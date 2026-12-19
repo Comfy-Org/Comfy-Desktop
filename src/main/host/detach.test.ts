@@ -288,7 +288,7 @@ describe('closing the last Desktop window while an app uses a ComfyUI Desktop st
     await confirmAndCloseHostWindow(win as unknown as Electron.BrowserWindow)
 
     expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([
-      'Close this window? This stops ComfyUI and quits Comfy Desktop.'
+      'Close this window? This stops ComfyUI and quits Comfy.'
     ])
     expect(mocks.asked[0]?.spec.confirmStyle, 'closing deletes nothing, so it is white').toBe(
       'primary'
@@ -308,7 +308,7 @@ describe('closing the last Desktop window while an app uses a ComfyUI Desktop st
 
     expect(mocks.asked[0]?.spec).toMatchObject({
       title: zh.fileMenu.exitWindow,
-      message: zh.closeWindow.messageStopsAndQuits,
+      message: '要关闭此窗口吗？这将停止 ComfyUI 并退出 Comfy。',
       confirmLabel: zh.fileMenu.exitWindow,
       cancelLabel: zh.common.cancel
     })
@@ -383,7 +383,7 @@ describe('closing a window while ComfyUI runs on this computer', () => {
     await confirmAndCloseHostWindow(win as unknown as Electron.BrowserWindow)
 
     expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([
-      'Close this window? This stops ComfyUI and quits Comfy Desktop.'
+      'Close this window? This stops ComfyUI and quits Comfy.'
     ])
     expect(mocks.stopAppsBuilds).toHaveBeenCalledTimes(1)
     expect(win.closed).toBe(true)
@@ -426,7 +426,7 @@ describe('closing a window while ComfyUI runs on this computer', () => {
         await confirmAndCloseHostWindow(win as unknown as Electron.BrowserWindow)
 
         expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([
-          'Close this window? This stops ComfyUI and quits Comfy Desktop.'
+          'Close this window? This stops ComfyUI and quits Comfy.'
         ])
         expect(win.closed).toBe(false)
       }
@@ -517,9 +517,9 @@ describe('quitting while a ComfyUI runs with no window', () => {
       await confirmAndCloseAllHostWindows(null, performQuit)
 
       expect(mocks.asked.map((asked) => asked.spec.message)).toEqual([
-        'Quit Comfy Desktop? This will close the running ComfyUI build.'
+        'Quit Comfy? This will close the running ComfyUI build.'
       ])
-      expect(mocks.asked[0]?.spec.title).toBe('Quit Comfy Desktop')
+      expect(mocks.asked[0]?.spec.title).toBe('Quit Comfy')
       expect(mocks.asked[0]?.spec.details?.[0]?.label).toBe('Open builds')
       expect(mocks.asked[0]?.spec.details?.[0]?.items).toEqual(['Studio'])
       expect(mocks.asked[0]?.spec.confirmStyle, 'Quit deletes nothing, so it is white').toBe(
@@ -539,8 +539,8 @@ describe('quitting while a ComfyUI runs with no window', () => {
       await confirmAndCloseAllHostWindows(null, vi.fn())
 
       expect(mocks.asked[0]?.spec).toMatchObject({
-        title: zh.fileMenu.exitAllWindows,
-        message: zh.quitDesktop.messageOne,
+        title: '退出 Comfy',
+        message: '要退出 Comfy 吗？这将关闭正在运行的 ComfyUI 构建。',
         confirmLabel: zh.settings.closeQuitConfirm,
         cancelLabel: zh.common.cancel
       })
