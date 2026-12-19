@@ -141,6 +141,7 @@ describe('packaged Home startup', () => {
     const mainFrame = { origin: 'https://app.comfy.org', url: 'https://app.comfy.org/' }
     const webContents = Object.assign(new EventEmitter(), {
       mainFrame,
+      send: vi.fn(),
       loadFile: vi.fn().mockResolvedValue(undefined),
       loadURL,
       close,
@@ -213,9 +214,128 @@ describe('packaged Home startup', () => {
     hostedWorkspace.destroyHostedWorkspace(entry)
   })
 
+  async function startWithLatePanel(order: string) {
+    vi.useFakeTimers()
+    const { entry, webContents, close, view } = setup()
+    const panel = Object.assign(new EventEmitter(), makeWc(), { mainFrame: {} })
+    entry.panelView = { webContents: panel } as unknown as WebContentsView
+    vi.mocked(experiments.getFlag).mockReturnValue(true)
+    hostedWorkspace.registerHostedWorkspaceIpc(vi.fn())
+    hostedWorkspace.attachHostedWorkspace(entry)
+    const event = { sender: webContents, senderFrame: webContents.mainFrame }
+    const invoke = (channel: string, input?: unknown) =>
+      vi
+        .mocked(ipcMain.handle)
+        .mock.calls.findLast(([name]) => name === channel)?.[1](
+          event as unknown as Electron.IpcMainInvokeEvent,
+          input
+        )
+    const visible = () =>
+      hostedWorkspace.layoutHostedWorkspace(entry, {
+        x: 0,
+        y: 0,
+        width: 800,
+        height: 600
+      })
+    if (order === 'account first') await invoke(HOSTED_WORKSPACE_CHANNELS.account)
+    await invoke(HOSTED_WORKSPACE_CHANNELS.panelReady)
+    if (order === 'ready first') await invoke(HOSTED_WORKSPACE_CHANNELS.account)
+    if (order === 'action first') {
+      vi.spyOn(view, 'getVisible').mockReturnValue(true)
+      expect(await invoke(HOSTED_WORKSPACE_CHANNELS.action, { page: 'assets' })).toBe(false)
+    }
+    expect(visible()).toBe(false)
+    const subscribe = vi
+      .mocked(ipcMain.on)
+      .mock.calls.findLast(([channel]) => channel === 'comfy-panel:desktop-home-listening')?.[1]
+    const sender = {
+      sender: panel,
+      senderFrame: panel.mainFrame
+    } as unknown as Electron.IpcMainEvent
+    subscribe?.(sender, true)
+    expect(visible()).toBe(true)
+    return {
+      entry,
+      webContents,
+      panel,
+      visible,
+      close,
+      ready: () => invoke(HOSTED_WORKSPACE_CHANNELS.panelReady),
+      listen: (enabled: boolean) => subscribe?.(sender, enabled)
+    }
+  }
+
+  it.each(['account first', 'ready first', 'action first'])(
+    'waits for the native panel and reveals Home on subscription with %s',
+    async (order) => {
+      const { webContents, visible, close, listen } = await startWithLatePanel(order)
+      vi.advanceTimersByTime(12000)
+      expect(close).not.toHaveBeenCalled()
+      listen(false)
+      expect(visible()).toBe(false)
+      installations.installationEvents.emit('changed')
+      expect(webContents.send).toHaveBeenCalledWith(HOSTED_WORKSPACE_CHANNELS.buildsChanged)
+      listen(true)
+      expect(visible()).toBe(true)
+      listen(false)
+      vi.advanceTimersByTime(12000)
+      expect(close).toHaveBeenCalledOnce()
+    }
+  )
+
+  it.each(['render-process-gone', 'did-navigate'])(
+    'hides hosted Home on panel %s until the panel subscribes again',
+    async (event) => {
+      const { entry, panel, visible, listen } = await startWithLatePanel('account first')
+      panel.emit(event)
+      expect(visible()).toBe(false)
+      listen(true)
+      expect(visible()).toBe(true)
+      hostedWorkspace.destroyHostedWorkspace(entry)
+    }
+  )
+
+  it('restarts the deadline when navigation replaces an unready page', () => {
+    vi.useFakeTimers()
+    const { entry, webContents, close } = setup()
+    vi.mocked(experiments.getFlag).mockReturnValue(true)
+    hostedWorkspace.attachHostedWorkspace(entry)
+    vi.advanceTimersByTime(5000)
+    webContents.emit('did-navigate')
+    vi.advanceTimersByTime(11999)
+    expect(close).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  it('keeps built-in Home visible across navigation until native actions return', async () => {
+    const { entry, webContents, visible, listen, ready } = await startWithLatePanel('account first')
+    listen(false)
+    webContents.emit('did-navigate')
+    await ready()
+    expect(visible()).toBe(false)
+    listen(true)
+    expect(visible()).toBe(true)
+    hostedWorkspace.destroyHostedWorkspace(entry)
+  })
+
+  it('gives a new hosted page its own deadline during panel recovery', async () => {
+    const { webContents, close, listen } = await startWithLatePanel('account first')
+    listen(false)
+    vi.advanceTimersByTime(11000)
+    webContents.emit('did-navigate')
+    listen(true)
+    vi.advanceTimersByTime(1000)
+    expect(close).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(11000)
+    expect(close).toHaveBeenCalledOnce()
+  })
+
   it('only forwards allowed actions from the visible Home to its own panel', async () => {
     const { entry, webContents, view } = setup()
-    const panel = Object.assign(makeWc(), { mainFrame: { ipc: new EventEmitter() } })
+    const panel = Object.assign(new EventEmitter(), makeWc(), {
+      mainFrame: { ipc: new EventEmitter() }
+    })
     entry.panelView = { webContents: panel } as unknown as WebContentsView
     vi.mocked(experiments.getFlag).mockReturnValue(true)
     hostedWorkspace.registerHostedWorkspaceIpc(vi.fn())
