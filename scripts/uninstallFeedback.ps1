@@ -1,5 +1,10 @@
 $ErrorActionPreference = 'Stop'
-$answer = $env:COMFY_UNINSTALL_ANSWER.Trim()
+[Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::InvariantCulture
+if ($env:COMFY_DESKTOP_POSTHOG_HOST -or $env:COMFY_DESKTOP_POSTHOG_API_KEY) { exit 1 }
+$disabled = '^[\s\ufeff]*(?:0|false|off|no|disabled)[\s\ufeff]*$'
+if ($env:COMFY_DESKTOP_POSTHOG_ENABLED -match $disabled -or $env:POSTHOG_ENABLED -match $disabled) { exit 1 }
+
+$answer = $env:COMFY_UNINSTALL_ANSWER -replace '^[\s\ufeff]+|[\s\ufeff]+$', ''
 if (!$answer -or $answer.Length -gt 500) { exit 1 }
 
 $answer = $answer -replace 'sk-[a-z0-9_-]{20,}|hf_[a-z0-9]{20,}|(?:github_pat_|ghp_|glpat-|npm_)[a-z0-9_-]{12,}', '[REDACTED]'
@@ -8,7 +13,7 @@ $answer = $answer -replace 'Bearer\s+[a-z0-9._/+_-]{12,}', 'Bearer [REDACTED]'
 $answer = $answer -replace '//[^\s@/]*:[^\s@/]*@', '//[REDACTED]@'
 
 $secretKey = '(?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|passwd)'
-$assignment = '([\x22\x27]?\b(?:[a-z0-9_-]+[_-])?' + $secretKey + '\b[\x22\x27]?\s*[:=]\s*)'
+$assignment = '([\x22\x27]?(?<![a-z0-9_])(?:[a-z0-9_-]+[_-])?' + $secretKey + '(?![a-z0-9_])[\x22\x27]?\s*[:=]\s*)'
 $value = '(?!\[REDACTED\])(?:\x22(?:\\.|[^\x22\\])*\x22|\x27(?:\\.|[^\x27\\])*\x27|[^\s,;\]}]+)'
 $answer = $answer -replace ($assignment + $value), '$1[REDACTED]'
 $answer = $answer -replace ('([?&]' + $secretKey + '=)[^&#\s]*'), '$1[REDACTED]'
@@ -16,7 +21,9 @@ $answer = $answer -replace ('([?&]' + $secretKey + '=)[^&#\s]*'), '$1[REDACTED]'
 $profileRoot = '([\\/](?:Users|home)(?:(?:\\\\)+|(?:\\?/)+|\\))'
 $profileName = '(?:\\u[0-9a-f]{4}|\\x[89a-f][0-9a-f]|[^\\/\x22\r\n])+'
 $answer = $answer -replace ($profileRoot + $profileName), '$1[REDACTED]'
-$answer = $answer -replace '\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b', '[REDACTED]'
+$latin = 'a-z\u00c0-\u024f\u1e00-\u1eff\p{M}'
+$email = '[' + $latin + '0-9._%+-]+@[' + $latin + '0-9.-]+\.[' + $latin + ']{2,}'
+$answer = $answer -replace $email, '[REDACTED]'
 
 $id = [guid]::NewGuid().ToString()
 $body = @{

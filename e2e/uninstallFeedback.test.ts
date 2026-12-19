@@ -4,9 +4,13 @@ import { promisify } from 'node:util'
 import { expect, test } from '@playwright/test'
 import { scrubAll } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 
-async function submit(answer: string, response = "@{ status = 'Ok' }") {
+async function submit(
+  answer: string,
+  { response = "@{ status = 'Ok' }", env = {} }: { response?: string; env?: NodeJS.ProcessEnv } = {}
+) {
   const script = await readFile('scripts/uninstallFeedback.ps1', 'utf8')
   const capture = `
+    [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('tr-TR')
     [Console]::OutputEncoding = [Text.Encoding]::UTF8
     function Invoke-RestMethod {
       param($Method, $Uri, $ContentType, $Body, $TimeoutSec, $MaximumRedirection)
@@ -18,7 +22,15 @@ async function submit(answer: string, response = "@{ status = 'Ok' }") {
     'powershell.exe',
     ['-NoProfile', '-NonInteractive', '-Command', capture + script],
     {
-      env: { ...process.env, COMFY_UNINSTALL_ANSWER: answer },
+      env: {
+        ...process.env,
+        COMFY_DESKTOP_POSTHOG_ENABLED: undefined,
+        POSTHOG_ENABLED: undefined,
+        COMFY_DESKTOP_POSTHOG_HOST: undefined,
+        COMFY_DESKTOP_POSTHOG_API_KEY: undefined,
+        ...env,
+        COMFY_UNINSTALL_ANSWER: answer
+      },
       windowsHide: true,
       timeout: 10000
     }
@@ -54,10 +66,38 @@ test('the uninstall sender redacts pasted details like the in-app survey @window
     'sk-abcdefghijklmnopqrst hf_abcdefghijklmnopqrst ghp_abcdefghijkl',
     'Authorization: Bearer short',
     'Bearer abcdefghijkl API_KEY=private',
-    'https://user:pass@example.org/log?token=secret'
+    'https://user:pass@example.org/log?token=secret',
+    '我的邮箱是anna@qq.com谢谢',
+    '密码password=hunter2',
+    'FILE@example.com. API_KEY=hidden'
   ].join('\n')
   const { properties } = JSON.parse((await submit(answer)).stdout)
   expect(properties['$survey_response_139a4ea9-eb67-4934-a811-f817c9ed9bfa']).toBe(scrubAll(answer))
+})
+
+test('the uninstall sender masks accented email addresses @windows', async () => {
+  const answer = 'jöhn@example.com éjohn@example.com john@example.comé john@exämple.com.'
+  const { properties } = JSON.parse((await submit(answer)).stdout)
+  expect(properties['$survey_response_139a4ea9-eb67-4934-a811-f817c9ed9bfa']).toBe(
+    '[REDACTED] [REDACTED] [REDACTED] [REDACTED].'
+  )
+})
+
+test('the uninstall sender trims before counting 500 characters @windows', async () => {
+  const answer = 'a'.repeat(500)
+  const { properties } = JSON.parse((await submit(`\uFEFF${answer}\r\n \u3000`)).stdout)
+  expect(properties['$survey_response_139a4ea9-eb67-4934-a811-f817c9ed9bfa']).toBe(answer)
+})
+
+test('opt-outs and custom PostHog destinations prevent uninstall requests @windows', async () => {
+  for (const env of [
+    { POSTHOG_ENABLED: '\u00a0OFF\u00a0' },
+    { COMFY_DESKTOP_POSTHOG_ENABLED: '\uFEFFdisabled\u3000' },
+    { COMFY_DESKTOP_POSTHOG_HOST: 'https://other.example' },
+    { COMFY_DESKTOP_POSTHOG_API_KEY: 'other-project' }
+  ]) {
+    await expect(submit('A reason', { env })).rejects.toMatchObject({ code: 1, stdout: '' })
+  }
 })
 
 test('empty and oversized uninstall answers make no request @windows', async () => {
@@ -72,6 +112,6 @@ test('the sender reports a failed request or a rejected response @windows', asyn
     '@{ status = 0 }',
     "@{ status = 'Ok'; quota_limited = @('events') }"
   ]) {
-    await expect(submit('A reason', result)).rejects.toMatchObject({ code: 1 })
+    await expect(submit('A reason', { response: result })).rejects.toMatchObject({ code: 1 })
   }
 })

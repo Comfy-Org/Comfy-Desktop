@@ -436,9 +436,11 @@
   ${EndIf}
 !macroend
 
+!define COMFY_FEEDBACK_WHITESPACE " $\r$\n$\t${U+000B}${U+000C}${U+0085}${U+00A0}${U+1680}${U+2000}${U+2001}${U+2002}${U+2003}${U+2004}${U+2005}${U+2006}${U+2007}${U+2008}${U+2009}${U+200A}${U+2028}${U+2029}${U+202F}${U+205F}${U+3000}${U+FEFF}"
+
 !macro skipFeedbackIfDisabled variable
   ReadEnvStr $0 "${variable}"
-  System::Call 'shlwapi::StrTrimW(w r0 r0, w " $\r$\n$\t")'
+  System::Call 'shlwapi::StrTrimW(w r0 r0, w "${COMFY_FEEDBACK_WHITESPACE}")'
   ${If} $0 == "0"
   ${OrIf} $0 == "false"
   ${OrIf} $0 == "off"
@@ -464,6 +466,13 @@
 
     !insertmacro skipFeedbackIfDisabled COMFY_DESKTOP_POSTHOG_ENABLED
     !insertmacro skipFeedbackIfDisabled POSTHOG_ENABLED
+    ReadEnvStr $0 "COMFY_DESKTOP_POSTHOG_HOST"
+    ReadEnvStr $1 "COMFY_DESKTOP_POSTHOG_API_KEY"
+    ${If} $0 != ""
+    ${OrIf} $1 != ""
+      Return
+    ${EndIf}
+
     ShowWindow $mui.Button.Back ${SW_HIDE}
     System::Call 'user32::GetWindowRect(p $mui.Button.Next, @r0)'
     System::Call 'user32::MapWindowPoints(p 0, p $HWNDPARENT, p r0, i 2)'
@@ -490,13 +499,16 @@
   Function un.ComfyAnswerChanged
     Pop $0
     StrCpy $comfyFeedback ""
-    SendMessage $comfyAnswer ${WM_GETTEXTLENGTH} 0 0 $0
-    ${If} $0 > 500
+    SendMessage $comfyAnswer ${WM_GETTEXTLENGTH} 0 0 $1
+    ${NSD_GetText} $comfyAnswer $0
+    StrLen $2 $0
+    System::Call 'shlwapi::StrTrimW(w r0 r0, w "${COMFY_FEEDBACK_WHITESPACE}")'
+    StrLen $3 $0
+    ${If} $1 != $2
+    ${OrIf} $3 > 500
       ${NSD_SetText} $comfyStatus "Shorten your answer to 500 characters to send it. Finish skips feedback."
     ${Else}
       ${NSD_SetText} $comfyStatus "${COMFY_FEEDBACK_HINT}"
-      ${NSD_GetText} $comfyAnswer $0
-      System::Call 'shlwapi::StrTrimW(w r0 r0, w " $\r$\n$\t")'
       StrCpy $comfyFeedback $0
     ${EndIf}
 
@@ -522,7 +534,7 @@
     !searchparse /file "${COMFY_CONFIG}" "DEFAULT_POSTHOG_HOST = '" COMFY_HOST "'"
     !define /file COMFY_SCRIPT "${PROJECT_DIR}/scripts/uninstallFeedback.ps1"
     !searchreplace COMFY_WITH_TOKEN "${COMFY_SCRIPT}" "POSTHOG_PROJECT_TOKEN" "${COMFY_TOKEN}"
-    !searchreplace COMFY_WITH_HOST "${COMFY_WITH_TOKEN}" "POSTHOG_HOST" "${COMFY_HOST}"
+    !searchreplace COMFY_WITH_HOST "${COMFY_WITH_TOKEN}" "POSTHOG_HOST/" "${COMFY_HOST}/"
     !searchreplace COMFY_COMMAND "${COMFY_WITH_HOST}" "$" "$$"
     ExecShell "open" "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" `-NoProfile -NonInteractive -Command "${COMFY_COMMAND}"` SW_HIDE
     System::Call 'kernel32::SetEnvironmentVariableW(w "COMFY_UNINSTALL_ANSWER", p 0)'
