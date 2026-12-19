@@ -19,7 +19,10 @@ export async function applyAttachHostPreview(
   if (isInstallHost(entry)) return
   const previewChanged = entry.previewInstallationId !== installationId
   entry.previewInstallationId = installationId
-  if (previewChanged) hostInstallEvents.emit('changed')
+  if (previewChanged) {
+    entry.layoutViews()
+    hostInstallEvents.emit('changed')
+  }
   const installation = await getInstallation(installationId)
   if (entry.previewInstallationId !== installationId) return
   if (entry.window.isDestroyed()) return
@@ -66,5 +69,6 @@ export function clearAttachHostPreview(entry: ComfyWindowEntry): void {
     entry.titleBarView.webContents.send('comfy-titlebar:preview-mode-changed', false)
   }
   applyChooserHostTheme(entry)
+  entry.layoutViews()
   hostInstallEvents.emit('changed')
 }

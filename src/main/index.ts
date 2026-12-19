@@ -1176,7 +1176,6 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     })
     registerPanelViewIpc()
     if (app.commandLine.hasSwitch('reset-hosted-workspace-cache')) await resetHostedWorkspaceCache()
-    registerHostedWorkspaceIpc()
     registerOutputFolderHandlers()
 
     migrateXdgPaths()
@@ -1356,6 +1355,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         }
       }
     }
+
+    registerHostedWorkspaceIpc(openBuild)
 
     ipcMain.handle('open-install-window', async (event, installationId: unknown) => {
       if (typeof installationId !== 'string' || installationId === '') return false
