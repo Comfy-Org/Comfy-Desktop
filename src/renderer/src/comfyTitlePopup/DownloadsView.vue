@@ -17,6 +17,7 @@ import {
   X
 } from '@lucide/vue'
 import { fileLabel, statusKindClass, statusLine } from './downloadFormatters'
+import { orderedDownloads } from './downloadOrder'
 import { revealInFolderKey } from '@renderer/composables/usePlatform'
 import DownloadThumbnail from './DownloadThumbnail.vue'
 import type {
@@ -63,11 +64,7 @@ function isCompletedImage(download: DownloadEntry): boolean {
   return download.isImage === true && download.status === 'completed'
 }
 
-const orderedEntries = computed<DownloadEntry[]>(() =>
-  [...props.state.active, ...props.state.recent].sort(
-    (a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)
-  )
-)
+const orderedEntries = computed(() => orderedDownloads(props.state))
 
 function pause(d: DownloadEntry): void {
   bridge?.downloadsAction({ action: 'pause', ref: d.id, url: d.url })

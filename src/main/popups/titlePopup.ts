@@ -421,7 +421,8 @@ function ensurePopupBackdrop(parent: BrowserWindow): PopupBackdropEntry {
     webPreferences: {
       contextIsolation: false,
       nodeIntegration: true,
-      sandbox: false
+      sandbox: false,
+      focusOnNavigation: false
     }
   })
   view.setBackgroundColor('#00000000')
@@ -729,6 +730,7 @@ function ensureTitlePopup(parent: BrowserWindow): TitlePopupEntry {
     onDestroyed: () => {
       const cur = titlePopupsByParent.get(parent.id)
       if (cur && cur.view === view) {
+        view.hide()
         titlePopupsByParent.delete(parent.id)
       }
       titlePopupsByWebContents.delete(view.popupWebContentsId)

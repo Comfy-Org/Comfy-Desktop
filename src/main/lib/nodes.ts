@@ -28,15 +28,16 @@ function readTomlProjectField(tomlPath: string, field: string): string | null {
   }
 }
 
-function hasTopLevelPython(nodePath: string): boolean {
+function hasTopLevelPython(nodePath: string, strict: boolean): boolean {
   try {
     return fs.readdirSync(nodePath).some((name) => name.endsWith('.py'))
-  } catch {
+  } catch (error) {
+    if (strict) throw error
     return false
   }
 }
 
-function identifyNode(nodePath: string): Omit<ScannedNode, 'enabled'> | null {
+function identifyNode(nodePath: string, strict = false): Omit<ScannedNode, 'enabled'> | null {
   const dirName = path.basename(nodePath)
   const trackingPath = path.join(nodePath, '.tracking')
   const tomlPath = path.join(nodePath, 'pyproject.toml')
@@ -53,7 +54,7 @@ function identifyNode(nodePath: string): Omit<ScannedNode, 'enabled'> | null {
     return { id: dirName, type: 'git', dirName, commit, url }
   }
 
-  if (fs.existsSync(tomlPath) || hasTopLevelPython(nodePath)) {
+  if (fs.existsSync(tomlPath) || hasTopLevelPython(nodePath, strict)) {
     return { id: dirName, type: 'git', dirName }
   }
   return null
@@ -61,7 +62,7 @@ function identifyNode(nodePath: string): Omit<ScannedNode, 'enabled'> | null {
 
 const CORE_FILE_NODES = new Set(['websocket_image_save.py'])
 
-export async function scanCustomNodes(comfyuiDir: string): Promise<ScannedNode[]> {
+export async function scanCustomNodes(comfyuiDir: string, strict = false): Promise<ScannedNode[]> {
   const customNodesDir = path.join(comfyuiDir, 'custom_nodes')
   const disabledDir = path.join(customNodesDir, '.disabled')
   const nodes: ScannedNode[] = []
@@ -72,13 +73,15 @@ export async function scanCustomNodes(comfyuiDir: string): Promise<ScannedNode[]
       if (entry.name.startsWith('.') || entry.name === '__pycache__') continue
       const fullPath = path.join(customNodesDir, entry.name)
       if (entry.isDirectory()) {
-        const identified = identifyNode(fullPath)
+        const identified = identifyNode(fullPath, strict)
         if (identified) nodes.push({ ...identified, enabled: true })
       } else if (entry.name.endsWith('.py') && !CORE_FILE_NODES.has(entry.name)) {
         nodes.push({ id: entry.name, type: 'file', dirName: entry.name, enabled: true })
       }
     }
-  } catch {}
+  } catch (error) {
+    if (strict && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
 
   try {
     const entries = await fs.promises.readdir(disabledDir, { withFileTypes: true })

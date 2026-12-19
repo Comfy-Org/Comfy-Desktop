@@ -145,11 +145,14 @@ describe('opening Downloads for a disk space warning', () => {
       },
       popup: { setBounds, webContents: { isDestroyed: () => false, send } }
     }
+    let destroyPopup: (() => void) | undefined
     let closeParent: (() => void) | undefined
     const constructor = vi.spyOn(embedded, 'EmbeddedPopupView').mockImplementation(
       class {
         constructor(opts: embedded.EmbeddedPopupViewOpts) {
           closeParent = opts.onParentClosed
+          destroyPopup = opts.onDestroyed
+          Object.assign(popup, { hide: opts.onHide })
           return popup
         }
       } as unknown as typeof embedded.EmbeddedPopupView
@@ -186,6 +189,8 @@ describe('opening Downloads for a disk space warning', () => {
       row.needsDiskSpace = true
       downloads.downloadEvents.emit('disk-space-required', row.id)
       expect(show).toHaveBeenCalledTimes(2)
+      destroyPopup?.()
+      expect(send).toHaveBeenCalledWith('comfy-titlebar:menu-closed', { menu: 'downloads' })
     } finally {
       closeParent?.()
       constructor.mockRestore()

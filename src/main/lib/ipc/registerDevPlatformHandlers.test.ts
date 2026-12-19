@@ -1,5 +1,7 @@
+import { EventEmitter } from 'node:events'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setImmediate } from 'node:timers/promises'
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   handle: vi.fn(),
@@ -21,7 +23,8 @@ const mocks = vi.hoisted(() => ({
   getVersionCacheGeneration: vi.fn(() => 3),
   getBuilderClient: vi.fn(() => ({
     listBuilds: mocks.listBuilds,
-    createBuildDraft: mocks.createBuildDraft
+    createBuildDraft: mocks.createBuildDraft,
+    modelLookups: mocks.modelLookups
   })),
   listBuilds: vi.fn(),
   createBuildDraft: vi.fn(),
@@ -45,6 +48,9 @@ const mocks = vi.hoisted(() => ({
   getSnapshotCount: vi.fn(),
   buildUploadEnvelope: vi.fn(),
   listInstallModels: vi.fn(),
+  inspectShare: vi.fn(),
+  modelLookups: vi.fn(),
+  captureState: vi.fn(),
   settingsGet: vi.fn((_key: string): unknown => undefined),
   broadcastToRenderer: vi.fn(),
   operationAborts: new Map<string, AbortController>(),
@@ -69,7 +75,7 @@ vi.mock('../../cloud/deploymentSignIn', () => ({
 }))
 
 vi.mock('../cloudAuthEvents', () => ({
-  cloudAuthEvents: { emit: mocks.cloudAuthChanged }
+  cloudAuthEvents: { emit: mocks.cloudAuthChanged, on: vi.fn(), off: vi.fn() }
 }))
 
 vi.mock('./registerCreditBalanceHandlers', () => ({
@@ -142,7 +148,7 @@ vi.mock('./shared', () => ({
   findDuplicatePath: mocks.findDuplicatePath,
   defaultInstallDir: mocks.defaultInstallDir,
   sourceMap: {
-    standalone: { category: 'local' },
+    standalone: { category: 'local', getLaunchCommand: () => null },
     desktop: { category: 'local' },
     comfybuilder: { category: 'local' },
     cloud: { category: 'cloud' }
@@ -162,6 +168,13 @@ vi.mock(import('../telemetry'), async (importOriginal) => ({
   emit: mocks.emitTelemetry
 }))
 
+vi.mock('../../devplatform/buildContents', () => ({
+  inspectShare: mocks.inspectShare,
+  localModelName: (model: { folder: string; name: string }) => model.folder + '/' + model.name,
+  nodeIdentity: () => 'reviewed'
+}))
+vi.mock('../snapshots/store', () => ({ captureState: mocks.captureState }))
+
 vi.mock('../installModelList', () => ({
   listInstallModels: mocks.listInstallModels
 }))
@@ -172,6 +185,9 @@ vi.mock('../../settings', () => ({
 }))
 
 import type { WebContents } from 'electron'
+import type { LocalShareStartResult } from '@comfyorg/desktop-host-contract/src/types/localSharing'
+import type { InstallModelEntry } from '../installModelList'
+import { localModelName } from '../../devplatform/buildContents'
 
 import { CLOUD_CONFIG } from '../../cloud/config'
 import type * as ViewGrantsModule from '../viewWorkspaceGrants'
@@ -206,7 +222,11 @@ function registerHostWithPanel(key: number, opts: { destroyed?: boolean; none?: 
 
 function panelEvent(key = 1) {
   const mainFrame = {}
-  const webContents = { isDestroyed: () => false, send: vi.fn(), mainFrame }
+  const webContents = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false,
+    send: vi.fn(),
+    mainFrame
+  })
   comfyWindows.set(key, {
     panelView: { webContents },
     comfyView: hostedView()
@@ -779,6 +799,306 @@ describe('registerDevPlatformHandlers', () => {
     expect(mocks.allowDesktopWorkspace).toHaveBeenLastCalledWith('w1')
     expect(mocks.clearVersionCache).toHaveBeenCalledOnce()
     expect(win.webContents.send).toHaveBeenCalledExactlyOnceWith('comfybuilder:authChanged', status)
+  })
+
+  it('omits sharing from normal releases even with a staging URL in the environment', () => {
+    vi.stubEnv(
+      'COMFY_DESKTOP_STAGING_PREVIEW_PLATFORM_API_ORIGIN',
+      'https://stagingplatformapi.comfy.org'
+    )
+    try {
+      mocks.handle.mockClear()
+      registerDevPlatformHandlers()
+      expect(mocks.handle.mock.calls.map(([channel]) => channel)).not.toContain(
+        'comfybuilder:getBuildContents'
+      )
+      expect(
+        mocks.handle.mock.calls.filter(([name]) => String(name).startsWith('comfybuilder:share'))
+      ).toEqual([])
+      expect(handler('comfybuilder:listWorkspaces')).toBeDefined()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  describe('reading a local build', () => {
+    beforeEach(() => {
+      vi.stubGlobal('__DESKTOP_BUILD_SHARING__', true)
+      mocks.handle.mockClear()
+      registerDevPlatformHandlers()
+    })
+
+    afterEach(() => vi.unstubAllGlobals())
+
+    const channel = 'comfybuilder:getBuildContents'
+
+    it('rejects job commands from subframes, signed-out panels and stale reviews', async () => {
+      const event = panelEvent()
+      const start = handler('comfybuilder:shareStart')
+      expect(() => start({ ...event, senderFrame: {} }, {})).toThrow('Invalid sharing request.')
+      expect(() => start(event, { reviewId: 'missing' })).toThrow('Review the local build again.')
+      mocks.status.mockReturnValue({ signedIn: false })
+      expect(() => handler('comfybuilder:shareList')(event)).toThrow('Invalid sharing request.')
+    })
+
+    async function reviewLocalBuild(
+      key = 1,
+      installationId = 'local-1',
+      models: InstallModelEntry[] = []
+    ) {
+      const event = panelEvent(key)
+      mocks.inspectShare.mockResolvedValueOnce({
+        contents: {
+          nodes: [{ name: 'test.py', type: 'file', sizeBytes: 1 }],
+          models: models.map((model) => ({
+            name: localModelName(model),
+            type: model.folder,
+            sizeBytes: model.size
+          })),
+          baseSizeBytes: 20
+        },
+        inventory: { models, truncated: false },
+        coreDir: '/installs/local-1',
+        customNodeRoot: '/adopted',
+        nodeIdentities: new Map([['test.py', 'reviewed']])
+      })
+      const { reviewId } = (await handler(channel)(event, installationId)) as { reviewId: string }
+      const tryStart = (removedModels: string[] = []) =>
+        handler('comfybuilder:shareStart')(event, {
+          reviewId,
+          name: 'Local',
+          installationId,
+          removedModels,
+          removedNodes: []
+        }) as LocalShareStartResult
+      return {
+        event,
+        tryStart,
+        start(removedModels: string[] = []) {
+          const result = tryStart(removedModels)
+          assert('id' in result)
+          return result
+        },
+        cancel: (id: string) => handler('comfybuilder:shareCancel')(event, id),
+        list: () => handler('comfybuilder:shareList')(event)
+      }
+    }
+
+    it('discards a review after signing back in to the same workspace', async () => {
+      const { start } = await reviewLocalBuild()
+      mocks.currentAuthGeneration.mockReturnValueOnce(2)
+      expect(start).toThrow('Review the local build again.')
+      expect(mocks.modelLookups).not.toHaveBeenCalled()
+    })
+
+    it('names an unsupported model and accepts the same review after excluding it', async () => {
+      const panel = await reviewLocalBuild(1, 'local-1', [
+        { folder: 'vae', name: 'valid.pt', size: 3 },
+        { folder: 'loras', name: 'video/my model.pt', size: 7 }
+      ])
+      const name = 'loras/video/my model.pt'
+      expect(panel.tryStart()).toEqual({ error: 'unsupported-model', name })
+      expect(panel.list()).toEqual([])
+      expect(mocks.modelLookups).not.toHaveBeenCalled()
+      const job = panel.start([name])
+      expect(job).toMatchObject({ phase: 'find', sizeBytes: 24 })
+      panel.cancel(job.id)
+    })
+
+    it('allows canceling before the draft is saved', async () => {
+      const { start, cancel, list } = await reviewLocalBuild()
+      cancel(start().id)
+      expect(list()).toEqual([])
+      expect(mocks.captureState).not.toHaveBeenCalled()
+    })
+
+    it('cancels unfinished checks when the panel reloads', async () => {
+      const { event, start } = await reviewLocalBuild()
+      start()
+      event.sender.emit('did-start-loading')
+      await setImmediate()
+      expect(handler('comfybuilder:shareList')(panelEvent())).toEqual([])
+      expect(mocks.captureState).not.toHaveBeenCalled()
+    })
+
+    async function failBeforeSaving(key: number) {
+      const panel = await reviewLocalBuild(key)
+      mocks.modelLookups.mockRejectedValueOnce(new Error('Lookup failed'))
+      const { id } = panel.start()
+      await setImmediate()
+      expect(panel.list()).toMatchObject([{ id, phase: 'failed' }])
+      return { ...panel, id }
+    }
+
+    it('keeps a private failure when another panel shares the same build', async () => {
+      const first = await failBeforeSaving(1)
+      const next = await reviewLocalBuild(2)
+      const third = await reviewLocalBuild(3)
+      expect(next.list()).toEqual([])
+      first.event.sender.send.mockClear()
+      const retry = next.start()
+      expect(first.list()).toMatchObject([{ id: first.id, phase: 'failed' }])
+      expect(first.event.sender.send).not.toHaveBeenCalled()
+      expect(third.start).toThrow('Already sharing this build.')
+      next.cancel(retry.id)
+    })
+
+    it('refuses to evict private failures from other panels at capacity', async () => {
+      const first = await failBeforeSaving(1)
+      for (let key = 2; key <= 12; key++) await failBeforeSaving(key)
+      mocks.get.mockResolvedValue({
+        id: 'local-2',
+        name: 'Local Two',
+        sourceId: 'standalone',
+        status: 'installed',
+        installPath: '/installs/local-2'
+      })
+      const next = await reviewLocalBuild(13, 'local-2')
+      expect(next.tryStart()).toEqual({ error: 'queue-full' })
+      expect(first.list()).toMatchObject([{ id: first.id, phase: 'failed' }])
+      first.cancel(first.id)
+      next.cancel(next.start().id)
+    })
+
+    async function startSaving() {
+      const { event, start, cancel, list } = await reviewLocalBuild()
+      const saving = Promise.withResolvers<{ buildId: string; workspaceId: string }>()
+      const saveDraft = vi.fn(() => saving.promise)
+      mocks.modelLookups.mockResolvedValueOnce({ saveDraft })
+      const customNodes = [{ dirName: 'test.py', type: 'file', enabled: true }]
+      mocks.captureState.mockResolvedValueOnce({ customNodes })
+      mocks.buildUploadEnvelope.mockImplementationOnce(
+        (_name: string, entries: { snapshot: unknown }[]) => ({
+          snapshots: entries.map(({ snapshot }) => snapshot),
+          models: []
+        })
+      )
+      const { id } = start()
+      await vi.waitFor(() => expect(saveDraft).toHaveBeenCalledOnce())
+      expect(mocks.captureState).toHaveBeenCalledWith(
+        '/installs/local-1',
+        expect.objectContaining({ id: 'local-1' }),
+        { coreDir: '/installs/local-1', customNodeRoot: '/adopted' }
+      )
+      expect(saveDraft).toHaveBeenCalledWith(
+        expect.objectContaining({ snapshots: [expect.objectContaining({ customNodes })] }),
+        []
+      )
+      return { event, id, cancel, list, saving }
+    }
+
+    it('rejects cancellation while saving and keeps the saved draft visible', async () => {
+      const { id, cancel, list, saving } = await startSaving()
+      expect(() => cancel(id)).toThrow('can no longer be canceled')
+      saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
+      const completed = [{ id, phase: 'done', buildId: 'draft' }]
+      await vi.waitFor(() => expect(list()).toMatchObject(completed))
+      expect(() => cancel(id)).toThrow('can no longer be canceled')
+      expect(list()).toMatchObject(completed)
+    })
+
+    it.each(['did-start-loading', 'destroyed'])('keeps a save across %s', async (reason) => {
+      const { event, id, saving } = await startSaving()
+      event.sender.emit(reason)
+      expect(event.sender.listenerCount('destroyed')).toBe(0)
+      expect(event.sender.listenerCount('did-start-loading')).toBe(0)
+      const next = await reviewLocalBuild()
+      expect(next.list()).toMatchObject([{ id, phase: 'after' }])
+      expect(next.start).toThrow('Already sharing this build.')
+      expect(() => next.cancel(id)).toThrow('can no longer be canceled')
+      saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
+      await vi.waitFor(() => expect(next.list()).toMatchObject([{ id, phase: 'done' }]))
+      expect(next.event.sender.send).toHaveBeenCalledWith('comfybuilder:shareChanged')
+    })
+
+    it('keeps a failed save visible when it settles without a panel', async () => {
+      const { event, id, saving } = await startSaving()
+      event.sender.emit('destroyed')
+      saving.reject(new Error('Save failed'))
+      await setImmediate()
+      const list = handler('comfybuilder:shareList')
+      expect(list(panelEvent())).toMatchObject([{ id, phase: 'failed' }])
+    })
+
+    it.each(['cancel', 'retry'])(
+      'notifies another panel when %s removes a failed save',
+      async (action) => {
+        const { event, id, list, saving } = await startSaving()
+        saving.reject(new Error('Save failed'))
+        await vi.waitFor(() => expect(list()).toMatchObject([{ id, phase: 'failed' }]))
+        const next = await reviewLocalBuild(2)
+        event.sender.send.mockClear()
+        const retry = action === 'retry' ? next.start() : null
+        if (action === 'cancel') next.cancel(id)
+        expect(event.sender.send).toHaveBeenCalledExactlyOnceWith('comfybuilder:shareChanged')
+        expect(list()).toEqual([])
+        if (retry) next.cancel(retry.id)
+      }
+    )
+
+    it.each(['workspace', 'sign-in'])(
+      'isolates a pending save across a %s change',
+      async (kind) => {
+        const { event, saving } = await startSaving()
+        event.sender.emit('destroyed')
+        if (kind === 'workspace')
+          mocks.status.mockReturnValue({ signedIn: true, workspaceId: 'w2' })
+        else mocks.currentAuthGeneration.mockReturnValue(2)
+        try {
+          const next = panelEvent()
+          const list = handler('comfybuilder:shareList')
+          expect(list(next)).toEqual([])
+          saving.resolve({ workspaceId: 'w1', buildId: 'private' })
+          await setImmediate()
+          expect(next.sender.send).not.toHaveBeenCalled()
+          expect(list(next)).toEqual([])
+        } finally {
+          mocks.currentAuthGeneration.mockReturnValue(1)
+        }
+      }
+    )
+
+    it('reads by installation id without saving or sending a snapshot', async () => {
+      const contents = { nodes: [], models: [], baseSizeBytes: 20, comfyuiVersion: 'v1' }
+      mocks.inspectShare.mockResolvedValueOnce({ contents })
+      await expect(handler(channel)(panelEvent(), 'local-1')).resolves.toEqual({
+        ...contents,
+        reviewId: expect.any(String)
+      })
+      expect(mocks.inspectShare).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'local-1' }),
+        ['/shared/models'],
+        null
+      )
+      expect(mocks.saveSnapshot).not.toHaveBeenCalled()
+      expect(mocks.createBuildDraft).not.toHaveBeenCalled()
+    })
+
+    it('rejects subframes, missing selections and managed builds before scanning', async () => {
+      await expect(
+        handler(channel)({ ...panelEvent(), senderFrame: {} }, 'local-1')
+      ).rejects.toThrow()
+      await expect(handler(channel)(panelEvent(), null)).rejects.toThrow()
+      mocks.get.mockResolvedValueOnce({
+        sourceId: 'comfybuilder',
+        status: 'installed',
+        installPath: '/managed'
+      })
+      await expect(handler(channel)(panelEvent(), 'managed')).rejects.toThrow()
+      expect(mocks.inspectShare).not.toHaveBeenCalled()
+    })
+
+    it('discards a scan after a workspace change and keeps local errors private', async () => {
+      mocks.inspectShare.mockRejectedValueOnce(new Error('/private/path'))
+      await expect(handler(channel)(panelEvent(), 'local-1')).rejects.toThrow(
+        'Could not read the local build.'
+      )
+      mocks.inspectShare.mockImplementationOnce(async () => {
+        mocks.status.mockReturnValue({ signedIn: true, workspaceId: 'w2' })
+        return { contents: { nodes: [], models: [] } }
+      })
+      await expect(handler(channel)(panelEvent(), 'local-1')).rejects.toThrow('unavailable')
+    })
   })
 
   describe('getting a build ready for an agent', () => {

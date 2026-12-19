@@ -1,12 +1,20 @@
 name: Prepare Desktop release
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Prepare Desktop {0}', inputs.bump) || github.workflow }}
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/prepare-release.yml
+      - scripts/test-prepare-release.py
+      - .github/scripts/next-desktop-version.py
   workflow_dispatch:
     inputs:
-      version:
-        description: Desktop target version (X.Y.Z)
+      bump:
+        description: Advance to the first available Desktop version
         required: true
-        type: string
+        type: choice
+        default: patch
+        options: [patch, minor, major]
   pull_request_target:
     types: [closed]
     branches: ['release/*']
@@ -21,41 +29,26 @@ defaults:
     shell: bash
 
 jobs:
-  prepare:
-    if: github.event_name == 'workflow_dispatch'
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-prepare-release.py
+
+  select:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      version: ${{ steps.target.outputs.version }}
     steps:
-      - name: Check release target
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
-            echo "::error::Run this workflow from main."
-            exit 1
-          fi
-          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::Enter a stable Desktop version like 1.4.0."
-            exit 1
-          fi
-          gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$GITHUB_SHA" --jq .content |
-            base64 --decode | jq -e --arg target "$VERSION" '
-              def parts: split(".") | map(tonumber);
-              if (.version | test("^[0-9]+[.][0-9]+[.][0-9]+$") | not) then
-                "::error::Prepare requires a stable version on main. Found \(.version)." | halt_error(1)
-              elif (.version | parts) < ($target | parts) then true
-              else "::error::Target \($target) must be newer than main (\(.version))." | halt_error(1)
-              end'
-          for ref in "heads/release/$VERSION" "tags/v$VERSION" "tags/v$VERSION-rc.1"; do
-            gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/$ref" |
-              jq -e --arg ref "refs/$ref" 'all(.[]; .ref != $ref)' || {
-                echo "::error::Cannot prepare $ref. Check for an existing branch or tag."
-                exit 1
-              }
-          done
       - name: Check for a pending shell-ui update
         shell: bash
         env:
@@ -63,6 +56,31 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=${GITHUB_REPOSITORY%/*}:bot/update-shell-ui" |
             jq -e 'if length == 0 then true else "::error::Merge or close \(.[0].html_url) before retrying this job." | halt_error(1) end'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: app
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+          owner: Comfy-Org
+          repositories: platform
+          permission-contents: read
+      - name: Select release target
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORM_TOKEN: ${{ steps.app.outputs.token }}
+          BUMP: ${{ inputs.bump }}
+        run: python3 .github/scripts/next-desktop-version.py
+
+  prepare:
+    needs: select
+    name: Prepare Desktop ${{ needs.select.outputs.version }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         id: app
         with:
@@ -74,10 +92,8 @@ jobs:
       - name: Request renderer preparation
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          VERSION: ${{ inputs.version }}
         run: |
-          gh workflow run desktop-shell-approval.yml --repo Comfy-Org/platform --ref main \
-            -f branch="release/$VERSION" -f cut="$GITHUB_SHA" -f prepare=true
+          gh workflow run shell-ui-release.yml --repo Comfy-Org/platform --ref main -f desktop_run="$GITHUB_RUN_ID"
 
   cut:
     if: github.event_name == 'push'

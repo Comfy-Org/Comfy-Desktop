@@ -305,6 +305,8 @@ const bridge = {
   isRemote: (): boolean => ipcRenderer.sendSync('desktop2-is-remote') as boolean,
   getInstallId: (): string | undefined =>
     (installId ??= ipcRenderer.sendSync('desktop2-get-install-id') as string | undefined),
+  shouldAutoOpenAgent: (): boolean =>
+    ipcRenderer.sendSync('desktop2-should-auto-open-agent') === true,
   openModelAccessPage: (url: string): Promise<boolean> => {
     return ipcRenderer.invoke('desktop2-open-model-access-page', { url })
   },

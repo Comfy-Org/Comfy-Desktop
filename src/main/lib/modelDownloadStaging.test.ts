@@ -593,6 +593,39 @@ describe('ensureStagedPlaceholder', () => {
     expect(readStagedMeta(stagingMetaPathFor(finalPath))).toEqual(meta)
   })
 
+  it('transfers an empty retry to the new job without losing resume metadata', () => {
+    const finalPath = path.join(tmpDir, 'model.safetensors')
+    const existing = validMeta({
+      jobId: 'old',
+      restoreEmpty: true,
+      sha256: 'a'.repeat(64),
+      urlPolicy: 'secure-public',
+      sessionName: 'huggingface'
+    })
+    fs.writeFileSync(stagingPathFor(finalPath), '')
+    writeStagedMeta(stagingMetaPathFor(finalPath), existing)
+
+    const retry = validMeta({ jobId: 'new', restoreEmpty: true, expectedSize: 0, etag: undefined })
+    expect(ensureStagedPlaceholder(finalPath, retry)).toBe(true)
+    expect(readStagedMeta(stagingMetaPathFor(finalPath))).toEqual({ ...existing, jobId: 'new' })
+  })
+
+  it.each<[string, number, Partial<StagedDownloadMeta>]>([
+    ['a partial download', 1, {}],
+    ['a space pause', 0, { spacePauseExpiresAt: Date.now() + 60000 }],
+    ['a different source', 0, { url: 'https://other.example/model.safetensors' }],
+    ['a segmented download', 1000, { version: 3, segments: [{ start: 0, end: 999, done: 0 }] }]
+  ])('keeps the existing owner for %s', (_label, bytes, overrides) => {
+    const finalPath = path.join(tmpDir, 'model.safetensors')
+    const existing = validMeta({ jobId: 'old', restoreEmpty: true, ...overrides })
+    fs.writeFileSync(stagingPathFor(finalPath), Buffer.alloc(bytes))
+    writeStagedMeta(stagingMetaPathFor(finalPath), existing)
+
+    const retry = validMeta({ jobId: 'new', restoreEmpty: true })
+    expect(ensureStagedPlaceholder(finalPath, retry)).toBe(true)
+    expect(readStagedMeta(stagingMetaPathFor(finalPath))).toEqual(existing)
+  })
+
   it('never clobbers an existing sidecar (a previous attempt owns the resume identity)', () => {
     const finalPath = path.join(tmpDir, 'model.safetensors')
     fs.writeFileSync(stagingPathFor(finalPath), 'staged-bytes')

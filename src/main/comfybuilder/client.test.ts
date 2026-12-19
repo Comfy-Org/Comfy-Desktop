@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { deployModelDraft } from '../devplatform/deployModels'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ComfyBuilderApiError, ComfyBuilderClient } from './client'
 import type { TokenProvider } from './types'
@@ -7,6 +9,11 @@ const auth = (token: string | null, onUnauthorized = vi.fn()): TokenProvider => 
   getAccessToken: async () => token,
   onUnauthorized
 })
+
+function lookupToken(sub = 'user', workspaceId = 'workspace', iat = 1) {
+  const payload = JSON.stringify({ sub, workspace_id: workspaceId, iat })
+  return `header.${Buffer.from(payload).toString('base64url')}.signature`
+}
 
 function mockFetch(status: number, body: unknown): typeof fetch {
   return vi.fn(
@@ -60,6 +67,187 @@ function snapshotBuild(id = 'build/id+1', workspaceId = 'workspace/id+1') {
 
 describe('ComfyBuilderClient', () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it('saves a verified link and an approved existing upload without sending the inventory', async () => {
+    const signal = new AbortController().signal
+    const data = Uint8Array.of(1, 2, 3)
+    const sha256 = createHash('sha256').update(data).digest('hex')
+    const sourceUri = 'https://civitai.com/api/download/models/123'
+    const models = [
+      { type: 'loras/nested', filename: 'one.safetensors', sourceUri, sha256 },
+      { type: 'loras', filename: 'two.safetensors', blobId: 'held' }
+    ]
+    const created = snapshotBuild()
+    const responses = [
+      { searchAvailable: false, maxModels: 512 },
+      {
+        searchAvailable: false,
+        results: [{ origin: 'table', sourceUri, sha256, sizeBytes: 3 }, {}, {}]
+      },
+      { searchAvailable: false, results: [{}, {}] },
+      { blobId: 'held', deduplicated: true },
+      { ...created, build: { ...created.build, definition: { models } } }
+    ]
+    const requests: { path: string; body: unknown }[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init: RequestInit) => {
+        requests.push({
+          path: new URL(url).pathname,
+          body: init.body ? JSON.parse(String(init.body)) : undefined
+        })
+        return Response.json(responses.shift())
+      })
+    )
+    const client = new ComfyBuilderClient({
+      baseUrl: 'https://example.invalid',
+      auth: auth(lookupToken())
+    })
+    const session = await client.modelLookups(signal)
+    expect(session.searchAvailable()).toBe(false)
+    const inventory = ['nested/one', 'two', 'three', 'private'].map((name) => ({
+      folder: 'loras',
+      name: name + '.safetensors',
+      size: 3
+    }))
+    const upload = vi.fn()
+    const checkFile = vi.fn(async (_id: string) => {})
+    const result = await deployModelDraft(
+      { ...snapshotExport(), models: inventory },
+      { ids: ['0', '1', '2'] },
+      {
+        ...session,
+        checkFile,
+        progress: vi.fn(),
+        upload,
+        read: async function* (id) {
+          expect(id).not.toBe('3')
+          yield data
+        },
+        approve: async (files, budget) => {
+          expect(files.map((file) => file.id)).toEqual(['1', '2'])
+          expect(budget.remaining).toBe(0)
+          expect(requests).toHaveLength(3)
+          return { action: 'continue', uploadIds: ['1'] }
+        }
+      },
+      signal
+    )
+    expect(upload).not.toHaveBeenCalled()
+    expect(checkFile.mock.calls.map(([id]) => id)).toEqual(['1', '0', '1'])
+    expect(result).toMatchObject({ draft: { buildId: created.build.id }, leftOut: ['2'] })
+    const { type, version, exportedAt, installationName, snapshots } = snapshotExport()
+    const snapshot = { type, version, exportedAt, installationName, snapshots }
+    expect(requests).toEqual([
+      { path: '/v1/models/local', body: undefined },
+      {
+        path: '/v1/models/local',
+        body: { filenames: ['one.safetensors', 'two.safetensors', 'three.safetensors'] }
+      },
+      {
+        path: '/v1/models/by-hash',
+        body: {
+          models: ['two.safetensors', 'three.safetensors'].map((filename) => ({
+            folder: 'loras',
+            filename,
+            sizeBytes: 3,
+            sha256
+          }))
+        }
+      },
+      {
+        path: '/v1/blobs',
+        body: { kind: 'model', filename: 'two.safetensors', sha256, sizeBytes: 3, reuse: true }
+      },
+      {
+        path: '/v1/builds/from-snapshot',
+        body: {
+          name: snapshot.installationName,
+          snapshot,
+          uiOrigin: 'desktop-snapshot',
+          resolvedModels: models
+        }
+      }
+    ])
+  })
+
+  it('uses renewed credentials for model lookups and saving the draft', async () => {
+    const first = lookupToken()
+    const renewed = lookupToken('user', 'workspace', 2)
+    const latest = lookupToken('user', 'workspace', 3)
+    const getAccessToken = vi.fn(async () => first)
+    const draft = snapshotBuild('draft', 'workspace')
+    const f = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ searchAvailable: false, maxModels: 512 }))
+      .mockResolvedValueOnce(Response.json({ searchAvailable: false, results: [{}] }))
+      .mockResolvedValueOnce(
+        Response.json({ build: { ...draft.build, definition: { models: [] } } })
+      )
+    vi.stubGlobal('fetch', f)
+    const client = new ComfyBuilderClient({ auth: { getAccessToken } })
+    const session = await client.modelLookups(new AbortController().signal)
+    getAccessToken.mockResolvedValue(renewed)
+    await session.matchNames([{ id: 'file', name: 'one.pt' }])
+    getAccessToken.mockResolvedValue(latest)
+    const saved = await session.saveDraft(snapshotExport(), [])
+    expect(saved.buildId).toBe('draft')
+    const headers = f.mock.calls.map(([, init]) => new Headers(init?.headers).get('authorization'))
+    expect(headers).toEqual([`Bearer ${first}`, `Bearer ${renewed}`, `Bearer ${latest}`])
+  })
+
+  it.each([
+    ['account', lookupToken('other')],
+    ['workspace', lookupToken('user', 'other')],
+    ['missing workspace', lookupToken('user', '')],
+    ['missing account', lookupToken('')]
+  ])('blocks model lookups and draft saves after an identity change (%s)', async (_, token) => {
+    const getAccessToken = vi.fn(async () => lookupToken())
+    const f = mockFetch(200, { searchAvailable: false, maxModels: 512 })
+    vi.stubGlobal('fetch', f)
+    const client = new ComfyBuilderClient({ auth: { getAccessToken } })
+    const session = await client.modelLookups(new AbortController().signal)
+    getAccessToken.mockResolvedValue(token)
+    const files = [{ id: 'file', name: 'one.pt' }]
+    await expect(session.matchNames(files)).rejects.toThrow('session changed')
+    await expect(session.saveDraft(snapshotExport(), [])).rejects.toThrow('session changed')
+    expect(f).toHaveBeenCalledOnce()
+  })
+
+  it('stops at a metadata-free request if the builder lacks the new routes', async () => {
+    const f = mockFetch(404, {})
+    vi.stubGlobal('fetch', f)
+    const client = new ComfyBuilderClient({
+      baseUrl: 'https://example.invalid',
+      auth: auth(lookupToken())
+    })
+    await expect(client.modelLookups(new AbortController().signal)).rejects.toMatchObject({
+      status: 404
+    })
+    expect(f).toHaveBeenCalledTimes(1)
+    const [url, init] = vi.mocked(f).mock.calls[0]!
+    expect(url).toBe('https://example.invalid/v1/models/local')
+    expect(init?.method).toBe('GET')
+    expect(init?.body).toBeUndefined()
+  })
+
+  it('refuses to open a draft that lost the chosen models', async () => {
+    const f = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ searchAvailable: false, maxModels: 512 }))
+      .mockResolvedValueOnce(Response.json(snapshotBuild()))
+    vi.stubGlobal('fetch', f)
+    const client = new ComfyBuilderClient({
+      baseUrl: 'https://example.invalid',
+      auth: auth(lookupToken())
+    })
+    const session = await client.modelLookups(new AbortController().signal)
+    await expect(
+      session.saveDraft(snapshotExport(), [
+        { type: 'loras', filename: 'mine.safetensors', blobId: 'held' }
+      ])
+    ).rejects.toThrow('did not retain')
+  })
 
   it('lists builds with a Bearer token at the right path', async () => {
     const f = mockFetch(200, { builds: [{ id: 'b1', name: 'Build One' }] })

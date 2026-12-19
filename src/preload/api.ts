@@ -13,6 +13,7 @@ import type {
   ResolvedTheme,
   AdoptPromptRequest
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { afterEventsSentDuring } from './afterEventsSentSoFar'
 
 export function buildElectronApi(): ElectronApi {
   return {
@@ -290,7 +291,10 @@ export function buildElectronApi(): ElectronApi {
     getCoreBetaArgs: (installationId, launchArgs) =>
       ipcRenderer.invoke('get-core-beta-args', installationId, launchArgs),
     runAction: (installationId, actionId, actionData?) =>
-      ipcRenderer.invoke('run-action', installationId, actionId, actionData),
+      afterEventsSentDuring(
+        ipcRenderer,
+        ipcRenderer.invoke('run-action', installationId, actionId, actionData)
+      ),
 
     getSnapshots: (installationId) => ipcRenderer.invoke('get-snapshots', installationId),
     getSnapshotDetail: (installationId, filename) =>
@@ -378,6 +382,25 @@ export function buildElectronApi(): ElectronApi {
       promoteLocalInstance: (installationId) =>
         ipcRenderer.invoke('comfybuilder:promoteLocalInstance', installationId),
       openAgentApp: (app, prompt) => ipcRenderer.invoke('comfybuilder:openAgentApp', app, prompt),
+      ...(typeof __DESKTOP_BUILD_SHARING__ !== 'undefined' && __DESKTOP_BUILD_SHARING__
+        ? {
+            localSharing: {
+              options: () => ipcRenderer.invoke('comfybuilder:shareOptions'),
+              list: () => ipcRenderer.invoke('comfybuilder:shareList'),
+              start: (request) => ipcRenderer.invoke('comfybuilder:shareStart', request),
+              approve: (id, names) => ipcRenderer.invoke('comfybuilder:shareApprove', id, names),
+              skipSearch: (id) => ipcRenderer.invoke('comfybuilder:shareSkipSearch', id),
+              cancel: (id) => ipcRenderer.invoke('comfybuilder:shareCancel', id),
+              onChange: (callback) => {
+                const handler = () => callback()
+                ipcRenderer.on('comfybuilder:shareChanged', handler)
+                return () => ipcRenderer.removeListener('comfybuilder:shareChanged', handler)
+              }
+            },
+            getBuildContents: (installationId: string | null) =>
+              ipcRenderer.invoke('comfybuilder:getBuildContents', installationId)
+          }
+        : {}),
       prepareDeployHandoff: (installationId) =>
         ipcRenderer.invoke('comfybuilder:prepareDeployHandoff', installationId),
       listCloudBuilds: () => ipcRenderer.invoke('comfybuilder:listCloudBuilds'),

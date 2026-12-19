@@ -3336,6 +3336,40 @@ describe('CloudSession ends a grant Cloud refuses to refresh', () => {
     }
   )
 
+  it('never resends a refused refresh token when the vault file cannot be deleted, even after a restart', async () => {
+    const vaultFile = path.join(electronState.userData, 'comfy-cloud-auth.bin')
+    const realRmSync = mocked(storeFs.rmSync).getMockImplementation()!
+    mocked(storeFs.rmSync).mockImplementation((target, options) => {
+      if (target === vaultFile) throw Object.assign(new Error('locked'), { code: 'EBUSY' })
+      realRmSync(target, options)
+    })
+    onTestFinished(() => {
+      mocked(storeFs.rmSync).mockImplementation(realRmSync)
+    })
+    const grant = grantOn('w1', { expiresAt: NEARLY_EXPIRED })
+    saveGrant(grant)
+    mocked(refresh).mockRejectedValue(refreshRefused())
+    const { session } = signedOutSession()
+
+    await expect(session.getGrantAccessToken()).resolves.toBeNull()
+    await expect(session.getAccessToken()).resolves.toBeNull()
+
+    expect(fs.existsSync(vaultFile)).toBe(true)
+    expect(session.isSignedIn()).toBe(false)
+    expect(eventsNamed(SIGNED_OUT_EVENT)).toEqual([
+      { reason: 'refresh_refused', stored_session_removed: false }
+    ])
+
+    resetSessionForTest()
+    _resetForTest()
+    const restarted = new CloudSession()
+
+    expect(restarted.isSignedIn()).toBe(false)
+    await expect(restarted.getGrantAccessToken()).resolves.toBeNull()
+    await expect(restarted.getAccessToken()).resolves.toBeNull()
+    expect(refresh).toHaveBeenCalledExactlyOnceWith(grant.refreshToken)
+  })
+
   it('signs out once when concurrent callers share one refused refresh', async () => {
     saveGrant(grantOn('w1', { expiresAt: PAST }))
     mocked(refresh).mockRejectedValue(refreshRefused())
@@ -4011,6 +4045,40 @@ describe('CloudSession logout revokes this device on Cloud (T-V8, T-V18)', () =>
     expect(pendingRevocations()).toEqual([])
     expect(revokedTokens).toEqual([])
     expect(vaultOnDisk().grant).toEqual(replaced)
+  })
+
+  it('revokes the grant a new sign-in replaces even when a stale refusal could not be lifted', async () => {
+    const vaultFile = path.join(electronState.userData, 'comfy-cloud-auth.bin')
+    const refusalFile = path.join(electronState.userData, 'comfy-cloud-auth.refused')
+    const realRmSync = mocked(storeFs.rmSync).getMockImplementation()!
+    const realRenameSync = mocked(storeFs.renameSync).getMockImplementation()!
+    onTestFinished(() => {
+      mocked(storeFs.rmSync).mockImplementation(realRmSync)
+      mocked(storeFs.renameSync).mockImplementation(realRenameSync)
+    })
+    saveGrant(grantOn('w1'))
+    mocked(storeFs.rmSync).mockImplementation((target, options) => {
+      if (target === vaultFile || target === refusalFile) {
+        throw Object.assign(new Error('locked'), { code: 'EBUSY' })
+      }
+      realRmSync(target, options)
+    })
+    expect(clearTokens()).toBe(false)
+    mocked(storeFs.renameSync).mockImplementation((from, to) => {
+      if (to === refusalFile) throw Object.assign(new Error('denied'), { code: 'EACCES' })
+      realRenameSync(from, to)
+    })
+
+    const first = grantOn('w1', { revision: '-first' })
+    browserSignInReturns(signedInResult(first))
+    const session = new CloudSession()
+    await session.login()
+    const second = grantOn('w1', { revision: '-second' })
+    browserSignInReturns(signedInResult(second))
+    await session.login()
+
+    expect(vaultOnDisk().grant).toEqual(second)
+    await vi.waitFor(() => expect(revokedTokens).toEqual([first.refreshToken]))
   })
 
   it('revokes nothing for a grant Cloud reported ended when a sign-in replaces it', async () => {

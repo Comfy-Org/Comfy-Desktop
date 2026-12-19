@@ -19,7 +19,20 @@ describe('staging Cloud preview', () => {
     expect(stagingCloudPreviewOrigin('production', FRONTEND_PREVIEW)).toBeNull()
   })
 
+  it('pairs the stable staging sign-in only with the staging API in preview builds', () => {
+    const issuer = 'https://stagingcloud.comfy.org'
+    const api = 'https://stagingplatformapi.comfy.org'
+    expect(stagingCloudPreviewOrigin('production', issuer)).toBeNull()
+    expect(stagingCloudPreviewOrigin('staging-preview', issuer)).toBe(issuer)
+    expect(stagingPreviewPlatformApiOrigin(issuer, api)).toBe(api)
+    expect(() => stagingPreviewPlatformApiOrigin(issuer, issuer)).toThrow()
+    expect(() => stagingPreviewPlatformApiOrigin(issuer, FRONTEND_PREVIEW)).toThrow()
+    expect(() => stagingPreviewPlatformApiOrigin(issuer, 'https://platformapi.comfy.org')).toThrow()
+  })
+
   it.each([
+    'https://cloud.comfy.org',
+    'https://stagingcloud.comfy.org.evil.example',
     undefined,
     'http://fe-pr-25330.testenvs.comfy.org',
     'https://fe-pr-25330.testenvs.comfy.org/',

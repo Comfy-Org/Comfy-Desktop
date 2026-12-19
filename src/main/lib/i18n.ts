@@ -63,14 +63,33 @@ function init(locale?: string): void {
   messages = localeMessages ? deepMerge(fallback, localeMessages) : fallback
 }
 
-function t(key: string, params?: Record<string, string | number>): string {
+function lookup(tree: Messages, key: string): string {
   const parts = key.split('.')
-  let val: Messages | string | undefined = messages
+  let val: Messages | string | undefined = tree
   for (const p of parts) {
     if (val == null || typeof val !== 'object') return key
     val = val[p]
   }
-  if (typeof val !== 'string') return key
+  return typeof val === 'string' ? val : key
+}
+
+export function translationsFor(key: string): string[] {
+  return Array.from(locales.values(), (tree) => lookup(tree, key))
+}
+
+function t(key: string, params?: Record<string, string | number>): string {
+  return interpolate(lookup(messages, key), params)
+}
+
+export function tForLocale(
+  locale: string,
+  key: string,
+  params?: Record<string, string | number>
+): string {
+  return interpolate(lookup(locales.get(locale) ?? fallback, key), params)
+}
+
+function interpolate(val: string, params?: Record<string, string | number>): string {
   if (params) {
     return val.replace(/\{(\w+)\}/g, (_, k: string) => {
       const replacement = params[k]

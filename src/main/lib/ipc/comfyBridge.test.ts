@@ -28,6 +28,7 @@ vi.mock('./bridgeCallers', () => {
     anyOf: () => rule,
     exactInstallOrigin: rule,
     installPage: rule,
+    localInstallPage: rule,
     logsWindow: rule,
     panelOrTitleBar: rule,
     sessionPage: rule,

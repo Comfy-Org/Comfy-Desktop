@@ -11,7 +11,8 @@ import tailwindcss from '@tailwindcss/vite'
 import {
   stagingCloudPreviewOrigin,
   stagingPreviewPlatformApiOrigin,
-  stagingPreviewPlatformWebOrigin
+  stagingPreviewPlatformWebOrigin,
+  stagingShareBucket
 } from './src/main/cloud/previewOrigin'
 
 const require = createRequire(import.meta.url)
@@ -151,8 +152,15 @@ export default defineConfig(({ command, mode }) => {
     platformApiOrigin,
     process.env.COMFY_PLATFORM_WEB_BASE_URL
   )
+  const shareBucket = stagingShareBucket(
+    previewOrigin,
+    platformApiOrigin,
+    process.env.COMFY_DESKTOP_STAGING_SHARE_BUCKET
+  )
+  const sharing = { __DESKTOP_BUILD_SHARING__: JSON.stringify(shareBucket !== null) }
   return {
     ...config,
+    preload: { ...config.preload, define: sharing },
     main: {
       ...config.main,
       plugins: [tailwindcss(), datadogEnabled && datadogVitePlugin()],
@@ -173,9 +181,8 @@ export default defineConfig(({ command, mode }) => {
               }
             : null
         ),
-        __DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY__: JSON.stringify(
-          process.env.COMFY_DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY || ''
-        ),
+        ...sharing,
+        __STAGING_SHARE_BUCKET__: JSON.stringify(shareBucket),
         __STAGING_CLOUD_PREVIEW_ORIGIN__: JSON.stringify(previewOrigin),
         __STAGING_PREVIEW_PLATFORM_API_ORIGIN__: JSON.stringify(platformApiOrigin),
         __STAGING_PREVIEW_PLATFORM_WEB_ORIGIN__: JSON.stringify(platformWebOrigin)

@@ -143,25 +143,27 @@ test('Export All from A writes an envelope containing both seeded snapshots @win
   await popup.waitForVisible(byTestId(TID.snapshotsExportAll), { timeout: 5_000 })
   expect(await popup.click(byTestId(TID.snapshotsExportAll))).toBe(true)
 
-  const exportedPath = await new Promise<string>((resolve, reject) => {
-    const deadline = Date.now() + 10_000
-    const poll = async (): Promise<void> => {
-      const match = await findExportedFile('snapshots-')
-      if (match) return resolve(match)
-      if (Date.now() > deadline)
-        return reject(new Error('export-all file did not appear within 10s'))
-      setTimeout(poll, 200)
-    }
-    void poll()
-  })
-
   const { readFile } = await import('node:fs/promises')
-  const content = await readFile(exportedPath, 'utf-8')
-  const envelope = JSON.parse(content) as {
+  let envelope: {
     type?: string
     installationName?: string
     snapshots?: Array<{ label?: string }>
-  }
+  } = {}
+  await expect
+    .poll(
+      async () => {
+        const exportedPath = await findExportedFile('snapshots-')
+        if (!exportedPath) return false
+        try {
+          envelope = JSON.parse(await readFile(exportedPath, 'utf-8'))
+          return true
+        } catch {
+          return false
+        }
+      },
+      { timeout: 10_000, intervals: [200], message: 'export-all file was not fully written' }
+    )
+    .toBe(true)
   expect(envelope.type).toBe('comfyui-desktop-2-snapshot')
   expect(envelope.installationName).toBe(INSTALL_NAME_A)
   expect(envelope.snapshots?.length).toBe(2)

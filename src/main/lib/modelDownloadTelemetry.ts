@@ -95,6 +95,7 @@ export class ModelDownloadTelemetry {
   private receivedBytes = 0
   private totalBytes: number | null = null
   private resumeCount = 0
+  private stallRetried = false
   private sparseStaging?: boolean
   private settled = false
 
@@ -128,6 +129,10 @@ export class ModelDownloadTelemetry {
     }
   }
 
+  noteStallRetry(): void {
+    this.stallRetried = true
+  }
+
   noteSparseStaging(sparse: boolean): void {
     this.sparseStaging = sparse
   }
@@ -149,6 +154,7 @@ export class ModelDownloadTelemetry {
       this.settled = true
       this.send('result', {
         result: state.status,
+        stall_retried: this.stallRetried,
         ...(state.status === 'error' ? failureProperties(state.error) : {})
       })
     }

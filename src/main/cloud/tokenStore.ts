@@ -4,13 +4,16 @@ import { app, safeStorage } from 'electron'
 import * as fs from 'fs'
 import * as path from 'path'
 
-import { writeFileDurablySync } from '../lib/safe-file'
+import { readFileWithRetrySync, writeFileDurablySync } from '../lib/safe-file'
 import * as mainTelemetry from '../lib/telemetry'
 import { statusFromAccessToken, subjectOf, workspaceIdOf } from './claims'
 import { CLOUD_CONFIG, CLOUD_REFRESH_TOKEN_LIFETIME_MS } from './config'
 import type { AuthStatus, AuthTokens, Workspace } from './types'
 
 const AUTH_FILENAME = 'comfy-cloud-auth.bin'
+const REFUSED_VAULT_FILENAME = 'comfy-cloud-auth.refused'
+const REFUSED_REFRESH_PREFIX = 'refresh:'
+const REFUSED_ACCESS_PREFIX = 'access:'
 const REVOCATIONS_DIRNAME = 'comfy-cloud-revocations'
 const VAULT_VERSION = 2
 
@@ -62,6 +65,7 @@ let secureStorageUnavailable = false
 const reportedStoredSessions = new Set<string>()
 const storedSessionSaveFailures = new Map<string, number>()
 let vaultSaves = 0
+let refusedVault: string | null = null
 
 function reportOncePerProcess(event: string, context: mainTelemetry.TelemetryContext): void {
   const report = JSON.stringify([event, context])
@@ -229,6 +233,7 @@ function persistVault(vault: TokenVault, attempts = 1): VaultSave {
     if (!failed) {
       cachedVaultUnsaved = false
       vaultSaves += 1
+      if (!isRefusedGrant(vault.grant)) forgetRefusedVault()
       storedSessionSaveFailures.clear()
       removeQuietly(legacyStagingPath())
       return 'saved'
@@ -255,8 +260,8 @@ export function savedVaultWrites(): number {
 type StoredVault =
   | { kind: 'none' }
   | { kind: 'failed'; reason: Extract<StoredSessionFailure, { operation: 'load' }>['reason'] }
-  | { kind: 'current'; vault: TokenVault }
-  | { kind: 'legacy'; vault: TokenVault }
+  | { kind: 'current'; vault: TokenVault; refused: boolean }
+  | { kind: 'legacy'; vault: TokenVault; refused: boolean }
 
 function readStoredVault(): StoredVault {
   let sealed: Buffer
@@ -274,13 +279,16 @@ function readStoredVault(): StoredVault {
   }
   try {
     const parsed: unknown = JSON.parse(opened)
-    if (isVault(parsed)) return { kind: 'current', vault: parsed }
+    if (isVault(parsed)) {
+      return { kind: 'current', vault: parsed, refused: isRefusedGrant(parsed.grant) }
+    }
     const migrated = isLegacyVault(parsed)
       ? migratedVault(parsed)
       : isTokens(parsed)
         ? vaultFor(parsed)
         : null
-    return migrated ? { kind: 'legacy', vault: migrated } : { kind: 'failed', reason: 'invalid' }
+    if (!migrated) return { kind: 'failed', reason: 'invalid' }
+    return { kind: 'legacy', vault: migrated, refused: isRefusedGrant(migrated.grant) }
   } catch {
     return { kind: 'failed', reason: 'invalid' }
   }
@@ -291,6 +299,10 @@ function loadVault(): TokenVault | null {
   if (!encryptionAvailable()) return null
   const stored = readStoredVault()
   if (stored.kind === 'none') return null
+  if ((stored.kind === 'current' || stored.kind === 'legacy') && stored.refused) {
+    removeVaultFile()
+    return null
+  }
   if (stored.kind === 'failed') {
     reportStorageFailure({ operation: 'load', reason: stored.reason })
     return null
@@ -428,14 +440,79 @@ export function endGrant(expectedAccessToken: string): void {
   persistVault(vault)
 }
 
-export function clearTokens(): boolean {
-  cachedVault = null
-  cachedVaultUnsaved = false
-  let removed = true
+function refusedVaultPath(): string {
+  return path.join(path.dirname(filePath()), REFUSED_VAULT_FILENAME)
+}
+
+function digestOf(value: string): string {
+  return createHash('sha256').update(value).digest('hex')
+}
+
+function refusalMarkerFor(grant: AuthTokens): string {
+  return grant.refreshToken
+    ? REFUSED_REFRESH_PREFIX + digestOf(grant.refreshToken)
+    : REFUSED_ACCESS_PREFIX + digestOf(grant.accessToken)
+}
+
+function storedGrantOnDisk(): { grant: AuthTokens; refused: boolean } | null {
+  const stored = readStoredVault()
+  if (stored.kind === 'current' || stored.kind === 'legacy') {
+    return { grant: stored.vault.grant, refused: stored.refused }
+  }
+  return null
+}
+
+function refusalMarkersFor(grant: AuthTokens): string[] {
+  const markers = [REFUSED_ACCESS_PREFIX + digestOf(grant.accessToken)]
+  if (grant.refreshToken) markers.push(REFUSED_REFRESH_PREFIX + digestOf(grant.refreshToken))
+  return markers
+}
+
+function persistedRefusal(): string | null {
+  const saved = readFileWithRetrySync(refusedVaultPath())
+  return saved.kind === 'data' ? saved.data.trim() : null
+}
+
+function isRefusedGrant(grant: AuthTokens): boolean {
+  const markers = refusalMarkersFor(grant)
+  if (refusedVault !== null && markers.includes(refusedVault)) return true
+  const persisted = persistedRefusal()
+  return persisted !== null && markers.includes(persisted)
+}
+
+function recordRefusedVault(refused: string): void {
+  refusedVault = refused
+  const staging = `${refusedVaultPath()}.${randomUUID()}.tmp`
+  try {
+    writeFileDurablySync(refusedVaultPath(), refused, staging)
+  } catch {
+    removeQuietly(staging)
+  }
+}
+
+function forgetRefusedVault(): void {
+  refusedVault = null
+  removeQuietly(refusedVaultPath())
+}
+
+function removeVaultFile(): boolean {
   try {
     fs.rmSync(filePath(), { force: true })
   } catch {
-    removed = false
+    return false
+  }
+  forgetRefusedVault()
+  return true
+}
+
+export function clearTokens(): boolean {
+  const refused = cachedVault?.grant ?? storedGrantOnDisk()?.grant
+  cachedVault = null
+  cachedVaultUnsaved = false
+  const onDisk = storedGrantOnDisk()
+  const removed = removeVaultFile()
+  if (!removed && refused && !onDisk?.refused) {
+    recordRefusedVault(refusalMarkerFor(refused))
   }
   removeStagingFiles()
   return removed
@@ -580,4 +657,5 @@ export function _resetForTest(): void {
   reportedStoredSessions.clear()
   storedSessionSaveFailures.clear()
   vaultSaves = 0
+  refusedVault = null
 }

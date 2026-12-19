@@ -104,6 +104,7 @@ def exercise(tmp, version):
         json.dumps(
             {
                 "name": "desktop-fixture",
+                "version": "9.9.0-rc.1",
                 "private": True,
                 "packageManager": package_manager,
                 "devDependencies": {name: "0.1.9"},
@@ -148,6 +149,12 @@ def exercise(tmp, version):
         package = root / "package.json"
         package.write_text(package.read_text().replace("0.1.9", "0.2.0"))
         run(pin, False, VERSION="0.2.2")
+        candidate = package.read_text()
+        for invalid in ("9.9.0", "9.9.1-rc.1", "9.9.0-rc.0"):
+            package.write_text(candidate.replace("9.9.0-rc.1", invalid))
+            run(pin, False)
+            assert not (root / "pnpm-lock.yaml").exists()
+        package.write_text(candidate)
     run(pin)
     outputs = root / "outputs"
     assert outputs.read_text().strip() == "changed=true"

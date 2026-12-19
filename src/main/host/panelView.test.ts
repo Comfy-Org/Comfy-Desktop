@@ -25,6 +25,7 @@ vi.mock('electron', () => ({
 import { HOSTED_WORKSPACE_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 import * as telemetry from '../lib/telemetry'
 import * as experiments from '../lib/experiments'
+import { changeShellRenderer } from '../shellPreview/renderer'
 import * as views from '../lib/webContentsViewLifetime'
 import { app, ipcMain, type WebContentsView } from 'electron'
 import * as hostedWorkspace from './hostedWorkspace'
@@ -37,6 +38,7 @@ import {
   type ComfyWindowEntry
 } from './registry'
 import {
+  ensurePanelView,
   prewarmAttachedPanel,
   refreshComfyTabBody,
   registerPanelViewIpc,
@@ -138,13 +140,15 @@ describe('packaged Home startup', () => {
     const mainFrame = { origin: 'https://app.comfy.org', url: 'https://app.comfy.org/' }
     const webContents = Object.assign(new EventEmitter(), {
       mainFrame,
+      loadFile: vi.fn().mockResolvedValue(undefined),
       loadURL,
       close,
-      isDestroyed: () => false,
+      isDestroyed: (): boolean => false,
       setWindowOpenHandler: vi.fn()
     })
     const view = {
       webContents,
+      setBackgroundColor: vi.fn(),
       setVisible: vi.fn(),
       getVisible: () => false,
       setBounds: vi.fn()
@@ -164,6 +168,38 @@ describe('packaged Home startup', () => {
     Object.assign(app, { isPackaged: false })
     vi.restoreAllMocks()
     vi.useRealTimers()
+  })
+
+  it('recreates the panel after a failed switch closes the old view', async () => {
+    const { entry, close, loadURL, webContents: home } = setup()
+    vi.mocked(experiments.getFlag).mockReturnValue(true)
+    hostedWorkspace.attachHostedWorkspace(entry)
+    expect(loadURL).toHaveBeenCalledOnce()
+    const { webContents } = setup()
+    hostedWorkspace.registerHostedWorkspaceIpc()
+    const ready = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === HOSTED_WORKSPACE_CHANNELS.panelReady)?.[1]
+    ready?.({ sender: home, senderFrame: home.mainFrame } as unknown as Electron.IpcMainInvokeEvent)
+    const bounds = { x: 0, y: 0, width: 800, height: 600 }
+    hostedWorkspace.setHostedWorkspaceNativeDialog(entry, true)
+    expect(hostedWorkspace.layoutHostedWorkspace(entry, bounds)).toBe(false)
+    await changeShellRenderer('/preview', async () => {})
+    const previous = ensurePanelView(entry.windowKey, entry, 'chooser')
+    webContents.isDestroyed = () => true
+    webContents.emit('destroyed')
+    expect(close).not.toHaveBeenCalled()
+    expect(entry.window.contentView.removeChildView).not.toHaveBeenCalledWith(previous)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    await changeShellRenderer(undefined)
+    const next = setup()
+    const replacement = ensurePanelView(entry.windowKey, entry, 'chooser')
+    expect(entry.window.contentView.removeChildView).toHaveBeenCalledWith(previous)
+    expect(hostedWorkspace.layoutHostedWorkspace(entry, bounds)).toBe(true)
+    expect(replacement.webContents).toBe(next.webContents)
+    expect(entry.panelView).toBe(replacement)
+    hostedWorkspace.destroyHostedWorkspace(entry)
+    expect(close).toHaveBeenCalledOnce()
   })
 
   it.each([

@@ -172,5 +172,36 @@
     "noUser": "登录已完成，但未收到用户信息。",
     "callbackError": "登录回调返回了状态码 {status}。",
     "passkeys": "macOS 版 Comfy Desktop 不支持通行密钥。请使用密码或验证码登录。"
+  },
+  "terminalWindow": {
+    "title": "Comfy 终端",
+    "notice": "终端命令会在受保护的 Desktop 窗口中运行。",
+    "open": "打开 Desktop 终端",
+    "popout": "在新窗口中打开终端",
+    "popoutTooltip": "在新窗口中打开",
+    "ended": "此终端会话已结束。"
+  },
+  "logsWindow": {
+    "title": "Comfy 日志",
+    "popout": "在新窗口中打开日志",
+    "autoScrollOn": "自动滚动已开启",
+    "autoScrollPaused": "自动滚动已暂停"
+  },
+  "draftApp": {
+    "cannotOpen": "无法打开此草稿应用",
+    "invalidLink": "此链接未指向网页。",
+    "invalidAddress": "请粘贴 https:// 地址。本机或局域网地址也可以使用 http://。",
+    "signInTitle": "请登录以打开草稿应用",
+    "signInLink": "请使用 {domain} 账号登录 Comfy Desktop，然后重新打开链接。",
+    "signInPaste": "请使用 {domain} 账号登录 Comfy Desktop，然后重试。",
+    "staffOnly": "草稿应用仅供 Comfy 员工使用",
+    "staffSignIn": "请通过 Google 或公司登录方式，使用 {domain} 账号登录 Comfy Desktop，以打开草稿应用。",
+    "accountChanged": "加载草稿应用时 Comfy Cloud 账号发生了变化。请重试。",
+    "confirm": "要打开来自 {source} 的草稿应用吗？",
+    "about": "“{title}”尚未发布，将使用你的 Comfy Cloud 账号运行。",
+    "external": "这不是 Comfy 的地址。",
+    "description": "来自 {source} 的草稿应用",
+    "badge": "草稿",
+    "badgeDescription": "尚未发布。来自 {source}。"
   }
 }
