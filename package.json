@@ -150,6 +150,9 @@
     ],
     "overrides": {
       "extract-zip>yauzl": "3.4.0"
+    },
+    "patchedDependencies": {
+      "@datadog/electron-sdk@1.1.0": "patches/@datadog__electron-sdk@1.1.0.patch"
     }
   }
 }

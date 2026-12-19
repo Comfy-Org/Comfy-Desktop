@@ -7,6 +7,11 @@ settings:
 overrides:
   extract-zip>yauzl: 3.4.0
 
+patchedDependencies:
+  '@datadog/electron-sdk@1.1.0':
+    hash: e4a50405e3e95bd4000c1518be7f2de1456676a19b886ebb11578fc28c56b0c3
+    path: patches/@datadog__electron-sdk@1.1.0.patch
+
 importers:
 
   .:
@@ -22,7 +27,7 @@ importers:
         version: 7.17.1
       '@datadog/electron-sdk':
         specifier: 1.1.0
-        version: 1.1.0(electron@45.3.2)
+        version: 1.1.0(patch_hash=e4a50405e3e95bd4000c1518be7f2de1456676a19b886ebb11578fc28c56b0c3)(electron@45.3.2)
       '@todesktop/runtime':
         specifier: ^2.1.4
         version: 2.1.4
@@ -3559,7 +3564,7 @@ snapshots:
 
   '@datadog/datadog-ci@5.27.0': {}
 
-  '@datadog/electron-sdk@1.1.0(electron@45.3.2)':
+  '@datadog/electron-sdk@1.1.0(patch_hash=e4a50405e3e95bd4000c1518be7f2de1456676a19b886ebb11578fc28c56b0c3)(electron@45.3.2)':
     dependencies:
       dd-trace-electron: 6.23.0
       electron: 45.3.2

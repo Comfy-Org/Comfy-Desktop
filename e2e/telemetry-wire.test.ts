@@ -7,7 +7,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { text } from 'node:stream/consumers'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { launchApp, type AppContext, type SeedOptions } from './launchApp'
 import { closeTitlePopupIfOpen } from './support/cdpPages'
@@ -448,31 +448,44 @@ test('Datadog reports a native crash on the next launch @macos', async () => {
       launchWithCollector({
         profileDir,
         posthogPort: posthog.port,
+        requires: [resolve('e2e/support/datadogSessionTimer.cjs')],
         settings: { firstUseCompleted: true, telemetryEnabled },
         extraEnv: { E2E_DATADOG_PORT: String(address.port) }
       })
+    const passInactivityLimit = (ctx: AppContext) =>
+      ctx.app.evaluate(() => {
+        const clock = globalThis as unknown as { fireDatadogInactivityTimer(): void }
+        clock.fireDatadogInactivityTimer()
+      })
     const crashes = () => events.filter((event) => event.error?.is_crash)
     for (const granted of [false, true]) {
-      await test.step(granted ? 'Crash after opting in' : 'Crash with telemetry off', async () => {
-        const ctx = await launch(granted)
-        try {
-          const closed = ctx.app.waitForEvent('close')
-          await ctx.app.evaluate(() => {
-            setTimeout(() => process.crash(), 100)
-          })
-          await closed
-          expect(crashes()).toHaveLength(0)
-        } finally {
-          await ctx.cleanup()
+      await test.step(
+        granted
+          ? 'Crash after 15 minutes with a visible window and no shell clicks'
+          : 'Crash with telemetry off',
+        async () => {
+          const ctx = await launch(granted)
+          try {
+            if (granted) await passInactivityLimit(ctx)
+            const closed = ctx.app.waitForEvent('close')
+            await ctx.app.evaluate(() => {
+              setTimeout(() => process.crash(), 100)
+            })
+            await closed
+            expect(crashes()).toHaveLength(0)
+          } finally {
+            await ctx.cleanup()
+          }
         }
-      })
+      )
     }
     const rejections = () =>
       events.filter((event) => event.error?.message.includes('desktop-e2e-rejection'))
     const restarted = await launch(true)
     try {
       await expect.poll(crashes, { timeout: 20_000 }).toHaveLength(1)
-      await openPage(restarted.panel, 'apps')
+      await passInactivityLimit(restarted)
+      await exerciseShellActions(restarted)
       await restarted.app.evaluate(() => {
         setTimeout(() => {
           void Promise.reject(new Error('desktop-e2e-rejection token=redact-me'))
@@ -489,6 +502,12 @@ test('Datadog reports a native crash on the next launch @macos', async () => {
     expect(
       events.filter(
         (event) => event.session?.id === sessionId && event.action?.target?.name === SESSION_STARTED
+      )
+    ).toHaveLength(1)
+    expect(
+      events.filter(
+        (event) =>
+          event.session?.id === sessionId && event.action?.target?.name === INSTALL_NOT_STARTED
       )
     ).toHaveLength(1)
     expect(events.some((event) => event.action?.type === 'click')).toBe(false)

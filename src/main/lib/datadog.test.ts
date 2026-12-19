@@ -110,7 +110,7 @@ describe('Datadog Electron crash reporting', () => {
     expect(filter({ type: 'resource' } as RumEvent, { source: 'main' })).toBe(false)
   })
 
-  it('keeps browser reports and uses automatic clicks only for session activity', async () => {
+  it('keeps browser reports and drops automatic click events', async () => {
     const { initDatadog } = await import('./datadog')
     await initDatadog({ ...desktop, telemetryEnabled: true })
     const filter = sdk.init.mock.calls[0]![0].beforeSendRum!
