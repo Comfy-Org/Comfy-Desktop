@@ -419,8 +419,7 @@ test('first use sends nothing before consent, then the decision, the setup funne
 
 test('Datadog reports a native crash on the next launch @macos', async () => {
   const profileDir = await mkdtemp(join(tmpdir(), 'comfy-crash-e2e-'))
-  const posthog = await startPostHogCollector()
-  const events: { type: string; error?: { is_crash?: boolean } }[] = []
+  const events: { type: string; error?: { is_crash?: boolean; message: string } }[] = []
   const errors: unknown[] = []
   const server = createServer(async (request, response) => {
     try {
@@ -440,12 +439,11 @@ test('Datadog reports a native crash on the next launch @macos', async () => {
     })
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('Expected a local Datadog port')
-    const launch = (telemetryEnabled: boolean, posthogPort?: number) =>
+    const launch = (telemetryEnabled: boolean) =>
       launchWithCollector({
         profileDir,
         settings: { firstUseCompleted: true, telemetryEnabled },
-        extraEnv: { E2E_DATADOG_PORT: String(address.port) },
-        ...(posthogPort === undefined ? {} : { posthogPort })
+        extraEnv: { E2E_DATADOG_PORT: String(address.port) }
       })
     const crashes = () => events.filter((event) => event.error?.is_crash)
     for (const granted of [false, true]) {
@@ -463,18 +461,30 @@ test('Datadog reports a native crash on the next launch @macos', async () => {
         }
       })
     }
-    const restarted = await launch(true, posthog.port)
+    const rejections = () =>
+      events.filter((event) => event.error?.message.includes('desktop-e2e-rejection'))
+    const restarted = await launch(true)
     try {
       await expect.poll(crashes, { timeout: 20_000 }).toHaveLength(1)
-      await expect
-        .poll(() => eventsNamed(posthog.events, 'comfy.platform.app.crash_dumps_found'), {
-          timeout: 15_000
-        })
-        .toHaveLength(1)
+      await restarted.app.evaluate(() => {
+        setTimeout(() => {
+          void Promise.reject(new Error('desktop-e2e-rejection token=redact-me'))
+        }, 0)
+      })
+      await expect.poll(rejections, { timeout: 15_000 }).toHaveLength(1)
     } finally {
       await restarted.cleanup()
     }
     expect(errors).toEqual([])
+    expect(rejections()).toHaveLength(1)
+    expect(rejections()[0]).toMatchObject({
+      error: {
+        message: 'desktop-e2e-rejection token=[REDACTED]',
+        handling: 'unhandled',
+        source_type: 'nodejs'
+      }
+    })
+    expect(JSON.stringify(events)).not.toContain('redact-me')
     expect(crashes()).toHaveLength(1)
     expect(crashes()[0]).toMatchObject({
       type: 'error',
@@ -492,7 +502,6 @@ test('Datadog reports a native crash on the next launch @macos', async () => {
   } finally {
     server.closeAllConnections()
     server.close()
-    await posthog.close()
     await rm(profileDir, { recursive: true, force: true })
   }
 })

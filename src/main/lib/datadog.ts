@@ -1,4 +1,9 @@
 import type * as Datadog from '@datadog/electron-sdk'
+import { scrubAll } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
+import {
+  ERROR_MESSAGE_MAX,
+  ERROR_STACK_MAX
+} from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 
 type BuildConfig = Pick<
   Datadog.InitConfiguration,
@@ -9,35 +14,46 @@ declare const __DESKTOP_DATADOG__: BuildConfig | null
 interface DesktopConfig {
   isPackaged: boolean
   production: boolean
-  installationId: string
   appVersion: string
+  telemetryEnabled: boolean
 }
 
 let consent: 'granted' | 'not-granted' = 'not-granted'
-let active: { sdk: typeof Datadog; installationId: string } | undefined
+let active: typeof Datadog | undefined
 
-export function setDatadogConsent(granted: boolean): void {
-  consent = granted ? 'granted' : 'not-granted'
+export function setDatadogConsent(granted: boolean, installationId: string | null): void {
+  const next = granted ? 'granted' : 'not-granted'
+  if (consent === next) return
+  consent = next
   if (!active) return
-  const { sdk, installationId } = active
-  sdk.setTrackingConsent(consent)
-  if (granted) sdk.setUserInfo({ id: installationId })
-  else sdk.clearUserInfo()
+  active.setTrackingConsent(consent)
+  if (!granted) active.clearUserInfo()
+  else if (installationId) setDatadogUser(installationId)
 }
 
-const keepNativeCrashes: Datadog.RumBeforeSend = (event) => {
+export function setDatadogUser(installationId: string): void {
+  if (consent === 'granted') active?.setUserInfo({ id: installationId })
+}
+
+const beforeSendRum: Datadog.RumBeforeSend = (event) => {
   if (event.execution_context) event.execution_context.name = event.execution_context.type
   if (event.view) {
     event.view.url = 'electron://desktop'
     event.view.name = 'Desktop'
     event.view.referrer = ''
   }
-  if (event.type === 'error' && event.error.is_crash) {
+  if (event.type !== 'error') return event.type === 'view' || event.type === 'execution_context'
+  if (event.error.is_crash) {
     const crashedRelease = event.context?.desktop_release
     if (typeof crashedRelease === 'string') event.version = crashedRelease
     return true
   }
-  return event.type === 'view' || event.type === 'execution_context'
+  const { error } = event
+  if (error.source_type !== 'nodejs' || error.handling !== 'unhandled') return false
+  if (error.type && scrubAll(error.type) !== error.type) return false
+  error.message = scrubAll(error.message).slice(0, ERROR_MESSAGE_MAX)
+  if (error.stack) error.stack = scrubAll(error.stack).slice(0, ERROR_STACK_MAX)
+  return true
 }
 
 function configuration({
@@ -63,26 +79,29 @@ function configuration({
 export async function initDatadog(desktop: DesktopConfig): Promise<void> {
   const config = configuration(desktop)
   if (!config) return
+  consent = desktop.telemetryEnabled ? 'granted' : 'not-granted'
   try {
     const sdk = await import('@datadog/electron-sdk')
+    const initialConsent = consent
     const initialized = await sdk.init({
       ...config,
-      trackingConsent: consent,
+      trackingConsent: initialConsent,
       allowedRendererHosts: [],
       traceSampleRate: 0,
       logsSampleRate: 0,
       telemetrySampleRate: 0,
-      beforeSendRum: keepNativeCrashes
+      beforeSendRum
     })
     if (!initialized) return
-    active = { sdk, installationId: desktop.installationId }
+    active = sdk
+    if (initialConsent !== consent) sdk.setTrackingConsent(consent)
+    if (consent !== 'granted') sdk.clearUserInfo()
     sdk.setGlobalContext({
       product_version: desktop.appVersion,
       desktop_release: config.version,
       telemetry_origin: 'desktop_main'
     })
-    setDatadogConsent(consent === 'granted')
   } catch {
-    console.warn('Could not initialize Datadog crash reporting')
+    console.warn('Could not initialize Datadog error reporting')
   }
 }

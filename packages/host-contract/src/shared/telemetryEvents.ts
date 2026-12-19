@@ -28,10 +28,8 @@ export const EVENTS = {
     PREFETCH: 'comfy.platform.agent_requirements_prefetch'
   },
   APP: {
-    CRASH_DUMPS_FOUND: 'comfy.platform.app.crash_dumps_found',
     FIRST_LAUNCH: 'comfy.platform.app.first_launch',
-    LANGUAGE_RESOLVED: 'comfy.platform.app.language_resolved',
-    UNCLEAN_EXIT: 'comfy.platform.app.unclean_exit'
+    LANGUAGE_RESOLVED: 'comfy.platform.app.language_resolved'
   },
   APP_UPDATE: {
     AVAILABLE: 'comfy.platform.app_update.available',

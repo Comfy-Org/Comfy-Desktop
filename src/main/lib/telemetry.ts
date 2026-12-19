@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { app } from 'electron'
 import { PostHog } from 'posthog-node'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { setDatadogConsent } from './datadog'
+import { setDatadogConsent, setDatadogUser } from './datadog'
 
 export type FeatureFlagValue = string | boolean
 
@@ -533,7 +533,7 @@ export function _test_resetVolumeGuards(): void {
 export function setConsentState(state: ConsentState): void {
   const previous = consentState
   consentState = state
-  setDatadogConsent(state === 'granted')
+  setDatadogConsent(state === 'granted', installationIdProperty)
   if (state !== 'granted') {
     void client?.flush().catch(() => {})
     if (state === 'denied') discardDeferredTelemetry()
@@ -825,6 +825,7 @@ export function bindAnonymousId(
   nextAnonymousDistinctId = null
   boundUserId = null
   installationIdProperty = installationId
+  setDatadogUser(installationId)
   defaultEventProperties = { ...defaultEventProperties, installation_id: installationId }
   if (consentState !== 'denied' && Object.keys(properties).length > 0) {
     pendingPersonSet = {

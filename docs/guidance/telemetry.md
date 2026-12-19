@@ -38,24 +38,23 @@ process exits, Electron reports the crash as `desktop_main`. Use `source`,
 Older builds can omit attribution. Keep missing and unknown origins separate
 when filtering by component.
 
-## Native crashes
+## Electron errors and native crashes
 
-With telemetry enabled, Desktop reports native crashes through the
-[Datadog Electron SDK](https://github.com/DataDog/electron-sdk#tracking-consent)
-on the next launch. Desktop counts the previous run's dumps first and keeps
-up to three for the SDK. The SDK processes them locally, checks consent at
-the time of the crash and sends structured errors. Raw dumps stay on disk
-until they are processed and deleted. A user who never reopens Desktop
-won't appear in this signal.
+The [Datadog Electron SDK](https://github.com/DataDog/electron-sdk#tracking-consent)
+starts Crashpad and captures unhandled main-process JavaScript errors.
+Desktop sets consent before opening windows. On the next launch the SDK
+processes native dumps locally, checks consent at the time of the crash and
+deletes processed files. A user who never reopens Desktop won't appear in
+this signal. Exits without a dump also won't produce a native crash report.
 
 In Datadog RUM, filter for `service:comfyui-desktop-2-main @error.is_crash:true`.
 Group by `@context.desktop_release` and OS. The SDK's `version` tag can identify
-the newer build that sent the report after an update. Keep the Electron
-SDK's sessions separate from the renderer's Browser RUM sessions.
+the newer build that sent the report after an update. Keep Electron sessions
+separate from the renderer's Browser RUM sessions.
 
-The existing `comfy.platform.app.crash_dumps_found` action can describe
-the same crashes. Don't add those counts together. An unclean exit alone
-doesn't establish that a native crash occurred.
+Older releases emitted `comfy.platform.app.crash_dumps_found` and
+`comfy.platform.app.unclean_exit` as actions. Keep those historical counts
+separate from the SDK's native crash errors.
 
 ## Add a new name
 

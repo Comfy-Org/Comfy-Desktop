@@ -21,7 +21,7 @@ const build = {
 const desktop = {
   isPackaged: true,
   production: true,
-  installationId: 'device',
+  telemetryEnabled: false,
   appVersion: '1.4.0'
 }
 
@@ -52,23 +52,34 @@ describe('Datadog Electron crash reporting', () => {
       })
     )
     expect(sdk.setUserInfo).not.toHaveBeenCalled()
-    setDatadogConsent(true)
+    setDatadogConsent(true, 'device')
     expect(sdk.setTrackingConsent).toHaveBeenLastCalledWith('granted')
     expect(sdk.setUserInfo).toHaveBeenCalledExactlyOnceWith({ id: 'device' })
-    setDatadogConsent(false)
+    setDatadogConsent(false, 'device')
     expect(sdk.setTrackingConsent).toHaveBeenLastCalledWith('not-granted')
-    expect(sdk.clearUserInfo).toHaveBeenCalled()
+    expect(sdk.clearUserInfo).toHaveBeenCalledTimes(2)
+  })
+
+  it('binds the device once it becomes available after SDK startup', async () => {
+    const { initDatadog, setDatadogConsent, setDatadogUser } = await import('./datadog')
+    await initDatadog({ ...desktop, telemetryEnabled: true })
+    expect(sdk.init.mock.calls[0]![0].trackingConsent).toBe('granted')
+    expect(sdk.setUserInfo).not.toHaveBeenCalled()
+    setDatadogUser('device')
+    expect(sdk.setUserInfo).toHaveBeenCalledExactlyOnceWith({ id: 'device' })
+    setDatadogConsent(false, 'device')
+    setDatadogUser('other')
+    expect(sdk.setUserInfo).toHaveBeenCalledTimes(1)
   })
 
   it('applies a withdrawal during initialization before attaching a device', async () => {
     const { initDatadog, setDatadogConsent } = await import('./datadog')
-    setDatadogConsent(true)
-    sdk.init.mockImplementationOnce(async (config) => {
-      expect(config.trackingConsent).toBe('granted')
-      setDatadogConsent(false)
+    sdk.init.mockImplementationOnce(async () => {
+      setDatadogConsent(false, 'device')
       return true
     })
-    await initDatadog(desktop)
+    await initDatadog({ ...desktop, telemetryEnabled: true })
+    expect(sdk.init.mock.calls[0]![0].trackingConsent).toBe('granted')
     expect(sdk.setTrackingConsent).toHaveBeenLastCalledWith('not-granted')
     expect(sdk.setUserInfo).not.toHaveBeenCalled()
   })
@@ -99,6 +110,24 @@ describe('Datadog Electron crash reporting', () => {
     expect(filter({ type: 'resource' } as RumEvent, { source: 'main' })).toBe(false)
   })
 
+  it('redacts unhandled Node errors and drops handled errors already sent by the app', async () => {
+    const { initDatadog } = await import('./datadog')
+    await initDatadog(desktop)
+    const filter = sdk.init.mock.calls[0]![0].beforeSendRum!
+    const error = {
+      handling: 'unhandled',
+      source_type: 'nodejs',
+      message: 'failed access_token=example',
+      stack: 'at /Users/example/app.js'
+    }
+    const event = { type: 'error', error } as RumEvent
+    expect(filter(event, { source: 'main' })).toBe(true)
+    expect(error.message).toBe('failed access_token=[REDACTED]')
+    expect(error.stack).toBe('at /Users/[REDACTED]/app.js')
+    error.handling = 'handled'
+    expect(filter(event, { source: 'main' })).toBe(false)
+  })
+
   it('sends nothing from development, staging, disabled builds or packaged E2E runs', async () => {
     const { initDatadog } = await import('./datadog')
     await initDatadog({ ...desktop, isPackaged: false })
@@ -116,7 +145,7 @@ describe('Datadog Electron crash reporting', () => {
     const { initDatadog, setDatadogConsent } = await import('./datadog')
     sdk.init.mockRejectedValueOnce(new Error('unavailable'))
     await expect(initDatadog(desktop)).resolves.toBeUndefined()
-    setDatadogConsent(true)
+    setDatadogConsent(true, 'device')
     expect(sdk.setTrackingConsent).not.toHaveBeenCalled()
   })
 })
