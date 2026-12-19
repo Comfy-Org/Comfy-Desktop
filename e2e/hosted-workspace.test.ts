@@ -738,18 +738,27 @@ test('deploy restores hosted Home through a hanging proxy @macos @windows', asyn
 })
 
 test('a slow first response still opens hosted Home @macos @windows', async () => {
+  let requested!: () => void
+  let release!: () => void
+  const requestSeen = new Promise<void>((resolve) => (requested = resolve))
+  const released = new Promise<void>((resolve) => (release = resolve))
   const server = await serve((_req, res) => {
-    setTimeout(() => {
+    requested()
+    void released.then(() => {
       res.setHeader('content-type', 'text/html')
       res.end('<main>Workspace</main><script>comfyDesktopHost.panelReady()</script>')
-    }, 4000)
+    })
   })
   const url = server.origin + '/'
   try {
     const { application, cleanup } = await launchHostedWorkspace(url)
     try {
+      await requestSeen
+      expect(await visiblePanel(application, url)).toContain('panel.html')
+      release()
       await expect.poll(() => visiblePanel(application, url), { timeout: 15000 }).toBe(url)
     } finally {
+      release()
       await cleanup()
     }
   } finally {
