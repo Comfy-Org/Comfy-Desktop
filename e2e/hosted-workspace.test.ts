@@ -179,6 +179,7 @@ test('the hosted workspace admits only its configured origin and reveals on read
       expect(await native.evaluate('typeof window.comfyDesktopHost')).toBe('undefined')
       expect(await page.evaluate('Object.keys(window.comfyDesktopHost).sort()')).toEqual([
         'builds',
+        'openBilling',
         'panelReady',
         'sessionToken',
         'version'
@@ -300,7 +301,13 @@ test('the hosted workspace admits only its configured origin and reveals on read
         { id, externalUrl }
       )
       const untrusted = new WebContentsPage(application, externalUrl)
-      for (const invocation of ['version()', 'builds.list()', 'panelReady()', 'sessionToken()']) {
+      for (const invocation of [
+        'version()',
+        'builds.list()',
+        'panelReady()',
+        'sessionToken()',
+        "openBilling('billing', 'ws1')"
+      ]) {
         expect(
           await untrusted.evaluate(
             'window.comfyDesktopHost.' +
