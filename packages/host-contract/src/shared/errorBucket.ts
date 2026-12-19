@@ -42,7 +42,8 @@ export function bucketError(input: unknown): ErrorBucket {
   const raw = [code, name, detail].filter(Boolean).join(' ')
   if (!raw) return 'unknown'
   const message = raw.toLowerCase()
-  if (message.includes('cancel')) return 'cancelled'
+  if (message.includes('cancel') || name === 'AbortError' || code === 'ABORT_ERR')
+    return 'cancelled'
   if (message.includes('timeout')) return 'timeout'
   if (
     message.includes('out of memory') ||
@@ -102,18 +103,19 @@ export function bucketError(input: unknown): ErrorBucket {
     /\b(?:econnrefused|econnreset|enotfound|eai_again|enetunreach|etimedout)\b/.test(message) ||
     /net::err_[a-z0-9_]+/.test(message) ||
     message.includes('network') ||
-    message.includes('fetch')
+    /\bfetch\b/.test(message)
   )
     return 'network'
-  if (message.includes('disk') || message.includes('space') || message.includes('enospc'))
+  if (message.includes('disk') || /\bspace\b/.test(message) || message.includes('enospc'))
     return 'disk'
   if (
     message.includes('permission') ||
-    message.includes('access') ||
+    (/\baccess\b/.test(message) && /\bdenied\b/.test(message)) ||
+    message.includes('err_access_denied') ||
     /\b(?:eacces|eperm|erofs)\b/.test(message)
   )
     return 'permissions'
-  if (message.includes('path') || /\b(?:enoent|enotdir|eisdir)\b/.test(message)) return 'path'
+  if (/\bpath\b/.test(message) || /\b(?:enoent|enotdir|eisdir)\b/.test(message)) return 'path'
   if (/\b[A-Z][A-Za-z0-9_.]*(?:Error|Exception)\b/.test(detail)) return 'python'
   return 'other'
 }
