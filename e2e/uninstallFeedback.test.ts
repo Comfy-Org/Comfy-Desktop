@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { expect, test } from '@playwright/test'
+import { scrubAll } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 
 async function submit(answer: string, response = "@{ status = 'Ok' }") {
   const script = await readFile('scripts/uninstallFeedback.ps1', 'utf8')
@@ -44,6 +45,19 @@ test('the uninstall sender posts just one survey answer with a fresh ID @windows
       $ip: '0.0.0.0'
     }
   })
+})
+
+test('the uninstall sender redacts pasted details like the in-app survey @windows', async () => {
+  const answer = [
+    'Failed at C:\\Users\\Anna Smith\\ComfyUI for anna@example.com',
+    JSON.stringify({ path: 'D:\\Users\\Bjorn\\models', password: 'two words' }),
+    'sk-abcdefghijklmnopqrst hf_abcdefghijklmnopqrst ghp_abcdefghijkl',
+    'Authorization: Bearer short',
+    'Bearer abcdefghijkl API_KEY=private',
+    'https://user:pass@example.org/log?token=secret'
+  ].join('\n')
+  const { properties } = JSON.parse((await submit(answer)).stdout)
+  expect(properties['$survey_response_139a4ea9-eb67-4934-a811-f817c9ed9bfa']).toBe(scrubAll(answer))
 })
 
 test('empty and oversized uninstall answers make no request @windows', async () => {
