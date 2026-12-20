@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 import type * as UninstallCleanup from './uninstallCleanup'
 import type { CleanupEntry, CleanupFs, DeletionGuard, EntryKind } from './uninstallCleanup'
+import type { Restart } from '../apps/quitRequest'
 
 type CleanupModule = typeof UninstallCleanup
 
@@ -2123,10 +2124,13 @@ describe('relaunching into the cleanup', () => {
     const { app } = await import('electron')
     const relaunch = vi.mocked(app.relaunch)
     relaunch.mockClear()
-    const quit = vi.fn((readyToExit: () => void) => readyToExit())
+    const quit = vi.fn<(restart: Restart) => void>()
     const suppressInstallOnQuit = vi.fn()
 
     c.relaunchIntoUninstallCleanup(instancesBox, { suppressInstallOnQuit, quit })
+    const restart = quit.mock.calls[0]?.[0]
+    expect(restart?.kind).toBe('uninstallCleanup')
+    restart?.run()
 
     expect(relaunch).toHaveBeenCalledTimes(1)
     const options = relaunch.mock.calls[0]?.[0]

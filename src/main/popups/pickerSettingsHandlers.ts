@@ -1,6 +1,7 @@
 import { app, ipcMain } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 import { PICKER_SETTINGS_CHANNELS as CH } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type { Restart } from '../apps/quitRequest'
 
 type InvokeHandler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
 function dispatchInvoke(
@@ -19,7 +20,7 @@ function dispatchInvoke(
 }
 
 export interface PickerSettingsIpcOptions {
-  quitForRelaunch: (readyToExit: () => void) => void
+  quitForRelaunch: (restart: Restart) => void
 }
 
 export function registerPickerSettingsIpc(options: PickerSettingsIpcOptions): void {
@@ -156,7 +157,7 @@ export function registerPickerSettingsIpc(options: PickerSettingsIpcOptions): vo
   )
 
   ipcMain.on(CH.relaunchApp, () => {
-    options.quitForRelaunch(() => app.relaunch())
+    options.quitForRelaunch({ kind: 'relaunch', run: () => app.relaunch() })
   })
 
   ipcMain.handle(CH.getLocaleMessages, (event) => dispatchInvoke('get-locale-messages', event))

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import type { QuitQuestion } from './appsQuitPrompt'
-import { createQuitRequest } from './quitRequest'
+import { createQuitRequest, type Restart } from './quitRequest'
 
 function questionAbout(running: readonly string[]): QuitQuestion {
   return {
@@ -46,7 +46,7 @@ describe('a request to quit Comfy', () => {
   it('quits without asking while no app is making something, getting ready to exit first', async () => {
     const { requestQuit, ask, steps } = setup([])
 
-    await requestQuit(() => steps.push('ready to exit'))
+    await requestQuit({ readyToExit: () => steps.push('ready to exit') })
 
     expect(ask).not.toHaveBeenCalled()
     expect(steps).toEqual(['ready to exit', 'quit'])
@@ -56,7 +56,7 @@ describe('a request to quit Comfy', () => {
     const { requestQuit, quit, steps, answer } = setup(['Remove Background'])
     const readyToExit = vi.fn()
 
-    const request = requestQuit(readyToExit)
+    const request = requestQuit({ readyToExit })
     await answer(false)
     await request
 
@@ -68,7 +68,7 @@ describe('a request to quit Comfy', () => {
   it('gets ready to exit only after the person picks Stop and quit', async () => {
     const { requestQuit, steps, answer } = setup(['Remove Background'])
 
-    const request = requestQuit(() => steps.push('ready to exit'))
+    const request = requestQuit({ readyToExit: () => steps.push('ready to exit') })
     await vi.waitFor(() => expect(steps).toEqual(['ask']))
     await answer(true)
     await request
@@ -94,8 +94,8 @@ describe('a request to quit Comfy', () => {
   it('gets every waiting request ready to exit once the person picks Stop and quit', async () => {
     const { requestQuit, steps, answer } = setup(['Remove Background'])
 
-    const first = requestQuit(() => steps.push('first ready'))
-    const second = requestQuit(() => steps.push('second ready'))
+    const first = requestQuit({ readyToExit: () => steps.push('first ready') })
+    const second = requestQuit({ readyToExit: () => steps.push('second ready') })
     await vi.waitFor(() => expect(steps).toEqual(['ask']))
     await answer(true)
     await Promise.all([first, second])
@@ -108,7 +108,7 @@ describe('a request to quit Comfy', () => {
     const secondReadyToExit = vi.fn()
 
     const first = requestQuit()
-    const second = requestQuit(secondReadyToExit)
+    const second = requestQuit({ readyToExit: secondReadyToExit })
     await answer(false)
     await Promise.all([first, second])
     const next = requestQuit()
@@ -167,7 +167,7 @@ describe('a request to quit Comfy', () => {
     const { world, requestQuit, quit, steps, answer } = setup(['Remove Background'])
     const readyToExit = vi.fn()
 
-    const request = requestQuit(readyToExit)
+    const request = requestQuit({ readyToExit })
     await vi.waitFor(() => expect(steps).toEqual(['ask']))
     world.running = ['Remove Background', 'Upscale']
     await answer(true)
@@ -195,8 +195,127 @@ describe('a request to quit Comfy', () => {
     const { requestQuit, quit } = setup([])
     vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    await requestQuit(() => {
-      throw new Error('relaunch failed')
+    await requestQuit({
+      readyToExit: () => {
+        throw new Error('relaunch failed')
+      }
+    })
+    expect(quit).not.toHaveBeenCalled()
+
+    await requestQuit()
+    expect(quit).toHaveBeenCalledOnce()
+  })
+})
+
+describe('a request to quit and start Comfy again', () => {
+  function restartAs(kind: Restart['kind'], steps: string[], label: string = kind): Restart {
+    return { kind, run: () => steps.push(`restart ${label}`) }
+  }
+
+  it('restarts without asking while no app is making something', async () => {
+    const { requestQuit, ask, steps } = setup([])
+
+    await requestQuit({ restart: restartAs('relaunch', steps) })
+
+    expect(ask).not.toHaveBeenCalled()
+    expect(steps).toEqual(['restart relaunch', 'quit'])
+  })
+
+  it.each([
+    ['uninstall cleanup first', ['uninstallCleanup', 'relaunch'] as const],
+    ['a plain relaunch first', ['relaunch', 'uninstallCleanup'] as const]
+  ])(
+    'restarts once, into uninstall cleanup, when it and a plain relaunch wait on the question (%s)',
+    async (_order, kinds) => {
+      const { requestQuit, steps, answer } = setup(['Remove Background'])
+
+      const requests = kinds.map((kind) => requestQuit({ restart: restartAs(kind, steps) }))
+      await vi.waitFor(() => expect(steps).toEqual(['ask']))
+      await answer(true)
+      await Promise.all(requests)
+
+      expect(steps).toEqual(['ask', 'restart uninstallCleanup', 'quit'])
+    }
+  )
+
+  it('restarts once when two plain relaunches wait on the question', async () => {
+    const { requestQuit, steps, answer } = setup(['Remove Background'])
+
+    const first = requestQuit({ restart: restartAs('relaunch', steps) })
+    const second = requestQuit({ restart: restartAs('relaunch', steps) })
+    await vi.waitFor(() => expect(steps).toEqual(['ask']))
+    await answer(true)
+    await Promise.all([first, second])
+
+    expect(steps).toEqual(['ask', 'restart relaunch', 'quit'])
+  })
+
+  it('restarts into the later uninstall cleanup when two wait on the question', async () => {
+    const { requestQuit, steps, answer } = setup(['Remove Background'])
+
+    const first = requestQuit({ restart: restartAs('uninstallCleanup', steps, 'keep models') })
+    const second = requestQuit({ restart: restartAs('uninstallCleanup', steps, 'delete models') })
+    await vi.waitFor(() => expect(steps).toEqual(['ask']))
+    await answer(true)
+    await Promise.all([first, second])
+
+    expect(steps).toEqual(['ask', 'restart delete models', 'quit'])
+  })
+
+  it('still gets an unrelated waiting request ready to exit, before the restart', async () => {
+    const { requestQuit, steps, answer } = setup(['Remove Background'])
+
+    const requests = [
+      requestQuit({ readyToExit: () => steps.push('ready to exit') }),
+      requestQuit({ restart: restartAs('uninstallCleanup', steps) }),
+      requestQuit({ restart: restartAs('relaunch', steps) })
+    ]
+    await vi.waitFor(() => expect(steps).toEqual(['ask']))
+    await answer(true)
+    await Promise.all(requests)
+
+    expect(steps).toEqual(['ask', 'ready to exit', 'restart uninstallCleanup', 'quit'])
+  })
+
+  it('merges a restart asked for while the renewed question is open', async () => {
+    const { world, requestQuit, steps, answer } = setup(['Remove Background'])
+
+    const first = requestQuit({ restart: restartAs('relaunch', steps) })
+    await vi.waitFor(() => expect(steps).toEqual(['ask']))
+    world.running = ['Remove Background', 'Upscale']
+    await answer(true)
+    await vi.waitFor(() => expect(steps).toEqual(['ask', 'ask']))
+    const second = requestQuit({ restart: restartAs('uninstallCleanup', steps) })
+    await answer(true)
+    await Promise.all([first, second])
+
+    expect(steps).toEqual(['ask', 'ask', 'restart uninstallCleanup', 'quit'])
+  })
+
+  it("restarts nothing when the person picks Don't quit, not even on the next plain quit", async () => {
+    const { requestQuit, steps, answer } = setup(['Remove Background'])
+
+    const first = requestQuit({ restart: restartAs('uninstallCleanup', steps) })
+    await answer(false)
+    await first
+    const next = requestQuit()
+    await answer(true)
+    await next
+
+    expect(steps).toEqual(['ask', 'ask', 'quit'])
+  })
+
+  it('keeps Comfy open when the restart fails, and quits on the next request', async () => {
+    const { requestQuit, quit } = setup([])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await requestQuit({
+      restart: {
+        kind: 'relaunch',
+        run: () => {
+          throw new Error('relaunch failed')
+        }
+      }
     })
     expect(quit).not.toHaveBeenCalled()
 

@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { IpcMainInvokeEvent } from 'electron'
 import { PICKER_SETTINGS_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type { Restart } from '../apps/quitRequest'
 
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
 
@@ -35,8 +36,10 @@ it('relaunches only once the quit goes ahead, so keeping Comfy open arms no rela
   onRelaunch?.()
 
   expect(quitForRelaunch).toHaveBeenCalledOnce()
+  const restart: Restart | undefined = quitForRelaunch.mock.calls[0]?.[0]
+  expect(restart?.kind).toBe('relaunch')
   expect(relaunch).not.toHaveBeenCalled()
-  quitForRelaunch.mock.calls[0]?.[0]()
+  restart?.run()
   expect(relaunch).toHaveBeenCalledOnce()
 })
 

@@ -16,6 +16,7 @@ import { readFileWithRetrySync, writeFileSafe } from './safe-file'
 import { TEMP_DIR_NAME } from './models'
 import { defaults as settingsDefaults } from '../settings'
 import { isSameOrInside, realPathOf, samePath } from './pathComparison'
+import type { Restart } from '../apps/quitRequest'
 
 export const UNINSTALL_CLEANUP_FLAG = '--uninstall-cleanup'
 export const DELETE_INSTANCES_FLAG = '--delete-instances'
@@ -1586,7 +1587,7 @@ export function cleanupRelaunchOptions(
 
 export interface CleanupRelaunchHooks {
   suppressInstallOnQuit: () => void
-  quit: (readyToExit: () => void) => void
+  quit: (restart: Restart) => void
 }
 
 export function relaunchIntoUninstallCleanup(
@@ -1598,8 +1599,11 @@ export function relaunchIntoUninstallCleanup(
     isPackaged: app.isPackaged,
     appImage: process.env.APPIMAGE || undefined
   })
-  hooks.quit(() => {
-    hooks.suppressInstallOnQuit()
-    app.relaunch(relaunch)
+  hooks.quit({
+    kind: 'uninstallCleanup',
+    run: () => {
+      hooks.suppressInstallOnQuit()
+      app.relaunch(relaunch)
+    }
   })
 }

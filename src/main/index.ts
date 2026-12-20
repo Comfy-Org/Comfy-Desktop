@@ -150,7 +150,7 @@ import {
 } from './apps/appsQuitPrompt'
 import type { QuitQuestion } from './apps/appsQuitPrompt'
 import { askBeforeQuit } from './apps/askBeforeQuit'
-import { createQuitRequest } from './apps/quitRequest'
+import { createQuitRequest, type QuitExit } from './apps/quitRequest'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
@@ -329,8 +329,8 @@ const requestQuit = createQuitRequest({
   quit: tearDownAndQuit
 })
 
-function quitApp(readyToExit?: () => void): Promise<void> {
-  return requestQuit(readyToExit)
+function quitApp(exit?: QuitExit): Promise<void> {
+  return requestQuit(exit)
 }
 
 function tearDownAndQuit(): void {
@@ -1418,7 +1418,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       removeAppDataAndQuit: (options) =>
         relaunchIntoUninstallCleanup(options, {
           suppressInstallOnQuit: updater.suppressInstallOnQuit,
-          quit: (readyToExit) => void quitApp(readyToExit)
+          quit: (restart) => void quitApp({ restart })
         }),
       setActivePanel,
       triggerOpenFeedback,
@@ -1780,7 +1780,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       }
     })
     registerPickerSettingsIpc({
-      quitForRelaunch: (readyToExit) => void quitApp(readyToExit)
+      quitForRelaunch: (restart) => void quitApp({ restart })
     })
     initializeShellPreview()
     registerDownloadHandlers()

@@ -7,11 +7,28 @@ export interface QuitRequestSources {
   quit: () => void
 }
 
-export type RequestQuit = (readyToExit?: () => void) => Promise<void>
+export interface Restart {
+  kind: 'relaunch' | 'uninstallCleanup'
+  run: () => void
+}
+
+export interface QuitExit {
+  readyToExit?: () => void
+  restart?: Restart
+}
+
+export type RequestQuit = (exit?: QuitExit) => Promise<void>
+
+function mergeRestarts(waiting: Restart | null, next: Restart | undefined): Restart | null {
+  if (!next) return waiting
+  if (waiting?.kind === 'uninstallCleanup' && next.kind === 'relaunch') return waiting
+  return next
+}
 
 export function createQuitRequest(sources: QuitRequestSources): RequestQuit {
   let pending: Promise<void> | null = null
   let readySteps: (() => void)[] = []
+  let restart: Restart | null = null
 
   async function confirmAndQuit(): Promise<void> {
     const agreedToStop = new Set<unknown>()
@@ -25,6 +42,7 @@ export function createQuitRequest(sources: QuitRequestSources): RequestQuit {
     }
     try {
       for (const readyToExit of readySteps) readyToExit()
+      restart?.run()
     } catch (err) {
       console.error('Quit stopped: could not get ready to exit', err)
       return
@@ -32,12 +50,14 @@ export function createQuitRequest(sources: QuitRequestSources): RequestQuit {
     sources.quit()
   }
 
-  return (readyToExit) => {
-    if (readyToExit) readySteps.push(readyToExit)
+  return (exit) => {
+    if (exit?.readyToExit) readySteps.push(exit.readyToExit)
+    restart = mergeRestarts(restart, exit?.restart)
     if (pending) return pending
     pending = confirmAndQuit().finally(() => {
       pending = null
       readySteps = []
+      restart = null
     })
     return pending
   }
