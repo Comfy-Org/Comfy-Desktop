@@ -75,7 +75,10 @@ it('asks Comfy first, searches approved names and verifies the answer before pro
   expect(requests).toEqual([
     { path: '/v1/models/local', body: { filenames: [filename] } },
     hashRequest,
-    { path: '/v1/models/local', body: { filenames: [filename], searchOnline: true } },
+    {
+      path: '/v1/models/local',
+      body: { filenames: [filename], searchOnline: true, trackFollowers: true }
+    },
     { path: '/v1/workflows/searches', body: { names: [name] } },
     hashRequest
   ])
@@ -150,20 +153,69 @@ it('never polls an unapproved name or a node search', async () => {
   expect(requests).toHaveLength(1)
 })
 
+it.each([
+  { searchId: 'legacy' },
+  { searchId: 'disabled', trackFollowers: false },
+  { trackFollowers: true }
+])('polls by name and stops locally without confirmed tracking and an ID (%j)', async (reply) => {
+  const { jobs, controller, requests } = await session(
+    { ...empty, searches: [name], ...reply },
+    () => {
+      controller.abort()
+      return Response.json({ names: [{ ...name, state: 'searching' }] })
+    }
+  )
+  await expect(jobs.search([filename], controller.signal)).rejects.toThrow()
+  expect(requests).toHaveLength(2)
+  expect(requests[1]).toEqual({ path: '/v1/workflows/searches', body: { names: [name] } })
+})
+
+it('keeps separate search IDs when two lookups wait for the same model', async () => {
+  const skip = new AbortController()
+  const tracked = { ...empty, searches: [name], trackFollowers: true }
+  const { jobs, controller, requests } = await session(
+    { ...tracked, searchId: 'first' },
+    async () => {
+      await expect(jobs.search([filename], skip.signal)).rejects.toThrow()
+      return Response.json({ names: [{ ...name, state: 'added' }] })
+    },
+    { ...tracked, searchId: 'second' },
+    () => {
+      skip.abort()
+      return Response.json({ names: [{ ...name, state: 'searching' }] })
+    },
+    { cancelled: [] }
+  )
+  await jobs.search([filename], controller.signal)
+  expect(requests.slice(1)).toEqual([
+    { path: '/v1/workflows/searches', body: { names: [name], searchId: 'first' } },
+    {
+      path: '/v1/models/local',
+      body: { filenames: [filename], searchOnline: true, trackFollowers: true }
+    },
+    { path: '/v1/workflows/searches', body: { names: [name], searchId: 'second' } },
+    { path: '/v1/workflows/searches/cancel', body: { kind: 'model', searchId: 'second' } }
+  ])
+})
+
 it.each(['skip', 'cancel'])('stops only the active search on %s', async (action) => {
   const skip = new AbortController()
   const { jobs, requests, controller } = await session(
-    { ...empty, searches: [name], searchId: 'started-here' },
+    { ...empty, searches: [name], searchId: 'started-here', trackFollowers: true },
     () => {
       if (action === 'skip') skip.abort()
       else controller.abort()
       return Response.json({ names: [{ ...name, state: 'searching' }] })
     },
-    { cancelled: [filename] }
+    { cancelled: [] }
   )
   await expect(jobs.search([filename], skip.signal)).rejects.toThrow()
   if (action === 'cancel') await expect(jobs.matchNames([file])).rejects.toThrow()
   expect(requests).toHaveLength(3)
+  expect(requests[1]).toEqual({
+    path: '/v1/workflows/searches',
+    body: { names: [name], searchId: 'started-here' }
+  })
   expect(requests.at(-1)).toEqual({
     path: '/v1/workflows/searches/cancel',
     body: { kind: 'model', searchId: 'started-here' }
@@ -172,7 +224,7 @@ it.each(['skip', 'cancel'])('stops only the active search on %s', async (action)
 
 it('does not send a search cancellation from another workspace', async () => {
   const { jobs, requests, controller, access } = await session(
-    { ...empty, searches: [name], searchId: 'started-here' },
+    { ...empty, searches: [name], searchId: 'started-here', trackFollowers: true },
     () => {
       const claims = JSON.stringify({ sub: 'user', workspace_id: 'other' })
       access.mockResolvedValue(`header.${Buffer.from(claims).toString('base64url')}.signature`)
