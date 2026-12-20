@@ -8,9 +8,17 @@ export interface AppsQuitState {
   downloading: boolean
 }
 
+export interface QuitQuestion {
+  title: string
+  message: string
+  note?: string
+  confirmLabel: string
+  cancelLabel: string
+}
+
 export const QUIT_BUTTON = 0
 
-export function appsQuitPrompt(state: AppsQuitState, t: Translate): MessageBoxSyncOptions | null {
+export function appsQuitQuestion(state: AppsQuitState, t: Translate): QuitQuestion | null {
   if (state.running === 0) return null
   const runs =
     state.running > 1
@@ -19,24 +27,31 @@ export function appsQuitPrompt(state: AppsQuitState, t: Translate): MessageBoxSy
         ? t('appsQuit.detailOne', { app: state.onlyTitle })
         : t('quitWhileMaking.detailUnnamed')
   return {
-    type: 'warning',
-    buttons: [t('quitWhileMaking.stopAndQuit'), t('quitWhileMaking.dontQuit')],
-    noLink: true,
-    defaultId: 1,
-    cancelId: 1,
-    message: t('quitWhileMaking.message'),
-    detail: state.downloading ? `${runs}\n\n${t('templateQuit.message')}` : runs
+    title: t('quitWhileMaking.message'),
+    message: runs,
+    ...(state.downloading ? { note: t('templateQuit.message') } : {}),
+    confirmLabel: t('quitWhileMaking.stopAndQuit'),
+    cancelLabel: t('quitWhileMaking.dontQuit')
   }
 }
 
-export function templateDownloadQuitPrompt(t: Translate): MessageBoxSyncOptions {
+export function templateDownloadQuitQuestion(t: Translate): QuitQuestion {
+  return {
+    title: t('templateQuit.title'),
+    message: t('templateQuit.message'),
+    confirmLabel: t('templateQuit.quit'),
+    cancelLabel: t('templateQuit.cancel')
+  }
+}
+
+export function nativeQuitPrompt(question: QuitQuestion): MessageBoxSyncOptions {
   return {
     type: 'warning',
-    buttons: [t('templateQuit.quit'), t('templateQuit.cancel')],
+    buttons: [question.confirmLabel, question.cancelLabel],
     noLink: true,
     defaultId: 1,
     cancelId: 1,
-    message: t('templateQuit.title'),
-    detail: t('templateQuit.message')
+    message: question.title,
+    detail: question.note ? `${question.message}\n\n${question.note}` : question.message
   }
 }

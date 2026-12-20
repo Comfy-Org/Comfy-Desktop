@@ -134,7 +134,14 @@ import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
 import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
-import { appsQuitPrompt, QUIT_BUTTON, templateDownloadQuitPrompt } from './apps/appsQuitPrompt'
+import {
+  appsQuitQuestion,
+  nativeQuitPrompt,
+  QUIT_BUTTON,
+  templateDownloadQuitQuestion
+} from './apps/appsQuitPrompt'
+import type { QuitQuestion } from './apps/appsQuitPrompt'
+import { askBeforeQuit } from './apps/askBeforeQuit'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
@@ -280,14 +287,14 @@ function updateTrayMenu(): void {
       }
     },
     { type: 'separator' },
-    { label: i18n.t('tray.quit'), click: () => quitApp() }
+    { label: i18n.t('tray.quit'), click: () => void quitApp() }
   ])
   tray.setContextMenu(contextMenu)
 }
 
-function confirmQuitStopsAppRuns(): boolean {
+function questionAboutAppRuns(): QuitQuestion | null {
   const [only] = Array.from(comfyWindows.keys()).flatMap((windowKey) => runningApps(windowKey))
-  const prompt = appsQuitPrompt(
+  return appsQuitQuestion(
     {
       running: runningAppCount(),
       onlyTitle: only?.title ?? null,
@@ -295,11 +302,16 @@ function confirmQuitStopsAppRuns(): boolean {
     },
     i18n.t
   )
-  return prompt === null || dialog.showMessageBoxSync(prompt) === QUIT_BUTTON
 }
 
-function quitApp(): void {
-  if (!confirmQuitStopsAppRuns()) return
+function confirmQuitStopsAppRuns(): boolean {
+  const question = questionAboutAppRuns()
+  return question === null || dialog.showMessageBoxSync(nativeQuitPrompt(question)) === QUIT_BUTTON
+}
+
+async function quitApp(): Promise<void> {
+  const question = questionAboutAppRuns()
+  if (question !== null && !(await askBeforeQuit(question))) return
   setQuitReason('user-quit')
   ipc.cancelAll()
   for (const [, entry] of comfyWindows) {
@@ -1379,12 +1391,12 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       openChooserHostWindow,
       returnToDashboard,
       confirmAndCloseAllHostWindows: (parentWindow) =>
-        confirmAndCloseAllHostWindows(parentWindow, quitApp),
+        confirmAndCloseAllHostWindows(parentWindow, () => void quitApp()),
       confirmAndCloseHostWindow,
       removeAppDataAndQuit: (options) =>
         relaunchIntoUninstallCleanup(options, {
           suppressInstallOnQuit: updater.suppressInstallOnQuit,
-          quit: quitApp
+          quit: () => void quitApp()
         }),
       setActivePanel,
       triggerOpenFeedback,
@@ -1745,7 +1757,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         })
       }
     })
-    registerPickerSettingsIpc({ quitForRelaunch: quitApp })
+    registerPickerSettingsIpc({ quitForRelaunch: () => void quitApp() })
     initializeShellPreview()
     registerDownloadHandlers()
     registerLocalMcpHandlers()
@@ -1874,7 +1886,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       return
     }
     if (!isQuitInProgress() && !asksAboutRuns && hasActiveTemplateDownloads()) {
-      const choice = dialog.showMessageBoxSync(templateDownloadQuitPrompt(i18n.t))
+      const choice = dialog.showMessageBoxSync(
+        nativeQuitPrompt(templateDownloadQuitQuestion(i18n.t))
+      )
       if (choice !== QUIT_BUTTON) {
         event.preventDefault()
         return
