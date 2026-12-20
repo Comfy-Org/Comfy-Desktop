@@ -151,11 +151,43 @@ describe('system modal when its page cannot show the dialog', () => {
         message: 'Close window',
         detail: 'This stops the running build.',
         buttons: ['Close window', 'Cancel'],
+        defaultId: 1,
         cancelId: 1
       })
     )
     expect(view.isOpen).toBe(false)
     expect(view.showTimer).toBeNull()
+  })
+
+  it('defaults the native dialog to the button that keeps things as they are, also with a third choice', async () => {
+    showMessageBox.mockResolvedValue({ response: 2, checkboxChecked: false })
+    const parent = makeParent()
+    const answer = openSystemModalAsync({
+      parent,
+      spec: {
+        title: 'Update ready',
+        message: 'Restart to finish the update.',
+        confirmLabel: 'Restart now',
+        secondaryLabel: 'Restart later',
+        cancelLabel: 'Keep working',
+        confirmStyle: 'primary',
+        theme: { bg: '#000000', text: '#ffffff' }
+      }
+    })
+    const view = latestView()
+    sendFromModalPage(view, 'comfy-systemmodal:ready')
+
+    sendFromModalPage(view, 'comfy-systemmodal:render-failed')
+
+    await expect(answer).resolves.toBe(false)
+    expect(showMessageBox).toHaveBeenCalledWith(
+      parent,
+      expect.objectContaining({
+        buttons: ['Restart now', 'Restart later', 'Keep working'],
+        defaultId: 2,
+        cancelId: 2
+      })
+    )
   })
 
   it('keeps the window open when Cancel is chosen in the native dialog', async () => {
