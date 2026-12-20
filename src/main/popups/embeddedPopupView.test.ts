@@ -256,6 +256,26 @@ describe('EmbeddedPopupView', () => {
     }
   })
 
+  it('ignores a load failure that comes after its page said it is ready', async () => {
+    vi.stubEnv('ELECTRON_RENDERER_URL', '')
+    loadFailure.error = new Error('ERR_ABORTED')
+    try {
+      const onLoadFailed = vi.fn()
+      const { view } = makePopup({ onLoadFailed })
+      view.rendererReady = true
+      await vi.waitFor(() =>
+        expect((view.popup.webContents as unknown as FakeWebContents).loadFileCalls).toHaveLength(1)
+      )
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(view.loadFailed).toBe(false)
+      expect(onLoadFailed).not.toHaveBeenCalled()
+    } finally {
+      loadFailure.error = null
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('does not mark the view when its page loads', async () => {
     vi.stubEnv('ELECTRON_RENDERER_URL', '')
     try {

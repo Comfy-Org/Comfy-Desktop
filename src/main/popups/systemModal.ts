@@ -249,6 +249,7 @@ export function registerSystemModalIpc(): void {
     const entry = systemModalsByWebContents.get(event.sender.id)
     if (!entry) return
     entry.view.rendererReady = true
+    entry.view.loadFailed = false
     if (entry.pendingSpec) {
       const { spec, callback } = entry.pendingSpec
       entry.pendingSpec = null

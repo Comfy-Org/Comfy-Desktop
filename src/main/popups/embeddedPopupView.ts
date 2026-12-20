@@ -75,6 +75,7 @@ export class EmbeddedPopupView {
         ? loadShellRenderer(popup.webContents, htmlName)
         : popup.webContents.loadFile(path.join(__dirname, `../renderer/${htmlName}.html`))
     void loadPromise.catch(() => {
+      if (this.rendererReady) return
       this.loadFailed = true
       opts.onLoadFailed?.()
     })

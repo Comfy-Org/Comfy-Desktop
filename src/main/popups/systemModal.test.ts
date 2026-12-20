@@ -234,6 +234,19 @@ describe('system modal when its page cannot show the dialog', () => {
     expect(showMessageBox).toHaveBeenCalledOnce()
   })
 
+  it('uses the in-app dialog again when the page loads after a failed first load', () => {
+    const parent = makeParent()
+    ensureSystemModal(parent)
+    const view = latestView()
+    view.failLoad()
+    sendFromModalPage(view, 'comfy-systemmodal:ready')
+
+    void askToCloseWindow(parent)
+
+    expect(view.sent.map((message) => message.channel)).toEqual(['comfy-systemmodal:set-modal'])
+    expect(showMessageBox).not.toHaveBeenCalled()
+  })
+
   it('shows the in-app dialog without a native one when the page renders it', async () => {
     const parent = makeParent()
     void askToCloseWindow(parent)
