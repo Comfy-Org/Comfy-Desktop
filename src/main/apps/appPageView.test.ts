@@ -148,7 +148,7 @@ import {
   onReportedRunsChanged,
   reportedRunPages,
   runningAppCount,
-  runningAppPages,
+  runningAppRuns,
   runningApps,
   sendAppOutputAction,
   titleBarApps,
@@ -415,6 +415,24 @@ describe('opening an app', () => {
 
     finishLoading(UPSCALE_URL)
     expect(hostedPage().visible).toBe(true)
+  })
+
+  it('names a different app in the same page as a different run', async () => {
+    await openCutout()
+    finishLoading()
+    const page = hostedPage().webContents as unknown as WebContents
+    noteAppPageRunning(page, true)
+    const cutoutRuns = runningAppRuns()
+    noteAppPageRunning(page, false)
+
+    await showAppPage(panelContents(), UPSCALE, PLACEMENT)
+    finishLoading(UPSCALE_URL)
+    noteAppPageRunning(page, true)
+
+    expect(created).toHaveLength(1)
+    expect(cutoutRuns).toHaveLength(1)
+    expect(runningAppRuns()).toHaveLength(1)
+    expect(runningAppRuns()).not.toEqual(cutoutRuns)
   })
 
   it('scales the placement by the panel zoom and keeps it inside the panel', async () => {
@@ -728,13 +746,14 @@ describe('a draft app', () => {
     })
   })
 
-  it('lists each running app page, in every window', async () => {
+  it('lists each running app, in every window', async () => {
     const otherPage = await openDraftInAnotherWindow()
-    expect(runningAppPages()).toEqual([])
+    expect(runningAppRuns()).toEqual([])
 
     noteAppPageRunning(otherPage.webContents as unknown as WebContents, true)
+    noteAppPageRunning(draftPage(), true)
 
-    expect(runningAppPages()).toEqual([otherPage.webContents])
+    expect(new Set(runningAppRuns()).size).toBe(2)
   })
 
   it('says nothing about a switch while the draft is not running', async () => {

@@ -135,7 +135,7 @@ import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
 import {
   runningAppCount,
-  runningAppPages,
+  runningAppRuns,
   runningApps,
   tellPanelsTheListChanged
 } from './apps/appPageView'
@@ -318,8 +318,8 @@ function confirmQuitStopsAppRuns(): boolean {
 const TEMPLATE_DOWNLOADS = Symbol('template downloads')
 
 function workQuitStops(): unknown[] {
-  const pages: unknown[] = runningAppPages()
-  return hasActiveTemplateDownloads() ? [...pages, TEMPLATE_DOWNLOADS] : pages
+  const runs: unknown[] = runningAppRuns()
+  return hasActiveTemplateDownloads() ? [...runs, TEMPLATE_DOWNLOADS] : runs
 }
 
 const requestQuit = createQuitRequest({
