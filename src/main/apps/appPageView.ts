@@ -988,7 +988,13 @@ export function appRuns(panel: WebContents): AppRun[] {
 }
 
 export function runningAppCount(): number {
-  return everyPage().filter((page) => page.running && page.appId !== null).length
+  return runningAppPages().length
+}
+
+export function runningAppPages(): WebContents[] {
+  return everyPage()
+    .filter((page) => page.running && page.appId !== null)
+    .map((page) => page.view.webContents)
 }
 
 function isStillLoaded(hosted: HostedPage, page: LoadedAppPage): boolean {

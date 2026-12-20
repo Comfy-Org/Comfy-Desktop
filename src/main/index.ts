@@ -133,7 +133,12 @@ import { initExperiments } from './lib/experiments'
 import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
-import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
+import {
+  runningAppCount,
+  runningAppPages,
+  runningApps,
+  tellPanelsTheListChanged
+} from './apps/appPageView'
 import {
   appsQuitQuestion,
   nativeQuitPrompt,
@@ -312,6 +317,7 @@ function confirmQuitStopsAppRuns(): boolean {
 
 const requestQuit = createQuitRequest({
   question: questionAboutAppRuns,
+  running: runningAppPages,
   ask: askBeforeQuit,
   quit: tearDownAndQuit
 })

@@ -148,6 +148,7 @@ import {
   onReportedRunsChanged,
   reportedRunPages,
   runningAppCount,
+  runningAppPages,
   runningApps,
   sendAppOutputAction,
   titleBarApps,
@@ -725,6 +726,15 @@ describe('a draft app', () => {
       appTitle: 'Depth Swap',
       closesDraft: true
     })
+  })
+
+  it('lists each running app page, in every window', async () => {
+    const otherPage = await openDraftInAnotherWindow()
+    expect(runningAppPages()).toEqual([])
+
+    noteAppPageRunning(otherPage.webContents as unknown as WebContents, true)
+
+    expect(runningAppPages()).toEqual([otherPage.webContents])
   })
 
   it('says nothing about a switch while the draft is not running', async () => {

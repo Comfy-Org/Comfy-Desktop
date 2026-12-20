@@ -2,27 +2,26 @@ import type { QuitQuestion } from './appsQuitPrompt'
 
 export interface QuitRequestSources {
   question: () => QuitQuestion | null
+  running: () => readonly unknown[]
   ask: (question: QuitQuestion) => Promise<boolean>
   quit: () => void
 }
 
 export type RequestQuit = (readyToExit?: () => void) => Promise<void>
 
-function sameQuestion(a: QuitQuestion, b: QuitQuestion): boolean {
-  return a.title === b.title && a.message === b.message && a.note === b.note
-}
-
 export function createQuitRequest(sources: QuitRequestSources): RequestQuit {
   let pending: Promise<void> | null = null
   let readySteps: (() => void)[] = []
 
   async function confirmAndQuit(): Promise<void> {
+    const agreedToStop = new Set<unknown>()
     let question = sources.question()
     while (question !== null) {
+      const named = sources.running()
       if (!(await sources.ask(question))) return
-      const now = sources.question()
-      if (now === null || sameQuestion(now, question)) break
-      question = now
+      for (const run of named) agreedToStop.add(run)
+      if (sources.running().every((run) => agreedToStop.has(run))) break
+      question = sources.question()
     }
     try {
       for (const readyToExit of readySteps) readyToExit()
