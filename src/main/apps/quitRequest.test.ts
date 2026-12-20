@@ -62,6 +62,7 @@ describe('a request to quit Comfy', () => {
     const { requestQuit, steps, answer } = setup([QUESTION])
 
     const request = requestQuit(() => steps.push('ready to exit'))
+    await vi.waitFor(() => expect(steps).toEqual(['ask']))
     await answer(true)
     await request
 
@@ -87,6 +88,7 @@ describe('a request to quit Comfy', () => {
 
     const first = requestQuit(() => steps.push('first ready'))
     const second = requestQuit(() => steps.push('second ready'))
+    await vi.waitFor(() => expect(steps).toEqual(['ask']))
     await answer(true)
     await Promise.all([first, second])
 
