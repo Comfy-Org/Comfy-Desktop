@@ -204,3 +204,74 @@ describe('a request to quit Comfy', () => {
     expect(quit).toHaveBeenCalledOnce()
   })
 })
+
+describe('a quit that starts outside the request, like the macOS app menu Quit', () => {
+  it('gets every waiting request ready to exit at once, while the question is still open', async () => {
+    const { requestQuit, steps } = setup(['Remove Background'])
+
+    void requestQuit(() => steps.push('first ready'))
+    void requestQuit(() => steps.push('second ready'))
+    await vi.waitFor(() => expect(steps).toEqual(['ask']))
+
+    expect(requestQuit.runWaitingReadySteps()).toBe(true)
+    expect(steps).toEqual(['ask', 'first ready', 'second ready'])
+  })
+
+  it.each([
+    ['Stop and quit', true],
+    ["Don't quit", false]
+  ])(
+    'neither quits nor gets ready again when the open question is then answered %s',
+    async (_answer, agrees) => {
+      const { requestQuit, ask, quit, answer } = setup(['Remove Background'])
+      const readyToExit = vi.fn()
+
+      const request = requestQuit(readyToExit)
+      await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce())
+      requestQuit.runWaitingReadySteps()
+      await answer(agrees)
+      await request
+
+      expect(readyToExit).toHaveBeenCalledOnce()
+      expect(quit).not.toHaveBeenCalled()
+    }
+  )
+
+  it('runs nothing and lets the quit go on when no request is waiting', () => {
+    const { requestQuit, ask, quit } = setup(['Remove Background'])
+
+    expect(requestQuit.runWaitingReadySteps()).toBe(true)
+    expect(ask).not.toHaveBeenCalled()
+    expect(quit).not.toHaveBeenCalled()
+  })
+
+  it('reports a step that fails, and the open question can still quit', async () => {
+    const { requestQuit, ask, quit, answer } = setup(['Remove Background'])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const request = requestQuit(() => {
+      throw new Error('relaunch failed')
+    })
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce())
+    expect(requestQuit.runWaitingReadySteps()).toBe(false)
+    await answer(true)
+    await request
+
+    expect(quit).toHaveBeenCalledOnce()
+  })
+
+  it('asks and quits as usual on a later request', async () => {
+    const { requestQuit, ask, quit, answer } = setup(['Remove Background'])
+
+    const first = requestQuit(vi.fn())
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledOnce())
+    requestQuit.runWaitingReadySteps()
+    await answer(false)
+    await first
+    const second = requestQuit()
+    await answer(true)
+    await second
+
+    expect(quit).toHaveBeenCalledOnce()
+  })
+})

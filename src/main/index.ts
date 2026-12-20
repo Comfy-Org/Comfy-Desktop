@@ -150,6 +150,7 @@ import {
 } from './apps/appsQuitPrompt'
 import type { QuitQuestion } from './apps/appsQuitPrompt'
 import { askBeforeQuit } from './apps/askBeforeQuit'
+import { createNativeQuitConfirm } from './apps/nativeQuitConfirm'
 import { createQuitRequest } from './apps/quitRequest'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
@@ -1903,22 +1904,16 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     })
   })
 
-  app.on('before-quit', (event) => {
-    const asksAboutRuns = !isQuitInProgress() && runningAppCount() > 0
-    if (asksAboutRuns && !confirmQuitStopsAppRuns()) {
-      event.preventDefault()
-      return
-    }
-    if (!isQuitInProgress() && !asksAboutRuns && hasActiveTemplateDownloads()) {
-      const choice = dialog.showMessageBoxSync(
-        nativeQuitPrompt(templateDownloadQuitQuestion(i18n.t))
-      )
-      if (choice !== QUIT_BUTTON) {
-        event.preventDefault()
-        return
-      }
-    }
-    if (!isQuitInProgress()) {
+  const confirmNativeQuit = createNativeQuitConfirm({
+    quitInProgress: isQuitInProgress,
+    runningAppCount,
+    confirmStopsAppRuns: confirmQuitStopsAppRuns,
+    downloadingTemplates: hasActiveTemplateDownloads,
+    confirmStopsTemplateDownloads: () =>
+      dialog.showMessageBoxSync(nativeQuitPrompt(templateDownloadQuitQuestion(i18n.t))) ===
+      QUIT_BUTTON,
+    getReadyToExit: requestQuit.runWaitingReadySteps,
+    tearDown: () => {
       setQuitReason('user-quit')
       ipc.cancelAll()
       for (const [, entry] of comfyWindows) {
@@ -1932,6 +1927,10 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         tray = null
       }
     }
+  })
+
+  app.on('before-quit', (event) => {
+    if (!confirmNativeQuit(event)) return
     if (postponeQuitWhileDestroyedWindowsHaveLiveWebContents(event)) return
     updater.recordProcessExit()
     if (_stopPeriodicReleaseChecks) {
