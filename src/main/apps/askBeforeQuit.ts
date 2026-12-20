@@ -28,7 +28,8 @@ async function ask(question: QuitQuestion): Promise<boolean> {
 }
 
 export function askBeforeQuit(question: QuitQuestion): Promise<boolean> {
-  pendingAnswer ??= ask(question).finally(() => {
+  if (pendingAnswer) return Promise.resolve(false)
+  pendingAnswer = ask(question).finally(() => {
     pendingAnswer = null
   })
   return pendingAnswer
