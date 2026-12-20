@@ -87,23 +87,31 @@ async function pruneDiskGraphs(dir: string): Promise<void> {
       Boolean(entry)
     )
     if (valid.length <= DISK_GRAPH_CACHE_LIMIT) return
-    valid.sort((a, b) => b.mtimeMs - a.mtimeMs)
-    const cutoffMtime = valid[DISK_GRAPH_CACHE_LIMIT - 1]?.mtimeMs ?? 0
-    const stale = valid.slice(DISK_GRAPH_CACHE_LIMIT)
-    await Promise.all(
-      stale.map(async ({ fullPath, mtimeMs }) => {
-        if (activeWriteTargets.has(fullPath)) return
-        try {
-          const current = await fs.promises.stat(fullPath)
-          if (current.mtimeMs > mtimeMs && current.mtimeMs >= cutoffMtime) return
-        } catch {
-          writtenDiskPaths.delete(fullPath)
-          return
-        }
+    valid.sort((a, b) => a.mtimeMs - b.mtimeMs)
+    let excess = valid.length - DISK_GRAPH_CACHE_LIMIT
+    const cutoffMtime = valid[excess]?.mtimeMs ?? 0
+    for (const { fullPath, mtimeMs } of valid) {
+      if (excess <= 0) break
+      if (activeWriteTargets.has(fullPath)) continue
+      try {
+        const current = await fs.promises.stat(fullPath)
+        if (current.mtimeMs > mtimeMs && current.mtimeMs >= cutoffMtime) continue
+      } catch (err) {
         writtenDiskPaths.delete(fullPath)
-        await fs.promises.unlink(fullPath).catch(() => {})
-      })
-    )
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') excess--
+        continue
+      }
+      try {
+        await fs.promises.unlink(fullPath)
+        writtenDiskPaths.delete(fullPath)
+        excess--
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+          writtenDiskPaths.delete(fullPath)
+          excess--
+        }
+      }
+    }
   } catch {}
 }
 

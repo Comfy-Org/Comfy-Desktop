@@ -176,4 +176,47 @@ describe('editorGraph bounded on-disk LRU cache', () => {
     netState.fetch.mockRejectedValue(new Error('should-not-refetch'))
     expect(await fetchEditorGraph(raceUrl)).toEqual(makeGraph(202))
   })
+
+  it('continues pruning past skipped or un-unlinkable oldest entries so disk stays within DISK_GRAPH_CACHE_LIMIT (P2-2)', async () => {
+    const fileFor = (i: number) => {
+      const url = `https://comfy.org/api/v1/catalog/media/wf-prune-${i}/ver-1`
+      return {
+        url,
+        file: path.join(cacheRoot, `${crypto.createHash('sha256').update(url).digest('hex')}.json`)
+      }
+    }
+
+    for (let i = 0; i < DISK_GRAPH_CACHE_LIMIT; i++) {
+      const { url, file } = fileFor(i)
+      netState.fetch.mockResolvedValueOnce(graphResponse(makeGraph(i)))
+      await fetchEditorGraph(url)
+      const ts = new Date(1_700_000_000_000 + i * 1_000)
+      fs.utimesSync(file, ts, ts)
+    }
+
+    const lockedOldest = fileFor(0).file
+    const nextOldest = fileFor(1).file
+    const realUnlink = fs.promises.unlink.bind(fs.promises)
+    const unlinkSpy = vi.spyOn(fs.promises, 'unlink').mockImplementation(async (target) => {
+      if (String(target) === lockedOldest) {
+        const err = new Error('EACCES') as NodeJS.ErrnoException
+        err.code = 'EACCES'
+        throw err
+      }
+      return realUnlink(target)
+    })
+
+    try {
+      const overflow = fileFor(DISK_GRAPH_CACHE_LIMIT)
+      netState.fetch.mockResolvedValueOnce(graphResponse(makeGraph(DISK_GRAPH_CACHE_LIMIT)))
+      await fetchEditorGraph(overflow.url)
+    } finally {
+      unlinkSpy.mockRestore()
+    }
+
+    const remaining = fs.readdirSync(cacheRoot).filter((name) => name.endsWith('.json'))
+    expect(remaining).toHaveLength(DISK_GRAPH_CACHE_LIMIT)
+    expect(fs.existsSync(lockedOldest)).toBe(true)
+    expect(fs.existsSync(nextOldest)).toBe(false)
+  })
 })

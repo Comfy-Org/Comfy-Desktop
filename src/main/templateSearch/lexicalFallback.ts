@@ -29,6 +29,7 @@ import {
 } from './hostEnvironment'
 import {
   ALSO_TRY_LIMIT,
+  DISPLAY_RESULT_LIMIT,
   INCOMPATIBLE_HARDWARE_BADGES,
   RESULT_LIMIT,
   buildAgentCreateHit,
@@ -619,7 +620,7 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
   scored.sort((a, b) => a.tier - b.tier || b.score - a.score)
   let hiddenBadHwCount = 0
   if (params.hideBadHwFit) {
-    const unfilteredLimited = scored.slice(0, RESULT_LIMIT).map((entry) => entry.hit)
+    const unfilteredLimited = scored.slice(0, DISPLAY_RESULT_LIMIT).map((entry) => entry.hit)
     const unfilteredPrimary = unfilteredLimited.filter((hit) => !hit.nearMatch)
     const unfilteredAlsoTry = unfilteredLimited
       .filter((hit) => hit.nearMatch)

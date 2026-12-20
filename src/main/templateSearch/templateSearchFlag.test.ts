@@ -255,6 +255,8 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     expect(parseTemplateSearchModePayload({ mode: 'semantic' })).toBe('semantic')
 
     expect(parseTemplateSearchConfig('bogus_arm', undefined)).toBeUndefined()
+    expect(parseTemplateSearchConfig('unknown', { mode: 'semantic' })).toBeUndefined()
+    expect(parseTemplateSearchConfig('unknown', { popover_layout: 'list_expand' })).toBeUndefined()
 
     expect(parseTemplateSearchConfig('off', undefined)).toEqual({
       enabled: false,
@@ -447,7 +449,12 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       source: 'remote'
     })
 
-    const parsedUnknown = opsState.capturedParse?.('unknown_variant', null, Date.now(), 'remote')
+    const parsedUnknown = opsState.capturedParse?.(
+      'unknown_variant',
+      { popover_layout: 'list_expand', mode: 'semantic' },
+      Date.now(),
+      'remote'
+    )
     expect(parsedUnknown).toEqual({
       config: {
         enabled: false,
@@ -504,6 +511,10 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     }
     expect(await getTemplateSearchConfig()).toEqual(first)
     expect(peekTemplateSearchConfig()).toEqual(first)
+
+    experimentMocks.flags.set(TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY, true)
+    expect((await getTemplateSearchConfig()).promptPrefillEnabled).toBe(false)
+    expect(peekTemplateSearchConfig().promptPrefillEnabled).toBe(false)
 
     experimentMocks.recordExposure.mockClear()
     _resetTemplateSearchFlagForTest()

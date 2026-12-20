@@ -197,11 +197,19 @@ export function parseTemplateSearchConfig(
   promptPrefillFlagValue?: FeatureFlagValue | undefined
 ): TemplateSearchConfig | undefined {
   if (savedTooOld(fetchedAt)) return undefined
-  const payloadLayout = parseTemplateSearchPopoverLayoutPayload(payload)
-  const payloadMode = parseTemplateSearchModePayload(payload)
   const flagEnabled = parseTemplateSearchFlagValue(value, fetchedAt)
   const variantLayout = parseTemplateSearchPopoverLayout(value)
   const variantMode = typeof value === 'string' ? parseTemplateSearchMode(value) : null
+  if (
+    value !== undefined &&
+    flagEnabled === undefined &&
+    variantLayout === null &&
+    variantMode === null
+  ) {
+    return undefined
+  }
+  const payloadLayout = parseTemplateSearchPopoverLayoutPayload(payload)
+  const payloadMode = parseTemplateSearchModePayload(payload)
   if (
     flagEnabled === undefined &&
     payloadLayout === null &&
@@ -307,18 +315,20 @@ function hasAnyDevEnrollmentOverride(): boolean {
   )
 }
 
-function withStandalonePrefillFallback(resolved: ResolvedTemplateSearchFlag): TemplateSearchConfig {
+function freezeStandalonePrefill(resolved: ResolvedTemplateSearchFlag): ResolvedTemplateSearchFlag {
   if (
     resolved.promptPrefillExplicit ||
     resolved.config.promptPrefillEnabled ||
     resolved.config.mode === 'off'
   ) {
-    return resolved.config
+    return { ...resolved, promptPrefillExplicit: true }
   }
-  if (getFlag(TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY) === true) {
-    return { ...resolved.config, promptPrefillEnabled: true }
+  const promptPrefillEnabled = getFlag(TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY) === true
+  return {
+    ...resolved,
+    promptPrefillExplicit: true,
+    config: { ...resolved.config, promptPrefillEnabled }
   }
-  return resolved.config
 }
 
 function withDevOverrides(
@@ -356,6 +366,7 @@ function withDevOverrides(
 
   let promptPrefillEnabled = prefillOverride ?? base.promptPrefillEnabled
   if (
+    hasEnrollmentOverride &&
     prefillOverride === null &&
     !promptPrefillExplicit &&
     !promptPrefillEnabled &&
@@ -431,14 +442,15 @@ async function rawTemplateSearchFlag(): Promise<ResolvedTemplateSearchFlag> {
   if (!booted) {
     const saved = flag.saved()
     if (saved !== undefined) {
-      return { ...saved, source: 'cache' }
+      return freezeStandalonePrefill({ ...saved, source: 'cache' })
     }
     const live = await flag.getLive()
     return { ...live, source: live.enrolled ? live.source : 'fallback' }
   }
   sessionPromise ??= flag.getLive().then((resolved) => {
-    sessionResolved = resolved
-    return resolved
+    const frozen = freezeStandalonePrefill(resolved)
+    sessionResolved = frozen
+    return frozen
   })
   return sessionPromise
 }
@@ -457,10 +469,7 @@ export function hasTemplateSearchDecisionPending(): boolean {
 export async function getTemplateSearchConfig(): Promise<TemplateSearchConfig> {
   const hasOverride = hasAnyDevEnrollmentOverride()
   const resolved = await rawTemplateSearchFlag()
-  const config = withDevOverrides(
-    withStandalonePrefillFallback(resolved),
-    resolved.promptPrefillExplicit
-  )
+  const config = withDevOverrides(resolved.config, resolved.promptPrefillExplicit)
   if (config.enrolled) {
     recordExposure(
       TEMPLATE_SEARCH_FLAG_KEY,
@@ -473,7 +482,7 @@ export async function getTemplateSearchConfig(): Promise<TemplateSearchConfig> {
 
 export function peekTemplateSearchConfig(): TemplateSearchConfig {
   const resolved = currentPeekResolved()
-  return withDevOverrides(withStandalonePrefillFallback(resolved), resolved.promptPrefillExplicit)
+  return withDevOverrides(resolved.config, resolved.promptPrefillExplicit)
 }
 
 export function peekTemplateSearchEnrolled(): boolean {

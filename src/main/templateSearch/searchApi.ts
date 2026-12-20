@@ -32,6 +32,7 @@ import {
 import { asRecord } from './json'
 
 export const RESULT_LIMIT = 24
+export const DISPLAY_RESULT_LIMIT = 12
 export const ALSO_TRY_LIMIT = 4
 const MAX_MODEL_LOOKUP_TOKENS = 4
 
@@ -833,11 +834,11 @@ export function parseSearchReply(
     const unfilteredLookup = isModelLookup(unfilteredAnswer, allRanked, queryForLookup)
     const unfilteredSplit = unfilteredLookup
       ? {
-          results: allRanked.slice(0, RESULT_LIMIT).map(({ hit }) => hit),
+          results: allRanked.slice(0, DISPLAY_RESULT_LIMIT).map(({ hit }) => hit),
           alsoTry: [] as TemplateSearchItemHit[]
         }
       : splitAlsoTry(allRanked)
-    const unfilteredPrimary = unfilteredSplit.results.slice(0, RESULT_LIMIT)
+    const unfilteredPrimary = unfilteredSplit.results.slice(0, DISPLAY_RESULT_LIMIT)
     const unfilteredAlsoTry =
       unfilteredSplit.alsoTry.length > 0
         ? unfilteredSplit.alsoTry

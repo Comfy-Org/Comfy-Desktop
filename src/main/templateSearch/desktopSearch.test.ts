@@ -1845,7 +1845,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     expect(lexHidden.results.map((r) => r.id)).toContain('app:wan-app')
   })
 
-  it('exempts open-source cloud-only workflows from bad-HW hiding and caps hiddenBadHwCount to revealable top-24 hits (P1-8, P2-3)', async () => {
+  it('exempts open-source cloud-only workflows from bad-HW hiding and caps hiddenBadHwCount to revealable top-12 hits (P1-8, P2-3)', async () => {
     const cloudOnlySlowWf = makeWorkflow({
       id: 'wf-cloud-only-slow',
       templateName: 'video_cloud_only_14b',
@@ -1873,8 +1873,9 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
 
     for (let i = 1; i <= 29; i++) {
       const isBadTop = i === 1 || i === 2
+      const isBadMid = i >= 15 && i <= 17
       const isBadTail = i >= 26 && i <= 28
-      const isBad = isBadTop || isBadTail
+      const isBad = isBadTop || isBadMid || isBadTail
       const id = `wf-pool-${i}`
       const templateName = `wan_pool_${i}`
       workflows.push(
@@ -1935,26 +1936,39 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     expect(hiddenRes.kind).toBe('result')
     if (hiddenRes.kind === 'result') {
       expect(hiddenRes.result.hiddenBadHwCount).toBe(2)
-      expect(hiddenRes.result.results).toHaveLength(24)
+      expect(hiddenRes.result.results).toHaveLength(22)
       expect(hiddenRes.result.results.map((r) => r.id)).toContain('video_cloud_only_14b')
       expect(hiddenRes.result.results.map((r) => r.id)).not.toContain('wan_pool_1')
       expect(hiddenRes.result.results.map((r) => r.id)).not.toContain('wan_pool_2')
+      expect(hiddenRes.result.results.map((r) => r.id)).not.toContain('wan_pool_15')
       expect(hiddenRes.result.results.map((r) => r.id)).toContain('wan_pool_25')
     }
 
     const shownRes = await desktopSearch.search('wan', { includeBadHwFit: true })
     expect(shownRes.kind).toBe('result')
     if (shownRes.kind === 'result') {
-      const revealedBad = shownRes.result.results.filter(
-        (r) => r.id === 'wan_pool_1' || r.id === 'wan_pool_2'
-      )
+      const top12 = shownRes.result.results.slice(0, 12)
+      const revealedBad = top12.filter((r) => r.id === 'wan_pool_1' || r.id === 'wan_pool_2')
       expect(revealedBad).toHaveLength(2)
-      expect(shownRes.result.results.map((r) => r.id)).not.toContain('wan_pool_26')
+      expect(top12.map((r) => r.id)).not.toContain('wan_pool_15')
     }
 
+    const lexWorkflows = [cloudOnlySlowWf]
+    for (let i = 1; i <= 14; i++) {
+      lexWorkflows.push(
+        makeWorkflow({
+          id: `wf-lex-${i}`,
+          templateName: `wan_lex_${i}`,
+          title: `Wan Lexical ${i}`,
+          models: ['Wan'],
+          uses: 10000 - i * 100,
+          hardware: { residentGb: i >= 13 ? 44 : 8, provenance: 'measured' }
+        })
+      )
+    }
     const lexHidden = runLexicalFallbackSearch({
       query: 'wan',
-      workflows: [cloudOnlySlowWf, workflows[1]!, workflows[3]!],
+      workflows: lexWorkflows,
       apps: [],
       hostEnv: SIGNED_OUT_8GB_ENV,
       cccSnapshotId: 'snap-p2-3',
@@ -1967,8 +1981,8 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       availability: { kind: 'lexical_fallback', reason: 'offline' },
       hideBadHwFit: true
     })
-    expect(lexHidden.hiddenBadHwCount).toBe(1)
+    expect(lexHidden.hiddenBadHwCount).toBeUndefined()
     expect(lexHidden.results.map((r) => r.id)).toContain('video_cloud_only_14b')
-    expect(lexHidden.results.map((r) => r.id)).not.toContain('wan_pool_1')
+    expect(lexHidden.results.map((r) => r.id)).not.toContain('wan_lex_13')
   })
 })
