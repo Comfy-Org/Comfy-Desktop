@@ -315,9 +315,16 @@ function confirmQuitStopsAppRuns(): boolean {
   return question === null || dialog.showMessageBoxSync(nativeQuitPrompt(question)) === QUIT_BUTTON
 }
 
+const TEMPLATE_DOWNLOADS = Symbol('template downloads')
+
+function workQuitStops(): unknown[] {
+  const pages: unknown[] = runningAppPages()
+  return hasActiveTemplateDownloads() ? [...pages, TEMPLATE_DOWNLOADS] : pages
+}
+
 const requestQuit = createQuitRequest({
   question: questionAboutAppRuns,
-  running: runningAppPages,
+  running: workQuitStops,
   ask: askBeforeQuit,
   quit: tearDownAndQuit
 })
