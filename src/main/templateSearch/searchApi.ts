@@ -839,10 +839,12 @@ export function parseSearchReply(
         }
       : splitAlsoTry(allRanked)
     const unfilteredPrimary = unfilteredSplit.results.slice(0, DISPLAY_RESULT_LIMIT)
-    const unfilteredAlsoTry =
+    const remainingDisplaySlots = Math.max(0, DISPLAY_RESULT_LIMIT - unfilteredPrimary.length)
+    const unfilteredAlsoTry = (
       unfilteredSplit.alsoTry.length > 0
         ? unfilteredSplit.alsoTry
         : allFallbackRanked.slice(0, ALSO_TRY_LIMIT).map(({ hit }) => hit)
+    ).slice(0, remainingDisplaySlots)
     for (const hit of [...unfilteredPrimary, ...unfilteredAlsoTry]) {
       if (isBadLocalHardwareFit(hit)) hiddenBadHwCount++
     }

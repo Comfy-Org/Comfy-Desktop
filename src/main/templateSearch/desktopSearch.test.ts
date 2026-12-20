@@ -1985,4 +1985,88 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     expect(lexHidden.results.map((r) => r.id)).toContain('video_cloud_only_14b')
     expect(lexHidden.results.map((r) => r.id)).not.toContain('wan_lex_13')
   })
+
+  it('caps combined primary + fallback hiddenBadHwCount to the 12-item display budget (P2-3)', async () => {
+    const primaryWorkflows = Array.from({ length: 12 }, (_, idx) =>
+      makeWorkflow({
+        id: `wf-fit-primary-${idx}`,
+        templateName: `wan_fit_primary_${idx}`,
+        title: `Wan Fit Primary ${idx}`,
+        models: ['Wan'],
+        hardware: { residentGb: 8, provenance: 'measured' }
+      })
+    )
+    const fallbackSlowWf = makeWorkflow({
+      id: 'wf-fallback-slow',
+      templateName: 'wan_fallback_slow',
+      title: 'Wan Fallback Slow',
+      models: ['Wan'],
+      hardware: { residentGb: 44, provenance: 'measured' }
+    })
+
+    const desktopSearch = createDesktopSearch({
+      process: {
+        search: vi.fn(async () => ({
+          kind: 'answer' as const,
+          coldStart: false,
+          roundTripMs: 8,
+          partnerSwitch: true,
+          snapshotId: 'snap-budget-12',
+          bundleVersion: '0.1.0-snap-budget-12-12345678',
+          body: {
+            protocol: 2,
+            answer: 'templates',
+            data: { version: '0.1.0', catalog: 'snap-budget-12' },
+            results: primaryWorkflows.map((wf, idx) => ({
+              id: wf.templateName,
+              resource_uid: wf.id,
+              template_name: wf.templateName,
+              open_source: true,
+              fit: Number((0.95 - idx * 0.01).toFixed(3)),
+              hardware_provenance: 'measured',
+              hardware_badge: 'ok',
+              resident_gb: 8,
+              speed_tier: 'fast'
+            })),
+            fallback_templates: [
+              {
+                id: fallbackSlowWf.templateName,
+                resource_uid: fallbackSlowWf.id,
+                template_name: fallbackSlowWf.templateName,
+                open_source: true,
+                fit: 0.4,
+                hardware_provenance: 'measured',
+                hardware_badge: 'below_min_ram',
+                resident_gb: 44,
+                speed_tier: 'slow'
+              }
+            ]
+          }
+        })),
+        availability: async () => ({ kind: 'ready' })
+      },
+      isLocalInstallation: () => true,
+      terminalEnvOf: () => null,
+      isFlagEnabled: async () => true,
+      getSearchMode: async () => 'semantic',
+      getBadHwFitMode: async () => 'hide',
+      partnersOn: () => true,
+      catalog: {
+        getLocale: () => 'en',
+        loadWorkflows: async () => ({
+          workflows: [...primaryWorkflows, fallbackSlowWf],
+          snapshotId: 'snap-budget-12'
+        }),
+        loadApps: async () => [],
+        loadHostEnv: async () => SIGNED_OUT_8GB_ENV
+      }
+    })
+
+    const res = await desktopSearch.search('wan')
+    expect(res.kind).toBe('result')
+    if (res.kind === 'result') {
+      expect(res.result.results).toHaveLength(12)
+      expect(res.result.hiddenBadHwCount).toBeUndefined()
+    }
+  })
 })
