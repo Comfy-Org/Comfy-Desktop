@@ -30,6 +30,12 @@ import type {
   HostedWorkspaceBuild
 } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 import {
+  getTemplateSearchConfig,
+  isTemplateSearchEnrolled,
+  peekTemplateSearchConfig,
+  peekTemplateSearchEnrolled
+} from '../templateSearch/templateSearchFlag'
+import {
   allowsHostedSessionToken,
   hostedWorkspaceUrl,
   isHostedWorkspaceOrigin
@@ -66,13 +72,32 @@ let cacheResetFailed = false
 const pending = new WeakMap<ComfyWindowEntry, HomeState>()
 const workspaces = new Map<ComfyWindowEntry, HostedWorkspace>()
 
+function usesNativeHomeForTemplateSearchExperiment(): boolean {
+  return peekTemplateSearchEnrolled() || peekTemplateSearchConfig().mode !== 'off'
+}
+
+function reconcileHostedWorkspaceForTemplateSearch(entry: ComfyWindowEntry): void {
+  void Promise.all([getTemplateSearchConfig(), isTemplateSearchEnrolled()])
+    .then(([config, enrolled]) => {
+      if (enrolled || config.mode !== 'off') destroyHostedWorkspace(entry)
+    })
+    .catch(() => {})
+}
+
 export function attachHostedWorkspace(entry: ComfyWindowEntry): void {
   if (cacheResetFailed || workspaces.has(entry) || pending.has(entry)) return
+  if (usesNativeHomeForTemplateSearchExperiment()) {
+    void getTemplateSearchConfig().catch(() => {})
+    return
+  }
   const state = { homeSelected: true, nativeDialogOpen: false }
   const flag = getFlag(HOSTED_WORKSPACE_FLAG)
   if (!app.isPackaged || flag !== undefined) {
     const url = hostedWorkspaceUrl(process.env, app.isPackaged, flag)
-    if (url) loadHostedWorkspace(entry, url, state)
+    if (url) {
+      loadHostedWorkspace(entry, url, state)
+      reconcileHostedWorkspaceForTemplateSearch(entry)
+    }
     return
   }
 
@@ -81,9 +106,22 @@ export function attachHostedWorkspace(entry: ComfyWindowEntry): void {
     .then((value) => {
       if (pending.get(entry) !== state) return
       pending.delete(entry)
-      if (entry.window.isDestroyed() || entry.installationId !== null || cacheResetFailed) return
+      if (
+        usesNativeHomeForTemplateSearchExperiment() ||
+        entry.window.isDestroyed() ||
+        entry.installationId !== null ||
+        cacheResetFailed
+      ) {
+        if (usesNativeHomeForTemplateSearchExperiment()) {
+          void getTemplateSearchConfig().catch(() => {})
+        }
+        return
+      }
       const url = hostedWorkspaceUrl(process.env, true, value)
-      if (url) loadHostedWorkspace(entry, url, state)
+      if (url) {
+        loadHostedWorkspace(entry, url, state)
+        reconcileHostedWorkspaceForTemplateSearch(entry)
+      }
     })
     .catch((error) => {
       if (pending.get(entry) === state) pending.delete(entry)

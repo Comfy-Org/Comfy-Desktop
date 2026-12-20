@@ -26,6 +26,7 @@ import { HOSTED_WORKSPACE_CHANNELS } from '@comfyorg/desktop-host-contract/src/t
 import * as installations from '../installations'
 import * as telemetry from '../lib/telemetry'
 import * as experiments from '../lib/experiments'
+import * as templateSearchFlag from '../templateSearch/templateSearchFlag'
 import { changeShellRenderer } from '../shellPreview/renderer'
 import * as views from '../lib/webContentsViewLifetime'
 import { app, ipcMain, type WebContentsView } from 'electron'
@@ -564,6 +565,89 @@ describe('packaged Home startup', () => {
     expect(close).not.toHaveBeenCalled()
     vi.advanceTimersByTime(10000)
     expect(close).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['semantic', 'list_expand'],
+    ['semantic', 'grid_cards'],
+    ['semantic', 'split_preview'],
+    ['lexical', 'list_expand']
+  ] as const)(
+    'skips hosted Home when template search mode is %s (%s) and records exposure',
+    async (mode, popoverLayout) => {
+      const { entry, loadURL } = setup()
+      const config = {
+        enabled: true,
+        mode,
+        popoverLayout,
+        promptPrefillEnabled: false,
+        badHwFitMode: 'badge' as const,
+        showMoreRelated: 'visible' as const
+      }
+      vi.spyOn(templateSearchFlag, 'peekTemplateSearchEnrolled').mockReturnValue(true)
+      vi.spyOn(templateSearchFlag, 'peekTemplateSearchConfig').mockReturnValue(config)
+      const getConfigSpy = vi
+        .spyOn(templateSearchFlag, 'getTemplateSearchConfig')
+        .mockResolvedValue(config)
+      vi.mocked(experiments.getFlag).mockReturnValue(true)
+      hostedWorkspace.attachHostedWorkspace(entry)
+      expect(loadURL).not.toHaveBeenCalled()
+      expect(getConfigSpy).toHaveBeenCalledOnce()
+
+      vi.mocked(experiments.getFlag).mockReturnValue(undefined)
+      vi.mocked(experiments.getFlagAsync).mockResolvedValue(true)
+      hostedWorkspace.attachHostedWorkspace(entry)
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(loadURL).not.toHaveBeenCalled()
+    }
+  )
+
+  it('keeps enrolled off-arm users on native Desktop Home and records symmetric ITT exposure', async () => {
+    const { entry, loadURL } = setup()
+    const offConfig = {
+      enabled: false,
+      mode: 'off' as const,
+      popoverLayout: 'off' as const,
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge' as const,
+      showMoreRelated: 'visible' as const
+    }
+    vi.spyOn(templateSearchFlag, 'peekTemplateSearchEnrolled').mockReturnValue(true)
+    vi.spyOn(templateSearchFlag, 'peekTemplateSearchConfig').mockReturnValue(offConfig)
+    const getConfigSpy = vi
+      .spyOn(templateSearchFlag, 'getTemplateSearchConfig')
+      .mockResolvedValue(offConfig)
+    vi.mocked(experiments.getFlag).mockReturnValue(true)
+
+    hostedWorkspace.attachHostedWorkspace(entry)
+
+    expect(loadURL).not.toHaveBeenCalled()
+    expect(getConfigSpy).toHaveBeenCalledOnce()
+  })
+
+  it('destroys hosted Home if async enrollment resolves to off or treatment arm', async () => {
+    const { entry, loadURL, close } = setup()
+    vi.spyOn(templateSearchFlag, 'peekTemplateSearchEnrolled').mockReturnValue(false)
+    vi.spyOn(templateSearchFlag, 'peekTemplateSearchConfig').mockReturnValue({
+      enabled: false,
+      mode: 'off',
+      popoverLayout: 'off',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge',
+      showMoreRelated: 'visible'
+    })
+    vi.spyOn(templateSearchFlag, 'isTemplateSearchEnrolled').mockResolvedValue(true)
+    vi.spyOn(templateSearchFlag, 'getTemplateSearchConfig').mockResolvedValue({
+      enabled: false,
+      mode: 'off',
+      popoverLayout: 'off',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge',
+      showMoreRelated: 'visible'
+    })
+    hostedWorkspace.attachHostedWorkspace(entry)
+    await vi.waitFor(() => expect(loadURL).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
   })
 })
 

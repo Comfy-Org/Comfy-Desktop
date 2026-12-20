@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import type { WebContents } from 'electron'
 import type {
   CatalogWorkflowFile,
@@ -6,11 +7,18 @@ import type {
   CatalogWorkflowLaunch,
   CatalogWorkflowTarget
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type { TemplateSearchPromptPrefill } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 import { PERSONAL_WORKSPACE_ID } from '@comfyorg/desktop-host-contract/src/shared/workspaces'
 import { catalogBuildRefusal, type CatalogBuildRules } from '../apps/catalogBuild'
 import { usableLocalBuilds } from '../apps/localBuild'
 import { openCatalogInComfy, refreshModelListsIn, updateRunGateIn } from '../apps/openInComfy'
-import { isBuildId, workflowNameFromTitle } from '../apps/openRequest'
+import {
+  isBuildId,
+  sanitizePromptPrefill,
+  sanitizeWorkflowLoadAttribution,
+  workflowNameFromTitle,
+  type WorkflowLoadAttribution
+} from '../apps/openRequest'
 import { getCloudSession } from '../devplatform/session'
 import * as installations from '../installations'
 import { t } from '../lib/i18n'
@@ -69,9 +77,30 @@ async function canOpenCloudWorkspace(
   return (await session.listWorkspaces()).some(({ id }) => id === workspaceId)
 }
 
-function readOptions(value: unknown): { downloadMissing: boolean } {
-  const options = typeof value === 'object' && value !== null ? value : {}
-  return { downloadMissing: (options as { downloadMissing?: unknown }).downloadMissing === true }
+function readOptions(value: unknown): {
+  downloadMissing: boolean
+  searchId?: string
+  searchSessionId?: string
+  openSource?: string
+  promptPrefill?: TemplateSearchPromptPrefill
+} {
+  const options =
+    typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+  const promptPrefill = sanitizePromptPrefill(options.promptPrefill)
+  const sanitized = sanitizeWorkflowLoadAttribution({
+    searchId: typeof options.searchId === 'string' ? options.searchId : undefined,
+    searchSessionId:
+      typeof options.searchSessionId === 'string' ? options.searchSessionId : undefined,
+    openSource: typeof options.openSource === 'string' ? options.openSource : undefined,
+    ...(promptPrefill && { promptPrefill })
+  })
+  return {
+    downloadMissing: options.downloadMissing === true,
+    ...(sanitized?.searchId && { searchId: sanitized.searchId }),
+    ...(sanitized?.searchSessionId && { searchSessionId: sanitized.searchSessionId }),
+    ...(sanitized?.openSource && { openSource: sanitized.openSource }),
+    ...(sanitized?.promptPrefill && { promptPrefill: sanitized.promptPrefill })
+  }
 }
 
 type DownloadStart = { failure: string } | { started: true }
@@ -224,16 +253,34 @@ interface CatalogLaunch {
   target: CatalogWorkflowTarget
   workspaceId: string
   downloadMissing: boolean
+  attribution: WorkflowLoadAttribution | null
 }
 
 const launchesUnderWay = new WeakMap<WebContents, Map<string, Promise<CatalogWorkflowLaunch>>>()
 
-function launchKey({ workflow, target, workspaceId, downloadMissing }: CatalogLaunch): string {
+function launchKey({
+  workflow,
+  target,
+  workspaceId,
+  downloadMissing,
+  attribution
+}: CatalogLaunch): string {
+  const prefillHash = attribution?.promptPrefill
+    ? crypto
+        .createHash('sha256')
+        .update(JSON.stringify(attribution.promptPrefill))
+        .digest('hex')
+        .slice(0, 16)
+    : null
   return JSON.stringify([
     workflow.card.id,
     target.where === 'local' ? target.build : null,
     workspaceId,
-    downloadMissing
+    downloadMissing,
+    attribution?.searchId ?? null,
+    attribution?.searchSessionId ?? null,
+    attribution?.openSource ?? null,
+    prefillHash
   ])
 }
 
@@ -245,7 +292,8 @@ export async function launchCatalogWorkflow(
   rawOptions?: unknown
 ): Promise<CatalogWorkflowLaunch> {
   const target = readTarget(rawTarget)
-  const { downloadMissing } = readOptions(rawOptions)
+  const { downloadMissing, searchId, searchSessionId, openSource, promptPrefill } =
+    readOptions(rawOptions)
   const workspaceId = readWorkspaceId(rawWorkspaceId)
   const workflow = typeof id === 'string' ? listedWorkflow(id) : undefined
   if (
@@ -254,10 +302,33 @@ export async function launchCatalogWorkflow(
     !workflow ||
     (target.where === 'local' ? !workflow.card.canOpenLocal : !workflow.card.canOpenCloud)
   ) {
+    console.warn('[catalog-launch] unknown_or_disallowed_workflow', {
+      id: typeof id === 'string' ? id : null,
+      where: target?.where ?? null,
+      hasTarget: Boolean(target),
+      hasWorkspaceId: Boolean(workspaceId),
+      foundWorkflow: Boolean(workflow),
+      canOpenLocal: workflow?.card.canOpenLocal ?? false,
+      canOpenCloud: workflow?.card.canOpenCloud ?? false
+    })
     return { opened: false, error: t('workflowLaunch.openFailed') }
   }
 
-  const launch = { workflow, target, workspaceId, downloadMissing }
+  const resolvedTemplateName = workflow.templateName ?? workflow.card.templateName ?? undefined
+  const attribution = sanitizeWorkflowLoadAttribution({
+    searchId,
+    searchSessionId,
+    openSource,
+    templateName: resolvedTemplateName,
+    ...(promptPrefill && { promptPrefill })
+  })
+  const launch: CatalogLaunch = {
+    workflow,
+    target,
+    workspaceId,
+    downloadMissing,
+    attribution
+  }
   const key = launchKey(launch)
   const underWay = launchesUnderWay.get(page) ?? new Map<string, Promise<CatalogWorkflowLaunch>>()
   launchesUnderWay.set(page, underWay)
@@ -272,7 +343,7 @@ export async function launchCatalogWorkflow(
 
 async function openListedWorkflow(
   page: WebContents,
-  { workflow, target, workspaceId, downloadMissing }: CatalogLaunch
+  { workflow, target, workspaceId, downloadMissing, attribution }: CatalogLaunch
 ): Promise<CatalogWorkflowLaunch> {
   const session = getCloudSession()
   const subject = session.currentSubject()
@@ -282,6 +353,7 @@ async function openListedWorkflow(
     isCurrent: () => !page.isDestroyed() && subject === session.currentSubject()
   }
   const name = workflowNameFromTitle(workflow.card.title, 'Catalog workflow')
+  const attributionField = attribution ? { attribution } : {}
   try {
     if (
       (target.where === 'cloud' && !(await canOpenCloudWorkspace(workspaceId, session))) ||
@@ -290,7 +362,14 @@ async function openListedWorkflow(
       return { opened: false, error: t('workflowLaunch.openFailed') }
     }
     const graph = workflow.editorGraphUrl
-      ? await fetchEditorGraph(workflow.editorGraphUrl).catch(() => null)
+      ? await fetchEditorGraph(workflow.editorGraphUrl).catch((err: unknown) => {
+          console.warn('[catalog-launch] editor_graph_fetch_failed', {
+            id: workflow.card.id,
+            editorGraphUrl: workflow.editorGraphUrl,
+            error: err instanceof Error ? err.message : String(err)
+          })
+          return null
+        })
       : null
     if (!scope.isCurrent()) return { opened: false, error: t('workflowLaunch.openFailed') }
     if (graph && target.where === 'local' && downloadMissing) {
@@ -300,18 +379,30 @@ async function openListedWorkflow(
       if ('failure' in files) return { opened: false, error: files.failure }
       if (!scope.isCurrent()) return { opened: false, error: t('workflowLaunch.openFailed') }
       if (files.inputsDownloaded) await refreshModelListsIn(target.build)
-      return await openCatalogInComfy(page, { ...target, graph, name }, scope)
+      return await openCatalogInComfy(page, { ...target, graph, name, ...attributionField }, scope)
     }
-    if (graph) return await openCatalogInComfy(page, { ...target, graph, name }, scope)
+    if (graph) {
+      return await openCatalogInComfy(page, { ...target, graph, name, ...attributionField }, scope)
+    }
     if (target.where === 'cloud' && workflow.cloudPrompt) {
       return await openCatalogInComfy(
         page,
-        { ...target, prompt: workflow.cloudPrompt, name },
+        { ...target, prompt: workflow.cloudPrompt, name, ...attributionField },
         scope
       )
     }
+    console.warn('[catalog-launch] no_graph_or_cloud_prompt', {
+      id: workflow.card.id,
+      where: target.where,
+      editorGraphUrl: workflow.editorGraphUrl
+    })
     return { opened: false, error: t('workflowLaunch.openFailed') }
-  } catch {
+  } catch (err) {
+    console.warn('[catalog-launch] unexpected_error', {
+      id: workflow.card.id,
+      where: target.where,
+      error: err instanceof Error ? err.message : String(err)
+    })
     return { opened: false, error: t('workflowLaunch.openFailed') }
   }
 }

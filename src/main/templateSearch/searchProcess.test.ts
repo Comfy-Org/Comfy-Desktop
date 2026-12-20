@@ -1,0 +1,394 @@
+import crypto from 'crypto'
+import { EventEmitter } from 'events'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const electronNetMock = vi.hoisted(() => ({
+  request: vi.fn()
+}))
+
+vi.mock('electron', () => ({
+  app: {
+    isPackaged: false,
+    getPath: () => os.tmpdir(),
+    getLocale: () => 'en'
+  },
+  net: {
+    request: electronNetMock.request,
+    fetch: vi.fn(),
+    isOnline: () => true
+  }
+}))
+
+import { streamTransferToTemp } from './searchProcess'
+
+type FakeResponse = EventEmitter & {
+  statusCode: number
+  headers?: Record<string, string | string[] | undefined>
+  pause?: ReturnType<typeof vi.fn>
+  resume?: ReturnType<typeof vi.fn>
+}
+type FakeRequest = EventEmitter & {
+  abort: ReturnType<typeof vi.fn>
+  end: ReturnType<typeof vi.fn>
+}
+
+function makeFakeElectronRequest(
+  statusCode: number,
+  chunks: Buffer[],
+  onEndEmit?: (req: FakeRequest, res: FakeResponse) => void,
+  headers?: Record<string, string | string[] | undefined>
+): FakeRequest {
+  const req = new EventEmitter() as FakeRequest
+  req.abort = vi.fn()
+  req.end = vi.fn(() => {
+    queueMicrotask(() => {
+      const res = new EventEmitter() as FakeResponse
+      res.statusCode = statusCode
+      res.headers = headers ?? {}
+      res.pause = vi.fn()
+      res.resume = vi.fn()
+      req.emit('response', res)
+      if (onEndEmit) {
+        onEndEmit(req, res)
+        return
+      }
+      if (statusCode === 200) {
+        for (const chunk of chunks) {
+          res.emit('data', chunk)
+        }
+        res.emit('end')
+      }
+    })
+  })
+  return req
+}
+
+describe('streamTransferToTemp via Electron net.request', () => {
+  let tempRoot: string
+
+  beforeEach(async () => {
+    electronNetMock.request.mockReset()
+    tempRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'd1-search-process-test-'))
+  })
+
+  afterEach(async () => {
+    await fs.promises.rm(tempRoot, { recursive: true, force: true })
+  })
+
+  it('writes all streamed chunks to tempPath and verifies exact size and sha256', async () => {
+    const partA = Buffer.from('STEW2PK1-header-')
+    const partB = Buffer.from('binary-weights-payload-1234567890')
+    const fullPayload = Buffer.concat([partA, partB])
+    const expectedSha = crypto.createHash('sha256').update(fullPayload).digest('hex')
+    const tempPath = path.join(tempRoot, 'weights.bin.part')
+    const progress: number[] = []
+
+    electronNetMock.request.mockImplementation(() => makeFakeElectronRequest(200, [partA, partB]))
+
+    const result = await streamTransferToTemp({
+      url: 'https://catalog-assets.comfy.org/search/weights.bin',
+      tempPath,
+      bytes: fullPayload.byteLength,
+      sha256: expectedSha,
+      onProgress: (received) => progress.push(received)
+    })
+
+    expect(result).toEqual({ ok: true })
+    expect(electronNetMock.request).toHaveBeenCalledWith({
+      url: 'https://catalog-assets.comfy.org/search/weights.bin',
+      method: 'GET',
+      redirect: 'manual'
+    })
+    expect(progress).toEqual([partA.byteLength, fullPayload.byteLength])
+    const written = await fs.promises.readFile(tempPath)
+    expect(written.equals(fullPayload)).toBe(true)
+  })
+
+  it('removes tempPath and aborts when streamed bytes exceed expectedBytes', async () => {
+    const payload = Buffer.from('way-more-bytes-than-manifest-declared')
+    const expectedSha = crypto.createHash('sha256').update(payload).digest('hex')
+    const tempPath = path.join(tempRoot, 'oversized.part')
+    let fakeReq: FakeRequest | null = null
+
+    electronNetMock.request.mockImplementation(() => {
+      fakeReq = makeFakeElectronRequest(200, [payload])
+      return fakeReq
+    })
+
+    const result = await streamTransferToTemp({
+      url: 'https://catalog-assets.comfy.org/search/oversized.bin',
+      tempPath,
+      bytes: 4,
+      sha256: expectedSha,
+      onProgress: () => {}
+    })
+
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.error).toContain('exceeded expected 4 bytes')
+    }
+    expect(fakeReq!.abort).toHaveBeenCalled()
+    expect(fs.existsSync(tempPath)).toBe(false)
+  })
+
+  it('removes tempPath on sha256 mismatch and fails cleanly on non-200 HTTP responses', async () => {
+    const payload = Buffer.from('corrupted-payload')
+    const tempPath = path.join(tempRoot, 'bad-sha.part')
+
+    electronNetMock.request.mockImplementationOnce(() => makeFakeElectronRequest(200, [payload]))
+
+    const badShaResult = await streamTransferToTemp({
+      url: 'https://catalog-assets.comfy.org/search/bad.bin',
+      tempPath,
+      bytes: payload.byteLength,
+      sha256: '0'.repeat(64),
+      onProgress: () => {}
+    })
+
+    expect(badShaResult.ok).toBe(false)
+    if (!badShaResult.ok) {
+      expect(badShaResult.error).toContain('sha256 mismatch')
+    }
+    expect(fs.existsSync(tempPath)).toBe(false)
+
+    electronNetMock.request.mockImplementationOnce(() => makeFakeElectronRequest(503, []))
+
+    const statusResult = await streamTransferToTemp({
+      url: 'https://catalog-assets.comfy.org/search/unavailable.bin',
+      tempPath,
+      bytes: payload.byteLength,
+      sha256: '0'.repeat(64),
+      onProgress: () => {}
+    })
+
+    expect(statusResult).toEqual({ ok: false, error: 'HTTP 503' })
+  })
+
+  it('follows valid HTTPS redirects and refuses HTTPS to HTTP downgrade redirects', async () => {
+    const payload = Buffer.from('redirected-bundle-blob')
+    const expectedSha = crypto.createHash('sha256').update(payload).digest('hex')
+    const okTempPath = path.join(tempRoot, 'redirect-ok.part')
+
+    electronNetMock.request
+      .mockImplementationOnce(() =>
+        makeFakeElectronRequest(302, [], undefined, {
+          location: 'https://cdn.comfy.org/blobs/weights.bin'
+        })
+      )
+      .mockImplementationOnce(() => makeFakeElectronRequest(200, [payload]))
+
+    const okResult = await streamTransferToTemp({
+      url: 'https://catalog-assets.comfy.org/search/weights.bin',
+      tempPath: okTempPath,
+      bytes: payload.byteLength,
+      sha256: expectedSha,
+      onProgress: () => {}
+    })
+    expect(okResult).toEqual({ ok: true })
+    expect(await fs.promises.readFile(okTempPath)).toEqual(payload)
+
+    const downgradeTempPath = path.join(tempRoot, 'redirect-downgrade.part')
+    electronNetMock.request.mockImplementationOnce(() =>
+      makeFakeElectronRequest(302, [], undefined, {
+        location: 'http://insecure.example.com/weights.bin'
+      })
+    )
+
+    const downgradeResult = await streamTransferToTemp({
+      url: 'https://catalog-assets.comfy.org/search/weights.bin',
+      tempPath: downgradeTempPath,
+      bytes: payload.byteLength,
+      sha256: expectedSha,
+      onProgress: () => {}
+    })
+    expect(downgradeResult).toEqual({ ok: false, error: 'refused downgrade redirect' })
+  })
+
+  it('defers promoting a bundle in createSearchProcess when the build becomes busy before check runs', async () => {
+    const { createSearchProcess } = await import('./searchProcess')
+    const { _operationAborts } = await import('../lib/ipc/shared')
+    const blobBytes = Buffer.from('verified-blob-payload')
+    const blobSha = crypto.createHash('sha256').update(blobBytes).digest('hex')
+    const manifestBody = JSON.stringify({
+      snapshot_id: 'snap-busy-check',
+      model_version: 'v1',
+      files: ['weights.bin', 'tokenizer.model', 'search_bank.npz'].map((filePath) => ({
+        path: filePath,
+        url: `https://catalog-assets.comfy.org/search/${filePath}`,
+        mirror_url: null,
+        sha256: blobSha,
+        bytes: blobBytes.byteLength
+      }))
+    })
+
+    const fakePyz = path.join(tempRoot, 'fake-sidecar.pyz')
+    await fs.promises.writeFile(fakePyz, 'sidecar')
+
+    const storeRoot = path.join(tempRoot, 'store')
+    let markBusyOnBlob = true
+    const spawnHelper = vi.fn((_python: string, args: string[]) => {
+      const child = new EventEmitter() as EventEmitter & {
+        stdout: EventEmitter
+        stderr: EventEmitter
+        kill: ReturnType<typeof vi.fn>
+      }
+      child.stdout = new EventEmitter()
+      child.stderr = new EventEmitter()
+      child.kill = vi.fn()
+      queueMicrotask(() => {
+        if (args.includes('--supports')) {
+          child.stdout.emit(
+            'data',
+            Buffer.from(JSON.stringify({ sidecar: '0.4.1', accepts: { major: 2, min_minor: 0 } }))
+          )
+        }
+        child.emit('close', 0)
+      })
+      return child as never
+    })
+
+    const proc = createSearchProcess({
+      isLocalInstallation: () => false,
+      terminalEnvOf: () => null,
+      broadcast: () => {},
+      isFlagEnabled: async () => true,
+      resolvePyz: () => fakePyz,
+      catalogBaseUrl: () => 'https://cloud.comfy.org',
+      fetchManifest: async () => ({
+        kind: 'ok',
+        body: manifestBody,
+        etag: '"e1"',
+        snapshotId: 'snap-busy-check'
+      }),
+      transferFile: async (file) => {
+        await fs.promises.mkdir(path.dirname(file.tempPath), { recursive: true })
+        await fs.promises.writeFile(file.tempPath, blobBytes)
+        if (markBusyOnBlob) _operationAborts.set('inst-1', new AbortController())
+        return { ok: true }
+      },
+      spawnHelper,
+      extraPythons: () => [{ installationId: 'inst-1', python: '/fake/python' }],
+      storeRoot,
+      cacheRoot: path.join(tempRoot, 'cache'),
+      isOnline: () => true
+    })
+
+    try {
+      const doneWhileBusy = await proc.downloadInBackground('launch')
+      expect(doneWhileBusy).toBe(false)
+      const bundlesBefore = await fs.promises
+        .readdir(path.join(storeRoot, 'bundles'))
+        .catch(() => [] as string[])
+      expect(bundlesBefore).toEqual([])
+      expect(fs.existsSync(path.join(storeRoot, 'blobs', blobSha))).toBe(true)
+
+      markBusyOnBlob = false
+      _operationAborts.delete('inst-1')
+      const doneAfterIdle = await proc.downloadInBackground('build_ready')
+      expect(doneAfterIdle).toBe(true)
+      const bundlesAfter = await fs.promises.readdir(path.join(storeRoot, 'bundles'))
+      expect(bundlesAfter).toEqual([expect.stringMatching(/^v1-snap-busy-check-[0-9a-f]{8}$/)])
+    } finally {
+      _operationAborts.delete('inst-1')
+      await proc.stopAll()
+    }
+  })
+
+  it('starts downloading and caching SHA-256 verified blobs at launch even with 0 Python runtimes, then promotes with 0 re-transfers once Python is ready', async () => {
+    const { createSearchProcess } = await import('./searchProcess')
+    const bundlePayloads = new Map<string, Buffer>(
+      ['weights.bin', 'tokenizer.model', 'search_bank.npz', 'GEMMA_TERMS_OF_USE.txt', 'NOTICE'].map(
+        (name) => [name, Buffer.from(`early-launch-${name}-payload`)]
+      )
+    )
+    const shasByUrl = new Map<string, { sha: string; data: Buffer }>()
+    const manifestFiles = [...bundlePayloads.entries()].map(([filePath, data]) => {
+      const sha = crypto.createHash('sha256').update(data).digest('hex')
+      const url = `https://catalog-assets.comfy.org/search/${filePath}`
+      shasByUrl.set(url, { sha, data })
+      return {
+        path: filePath,
+        url,
+        mirror_url: null,
+        sha256: sha,
+        bytes: data.byteLength
+      }
+    })
+    const manifestBody = JSON.stringify({
+      snapshot_id: 'snap-zero-python-launch',
+      model_version: 'v1',
+      files: manifestFiles
+    })
+
+    const fakePyz = path.join(tempRoot, 'fake-sidecar.pyz')
+    await fs.promises.writeFile(fakePyz, 'sidecar')
+
+    const storeRoot = path.join(tempRoot, 'early-store')
+    const transferred: string[] = []
+    let pythonReady = false
+
+    const spawnHelper = vi.fn(() => {
+      const child = new EventEmitter() as EventEmitter & {
+        stdout: EventEmitter
+        stderr: EventEmitter
+        kill: ReturnType<typeof vi.fn>
+      }
+      child.stdout = new EventEmitter()
+      child.stderr = new EventEmitter()
+      child.kill = vi.fn()
+      queueMicrotask(() => child.emit('close', 0))
+      return child as never
+    })
+
+    const proc = createSearchProcess({
+      isLocalInstallation: () => false,
+      terminalEnvOf: () => null,
+      broadcast: () => {},
+      isFlagEnabled: async () => true,
+      resolvePyz: () => fakePyz,
+      catalogBaseUrl: () => 'https://cloud.comfy.org',
+      fetchManifest: async () => ({
+        kind: 'ok',
+        body: manifestBody,
+        etag: '"e-zero-py"',
+        snapshotId: 'snap-zero-python-launch'
+      }),
+      transferFile: async (file) => {
+        transferred.push(file.url)
+        await fs.promises.mkdir(path.dirname(file.tempPath), { recursive: true })
+        await fs.promises.writeFile(file.tempPath, shasByUrl.get(file.url)!.data)
+        return { ok: true }
+      },
+      spawnHelper,
+      extraPythons: () =>
+        pythonReady ? [{ installationId: 'inst-ready', python: '/fake/python' }] : [],
+      storeRoot,
+      cacheRoot: path.join(tempRoot, 'early-cache'),
+      isOnline: () => true
+    })
+
+    try {
+      const promotedWithoutPython = await proc.downloadInBackground('launch')
+      expect(promotedWithoutPython).toBe(false)
+      expect(transferred).toHaveLength(5)
+      for (const { sha } of shasByUrl.values()) {
+        expect(fs.existsSync(path.join(storeRoot, 'blobs', sha))).toBe(true)
+      }
+      expect(spawnHelper).not.toHaveBeenCalled()
+
+      transferred.length = 0
+      pythonReady = true
+      const promotedOnceReady = await proc.downloadInBackground('build_ready')
+      expect(promotedOnceReady).toBe(true)
+      expect(transferred).toEqual([])
+      expect(await fs.promises.readdir(path.join(storeRoot, 'bundles'))).toEqual([
+        expect.stringMatching(/^v1-snap-zero-python-launch-[0-9a-f]{8}$/)
+      ])
+    } finally {
+      await proc.stopAll()
+    }
+  })
+})

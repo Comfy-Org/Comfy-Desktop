@@ -1,5 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const electronState = vi.hoisted(() => ({ isPackaged: false }))
+
+vi.mock('electron', () => ({
+  app: {
+    get isPackaged() {
+      return electronState.isPackaged
+    }
+  },
+  net: { fetch: vi.fn() }
+}))
 vi.mock('../lib/fetch', () => ({ fetchJSON: vi.fn(), forgetCachedResponses: vi.fn() }))
 vi.mock('../lib/paths', () => ({ cacheDir: () => '/cache' }))
 vi.mock('../lib/i18n', () => ({
@@ -14,18 +24,26 @@ vi.mock('node:timers/promises', () => ({
 }))
 
 import path from 'path'
+import type { CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { CLOUD_CONFIG } from '../cloud/config'
 import { fetchJSON, forgetCachedResponses } from '../lib/fetch'
 import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
 import {
   HOME_ROW_SIZE,
   HOME_WORKFLOW_LIMIT,
+  SAVED_CATALOG_VERSION,
   _resetCatalogWorkflowsForTest,
+  applyLocalTemplatesOverlay,
+  catalogWorkflowsUrl,
   hubUrlForListedWorkflow,
   listCatalogWorkflows,
+  mergeSearchableCatalogWorkflows,
   listedWorkflow,
   listHomeWorkflows,
   onCatalogWorkflowsArriving,
+  parseLocalTemplatesOverlay,
+  readCloudTemplatesOverlay,
+  readLocalTemplatesOverlay,
   savedCatalogWorkflows,
   warmCatalogWorkflows
 } from './workflows'
@@ -94,11 +112,24 @@ function serveCatalog(pages: {
   })
 }
 
+const ORIGINAL_CATALOG_URL = process.env['COMFY_CATALOG_URL']
+const ORIGINAL_MEDIA_ORIGIN = process.env['COMFY_CATALOG_MEDIA_ORIGIN']
+
 beforeEach(() => {
   vi.clearAllMocks()
+  electronState.isPackaged = false
+  delete process.env['COMFY_CATALOG_URL']
+  delete process.env['COMFY_CATALOG_MEDIA_ORIGIN']
   _resetCatalogWorkflowsForTest()
   mockedReadSaved.mockResolvedValue({ kind: 'absent' })
   mockedWriteSaved.mockResolvedValue(undefined)
+})
+
+afterEach(() => {
+  if (ORIGINAL_CATALOG_URL === undefined) delete process.env['COMFY_CATALOG_URL']
+  else process.env['COMFY_CATALOG_URL'] = ORIGINAL_CATALOG_URL
+  if (ORIGINAL_MEDIA_ORIGIN === undefined) delete process.env['COMFY_CATALOG_MEDIA_ORIGIN']
+  else process.env['COMFY_CATALOG_MEDIA_ORIGIN'] = ORIGINAL_MEDIA_ORIGIN
 })
 
 describe('Home example workflows from the Comfy content catalog', () => {
@@ -1314,7 +1345,7 @@ describe('loading the workflow catalog sooner', () => {
     mockedReadSaved.mockResolvedValue({
       kind: 'data',
       data: JSON.stringify({
-        version: 3,
+        version: 4,
         issuer: CLOUD_CONFIG.issuer,
         items: [catalogItem({ uid: 'saved' })]
       })
@@ -1333,7 +1364,7 @@ describe('loading the workflow catalog sooner', () => {
 describe('the workflow catalog saved on disk', () => {
   function savedFile(over: Record<string, unknown> = {}): string {
     return JSON.stringify({
-      version: 3,
+      version: 4,
       issuer: CLOUD_CONFIG.issuer,
       items: [catalogItem({ uid: 'saved' })],
       ...over
@@ -1427,7 +1458,7 @@ describe('the workflow catalog saved on disk', () => {
     await listCatalogWorkflows('en')
 
     expect(await savedItems()).toEqual({
-      version: 3,
+      version: 4,
       issuer: CLOUD_CONFIG.issuer,
       loadedAt: expect.any(Number),
       items
@@ -1705,6 +1736,7 @@ describe('the workflow catalog saved on disk', () => {
     ['another cloud', savedFile({ issuer: 'https://staging.example.com' })],
     ['an older format', savedFile({ version: 1 })],
     ['the format from before categories', savedFile({ version: 2 })],
+    ['the format from before template search metadata', savedFile({ version: 3 })],
     ['no items list', savedFile({ items: 'nope' })],
     ['a damaged file', '{"version":2,'],
     ['no usable workflows', savedFile({ items: [{ uid: 'broken' }] })]
@@ -1809,5 +1841,661 @@ describe('the workflow catalog saved on disk', () => {
     mockedFetchJSON.mockResolvedValue({ items: [catalogItem({ uid: 'back-online' })] })
 
     expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['back-online'])
+  })
+})
+
+describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full overlay', () => {
+  const DEV_CCC = 'http://dev-catalog.example.test:18495'
+
+  it('persists template_name, search metadata, requires_hf_auth, and hardware across restarts in v4', async () => {
+    expect(SAVED_CATALOG_VERSION).toBe(4)
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) return templateIndex([])
+      return {
+        items: [
+          catalogItem({
+            uid: 'z-turbo-uid',
+            data: {
+              template_name: 'image_z_image_turbo',
+              template_kind: 'workflow',
+              is_app: false,
+              search_visibility: 'generic',
+              task_category: 'image_t2i_general',
+              aliases: ['z image', 'turbo'],
+              sample_searches: ['fast portrait', '文生图'],
+              requires_hf_auth: true,
+              reliability_demoted: false,
+              hardware: { resident_gb: 8, provenance: 'measured' },
+              requires_custom_nodes: ['Comfy-Org/desktop-nodes']
+            }
+          })
+        ]
+      }
+    })
+
+    const liveCards = await listCatalogWorkflows('en')
+    expect(liveCards[0]).toMatchObject({
+      id: 'z-turbo-uid',
+      templateName: 'image_z_image_turbo',
+      templateKind: 'workflow',
+      isApp: false,
+      searchVisibility: 'generic',
+      taskCategory: 'image_t2i_general',
+      aliases: ['z image', 'turbo'],
+      sampleSearches: ['fast portrait', '文生图'],
+      requiresHfAuth: true,
+      reliabilityDemoted: false,
+      hardware: { residentGb: 8, provenance: 'measured' }
+    })
+
+    await vi.waitFor(() => expect(mockedWriteSaved).toHaveBeenCalled())
+    const [, rawSaved] = mockedWriteSaved.mock.calls.at(-1)!
+    expect(JSON.parse(rawSaved).version).toBe(4)
+
+    _resetCatalogWorkflowsForTest()
+    mockedReadSaved.mockResolvedValue({ kind: 'data', data: rawSaved })
+    const restored = await savedCatalogWorkflows('en')
+    expect(restored).toEqual(liveCards)
+    expect(listedWorkflow('z-turbo-uid')).toMatchObject({
+      templateName: 'image_z_image_turbo',
+      requiresHfAuth: true,
+      hardware: { residentGb: 8, provenance: 'measured' }
+    })
+
+    mockedFetchJSON.mockRejectedValue(new Error('offline'))
+    const offlineHome = await listHomeWorkflows('en')
+    expect(offlineHome).toEqual(liveCards)
+  })
+
+  it('rewrites dev catalog URLs and /catalog-media/* paths while rejecting path traversal', async () => {
+    process.env['COMFY_CATALOG_URL'] = DEV_CCC
+    process.env['COMFY_CATALOG_MEDIA_ORIGIN'] = DEV_CCC
+    expect(catalogWorkflowsUrl('desktop_starters', 10)).toContain(DEV_CCC)
+
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (isTemplateIndexRequest(url)) throw new Error('no gcs index')
+      if (new URL(url).pathname === '/api/v1/catalog/templates') {
+        return { categories: [{ title: 'Image', templates: [UPSCALE_TEMPLATE] }] }
+      }
+      return {
+        items: [
+          catalogItem({
+            uid: 'dev-item',
+            data: {
+              template_name: 'upscale_and_restore',
+              website_media: {
+                '$.static_thumb': '/catalog-media/dev-item/thumb',
+                '$.hero': '/catalog-media/dev-item/hero',
+                '$.workflow_files[0].file': '/catalog-media/dev-item/graph'
+              },
+              website_media_types: {
+                '$.static_thumb': 'image/png',
+                '$.hero': 'image/png',
+                '$.workflow_files[0].file': 'application/json'
+              }
+            }
+          }),
+          catalogItem({
+            uid: 'traversal-item',
+            data: {
+              template_name: 'upscale_and_restore',
+              website_media: {
+                '$.static_thumb': '/catalog-media/../../draft/items',
+                '$.hero': '/catalog-media/'
+              },
+              website_media_types: {
+                '$.static_thumb': 'image/png',
+                '$.hero': 'image/png'
+              }
+            }
+          })
+        ]
+      }
+    })
+
+    const cards = await listHomeWorkflows('en')
+    expect(cards[0]).toMatchObject({
+      id: 'dev-item',
+      thumbnailUrl: `${DEV_CCC}/api/v1/catalog/media/dev-item/thumb`
+    })
+    expect(listedWorkflow('dev-item')?.editorGraphUrl).toBe(
+      `${DEV_CCC}/api/v1/catalog/media/dev-item/graph`
+    )
+    expect(cards[1]?.thumbnailUrl).toBeNull()
+    expect(cards[1]?.media).toEqual([])
+  })
+
+  it('caches local_templates&view=full with ETag 304 and overlays fresher metadata without shrinking pre-#1444 desktop_starters', async () => {
+    const fetchOverlay = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 200,
+        etag: '"etag-rev-1"',
+        snapshotId: 'snap-rev-1',
+        body: JSON.stringify({
+          categories: [
+            {
+              title: 'Image',
+              templates: [
+                {
+                  uid: 'wf-1',
+                  name: 'flux_fill_inpaint',
+                  title: 'FLUX Fill',
+                  searchVisibility: 'generic',
+                  requiresHfAuth: true,
+                  hardware: { resident_gb: 16, provenance: 'measured' }
+                },
+                {
+                  uid: 'wf-hidden',
+                  name: 'tombstoned_template',
+                  searchVisibility: 'hidden'
+                }
+              ]
+            }
+          ]
+        })
+      })
+      .mockResolvedValueOnce({
+        status: 304,
+        etag: '"etag-rev-1"',
+        snapshotId: 'snap-rev-1',
+        body: ''
+      })
+
+    const first = await readLocalTemplatesOverlay({ fetchOverlay, now: 1000 })
+    expect(first?.snapshotId).toBe('snap-rev-1')
+    expect(first?.migrated).toBe(false)
+
+    const second = await readLocalTemplatesOverlay({
+      force: true,
+      fetchOverlay,
+      now: 90_000
+    })
+    expect(fetchOverlay).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining('/api/v1/catalog/templates?surface=local_templates&view=full'),
+      expect.objectContaining({ headers: { 'if-none-match': '"etag-rev-1"' } })
+    )
+    expect(second?.snapshotId).toBe('snap-rev-1')
+
+    serveCatalog({
+      desktop: [
+        catalogItem({ uid: 'wf-1', data: { template_name: 'flux_fill_inpaint' } }),
+        catalogItem({ uid: 'wf-unmigrated', data: { template_name: 'qwen_image_edit' } }),
+        catalogItem({ uid: 'wf-hub-only', data: {} }),
+        catalogItem({ uid: 'wf-hidden', data: { template_name: 'tombstoned_template' } })
+      ],
+      everything: [],
+      templates: []
+    })
+    const baseCards = await listCatalogWorkflows('en')
+    const overlaid = applyLocalTemplatesOverlay(baseCards, second)
+
+    expect(overlaid.map((c) => c.id)).toEqual(['wf-1', 'wf-unmigrated', 'wf-hub-only'])
+    expect(overlaid[0]).toMatchObject({
+      id: 'wf-1',
+      requiresHfAuth: true,
+      hardware: { residentGb: 16, provenance: 'measured' }
+    })
+
+    const searchableOverlay = await readLocalTemplatesOverlay({
+      force: true,
+      now: 190_000,
+      fetchOverlay: vi.fn().mockResolvedValue({
+        status: 200,
+        etag: '"etag-rev-2"',
+        snapshotId: 'snap-rev-2',
+        body: JSON.stringify({
+          categories: [
+            {
+              title: 'Video',
+              type: 'video',
+              templates: [
+                {
+                  uid: 'wf-1',
+                  name: 'flux_fill_inpaint',
+                  title: 'FLUX Fill',
+                  searchVisibility: 'generic',
+                  requiresHfAuth: true,
+                  hardware: { resident_gb: 16, provenance: 'measured' }
+                },
+                {
+                  uid: 'wf-wan22',
+                  name: 'video_wan2_2_14B_t2v',
+                  title: 'Wan 2.2 14B Text to Video',
+                  description: 'Generate cinematic video clips',
+                  mediaType: 'video',
+                  outputType: 'video',
+                  openSource: true,
+                  size: 28_000_000_000,
+                  models: ['Wan 2.2 14B'],
+                  tags: ['Video', 'Text to Video'],
+                  workflowUrl: '/api/v1/catalog/media/wf12/slot34',
+                  thumbnailUrls: ['/api/v1/catalog/media/ab12/cd34'],
+                  searchVisibility: 'generic',
+                  requiresHfAuth: false,
+                  hardware: { resident_gb: 24, provenance: 'measured' }
+                },
+                {
+                  uid: 'wf-bad-url',
+                  name: 'traversal_attempt_workflow',
+                  workflowUrl: '/api/v1/catalog/media/../../etc/passwd',
+                  searchVisibility: 'generic'
+                },
+                {
+                  uid: 'wf-custom-node',
+                  name: 'third_party_node_demo',
+                  requiresCustomNodes: ['some-unverified-node']
+                },
+                {
+                  uid: 'wf-hidden',
+                  name: 'tombstoned_template',
+                  searchVisibility: 'hidden'
+                }
+              ]
+            }
+          ]
+        })
+      })
+    })
+    const mergedSearchable = mergeSearchableCatalogWorkflows(baseCards, searchableOverlay)
+    expect(mergedSearchable.map((c) => c.id)).toEqual([
+      'wf-1',
+      'wf-unmigrated',
+      'wf-hub-only',
+      'wf-wan22',
+      'wf-bad-url'
+    ])
+    expect(mergedSearchable[3]).toMatchObject({
+      id: 'wf-wan22',
+      templateName: 'video_wan2_2_14B_t2v',
+      title: 'Wan 2.2 14B Text to Video',
+      makes: 'video',
+      license: 'open-source',
+      canOpenLocal: true,
+      canOpenCloud: false,
+      downloadBytes: 28_000_000_000,
+      hardware: { residentGb: 24, provenance: 'measured' }
+    })
+    expect(mergedSearchable[3]?.thumbnailUrl).toContain('/catalog-media/ab12/cd34')
+    expect(listedWorkflow('wf-wan22')).toMatchObject({
+      templateName: 'video_wan2_2_14B_t2v',
+      editorGraphUrl: `${CLOUD_CONFIG.issuer}/api/v1/catalog/media/wf12/slot34`,
+      card: {
+        id: 'wf-wan22',
+        canOpenLocal: true
+      }
+    })
+    expect(listedWorkflow('wf-bad-url')).toMatchObject({
+      templateName: 'traversal_attempt_workflow',
+      editorGraphUrl: null,
+      card: {
+        id: 'wf-bad-url',
+        canOpenLocal: false
+      }
+    })
+    expect(listedWorkflow('wf-hidden')).toBeUndefined()
+    expect(listedWorkflow('wf-custom-node')).toBeUndefined()
+  })
+
+  it('merges cloud_templates&view=full with ETag caching, marks dual-surface open-source workflows canOpenCloud: true, and registers cloud-only custom-node workflows with canOpenLocal: false, canOpenCloud: true', async () => {
+    const fetchLocal = vi.fn().mockResolvedValue({
+      status: 200,
+      etag: '"local-etag-1"',
+      snapshotId: 'snap-cloud-merge',
+      body: JSON.stringify({
+        categories: [
+          {
+            title: 'Video',
+            type: 'video',
+            templates: [
+              {
+                uid: 'wf-wan22',
+                name: 'video_wan2_2_14B_t2v',
+                title: 'Wan 2.2 14B Text to Video',
+                openSource: true,
+                size: 28_000_000_000,
+                workflowUrl: '/api/v1/catalog/media/wf12/slot34',
+                searchVisibility: 'generic'
+              }
+            ]
+          }
+        ]
+      })
+    })
+    const fetchCloud = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 200,
+        etag: '"cloud-etag-1"',
+        snapshotId: 'snap-cloud-merge',
+        body: JSON.stringify({
+          categories: [
+            {
+              title: 'Video & Audio',
+              type: 'video',
+              templates: [
+                {
+                  uid: 'wf-wan22',
+                  name: 'video_wan2_2_14B_t2v',
+                  title: 'Wan 2.2 14B Text to Video',
+                  openSource: true,
+                  size: 28_000_000_000,
+                  workflowUrl: '/api/v1/catalog/media/wf12/slot34',
+                  searchVisibility: 'generic'
+                },
+                {
+                  uid: 'wf-video-upscale',
+                  name: 'utility_video_upscale',
+                  title: 'Video Upscale: Wan 2.2 Creative',
+                  openSource: true,
+                  requiresCustomNodes: ['ComfyUI-WanVideoWrapper'],
+                  workflowUrl: '/api/v1/catalog/media/up12/slot56',
+                  searchVisibility: 'generic'
+                },
+                {
+                  uid: 'wf-vocal-sep',
+                  name: 'audio_melbandroformer_audio_separation',
+                  title: 'MelBandRoFormer Vocal Separation',
+                  openSource: true,
+                  requiresCustomNodes: ['ComfyUI-MelBandRoFormer'],
+                  workflowUrl: '/api/v1/catalog/media/au12/slot78',
+                  searchVisibility: 'generic'
+                },
+                {
+                  uid: 'wf-liveportrait',
+                  name: 'templates_liveportrait.app',
+                  title: 'LivePortrait for Facial Expression',
+                  openSource: true,
+                  requiresCustomNodes: ['comfyui-liveportraitkj'],
+                  workflowUrl: '/api/v1/catalog/media/lp12/slot90',
+                  searchVisibility: 'generic'
+                }
+              ]
+            }
+          ]
+        })
+      })
+      .mockResolvedValueOnce({
+        status: 304,
+        etag: '"cloud-etag-1"',
+        snapshotId: 'snap-cloud-merge',
+        body: ''
+      })
+
+    const localOverlay = await readLocalTemplatesOverlay({
+      force: true,
+      fetchOverlay: fetchLocal,
+      now: 300_000
+    })
+    const cloudOverlay = await readCloudTemplatesOverlay({
+      force: true,
+      fetchOverlay: fetchCloud,
+      now: 300_000
+    })
+    await readCloudTemplatesOverlay({
+      force: true,
+      fetchOverlay: fetchCloud,
+      now: 400_000
+    })
+    expect(fetchCloud).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining('/api/v1/catalog/templates?surface=cloud_templates&view=full'),
+      expect.objectContaining({ headers: { 'if-none-match': '"cloud-etag-1"' } })
+    )
+
+    const merged = mergeSearchableCatalogWorkflows([], localOverlay, cloudOverlay)
+    expect(merged.map((c) => c.id)).toEqual([
+      'wf-wan22',
+      'wf-video-upscale',
+      'wf-vocal-sep',
+      'wf-liveportrait'
+    ])
+
+    expect(merged[0]).toMatchObject({
+      id: 'wf-wan22',
+      canOpenLocal: true,
+      canOpenCloud: true,
+      hubUrl: 'https://comfy.org/hub/workflows/video-wan2-2-14b-t2v'
+    })
+    expect(listedWorkflow('wf-wan22')?.card).toMatchObject({
+      canOpenLocal: true,
+      canOpenCloud: true
+    })
+
+    expect(merged[3]).toMatchObject({
+      id: 'wf-liveportrait',
+      templateName: 'templates_liveportrait.app',
+      canOpenLocal: false,
+      canOpenCloud: true,
+      hubUrl: 'https://comfy.org/hub/workflows/templates-liveportrait-app'
+    })
+    expect(listedWorkflow('wf-liveportrait')).toMatchObject({
+      templateName: 'templates_liveportrait.app',
+      editorGraphUrl: `${CLOUD_CONFIG.issuer}/api/v1/catalog/media/lp12/slot90`,
+      card: {
+        canOpenLocal: false,
+        canOpenCloud: true
+      }
+    })
+  })
+
+  it('never re-inserts a workflow hidden in either local or cloud overlay across merge and listedWorkflow', async () => {
+    const fetchLocal = vi.fn().mockResolvedValue({
+      status: 200,
+      etag: '"local-hidden-etag"',
+      snapshotId: 'snap-hidden-test',
+      body: JSON.stringify({
+        categories: [
+          {
+            title: 'Mixed',
+            type: 'image',
+            templates: [
+              {
+                uid: 'wf-hidden-local',
+                name: 'hidden_in_local_tpl',
+                title: 'Hidden In Local',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/hl12/slot11',
+                searchVisibility: 'hidden'
+              },
+              {
+                uid: 'wf-hidden-cloud',
+                name: 'hidden_in_cloud_tpl',
+                title: 'Hidden In Cloud',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/hc12/slot22',
+                searchVisibility: 'generic'
+              },
+              {
+                uid: 'wf-visible-both',
+                name: 'visible_both_tpl',
+                title: 'Visible Everywhere',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/vb12/slot33',
+                searchVisibility: 'generic'
+              }
+            ]
+          }
+        ]
+      })
+    })
+    const fetchCloud = vi.fn().mockResolvedValue({
+      status: 200,
+      etag: '"cloud-hidden-etag"',
+      snapshotId: 'snap-hidden-test',
+      body: JSON.stringify({
+        categories: [
+          {
+            title: 'Mixed',
+            type: 'image',
+            templates: [
+              {
+                uid: 'wf-hidden-local',
+                name: 'hidden_in_local_tpl',
+                title: 'Hidden In Local',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/hl12/slot11',
+                searchVisibility: 'generic'
+              },
+              {
+                uid: 'wf-hidden-cloud',
+                name: 'hidden_in_cloud_tpl',
+                title: 'Hidden In Cloud',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/hc12/slot22',
+                searchVisibility: 'hidden'
+              },
+              {
+                uid: 'wf-visible-both',
+                name: 'visible_both_tpl',
+                title: 'Visible Everywhere',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/vb12/slot33',
+                searchVisibility: 'generic'
+              }
+            ]
+          }
+        ]
+      })
+    })
+
+    const localOverlay = await readLocalTemplatesOverlay({
+      force: true,
+      fetchOverlay: fetchLocal,
+      now: 500_000
+    })
+    const cloudOverlay = await readCloudTemplatesOverlay({
+      force: true,
+      fetchOverlay: fetchCloud,
+      now: 500_000
+    })
+
+    const baseCards: CatalogWorkflow[] = [
+      {
+        id: 'wf-hidden-local',
+        templateName: 'hidden_in_local_tpl',
+        title: 'Hidden In Local',
+        description: '',
+        thumbnailUrl: null,
+        canOpenLocal: true,
+        canOpenCloud: true,
+        minComfyUIVersion: null,
+        hubUrl: 'https://comfy.org/hub/workflows/hidden-in-local-tpl',
+        tutorialUrl: null,
+        longDescription: null,
+        author: null,
+        generationType: 'image',
+        useCases: [],
+        models: [],
+        uses: null,
+        license: 'open-source',
+        publishedAt: null,
+        media: []
+      },
+      {
+        id: 'wf-hidden-cloud',
+        templateName: 'hidden_in_cloud_tpl',
+        title: 'Hidden In Cloud',
+        description: '',
+        thumbnailUrl: null,
+        canOpenLocal: true,
+        canOpenCloud: true,
+        minComfyUIVersion: null,
+        hubUrl: 'https://comfy.org/hub/workflows/hidden-in-cloud-tpl',
+        tutorialUrl: null,
+        longDescription: null,
+        author: null,
+        generationType: 'image',
+        useCases: [],
+        models: [],
+        uses: null,
+        license: 'open-source',
+        publishedAt: null,
+        media: []
+      },
+      {
+        id: 'wf-visible-both',
+        templateName: 'visible_both_tpl',
+        title: 'Visible Everywhere',
+        description: '',
+        thumbnailUrl: null,
+        canOpenLocal: true,
+        canOpenCloud: true,
+        minComfyUIVersion: null,
+        hubUrl: 'https://comfy.org/hub/workflows/visible-both-tpl',
+        tutorialUrl: null,
+        longDescription: null,
+        author: null,
+        generationType: 'image',
+        useCases: [],
+        models: [],
+        uses: null,
+        license: 'open-source',
+        publishedAt: null,
+        media: []
+      }
+    ]
+
+    const applied = applyLocalTemplatesOverlay(baseCards, localOverlay, cloudOverlay)
+    expect(applied.map((c) => c.id)).toEqual(['wf-visible-both'])
+
+    const mergedFromCards = mergeSearchableCatalogWorkflows(baseCards, localOverlay, cloudOverlay)
+    expect(mergedFromCards.map((c) => c.id)).toEqual(['wf-visible-both'])
+
+    const mergedOverlayOnly = mergeSearchableCatalogWorkflows([], localOverlay, cloudOverlay)
+    expect(mergedOverlayOnly.map((c) => c.id)).toEqual(['wf-visible-both'])
+
+    expect(listedWorkflow('wf-hidden-local')).toBeUndefined()
+    expect(listedWorkflow('hidden_in_local_tpl')).toBeUndefined()
+    expect(listedWorkflow('wf-hidden-cloud')).toBeUndefined()
+    expect(listedWorkflow('hidden_in_cloud_tpl')).toBeUndefined()
+    expect(listedWorkflow('wf-visible-both')?.card.id).toBe('wf-visible-both')
+  })
+
+  it('preserves isApp on suffixless overlay-only app-mode workflows (F10)', () => {
+    const overlay = parseLocalTemplatesOverlay(
+      {
+        categories: [
+          {
+            title: 'Apps',
+            type: 'image',
+            templates: [
+              {
+                uid: 'wf-qwen-illu',
+                name: 'template_qwen_image_illustration_lora',
+                title: 'Qwen Image Illustration LoRA',
+                openSource: true,
+                isApp: true,
+                workflowUrl: '/api/v1/catalog/media/qwen1/v1'
+              },
+              {
+                uid: 'wf-gummy-qwen',
+                name: 'template_sugar_coated_gummy_style_qwen',
+                title: 'Sugar Coated Gummy Style',
+                openSource: true,
+                is_app: true,
+                workflowUrl: '/api/v1/catalog/media/gummy1/v1'
+              }
+            ]
+          }
+        ]
+      },
+      { issuer: CLOUD_CONFIG.issuer, snapshotId: 'snap-f10', loadedAt: 1000 }
+    )
+    const merged = mergeSearchableCatalogWorkflows([], overlay, null)
+    expect(merged).toHaveLength(2)
+    expect(merged[0]).toMatchObject({
+      id: 'wf-qwen-illu',
+      templateName: 'template_qwen_image_illustration_lora',
+      isApp: true
+    })
+    expect(merged[1]).toMatchObject({
+      id: 'wf-gummy-qwen',
+      templateName: 'template_sugar_coated_gummy_style_qwen',
+      isApp: true
+    })
+    expect(listedWorkflow('wf-qwen-illu')?.card.isApp).toBe(true)
+    expect(listedWorkflow('wf-gummy-qwen')?.card.isApp).toBe(true)
   })
 })

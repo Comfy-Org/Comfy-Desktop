@@ -286,6 +286,10 @@ export const EVENTS = {
     FAILED: 'comfy.platform.recovery.failed',
     ROLLED_BACK: 'comfy.platform.recovery.rolled_back'
   },
+  SEARCH: {
+    OFFER_ACCEPTED: 'comfy.platform.search.offer_accepted',
+    SESSION_END: 'comfy.platform.search.session_end'
+  },
   SESSION: {
     ENDED: 'comfy.platform.session.ended',
     INSTALLATION_STARTED: 'comfy.platform.session.installation_started',
@@ -324,7 +328,12 @@ export const EVENTS = {
   TEMPLATES: {
     OPEN: 'comfy.platform.templates.open',
     SEARCH: 'comfy.platform.templates.search',
+    SEARCH_ABANDONED: 'comfy.platform.templates.search_abandoned',
     VIEW: 'comfy.platform.templates.view'
+  },
+  TEMPLATE_SEARCH: {
+    BUNDLE_DOWNLOADED: 'comfy.platform.template_search.bundle_downloaded',
+    PROCESS_STARTED: 'comfy.platform.template_search.process_started'
   },
   TITLE_MENU: {
     ITEM_CLICKED: 'comfy.platform.title_menu.item_clicked'
