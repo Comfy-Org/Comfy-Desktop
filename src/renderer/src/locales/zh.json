@@ -221,5 +221,12 @@
     "detailUnnamed": "一个应用仍在生成。退出会停止它。",
     "stopAndQuit": "停止并退出",
     "dontQuit": "不退出"
+  },
+  "signOutWhileInstalling": {
+    "title": "停止并退出登录？",
+    "messageOne": "一个构建仍在安装或更新。退出登录会停止它。",
+    "messageMany": "{count} 个构建仍在安装或更新。退出登录会停止它们。",
+    "confirm": "停止并退出登录",
+    "stay": "保持登录"
   }
 }

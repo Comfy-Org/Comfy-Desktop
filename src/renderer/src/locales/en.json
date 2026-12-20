@@ -221,5 +221,12 @@
     "detailUnnamed": "An app is still making something. Quitting stops it.",
     "stopAndQuit": "Stop and quit",
     "dontQuit": "Don't quit"
+  },
+  "signOutWhileInstalling": {
+    "title": "Stop and sign out?",
+    "messageOne": "A build is still installing or updating. Signing out stops it.",
+    "messageMany": "{count} builds are still installing or updating. Signing out stops them.",
+    "confirm": "Stop and sign out",
+    "stay": "Stay signed in"
   }
 }
