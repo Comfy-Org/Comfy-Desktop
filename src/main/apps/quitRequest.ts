@@ -10,12 +10,13 @@ export type RequestQuit = (readyToExit?: () => void) => Promise<void>
 
 export function createQuitRequest(sources: QuitRequestSources): RequestQuit {
   let pending: Promise<void> | null = null
+  let readySteps: (() => void)[] = []
 
-  async function confirmAndQuit(readyToExit?: () => void): Promise<void> {
+  async function confirmAndQuit(): Promise<void> {
     const question = sources.question()
     if (question !== null && !(await sources.ask(question))) return
     try {
-      readyToExit?.()
+      for (const readyToExit of readySteps) readyToExit()
     } catch (err) {
       console.error('Quit stopped: could not get ready to exit', err)
       return
@@ -24,9 +25,11 @@ export function createQuitRequest(sources: QuitRequestSources): RequestQuit {
   }
 
   return (readyToExit) => {
+    if (readyToExit) readySteps.push(readyToExit)
     if (pending) return pending
-    pending = confirmAndQuit(readyToExit).finally(() => {
+    pending = confirmAndQuit().finally(() => {
       pending = null
+      readySteps = []
     })
     return pending
   }

@@ -68,16 +68,42 @@ describe('a request to quit Comfy', () => {
     expect(steps).toEqual(['ask', 'ready to exit', 'quit'])
   })
 
-  it('ignores a second request while the question is open, even when the app has finished by then', async () => {
-    const { requestQuit, quit, steps, answer } = setup([QUESTION, null])
-    const secondReadyToExit = vi.fn()
+  it('opens nothing new for a second request while the question is open, even when the app has finished by then', async () => {
+    const { requestQuit, ask, quit, steps, answer } = setup([QUESTION, null])
 
     const first = requestQuit()
-    const second = requestQuit(secondReadyToExit)
+    const second = requestQuit()
     await vi.waitFor(() => expect(steps).toEqual(['ask']))
     expect(quit).not.toHaveBeenCalled()
     await answer(true)
     await Promise.all([first, second])
+
+    expect(ask).toHaveBeenCalledOnce()
+    expect(quit).toHaveBeenCalledOnce()
+  })
+
+  it('gets every waiting request ready to exit once the person picks Stop and quit', async () => {
+    const { requestQuit, steps, answer } = setup([QUESTION])
+
+    const first = requestQuit(() => steps.push('first ready'))
+    const second = requestQuit(() => steps.push('second ready'))
+    await answer(true)
+    await Promise.all([first, second])
+
+    expect(steps).toEqual(['ask', 'first ready', 'second ready', 'quit'])
+  })
+
+  it("drops a waiting request's step when the person picks Don't quit", async () => {
+    const { requestQuit, quit, answer } = setup([QUESTION])
+    const secondReadyToExit = vi.fn()
+
+    const first = requestQuit()
+    const second = requestQuit(secondReadyToExit)
+    await answer(false)
+    await Promise.all([first, second])
+    const next = requestQuit()
+    await answer(true)
+    await next
 
     expect(secondReadyToExit).not.toHaveBeenCalled()
     expect(quit).toHaveBeenCalledOnce()
