@@ -147,6 +147,10 @@ export function ensureSystemModal(parent: BrowserWindow): SystemModalEntry {
         systemModalsByParent.delete(parent.id)
       }
       systemModalsByWebContents.delete(view.popupWebContentsId)
+    },
+    onLoadFailed: () => {
+      const cur = systemModalsByParent.get(parent.id)
+      if (cur && cur.view === view) answerWithNativeDialog(cur)
     }
   })
   const entry: SystemModalEntry = {
@@ -195,7 +199,7 @@ export function openSystemModal(opts: OpenSystemModalOpts): string {
   const spec: SystemModalSpec = { ...opts.spec, id }
   const callback: SystemModalCallback = opts.callback ?? (() => {})
 
-  if (entry.view.popup.webContents.isCrashed()) {
+  if (entry.view.popup.webContents.isCrashed() || entry.view.loadFailed) {
     entry.currentSpec = spec
     entry.currentCallback = callback
     answerWithNativeDialog(entry)

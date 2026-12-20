@@ -41,11 +41,22 @@ vi.mock('./embeddedPopupView', () => {
         on: (event: string, listener: () => void) => this.webContentsListeners.set(event, listener)
       }
     }
-    constructor(opts: { parent: BrowserWindow; onDestroyed: () => void }) {
+    loadFailed = false
+    private readonly onLoadFailed: () => void
+    constructor(opts: {
+      parent: BrowserWindow
+      onDestroyed: () => void
+      onLoadFailed?: () => void
+    }) {
       this.webContentsListeners.set('destroyed', opts.onDestroyed)
+      this.onLoadFailed = opts.onLoadFailed ?? (() => {})
       this.parentWindow = opts.parent
       this.parentWindowId = opts.parent.id
       views.push(this)
+    }
+    failLoad(): void {
+      this.loadFailed = true
+      this.onLoadFailed()
     }
     isDestroyed(): boolean {
       return false
@@ -68,7 +79,7 @@ vi.mock('./embeddedPopupView', () => {
   return { EmbeddedPopupView: FakeEmbeddedPopupView }
 })
 
-import { openSystemModalAsync, registerSystemModalIpc } from './systemModal'
+import { ensureSystemModal, openSystemModalAsync, registerSystemModalIpc } from './systemModal'
 
 interface FakeView {
   sent: Array<{ channel: string; payload: unknown }>
@@ -77,6 +88,7 @@ interface FakeView {
   crashed: boolean
   showTimer: (() => void) | null
   webContentsListeners: Map<string, () => void>
+  failLoad: () => void
 }
 
 let nextWindowId = 1
@@ -200,6 +212,27 @@ describe('system modal when its page cannot show the dialog', () => {
       await expect(answer).resolves.toBe(!closed)
     }
   )
+
+  it('asks with a native dialog when the modal page never loads, and for every request after', async () => {
+    showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
+    const parent = makeParent()
+    const first = askToCloseWindow(parent)
+    latestView().failLoad()
+
+    await expect(first).resolves.toBe(false)
+    await expect(askToCloseWindow(parent)).resolves.toBe(false)
+    expect(showMessageBox).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks with a native dialog when the modal page failed to load before anything was asked', async () => {
+    showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false })
+    const parent = makeParent()
+    ensureSystemModal(parent)
+    latestView().failLoad()
+
+    await expect(askToCloseWindow(parent)).resolves.toBe(true)
+    expect(showMessageBox).toHaveBeenCalledOnce()
+  })
 
   it('shows the in-app dialog without a native one when the page renders it', async () => {
     const parent = makeParent()
