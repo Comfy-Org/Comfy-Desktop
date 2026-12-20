@@ -4,6 +4,8 @@ import type * as SystemModalModule from '../popups/systemModal'
 import type * as SettingsModule from '../settings'
 import zh from '@comfyorg/shell-ui/locales/zh.json'
 
+import { lookupEnMessage, translateMessage } from '../lib/localeTestHelper'
+
 const mocks = vi.hoisted(() => ({
   confirmBeforeClosing: false,
   appsBuildRunning: false,
@@ -310,8 +312,8 @@ describe('closing the last Desktop window while an app uses a ComfyUI Desktop st
     expect(mocks.asked[0]?.spec).toMatchObject({
       title: zh.fileMenu.exitWindow,
       message: '要关闭此窗口吗？这将停止 ComfyUI 并退出 Comfy。',
-      confirmLabel: '停止 ComfyUI 并退出',
-      cancelLabel: '保持窗口打开'
+      confirmLabel: translateMessage('zh', 'closeWindow.confirmStopsAndQuits'),
+      cancelLabel: translateMessage('zh', 'closeWindow.keepOpen')
     })
   })
 
@@ -527,8 +529,8 @@ describe('quitting while a ComfyUI runs with no window', () => {
         'primary'
       )
       expect(mocks.asked[0]?.spec).toMatchObject({
-        confirmLabel: 'Close build and quit',
-        cancelLabel: 'Keep running'
+        confirmLabel: lookupEnMessage('quitDesktop.confirmOne'),
+        cancelLabel: lookupEnMessage('quitDesktop.keepRunning')
       })
       expect(performQuit).toHaveBeenCalledTimes(1)
     })
@@ -551,8 +553,8 @@ describe('quitting while a ComfyUI runs with no window', () => {
 
       expect(mocks.asked[0]?.spec.details?.[0]?.items).toEqual(['Garden', 'Studio'])
       expect(mocks.asked[0]?.spec).toMatchObject({
-        message: 'Quit Comfy? This will close 2 running ComfyUI builds.',
-        confirmLabel: 'Close 2 builds and quit'
+        message: translateMessage('en', 'quitDesktop.messageMany', { count: 2 }),
+        confirmLabel: translateMessage('en', 'quitDesktop.confirmMany', { count: 2 })
       })
     })
 
@@ -569,8 +571,8 @@ describe('quitting while a ComfyUI runs with no window', () => {
       expect(mocks.asked[0]?.spec).toMatchObject({
         title: '退出 Comfy',
         message: '要退出 Comfy 吗？这将关闭正在运行的 ComfyUI 构建。',
-        confirmLabel: '关闭构建并退出',
-        cancelLabel: '继续运行'
+        confirmLabel: translateMessage('zh', 'quitDesktop.confirmOne'),
+        cancelLabel: translateMessage('zh', 'quitDesktop.keepRunning')
       })
       expect(mocks.asked[0]?.spec.details?.[0]?.label).toBe(zh.quitDesktop.openBuilds)
     })
@@ -650,29 +652,29 @@ describe('the Close window question names what closing does', () => {
     {
       quitsDesktop: true,
       stopsLocalComfy: true,
-      message: 'Close this window? This stops ComfyUI and quits Comfy.',
-      confirmLabel: 'Stop ComfyUI and quit'
+      message: 'closeWindow.messageStopsAndQuits',
+      confirmLabel: 'closeWindow.confirmStopsAndQuits'
     },
     {
       quitsDesktop: false,
       stopsLocalComfy: true,
-      message: 'Close this window? This stops the running ComfyUI build.',
-      confirmLabel: 'Close and stop ComfyUI'
+      message: 'closeWindow.messageStops',
+      confirmLabel: 'closeWindow.confirmStops'
     },
     {
       quitsDesktop: true,
       stopsLocalComfy: false,
-      message: 'Close this window? This quits Comfy.',
-      confirmLabel: 'Close and quit Comfy'
+      message: 'closeWindow.messageQuits',
+      confirmLabel: 'closeWindow.confirmQuits'
     },
     {
       quitsDesktop: false,
       stopsLocalComfy: false,
-      message: 'Close this window?',
-      confirmLabel: 'Close window'
+      message: 'closeWindow.message',
+      confirmLabel: 'fileMenu.exitWindow'
     }
   ])(
-    'says "$confirmLabel" when it quits: $quitsDesktop, stops ComfyUI: $stopsLocalComfy',
+    'uses $confirmLabel when it quits: $quitsDesktop, stops ComfyUI: $stopsLocalComfy',
     async ({ quitsDesktop, stopsLocalComfy, message, confirmLabel }) => {
       const choice = await confirmCloseInstanceWindow(
         makeWindow() as unknown as Electron.BrowserWindow,
@@ -683,10 +685,10 @@ describe('the Close window question names what closing does', () => {
 
       expect(choice).toBe('cancel')
       expect(mocks.asked[0]?.spec).toMatchObject({
-        title: 'Close window',
-        message,
-        confirmLabel,
-        cancelLabel: 'Keep window open'
+        title: lookupEnMessage('fileMenu.exitWindow'),
+        message: lookupEnMessage(message),
+        confirmLabel: lookupEnMessage(confirmLabel),
+        cancelLabel: lookupEnMessage('closeWindow.keepOpen')
       })
     }
   )
