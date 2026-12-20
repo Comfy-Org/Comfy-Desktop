@@ -142,6 +142,7 @@ import {
 } from './apps/appsQuitPrompt'
 import type { QuitQuestion } from './apps/appsQuitPrompt'
 import { askBeforeQuit } from './apps/askBeforeQuit'
+import { createQuitRequest } from './apps/quitRequest'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
@@ -309,9 +310,17 @@ function confirmQuitStopsAppRuns(): boolean {
   return question === null || dialog.showMessageBoxSync(nativeQuitPrompt(question)) === QUIT_BUTTON
 }
 
-async function quitApp(): Promise<void> {
-  const question = questionAboutAppRuns()
-  if (question !== null && !(await askBeforeQuit(question))) return
+const requestQuit = createQuitRequest({
+  question: questionAboutAppRuns,
+  ask: askBeforeQuit,
+  quit: tearDownAndQuit
+})
+
+function quitApp(readyToExit?: () => void): Promise<void> {
+  return requestQuit(readyToExit)
+}
+
+function tearDownAndQuit(): void {
   setQuitReason('user-quit')
   ipc.cancelAll()
   for (const [, entry] of comfyWindows) {
@@ -1396,7 +1405,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       removeAppDataAndQuit: (options) =>
         relaunchIntoUninstallCleanup(options, {
           suppressInstallOnQuit: updater.suppressInstallOnQuit,
-          quit: () => void quitApp()
+          quit: (readyToExit) => void quitApp(readyToExit)
         }),
       setActivePanel,
       triggerOpenFeedback,
@@ -1757,7 +1766,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         })
       }
     })
-    registerPickerSettingsIpc({ quitForRelaunch: () => void quitApp() })
+    registerPickerSettingsIpc({
+      quitForRelaunch: (readyToExit) => void quitApp(readyToExit)
+    })
     initializeShellPreview()
     registerDownloadHandlers()
     registerLocalMcpHandlers()

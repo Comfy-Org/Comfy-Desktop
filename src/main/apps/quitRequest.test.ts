@@ -1,0 +1,111 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import type { QuitQuestion } from './appsQuitPrompt'
+import { createQuitRequest } from './quitRequest'
+
+const QUESTION: QuitQuestion = {
+  title: 'Quit Comfy?',
+  message: 'Remove Background is still making something. Quitting stops it.',
+  confirmLabel: 'Stop and quit',
+  cancelLabel: "Don't quit"
+}
+
+function setup(questions: (QuitQuestion | null)[]) {
+  const steps: string[] = []
+  const answers: ((agrees: boolean) => void)[] = []
+  const ask = vi.fn(
+    () =>
+      new Promise<boolean>((resolve) => {
+        steps.push('ask')
+        answers.push(resolve)
+      })
+  )
+  const quit = vi.fn(() => {
+    steps.push('quit')
+  })
+  const requestQuit = createQuitRequest({
+    question: () => (questions.length > 1 ? questions.shift()! : questions[0]!),
+    ask,
+    quit
+  })
+  async function answer(agrees: boolean): Promise<void> {
+    await vi.waitFor(() => expect(answers.length).toBeGreaterThan(0))
+    answers.shift()?.(agrees)
+  }
+  return { requestQuit, ask, quit, steps, answer }
+}
+
+describe('a request to quit Comfy', () => {
+  it('quits without asking while no app is making something, getting ready to exit first', async () => {
+    const { requestQuit, ask, steps } = setup([null])
+
+    await requestQuit(() => steps.push('ready to exit'))
+
+    expect(ask).not.toHaveBeenCalled()
+    expect(steps).toEqual(['ready to exit', 'quit'])
+  })
+
+  it("keeps Comfy open, and gets nothing ready to exit, when the person picks Don't quit", async () => {
+    const { requestQuit, quit, steps, answer } = setup([QUESTION])
+    const readyToExit = vi.fn()
+
+    const request = requestQuit(readyToExit)
+    await answer(false)
+    await request
+
+    expect(readyToExit).not.toHaveBeenCalled()
+    expect(quit).not.toHaveBeenCalled()
+    expect(steps).toEqual(['ask'])
+  })
+
+  it('gets ready to exit only after the person picks Stop and quit', async () => {
+    const { requestQuit, steps, answer } = setup([QUESTION])
+
+    const request = requestQuit(() => steps.push('ready to exit'))
+    await answer(true)
+    await request
+
+    expect(steps).toEqual(['ask', 'ready to exit', 'quit'])
+  })
+
+  it('ignores a second request while the question is open, even when the app has finished by then', async () => {
+    const { requestQuit, quit, steps, answer } = setup([QUESTION, null])
+    const secondReadyToExit = vi.fn()
+
+    const first = requestQuit()
+    const second = requestQuit(secondReadyToExit)
+    await vi.waitFor(() => expect(steps).toEqual(['ask']))
+    expect(quit).not.toHaveBeenCalled()
+    await answer(true)
+    await Promise.all([first, second])
+
+    expect(secondReadyToExit).not.toHaveBeenCalled()
+    expect(quit).toHaveBeenCalledOnce()
+  })
+
+  it("asks again on the next request after the person picked Don't quit", async () => {
+    const { requestQuit, quit, answer } = setup([QUESTION])
+
+    const first = requestQuit()
+    await answer(false)
+    await first
+    const second = requestQuit()
+    await answer(true)
+    await second
+
+    expect(quit).toHaveBeenCalledOnce()
+  })
+
+  it('keeps Comfy open when getting ready to exit fails, and quits on the next request', async () => {
+    const { requestQuit, quit } = setup([null])
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await requestQuit(() => {
+      throw new Error('relaunch failed')
+    })
+    expect(quit).not.toHaveBeenCalled()
+
+    await requestQuit()
+    expect(quit).toHaveBeenCalledOnce()
+  })
+})

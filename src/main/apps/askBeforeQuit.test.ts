@@ -164,28 +164,4 @@ describe('asking before Comfy quits', () => {
 
     await expect(askBeforeQuit(QUESTION)).resolves.toBe(true)
   })
-
-  it('leaves the open question in charge when Quit is chosen again, so Comfy quits once', async () => {
-    addHost(makeWindow(), '#111')
-
-    const first = askBeforeQuit(QUESTION)
-    const second = askBeforeQuit(QUESTION)
-    await answerModal(true)
-
-    await expect(Promise.all([first, second])).resolves.toEqual([true, false])
-    expect(mocks.asked).toHaveLength(1)
-  })
-
-  it('asks again on the next Quit after the person kept Comfy open', async () => {
-    addHost(makeWindow(), '#111')
-
-    const first = askBeforeQuit(QUESTION)
-    await answerModal(false)
-    await first
-    const second = askBeforeQuit(QUESTION)
-    await answerModal(true)
-
-    await expect(second).resolves.toBe(true)
-    expect(mocks.asked).toHaveLength(2)
-  })
 })
