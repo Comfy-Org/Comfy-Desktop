@@ -49,7 +49,12 @@ beforeEach(async () => {
   mocks.signedIn = true
   mocks.capture.mockReturnValue(true)
   fetchMock.mockImplementation(async () => new Response(JSON.stringify({ amount_micros: 100 })))
-  vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.endsWith('/billing/balance')) return fetchMock()
+    if (url.endsWith('/billing/status') || url.endsWith('/features'))
+      return new Response('{}', { status: 404 })
+    throw new Error('Unexpected request')
+  })
   vi.resetModules()
   balanceHandlers = await import('./registerCreditBalanceHandlers')
   telemetryHandlers = await import('./registerAppsTelemetryHandlers')
@@ -124,12 +129,73 @@ describe('credit balance refresh on run finished', () => {
     )
   })
 
+  const finish = () =>
+    telemetryHandlers.trackFromAppsPage(EVENT, {
+      name: 'run_finished',
+      props: { where: 'cloud', outcome: 'success' }
+    })
+
+  it.each([40_000, 180_000])(
+    'reflects a delayed charge after a %i ms Cloud run without a focus event',
+    async (duration) => {
+      let amount = 100
+      fetchMock.mockImplementation(
+        async () => new Response(JSON.stringify({ amount_micros: amount }))
+      )
+      await telemetryHandlers.trackFromAppsPage(EVENT, {
+        name: 'run_started',
+        props: { where: 'cloud' }
+      })
+      await vi.advanceTimersByTimeAsync(duration)
+      const readsBeforeFinish = fetchMock.mock.calls.length
+      await finish()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(fetchMock).toHaveBeenCalledTimes(readsBeforeFinish + 1)
+      expect(mocks.broadcast).toHaveBeenLastCalledWith('credit-balance:changed', {
+        status: 'ready',
+        cents: 100
+      })
+      await vi.advanceTimersByTimeAsync(5000)
+      amount = 75
+      await vi.advanceTimersByTimeAsync(25000)
+      expect(mocks.broadcast).toHaveBeenLastCalledWith('credit-balance:changed', {
+        status: 'ready',
+        cents: 75
+      })
+      await vi.advanceTimersByTimeAsync(120000)
+      expect(fetchMock).toHaveBeenCalledTimes(readsBeforeFinish + 2)
+    }
+  )
+
+  it('coalesces delayed reads after multiple finishes without delaying immediate reads', async () => {
+    await finish()
+    await vi.advanceTimersByTimeAsync(1000)
+    await finish()
+    await vi.advanceTimersByTimeAsync(29000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('discards pending checks when the account changes', async () => {
+    await telemetryHandlers.trackFromAppsPage(EVENT, {
+      name: 'run_started',
+      props: { where: 'cloud' }
+    })
+    await finish()
+    await vi.advanceTimersByTimeAsync(1000)
+    balanceHandlers.creditBalanceAuthChanged()
+    await vi.advanceTimersByTimeAsync(120000)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it('does not fetch on a local run_finished event', async () => {
     await telemetryHandlers.trackFromAppsPage(EVENT, {
       name: 'run_finished',
       props: { where: 'local', outcome: 'success' }
     })
 
+    await vi.advanceTimersByTimeAsync(120000)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -141,6 +207,8 @@ describe('credit balance refresh on run finished', () => {
       props: { where: 'cloud', outcome: 'success' }
     })
 
+    mocks.signedIn = true
+    await vi.advanceTimersByTimeAsync(120000)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
