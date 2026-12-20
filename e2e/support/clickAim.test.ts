@@ -148,8 +148,28 @@ describe('a click aimed at an element', () => {
     expect(opened).toEqual(['second'])
   })
 
-  it('reports a missing element without waiting for a press', async () => {
-    expect(await aimAt(`document.querySelector('#gone')`)).toBe('missing')
+  it('reports an element that never appears as missing once the patience runs out', async () => {
+    const started = performance.now()
+
+    expect(await aimAt(`document.querySelector('#gone')`, 100)).toBe('missing')
+    expect(performance.now() - started).toBeGreaterThanOrEqual(100)
+    expect(pressesSeenByThePage).toEqual([])
+  })
+
+  it('waits for an element that is rendered after the click was asked for, then opens it', async () => {
+    setTimeout(() => {
+      const late = document.createElement('button')
+      late.id = 'late'
+      late.type = 'button'
+      late.style.cssText = 'position: fixed; top: 200px; left: 0; width: 100px; height: 40px'
+      late.addEventListener('click', () => opened.push('late'))
+      document.body.append(late)
+    }, 150)
+
+    pressLikeTheBrowserWould(pointOf(await aimAt(`document.querySelector('#late')`, 1000)))
+
+    expect(await pressOutcome()).toBe('landed')
+    expect(opened).toEqual(['late'])
   })
 
   it('reports an element that stays covered as blocked', async () => {

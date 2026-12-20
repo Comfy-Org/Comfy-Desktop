@@ -1,8 +1,9 @@
+import sharedZh from '@locales/zh.json'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import zh from '@locales/zh.json'
-import { resetAppLocale, switchAppLocaleToChinese } from '../lib/switchAppLocale'
+import { setChromeTestLocale } from '../chromeTestLocale'
+import chromeZh from '../locales/zh.json'
 
 interface MockDownloadEntry {
   url: string
@@ -118,16 +119,17 @@ describe('comfyTitlePopup/DownloadsView', () => {
     await flushPromises()
     const item = wrapper.find('.downloads-item.is-paused')
     expect(item.exists()).toBe(true)
+    expect(item.find('.downloads-item-icon .lucide-triangle-alert').exists()).toBe(false)
     const sub = item.find('.downloads-item-sub').text()
     expect(sub).toContain('Pause')
     expect(sub).toContain('10%')
   })
 
   describe('status lines in the app language', () => {
-    afterEach(resetAppLocale)
+    afterEach(() => setChromeTestLocale('en'))
 
     it('writes the percent, the time left and the finished state in Chinese', async () => {
-      switchAppLocaleToChinese()
+      setChromeTestLocale('zh')
       const { default: DownloadsView } = await import('./DownloadsView.vue')
       const state: MockDownloadsState = {
         active: [
@@ -156,9 +158,9 @@ describe('comfyTitlePopup/DownloadsView', () => {
       await flushPromises()
 
       const subtitles = wrapper.findAll('.downloads-item-sub').map((sub) => sub.text())
-      expect(subtitles).toContain(`42% · ${zh.downloadsPopup.timeLeftUnderMinute}`)
-      expect(subtitles).toContain(zh.downloadsPopup.statusWaiting)
-      expect(subtitles).toContain(zh.downloadsPopup.statusDownloaded)
+      expect(subtitles).toContain(`42% · ${chromeZh.downloadsPopup.timeLeftUnderMinute}`)
+      expect(subtitles).toContain(chromeZh.downloadsPopup.statusWaiting)
+      expect(subtitles).toContain(chromeZh.downloadsPopup.statusDownloaded)
     })
   })
 
@@ -355,6 +357,50 @@ describe('comfyTitlePopup/DownloadsView', () => {
     )
     expect(wrapper.get('.is-error .downloads-item-action').classes()).toContain('flex')
     expect(wrapper.get('.is-cancelled .downloads-item-action').classes()).toContain('hidden')
+  })
+
+  it('shows active downloads, failures and history in the same order in both views', async () => {
+    const { default: DownloadsView } = await import('./DownloadsView.vue')
+    const model = {
+      id: 'model',
+      url: 'https://example.com/model.safetensors',
+      filename: 'model.safetensors',
+      directory: 'embeddings',
+      progress: 0.3,
+      status: 'error' as const,
+      createdAt: 1
+    }
+    const videos = Array.from({ length: 10 }, (_, i) => ({
+      url: `https://example.com/${i}.mp4`,
+      filename: `${i}.mp4`,
+      progress: 1,
+      status: 'completed' as const,
+      createdAt: i + 2
+    }))
+    const other = { ...model, id: 'other', status: 'downloading' as const, createdAt: 0 }
+    const failed = { ...videos[0]!, status: 'error' as const }
+    const cancelled = { ...videos[9]!, status: 'cancelled' as const }
+    const history = [...videos.slice(1, 9), cancelled]
+    const state = { active: [other], recent: [failed, model, ...history] }
+    const wrapper = mount(DownloadsView, { props: { state } })
+    const names = wrapper.findAll('.downloads-item-name').map((row) => row.text())
+    expect(names).toEqual([
+      'embeddings / model.safetensors',
+      '0.mp4',
+      'embeddings / model.safetensors',
+      ...history.map((video) => video.filename).reverse()
+    ])
+    const rows = wrapper.findAll('.downloads-item')
+    expect(rows[0]!.classes()).toContain('is-active')
+    await rows[2]!.get('.downloads-item-retry').trigger('click')
+    expect(bridgeState.downloadsActions).toEqual([
+      { action: 'retry', ref: model.id, url: model.url }
+    ])
+
+    const { default: DownloadsFullView } = await import('./DownloadsFullView.vue')
+    const full = mount(DownloadsFullView, { props: { state } })
+    expect(full.findAll('.dlm-name').map((row) => row.text())).toEqual(names)
+    full.unmount()
   })
 
   it('leaves Pause off a download the manager cannot pause', async () => {
@@ -603,18 +649,18 @@ describe('comfyTitlePopup/DownloadsView', () => {
     })
 
     describe('in the app language', () => {
-      afterEach(resetAppLocale)
+      afterEach(() => setChromeTestLocale('en'))
 
       it('renames the reveal action in Chinese when the app switches to Chinese while open', async () => {
         const wrapper = await mountRows()
         const reveal = wrapper.get('.is-completed .downloads-item-reveal')
         expect(reveal.attributes('aria-label')).toBe('Show in Finder')
 
-        switchAppLocaleToChinese()
+        setChromeTestLocale('zh')
         await nextTick()
 
-        expect(reveal.attributes('aria-label')).toBe(zh.assets.showInFinder)
-        expect(reveal.attributes('title')).toBe(zh.assets.showInFinder)
+        expect(reveal.attributes('aria-label')).toBe(sharedZh.assets.showInFinder)
+        expect(reveal.attributes('title')).toBe(sharedZh.assets.showInFinder)
       })
     })
 

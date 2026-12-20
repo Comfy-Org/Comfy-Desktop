@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from 'electron'
 
@@ -40,7 +41,8 @@ vi.mock('./embeddedPopupView', () => {
         on: (event: string, listener: () => void) => this.webContentsListeners.set(event, listener)
       }
     }
-    constructor(opts: { parent: BrowserWindow }) {
+    constructor(opts: { parent: BrowserWindow; onDestroyed: () => void }) {
+      this.webContentsListeners.set('destroyed', opts.onDestroyed)
       this.parentWindow = opts.parent
       this.parentWindowId = opts.parent.id
       views.push(this)
@@ -69,6 +71,7 @@ vi.mock('./embeddedPopupView', () => {
 import { openSystemModalAsync, registerSystemModalIpc } from './systemModal'
 
 interface FakeView {
+  sent: Array<{ channel: string; payload: unknown }>
   popupWebContentsId: number
   isOpen: boolean
   crashed: boolean
@@ -79,13 +82,11 @@ interface FakeView {
 let nextWindowId = 1
 
 function makeParent(): BrowserWindow {
-  return {
+  return Object.assign(new EventEmitter(), {
     id: nextWindowId++,
     isDestroyed: () => false,
-    getContentBounds: () => ({ x: 0, y: 0, width: 1200, height: 800 }),
-    on: () => {},
-    removeListener: () => {}
-  } as unknown as BrowserWindow
+    getContentBounds: () => ({ x: 0, y: 0, width: 1200, height: 800 })
+  }) as unknown as BrowserWindow
 }
 
 function sendFromModalPage(view: FakeView, channel: string): void {
@@ -118,6 +119,21 @@ beforeEach(() => {
 })
 
 describe('system modal when its page cannot show the dialog', () => {
+  it('replays a displayed close confirmation after the renderer reloads', async () => {
+    const answer = askToCloseWindow(makeParent())
+    const view = latestView()
+    sendFromModalPage(view, 'comfy-systemmodal:ready')
+    sendFromModalPage(view, 'comfy-systemmodal:rendered')
+    const original = view.sent[0]!
+    sendFromModalPage(view, 'comfy-systemmodal:ready')
+    expect(view.sent).toEqual([original, original])
+    ipcListeners.get('comfy-systemmodal:action')!(
+      { sender: { id: view.popupWebContentsId } },
+      { modalId: (original.payload as { id: string }).id, action: 'confirm' }
+    )
+    await expect(answer).resolves.toBe(true)
+  })
+
   it('asks with a native dialog, closes on Close window, and leaves the window undimmed', async () => {
     showMessageBox.mockResolvedValue({ response: 0, checkboxChecked: false })
     const parent = makeParent()
@@ -168,6 +184,22 @@ describe('system modal when its page cannot show the dialog', () => {
     expect(showMessageBox).toHaveBeenCalledTimes(2)
     expect(view.isOpen).toBe(false)
   })
+
+  it.each([true, false])(
+    'keeps native confirmation after renderer loss unless parent closes (%s)',
+    async (closed) => {
+      const pending = Promise.withResolvers<{ response: number }>()
+      showMessageBox.mockReturnValueOnce(pending.promise)
+      const parent = makeParent()
+      const answer = askToCloseWindow(parent)
+      const view = latestView()
+      view.webContentsListeners.get('render-process-gone')?.()
+      view.webContentsListeners.get('destroyed')?.()
+      if (closed) parent.emit('closed')
+      pending.resolve({ response: 0 })
+      await expect(answer).resolves.toBe(!closed)
+    }
+  )
 
   it('shows the in-app dialog without a native one when the page renders it', async () => {
     const parent = makeParent()

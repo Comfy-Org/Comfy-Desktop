@@ -1,3 +1,4 @@
+import type { DesktopHomeAction } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 import { ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import type {
@@ -13,6 +14,7 @@ import type {
   ResolvedTheme,
   AdoptPromptRequest
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { afterEventsSentDuring } from './afterEventsSentSoFar'
 
 export function buildElectronApi(): ElectronApi {
   return {
@@ -110,6 +112,7 @@ export function buildElectronApi(): ElectronApi {
     closeHostWindow: () => ipcRenderer.invoke('close-host-window'),
     returnToDashboard: () => ipcRenderer.invoke('return-to-dashboard'),
     closeCurrentPanel: () => ipcRenderer.send('comfy-window:close-current-panel'),
+    setNativeDialogOpen: (open) => ipcRenderer.send('comfy-window:native-dialog', open),
     signalOverlayReady: () => ipcRenderer.send('comfy-window:overlay-ready'),
     navigatePanel: (page) => ipcRenderer.send('comfy-window:navigate-panel', page),
     openPageInNewWindow: (page) => ipcRenderer.send('comfy-window:open-page-in-new-window', page),
@@ -141,14 +144,20 @@ export function buildElectronApi(): ElectronApi {
       return () => ipcRenderer.removeListener('catalog:workflows-arriving', handler)
     },
     openCatalogWorkflow: (id) => ipcRenderer.invoke('catalog:open-workflow', id),
+    listRecentWorkflows: (buildIds, workspaceId) =>
+      ipcRenderer.invoke('workflows:list-recent', buildIds, workspaceId),
+    openRecentWorkflow: ({ installationId, path, workspaceId, account }) =>
+      ipcRenderer.invoke('workflows:open-recent', { installationId, path, workspaceId, account }),
     catalogLocalBuildVersions: () => ipcRenderer.invoke('catalog:local-build-versions'),
     catalogWorkflowNeeds: (id) => ipcRenderer.invoke('catalog:workflow-needs', id),
+    catalogMachine: () => ipcRenderer.invoke('catalog:machine'),
     launchCatalogWorkflow: (id, target, workspaceId, options) =>
       ipcRenderer.invoke('catalog:launch-workflow', id, target, workspaceId, options),
     downloadCatalogWorkflowFile: (id, build, workspaceId, file) =>
       ipcRenderer.invoke('catalog:download-workflow-file', id, build, workspaceId, file),
     cancelCatalogWorkflowFile: (id, build, file) =>
       ipcRenderer.invoke('catalog:cancel-workflow-file', id, build, file),
+    openCatalogModelAccess: (url) => ipcRenderer.invoke('catalog:open-model-access', url),
     onCatalogWorkflowFileProgress: (callback) => {
       const handler = (_event: IpcRendererEvent, progress: CatalogWorkflowFileProgress): void =>
         callback(progress)
@@ -214,7 +223,7 @@ export function buildElectronApi(): ElectronApi {
       return () => ipcRenderer.removeListener('apps:outputs', handler)
     },
     sendAppOutputAction: (action) => ipcRenderer.send('apps:output-action', action),
-    sendAppRequest: (text) => ipcRenderer.invoke('apps:send-request', text),
+    sendAppRequest: (request) => ipcRenderer.invoke('apps:send-request', request),
     getBuildStorageSnapshot: () => ipcRenderer.invoke('comfy-window:build-storage-snapshot'),
     openGlobalSettings: (tab, opts) =>
       ipcRenderer.send(
@@ -268,6 +277,7 @@ export function buildElectronApi(): ElectronApi {
     getLaunchingInstances: () => ipcRenderer.invoke('get-launching-instances'),
     getStoppingInstances: () => ipcRenderer.invoke('get-stopping-instances'),
     getActiveOperations: () => ipcRenderer.invoke('get-active-operations'),
+    isInstallRunning: () => ipcRenderer.invoke('is-install-running'),
     getLastCrashError: (installationId: string) =>
       ipcRenderer.invoke('get-last-crash-error', installationId),
     getCrashInstances: () => ipcRenderer.invoke('get-crash-instances'),
@@ -282,7 +292,10 @@ export function buildElectronApi(): ElectronApi {
     getCoreBetaArgs: (installationId, launchArgs) =>
       ipcRenderer.invoke('get-core-beta-args', installationId, launchArgs),
     runAction: (installationId, actionId, actionData?) =>
-      ipcRenderer.invoke('run-action', installationId, actionId, actionData),
+      afterEventsSentDuring(
+        ipcRenderer,
+        ipcRenderer.invoke('run-action', installationId, actionId, actionData)
+      ),
 
     getSnapshots: (installationId) => ipcRenderer.invoke('get-snapshots', installationId),
     getSnapshotDetail: (installationId, filename) =>
@@ -337,6 +350,7 @@ export function buildElectronApi(): ElectronApi {
       return () => ipcRenderer.removeListener('credit-balance:changed', handler)
     },
     getCloudFreeRunsEnabled: () => ipcRenderer.invoke('get-cloud-free-runs-enabled'),
+    getManagedBuildsEnabled: () => ipcRenderer.invoke('get-managed-builds-enabled'),
     quitApp: () => ipcRenderer.invoke('quit-app'),
     relaunchApp: () => ipcRenderer.invoke('app:relaunch'),
     resetZoom: () => ipcRenderer.invoke('reset-zoom'),
@@ -369,8 +383,42 @@ export function buildElectronApi(): ElectronApi {
       promoteLocalInstance: (installationId) =>
         ipcRenderer.invoke('comfybuilder:promoteLocalInstance', installationId),
       openAgentApp: (app, prompt) => ipcRenderer.invoke('comfybuilder:openAgentApp', app, prompt),
+      ...(typeof __DESKTOP_BUILD_SHARING__ !== 'undefined' && __DESKTOP_BUILD_SHARING__
+        ? {
+            localSharing: {
+              options: () => ipcRenderer.invoke('comfybuilder:shareOptions'),
+              list: () => ipcRenderer.invoke('comfybuilder:shareList'),
+              start: (request) => ipcRenderer.invoke('comfybuilder:shareStart', request),
+              approve: (id, names) => ipcRenderer.invoke('comfybuilder:shareApprove', id, names),
+              skipSearch: (id) => ipcRenderer.invoke('comfybuilder:shareSkipSearch', id),
+              cancel: (id) => ipcRenderer.invoke('comfybuilder:shareCancel', id),
+              onChange: (callback) => {
+                const handler = () => callback()
+                ipcRenderer.on('comfybuilder:shareChanged', handler)
+                return () => ipcRenderer.removeListener('comfybuilder:shareChanged', handler)
+              }
+            },
+            getBuildContents: (installationId: string | null) =>
+              ipcRenderer.invoke('comfybuilder:getBuildContents', installationId)
+          }
+        : {}),
       prepareDeployHandoff: (installationId) =>
-        ipcRenderer.invoke('comfybuilder:prepareDeployHandoff', installationId)
+        ipcRenderer.invoke('comfybuilder:prepareDeployHandoff', installationId),
+      listCloudBuilds: () => ipcRenderer.invoke('comfybuilder:listCloudBuilds'),
+      runCloudBuildAction: (deploymentId, action) =>
+        ipcRenderer.invoke('comfybuilder:runCloudBuildAction', deploymentId, action),
+      openOnPlatform: (target) => ipcRenderer.invoke('comfybuilder:openOnPlatform', target),
+      openCloudBuild: (deploymentId, title) =>
+        ipcRenderer.invoke('comfybuilder:openCloudBuild', deploymentId, title),
+      cloudBuildLink: (deploymentId) =>
+        ipcRenderer.invoke('comfybuilder:cloudBuildLink', deploymentId),
+      cloudBuildDetails: (deploymentId) =>
+        ipcRenderer.invoke('comfybuilder:cloudBuildDetails', deploymentId),
+      cloudBuildContents: (deploymentId) =>
+        ipcRenderer.invoke('comfybuilder:cloudBuildContents', deploymentId),
+      updateCloudBuild: (deploymentId, releaseId) =>
+        ipcRenderer.invoke('comfybuilder:updateCloudBuild', deploymentId, releaseId),
+      hasWorkspaceBuilds: () => ipcRenderer.invoke('comfybuilder:hasWorkspaceBuilds')
     },
 
     listModelDownloads: () => ipcRenderer.invoke('model-download-list'),
@@ -595,6 +643,11 @@ export function buildElectronApi(): ElectronApi {
         ipcRenderer.send('telemetry:registerProperties', properties)
       } catch {}
     },
+    telemetryRelayReady: () => {
+      try {
+        ipcRenderer.send('telemetry:relayReady')
+      } catch {}
+    },
     telemetryGetExperimentFlag: (key) => ipcRenderer.invoke('telemetry:getExperimentFlag', key),
     telemetryRecordExposure: (payload) => {
       try {
@@ -628,6 +681,28 @@ export function buildElectronApi(): ElectronApi {
       const handler = (_event: IpcRendererEvent, data: unknown) => callback(data as { key: string })
       ipcRenderer.on('settings-changed', handler)
       return () => ipcRenderer.removeListener('settings-changed', handler)
+    },
+    onDesktopHomeAction: (callback) => {
+      const handler = async (
+        _event: IpcRendererEvent,
+        action: DesktopHomeAction,
+        reply: string
+      ) => {
+        try {
+          await callback(action)
+          ipcRenderer.send(reply, true)
+        } catch {
+          ipcRenderer.send(reply, false)
+        }
+      }
+      ipcRenderer.on('comfy-panel:desktop-home-action', handler)
+      ipcRenderer.send('comfy-panel:desktop-home-listening', true)
+      return () => {
+        ipcRenderer.removeListener('comfy-panel:desktop-home-action', handler)
+        if (ipcRenderer.listenerCount('comfy-panel:desktop-home-action') === 0) {
+          ipcRenderer.send('comfy-panel:desktop-home-listening', false)
+        }
+      }
     },
     onShowHomePage: (callback) => {
       const handler = () => callback()

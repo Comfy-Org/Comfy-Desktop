@@ -1,6 +1,9 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
+import authorizationPages from 'virtual:authorization-pages'
+import { getLocale, t } from '../lib/i18n'
+import { escapeHtml } from '../lib/webPage'
 import { idpCallbackFailure, SignInFailure } from './signInFailure'
 
 export interface LoopbackListenerOptions {
@@ -15,22 +18,16 @@ export interface LoopbackListener {
   close: () => void
 }
 
-function html(kind: 'success' | 'error' | 'invalid'): string {
-  const success = kind === 'success'
-  const title = success
-    ? 'Authorization complete'
-    : kind === 'invalid'
-      ? 'Invalid sign-in response'
-      : 'Sign-in unsuccessful'
-  const message = success
-    ? 'You can close this window and return to Comfy Desktop.'
-    : kind === 'invalid'
-      ? 'This sign-in response was not recognized. Return to Comfy Desktop and try again.'
-      : 'Return to Comfy Desktop and try signing in again. You can close this window.'
-  const icon = success ? '<path d="M20 6 9 17l-5-5" />' : '<path d="M12 8v5m0 3h.01" />'
+function errorHtml(kind: 'error' | 'invalid'): string {
+  const title = escapeHtml(
+    kind === 'invalid' ? t('browserSignIn.invalid') : t('browserSignIn.unsuccessful')
+  )
+  const message = escapeHtml(
+    kind === 'invalid' ? t('browserSignIn.invalidHint') : t('browserSignIn.unsuccessfulHint')
+  )
 
   return `<!doctype html>
-<html lang="en">
+<html lang="${escapeHtml(getLocale())}">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -73,9 +70,9 @@ function html(kind: 'success' | 'error' | 'invalid'): string {
         margin: 0 auto 22px;
         display: grid;
         place-items: center;
-        color: ${success ? '#c4b5fd' : '#fca5a5'};
-        background: ${success ? 'rgba(124, 58, 237, 0.2)' : 'rgba(239, 68, 68, 0.16)'};
-        border: 1px solid ${success ? 'rgba(196, 181, 253, 0.34)' : 'rgba(252, 165, 165, 0.3)'};
+        color: #fca5a5;
+        background: rgba(239, 68, 68, 0.16);
+        border: 1px solid rgba(252, 165, 165, 0.3);
         border-radius: 16px;
       }
       .icon svg {
@@ -115,11 +112,11 @@ function html(kind: 'success' | 'error' | 'invalid'): string {
     <main>
       <p class="brand">Comfy Desktop</p>
       <div class="icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24">${icon}</svg>
+        <svg viewBox="0 0 24 24"><path d="M12 8v5m0 3h.01" /></svg>
       </div>
       <h1>${title}</h1>
       <p class="message">${message}</p>
-      <p class="local-note">This page is served locally by Comfy Desktop.</p>
+      <p class="local-note">${escapeHtml(t('browserSignIn.localNote'))}</p>
     </main>
   </body>
 </html>`
@@ -169,7 +166,7 @@ export function startLoopbackListener(options: LoopbackListenerOptions): Promise
       res.statusCode = status
       res.setHeader('Content-Type', 'text/html; charset=utf-8')
       res.setHeader('Cache-Control', 'no-store')
-      res.end(html('error'))
+      res.end(errorHtml('error'))
       fail(err)
     }
     const timeoutHandle = setTimeout(
@@ -206,7 +203,7 @@ export function startLoopbackListener(options: LoopbackListenerOptions): Promise
         res.statusCode = 400
         res.setHeader('Content-Type', 'text/html; charset=utf-8')
         res.setHeader('Cache-Control', 'no-store')
-        res.end(html('invalid'))
+        res.end(errorHtml('invalid'))
         return
       }
       const idpError = params.get('error')
@@ -222,7 +219,7 @@ export function startLoopbackListener(options: LoopbackListenerOptions): Promise
       res.statusCode = 200
       res.setHeader('Content-Type', 'text/html; charset=utf-8')
       res.setHeader('Cache-Control', 'no-store')
-      res.end(html('success'))
+      res.end(authorizationPages[getLocale()] ?? authorizationPages.en)
       succeed(code)
     }
 

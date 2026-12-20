@@ -97,6 +97,6 @@ test('clicking the ready sidebar desktop update asks to restart in the panel @wi
     true
   )
 
-  await expectUpdateQuestion('Restart & update')
+  await expectUpdateQuestion('Update & restart')
   await closeUpdateQuestionIfOpen()
 })

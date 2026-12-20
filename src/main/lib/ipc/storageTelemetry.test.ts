@@ -155,7 +155,7 @@ describe('emitStorageTelemetry', () => {
 
     expect(capture).toHaveBeenCalledTimes(1)
     const [event, props] = capture.mock.calls[0]!
-    expect(event).toBe('comfy.desktop.session.storage_detected')
+    expect(event).toBe('comfy.platform.session.storage_detected')
 
     expect(props.install_id).toBe('inst-1')
     expect(props.installation_id).toBeUndefined()

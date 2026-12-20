@@ -1,17 +1,25 @@
 import { test, expect } from '@playwright/test'
 import { launchApp, type AppContext } from './launchApp'
+import { startPostHogCollector, type Collector } from './support/postHogCollector'
+import { getIpcInvocations } from './support/devHooks'
 
+const FEEDBACK_SUBMITTED = 'comfy.platform.feedback.submitted'
 const FEEDBACK_FRAME = '[data-testid="feedback-widget"] iframe'
 const FEEDBACK_CLOSE = '.feedback-modal-panel [data-testid="base-modal-close"]'
 const FEEDBACK_LOADING = '.feedback-modal-loading'
 const FORM_ID = 'VhOXmuaL'
 
 let ctx: AppContext
+let collector: Collector
 
 test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(async () => {
-  ctx = await launchApp({ settings: { firstUseCompleted: true, telemetryEnabled: false } })
+  collector = await startPostHogCollector()
+  ctx = await launchApp({
+    posthogPort: collector.port,
+    settings: { firstUseCompleted: true, telemetryEnabled: true }
+  })
   await ctx.app.context().route('https://form.typeform.com/**', async (route) => {
     await route.fulfill({
       contentType: 'text/html',
@@ -33,18 +41,14 @@ test.beforeAll(async () => {
 </html>`
     })
   })
-  await ctx.panel.evaluate(`(() => {
-    document.body.dataset.feedbackSubmissions = '0'
-    window.addEventListener('launcher-telemetry-action', (event) => {
-      if (event.detail.actionName === 'comfy.desktop.feedback.submitted') {
-        document.body.dataset.feedbackSubmissions = String(Number(document.body.dataset.feedbackSubmissions) + 1)
-      }
-    })
-  })()`)
 })
 
 test.afterAll(async () => {
-  await ctx?.cleanup()
+  try {
+    await ctx?.cleanup()
+  } finally {
+    await collector?.close()
+  }
 })
 
 async function openFeedback(): Promise<URL> {
@@ -57,7 +61,7 @@ async function openFeedback(): Promise<URL> {
 }
 
 async function submissions(): Promise<number> {
-  return ctx.panel.evaluate<number>('Number(document.body.dataset.feedbackSubmissions)')
+  return (await getIpcInvocations(ctx.app, `telemetry:${FEEDBACK_SUBMITTED}`)).length
 }
 
 async function inFeedbackFrame(script: string): Promise<void> {
@@ -114,4 +118,13 @@ test('only a successful SDK submission closes feedback, including after reopenin
   await inFeedbackFrame(`document.querySelector('#submit').click()`)
   await expect.poll(submissions).toBe(2)
   await expect.poll(() => ctx.panel.exists(FEEDBACK_FRAME)).toBe(false)
+  await expect
+    .poll(() => collector.events.filter(({ event }) => event === FEEDBACK_SUBMITTED), {
+      timeout: 15_000
+    })
+    .toHaveLength(2)
+  expect(collector.errors).toEqual([])
+  expect(collector.events.map(({ event }) => event)).not.toContain(
+    'comfy.desktop.feedback.submitted'
+  )
 })

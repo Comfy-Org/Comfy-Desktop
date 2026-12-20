@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import {
   ipcMain,
   dialog,
@@ -39,6 +40,7 @@ import type { FieldOption } from './shared'
 import type { InstallationRecord } from '../../installations'
 import * as mainTelemetry from '../telemetry'
 import { getDeviceId } from '../deviceId'
+import { resolveChassisType } from '../chassis'
 import { searchCustomNodes } from '../customNodeSearch'
 import { isOpenableExternalUrl, openExternalUrl } from '../openExternal'
 import { getCachedWorkspaceName } from '../../cloud/tokenStore'
@@ -92,6 +94,8 @@ export function registerAppHandlers(): void {
 
   ipcMain.handle('get-cloud-free-runs-enabled', () => getCloudFreeRunsEnabledAsync())
 
+  ipcMain.handle('get-managed-builds-enabled', () => true)
+
   ipcMain.handle('get-sources', () =>
     sources
       .filter((s) => s.category !== 'cloud' && !s.hidden)
@@ -133,7 +137,7 @@ export function registerAppHandlers(): void {
 
   ipcMain.handle('validate-hardware', async () => {
     const result = await validateHardware()
-    mainTelemetry.emit('comfy.desktop.install.validation', {
+    mainTelemetry.emit(EVENTS.INSTALL.VALIDATION, {
       passed: result.supported,
       platform: process.platform,
       arch: process.arch,
@@ -593,7 +597,7 @@ export function registerAppHandlers(): void {
   ipcMain.handle('get-chassis-type', () => {
     chassisType ??= si
       .chassis()
-      .then(({ type }) => type || null)
+      .then(({ type }) => resolveChassisType(type, process.platform))
       .catch(() => {
         chassisType = undefined
         return null

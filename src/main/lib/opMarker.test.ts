@@ -97,7 +97,7 @@ describe('recoverInterruptedComfyOp', () => {
       undefined
     )
     expect(fs.existsSync(path.join(installPath, MARKER_NAME))).toBe(false)
-    expect(mockedEmit).toHaveBeenCalledWith('comfy.desktop.recovery.rolled_back', { op: 'update' })
+    expect(mockedEmit).toHaveBeenCalledWith('comfy.platform.recovery.rolled_back', { op: 'update' })
   })
 
   it('fires onRollback only when an actual rollback runs, not on a benign cleanup', async () => {
@@ -189,7 +189,7 @@ describe('recoverInterruptedComfyOp', () => {
     const marker = readOpMarker(installPath)
     expect(marker).not.toBeNull()
     expect(marker!.recoveryAttempts).toBe(1)
-    expect(mockedEmit).toHaveBeenCalledWith('comfy.desktop.recovery.failed', {
+    expect(mockedEmit).toHaveBeenCalledWith('comfy.platform.recovery.failed', {
       op: 'update',
       attempts: 1,
       gave_up: false
@@ -251,7 +251,7 @@ describe('recoverInterruptedComfyOp', () => {
 
     await expect(recoverInterruptedComfyOp(installPath)).rejects.toThrow('Run Update to repair')
     expect(readOpMarker(installPath)!.recoveryAttempts).toBe(6)
-    expect(mockedEmit).toHaveBeenCalledWith('comfy.desktop.recovery.failed', {
+    expect(mockedEmit).toHaveBeenCalledWith('comfy.platform.recovery.failed', {
       op: 'update',
       attempts: 6,
       gave_up: false
@@ -271,7 +271,7 @@ describe('recoverInterruptedComfyOp', () => {
     const recovered = await recoverInterruptedComfyOp(installPath)
     expect(recovered).toBe(true)
     expect(fs.existsSync(path.join(installPath, MARKER_NAME))).toBe(false)
-    expect(mockedEmit).toHaveBeenCalledWith('comfy.desktop.recovery.failed', {
+    expect(mockedEmit).toHaveBeenCalledWith('comfy.platform.recovery.failed', {
       op: 'restore',
       attempts: 3,
       gave_up: true

@@ -1092,7 +1092,7 @@ describe('system git fallback on pygit2 auth failure', () => {
       ])
       await gitClone('https://github.com/test/repo', '/dest', () => {})
       expect(emitSpy).toHaveBeenCalledWith(
-        'comfy.desktop.git.system_fallback',
+        'comfy.platform.git.system_fallback',
         expect.objectContaining({ op: 'clone' })
       )
     })
@@ -1102,7 +1102,7 @@ describe('system git fallback on pygit2 auth failure', () => {
       mockSpawnSequence([{ exitCode: 0, stderr: 'Cloning...\n' }])
       await gitClone('https://github.com/test/repo', '/dest', () => {})
       expect(emitSpy).not.toHaveBeenCalledWith(
-        'comfy.desktop.git.system_fallback',
+        'comfy.platform.git.system_fallback',
         expect.anything()
       )
     })

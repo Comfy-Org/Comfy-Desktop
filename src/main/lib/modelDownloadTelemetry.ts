@@ -1,6 +1,7 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { randomUUID } from 'crypto'
 import { bucketError } from '@comfyorg/desktop-host-contract/src/shared/errorBucket'
-import { ALLOWED_EXTENSIONS } from './downloadFilename'
+import { ALLOWED_EXTENSIONS } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
 import { capture, type TelemetryContext } from './telemetry'
 
 export type ModelDownloadSource = 'comfyui' | 'template' | 'app'
@@ -94,6 +95,8 @@ export class ModelDownloadTelemetry {
   private receivedBytes = 0
   private totalBytes: number | null = null
   private resumeCount = 0
+  private stallRetried = false
+  private sparseStaging?: boolean
   private settled = false
 
   constructor({
@@ -126,6 +129,14 @@ export class ModelDownloadTelemetry {
     }
   }
 
+  noteStallRetry(): void {
+    this.stallRetried = true
+  }
+
+  noteSparseStaging(sparse: boolean): void {
+    this.sparseStaging = sparse
+  }
+
   report(state: DownloadState): void {
     if (this.settled) return
     if (this.startedAt === undefined || state.status === 'completed') {
@@ -143,6 +154,7 @@ export class ModelDownloadTelemetry {
       this.settled = true
       this.send('result', {
         result: state.status,
+        stall_retried: this.stallRetried,
         ...(state.status === 'error' ? failureProperties(state.error) : {})
       })
     }
@@ -151,13 +163,14 @@ export class ModelDownloadTelemetry {
 
   private send(event: 'started' | 'result', extra: TelemetryContext = {}): void {
     try {
-      capture(`comfy.desktop.model_download.${event}`, {
+      capture(event === 'started' ? EVENTS.MODEL_DOWNLOAD.STARTED : EVENTS.MODEL_DOWNLOAD.RESULT, {
         ...this.properties,
         received_bytes: this.receivedBytes,
         total_bytes: this.totalBytes,
         size_bucket: toSizeBucket(this.totalBytes),
         duration_ms: Math.max(0, Date.now() - this.startedAt!),
         resume_count: this.resumeCount,
+        ...(this.sparseStaging === undefined ? {} : { sparse_staging: this.sparseStaging }),
         ...extra
       })
     } catch {}

@@ -1,6 +1,7 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import type { WebContents } from 'electron'
 
-import { canMintWorkspaceTokens, grantFamilyOf, subjectOf, workspaceIdOf } from '../cloud/claims'
+import { canMintWorkspaceTokens, grantFamilyOf, subjectOf } from '../cloud/claims'
 import {
   classifyMint,
   mintedTokenProblem,
@@ -22,11 +23,11 @@ const PARTNER_NODE_RENEW_BEFORE_MS = 60 * 60_000
 const PARTNER_NODE_RETRY_MS = 60_000
 const PARTNER_NODE_MAX_RETRY_MS = 5 * 60_000
 
-export const VIEW_TOKEN_MINTED_EVENT = 'comfy.desktop.auth.view_token_minted'
-export const VIEW_TOKEN_MINT_FAILED_EVENT = 'comfy.desktop.auth.view_token_mint_failed'
-export const PARTNER_NODE_TOKEN_ISSUED_EVENT = 'comfy.desktop.auth.partner_node_token_issued'
-export const PARTNER_NODE_TOKEN_FAILED_EVENT = 'comfy.desktop.auth.partner_node_token_failed'
-export const VIEW_TOKEN_REFUSED_EVENT = 'comfy.desktop.auth.view_token_refused'
+export const VIEW_TOKEN_MINTED_EVENT = EVENTS.AUTH.VIEW_TOKEN_MINTED
+export const VIEW_TOKEN_MINT_FAILED_EVENT = EVENTS.AUTH.VIEW_TOKEN_MINT_FAILED
+export const PARTNER_NODE_TOKEN_ISSUED_EVENT = EVENTS.AUTH.PARTNER_NODE_TOKEN_ISSUED
+export const PARTNER_NODE_TOKEN_FAILED_EVENT = EVENTS.AUTH.PARTNER_NODE_TOKEN_FAILED
+export const VIEW_TOKEN_REFUSED_EVENT = EVENTS.AUTH.VIEW_TOKEN_REFUSED
 
 type IssuedToken = Extract<WorkspaceTokenMint, { kind: 'minted' }>
 
@@ -79,7 +80,6 @@ export interface GrantSession {
   currentGrantFamily(): string | null
   currentAuthGeneration(): number
   getGrantAccessToken(): Promise<string | null>
-  heldWorkspaceToken(workspaceId: string): string | null
   isWorkspaceMintAllowed(workspaceId: string): Promise<boolean>
   endGrantFamily(accessToken: string): void
 }
@@ -245,21 +245,12 @@ export class ViewWorkspaceGrants {
     )
   }
 
-  private unmintable(grant: string, workspaceId: string, subject: string): HeldToken | null {
-    const token =
-      workspaceIdOf(grant) === workspaceId ? grant : this.session.heldWorkspaceToken(workspaceId)
-    if (!token || canMintWorkspaceTokens(token)) return null
-    if (workspaceIdOf(token) !== workspaceId || subjectOf(token) !== subject) return null
-    return { token, subject }
-  }
-
   private async workspaceToken(workspaceId: string, fence: MintFence): Promise<HeldToken | null> {
     const accessToken = await this.session.getGrantAccessToken()
     if (!this.isCurrent(fence) || !accessToken) return null
     const subject = subjectOf(accessToken)
     if (!subject) return null
-    if (!canMintWorkspaceTokens(accessToken))
-      return this.unmintable(accessToken, workspaceId, subject)
+    if (!canMintWorkspaceTokens(accessToken)) return null
     const key = mintKey(subject, workspaceId)
     const cached = this.minted.get(key)
     if (cached && cached.expiresAt - MINT_REFRESH_SKEW_MS > Date.now())

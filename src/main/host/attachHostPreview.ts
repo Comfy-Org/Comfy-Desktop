@@ -19,7 +19,10 @@ export async function applyAttachHostPreview(
   if (isInstallHost(entry)) return
   const previewChanged = entry.previewInstallationId !== installationId
   entry.previewInstallationId = installationId
-  if (previewChanged) hostInstallEvents.emit('changed')
+  if (previewChanged) {
+    entry.layoutViews()
+    hostInstallEvents.emit('changed')
+  }
   const installation = await getInstallation(installationId)
   if (entry.previewInstallationId !== installationId) return
   if (entry.window.isDestroyed()) return
@@ -29,8 +32,9 @@ export async function applyAttachHostPreview(
     return
   }
   entry.titleBarText = installation.name
+  entry.titleBarOverride = null
   entry.sourceCategory = sourceMap[installation.sourceId]?.category ?? null
-  entry.window.setTitle(`${installation.name} · Comfy Desktop v${APP_VERSION}`)
+  entry.window.setTitle(`${installation.name} · Comfy v${APP_VERSION}`)
   if (!entry.titleBarView.webContents.isDestroyed()) {
     entry.titleBarView.webContents.send('comfy-titlebar:title-changed', entry.titleBarText)
     entry.titleBarView.webContents.send(
@@ -53,6 +57,7 @@ export function clearAttachHostPreview(entry: ComfyWindowEntry): void {
     return
   }
   entry.titleBarText = CHOOSER_HOST_TITLE_TEXT
+  entry.titleBarOverride = null
   entry.sourceCategory = null
   entry.window.setTitle(CHOOSER_HOST_WINDOW_TITLE)
   if (!entry.titleBarView.webContents.isDestroyed()) {
@@ -64,5 +69,6 @@ export function clearAttachHostPreview(entry: ComfyWindowEntry): void {
     entry.titleBarView.webContents.send('comfy-titlebar:preview-mode-changed', false)
   }
   applyChooserHostTheme(entry)
+  entry.layoutViews()
   hostInstallEvents.emit('changed')
 }

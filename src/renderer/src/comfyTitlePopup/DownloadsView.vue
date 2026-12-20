@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { SECTION_TITLE_CLASS } from '../lib/sectionTitle'
+import { SECTION_TITLE_CLASS } from '@renderer/lib/sectionTitle'
 import Button from '@comfyorg/design-system/button/Button'
-import { computed, useTemplateRef } from 'vue'
+import { computed, useTemplateRef, watchPostEffect } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Ban,
@@ -13,36 +13,19 @@ import {
   PauseCircle,
   Play,
   RotateCcw,
+  TriangleAlert,
   X
 } from '@lucide/vue'
-import { fileLabel, statusKindClass, statusLine } from '../lib/downloadFormatters'
-import { revealInFolderKey } from '../composables/usePlatform'
-import DownloadThumbnail from '../components/DownloadThumbnail.vue'
+import { fileLabel, statusKindClass, statusLine } from './downloadFormatters'
+import { orderedDownloads } from './downloadOrder'
+import { revealInFolderKey } from '@renderer/composables/usePlatform'
+import DownloadThumbnail from './DownloadThumbnail.vue'
+import type {
+  PopupDownloadEntry as DownloadEntry,
+  PopupDownloadsState as DownloadsState
+} from '@comfyorg/desktop-host-contract/src/types/comfyTitlePopup'
 
 const { t } = useI18n()
-
-interface DownloadEntry {
-  id?: string
-  url: string
-  filename: string
-  directory?: string
-  savePath?: string
-  progress: number
-  receivedBytes?: number
-  totalBytes?: number
-  speedBytesPerSec?: number
-  etaSeconds?: number
-  status: 'pending' | 'downloading' | 'paused' | 'completed' | 'error' | 'cancelled'
-  error?: string
-  createdAt?: number
-  isImage?: boolean
-  canPause?: boolean
-}
-
-interface DownloadsState {
-  active: DownloadEntry[]
-  recent: DownloadEntry[]
-}
 
 type DownloadAction =
   | { action: 'pause'; ref?: string; url: string }
@@ -81,11 +64,7 @@ function isCompletedImage(download: DownloadEntry): boolean {
   return download.isImage === true && download.status === 'completed'
 }
 
-const orderedEntries = computed<DownloadEntry[]>(() =>
-  [...props.state.active, ...props.state.recent].sort(
-    (a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)
-  )
-)
+const orderedEntries = computed(() => orderedDownloads(props.state))
 
 function pause(d: DownloadEntry): void {
   bridge?.downloadsAction({ action: 'pause', ref: d.id, url: d.url })
@@ -158,6 +137,14 @@ function isRowClickable(d: DownloadEntry): boolean {
 
 const list = useTemplateRef<HTMLElement>('list')
 
+let previousWarnings = new Set<string>()
+watchPostEffect(() => {
+  const rows = orderedEntries.value
+  const index = rows.findIndex((d) => d.needsDiskSpace && !previousWarnings.has(d.id ?? d.url))
+  previousWarnings = new Set(rows.filter((d) => d.needsDiskSpace).map((d) => d.id ?? d.url))
+  if (index >= 0) list.value?.children[index]?.scrollIntoView({ block: 'nearest' })
+})
+
 function onRowKeydown(d: DownloadEntry, event: KeyboardEvent): void {
   const row = event.currentTarget as HTMLElement
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -198,7 +185,7 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
         type="button"
         variant="link"
         size="unset"
-        class="downloads-link rounded-sm text-[12px] font-normal"
+        class="downloads-link rounded-sm text-xs font-normal"
         :aria-label="t('downloadsPopup.viewAllLabel')"
         @click="viewAllDownloads"
       >
@@ -208,7 +195,7 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
 
     <div
       v-if="orderedEntries.length === 0"
-      class="downloads-empty px-4 pt-4 pb-6 text-center text-[12px] text-text-muted"
+      class="downloads-empty px-4 pt-4 pb-6 text-center text-xs text-text-muted"
     >
       {{ t('downloadsPopup.empty') }}
     </div>
@@ -241,7 +228,7 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
           :class="
             isCompletedImage(d)
               ? 'is-image size-9 basis-9 self-center overflow-hidden rounded-md bg-[color-mix(in_srgb,var(--downloads-bar-rest)_60%,transparent)]'
-              : 'mt-0.5 size-4 basis-4 self-start'
+              : 'size-4 basis-4 self-center'
           "
         >
           <DownloadThumbnail :entry="d" :fetcher="fetchThumbnail">
@@ -249,6 +236,12 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
               <CircleCheck v-if="d.status === 'completed'" :size="16" class="ok text-neutral-100" />
               <CircleAlert v-else-if="d.status === 'error'" :size="16" class="bad text-[#ff5454]" />
               <Ban v-else-if="d.status === 'cancelled'" :size="16" class="muted text-text-muted" />
+              <TriangleAlert
+                v-else-if="d.needsDiskSpace"
+                :size="16"
+                class="text-warning"
+                aria-hidden="true"
+              />
               <PauseCircle v-else-if="d.status === 'paused'" :size="16" />
               <LoaderCircle
                 v-else
@@ -260,13 +253,15 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
         </span>
         <div class="downloads-item-text flex min-w-0 flex-auto flex-col gap-0">
           <span
-            class="downloads-item-name truncate text-[14px] leading-5 text-neutral-100"
+            class="downloads-item-name truncate text-sm leading-5 text-neutral-100"
             :title="fileLabel(d)"
             >{{ fileLabel(d) }}</span
           >
-          <span class="downloads-item-sub truncate text-[12px] leading-[1.2] text-text-muted">{{
-            subtitle(d)
-          }}</span>
+          <span
+            class="downloads-item-sub text-xs leading-3.5 text-text-muted"
+            :class="{ truncate: !d.needsDiskSpace }"
+            >{{ subtitle(d) }}</span
+          >
         </div>
         <div
           v-if="hasPauseToggle(d) || canRetry(d) || isRowClickable(d)"

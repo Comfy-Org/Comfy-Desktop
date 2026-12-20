@@ -168,7 +168,7 @@ describe('agentTap', () => {
       ingestLine('[agent-event] agent_started agent_version=0.4.2 duration_ms=812')
       expect(captured).toEqual([
         {
-          event: 'comfy.desktop.comfyui.agent.agent_started',
+          event: 'comfy.platform.comfyui.agent.agent_started',
           ctx: {
             duration_ms: 812,
             agent_version: '0.4.2',
@@ -185,7 +185,7 @@ describe('agentTap', () => {
       ingestLine('[agent-event] agent_waiting duration_ms=60000')
       expect(captured).toEqual([
         {
-          event: 'comfy.desktop.comfyui.agent.agent_waiting',
+          event: 'comfy.platform.comfyui.agent.agent_waiting',
           ctx: expect.objectContaining({ duration_ms: 60000, installation_id: 'inst-1' })
         }
       ])
@@ -258,12 +258,12 @@ describe('agentTap', () => {
 
     it('accepts an event carrying no fields at all', () => {
       ingestLine('[agent-event] flag_enabled')
-      expect(captured.map((c) => c.event)).toEqual(['comfy.desktop.comfyui.agent.flag_enabled'])
+      expect(captured.map((c) => c.event)).toEqual(['comfy.platform.comfyui.agent.flag_enabled'])
     })
 
     it('strips the bundled build\u2019s [INFO] prefix and ANSI colour', () => {
       ingestLine('\u001b[32m[INFO] [agent-event] node_fetched duration_ms=40\u001b[0m')
-      expect(captured.map((c) => c.event)).toEqual(['comfy.desktop.comfyui.agent.node_fetched'])
+      expect(captured.map((c) => c.event)).toEqual(['comfy.platform.comfyui.agent.node_fetched'])
     })
 
     it('forwards a record logged while a tqdm bar is mid-line on stderr', () => {
@@ -273,7 +273,7 @@ describe('agentTap', () => {
       expect(
         captured.map((c) => [c.event, c.ctx['duration_ms']]),
         'a progress bar must not hide the record behind it'
-      ).toEqual([['comfy.desktop.comfyui.agent.agent_started', 5]])
+      ).toEqual([['comfy.platform.comfyui.agent.agent_started', 5]])
     })
 
     it('forwards the complete record after a cut-off one on the same line', () => {
@@ -281,7 +281,7 @@ describe('agentTap', () => {
       expect(
         captured.map((c) => c.event),
         'only the last tag starts a whole record'
-      ).toEqual(['comfy.desktop.comfyui.agent.agent_started'])
+      ).toEqual(['comfy.platform.comfyui.agent.agent_started'])
     })
 
     it('loses a record behind a progress bar that has redrawn past the 16 KiB line buffer', () => {
@@ -293,7 +293,7 @@ describe('agentTap', () => {
       expect(
         captured.map((c) => c.event),
         'accepted limitation: an overflowing line is discarded through its newline'
-      ).toEqual(['comfy.desktop.comfyui.agent.agent_exited'])
+      ).toEqual(['comfy.platform.comfyui.agent.agent_exited'])
     })
 
     it('forwards a record redrawn after a carriage return', () => {
@@ -332,8 +332,8 @@ describe('agentTap', () => {
       tap.ingest('[agent-event] prompt_submitted\n', 'stdout')
       tap.ingest('[agent-event] agent_secret_leak code=1\n', 'stdout')
       expect(captured.map((c) => c.event)).toEqual([
-        'comfy.desktop.comfyui.agent.unknown_events_dropped',
-        'comfy.desktop.comfyui.agent.unknown_events_dropped'
+        'comfy.platform.comfyui.agent.unknown_events_dropped',
+        'comfy.platform.comfyui.agent.unknown_events_dropped'
       ])
       expect(captured[0]?.ctx).toEqual({
         count: 1,
@@ -527,8 +527,8 @@ describe('agentTap', () => {
       tap.ingest('[agent-event] agent_started\n', 'stderr')
       tap.ingest('2\n', 'stdout')
       expect(captured.map((c) => [c.event, c.ctx['code']])).toEqual([
-        ['comfy.desktop.comfyui.agent.agent_started', undefined],
-        ['comfy.desktop.comfyui.agent.agent_exited', 12]
+        ['comfy.platform.comfyui.agent.agent_started', undefined],
+        ['comfy.platform.comfyui.agent.agent_exited', 12]
       ])
     })
 
@@ -648,9 +648,32 @@ describe('agentTap product events', () => {
     expect(captured[5]?.ctx).toMatchObject({
       error_class: 'internal',
       retryable: true,
-      duration_ms: 800
+      duration_ms: 800,
+      billed_units: 912,
+      input_tokens: 40,
+      output_tokens: 7,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 12,
+      priced_rounds: 1,
+      unpriced_rounds: 0
     })
+    expect(captured[5]?.ctx, 'charge_micro_usd duplicates billed_units').not.toHaveProperty(
+      'charge_micro_usd'
+    )
     expect(captured[6]?.ctx).toEqual({
+      event_schema_version: '1',
+      llm_alias_set: 'none',
+      llm_effort: 'high',
+      llm_slug: 'claude-sonnet-5-5.v1',
+      llm_thinking: 'adaptive',
+      occurred_at: '2026-10-09T12:00:02Z',
+      thread_id: THREAD,
+      turn_id: TURN,
+      workflow_id: WORKFLOW,
+      agent_version: '0.0.1',
+      ...context
+    })
+    expect(captured[7]?.ctx).toEqual({
       api_node_class_count: 1,
       api_node_count: 2,
       approval: 'approved',
@@ -669,7 +692,7 @@ describe('agentTap product events', () => {
       agent_version: '0.0.1',
       ...context
     })
-    expect(captured[7]?.ctx).toEqual({
+    expect(captured[8]?.ctx).toEqual({
       duration_ms: 1500,
       event_schema_version: '1',
       job_id: JOB,
@@ -716,7 +739,7 @@ describe('agentTap product events', () => {
       'product records follow the lifecycle relay rule'
     ).toEqual(read ? ['agent_turn_started'] : [])
     expect(emitted, 'product records follow the lifecycle relay rule').toEqual(
-      read ? ['comfy.desktop.comfyui.agent.agent_started'] : []
+      read ? ['comfy.platform.comfyui.agent.agent_started'] : []
     )
   })
 
@@ -930,9 +953,46 @@ describe('agentTap product events', () => {
     expect(captured[0]?.ctx[field]).toBe(value)
   })
 
+  it.each([
+    [
+      'agent_turn_completed',
+      `session_id=${THREAD} thread_id=${THREAD} turn_id=${TURN} workflow_id=${WORKFLOW}`
+    ],
+    [
+      'agent_turn_failed',
+      `thread_id=${THREAD} turn_id=${TURN} workflow_id=${WORKFLOW} error_class=internal`
+    ]
+  ])('forwards the local turn guard counters on %s', (event, ids) => {
+    ingest(
+      relayed(
+        `[agent-event] ${event} ${ids} tool_idle_stop_count=2 tool_idle_stop_tools=bash+install_custom_node repeat_guard_stopped=true repeat_guard_stop_tool=bash`
+      )
+    )
+    expect(captured).toHaveLength(1)
+    expect(captured[0]?.ctx).toMatchObject({
+      tool_idle_stop_count: 2,
+      tool_idle_stop_tools: 'bash+install_custom_node',
+      repeat_guard_stopped: true,
+      repeat_guard_stop_tool: 'bash'
+    })
+  })
+
   it('forwards an enum value it doesn’t know as unknown', () => {
     ingest(turnStarted(' engine=warp run_mode=auto'))
     expect(captured[0]?.ctx).toMatchObject({ engine: 'unknown', run_mode: 'auto' })
+  })
+
+  it('forwards the sign-in failure credential diagnostics on agent_turn_failed', () => {
+    ingest(
+      relayed(
+        `[agent-event] agent_turn_failed thread_id=${THREAD} turn_id=${TURN} workflow_id=${WORKFLOW} error_class=model_failed failure_stage=auth auth_credential_age_s=1805 auth_credential_expired=true`
+      )
+    )
+    expect(captured).toHaveLength(1)
+    expect(captured[0]?.ctx).toMatchObject({
+      auth_credential_age_s: 1805,
+      auth_credential_expired: true
+    })
   })
 
   it('keeps all-digit ids and the schema version as strings', () => {
@@ -1053,11 +1113,29 @@ describe('agentTap product events', () => {
       const tap = createAgentTap(baseOpts)
       for (const line of PRODUCT_FIXTURE) tap.ingest(relayed(line).repeat(100), 'stderr')
     }
-    expect(captured).toHaveLength(1500)
+    expect(captured.filter((c) => c.event !== 'agent_model_round')).toHaveLength(1500)
+    expect(
+      captured.filter((c) => c.event === 'agent_model_round'),
+      'served-model rounds count against their own budget, not the shared one'
+    ).toHaveLength(300)
     ingest('[INFO] [agent-event] agent_started\n')
     expect(emitted, 'lifecycle events keep their own budget').toEqual([
-      'comfy.desktop.comfyui.agent.agent_started'
+      'comfy.platform.comfyui.agent.agent_started'
     ])
+  })
+
+  it('gives served-model rounds their own budget so they never starve turn events', () => {
+    const round = PRODUCT_FIXTURE.find((line) => line.includes('agent_model_round'))!
+    const failed = PRODUCT_FIXTURE.find((line) => line.includes('agent_turn_failed'))!
+    const tap = createAgentTap(baseOpts)
+    tap.ingest(relayed(round).repeat(120), 'stderr')
+    vi.useFakeTimers({ now: Date.now() + 60 * 60_000 })
+    tap.ingest(relayed(round).repeat(120), 'stderr')
+    vi.setSystemTime(Date.now() + 2 * 60 * 60_000)
+    tap.ingest(relayed(round).repeat(120), 'stderr')
+    expect(captured.filter((c) => c.event === 'agent_model_round')).toHaveLength(300)
+    tap.ingest(relayed(failed), 'stderr')
+    expect(captured.filter((c) => c.event === 'agent_turn_failed')).toHaveLength(1)
   })
 
   it('names no product field that telemetry or the tap sets itself', () => {
@@ -1092,14 +1170,14 @@ describe('agentTap consent gating', () => {
   function agentCaptures(): string[] {
     return sdkCaptures
       .map((c) => c.event)
-      .filter((e) => e.startsWith('comfy.desktop.comfyui.agent.'))
+      .filter((e) => e.startsWith('comfy.platform.comfyui.agent.'))
   }
 
   it('reaches the SDK when consent is granted', () => {
     telemetry.setConsentState('granted')
     telemetry.bindAnonymousId('anon-1', 'anon-1', {})
     createAgentTap({ installationId: 'inst-1' }).ingest('[agent-event] agent_started\n', 'stdout')
-    expect(agentCaptures()).toEqual(['comfy.desktop.comfyui.agent.agent_started'])
+    expect(agentCaptures()).toEqual(['comfy.platform.comfyui.agent.agent_started'])
   })
 
   it('never reaches the SDK when consent is denied', () => {
@@ -1149,7 +1227,7 @@ describe('agentTap consent gating', () => {
     const tap = createAgentTap({ installationId: 'inst-1' })
     tap.ingest('[agent-event] mystery\n', 'stdout')
     expect(agentCaptures(), 'the denied case is only meaningful if this arrives').toEqual([
-      'comfy.desktop.comfyui.agent.unknown_events_dropped'
+      'comfy.platform.comfyui.agent.unknown_events_dropped'
     ])
   })
 })
@@ -1557,7 +1635,7 @@ describe('agentTap startup records', () => {
   it('forwards every fixture record with its typed fields', () => {
     ingest(STARTUP_FIXTURE)
     expect(captured.map((c) => c.event)).toEqual(
-      STARTUP_FIXTURE.map((line) => `comfy.desktop.comfyui.agent.${line.split(' ')[1]}`)
+      STARTUP_FIXTURE.map((line) => `comfy.platform.comfyui.agent.${line.split(' ')[1]}`)
     )
     expect(captured[1]?.ctx).toMatchObject({
       step: 'cli_provision',

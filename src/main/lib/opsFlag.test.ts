@@ -242,6 +242,26 @@ describe('makeOpsFlag persistence', () => {
     expect(await live).toBe('degraded')
   })
 
+  it('current answers at once with the fetched value, even when saving it fails', async () => {
+    writeFlagsFile(
+      JSON.stringify({ 'test-flag': { value: 'disabled', payload: null, fetchedAt: NOW } })
+    )
+    const flag = makePersistedFlag()
+    let release: (v: unknown) => void = () => {}
+    getOpsFlagResult.mockReturnValue(new Promise((r) => (release = r)))
+    await flag.init({ distinctId: 'anon' })
+    expect(flag.current(), 'before the fetch lands, the saved value').toBe('disabled')
+    vi.spyOn(safeFile, 'writeFileSafe').mockImplementation(() => {
+      throw new Error('disk full')
+    })
+
+    release(flagResult('degraded'))
+    await settle()
+
+    expect(flag.current()).toBe('degraded')
+    expect(flag.saved()).toBe('disabled')
+  })
+
   it('getLive falls back to the saved value when the boot fetch is unreachable', async () => {
     writeFlagsFile(
       JSON.stringify({ 'test-flag': { value: 'disabled', payload: null, fetchedAt: NOW } })

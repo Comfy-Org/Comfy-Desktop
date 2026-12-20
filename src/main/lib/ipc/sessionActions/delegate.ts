@@ -2,7 +2,7 @@ import { installations, i18n, sourceMap, _operationAborts, MSG_CANCELLED } from 
 import type { ActionContext, ActionResult } from './types'
 import { appendLog } from '../../logsBroadcast'
 import { holdAgentPrefetch } from '../../agentRequirementsLaunch'
-import { occupiesInstall } from './occupiesInstall'
+import { occupiesInstall } from '@comfyorg/desktop-host-contract/src/shared/occupiesInstall'
 
 export async function handleDelegateToSource(
   { event, installationId, inst, actionData }: ActionContext,

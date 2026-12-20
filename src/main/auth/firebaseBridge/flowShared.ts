@@ -1,18 +1,26 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import type { BrowserWindow, WebContents } from 'electron'
 
 import { bindMainVerifiedFirebaseUser } from '../../lib/firebaseAuthIdentity'
+import { isCloudHandoffUrl } from '../../lib/trustedCloudUrl'
 import * as mainTelemetry from '../../lib/telemetry'
 import { extractErrorClass } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 
 export type FirebaseAuthFlow = 'desktop_login_code' | 'loopback_bridge'
 
-export interface SignInFailureContext extends mainTelemetry.TelemetryContext {
+interface LoginCodeFailureDetails {
+  retried_poll_errors: number
+  outcome: 'timed_out' | 'error'
+  elapsed_ms: number
+}
+
+export interface SignInFailureContext
+  extends mainTelemetry.TelemetryContext, Partial<LoginCodeFailureDetails> {
   provider: string
   error_class: string
   error_bucket: string
   flow: FirebaseAuthFlow
   error_status?: number
-  retried_poll_errors?: number
 }
 
 export function originOf(url: string): string | null {
@@ -21,6 +29,10 @@ export function originOf(url: string): string | null {
   } catch {
     return null
   }
+}
+
+export function signsInWithoutReload(origin: string): boolean {
+  return !isCloudHandoffUrl(origin)
 }
 
 export function isOnOrigin(contents: WebContents, expectedOrigin: string): boolean {
@@ -32,7 +44,7 @@ export function emitSignInFailure(
   provider: string,
   flow: FirebaseAuthFlow,
   error: Error,
-  extra: Partial<Pick<SignInFailureContext, 'retried_poll_errors'>> = {}
+  extra?: LoginCodeFailureDetails
 ): SignInFailureContext {
   const failure: SignInFailureContext = {
     provider,
@@ -45,7 +57,7 @@ export function emitSignInFailure(
   if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) {
     failure.error_status = status
   }
-  mainTelemetry.emit('comfy.desktop.auth.sign_in_failed', failure)
+  mainTelemetry.emit(EVENTS.AUTH.SIGN_IN_FAILED, failure)
   return failure
 }
 
@@ -85,3 +97,10 @@ export interface HandleFirebasePopupOpts {
 }
 
 export const POST_SIGNIN_HOLD_MS = 3000
+
+export class SessionUnsavedError extends Error {
+  constructor() {
+    super('the page could not save the signed-in session')
+    this.name = 'SessionUnsavedError'
+  }
+}

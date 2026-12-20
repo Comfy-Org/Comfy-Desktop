@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import fs from 'fs'
 import path from 'path'
 import { execFile } from 'child_process'
@@ -73,7 +74,7 @@ function emitInstallPhase(
     if (status === 'error') {
       Object.assign(props, buildErrorFields(info.error))
     }
-    mainTelemetry.emit('comfy.desktop.install.phase', props)
+    mainTelemetry.emit(EVENTS.INSTALL.PHASE, props)
   } catch (err) {
     console.warn('Install phase telemetry emission failed:', err)
   }

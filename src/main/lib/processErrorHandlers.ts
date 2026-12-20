@@ -1,10 +1,18 @@
-import { app } from 'electron'
+import { app, type WebContents } from 'electron'
 import * as mainTelemetry from './telemetry'
 import type { DatadogForwardedError } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { scrubAll } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 import { writeAppLogSync, flushOperationOutput } from './appLog'
 
 let processErrorHandlersRegistered = false
+const contentsReportingOwnRenderCrashes = new WeakSet<WebContents>()
+
+export function claimRenderCrashReporting(contents: WebContents): () => void {
+  contentsReportingOwnRenderCrashes.add(contents)
+  return () => {
+    contentsReportingOwnRenderCrashes.delete(contents)
+  }
+}
 
 function serializeUnknownError(error: unknown): { message: string; stack?: string } {
   if (error instanceof Error) {
@@ -39,6 +47,7 @@ export function forwardDatadogError(payload: DatadogForwardedError): void {
     mainTelemetry.captureExceptionAndForward(err, {
       ...(scrubbed.context || {}),
       origin: 'main-process',
+      telemetry_origin: 'desktop_main',
       source: scrubbed.source,
       level: scrubbed.level ?? null
     })
@@ -56,12 +65,10 @@ export function registerProcessErrorHandlers(): void {
       `uncaughtException: ${serialized.message}${serialized.stack ? `\n${serialized.stack}` : ''}`
     )
     flushOperationOutput(undefined, { rotate: false })
-    forwardDatadogError({
+    mainTelemetry.captureException(error, {
+      origin: 'main-process',
       source: 'main-uncaught-exception',
-      message: serialized.message,
-      stack: serialized.stack,
-      level: 'critical',
-      context: { origin: 'main-process' }
+      level: 'critical'
     })
   })
 
@@ -71,12 +78,10 @@ export function registerProcessErrorHandlers(): void {
       'ERROR',
       `unhandledRejection: ${serialized.message}${serialized.stack ? `\n${serialized.stack}` : ''}`
     )
-    forwardDatadogError({
+    mainTelemetry.captureException(reason, {
+      origin: 'main-process',
       source: 'main-unhandled-rejection',
-      message: serialized.message,
-      stack: serialized.stack,
-      level: 'error',
-      context: { origin: 'main-process' }
+      level: 'error'
     })
   })
 
@@ -88,6 +93,7 @@ export function registerProcessErrorHandlers(): void {
         `${extra['name'] ? ` name=${String(extra['name'])}` : ''}` +
         `${extra['serviceName'] ? ` service=${String(extra['serviceName'])}` : ''}`
     )
+    if (details.reason === 'clean-exit' || details.reason === 'crashed') return
     forwardDatadogError({
       source: 'main-child-process-gone',
       message: `Child process ${details.type} exited: ${details.reason}`,
@@ -103,12 +109,13 @@ export function registerProcessErrorHandlers(): void {
     })
   })
 
-  app.on('render-process-gone', (_event, _webContents, details) => {
+  app.on('render-process-gone', (_event, webContents, details) => {
     if (details.reason === 'clean-exit') return
     writeAppLogSync(
       'CRITICAL',
       `render-process-gone reason=${details.reason} exitCode=${details.exitCode}`
     )
+    if (details.reason === 'crashed' || contentsReportingOwnRenderCrashes.has(webContents)) return
     forwardDatadogError({
       source: 'main-render-process-gone',
       message: `Renderer process gone: ${details.reason} (exit ${details.exitCode})`,

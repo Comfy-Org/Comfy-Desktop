@@ -1,9 +1,20 @@
+import { createHash } from 'crypto'
 import { net, session as electronSession } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import * as settings from '../settings'
 import { r2MirrorUrl } from './r2Mirror'
-import { diskSpaceShortfall } from './modelDownloadSpace'
+import {
+  diskSpaceShortfall,
+  hasSpaceToResume,
+  isDiskFull,
+  monitorDiskSpace,
+  reserveCheckpointSpace,
+  SPACE_PAUSE_RETENTION_MS
+} from './modelDownloadSpace'
+import { markSparse, stagingNeedsSparseFlag } from './modelDownloadSparse'
+import { refusedDownloadMessage } from './huggingFaceGate'
+import type { DownloadSessionName } from './huggingFaceSession'
 import {
   DEFAULT_SEGMENT_TUNING,
   planSegments,
@@ -26,6 +37,7 @@ import {
   quarantineOrphanStagedBytes,
   readStagedMeta,
   removeStagedArtifacts,
+  revalidateStagedPair,
   sha256File,
   stagingMetaPathFor,
   stagingPathFor,
@@ -41,9 +53,9 @@ export interface ModelTransferProgress {
 
 export type ModelTransferOutcome =
   | { outcome: 'completed'; savePath: string; finalBytes: number }
-  | { outcome: 'paused' }
+  | { outcome: 'paused'; spacePause?: ModelTransferProgress & { expiresAt: number } }
   | { outcome: 'cancelled' }
-  | { outcome: 'error'; error: string; code?: 'checksum-mismatch' }
+  | { outcome: 'error'; error: string; code?: 'checksum-mismatch' | 'disk-space'; stalled?: true }
 
 export interface ModelTransferOptions {
   url: string
@@ -53,12 +65,15 @@ export interface ModelTransferOptions {
   filename: string
   installationId?: string | null
   session?: Electron.Session
+  sessionName?: DownloadSessionName
   expectedSize?: number
   sha256?: string
   idleTimeoutMs?: number
+  retryAfterStall?: boolean
   segmentTuning?: Partial<SegmentTuning>
   validateUrl?: DownloadUrlCheck
   onProgress?: (p: ModelTransferProgress) => void
+  onStagingSparse?: (sparse: boolean) => void
 }
 
 export interface ModelTransferHandle {
@@ -128,11 +143,13 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     filename,
     installationId,
     session,
+    sessionName,
     expectedSize,
     sha256,
     idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
     validateUrl = isPermittedDownloadUrl,
-    onProgress
+    onProgress,
+    onStagingSparse
   } = opts
   const tuning: SegmentTuning = { ...DEFAULT_SEGMENT_TUNING, ...opts.segmentTuning }
   let knownSha256 = sha256
@@ -140,6 +157,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
   const stagingPath = stagingPathFor(finalPath)
   const metaPath = stagingMetaPathFor(finalPath)
   const urlPolicy = downloadUrlPolicyName(validateUrl)
+  let releaseCheckpointSpace: (() => void) | undefined
 
   let phase: 'active' | 'terminating' | 'settled' = 'active'
   const claim = (): boolean => {
@@ -155,6 +173,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
   const settle = (o: ModelTransferOutcome): void => {
     if (phase === 'settled') return
     phase = 'settled'
+    releaseCheckpointSpace?.()
     activeRequest = null
     resolveDone(o)
   }
@@ -178,43 +197,96 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     }
   }
 
-  const closeStream = (cb: () => void): void => {
+  const settleDiscarding = (error: string, code?: 'disk-space'): void => {
+    removeStagedArtifacts(finalPath)
+    settle({ outcome: 'error', error, code })
+  }
+
+  const settleDiskFull = (): void => {
+    releaseCheckpointSpace?.()
+    const staged = revalidateStagedPair(finalPath)
+    if (
+      !staged ||
+      !resumeValidatorFor(staged.meta) ||
+      staged.stagedBytes <= 0 ||
+      (staged.meta.expectedSize > 0 && staged.stagedBytes >= staged.meta.expectedSize)
+    ) {
+      settleDiscarding('Disk full. Free up space and try again.', 'disk-space')
+      return
+    }
+    const { meta, stagedBytes } = staged
+    const expiresAt = meta.spacePauseExpiresAt ?? Date.now() + SPACE_PAUSE_RETENTION_MS
+    if (
+      !meta.spacePauseExpiresAt &&
+      !writeStagedMeta(metaPath, { ...meta, spacePauseExpiresAt: expiresAt })
+    ) {
+      settleDiscarding('Disk full. Free up space and try again.', 'disk-space')
+      return
+    }
+    settle({
+      outcome: 'paused',
+      spacePause: { receivedBytes: stagedBytes, totalBytes: meta.expectedSize, expiresAt }
+    })
+  }
+
+  const closeStream = (cb: (error: Error | null) => void, keepProgress = true): void => {
     const stream = fileStream
     fileStream = null
-    if (stream && !stream.closed) {
-      stream.close(() => cb())
-    } else {
-      cb()
+    if (!stream) {
+      cb(null)
+      return
     }
+    const finish = (): void => {
+      if (keepProgress && isDiskFull(stream.errored)) settleDiskFull()
+      else cb(stream.errored)
+    }
+    if (stream.closed) return finish()
+    stream.once('close', finish)
+    stream.end()
   }
 
   let segmentedRun: SegmentedRun | null = null
   let segmentsHalting: Promise<void> | null = null
+  let stagingMarking: Promise<void> | null = null
+  let diskFullDuringFlush = false
 
-  const shutdown = (cb: () => void, persistSegments = true): void => {
+  const shutdown = (cb: () => void, keepProgress = true): void => {
     clearIdle()
     abortRequest()
     const run = segmentedRun
     segmentedRun = null
-    const halting = run ? run.halt({ persist: persistSegments }) : segmentsHalting
+    const halting = run ? run.halt({ persist: keepProgress }) : (segmentsHalting ?? stagingMarking)
     if (!halting) {
-      closeStream(cb)
+      closeStream(cb, keepProgress)
       return
     }
-    void halting.then(() => closeStream(cb))
+    void halting.then(() => {
+      if (keepProgress && diskFullDuringFlush) settleDiskFull()
+      else closeStream(cb, keepProgress)
+    })
   }
 
-  const failRetaining = (message: string): void => {
+  const onDiskFull = (): void => {
+    releaseCheckpointSpace?.()
+    if (claim()) shutdown(settleDiskFull)
+    else diskFullDuringFlush = true
+  }
+
+  const checkSpace = monitorDiskSpace(stagingPath, () => {
+    if (phase === 'active') onDiskFull()
+  })
+
+  const failRetaining = (
+    message: string,
+    details: { code?: 'disk-space'; stalled?: true } = {}
+  ): void => {
     if (!claim()) return
-    shutdown(() => settle({ outcome: 'error', error: message }))
+    shutdown(() => settle({ outcome: 'error', error: message, ...details }))
   }
 
   const failDiscarding = (message: string): void => {
     if (!claim()) return
-    shutdown(() => {
-      removeStagedArtifacts(finalPath)
-      settle({ outcome: 'error', error: message })
-    }, false)
+    shutdown(() => settleDiscarding(message), false)
   }
 
   const finalize = (finalBytes: number): void => {
@@ -365,6 +437,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       failRetaining('Download failed: the download URL is not allowed')
       return
     }
+    releaseCheckpointSpace ??= reserveCheckpointSpace(stagingPath)
     const run = startSegmentedRun({
       fd,
       totalBytes: meta.expectedSize,
@@ -372,12 +445,14 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       validator,
       idleTimeoutMs,
       tuning,
+      onDiskFull,
       openRange: openRangeRequest(sourceUrl),
       persist: (segments) => {
         writeStagedMeta(metaPath, { ...meta, segments })
       },
       onProgress: (receivedBytes) => {
         anyBytesThisTransfer = true
+        checkSpace(receivedBytes, meta.expectedSize)
         onProgress?.({ receivedBytes, totalBytes: meta.expectedSize })
       },
       onComplete: () => {
@@ -407,26 +482,28 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     run.start()
   }
 
-  const openStagingAt = (size: number, truncate: boolean): number | null => {
-    let fd: number
+  const openStaging = (flags: 'w' | 'r+'): number | null => {
     try {
-      fd = fs.openSync(stagingPath, truncate ? 'w' : 'r+')
+      return fs.openSync(stagingPath, flags)
     } catch (err) {
-      failRetaining(`Download failed: cannot open staging file: ${(err as Error).message}`)
+      if (isDiskFull(err)) onDiskFull()
+      else failRetaining(`Download failed: cannot open staging file: ${(err as Error).message}`)
       return null
     }
-    if (truncate) {
+  }
+
+  const sizeStaging = (fd: number, size: number): boolean => {
+    try {
+      fs.ftruncateSync(fd, size)
+      return true
+    } catch (err) {
       try {
-        fs.ftruncateSync(fd, size)
-      } catch (err) {
-        try {
-          fs.closeSync(fd)
-        } catch {}
-        failRetaining(`Download failed: cannot size staging file: ${(err as Error).message}`)
-        return null
-      }
+        fs.closeSync(fd)
+      } catch {}
+      if (isDiskFull(err)) onDiskFull()
+      else failRetaining(`Download failed: cannot size staging file: ${(err as Error).message}`)
+      return false
     }
-    return fd
   }
 
   const segmentedMeta = (
@@ -442,6 +519,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     installationId: installationId ?? undefined,
     sha256: knownSha256 ?? base.sha256,
     urlPolicy,
+    sessionName,
     segments,
     segmentsFromMirror: fromMirror ? true : undefined
   })
@@ -471,9 +549,27 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       failRetaining('Download failed: cannot write staging metadata')
       return
     }
-    const fd = openStagingAt(totalBytes, true)
+    const fd = openStaging('w')
     if (fd === null) return
-    runSegments(fd, meta, validator, sourceUrl)
+    const sizeAndRun = (): void => {
+      if (sizeStaging(fd, totalBytes)) runSegments(fd, meta, validator, sourceUrl)
+    }
+    if (!stagingNeedsSparseFlag()) {
+      sizeAndRun()
+      return
+    }
+    const marking = markSparse(stagingPath).then((sparse) => {
+      if (stagingMarking === marking) stagingMarking = null
+      onStagingSparse?.(sparse)
+      if (phase !== 'active') {
+        try {
+          fs.closeSync(fd)
+        } catch {}
+        return
+      }
+      sizeAndRun()
+    })
+    stagingMarking = marking
   }
 
   const resumeSegments = (meta: StagedDownloadMeta): boolean => {
@@ -493,11 +589,11 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     }
     const shortfall = diskSpaceShortfall(stagingPath, meta.expectedSize)
     if (shortfall) {
-      failRetaining(shortfall)
+      failRetaining(shortfall, { code: 'disk-space' })
       return true
     }
     const sourceUrl = meta.segmentsFromMirror && mirror ? mirror : url
-    const fd = openStagingAt(meta.expectedSize, false)
+    const fd = openStaging('r+')
     if (fd === null) return true
     runSegments(fd, segmentedMeta(meta, segments, sourceUrl !== url), validator, sourceUrl)
     return true
@@ -525,6 +621,20 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       (existingMeta.url === url ||
         (knownSha256 !== undefined && existingMeta.sha256 === knownSha256))
     if (existingMeta && stagedContentMatches && fs.existsSync(stagingPath)) {
+      if (
+        existingMeta.spacePauseExpiresAt &&
+        !hasSpaceToResume(stagingPath, existingMeta.expectedSize)
+      ) {
+        onDiskFull()
+        return
+      }
+      if (existingMeta.spacePauseExpiresAt && existingMeta.segments) {
+        delete existingMeta.spacePauseExpiresAt
+        if (!writeStagedMeta(metaPath, existingMeta)) {
+          onDiskFull()
+          return
+        }
+      }
       if (existingMeta.segments) {
         if (segmentsAllowed && resumeSegments(existingMeta)) return
         removeStagedArtifacts(finalPath)
@@ -546,6 +656,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         } else if (existingMeta.expectedSize > 0 && resumeFrom >= existingMeta.expectedSize) {
           if (
             resumeFrom === existingMeta.expectedSize &&
+            (!opts.retryAfterStall || knownSha256 || existingMeta.sha256) &&
             (!expectedSize || expectedSize === existingMeta.expectedSize)
           ) {
             finalize(resumeFrom)
@@ -583,6 +694,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
       }
       const durable = writeStagedMeta(metaPath, {
         version: 2,
+        restoreEmpty: true,
         jobId,
         url,
         expectedSize: expectedSize && expectedSize > 0 ? expectedSize : 0,
@@ -590,7 +702,8 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         filename,
         installationId: installationId ?? undefined,
         sha256: knownSha256 ?? undefined,
-        urlPolicy
+        urlPolicy,
+        sessionName
       })
       if (!durable) {
         failRetaining('Download failed: cannot write staging metadata')
@@ -613,11 +726,24 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
     }
     activeRequest = request
 
+    const restartFromZero = (): void => {
+      clearIdle()
+      if (!removeStagedArtifacts(finalPath)) {
+        failRetaining('Download failed: cannot clear unverified staging file')
+        return
+      }
+      attemptGen++
+      abortRequest()
+      issueAttempt(attemptUrl)
+    }
+
     const armIdleTimer = (): void => {
       clearIdle()
       idleTimer = setTimeout(() => {
         if (stale()) return
-        failRetaining(`Download stalled: no data for ${Math.round(idleTimeoutMs / 1000)}s`)
+        failRetaining(`Download stalled: no data for ${Math.round(idleTimeoutMs / 1000)}s`, {
+          stalled: true
+        })
       }, idleTimeoutMs)
     }
 
@@ -659,6 +785,20 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         }
 
         const status = response.statusCode
+        const responseUrlSha256 = createHash('sha256').update(currentUrl).digest('hex')
+        const matchingEtag =
+          resumeValidator?.kind === 'etag' &&
+          /^"[\x21\x23-\x7e]*"$/.test(resumeValidator.value) &&
+          headerString(response.headers['etag']) === resumeValidator.value
+        if (resumeFrom > 0 && (status === 206 || status === 416)) {
+          knownSha256 ??= existingMeta?.sha256
+          const changedTarget = responseUrlSha256 !== existingMeta?.responseUrlSha256
+          const unverifiedRange = status === 206 && opts.retryAfterStall && !matchingEtag
+          if (!knownSha256 && (changedTarget || unverifiedRange)) {
+            restartFromZero()
+            return
+          }
+        }
 
         if (status === 416) {
           clearIdle()
@@ -677,18 +817,23 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
             stagedSize === serverTotal &&
             (persisted === 0 || persisted === serverTotal) &&
             (!expectedSize || expectedSize === serverTotal)
-          if (consistent) {
-            finalize(serverTotal)
-          } else {
+          if (!consistent || resumeFrom !== serverTotal) {
             failDiscarding('Download failed: server rejected resume (HTTP 416)')
+            return
           }
+          if (knownSha256 || matchingEtag) finalize(serverTotal)
+          else restartFromZero()
           return
         }
 
         const isResumed = status === 206 && resumeFrom > 0
         if (!isResumed && status !== 200) {
           clearIdle()
-          const message = `Download failed: HTTP ${status}`
+          const message = refusedDownloadMessage(
+            currentUrl,
+            status,
+            headerString(response.headers['x-error-code'])
+          )
           if (resumeFrom === 0 && maybeTryMirror()) {
             try {
               request.abort()
@@ -783,7 +928,12 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         const shortfall = diskSpaceShortfall(stagingPath, effectiveSize)
         if (shortfall) {
           clearIdle()
-          failRetaining(shortfall)
+          if (isResumed && existingMeta?.spacePauseExpiresAt) {
+            if (!existingMeta.expectedSize) {
+              writeStagedMeta(metaPath, { ...existingMeta, expectedSize: effectiveSize })
+            }
+            onDiskFull()
+          } else failRetaining(shortfall, { code: 'disk-space' })
           return
         }
 
@@ -813,8 +963,10 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
 
         const meta: StagedDownloadMeta = {
           version: 2,
+          restoreEmpty: true,
           jobId,
           url,
+          responseUrlSha256,
           expectedSize: effectiveSize,
           etag: isResumed ? existingMeta?.etag : headerString(response.headers['etag']),
           lastModified: isResumed
@@ -824,7 +976,8 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
           filename,
           installationId: installationId ?? undefined,
           sha256: knownSha256 ?? existingMeta?.sha256,
-          urlPolicy
+          urlPolicy,
+          sessionName
         }
         if (!writeStagedMeta(metaPath, meta)) {
           failRetaining('Download failed: cannot write staging metadata')
@@ -832,6 +985,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
         }
 
         let receivedBytes = baseBytes
+        if (resumeValidatorFor(meta)) releaseCheckpointSpace ??= reserveCheckpointSpace(stagingPath)
         fileStream = fs.createWriteStream(stagingPath, isResumed ? { flags: 'a' } : undefined)
         fileStream.on('error', (err: Error) => {
           if (stale()) return
@@ -843,6 +997,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
           armIdleTimer()
           anyBytesThisTransfer = true
           receivedBytes += chunk.length
+          checkSpace(receivedBytes, effectiveSize)
           const ok = fileStream.write(chunk)
           if (!ok) {
             response.pause()
@@ -857,9 +1012,11 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
           if (stale()) return
           if (!claim()) return
           clearIdle()
-          const stream = fileStream
-          fileStream = null
-          const verify = (): void => {
+          closeStream((error) => {
+            if (error) {
+              settle({ outcome: 'error', error: `Write failed: ${error.message}` })
+              return
+            }
             let actualSize = -1
             try {
               actualSize = fs.statSync(stagingPath).size
@@ -891,12 +1048,7 @@ export function startModelTransfer(opts: ModelTransferOptions): ModelTransferHan
               return
             }
             finalizeClaimed(actualSize)
-          }
-          if (stream && !stream.closed) {
-            stream.end(() => stream.close(() => verify()))
-          } else {
-            verify()
-          }
+          })
         })
 
         response.on('error', (err: Error) => {

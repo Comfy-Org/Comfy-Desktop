@@ -127,6 +127,7 @@ export interface OpsFlag<T> {
   get(): Promise<T>
   getLive(): Promise<T>
   saved(): T | undefined
+  current(): T
   refresh(): Promise<void>
   _resetForTest(): void
 }
@@ -237,6 +238,7 @@ export function makeOpsFlag<T>(opts: {
       return refreshPromise
     },
     saved: readPersisted,
+    current: () => cached,
     async get() {
       if (initPromise) {
         try {

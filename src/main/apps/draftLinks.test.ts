@@ -29,6 +29,7 @@ vi.mock('./appsConfig', () => ({
 }))
 
 import { getCloudSession } from '../devplatform/session'
+import { init } from '../lib/i18n'
 import type { DraftAppRequest } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import {
   _resetForTest,
@@ -93,12 +94,73 @@ function deps(overrides: Partial<DraftLinkDeps> = {}): DraftLinkDeps {
 }
 
 beforeEach(() => {
+  init('en')
   mocks.capture.mockReset()
   mocks.fetch.mockReset()
   mocks.fetch.mockResolvedValue(new Response('<title>Depth Swap</title>'))
   mocks.isPanelSender.mockReset()
   mocks.isPanelSender.mockReturnValue(true)
   _resetForTest()
+})
+
+describe('drafts in Simplified Chinese', () => {
+  beforeEach(() => init('zh'))
+
+  it('keeps the exact site, title and external address warning on both paths', async () => {
+    const page = 'https://example.com:8443/apps/depth-swap/'
+    const question = {
+      title: '要打开来自 example.com:8443 的草稿应用吗？',
+      message: '“Depth Swap”尚未发布，将使用你的 Comfy Cloud 账号运行。\n这不是 Comfy 的地址。'
+    }
+    expect(await askedAbout(linkTo(page))).toMatchObject(question)
+    mocks.fetch.mockResolvedValue(new Response('<title>Depth Swap</title>'))
+    const d = deps()
+    await expect(openPastedDraft(page, d)).resolves.toEqual({ kind: 'asked' })
+    expect(questionSentBy(d)).toMatchObject(question)
+    expect(draftCards()).toEqual([])
+  })
+
+  it('gives different recovery steps for an invalid link and a pasted address', async () => {
+    const d = deps()
+    await expect(openDraftLink(linkTo('ftp://example.com'), d)).resolves.toBe('bad_link')
+    expect(d.sendToPanel).toHaveBeenCalledWith(expect.anything(), {
+      kind: 'refused',
+      title: '无法打开此草稿应用',
+      message: '此链接未指向网页。'
+    })
+    await expect(openPastedDraft('ftp://example.com', d)).resolves.toEqual({
+      kind: 'refused',
+      title: '无法打开此草稿应用',
+      message: '请粘贴 https:// 地址。本机或局域网地址也可以使用 http://。'
+    })
+  })
+
+  it('keeps the staff account domain and the next step when signed out', async () => {
+    const d = deps({ signedInAccount: async () => null })
+    await expect(openDraftLink(LINK, d)).resolves.toBe('signed_out')
+    expect(d.sendToPanel).toHaveBeenCalledWith(expect.anything(), {
+      kind: 'refused',
+      title: '请登录以打开草稿应用',
+      message: '请使用 @comfy.org 账号登录 Comfy Desktop，然后重新打开链接。'
+    })
+    await expect(openPastedDraft('https://example.com', d)).resolves.toMatchObject({
+      kind: 'refused',
+      title: '请登录以打开草稿应用',
+      message: '请使用 @comfy.org 账号登录 Comfy Desktop，然后重试。'
+    })
+  })
+
+  it('explains staff access without bringing a non-staff link to the foreground', async () => {
+    const d = deps({ signedInAccount: async () => OUTSIDER_ACCOUNT })
+    await expect(openDraftLink(LINK, d)).resolves.toBe('not_staff')
+    expect(d.sendToPanel).not.toHaveBeenCalled()
+    await expect(openPastedDraft('https://example.com', d)).resolves.toEqual({
+      kind: 'refused',
+      title: '草稿应用仅供 Comfy 员工使用',
+      message:
+        '请通过 Google 或公司登录方式，使用 @comfy.org 账号登录 Comfy Desktop，以打开草稿应用。'
+    })
+  })
 })
 
 describe('openDraftLink', () => {
@@ -542,6 +604,20 @@ describe('an account change while a draft is loading', () => {
     })
     return deps({ cloudIdentity: () => identity })
   }
+
+  it('explains a changed account in Chinese without opening the pasted draft', async () => {
+    init('zh')
+    const d = changeAccountDuringLoad()
+    await expect(
+      openPastedDraft('https://pr-683.drafts.comfy.org/apps/depth-swap/', d)
+    ).resolves.toEqual({
+      kind: 'refused',
+      title: '无法打开此草稿应用',
+      message: '加载草稿应用时 Comfy Cloud 账号发生了变化。请重试。'
+    })
+    expect(d.sendToPanel).not.toHaveBeenCalled()
+    expect(hasDrafts()).toBe(false)
+  })
 
   it('drops a link that finishes loading after the account changed, and asks nothing', async () => {
     const d = changeAccountDuringLoad()
