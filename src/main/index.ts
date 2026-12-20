@@ -134,7 +134,7 @@ import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
 import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
-import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
+import { appsQuitPrompt, QUIT_BUTTON, templateDownloadQuitPrompt } from './apps/appsQuitPrompt'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
@@ -1874,15 +1874,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       return
     }
     if (!isQuitInProgress() && !asksAboutRuns && hasActiveTemplateDownloads()) {
-      const choice = dialog.showMessageBoxSync({
-        type: 'warning',
-        buttons: [i18n.t('templateQuit.quit'), i18n.t('templateQuit.cancel')],
-        defaultId: 1,
-        cancelId: 1,
-        title: i18n.t('templateQuit.title'),
-        message: i18n.t('templateQuit.message')
-      })
-      if (choice === 1) {
+      const choice = dialog.showMessageBoxSync(templateDownloadQuitPrompt(i18n.t))
+      if (choice !== QUIT_BUTTON) {
         event.preventDefault()
         return
       }

@@ -13,15 +13,30 @@ export const QUIT_BUTTON = 0
 export function appsQuitPrompt(state: AppsQuitState, t: Translate): MessageBoxSyncOptions | null {
   if (state.running === 0) return null
   const runs =
-    state.running === 1 && state.onlyTitle !== null
-      ? t('appsQuit.detailOne', { app: state.onlyTitle })
-      : t('appsQuit.detailMany', { count: state.running })
+    state.running > 1
+      ? t('appsQuit.detailMany', { count: state.running })
+      : state.onlyTitle !== null
+        ? t('appsQuit.detailOne', { app: state.onlyTitle })
+        : t('quitWhileMaking.detailUnnamed')
   return {
     type: 'warning',
-    buttons: [t('appsQuit.quit'), t('appsQuit.cancel')],
+    buttons: [t('quitWhileMaking.stopAndQuit'), t('quitWhileMaking.dontQuit')],
+    noLink: true,
     defaultId: 1,
     cancelId: 1,
-    message: t('appsQuit.message'),
+    message: t('quitWhileMaking.message'),
     detail: state.downloading ? `${runs}\n\n${t('templateQuit.message')}` : runs
+  }
+}
+
+export function templateDownloadQuitPrompt(t: Translate): MessageBoxSyncOptions {
+  return {
+    type: 'warning',
+    buttons: [t('templateQuit.quit'), t('templateQuit.cancel')],
+    noLink: true,
+    defaultId: 1,
+    cancelId: 1,
+    message: t('templateQuit.title'),
+    detail: t('templateQuit.message')
   }
 }

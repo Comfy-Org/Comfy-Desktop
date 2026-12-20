@@ -215,5 +215,11 @@
     "description": "Draft from {source}",
     "badge": "Draft",
     "badgeDescription": "Not published. From {source}."
+  },
+  "quitWhileMaking": {
+    "message": "Quit Comfy?",
+    "detailUnnamed": "An app is still making something. Quitting stops it.",
+    "stopAndQuit": "Stop and quit",
+    "dontQuit": "Don't quit"
   }
 }
