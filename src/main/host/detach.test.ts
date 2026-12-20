@@ -4,7 +4,17 @@ import type * as SystemModalModule from '../popups/systemModal'
 import type * as SettingsModule from '../settings'
 import zh from '@comfyorg/shell-ui/locales/zh.json'
 
-import { lookupEnMessage, translateMessage } from '../lib/localeTestHelper'
+import { translateMessage } from '../lib/localeTestHelper'
+
+function shownText(
+  locale: 'en' | 'zh',
+  key: string,
+  params?: Record<string, string | number>
+): string {
+  const text = translateMessage(locale, key, params)
+  expect(text, `${locale}.json has no text for ${key}`).not.toBe(key)
+  return text
+}
 
 const mocks = vi.hoisted(() => ({
   confirmBeforeClosing: false,
@@ -312,8 +322,8 @@ describe('closing the last Desktop window while an app uses a ComfyUI Desktop st
     expect(mocks.asked[0]?.spec).toMatchObject({
       title: zh.fileMenu.exitWindow,
       message: '要关闭此窗口吗？这将停止 ComfyUI 并退出 Comfy。',
-      confirmLabel: translateMessage('zh', 'closeWindow.confirmStopsAndQuits'),
-      cancelLabel: translateMessage('zh', 'closeWindow.keepOpen')
+      confirmLabel: shownText('zh', 'closeWindow.confirmStopsAndQuits'),
+      cancelLabel: shownText('zh', 'closeWindow.keepOpen')
     })
   })
 
@@ -529,8 +539,8 @@ describe('quitting while a ComfyUI runs with no window', () => {
         'primary'
       )
       expect(mocks.asked[0]?.spec).toMatchObject({
-        confirmLabel: lookupEnMessage('quitDesktop.confirmOne'),
-        cancelLabel: lookupEnMessage('quitDesktop.keepRunning')
+        confirmLabel: shownText('en', 'quitDesktop.confirmOne'),
+        cancelLabel: shownText('en', 'quitDesktop.keepRunning')
       })
       expect(performQuit).toHaveBeenCalledTimes(1)
     })
@@ -553,8 +563,8 @@ describe('quitting while a ComfyUI runs with no window', () => {
 
       expect(mocks.asked[0]?.spec.details?.[0]?.items).toEqual(['Garden', 'Studio'])
       expect(mocks.asked[0]?.spec).toMatchObject({
-        message: translateMessage('en', 'quitDesktop.messageMany', { count: 2 }),
-        confirmLabel: translateMessage('en', 'quitDesktop.confirmMany', { count: 2 })
+        message: shownText('en', 'quitDesktop.messageMany', { count: 2 }),
+        confirmLabel: shownText('en', 'quitDesktop.confirmMany', { count: 2 })
       })
     })
 
@@ -571,8 +581,8 @@ describe('quitting while a ComfyUI runs with no window', () => {
       expect(mocks.asked[0]?.spec).toMatchObject({
         title: '退出 Comfy',
         message: '要退出 Comfy 吗？这将关闭正在运行的 ComfyUI 构建。',
-        confirmLabel: translateMessage('zh', 'quitDesktop.confirmOne'),
-        cancelLabel: translateMessage('zh', 'quitDesktop.keepRunning')
+        confirmLabel: shownText('zh', 'quitDesktop.confirmOne'),
+        cancelLabel: shownText('zh', 'quitDesktop.keepRunning')
       })
       expect(mocks.asked[0]?.spec.details?.[0]?.label).toBe(zh.quitDesktop.openBuilds)
     })
@@ -685,10 +695,10 @@ describe('the Close window question names what closing does', () => {
 
       expect(choice).toBe('cancel')
       expect(mocks.asked[0]?.spec).toMatchObject({
-        title: lookupEnMessage('fileMenu.exitWindow'),
-        message: lookupEnMessage(message),
-        confirmLabel: lookupEnMessage(confirmLabel),
-        cancelLabel: lookupEnMessage('closeWindow.keepOpen')
+        title: shownText('en', 'fileMenu.exitWindow'),
+        message: shownText('en', message),
+        confirmLabel: shownText('en', confirmLabel),
+        cancelLabel: shownText('en', 'closeWindow.keepOpen')
       })
     }
   )
