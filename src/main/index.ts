@@ -78,7 +78,10 @@ import {
 } from './lib/comfyDownloadManager'
 import { stopAgentPrefetches } from './lib/agentRequirementsLaunch'
 import { prefetchEnrolledAgents } from './lib/agentPrefetch'
-import { hasActiveTemplateDownloads } from './sources/standalone/templateDownloadTask'
+import {
+  activeTemplateDownloads,
+  hasActiveTemplateDownloads
+} from './sources/standalone/templateDownloadTask'
 import { registerAssetDownloadHandlers } from './lib/ipc/registerAssetDownloadHandlers'
 import { registerDownloadHandlers } from './lib/ipc/registerDownloadHandlers'
 import { registerLocalMcpHandlers } from './lib/ipc/registerLocalMcpHandlers'
@@ -315,11 +318,8 @@ function confirmQuitStopsAppRuns(): boolean {
   return question === null || dialog.showMessageBoxSync(nativeQuitPrompt(question)) === QUIT_BUTTON
 }
 
-const TEMPLATE_DOWNLOADS = Symbol('template downloads')
-
 function workQuitStops(): unknown[] {
-  const runs: unknown[] = runningAppRuns()
-  return hasActiveTemplateDownloads() ? [...runs, TEMPLATE_DOWNLOADS] : runs
+  return [...runningAppRuns(), ...activeTemplateDownloads()]
 }
 
 const requestQuit = createQuitRequest({

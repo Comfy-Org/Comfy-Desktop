@@ -32,6 +32,7 @@ vi.mock('fs', () => ({
 }))
 
 import {
+  activeTemplateDownloads,
   cancelTemplateDownload,
   forgetTemplateDownload,
   startTemplateDownloadTask,
@@ -255,6 +256,21 @@ describe('template model download task', () => {
     await vi.waitFor(() => expect(latest('failed-1')?.status).toBe('error'))
 
     expect(latest('failed-1')?.gated).toBe(false)
+  })
+
+  it('names each running download on its own, so a second one is not taken for the first', () => {
+    start('names-a')
+    const first = activeTemplateDownloads()
+
+    start('names-b')
+    const both = activeTemplateDownloads()
+    forgetTemplateDownload('names-a')
+    forgetTemplateDownload('names-b')
+
+    expect(first).toHaveLength(1)
+    expect(both).toHaveLength(2)
+    expect(both).toEqual(expect.arrayContaining(first))
+    expect(activeTemplateDownloads()).toEqual([])
   })
 
   it('forgetTemplateDownload aborts an in-flight task, releases its model jobs and drops its state', async () => {
