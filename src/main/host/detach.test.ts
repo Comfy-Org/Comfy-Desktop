@@ -83,6 +83,7 @@ import {
   closeAllHostWindows,
   confirmAndCloseAllHostWindows,
   confirmAndCloseHostWindow,
+  confirmCloseInstanceWindow,
   detachOrphanedInstallHosts,
   preClearedClose,
   returnToDashboard
@@ -309,8 +310,8 @@ describe('closing the last Desktop window while an app uses a ComfyUI Desktop st
     expect(mocks.asked[0]?.spec).toMatchObject({
       title: zh.fileMenu.exitWindow,
       message: '要关闭此窗口吗？这将停止 ComfyUI 并退出 Comfy。',
-      confirmLabel: zh.fileMenu.exitWindow,
-      cancelLabel: zh.common.cancel
+      confirmLabel: '停止 ComfyUI 并退出',
+      cancelLabel: '保持窗口打开'
     })
   })
 
@@ -525,7 +526,28 @@ describe('quitting while a ComfyUI runs with no window', () => {
       expect(mocks.asked[0]?.spec.confirmStyle, 'Quit deletes nothing, so it is white').toBe(
         'primary'
       )
+      expect(mocks.asked[0]?.spec).toMatchObject({
+        confirmLabel: 'Close build and quit',
+        cancelLabel: 'Keep running'
+      })
       expect(performQuit).toHaveBeenCalledTimes(1)
+    })
+
+    it('counts every open build on the Quit button', async () => {
+      _runningSessions.set('garden', {
+        port: 8189,
+        mode: 'window',
+        installationName: 'Garden'
+      } as SessionInfo)
+      const entry = makeEntry(makeWindow())
+      comfyWindows.set(entry.windowKey, entry)
+
+      await confirmAndCloseAllHostWindows(null, vi.fn())
+
+      expect(mocks.asked[0]?.spec).toMatchObject({
+        message: 'Quit Comfy? This will close 2 running ComfyUI builds.',
+        confirmLabel: 'Close 2 builds and quit'
+      })
     })
 
     it('asks in the app language', async () => {
@@ -541,8 +563,8 @@ describe('quitting while a ComfyUI runs with no window', () => {
       expect(mocks.asked[0]?.spec).toMatchObject({
         title: '退出 Comfy',
         message: '要退出 Comfy 吗？这将关闭正在运行的 ComfyUI 构建。',
-        confirmLabel: zh.settings.closeQuitConfirm,
-        cancelLabel: zh.common.cancel
+        confirmLabel: '关闭构建并退出',
+        cancelLabel: '继续运行'
       })
       expect(mocks.asked[0]?.spec.details?.[0]?.label).toBe(zh.quitDesktop.openBuilds)
     })
@@ -610,4 +632,56 @@ describe('returning to the dashboard from a running ComfyUI', () => {
     expect(mocks.asked).toEqual([])
     expect(entry.detachInstall).toHaveBeenCalledTimes(1)
   })
+})
+
+describe('the Close window question names what closing does', () => {
+  beforeEach(() => {
+    mocks.agrees = false
+    mocks.asked = []
+  })
+
+  it.each([
+    {
+      quitsDesktop: true,
+      stopsLocalComfy: true,
+      message: 'Close this window? This stops ComfyUI and quits Comfy.',
+      confirmLabel: 'Stop ComfyUI and quit'
+    },
+    {
+      quitsDesktop: false,
+      stopsLocalComfy: true,
+      message: 'Close this window? This stops the running ComfyUI build.',
+      confirmLabel: 'Close and stop ComfyUI'
+    },
+    {
+      quitsDesktop: true,
+      stopsLocalComfy: false,
+      message: 'Close this window? This quits Comfy.',
+      confirmLabel: 'Close and quit Comfy'
+    },
+    {
+      quitsDesktop: false,
+      stopsLocalComfy: false,
+      message: 'Close this window?',
+      confirmLabel: 'Close window'
+    }
+  ])(
+    'says "$confirmLabel" when it quits: $quitsDesktop, stops ComfyUI: $stopsLocalComfy',
+    async ({ quitsDesktop, stopsLocalComfy, message, confirmLabel }) => {
+      const choice = await confirmCloseInstanceWindow(
+        makeWindow() as unknown as Electron.BrowserWindow,
+        quitsDesktop,
+        stopsLocalComfy,
+        { bg: '#000', text: '#fff' }
+      )
+
+      expect(choice).toBe('cancel')
+      expect(mocks.asked[0]?.spec).toMatchObject({
+        title: 'Close window',
+        message,
+        confirmLabel,
+        cancelLabel: 'Keep window open'
+      })
+    }
+  )
 })

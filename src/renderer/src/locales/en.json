@@ -122,11 +122,18 @@
   },
   "quitDesktop": {
     "messageOne": "Quit Comfy? This will close the running ComfyUI build.",
-    "messageMany": "Quit Comfy? This will close {count} running ComfyUI builds."
+    "messageMany": "Quit Comfy? This will close {count} running ComfyUI builds.",
+    "confirmOne": "Close build and quit",
+    "confirmMany": "Close {count} builds and quit",
+    "keepRunning": "Keep running"
   },
   "closeWindow": {
     "messageQuits": "Close this window? This quits Comfy.",
-    "messageStopsAndQuits": "Close this window? This stops ComfyUI and quits Comfy."
+    "messageStopsAndQuits": "Close this window? This stops ComfyUI and quits Comfy.",
+    "confirmQuits": "Close and quit Comfy",
+    "confirmStops": "Close and stop ComfyUI",
+    "confirmStopsAndQuits": "Stop ComfyUI and quit",
+    "keepOpen": "Keep window open"
   },
   "fileMenu": {
     "exitAllWindows": "Quit Comfy",
