@@ -8,13 +8,22 @@ export interface QuitRequestSources {
 
 export type RequestQuit = (readyToExit?: () => void) => Promise<void>
 
+function sameQuestion(a: QuitQuestion, b: QuitQuestion): boolean {
+  return a.title === b.title && a.message === b.message && a.note === b.note
+}
+
 export function createQuitRequest(sources: QuitRequestSources): RequestQuit {
   let pending: Promise<void> | null = null
   let readySteps: (() => void)[] = []
 
   async function confirmAndQuit(): Promise<void> {
-    const question = sources.question()
-    if (question !== null && !(await sources.ask(question))) return
+    let question = sources.question()
+    while (question !== null) {
+      if (!(await sources.ask(question))) return
+      const now = sources.question()
+      if (now === null || sameQuestion(now, question)) break
+      question = now
+    }
     try {
       for (const readyToExit of readySteps) readyToExit()
     } catch (err) {

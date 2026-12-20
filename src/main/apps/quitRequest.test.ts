@@ -14,7 +14,7 @@ function setup(questions: (QuitQuestion | null)[]) {
   const steps: string[] = []
   const answers: ((agrees: boolean) => void)[] = []
   const ask = vi.fn(
-    () =>
+    (_question: QuitQuestion) =>
       new Promise<boolean>((resolve) => {
         steps.push('ask')
         answers.push(resolve)
@@ -107,6 +107,33 @@ describe('a request to quit Comfy', () => {
 
     expect(secondReadyToExit).not.toHaveBeenCalled()
     expect(quit).toHaveBeenCalledOnce()
+  })
+
+  it('asks again, naming what runs now, when another app started while the question was open', async () => {
+    const twoApps: QuitQuestion = { ...QUESTION, message: '2 apps are still making something.' }
+    const { requestQuit, ask, steps, answer } = setup([QUESTION, twoApps])
+
+    const request = requestQuit()
+    await answer(true)
+    await answer(true)
+    await request
+
+    expect(ask.mock.calls.map(([question]) => question)).toEqual([QUESTION, twoApps])
+    expect(steps).toEqual(['ask', 'ask', 'quit'])
+  })
+
+  it("keeps Comfy open when the person picks Don't quit on the renewed question", async () => {
+    const twoApps: QuitQuestion = { ...QUESTION, message: '2 apps are still making something.' }
+    const { requestQuit, quit, answer } = setup([QUESTION, twoApps])
+    const readyToExit = vi.fn()
+
+    const request = requestQuit(readyToExit)
+    await answer(true)
+    await answer(false)
+    await request
+
+    expect(readyToExit).not.toHaveBeenCalled()
+    expect(quit).not.toHaveBeenCalled()
   })
 
   it("asks again on the next request after the person picked Don't quit", async () => {
