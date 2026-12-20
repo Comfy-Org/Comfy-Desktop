@@ -146,9 +146,10 @@ import {
   appsQuitQuestion,
   nativeQuitPrompt,
   QUIT_BUTTON,
+  quitQuestion,
   templateDownloadQuitQuestion
 } from './apps/appsQuitPrompt'
-import type { QuitQuestion } from './apps/appsQuitPrompt'
+import type { AppsQuitState, QuitQuestion } from './apps/appsQuitPrompt'
 import { askBeforeQuit } from './apps/askBeforeQuit'
 import { createQuitRequest, type QuitExit } from './apps/quitRequest'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
@@ -301,16 +302,21 @@ function updateTrayMenu(): void {
   tray.setContextMenu(contextMenu)
 }
 
-function questionAboutAppRuns(): QuitQuestion | null {
+function workQuitStopsState(): AppsQuitState {
   const [only] = Array.from(comfyWindows.keys()).flatMap((windowKey) => runningApps(windowKey))
-  return appsQuitQuestion(
-    {
-      running: runningAppCount(),
-      onlyTitle: only?.title ?? null,
-      downloading: hasActiveTemplateDownloads()
-    },
-    i18n.t
-  )
+  return {
+    running: runningAppCount(),
+    onlyTitle: only?.title ?? null,
+    downloading: hasActiveTemplateDownloads()
+  }
+}
+
+function questionAboutAppRuns(): QuitQuestion | null {
+  return appsQuitQuestion(workQuitStopsState(), i18n.t)
+}
+
+function questionAboutWork(): QuitQuestion | null {
+  return quitQuestion(workQuitStopsState(), i18n.t)
 }
 
 function confirmQuitStopsAppRuns(): boolean {
@@ -323,7 +329,7 @@ function workQuitStops(): unknown[] {
 }
 
 const requestQuit = createQuitRequest({
-  question: questionAboutAppRuns,
+  question: questionAboutWork,
   running: workQuitStops,
   ask: askBeforeQuit,
   quit: tearDownAndQuit

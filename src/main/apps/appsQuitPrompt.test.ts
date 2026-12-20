@@ -4,6 +4,7 @@ import {
   appsQuitQuestion,
   nativeQuitPrompt,
   QUIT_BUTTON,
+  quitQuestion,
   templateDownloadQuitQuestion
 } from './appsQuitPrompt'
 
@@ -70,6 +71,24 @@ describe('templateDownloadQuitQuestion', () => {
       confirmLabel: 'Quit anyway',
       cancelLabel: 'Keep downloading'
     })
+  })
+})
+
+describe('quitQuestion', () => {
+  it('asks about the apps, with the download as a note, while an app is making something', () => {
+    const state = { running: 1, onlyTitle: 'Remove Background', downloading: true }
+
+    expect(quitQuestion(state, t)).toEqual(appsQuitQuestion(state, t))
+  })
+
+  it('asks about the download while only a template download runs', () => {
+    expect(quitQuestion({ running: 0, onlyTitle: null, downloading: true }, t)).toEqual(
+      templateDownloadQuitQuestion(t)
+    )
+  })
+
+  it('asks nothing while nothing runs', () => {
+    expect(quitQuestion({ running: 0, onlyTitle: null, downloading: false }, t)).toBeNull()
   })
 })
 

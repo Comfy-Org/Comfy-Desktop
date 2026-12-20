@@ -55,3 +55,7 @@ export function nativeQuitPrompt(question: QuitQuestion): MessageBoxSyncOptions 
     detail: question.note ? `${question.message}\n\n${question.note}` : question.message
   }
 }
+
+export function quitQuestion(state: AppsQuitState, t: Translate): QuitQuestion | null {
+  return appsQuitQuestion(state, t) ?? (state.downloading ? templateDownloadQuitQuestion(t) : null)
+}
