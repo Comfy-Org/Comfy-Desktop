@@ -64,6 +64,7 @@ export const DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED: TemplateSearchShowMoreRe
 
 export interface TemplateSearchConfig {
   enabled: boolean
+  enrolled: boolean
   mode: TemplateSearchMode
   popoverLayout: TemplateSearchPopoverLayout
   promptPrefillEnabled: boolean

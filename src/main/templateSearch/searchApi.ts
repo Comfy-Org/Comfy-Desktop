@@ -37,6 +37,7 @@ const MAX_MODEL_LOOKUP_TOKENS = 4
 
 export function isBadLocalHardwareFit(hit: TemplateSearchItemHit): boolean {
   if (hit.partner || hit.kind === 'app') return false
+  if (!hit.supportedSurfaces.includes('local_templates')) return false
   return hit.speedTier === 'slow' || INCOMPATIBLE_HARDWARE_BADGES.has(hit.hardwareBadge)
 }
 
@@ -790,8 +791,7 @@ export function parseSearchReply(
 
   const seen = new Set<string>()
   let resolvedInCatalogCount = 0
-  let hiddenBadHwCount = 0
-  const ranked: RankedHit[] = []
+  const allRanked: RankedHit[] = []
   for (const value of reply.results) {
     const outcome = rankedFromWire(
       value,
@@ -806,24 +806,16 @@ export function parseSearchReply(
     const key = dedupeKey(outcome.item.hit)
     if (seen.has(key)) continue
     seen.add(key)
-    if (hideBadHwFit && isBadLocalHardwareFit(outcome.item.hit)) {
-      hiddenBadHwCount++
-      continue
-    }
-    ranked.push(outcome.item)
+    allRanked.push(outcome.item)
   }
 
-  const fallbackRanked = Array.isArray(reply.fallback_templates)
+  const allFallbackRanked = Array.isArray(reply.fallback_templates)
     ? reply.fallback_templates.flatMap((value) => {
         const outcome = rankedFromWire(value, false, filterMode, partnersOff, comfyuiVersion, ctx)
         if (outcome.kind !== 'matched') return []
         const key = dedupeKey(outcome.item.hit)
         if (seen.has(key)) return []
         seen.add(key)
-        if (hideBadHwFit && isBadLocalHardwareFit(outcome.item.hit)) {
-          hiddenBadHwCount++
-          return []
-        }
         return [outcome.item]
       })
     : []
@@ -832,10 +824,40 @@ export function parseSearchReply(
   if (rawAnswer === 'templates' && reply.results.length > 0 && resolvedInCatalogCount === 0) {
     return null
   }
+
+  const queryForLookup = options?.query ?? optString(reply.query)
+  let hiddenBadHwCount = 0
+  if (hideBadHwFit) {
+    const unfilteredAnswer: TemplateSearchAnswer =
+      rawAnswer === 'templates' && allRanked.length === 0 ? 'nothing_fits' : rawAnswer
+    const unfilteredLookup = isModelLookup(unfilteredAnswer, allRanked, queryForLookup)
+    const unfilteredSplit = unfilteredLookup
+      ? {
+          results: allRanked.slice(0, RESULT_LIMIT).map(({ hit }) => hit),
+          alsoTry: [] as TemplateSearchItemHit[]
+        }
+      : splitAlsoTry(allRanked)
+    const unfilteredPrimary = unfilteredSplit.results.slice(0, RESULT_LIMIT)
+    const unfilteredAlsoTry =
+      unfilteredSplit.alsoTry.length > 0
+        ? unfilteredSplit.alsoTry
+        : allFallbackRanked.slice(0, ALSO_TRY_LIMIT).map(({ hit }) => hit)
+    for (const hit of [...unfilteredPrimary, ...unfilteredAlsoTry]) {
+      if (isBadLocalHardwareFit(hit)) hiddenBadHwCount++
+    }
+  }
+
+  const ranked = hideBadHwFit
+    ? allRanked.filter(({ hit }) => !isBadLocalHardwareFit(hit))
+    : allRanked
+  const fallbackRanked = hideBadHwFit
+    ? allFallbackRanked.filter(({ hit }) => !isBadLocalHardwareFit(hit))
+    : allFallbackRanked
+
   const answer: TemplateSearchAnswer =
     rawAnswer === 'templates' && ranked.length === 0 ? 'nothing_fits' : rawAnswer
 
-  const lookup = isModelLookup(answer, ranked, options?.query ?? optString(reply.query))
+  const lookup = isModelLookup(answer, ranked, queryForLookup)
   const split = lookup
     ? {
         results: ranked.slice(0, RESULT_LIMIT).map(({ hit }) => ({ ...hit, best: false })),

@@ -483,6 +483,7 @@ export interface AppOpenSearchAttribution {
   searchArm?: 'control' | 'treatment'
   searchEngine?: string
   openSource?: string
+  popoverLayout?: TemplateSearchPopoverLayout
   position?: number
   rank?: number
   resourceUid?: string

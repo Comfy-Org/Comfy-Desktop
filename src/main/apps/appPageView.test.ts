@@ -2646,6 +2646,7 @@ describe('an app with a page_test', () => {
             searchArm: 'treatment',
             searchEngine: 'semantic_v1',
             openSource: 'launcher_search',
+            popoverLayout: 'grid_cards',
             position: 0,
             rank: 0,
             resourceUid: 'bc34aa12-781e-41d1-8c21-5505e78f046e',
@@ -2683,6 +2684,7 @@ describe('an app with a page_test', () => {
           search_arm: 'treatment',
           search_engine: 'semantic_v1',
           open_source: 'launcher_search',
+          popover_layout: 'grid_cards',
           position: 0,
           rank: 0,
           resource_uid: 'bc34aa12-781e-41d1-8c21-5505e78f046e',
@@ -2692,6 +2694,32 @@ describe('an app with a page_test', () => {
           input_method: 'typed',
           results_to_pick_ms: 842,
           session_ms: 1931
+        }
+      ]
+    ])
+  })
+
+  it('drops invalid popoverLayout values from app_opened search attribution (P1-7)', async () => {
+    expect(
+      await showAppPage(
+        panelContents(),
+        CUTOUT,
+        { ...PLACEMENT, justOpened: true },
+        {
+          searchAttribution: {
+            searchId: 'srch_bad_layout',
+            popoverLayout: 'bogus_layout' as unknown as 'grid_cards'
+          }
+        }
+      )
+    ).toBe('loading')
+
+    expect(openedEvents()).toEqual([
+      [
+        APP_OPENED_EVENT,
+        {
+          app_id: CUTOUT,
+          search_id: 'srch_bad_layout'
         }
       ]
     ])

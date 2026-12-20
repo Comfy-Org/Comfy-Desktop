@@ -140,6 +140,7 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
       isFlagEnabled: async () => false,
       getConfig: async () => ({
         enabled: true,
+        enrolled: true,
         mode: 'semantic',
         popoverLayout: 'grid_cards',
         promptPrefillEnabled: false,
@@ -173,6 +174,7 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
     const configHandler = ipcState.handlers.get('template-search:config')!
     expect(await configHandler({})).toEqual({
       enabled: true,
+      enrolled: true,
       mode: 'semantic',
       popoverLayout: 'grid_cards',
       promptPrefillEnabled: false,

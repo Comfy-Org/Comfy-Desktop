@@ -129,4 +129,51 @@ describe('editorGraph bounded on-disk LRU cache', () => {
       graph
     )
   })
+
+  it('touches disk mtime on memory hit, guards stale rejection deletion, and prunes orphaned tmp files (P2-2)', async () => {
+    const keptUrl = 'https://comfy.org/api/v1/catalog/media/wf-keep/ver-1'
+    netState.fetch.mockResolvedValueOnce(graphResponse(makeGraph(100)))
+    await fetchEditorGraph(keptUrl)
+
+    const keptFile = path.join(
+      cacheRoot,
+      `${crypto.createHash('sha256').update(keptUrl).digest('hex')}.json`
+    )
+    const oldTime = new Date(1_600_000_000_000)
+    fs.utimesSync(keptFile, oldTime, oldTime)
+    const orphanTmp = path.join(cacheRoot, 'orphan-crash.json.12345.deadbeef.tmp')
+    fs.writeFileSync(orphanTmp, '{}', 'utf8')
+
+    expect(await fetchEditorGraph(keptUrl)).toEqual(makeGraph(100))
+    await vi.waitFor(() => {
+      expect(fs.statSync(keptFile).mtimeMs).toBeGreaterThan(oldTime.getTime())
+    })
+
+    const nextUrl = 'https://comfy.org/api/v1/catalog/media/wf-next/ver-1'
+    netState.fetch.mockResolvedValueOnce(graphResponse(makeGraph(101)))
+    await fetchEditorGraph(nextUrl)
+    expect(fs.existsSync(orphanTmp)).toBe(false)
+
+    _setEditorGraphCacheDirForTest(null)
+    const raceUrl = 'https://comfy.org/api/v1/catalog/media/wf-race/ver-1'
+    let rejectFirst!: (err: Error) => void
+    netState.fetch.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectFirst = reject
+        })
+    )
+    const firstPromise = fetchEditorGraph(raceUrl)
+    _forgetEditorGraphsForTest({ keepDisk: true })
+
+    netState.fetch.mockResolvedValueOnce(graphResponse(makeGraph(202)))
+    const secondResult = await fetchEditorGraph(raceUrl)
+    expect(secondResult).toEqual(makeGraph(202))
+
+    rejectFirst(new Error('stale failure'))
+    await expect(firstPromise).rejects.toThrow('stale failure')
+
+    netState.fetch.mockRejectedValue(new Error('should-not-refetch'))
+    expect(await fetchEditorGraph(raceUrl)).toEqual(makeGraph(202))
+  })
 })

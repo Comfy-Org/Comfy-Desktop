@@ -578,6 +578,7 @@ describe('packaged Home startup', () => {
       const { entry, loadURL } = setup()
       const config = {
         enabled: true,
+        enrolled: true,
         mode,
         popoverLayout,
         promptPrefillEnabled: false,
@@ -606,6 +607,7 @@ describe('packaged Home startup', () => {
     const { entry, loadURL } = setup()
     const offConfig = {
       enabled: false,
+      enrolled: true,
       mode: 'off' as const,
       popoverLayout: 'off' as const,
       promptPrefillEnabled: false,
@@ -625,29 +627,92 @@ describe('packaged Home startup', () => {
     expect(getConfigSpy).toHaveBeenCalledOnce()
   })
 
-  it('destroys hosted Home if async enrollment resolves to off or treatment arm', async () => {
+  it('resolves cold-start enrollment before creating hosted Home so enrolled users never flash app.comfy.org (P1-1)', async () => {
     const { entry, loadURL, close } = setup()
+    vi.mocked(experiments.getFlag).mockReturnValue(true)
     vi.spyOn(templateSearchFlag, 'peekTemplateSearchEnrolled').mockReturnValue(false)
     vi.spyOn(templateSearchFlag, 'peekTemplateSearchConfig').mockReturnValue({
       enabled: false,
+      enrolled: false,
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
       badHwFitMode: 'badge',
       showMoreRelated: 'visible'
     })
-    vi.spyOn(templateSearchFlag, 'isTemplateSearchEnrolled').mockResolvedValue(true)
+    vi.spyOn(templateSearchFlag, 'hasTemplateSearchDecisionPending').mockReturnValue(true)
+    let resolveConfig!: (config: {
+      enabled: boolean
+      enrolled: boolean
+      mode: 'off'
+      popoverLayout: 'off'
+      promptPrefillEnabled: boolean
+      badHwFitMode: 'badge'
+      showMoreRelated: 'visible'
+    }) => void
+    const pendingConfig = new Promise<{
+      enabled: boolean
+      enrolled: boolean
+      mode: 'off'
+      popoverLayout: 'off'
+      promptPrefillEnabled: boolean
+      badHwFitMode: 'badge'
+      showMoreRelated: 'visible'
+    }>((resolve) => {
+      resolveConfig = resolve
+    })
+    const getConfigSpy = vi
+      .spyOn(templateSearchFlag, 'getTemplateSearchConfig')
+      .mockReturnValue(pendingConfig)
+
+    hostedWorkspace.attachHostedWorkspace(entry)
+    expect(loadURL).not.toHaveBeenCalled()
+    expect(getConfigSpy).toHaveBeenCalledOnce()
+
+    resolveConfig({
+      enabled: false,
+      enrolled: true,
+      mode: 'off',
+      popoverLayout: 'off',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge',
+      showMoreRelated: 'visible'
+    })
+    await new Promise((resolve) => setImmediate(resolve))
+
+    expect(loadURL).not.toHaveBeenCalled()
+    expect(close).not.toHaveBeenCalled()
+  })
+
+  it('loads hosted Home once after cold-start enrollment resolves as unenrolled (P1-1)', async () => {
+    const { entry, loadURL, close } = setup()
+    vi.mocked(experiments.getFlag).mockReturnValue(true)
+    vi.spyOn(templateSearchFlag, 'peekTemplateSearchEnrolled').mockReturnValue(false)
+    vi.spyOn(templateSearchFlag, 'peekTemplateSearchConfig').mockReturnValue({
+      enabled: false,
+      enrolled: false,
+      mode: 'off',
+      popoverLayout: 'off',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge',
+      showMoreRelated: 'visible'
+    })
+    vi.spyOn(templateSearchFlag, 'hasTemplateSearchDecisionPending').mockReturnValue(true)
     vi.spyOn(templateSearchFlag, 'getTemplateSearchConfig').mockResolvedValue({
       enabled: false,
+      enrolled: false,
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
       badHwFitMode: 'badge',
       showMoreRelated: 'visible'
     })
+
     hostedWorkspace.attachHostedWorkspace(entry)
+    expect(loadURL).not.toHaveBeenCalled()
     await vi.waitFor(() => expect(loadURL).toHaveBeenCalledOnce())
-    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(close).not.toHaveBeenCalled()
+    hostedWorkspace.destroyHostedWorkspace(entry)
   })
 })
 

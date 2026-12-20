@@ -12,6 +12,9 @@ const DISK_GRAPH_CACHE_DIR = 'workflow-graphs'
 
 const graphs = new Map<string, Promise<Record<string, unknown>>>()
 const writtenDiskPaths = new Set<string>()
+const activeTmpPaths = new Set<string>()
+const activeWriteTargets = new Set<string>()
+let pruneQueue: Promise<void> = Promise.resolve()
 let diskCacheDirOverride: string | null | undefined
 
 function resolveDiskCacheDir(): string | null {
@@ -29,11 +32,21 @@ function diskPathFor(dir: string, url: string): string {
   return path.join(dir, `${hash}.json`)
 }
 
+function touchDiskGraph(url: string): void {
+  const dir = resolveDiskCacheDir()
+  if (!dir) return
+  const filePath = diskPathFor(dir, url)
+  const now = new Date()
+  void fs.promises.utimes(filePath, now, now).catch(() => {})
+}
+
 async function readDiskGraph(url: string): Promise<Record<string, unknown> | null> {
   const dir = resolveDiskCacheDir()
   if (!dir) return null
   const filePath = diskPathFor(dir, url)
   try {
+    const stat = await fs.promises.stat(filePath)
+    if (stat.size > MAX_WORKFLOW_BYTES) return null
     const raw = await fs.promises.readFile(filePath, 'utf8')
     if (Buffer.byteLength(raw, 'utf8') > MAX_WORKFLOW_BYTES) return null
     const parsed: unknown = JSON.parse(raw)
@@ -49,6 +62,14 @@ async function readDiskGraph(url: string): Promise<Record<string, unknown> | nul
 async function pruneDiskGraphs(dir: string): Promise<void> {
   try {
     const entries = await fs.promises.readdir(dir)
+    const orphanTmps = entries
+      .filter((name) => name.endsWith('.tmp'))
+      .map((name) => path.join(dir, name))
+      .filter((fullPath) => !activeTmpPaths.has(fullPath))
+    if (orphanTmps.length > 0) {
+      await Promise.all(orphanTmps.map((tmpPath) => fs.promises.unlink(tmpPath).catch(() => {})))
+    }
+
     const jsonFiles = entries.filter((name) => name.endsWith('.json'))
     if (jsonFiles.length <= DISK_GRAPH_CACHE_LIMIT) return
     const stats = await Promise.all(
@@ -67,14 +88,29 @@ async function pruneDiskGraphs(dir: string): Promise<void> {
     )
     if (valid.length <= DISK_GRAPH_CACHE_LIMIT) return
     valid.sort((a, b) => b.mtimeMs - a.mtimeMs)
+    const cutoffMtime = valid[DISK_GRAPH_CACHE_LIMIT - 1]?.mtimeMs ?? 0
     const stale = valid.slice(DISK_GRAPH_CACHE_LIMIT)
     await Promise.all(
-      stale.map(async ({ fullPath }) => {
+      stale.map(async ({ fullPath, mtimeMs }) => {
+        if (activeWriteTargets.has(fullPath)) return
+        try {
+          const current = await fs.promises.stat(fullPath)
+          if (current.mtimeMs > mtimeMs && current.mtimeMs >= cutoffMtime) return
+        } catch {
+          writtenDiskPaths.delete(fullPath)
+          return
+        }
         writtenDiskPaths.delete(fullPath)
         await fs.promises.unlink(fullPath).catch(() => {})
       })
     )
   } catch {}
+}
+
+function schedulePruneDiskGraphs(dir: string): Promise<void> {
+  const next = pruneQueue.then(() => pruneDiskGraphs(dir))
+  pruneQueue = next.catch(() => {})
+  return next
 }
 
 async function writeDiskGraph(url: string, graph: Record<string, unknown>): Promise<void> {
@@ -84,15 +120,21 @@ async function writeDiskGraph(url: string, graph: Record<string, unknown>): Prom
   if (Buffer.byteLength(serialized, 'utf8') > MAX_WORKFLOW_BYTES) return
   const filePath = diskPathFor(dir, url)
   const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+  activeTmpPaths.add(tmpPath)
+  activeWriteTargets.add(filePath)
   try {
     await fs.promises.mkdir(dir, { recursive: true })
     await fs.promises.writeFile(tmpPath, serialized, 'utf8')
     await fs.promises.rename(tmpPath, filePath)
     writtenDiskPaths.add(filePath)
-    await pruneDiskGraphs(dir)
   } catch {
     await fs.promises.unlink(tmpPath).catch(() => {})
+    return
+  } finally {
+    activeTmpPaths.delete(tmpPath)
+    activeWriteTargets.delete(filePath)
   }
+  await schedulePruneDiskGraphs(dir)
 }
 
 async function downloadEditorGraph(url: string): Promise<Record<string, unknown>> {
@@ -146,11 +188,14 @@ export function fetchEditorGraph(url: string): Promise<Record<string, unknown>> 
   if (known) {
     graphs.delete(url)
     graphs.set(url, known)
+    touchDiskGraph(url)
     return known
   }
   const graph = loadEditorGraph(url)
   graphs.set(url, graph)
-  graph.catch(() => graphs.delete(url))
+  graph.catch(() => {
+    if (graphs.get(url) === graph) graphs.delete(url)
+  })
   while (graphs.size > GRAPH_CACHE_LIMIT) graphs.delete(graphs.keys().next().value as string)
   return graph
 }

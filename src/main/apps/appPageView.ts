@@ -1,4 +1,8 @@
 import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
+import {
+  parseTemplateSearchPopoverLayout,
+  type TemplateSearchPopoverLayout
+} from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 import { net, session } from 'electron'
 import type { Event, Session, WebContents, WebContentsView } from 'electron'
 import path from 'path'
@@ -372,6 +376,7 @@ interface SanitizedSearchOpenProps {
   search_arm?: 'control' | 'treatment'
   search_engine?: string
   open_source?: string
+  popover_layout?: TemplateSearchPopoverLayout
   position?: number
   rank?: number
   resource_uid?: string
@@ -428,6 +433,7 @@ function parseSearchAttribution(
     typeof rec.openSource === 'string' && SEARCH_ENUM_TOKEN.test(rec.openSource)
       ? rec.openSource
       : undefined
+  const popoverLayout = parseTemplateSearchPopoverLayout(rec.popoverLayout) ?? undefined
   const explicitPosition = sanitizeSearchPosition(rec.position)
   const rank = sanitizeSearchPosition(rec.rank)
   const position = explicitPosition ?? rank
@@ -457,6 +463,7 @@ function parseSearchAttribution(
     ...(searchArm && { search_arm: searchArm }),
     ...(searchEngine && { search_engine: searchEngine }),
     ...(openSource && { open_source: openSource }),
+    ...(popoverLayout && { popover_layout: popoverLayout }),
     ...(position !== undefined && { position }),
     ...(rank !== undefined && { rank }),
     ...(resourceUid && { resource_uid: resourceUid }),

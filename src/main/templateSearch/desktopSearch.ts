@@ -320,7 +320,7 @@ export function createDesktopSearch({
           surface: opts.surface,
           partnersOff: partnersOff && ready.partner,
           browseDefault: opts.browseDefault,
-          limit: hideBadHwFit ? RESULT_LIMIT * 2 : RESULT_LIMIT
+          limit: badHwFitMode === 'hide' ? RESULT_LIMIT * 2 : RESULT_LIMIT
         })
       )
       .catch(async (): Promise<Awaited<ReturnType<SearchProcess['search']>>> => ({

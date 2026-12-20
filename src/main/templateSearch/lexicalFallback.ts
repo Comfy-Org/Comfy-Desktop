@@ -618,14 +618,22 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
 
   scored.sort((a, b) => a.tier - b.tier || b.score - a.score)
   let hiddenBadHwCount = 0
+  if (params.hideBadHwFit) {
+    const unfilteredLimited = scored.slice(0, RESULT_LIMIT).map((entry) => entry.hit)
+    const unfilteredPrimary = unfilteredLimited.filter((hit) => !hit.nearMatch)
+    const unfilteredAlsoTry = unfilteredLimited
+      .filter((hit) => hit.nearMatch)
+      .slice(0, ALSO_TRY_LIMIT)
+    const unfilteredVisible =
+      unfilteredPrimary.length > 0
+        ? [...unfilteredPrimary, ...unfilteredAlsoTry]
+        : unfilteredAlsoTry
+    for (const hit of unfilteredVisible) {
+      if (isBadLocalHardwareFit(hit)) hiddenBadHwCount++
+    }
+  }
   const filteredScored = params.hideBadHwFit
-    ? scored.filter((entry) => {
-        if (isBadLocalHardwareFit(entry.hit)) {
-          hiddenBadHwCount++
-          return false
-        }
-        return true
-      })
+    ? scored.filter((entry) => !isBadLocalHardwareFit(entry.hit))
     : scored
   const limited = filteredScored
     .slice(0, RESULT_LIMIT)

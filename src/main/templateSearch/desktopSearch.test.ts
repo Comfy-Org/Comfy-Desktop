@@ -1809,7 +1809,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     }
 
     const shownAnyway = await desktopSearch.search('wan', { includeBadHwFit: true })
-    expect(capturedRequests[1]?.limit).toBe(24)
+    expect(capturedRequests[1]?.limit).toBe(48)
     expect(shownAnyway.kind).toBe('result')
     if (shownAnyway.kind === 'result') {
       expect(shownAnyway.result.hiddenBadHwCount).toBeUndefined()
@@ -1843,5 +1843,132 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     expect(lexHidden.results.map((r) => r.id)).toContain('image_wan_fast')
     expect(lexHidden.results.map((r) => r.id)).toContain('api_wan_cloud')
     expect(lexHidden.results.map((r) => r.id)).toContain('app:wan-app')
+  })
+
+  it('exempts open-source cloud-only workflows from bad-HW hiding and caps hiddenBadHwCount to revealable top-24 hits (P1-8, P2-3)', async () => {
+    const cloudOnlySlowWf = makeWorkflow({
+      id: 'wf-cloud-only-slow',
+      templateName: 'video_cloud_only_14b',
+      title: 'Wan Cloud-Only Open Source',
+      models: ['Wan'],
+      canOpenLocal: false,
+      canOpenCloud: true,
+      hardware: { residentGb: 44, provenance: 'measured' }
+    })
+
+    const workflows = [cloudOnlySlowWf]
+    const wireResults: Record<string, unknown>[] = [
+      {
+        id: 'video_cloud_only_14b',
+        resource_uid: cloudOnlySlowWf.id,
+        template_name: 'video_cloud_only_14b',
+        open_source: true,
+        fit: 0.99,
+        hardware_provenance: 'measured',
+        hardware_badge: 'below_min_ram',
+        resident_gb: 44,
+        speed_tier: 'slow'
+      }
+    ]
+
+    for (let i = 1; i <= 29; i++) {
+      const isBadTop = i === 1 || i === 2
+      const isBadTail = i >= 26 && i <= 28
+      const isBad = isBadTop || isBadTail
+      const id = `wf-pool-${i}`
+      const templateName = `wan_pool_${i}`
+      workflows.push(
+        makeWorkflow({
+          id,
+          templateName,
+          title: `Wan Pool Template ${i}`,
+          models: ['Wan'],
+          hardware: { residentGb: isBad ? 44 : 8, provenance: 'measured' }
+        })
+      )
+      wireResults.push({
+        id: templateName,
+        resource_uid: id,
+        template_name: templateName,
+        open_source: true,
+        fit: Number((0.98 - i * 0.01).toFixed(3)),
+        hardware_provenance: 'measured',
+        hardware_badge: isBad ? 'below_min_ram' : 'ok',
+        resident_gb: isBad ? 44 : 8,
+        speed_tier: isBad ? 'slow' : 'fast'
+      })
+    }
+
+    const desktopSearch = createDesktopSearch({
+      process: {
+        search: vi.fn(async () => ({
+          kind: 'answer' as const,
+          coldStart: false,
+          roundTripMs: 10,
+          partnerSwitch: true,
+          snapshotId: 'snap-p2-3',
+          bundleVersion: '0.1.0-snap-p2-3-12345678',
+          body: {
+            protocol: 2,
+            answer: 'templates',
+            data: { version: '0.1.0', catalog: 'snap-p2-3' },
+            results: wireResults
+          }
+        })),
+        availability: async () => ({ kind: 'ready' })
+      },
+      isLocalInstallation: () => true,
+      terminalEnvOf: () => null,
+      isFlagEnabled: async () => true,
+      getSearchMode: async () => 'semantic',
+      getBadHwFitMode: async () => 'hide',
+      partnersOn: () => true,
+      catalog: {
+        getLocale: () => 'en',
+        loadWorkflows: async () => ({ workflows, snapshotId: 'snap-p2-3' }),
+        loadApps: async () => [],
+        loadHostEnv: async () => SIGNED_OUT_8GB_ENV
+      }
+    })
+
+    const hiddenRes = await desktopSearch.search('wan')
+    expect(hiddenRes.kind).toBe('result')
+    if (hiddenRes.kind === 'result') {
+      expect(hiddenRes.result.hiddenBadHwCount).toBe(2)
+      expect(hiddenRes.result.results).toHaveLength(24)
+      expect(hiddenRes.result.results.map((r) => r.id)).toContain('video_cloud_only_14b')
+      expect(hiddenRes.result.results.map((r) => r.id)).not.toContain('wan_pool_1')
+      expect(hiddenRes.result.results.map((r) => r.id)).not.toContain('wan_pool_2')
+      expect(hiddenRes.result.results.map((r) => r.id)).toContain('wan_pool_25')
+    }
+
+    const shownRes = await desktopSearch.search('wan', { includeBadHwFit: true })
+    expect(shownRes.kind).toBe('result')
+    if (shownRes.kind === 'result') {
+      const revealedBad = shownRes.result.results.filter(
+        (r) => r.id === 'wan_pool_1' || r.id === 'wan_pool_2'
+      )
+      expect(revealedBad).toHaveLength(2)
+      expect(shownRes.result.results.map((r) => r.id)).not.toContain('wan_pool_26')
+    }
+
+    const lexHidden = runLexicalFallbackSearch({
+      query: 'wan',
+      workflows: [cloudOnlySlowWf, workflows[1]!, workflows[3]!],
+      apps: [],
+      hostEnv: SIGNED_OUT_8GB_ENV,
+      cccSnapshotId: 'snap-p2-3',
+      filterMode: 'all',
+      surface: 'desktop_home',
+      partnersShown: true,
+      searchArm: 'treatment',
+      searchEngine: 'lexical_fallback',
+      degradedReason: 'offline',
+      availability: { kind: 'lexical_fallback', reason: 'offline' },
+      hideBadHwFit: true
+    })
+    expect(lexHidden.hiddenBadHwCount).toBe(1)
+    expect(lexHidden.results.map((r) => r.id)).toContain('video_cloud_only_14b')
+    expect(lexHidden.results.map((r) => r.id)).not.toContain('wan_pool_1')
   })
 })

@@ -1,4 +1,5 @@
 import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
+import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import { configDir } from './paths'
@@ -69,11 +70,19 @@ function writeCache(
   flags: Record<string, FeatureFlagValue>,
   payloads: Record<string, unknown>
 ): void {
+  const target = cacheFilePath()
+  const tmpPath = `${target}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
   try {
-    fs.mkdirSync(path.dirname(cacheFilePath()), { recursive: true })
+    fs.mkdirSync(path.dirname(target), { recursive: true })
     const body = Object.keys(payloads).length > 0 ? { flags, payloads } : flags
-    fs.writeFileSync(cacheFilePath(), JSON.stringify(body))
-  } catch {}
+    fs.writeFileSync(tmpPath, JSON.stringify(body))
+    fs.renameSync(tmpPath, target)
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmpPath)
+    } catch {}
+    console.warn('[experiments] Failed to persist flag cache:', (err as Error).message)
+  }
 }
 
 function backfillSessionCache(

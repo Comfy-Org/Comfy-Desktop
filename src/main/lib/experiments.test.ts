@@ -298,6 +298,35 @@ describe('experiments', () => {
       expect(experiments.getFlag('legacy_flag')).toBe('treatment')
       expect(experiments.getFlagPayload('legacy_flag')).toBeUndefined()
     })
+
+    it('writes cache atomically and preserves prior valid cache on rename failure (P2-1)', async () => {
+      const cachePath = path.join(testUserData, 'experiment-flags.json')
+      fs.writeFileSync(cachePath, JSON.stringify({ 'flag.existing': 'control' }))
+      mockFlags = { 'flag.existing': 'treatment', 'flag.new': true }
+      const renameSpy = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+        throw new Error('ENOSPC')
+      })
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      try {
+        await experiments.initExperiments({
+          distinctId: 'test-distinct-id',
+          personProperties: {}
+        })
+        expect(warnSpy).toHaveBeenCalledWith(
+          '[experiments] Failed to persist flag cache:',
+          'ENOSPC'
+        )
+      } finally {
+        renameSpy.mockRestore()
+        warnSpy.mockRestore()
+      }
+
+      expect(JSON.parse(fs.readFileSync(cachePath, 'utf-8'))).toEqual({
+        'flag.existing': 'control'
+      })
+      expect(fs.readdirSync(testUserData).filter((name) => name.endsWith('.tmp'))).toEqual([])
+    })
   })
 
   describe('recordExposure', () => {
