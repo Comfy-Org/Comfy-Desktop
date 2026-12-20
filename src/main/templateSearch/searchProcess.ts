@@ -149,6 +149,22 @@ async function fetchManifestFromCatalog(
   }
 }
 
+function transferErrorMessage(err: unknown): string {
+  if (!(err instanceof Error)) return String(err)
+  const code = (err as NodeJS.ErrnoException).code
+  if (typeof code === 'string' && code && !err.message.includes(code)) {
+    return `${code}: ${err.message}`
+  }
+  const cause = (err as { cause?: unknown }).cause
+  if (cause instanceof Error) {
+    const causeCode = (cause as NodeJS.ErrnoException).code
+    if (typeof causeCode === 'string' && causeCode && !err.message.includes(causeCode)) {
+      return `${causeCode}: ${err.message}`
+    }
+  }
+  return err.message
+}
+
 function downloadViaNodeHttp(
   url: string,
   tempPath: string,
@@ -275,7 +291,7 @@ function downloadViaNodeHttp(
       void fs.promises
         .rm(tempPath, { force: true })
         .catch(() => {})
-        .finally(() => finish({ ok: false, error: err.message }))
+        .finally(() => finish({ ok: false, error: transferErrorMessage(err) }))
     })
   })
 }
@@ -432,7 +448,7 @@ function downloadViaElectronNet(
       void fs.promises
         .rm(tempPath, { force: true })
         .catch(() => {})
-        .finally(() => finish({ ok: false, error: err.message }))
+        .finally(() => finish({ ok: false, error: transferErrorMessage(err) }))
     })
 
     request.end()
@@ -460,7 +476,7 @@ export async function streamTransferToTemp(file: {
       signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS)
     })
   } catch (err) {
-    return { ok: false, error: (err as Error).message }
+    return { ok: false, error: transferErrorMessage(err) }
   }
   if (!response.ok || !response.body) {
     return { ok: false, error: `HTTP ${response.status}` }
@@ -724,7 +740,8 @@ export function createSearchProcess({
     activeBundleVersion: () => serviceRef?.activeBundleVersion() ?? null,
     onBundlePromoted: (version) => serviceRef?.onBundlePromoted(version),
     onAvailability: broadcast,
-    onDownloaded: reportBundleDownload
+    onDownloaded: reportBundleDownload,
+    isOnline
   })
 
   const service = createSearchService({

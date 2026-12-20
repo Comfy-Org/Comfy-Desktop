@@ -2069,4 +2069,171 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       expect(res.result.hiddenBadHwCount).toBeUndefined()
     }
   })
+
+  it('hides brand-routed locally-runnable slow templates even with ok hardware badge and clears local slow/hardware badges on cloud-only workflows (BUG-3)', async () => {
+    const brandSlowLocalWf = makeWorkflow({
+      id: 'wf-wan-brand-slow-local',
+      templateName: 'video_wan2_2_14B_t2v',
+      title: 'Wan 2.2 14B Text to Video',
+      models: ['Wan'],
+      generationType: 'video',
+      canOpenLocal: true,
+      canOpenCloud: true,
+      hardware: { residentGb: 22, provenance: 'estimated' }
+    })
+    const brandSlowUnlabeledWf = makeWorkflow({
+      id: 'wf-wan-brand-slow-unlabeled',
+      templateName: 'video_wan2_2_14B_i2v',
+      title: 'Wan 2.2 14B Image to Video',
+      models: ['Wan'],
+      generationType: 'video',
+      canOpenLocal: true,
+      canOpenCloud: true,
+      hardware: { residentGb: 22, provenance: 'estimated' }
+    })
+    const cloudOnlyWanWf = makeWorkflow({
+      id: 'wf-wan-cloud-only-animate',
+      templateName: 'video_wan2_2_14B_animate',
+      title: 'Wan 2.2 14B Animate',
+      models: ['Wan'],
+      generationType: 'video',
+      canOpenLocal: false,
+      canOpenCloud: true,
+      hardware: { residentGb: 22, provenance: 'estimated' }
+    })
+    const fastLocalWf = makeWorkflow({
+      id: 'wf-wan-fast-local',
+      templateName: 'video_wan2_2_5B_t2v',
+      title: 'Wan 2.2 5B Fast Video',
+      models: ['Wan'],
+      generationType: 'video',
+      canOpenLocal: true,
+      canOpenCloud: true,
+      hardware: { residentGb: 8, provenance: 'measured' }
+    })
+
+    const desktopSearch = createDesktopSearch({
+      process: {
+        search: vi.fn(async () => ({
+          kind: 'answer' as const,
+          coldStart: false,
+          roundTripMs: 9,
+          partnerSwitch: true,
+          snapshotId: 'snap-bug3',
+          bundleVersion: '0.1.0-snap-bug3-12345678',
+          body: {
+            protocol: 2,
+            answer: 'templates',
+            data: { version: '0.1.0', catalog: 'snap-bug3' },
+            results: [
+              {
+                id: 'video_wan2_2_14B_t2v',
+                resource_uid: brandSlowLocalWf.id,
+                template_name: 'video_wan2_2_14B_t2v',
+                open_source: true,
+                fit: 0.99,
+                why: ['named_model'],
+                rank_path: 'brand',
+                hardware_provenance: 'estimated',
+                hardware_badge: 'ok',
+                resident_gb: 22,
+                speed_tier: 'slow'
+              },
+              {
+                id: 'video_wan2_2_14B_i2v',
+                resource_uid: brandSlowUnlabeledWf.id,
+                template_name: 'video_wan2_2_14B_i2v',
+                open_source: true,
+                fit: 0.97,
+                why: ['named_model'],
+                rank_path: 'brand',
+                hardware_provenance: 'estimated',
+                hardware_badge: 'ok',
+                resident_gb: 22
+              },
+              {
+                id: 'video_wan2_2_14B_animate',
+                resource_uid: cloudOnlyWanWf.id,
+                template_name: 'video_wan2_2_14B_animate',
+                open_source: true,
+                fit: 0.96,
+                why: ['named_model'],
+                rank_path: 'brand',
+                hardware_provenance: 'estimated',
+                hardware_badge: 'ok',
+                resident_gb: 22,
+                speed_tier: 'slow'
+              },
+              {
+                id: 'video_wan2_2_5B_t2v',
+                resource_uid: fastLocalWf.id,
+                template_name: 'video_wan2_2_5B_t2v',
+                open_source: true,
+                fit: 0.91,
+                why: ['named_model'],
+                rank_path: 'brand',
+                hardware_provenance: 'measured',
+                hardware_badge: 'ok',
+                resident_gb: 8,
+                speed_tier: 'normal'
+              }
+            ]
+          }
+        })),
+        availability: async () => ({ kind: 'ready' })
+      },
+      isLocalInstallation: () => true,
+      terminalEnvOf: () => null,
+      isFlagEnabled: async () => true,
+      getSearchMode: async () => 'semantic',
+      getBadHwFitMode: async () => 'hide',
+      partnersOn: () => true,
+      catalog: {
+        getLocale: () => 'en',
+        loadWorkflows: async () => ({
+          workflows: [brandSlowLocalWf, brandSlowUnlabeledWf, cloudOnlyWanWf, fastLocalWf],
+          snapshotId: 'snap-bug3'
+        }),
+        loadApps: async () => [],
+        loadHostEnv: async () => SIGNED_OUT_8GB_ENV
+      }
+    })
+
+    const hiddenRes = await desktopSearch.search('WAN 2.2 14B video')
+    expect(hiddenRes.kind).toBe('result')
+    if (hiddenRes.kind === 'result') {
+      expect(hiddenRes.result.hiddenBadHwCount).toBe(2)
+      expect(hiddenRes.result.results.map((r) => r.id)).toEqual([
+        'video_wan2_2_14B_animate',
+        'video_wan2_2_5B_t2v'
+      ])
+      const cloudAnimate = hiddenRes.result.results[0]!
+      expect(cloudAnimate.speedTier).toBeNull()
+      expect(cloudAnimate.hardwareBadge).toBe('ok')
+      expect(cloudAnimate.needsDownload).toBe(false)
+      expect(cloudAnimate.cloudAccountRequired).toBe(true)
+    }
+
+    const lexRes = runLexicalFallbackSearch({
+      query: 'WAN 2.2 14B video',
+      workflows: [brandSlowLocalWf, cloudOnlyWanWf, fastLocalWf],
+      apps: [],
+      hostEnv: SIGNED_OUT_8GB_ENV,
+      cccSnapshotId: 'snap-bug3',
+      filterMode: 'all',
+      surface: 'desktop_home',
+      partnersShown: true,
+      searchArm: 'treatment',
+      searchEngine: 'lexical_fallback',
+      degradedReason: 'offline',
+      availability: { kind: 'lexical_fallback', reason: 'offline' },
+      hideBadHwFit: true
+    })
+    expect(lexRes.hiddenBadHwCount).toBe(1)
+    expect(lexRes.results.map((r) => r.id)).not.toContain('video_wan2_2_14B_t2v')
+    const lexCloudAnimate = lexRes.results.find((r) => r.id === 'video_wan2_2_14B_animate')
+    expect(lexCloudAnimate?.speedTier).toBeNull()
+    expect(lexCloudAnimate?.hardwareBadge).toBe('ok')
+    expect(lexCloudAnimate?.needsDownload).toBe(false)
+  })
 })

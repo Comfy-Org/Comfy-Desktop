@@ -52,6 +52,9 @@ const FETCH_TIMEOUT_MS = 8000
 const OVERLAY_TTL_MS = 60 * 1000
 const CACHE_TTL_MS = 10 * 60 * 1000
 const SAVED_CATALOG_FILE = 'catalog-workflows.json'
+const SAVED_LOCAL_OVERLAY_FILE = 'catalog-local-overlay.json'
+const SAVED_CLOUD_OVERLAY_FILE = 'catalog-cloud-overlay.json'
+const SAVED_OVERLAY_VERSION = 1
 const SAVED_ITEM_FIELDS = ['uid', 'slug', 'deleted', 'enabled'] as const
 const SAVED_DATA_FIELDS = [
   'title',
@@ -1375,6 +1378,63 @@ export function parseLocalTemplatesOverlay(
   }
 }
 
+let overlayWrites: Promise<void> = Promise.resolve()
+
+function savedOverlayPath(fileName: string): string {
+  return path.join(cacheDir(), fileName)
+}
+
+function saveOverlayToDisk(
+  fileName: string,
+  payload: {
+    issuer: string
+    snapshotId: string | null
+    etag: string | null
+    savedAt: number
+    body: string
+  }
+): void {
+  let target: string
+  try {
+    target = savedOverlayPath(fileName)
+  } catch {
+    return
+  }
+  const contents = JSON.stringify({ version: SAVED_OVERLAY_VERSION, ...payload })
+  overlayWrites = overlayWrites.then(async () => {
+    try {
+      await writeFileSafeAsync(target, contents)
+    } catch {}
+  })
+}
+
+async function readSavedOverlayFromDisk(
+  fileName: string,
+  issuer: string,
+  loadedAt: number
+): Promise<LocalTemplatesOverlay | null> {
+  try {
+    const outcome = await readFileSafeAsync(savedOverlayPath(fileName))
+    if (outcome.kind !== 'data') return null
+    const saved = asRecord(JSON.parse(outcome.data))
+    if (
+      saved?.version !== SAVED_OVERLAY_VERSION ||
+      saved.issuer !== issuer ||
+      typeof saved.body !== 'string'
+    ) {
+      return null
+    }
+    return parseLocalTemplatesOverlay(JSON.parse(saved.body), {
+      issuer,
+      snapshotId: typeof saved.snapshotId === 'string' ? saved.snapshotId : null,
+      etag: typeof saved.etag === 'string' ? saved.etag : null,
+      loadedAt: typeof saved.savedAt === 'number' ? saved.savedAt : loadedAt
+    })
+  } catch {
+    return null
+  }
+}
+
 export async function readLocalTemplatesOverlay(options?: {
   force?: boolean
   fetchOverlay?: OverlayFetchFn
@@ -1388,6 +1448,24 @@ export async function readLocalTemplatesOverlay(options?: {
   }
   if (!options?.force && inFlightOverlay?.issuer === issuer) {
     return inFlightOverlay.request
+  }
+  const fallbackFromDisk = async (): Promise<LocalTemplatesOverlay | null> => {
+    if (previous) return previous
+    const restored = await readSavedOverlayFromDisk(SAVED_LOCAL_OVERLAY_FILE, issuer, now)
+    if (restored) {
+      cachedOverlay = restored
+      rememberOverlayWorkflows(restored)
+    }
+    return restored
+  }
+  if (
+    !options?.fetchOverlay &&
+    !options?.force &&
+    Boolean(app) &&
+    typeof net?.isOnline === 'function' &&
+    !net.isOnline()
+  ) {
+    return fallbackFromDisk()
   }
   const fetchOverlay = options?.fetchOverlay ?? defaultOverlayFetch
   const url = localTemplatesOverlayUrl()
@@ -1405,7 +1483,7 @@ export async function readLocalTemplatesOverlay(options?: {
       cachedOverlay = refreshed
       return refreshed
     }
-    if (response.status !== 200) return previous
+    if (response.status !== 200) return fallbackFromDisk()
     const parsed = parseLocalTemplatesOverlay(JSON.parse(response.body), {
       issuer,
       snapshotId: response.snapshotId,
@@ -1415,10 +1493,17 @@ export async function readLocalTemplatesOverlay(options?: {
     if (parsed) {
       cachedOverlay = parsed
       rememberOverlayWorkflows(parsed)
+      saveOverlayToDisk(SAVED_LOCAL_OVERLAY_FILE, {
+        issuer,
+        snapshotId: parsed.snapshotId,
+        etag: parsed.etag,
+        savedAt: now,
+        body: response.body
+      })
     }
-    return parsed ?? previous
+    return parsed ?? fallbackFromDisk()
   }, 'Catalog templates overlay')
-    .catch(() => previous)
+    .catch(() => fallbackFromDisk())
     .finally(() => {
       if (inFlightOverlay?.request === request) inFlightOverlay = null
     })
@@ -1440,6 +1525,24 @@ export async function readCloudTemplatesOverlay(options?: {
   if (!options?.force && inFlightCloudOverlay?.issuer === issuer) {
     return inFlightCloudOverlay.request
   }
+  const fallbackFromDisk = async (): Promise<LocalTemplatesOverlay | null> => {
+    if (previous) return previous
+    const restored = await readSavedOverlayFromDisk(SAVED_CLOUD_OVERLAY_FILE, issuer, now)
+    if (restored) {
+      cachedCloudOverlay = restored
+      rememberCloudOverlayWorkflows(restored)
+    }
+    return restored
+  }
+  if (
+    !options?.fetchOverlay &&
+    !options?.force &&
+    Boolean(app) &&
+    typeof net?.isOnline === 'function' &&
+    !net.isOnline()
+  ) {
+    return fallbackFromDisk()
+  }
   const fetchOverlay = options?.fetchOverlay ?? defaultOverlayFetch
   const url = cloudTemplatesOverlayUrl()
   const headers: Record<string, string> = {}
@@ -1456,7 +1559,7 @@ export async function readCloudTemplatesOverlay(options?: {
       cachedCloudOverlay = refreshed
       return refreshed
     }
-    if (response.status !== 200) return previous
+    if (response.status !== 200) return fallbackFromDisk()
     const parsed = parseLocalTemplatesOverlay(JSON.parse(response.body), {
       issuer,
       snapshotId: response.snapshotId,
@@ -1466,10 +1569,17 @@ export async function readCloudTemplatesOverlay(options?: {
     if (parsed) {
       cachedCloudOverlay = parsed
       rememberCloudOverlayWorkflows(parsed)
+      saveOverlayToDisk(SAVED_CLOUD_OVERLAY_FILE, {
+        issuer,
+        snapshotId: parsed.snapshotId,
+        etag: parsed.etag,
+        savedAt: now,
+        body: response.body
+      })
     }
-    return parsed ?? previous
+    return parsed ?? fallbackFromDisk()
   }, 'Catalog cloud templates overlay')
-    .catch(() => previous)
+    .catch(() => fallbackFromDisk())
     .finally(() => {
       if (inFlightCloudOverlay?.request === request) inFlightCloudOverlay = null
     })
@@ -1920,6 +2030,7 @@ export function _resetCatalogWorkflowsForTest(): void {
   listedById.clear()
   savedCatalog = null
   catalogWrites = Promise.resolve()
+  overlayWrites = Promise.resolve()
   catalogPagesForgotten = false
   catalogWarmed = false
   arrivingListeners.clear()

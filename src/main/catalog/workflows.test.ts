@@ -2498,4 +2498,90 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
     expect(listedWorkflow('wf-qwen-illu')?.card.isApp).toBe(true)
     expect(listedWorkflow('wf-gummy-qwen')?.card.isApp).toBe(true)
   })
+
+  it('persists local and cloud overlays on disk and restores them offline after restart (BUG-4)', async () => {
+    const savedByPath = new Map<string, string>()
+    mockedWriteSaved.mockImplementation(async (filePath, contents) => {
+      savedByPath.set(filePath, contents)
+    })
+    mockedReadSaved.mockImplementation(async (filePath) => {
+      const data = savedByPath.get(filePath)
+      return data ? { kind: 'data', data } : { kind: 'absent' }
+    })
+
+    const localBody = JSON.stringify({
+      categories: [
+        {
+          title: 'Video',
+          type: 'video',
+          templates: [
+            {
+              uid: 'wf-offline-local-1',
+              name: 'video_wan_offline_1',
+              title: 'Wan Offline Cached Local',
+              openSource: true,
+              workflowUrl: '/api/v1/catalog/media/wan-off-1/v1'
+            }
+          ]
+        }
+      ]
+    })
+    const cloudBody = JSON.stringify({
+      categories: [
+        {
+          title: 'Cloud',
+          type: 'video',
+          templates: [
+            {
+              uid: 'wf-offline-cloud-1',
+              name: 'video_wan_offline_cloud_1',
+              title: 'Wan Offline Cached Cloud',
+              openSource: true,
+              workflowUrl: '/api/v1/catalog/media/wan-cloud-1/v1'
+            }
+          ]
+        }
+      ]
+    })
+
+    const localWarm = await readLocalTemplatesOverlay({
+      fetchOverlay: async () => ({
+        status: 200,
+        body: localBody,
+        etag: '"loc-1"',
+        snapshotId: 'snap-offline-local'
+      })
+    })
+    const cloudWarm = await readCloudTemplatesOverlay({
+      fetchOverlay: async () => ({
+        status: 200,
+        body: cloudBody,
+        etag: '"cld-1"',
+        snapshotId: 'snap-offline-cloud'
+      })
+    })
+    expect(localWarm?.byName.has('video_wan_offline_1')).toBe(true)
+    expect(cloudWarm?.byName.has('video_wan_offline_cloud_1')).toBe(true)
+
+    await vi.waitFor(() => expect(savedByPath.size).toBe(2))
+
+    _resetCatalogWorkflowsForTest()
+
+    const restoredLocal = await readLocalTemplatesOverlay({
+      fetchOverlay: async () => {
+        throw new Error('net::ERR_CONNECTION_REFUSED')
+      }
+    })
+    const restoredCloud = await readCloudTemplatesOverlay({
+      fetchOverlay: async () => {
+        throw new Error('net::ERR_CONNECTION_REFUSED')
+      }
+    })
+    expect(restoredLocal?.snapshotId).toBe('snap-offline-local')
+    expect(restoredLocal?.byName.has('video_wan_offline_1')).toBe(true)
+    expect(restoredCloud?.snapshotId).toBe('snap-offline-cloud')
+    expect(restoredCloud?.byName.has('video_wan_offline_cloud_1')).toBe(true)
+    expect(listedWorkflow('wf-offline-local-1')?.templateName).toBe('video_wan_offline_1')
+    expect(listedWorkflow('wf-offline-cloud-1')?.templateName).toBe('video_wan_offline_cloud_1')
+  })
 })

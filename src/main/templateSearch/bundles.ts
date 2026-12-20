@@ -19,6 +19,7 @@ const MODEL_VERSION_RE = /^[A-Za-z0-9._-]{1,64}$/
 const MAX_BUNDLE_FILES = 32
 
 const UPDATE_DESKTOP: TemplateSearchAvailability = { kind: 'unavailable', reason: 'update_desktop' }
+const OFFLINE: TemplateSearchAvailability = { kind: 'unavailable', reason: 'offline' }
 const DOWNLOAD_FAILED: TemplateSearchAvailability = {
   kind: 'unavailable',
   reason: 'download_failed'
@@ -26,6 +27,34 @@ const DOWNLOAD_FAILED: TemplateSearchAvailability = {
 const BUNDLE_CORRUPT: TemplateSearchAvailability = {
   kind: 'unavailable',
   reason: 'bundle_corrupt'
+}
+const HTTP_STATUS_FAILURE_RE = /\b(?:HTTP|answered)\s+[45]\d\d\b/i
+const OFFLINE_ERROR_RE =
+  /\b(?:ERR_CONNECTION_REFUSED|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_ADDRESS_UNREACHABLE|ERR_NETWORK_CHANGED|ERR_CONNECTION_TIMED_OUT|ERR_CONNECTION_RESET|ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|ECONNRESET)\b/i
+
+export function isOfflineBundleError(err: unknown, online = true): boolean {
+  if (!online) return true
+  if (err instanceof Unreachable) return true
+  const parts: string[] = []
+  if (err instanceof Error) {
+    if (err.message) parts.push(err.message)
+    const code = (err as NodeJS.ErrnoException).code
+    if (typeof code === 'string' && code) parts.push(code)
+    const cause = (err as { cause?: unknown }).cause
+    if (cause instanceof Error) {
+      if (cause.message) parts.push(cause.message)
+      const causeCode = (cause as NodeJS.ErrnoException).code
+      if (typeof causeCode === 'string' && causeCode) parts.push(causeCode)
+    } else if (typeof cause === 'string' && cause) {
+      parts.push(cause)
+    }
+  } else if (err !== null && err !== undefined) {
+    parts.push(String(err))
+  }
+  const combined = parts.join(' ')
+  if (!combined) return false
+  if (HTTP_STATUS_FAILURE_RE.test(combined)) return false
+  return OFFLINE_ERROR_RE.test(combined)
 }
 
 export interface Supported {
@@ -96,6 +125,7 @@ export interface BundleStoreDeps {
   onBundlePromoted?: (version: string) => void
   onAvailability: (availability: TemplateSearchAvailability) => void
   onDownloaded?: (download: BundleDownload) => void
+  isOnline?: () => boolean
   now?: () => number
 }
 
@@ -380,6 +410,7 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
   let downloading: Promise<void> | null = null
   let quiet = false
   let waitingForRetry = false
+  let lastFailure: TemplateSearchAvailability = DOWNLOAD_FAILED
   let progress = { received: 0, total: 0 }
   let lastProgressAt = 0
   let lastUpdateCheck = 0
@@ -793,9 +824,9 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
   }
 
   function failureAvailability(err: unknown): TemplateSearchAvailability {
-    if (err instanceof Unreachable) return { kind: 'unavailable', reason: 'offline' }
     if (err instanceof BundleIncompatibleError) return UPDATE_DESKTOP
     if (err instanceof BundleCorruptError) return BUNDLE_CORRUPT
+    if (isOfflineBundleError(err, deps.isOnline?.() !== false)) return OFFLINE
     return DOWNLOAD_FAILED
   }
 
@@ -829,6 +860,7 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
             usedMirror: outcome.usedMirror
           })
           waitingForRetry = false
+          lastFailure = DOWNLOAD_FAILED
           deps.onBundlePromoted?.(outcome.version)
           if (!deps.activeBundleVersion?.()) {
             deps.onAvailability({ kind: 'idle' })
@@ -844,6 +876,7 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
             usedMirror: false
           })
           waitingForRetry = false
+          lastFailure = DOWNLOAD_FAILED
           if (!deps.activeBundleVersion?.()) {
             deps.onAvailability({ kind: 'idle' })
           }
@@ -851,6 +884,7 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
         }
         if (outcome.kind === 'deferred') {
           waitingForRetry = false
+          lastFailure = DOWNLOAD_FAILED
           const fallbackLocal = await newest()
           if (!fallbackLocal) report({ kind: 'waiting_for_build' })
           return
@@ -862,9 +896,18 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
           snapshotId: null,
           usedMirror: false
         })
-        report(UPDATE_DESKTOP)
+        const fallbackLocal = await newest()
+        if (!fallbackLocal) report(UPDATE_DESKTOP)
       })
       .catch(async (err: unknown) => {
+        const fallbackLocal = await newest()
+        if (fallbackLocal) {
+          console.warn(
+            '[template-search] bundle refresh skipped (keeping cached bundle):',
+            err instanceof Error ? err.message : String(err)
+          )
+          return
+        }
         console.warn(
           '[template-search] bundle download failed:',
           err instanceof Error ? err.message : String(err)
@@ -876,9 +919,12 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
           snapshotId: null,
           usedMirror: false
         })
-        if (!quiet) waitingForRetry = true
-        const fallbackLocal = await newest()
-        if (!fallbackLocal) report(failureAvailability(err))
+        const availability = failureAvailability(err)
+        if (!quiet) {
+          waitingForRetry = true
+          lastFailure = availability
+        }
+        report(availability)
       })
       .finally(() => {
         downloading = null
@@ -891,7 +937,7 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
     const local = await newest()
     const endpoint = manifestEndpoint()
     if (local) {
-      if (endpoint && now() - lastUpdateCheck > UPDATE_CHECK_MS) {
+      if (endpoint && deps.isOnline?.() !== false && now() - lastUpdateCheck > UPDATE_CHECK_MS) {
         lastUpdateCheck = now()
         void download({ quietly: true, trigger: 'update_check' })
       }
@@ -906,7 +952,8 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
       quiet = false
       return { kind: 'downloading', ...progress }
     }
-    if (waitingForRetry) return DOWNLOAD_FAILED
+    if (deps.isOnline?.() === false) return OFFLINE
+    if (waitingForRetry) return lastFailure
     const supported = await deps.supports?.()
     if (supported !== undefined && supported !== null && supported.major < 2) return UPDATE_DESKTOP
     void download({ trigger: 'bar' })

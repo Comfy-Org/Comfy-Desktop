@@ -9,6 +9,7 @@ import {
   bundleKeyFor,
   createBundleStore,
   isBundlePath,
+  isOfflineBundleError,
   orderedFileUrls,
   parseSearchBundleManifest,
   searchBundleUrl,
@@ -464,5 +465,113 @@ describe('lean C2 flat files[] bundle downloader', () => {
     })
     expect(withCatalog).not.toBeNull()
     expect(withCatalog?.snapshotId).toBe('snap-split')
+  })
+
+  it('keeps cached ready bundle uninterrupted when background refresh fails offline (BUG-4)', async () => {
+    const payloadsBySha = new Map<string, Buffer>([
+      [sha256Hex(WEIGHTS_BYTES), WEIGHTS_BYTES],
+      [sha256Hex(TOKENIZER_BYTES), TOKENIZER_BYTES],
+      [sha256Hex(BANK_V1_BYTES), BANK_V1_BYTES]
+    ])
+    const availabilities: TemplateSearchAvailability[] = []
+    const downloads: BundleDownload[] = []
+    let failOffline = false
+
+    const store = createBundleStore({
+      root: tempRoot,
+      base: () => 'https://cloud.comfy.org',
+      fetchManifest: async () => {
+        if (failOffline) throw new Unreachable('Error: net::ERR_CONNECTION_REFUSED')
+        return {
+          kind: 'ok',
+          body: JSON.stringify(makeManifestJson('snap-cached')),
+          etag: '"cached-1"',
+          snapshotId: 'snap-cached'
+        }
+      },
+      transfer: async (file) => {
+        await fs.promises.writeFile(file.tempPath, payloadsBySha.get(file.sha256)!)
+        return { ok: true }
+      },
+      check: async () => 'ok',
+      onAvailability: (a) => availabilities.push(a),
+      onDownloaded: (d) => downloads.push(d)
+    })
+
+    await store.download({ trigger: 'launch' })
+    expect(await store.newest()).not.toBeNull()
+
+    availabilities.length = 0
+    downloads.length = 0
+    failOffline = true
+
+    await store.download({ quietly: true, trigger: 'launch' })
+    await store.download({ quietly: true, trigger: 'update_check' })
+    await store.download({ trigger: 'retry' })
+
+    expect(availabilities).toEqual([])
+    expect(downloads).toEqual([])
+    expect(await store.prepare()).toMatchObject({
+      kind: 'ready',
+      snapshotId: 'snap-cached'
+    })
+  })
+
+  it('classifies cold-start network errors as offline and preserves offline across prepare(), while HTTP 500 stays download_failed (BUG-9)', async () => {
+    expect(isOfflineBundleError(new Error('net::ERR_CONNECTION_REFUSED'))).toBe(true)
+    expect(isOfflineBundleError(new Error('net::ERR_INTERNET_DISCONNECTED'))).toBe(true)
+    expect(isOfflineBundleError(new Error('net::ERR_NAME_NOT_RESOLVED'))).toBe(true)
+    expect(isOfflineBundleError(new Error('Failed to download weights.bin: ECONNREFUSED'))).toBe(
+      true
+    )
+    expect(isOfflineBundleError(new Error('ENOTFOUND catalog.comfy.org'))).toBe(true)
+    expect(isOfflineBundleError(new Error('ETIMEDOUT'))).toBe(true)
+    expect(isOfflineBundleError(new Error('anything'), false)).toBe(true)
+    expect(isOfflineBundleError(new Error('https://cloud.comfy.org answered 500'))).toBe(false)
+    expect(isOfflineBundleError(new Error('Failed to download weights.bin: HTTP 503'))).toBe(false)
+
+    const availabilities: TemplateSearchAvailability[] = []
+    let mode: 'refused' | 'transfer_refused' | 'http_500' = 'refused'
+    let online = true
+
+    const store = createBundleStore({
+      root: tempRoot,
+      base: () => 'https://cloud.comfy.org',
+      isOnline: () => online,
+      fetchManifest: async () => {
+        if (mode === 'refused') throw new Error('net::ERR_CONNECTION_REFUSED')
+        if (mode === 'http_500')
+          throw new Error('https://cloud.comfy.org/api/v1/catalog/search-bundle answered 500')
+        return {
+          kind: 'ok',
+          body: JSON.stringify(makeManifestJson('snap-net')),
+          etag: '"net-1"',
+          snapshotId: 'snap-net'
+        }
+      },
+      transfer: async () => ({
+        ok: false,
+        error: 'ECONNREFUSED: connect ECONNREFUSED 127.0.0.1:443'
+      }),
+      check: async () => 'ok',
+      onAvailability: (a) => availabilities.push(a)
+    })
+
+    await store.download({ trigger: 'bar' })
+    expect(availabilities.at(-1)).toEqual({ kind: 'unavailable', reason: 'offline' })
+    expect(await store.prepare()).toEqual({ kind: 'unavailable', reason: 'offline' })
+
+    mode = 'transfer_refused'
+    await store.download({ trigger: 'retry' })
+    expect(availabilities.at(-1)).toEqual({ kind: 'unavailable', reason: 'offline' })
+    expect(await store.prepare()).toEqual({ kind: 'unavailable', reason: 'offline' })
+
+    mode = 'http_500'
+    await store.download({ trigger: 'retry' })
+    expect(availabilities.at(-1)).toEqual({ kind: 'unavailable', reason: 'download_failed' })
+    expect(await store.prepare()).toEqual({ kind: 'unavailable', reason: 'download_failed' })
+
+    online = false
+    expect(await store.prepare()).toEqual({ kind: 'unavailable', reason: 'offline' })
   })
 })

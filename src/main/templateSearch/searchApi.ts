@@ -26,6 +26,7 @@ import {
   INCOMPATIBLE_HARDWARE_BADGES,
   bucketRamGb,
   bucketVramGb,
+  computeSpeedTier,
   evaluateHardwareFit,
   type SearchHostEnvironment
 } from './hostEnvironment'
@@ -303,8 +304,13 @@ function speedTierOf(value: unknown): TemplateSearchSpeedTier | null {
 function resolveHitHardware(
   raw: Record<string, unknown>,
   hardwareSpec: CatalogWorkflow['hardware'] | null | undefined,
-  partner: boolean,
-  hostEnv: SearchHostEnvironment
+  runsOnlyOnCloud: boolean,
+  hostEnv: SearchHostEnvironment,
+  speedContext?: {
+    outputModality?: string | null
+    itemId?: string | null
+    title?: string | null
+  }
 ): {
   hardwareBadge: TemplateSearchHardwareBadge
   hardwareProvenance: TemplateSearchHardwareProvenance
@@ -320,29 +326,63 @@ function resolveHitHardware(
   const sidecarCalibrated = rawProv !== 'unknown' || rawResidentGb !== null || rawSpeedTier !== null
 
   if (sidecarCalibrated) {
-    const hardwareBadge: TemplateSearchHardwareBadge = partner
+    const hardwareBadge: TemplateSearchHardwareBadge = runsOnlyOnCloud
       ? 'ok'
       : hardwareBadgeOf(raw.hardware_badge)
+    const hardwareProvenance =
+      rawProv !== 'unknown' ? rawProv : (hardwareSpec?.provenance ?? 'unknown')
+    const effectiveSpec: CatalogWorkflow['hardware'] | null =
+      rawResidentGb !== null
+        ? {
+            residentGb: rawResidentGb,
+            ...(rawVramBound !== undefined && { vramBound: rawVramBound }),
+            provenance: hardwareProvenance
+          }
+        : (hardwareSpec ?? null)
+    const speedTier = runsOnlyOnCloud
+      ? null
+      : (rawSpeedTier ??
+        computeSpeedTier({
+          spec: effectiveSpec,
+          hardware: hostEnv.hardware,
+          badge: hardwareBadge,
+          openSource: true,
+          outputModality: speedContext?.outputModality,
+          itemId: speedContext?.itemId ?? '',
+          title: speedContext?.title ?? undefined
+        }))
     return {
       hardwareBadge,
-      hardwareProvenance: rawProv !== 'unknown' ? rawProv : (hardwareSpec?.provenance ?? 'unknown'),
+      hardwareProvenance,
       residentGb: rawResidentGb,
       vramBound: rawVramBound,
-      speedTier: partner ? null : rawSpeedTier
+      speedTier
     }
   }
 
-  const hardwareBadge: TemplateSearchHardwareBadge = partner
+  const hardwareBadge: TemplateSearchHardwareBadge = runsOnlyOnCloud
     ? 'ok'
     : hardwareSpec
       ? evaluateHardwareFit(hardwareSpec, hostEnv.hardware)
       : hardwareBadgeOf(raw.hardware_badge)
+  const speedTier = runsOnlyOnCloud
+    ? null
+    : (rawSpeedTier ??
+      computeSpeedTier({
+        spec: hardwareSpec ?? null,
+        hardware: hostEnv.hardware,
+        badge: hardwareBadge,
+        openSource: true,
+        outputModality: speedContext?.outputModality,
+        itemId: speedContext?.itemId ?? '',
+        title: speedContext?.title ?? undefined
+      }))
   return {
     hardwareBadge,
     hardwareProvenance: hardwareSpec?.provenance ?? rawProv,
     residentGb: hardwareSpec?.residentGb ?? rawResidentGb,
     vramBound: hardwareSpec?.vramBound ?? rawVramBound,
-    speedTier: partner ? null : rawSpeedTier
+    speedTier
   }
 }
 
@@ -540,29 +580,35 @@ function resolveWorkflowHit(
     tags.has('partner') ||
     rawBadges.has('partner')
   const openSource = !partner
+  const cloudOnly = !workflow.canOpenLocal && workflow.canOpenCloud
+  const runsOnlyOnCloud = partner || cloudOnly
   const requiresHfAuth = workflow.requiresHfAuth ?? raw.requires_hf_auth === true
   const needsHfLogin =
     (requiresHfAuth && !ctx.hostEnv.hfAuthenticated) || rawBadges.has('needs_hf_login')
   const cloudAccountRequired =
-    (partner && !ctx.hostEnv.cloudSignedIn) || rawBadges.has('cloud_account_required')
+    (runsOnlyOnCloud && !ctx.hostEnv.cloudSignedIn) || rawBadges.has('cloud_account_required')
   const reliabilityDemoted =
     workflow.reliabilityDemoted === true || rawBadges.has('reliability_demoted')
 
-  const hardware = resolveHitHardware(raw, workflow.hardware, partner, ctx.hostEnv)
+  const hardware = resolveHitHardware(raw, workflow.hardware, runsOnlyOnCloud, ctx.hostEnv, {
+    outputModality: workflow.generationType,
+    itemId: templateName ?? workflow.id,
+    title: workflow.title
+  })
   const { hardwareBadge, hardwareProvenance } = hardware
 
   const missingCount = templateName
     ? ctx.buildTemplates?.missingModelsByTemplate.get(templateName)
     : undefined
   const needsDownload =
-    !partner && (missingCount !== undefined ? missingCount > 0 : tags.has('needs_download'))
+    !runsOnlyOnCloud && (missingCount !== undefined ? missingCount > 0 : tags.has('needs_download'))
   const wireDownloadBytes = bytesOf(raw.download_bytes)
   const diskGb = numOrNull(raw.disk_gb)
   const catalogDownloadBytes =
     workflow.downloadBytes ??
     (diskGb !== null && diskGb > 0 ? Math.round(diskGb * 1024 ** 3) : null)
   const downloadBytes =
-    !partner && missingCount !== 0 ? (wireDownloadBytes ?? catalogDownloadBytes) : null
+    !runsOnlyOnCloud && missingCount !== 0 ? (wireDownloadBytes ?? catalogDownloadBytes) : null
   const downloadSizeEstimated =
     downloadBytes !== null && (wireDownloadBytes === null || !needsDownload)
 
@@ -577,9 +623,9 @@ function resolveWorkflowHit(
   if (workflow.canOpenLocal) supportedSurfaces.push('local_templates')
   if (workflow.canOpenCloud) supportedSurfaces.push('cloud_templates')
 
-  const requiresUpdate = !partner && raw.requires_update === true
+  const requiresUpdate = !runsOnlyOnCloud && raw.requires_update === true
   const worksOffline =
-    !partner &&
+    !runsOnlyOnCloud &&
     !requiresUpdate &&
     !requiresHfAuth &&
     !needsHfLogin &&
@@ -595,10 +641,11 @@ function resolveWorkflowHit(
       : workflow.downloadBytes !== undefined && workflow.downloadBytes !== null
         ? Math.round((workflow.downloadBytes / 1e9) * 100) / 100
         : null
-  const versionIncompatible =
-    typeof raw.version_incompatible === 'boolean'
+  const versionIncompatible = runsOnlyOnCloud
+    ? false
+    : typeof raw.version_incompatible === 'boolean'
       ? raw.version_incompatible
-      : requiresUpdate || (!partner && isComfyUIBelowMin(comfyuiVersion, minComfyUIVersion))
+      : requiresUpdate || isComfyUIBelowMin(comfyuiVersion, minComfyUIVersion)
 
   const hit: TemplateSearchWorkflowHit = {
     kind: 'workflow',

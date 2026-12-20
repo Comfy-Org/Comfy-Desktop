@@ -499,31 +499,35 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
       continue
     }
 
+    const cloudOnly = !wf.canOpenLocal && wf.canOpenCloud
+    const runsOnlyOnCloud = partner || cloudOnly
     const requiresHfAuth = wf.requiresHfAuth === true
     const needsHfLogin = requiresHfAuth && !params.hostEnv.hfAuthenticated
-    const cloudAccountRequired = partner && !params.hostEnv.cloudSignedIn
+    const cloudAccountRequired = runsOnlyOnCloud && !params.hostEnv.cloudSignedIn
     const reliabilityDemoted = wf.reliabilityDemoted === true
     const hardwareSpec = wf.hardware ?? null
     const hardwareProvenance = hardwareSpec?.provenance ?? 'unknown'
-    const hardwareBadge: TemplateSearchHardwareBadge = partner
+    const hardwareBadge: TemplateSearchHardwareBadge = runsOnlyOnCloud
       ? 'ok'
       : evaluateHardwareFit(hardwareSpec, params.hostEnv.hardware)
-    const speedTier = computeSpeedTier({
-      spec: hardwareSpec,
-      hardware: params.hostEnv.hardware,
-      badge: hardwareBadge,
-      openSource: !partner,
-      outputModality: wf.generationType,
-      itemId: wf.templateName ?? wf.id,
-      title: wf.title
-    })
+    const speedTier = runsOnlyOnCloud
+      ? null
+      : computeSpeedTier({
+          spec: hardwareSpec,
+          hardware: params.hostEnv.hardware,
+          badge: hardwareBadge,
+          openSource: true,
+          outputModality: wf.generationType,
+          itemId: wf.templateName ?? wf.id,
+          title: wf.title
+        })
 
     const requiresUpdate =
-      !partner && isComfyUIBelowMin(params.comfyuiVersion, wf.minComfyUIVersion)
+      !runsOnlyOnCloud && isComfyUIBelowMin(params.comfyuiVersion, wf.minComfyUIVersion)
     const popularityBoost =
       wf.uses && wf.uses > 0 ? Math.min(0.05, Math.log10(wf.uses + 1) * 0.012) : 0
     const tier = classifyRunnabilityTier({
-      partner,
+      partner: runsOnlyOnCloud,
       needsHfLogin,
       reliabilityDemoted,
       requiresUpdate,
@@ -535,8 +539,9 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
     const missingCount = wf.templateName
       ? params.buildTemplates?.missingModelsByTemplate.get(wf.templateName)
       : undefined
-    const needsDownload = !partner && (missingCount !== undefined ? missingCount > 0 : false)
-    const downloadBytes = !partner && missingCount !== 0 ? (wf.downloadBytes ?? null) : null
+    const needsDownload =
+      !runsOnlyOnCloud && (missingCount !== undefined ? missingCount > 0 : false)
+    const downloadBytes = !runsOnlyOnCloud && missingCount !== 0 ? (wf.downloadBytes ?? null) : null
     const downloadSizeEstimated = downloadBytes !== null && !needsDownload
     const canonicalId = wf.templateName ?? `wf:${wf.id}`
 
@@ -550,7 +555,7 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
     if (wf.canOpenCloud) supportedSurfaces.push('cloud_templates')
 
     const worksOffline =
-      !partner &&
+      !runsOnlyOnCloud &&
       !requiresUpdate &&
       !requiresHfAuth &&
       !needsHfLogin &&
