@@ -220,12 +220,18 @@ async function uploadApproved(file: HashedFile, jobs: ModelJobs, signal: AbortSi
   return { id: file.id, blobId: blob.blobId }
 }
 
+function searchableFilename(name: string): boolean {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) return false
+  const stem = name.replace(/\.[^.]*$/, '').toLowerCase()
+  return !['none', 'null', 'undefined'].includes(stem) && !stem.includes('placeholder')
+}
+
 function searchNames(files: FileChoice[]): string[] {
   const names = new Set<string>()
   for (const file of [...files].sort((a, b) => b.size - a.size)) {
     if (names.size >= SEARCH_LIMIT) break
     const name = basename(file)
-    if (name) names.add(name)
+    if (searchableFilename(name)) names.add(name)
   }
   return [...names]
 }
@@ -280,24 +286,31 @@ async function runSearch(
   }
 }
 
+function validModelFilename(name: string): boolean {
+  return (
+    name.length > 0 &&
+    Buffer.byteLength(name) <= 200 &&
+    !name.includes('..') &&
+    !/^[. -]| $|[/\\:*?"<>|\p{Cc}\p{Cf}\p{Cs}]|[^\S ]/u.test(name)
+  )
+}
+
 function modelDestination(file: FileChoice) {
   const parts = file.name.split(/[\\/]/)
   const filename = parts.pop() ?? ''
   const type = [file.folder, ...parts].join('/')
-  const valid = (s: string) => /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/.test(s)
+  const validFolder = (s: string) => /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/.test(s)
   if (
     !Number.isSafeInteger(file.size) ||
     file.size <= 0 ||
-    filename.length > 200 ||
-    !valid(filename) ||
-    filename.includes('..') ||
+    !validModelFilename(filename) ||
     type.length > 255 ||
     /^(configs|custom_nodes)(\/|$)/i.test(type) ||
     type
       .split('/')
       .some(
         (part) =>
-          !valid(part) ||
+          !validFolder(part) ||
           part.endsWith('.') ||
           /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(part)
       )
