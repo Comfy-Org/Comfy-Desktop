@@ -533,17 +533,23 @@ describe('quitting while a ComfyUI runs with no window', () => {
       expect(performQuit).toHaveBeenCalledTimes(1)
     })
 
-    it('counts every open build on the Quit button', async () => {
+    it('counts a local build window and a windowless build on the Quit button', async () => {
       _runningSessions.set('garden', {
         port: 8189,
         mode: 'window',
         installationName: 'Garden'
       } as SessionInfo)
       const entry = makeEntry(makeWindow())
+      entry.installationId = 'garden'
+      entry.sourceCategory = 'local'
+      entry.titleBarText = 'Garden'
       comfyWindows.set(entry.windowKey, entry)
+      indexInstallationId('garden', entry.windowKey)
+      onTestFinished(() => dropInstallationIndex('garden'))
 
       await confirmAndCloseAllHostWindows(null, vi.fn())
 
+      expect(mocks.asked[0]?.spec.details?.[0]?.items).toEqual(['Garden', 'Studio'])
       expect(mocks.asked[0]?.spec).toMatchObject({
         message: 'Quit Comfy? This will close 2 running ComfyUI builds.',
         confirmLabel: 'Close 2 builds and quit'
