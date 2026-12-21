@@ -229,3 +229,28 @@ it('still lists the other versions when a build disappears while listing', async
   const rows = await listOccupants('versions', builder, deploy)
   expect(rows.map(({ id }) => id)).toEqual(['video-1'])
 })
+
+it('counts a version that someone else already deleted as removed', async () => {
+  const { builder, deploy, current } = setup()
+  builder.deleteVersion.mockRejectedValue(new ComfyBuilderApiError('not-found', 'Gone', 404))
+  await expect(
+    makeRoom('versions', 'video-1', ['running'], builder, deploy, current)
+  ).resolves.toBeUndefined()
+  expect(deploy.deleteDeployment).not.toHaveBeenCalled()
+})
+
+it('deletes no further deployment once one fails', async () => {
+  const { builder, deploy, current } = setup()
+  builder.deleteBuild.mockRejectedValue(
+    new ComfyBuilderApiError('server', 'In use', 409, 'BUILD_IN_USE')
+  )
+  deploy.listLiveDeployments.mockResolvedValue([
+    deployment('first', 'flux-2'),
+    deployment('second', 'flux-1')
+  ])
+  deploy.deleteDeployment.mockRejectedValueOnce(new ComfyBuilderApiError('server', 'Down', 500))
+  await expect(
+    makeRoom('builds', 'flux', ['first', 'second'], builder, deploy, current)
+  ).rejects.toThrow('Down')
+  expect(deploy.deleteDeployment).toHaveBeenCalledExactlyOnceWith('first')
+})

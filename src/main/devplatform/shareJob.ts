@@ -95,7 +95,7 @@ export function localShareJob(
       const timeout = AbortSignal.any([signal, AbortSignal.timeout(PUBLISH_TIMEOUT_MS)])
       const api = publicationApi(async (stop) => {
         const token = await currentToken(stop)
-        if (!sessionCurrent()) throw new Error('The workspace changed.')
+        assertSession()
         return token
       }, timeout)
       return { api, timeout }
@@ -138,7 +138,12 @@ export function localShareJob(
       }
     }
   }
+  function assertSession() {
+    if (!sessionCurrent()) throw new Error('The workspace changed.')
+  }
   async function roomMade(limit: LocalShareLimit) {
+    signal.throwIfAborted()
+    assertSession()
     const { phase, steps } = state
     const room = Promise.withResolvers<void>()
     const canceled = () => room.reject(signal.reason)
@@ -154,7 +159,7 @@ export function localShareJob(
       madeRoom = undefined
       signal.removeEventListener('abort', canceled)
     }
-    if (!sessionCurrent()) throw new Error('The workspace changed.')
+    assertSession()
   }
   async function run(
     client: Pick<ComfyBuilderClient, 'modelLookups'>,

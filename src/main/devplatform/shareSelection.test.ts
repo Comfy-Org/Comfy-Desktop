@@ -240,6 +240,7 @@ function startSharing(publication?: LocalPublication) {
   const { request, preview, jobs, snapshot } = setup()
   const ready = Promise.withResolvers<void>()
   const current = vi.fn(async () => {})
+  const sessionCurrent = vi.fn(() => true)
   const job = localShareJob(
     { ...request, reviewId: 'review', ...(publication && { publication }) },
     {
@@ -256,7 +257,7 @@ function startSharing(publication?: LocalPublication) {
     () => {
       if (job.state().phase === 'ask') ready.resolve()
     },
-    () => true
+    sessionCurrent
   )
   const running = job.run(
     {
@@ -269,7 +270,7 @@ function startSharing(publication?: LocalPublication) {
     },
     async () => snapshot
   )
-  return { jobs, job, current, running, ready: ready.promise }
+  return { jobs, job, current, sessionCurrent, running, ready: ready.promise }
 }
 
 it('saves the reviewed draft only after approval, reusing the matching workspace upload', async () => {
@@ -329,6 +330,23 @@ it('ends a share that is waiting for room when it is canceled', async () => {
   expect(() => job.resume()).toThrow('not waiting for room')
   expect(jobs.saveDraft).toHaveBeenCalledOnce()
 })
+
+it.each(['cancel', 'workspace change'])(
+  'does not wait for room when a %s lands before the refusal',
+  async (action) => {
+    const { jobs, job, sessionCurrent, running, ready } = startSharing()
+    jobs.saveDraft.mockImplementationOnce(async () => {
+      if (action === 'cancel') job.cancel()
+      else sessionCurrent.mockReturnValue(false)
+      throw refusal('BUILD_LIMIT')
+    })
+    await ready
+    job.approve([])
+    await running
+    expect(job.state().limit).toBeUndefined()
+    expect(() => job.resume()).toThrow('not waiting for room')
+  }
+)
 
 it('fails without a limit when saving fails for another reason', async () => {
   const { jobs, job, running, ready } = startSharing()

@@ -163,9 +163,9 @@ async function deploymentsHolding(
 
 async function retryThroughTeardown(attempt: () => Promise<boolean>, current: () => void) {
   for (let check = 0; check < TEARDOWN_CHECKS; check++) {
+    if (check) await delay(TEARDOWN_CHECK_MS)
     current()
     if (await attempt()) return
-    await delay(TEARDOWN_CHECK_MS)
   }
   throw new Error('The deployment is still being deleted.')
 }
@@ -186,7 +186,8 @@ export async function makeRoom(
       return !deployment || WITHOUT_SLOT.has(deployment.status)
     }, current)
   }
-  const remove = () => (limit === 'versions' ? builder.deleteVersion(id) : builder.deleteBuild(id))
+  const remove = () =>
+    unlessGone(limit === 'versions' ? builder.deleteVersion(id) : builder.deleteBuild(id))
   try {
     return await remove()
   } catch (error) {
@@ -194,10 +195,10 @@ export async function makeRoom(
     const confirmed = new Set(deploymentIds)
     const holding = await deploymentsHolding(limit, id, builder, deploy)
     if (holding.some((deploymentId) => !confirmed.has(deploymentId))) throw error
-    current()
-    await runPool(holding, LOOKUP_CONCURRENCY, async (deploymentId) => {
+    for (const deploymentId of holding) {
+      current()
       await unlessGone(deploy.deleteDeployment(deploymentId))
-    })
+    }
   }
   await retryThroughTeardown(async () => {
     try {

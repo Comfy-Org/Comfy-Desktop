@@ -38,6 +38,7 @@ type SharingJob = {
   control?: { sender: WebContents }
 }
 
+const MAX_REMOVALS = 1000
 const LIMITS: ReadonlySet<unknown> = new Set<LocalShareLimit>(['builds', 'versions', 'deployments'])
 
 function limitOf(value: unknown): LocalShareLimit {
@@ -46,7 +47,8 @@ function limitOf(value: unknown): LocalShareLimit {
 }
 
 function idOf(value: unknown): string {
-  if (typeof value !== 'string' || !/^[\w-]+$/.test(value)) throw new Error('Unknown sharing item.')
+  if (typeof value !== 'string' || !/^[\w-]{1,128}$/.test(value))
+    throw new Error('Unknown sharing item.')
   return value
 }
 
@@ -103,6 +105,14 @@ export function registerLocalSharing() {
         status.signedIn &&
         status.workspaceId === workspaceId
       )
+    }
+    function assertActive() {
+      if (!active()) throw new Error('The workspace changed.')
+    }
+    async function whileActive<T>(answer: Promise<T>): Promise<T> {
+      const value = await answer
+      assertActive()
+      return value
     }
     function close() {
       closed = true
@@ -168,20 +178,19 @@ export function registerLocalSharing() {
         jobs.delete(id)
         if (!entry.control) notify(entry)
       },
-      limits: () => shareLimits(getBuilderClient(), getDeployClient()),
+      limits: () => whileActive(shareLimits(getBuilderClient(), getDeployClient())),
       occupants: (limit: unknown) =>
-        listOccupants(limitOf(limit), getBuilderClient(), getDeployClient()),
+        whileActive(listOccupants(limitOf(limit), getBuilderClient(), getDeployClient())),
       remove(limit: unknown, id: unknown, deploymentIds: unknown) {
-        if (!Array.isArray(deploymentIds)) throw new Error('Unknown sharing item.')
+        if (!Array.isArray(deploymentIds) || deploymentIds.length > MAX_REMOVALS)
+          throw new Error('Unknown sharing item.')
         return makeRoom(
           limitOf(limit),
           idOf(id),
           deploymentIds.map(idOf),
           getBuilderClient(),
           getDeployClient(),
-          () => {
-            if (!active()) throw new Error('The workspace changed.')
-          }
+          assertActive
         )
       },
       resume(id: unknown) {
@@ -226,7 +235,7 @@ export function registerLocalSharing() {
         reviewed = undefined
         const current = async () => {
           await selection.current()
-          if (!active()) throw new Error('The workspace changed.')
+          assertActive()
         }
         const auth = session.currentAuthGeneration()
         const sessionCurrent = () =>
