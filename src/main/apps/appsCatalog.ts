@@ -255,6 +255,9 @@ export async function listApps(): Promise<AppCard[]> {
 }
 
 const CATALOG_APPS_PATH = '/api/v1/catalog/items?type=app&surface=desktop_starters&limit=100'
+const MAX_APP_METADATA_PAGES = 20
+const SAVED_APP_EXCLUSIONS_FILE = 'apps-catalog-exclusions.json'
+const SAVED_APP_EXCLUSIONS_VERSION = 1
 const HUB_APP_PREFIX = '/hub/apps/'
 const APP_METADATA_TTL_MS = 5 * 60 * 1000
 const SEARCHABLE_APPS_RETRY_COOLDOWN_MS = 30_000
@@ -278,11 +281,106 @@ interface CatalogAppMetadata {
   hardware: AppCard['hardware']
 }
 
-let cachedAppMetadata: {
+interface CatalogAppsMetadataSnapshot {
   issuer: string
   expiresAt: number
   byId: ReadonlyMap<string, CatalogAppMetadata>
-} | null = null
+  excludedIds: ReadonlySet<string>
+  excludedUids: ReadonlySet<string>
+}
+
+interface SavedAppExclusions {
+  issuer: string
+  excludedIds: ReadonlySet<string>
+  excludedUids: ReadonlySet<string>
+}
+
+let cachedAppMetadata: CatalogAppsMetadataSnapshot | null = null
+let savedAppExclusions: Promise<SavedAppExclusions | null> | null = null
+let appExclusionWrites: Promise<void> = Promise.resolve()
+
+function savedAppExclusionsPath(): string {
+  return path.join(electronApp.getPath('userData'), SAVED_APP_EXCLUSIONS_FILE)
+}
+
+function saveAppExclusionsToDisk(
+  issuer: string,
+  excludedIds: ReadonlySet<string>,
+  excludedUids: ReadonlySet<string>
+): void {
+  const snapshot: SavedAppExclusions = {
+    issuer,
+    excludedIds: new Set(excludedIds),
+    excludedUids: new Set(excludedUids)
+  }
+  savedAppExclusions = Promise.resolve(snapshot)
+  let target: string
+  try {
+    target = savedAppExclusionsPath()
+  } catch {
+    return
+  }
+  const contents = JSON.stringify({
+    version: SAVED_APP_EXCLUSIONS_VERSION,
+    issuer,
+    excludedIds: [...excludedIds],
+    excludedUids: [...excludedUids],
+    savedAt: Date.now()
+  })
+  appExclusionWrites = appExclusionWrites.then(async () => {
+    try {
+      await writeFileSafeAsync(target, contents)
+    } catch {}
+  })
+}
+
+async function readSavedAppExclusions(issuer: string): Promise<SavedAppExclusions | null> {
+  savedAppExclusions ??= (async (): Promise<SavedAppExclusions | null> => {
+    try {
+      const outcome = await readFileSafeAsync(savedAppExclusionsPath())
+      if (outcome.kind !== 'data') return null
+      const parsed = asRecord(JSON.parse(outcome.data))
+      if (
+        parsed?.version !== SAVED_APP_EXCLUSIONS_VERSION ||
+        typeof parsed.issuer !== 'string' ||
+        !Array.isArray(parsed.excludedIds) ||
+        !Array.isArray(parsed.excludedUids)
+      ) {
+        return null
+      }
+      return {
+        issuer: parsed.issuer,
+        excludedIds: new Set(
+          parsed.excludedIds.filter(
+            (item): item is string => typeof item === 'string' && item.length > 0
+          )
+        ),
+        excludedUids: new Set(
+          parsed.excludedUids.filter(
+            (item): item is string => typeof item === 'string' && item.length > 0
+          )
+        )
+      }
+    } catch {
+      return null
+    }
+  })()
+  const restored = await savedAppExclusions
+  return restored?.issuer === issuer ? restored : null
+}
+
+function emptyAppMetadataSnapshot(
+  issuer: string,
+  exclusions?: SavedAppExclusions | null
+): CatalogAppsMetadataSnapshot {
+  return {
+    issuer,
+    expiresAt: 0,
+    byId: new Map(),
+    excludedIds: exclusions?.excludedIds ?? new Set(),
+    excludedUids: exclusions?.excludedUids ?? new Set()
+  }
+}
 
 function textOf(value: unknown, max = 256): string | null {
   if (typeof value !== 'string' || value.length > max) return null
@@ -309,46 +407,94 @@ function appIdFromCatalogItem(record: JsonRecord, data: JsonRecord): string | nu
   return null
 }
 
-async function readCatalogAppsMetadata(): Promise<ReadonlyMap<string, CatalogAppMetadata>> {
+function catalogAppsPageUrl(issuer: string, cursor?: string): string {
+  const url = new URL(CATALOG_APPS_PATH, issuer)
+  if (cursor) url.searchParams.set('cursor', cursor)
+  return url.toString()
+}
+
+async function readCatalogAppsMetadata(options?: {
+  force?: boolean
+}): Promise<CatalogAppsMetadataSnapshot> {
   const issuer = currentCatalogUrl()
   if (
+    !options?.force &&
     cachedAppMetadata &&
     cachedAppMetadata.issuer === issuer &&
     Date.now() < cachedAppMetadata.expiresAt
   ) {
-    return cachedAppMetadata.byId
+    return cachedAppMetadata
   }
+  const fallbackSnapshot = async (): Promise<CatalogAppsMetadataSnapshot> => {
+    if (cachedAppMetadata?.issuer === issuer) return cachedAppMetadata
+    return emptyAppMetadataSnapshot(issuer, await readSavedAppExclusions(issuer))
+  }
+  if (!net.isOnline()) return fallbackSnapshot()
   try {
-    const url = new URL(CATALOG_APPS_PATH, issuer).toString()
-    const raw = await fetchList(url)
-    const items = asRecord(raw)?.items
     const byId = new Map<string, CatalogAppMetadata>()
-    for (const entry of Array.isArray(items) ? items : []) {
-      const record = asRecord(entry)
-      const data = asRecord(record?.data)
-      if (!record || !data || record.deleted === true || record.enabled === false) continue
-      if (data.search_visibility === 'hidden') continue
-      const appId = appIdFromCatalogItem(record, data)
-      if (!appId || byId.has(appId)) continue
-      byId.set(appId, {
-        resourceUid: textOf(record.uid, 80) ?? textOf(data.uid, 80),
-        workflowUid: textOf(data.workflow_uid, 80),
-        ...(typeof data.open_source === 'boolean' && { openSource: data.open_source }),
-        outputType: textOf(data.output_type, 32),
-        inputModalities: listOf(data.input_modalities, 12, 32),
-        taskCategory: textOf(data.task_category, 80),
-        aliases: listOf(data.aliases, 20, 80),
-        sampleSearches: listOf(data.sample_searches, 5, 120),
-        ...(typeof data.requires_hf_auth === 'boolean' && {
-          requiresHfAuth: data.requires_hf_auth
-        }),
-        hardware: parseCatalogHardware(data.hardware)
-      })
+    const excludedIds = new Set<string>()
+    const excludedUids = new Set<string>()
+    const seenCursors = new Set<string>()
+    let cursor: string | undefined
+    for (let pageIndex = 0; pageIndex < MAX_APP_METADATA_PAGES; pageIndex++) {
+      const raw = await fetchList(catalogAppsPageUrl(issuer, cursor))
+      const page = asRecord(raw)
+      const items = page?.items
+      for (const entry of Array.isArray(items) ? items : []) {
+        const record = asRecord(entry)
+        const data = asRecord(record?.data)
+        if (!record || !data) continue
+        const appId = appIdFromCatalogItem(record, data)
+        const uid = textOf(record.uid, 80) ?? textOf(data.uid, 80)
+        const isExcluded =
+          record.deleted === true || record.enabled === false || data.search_visibility === 'hidden'
+        if (isExcluded) {
+          if (appId) {
+            excludedIds.add(appId)
+            byId.delete(appId)
+          }
+          if (uid) excludedUids.add(uid)
+          continue
+        }
+        if (!appId || excludedIds.has(appId) || (uid && excludedUids.has(uid)) || byId.has(appId)) {
+          continue
+        }
+        byId.set(appId, {
+          resourceUid: uid,
+          workflowUid: textOf(data.workflow_uid, 80),
+          ...(typeof data.open_source === 'boolean' && { openSource: data.open_source }),
+          outputType: textOf(data.output_type, 32),
+          inputModalities: listOf(data.input_modalities, 12, 32),
+          taskCategory: textOf(data.task_category, 80),
+          aliases: listOf(data.aliases, 20, 80),
+          sampleSearches: listOf(data.sample_searches, 5, 120),
+          ...(typeof data.requires_hf_auth === 'boolean' && {
+            requiresHfAuth: data.requires_hf_auth
+          }),
+          hardware: parseCatalogHardware(data.hardware)
+        })
+      }
+      const nextCursor =
+        page?.has_more === true ||
+        (page?.has_more === undefined && typeof page?.next_cursor === 'string')
+          ? textOf(page?.next_cursor, 512)
+          : null
+      if (!nextCursor || seenCursors.has(nextCursor)) break
+      seenCursors.add(nextCursor)
+      cursor = nextCursor
     }
-    cachedAppMetadata = { issuer, expiresAt: Date.now() + APP_METADATA_TTL_MS, byId }
-    return byId
+    const snapshot: CatalogAppsMetadataSnapshot = {
+      issuer,
+      expiresAt: Date.now() + APP_METADATA_TTL_MS,
+      byId,
+      excludedIds,
+      excludedUids
+    }
+    cachedAppMetadata = snapshot
+    saveAppExclusionsToDisk(issuer, excludedIds, excludedUids)
+    return snapshot
   } catch {
-    return cachedAppMetadata?.issuer === issuer ? cachedAppMetadata.byId : new Map()
+    return fallbackSnapshot()
   }
 }
 
@@ -356,24 +502,35 @@ export async function listSearchableApps(options?: { force?: boolean }): Promise
   const location = currentAppsLocation()
   const listUrl = appsListUrl(location)
   if (options?.force) searchableAppsFailed = null
+  const freshCache =
+    !options?.force &&
+    cache &&
+    cache.listUrl === listUrl &&
+    cache.apps.length > 0 &&
+    Date.now() < cache.expiresAt
+      ? cache.apps
+      : null
+  const staleCache = cache && cache.listUrl === listUrl && cache.apps.length > 0 ? cache.apps : null
   let baseCards: AppCard[]
-  if (!options?.force && cache && cache.listUrl === listUrl && cache.apps.length > 0) {
-    baseCards = cache.apps.map((item) => item.card)
+  if (freshCache) {
+    baseCards = freshCache.map((item) => item.card)
   } else {
-    const saved = options?.force ? null : await savedAppsFor(listUrl, location).catch(() => null)
+    const saved =
+      options?.force || staleCache ? null : await savedAppsFor(listUrl, location).catch(() => null)
     if (saved && saved.length > 0) {
       baseCards = saved.map((item) => item.card)
       if (net.isOnline()) void listApps().catch(() => {})
     } else if (!net.isOnline()) {
-      const offlineSaved = await savedAppsFor(listUrl, location).catch(() => null)
-      baseCards = offlineSaved ? offlineSaved.map((item) => item.card) : []
+      const offlineFallback =
+        staleCache ?? (await savedAppsFor(listUrl, location).catch(() => null))
+      baseCards = offlineFallback ? offlineFallback.map((item) => item.card) : []
     } else if (
       !options?.force &&
       searchableAppsFailed &&
       searchableAppsFailed.listUrl === listUrl &&
       Date.now() - searchableAppsFailed.at < SEARCHABLE_APPS_RETRY_COOLDOWN_MS
     ) {
-      baseCards = []
+      baseCards = staleCache ? staleCache.map((item) => item.card) : []
     } else {
       try {
         const raw = await fetchList(listUrl)
@@ -388,20 +545,31 @@ export async function listSearchableApps(options?: { force?: boolean }): Promise
         baseCards = apps.map((item) => item.card)
       } catch {
         searchableAppsFailed = { listUrl, at: Date.now() }
-        const fallbackSaved = await savedAppsFor(listUrl, location).catch(() => null)
+        const fallbackSaved =
+          staleCache ?? (await savedAppsFor(listUrl, location).catch(() => null))
         baseCards = fallbackSaved ? fallbackSaved.map((item) => item.card) : []
       }
     }
   }
   if (baseCards.length === 0) return []
-  const needsEnrichment = baseCards.some((card) => !card.resourceUid || !card.aliases)
-  const metadata = needsEnrichment
-    ? await readCatalogAppsMetadata()
-    : new Map<string, CatalogAppMetadata>()
-  return baseCards.map((card) => {
-    const meta = metadata.get(card.id)
-    if (!meta) return card
-    return {
+  const metadata = await readCatalogAppsMetadata({ force: options?.force })
+  const out: AppCard[] = []
+  for (const card of baseCards) {
+    if (
+      metadata.excludedIds.has(card.id) ||
+      (typeof card.resourceUid === 'string' && metadata.excludedUids.has(card.resourceUid))
+    ) {
+      continue
+    }
+    const meta = metadata.byId.get(card.id)
+    if (!meta) {
+      out.push(card)
+      continue
+    }
+    if (meta.resourceUid && metadata.excludedUids.has(meta.resourceUid)) {
+      continue
+    }
+    out.push({
       ...card,
       ...(!card.resourceUid && meta.resourceUid && { resourceUid: meta.resourceUid }),
       ...(!card.workflowUid && meta.workflowUid && { workflowUid: meta.workflowUid }),
@@ -419,8 +587,9 @@ export async function listSearchableApps(options?: { force?: boolean }): Promise
       ...(card.requiresHfAuth === undefined &&
         meta.requiresHfAuth !== undefined && { requiresHfAuth: meta.requiresHfAuth }),
       ...(!card.hardware && meta.hardware && { hardware: meta.hardware })
-    }
-  })
+    })
+  }
+  return out
 }
 
 function listedApp(id: string): ListedApp | null {
@@ -456,5 +625,7 @@ export function _resetAppsCatalogForTest(): void {
   inFlight = null
   savedList = null
   cachedAppMetadata = null
+  savedAppExclusions = null
+  appExclusionWrites = Promise.resolve()
   searchableAppsFailed = null
 }

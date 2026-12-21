@@ -111,7 +111,6 @@ export function registerTemplateSearchHandlers({
     isFlagEnabled,
     getSearchMode: async () => (await getConfig()).mode,
     getBadHwFitMode: async () => (await getConfig()).badHwFitMode,
-    getShowMoreRelated: async () => (await getConfig()).showMoreRelated,
     partnersOn: templateSearchPartnersOn
   })
 }: TemplateSearchHandlerOptions): void {

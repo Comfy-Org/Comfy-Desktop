@@ -842,7 +842,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     }
   })
 
-  it('picks the highest semver across all local builds and returns null while a build is installing without a resolved version', () => {
+  it('resolves comfyuiVersion strictly from the selected runnable installed build or first runnable fallback, ignoring installing/updating builds (I2)', () => {
     const base = {
       name: 'Local',
       createdAt: '2026-01-01T00:00:00.000Z',
@@ -855,8 +855,19 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       effectiveComfyUIVersion([
         {
           ...base,
-          id: 'old-launched',
-          lastLaunchedAt: 2000,
+          id: 'only-installing',
+          status: 'installing',
+          version: 'v0.49.1'
+        }
+      ])
+    ).toBeNull()
+
+    expect(
+      effectiveComfyUIVersion([
+        {
+          ...base,
+          id: 'old-installed',
+          status: 'installed',
           comfyVersion: { commit: 'aaaa111', baseTag: 'v0.42.1' }
         },
         {
@@ -866,38 +877,67 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
           version: 'v0.49.1'
         }
       ])
+    ).toBe('0.42.1')
+
+    expect(
+      effectiveComfyUIVersion(
+        [
+          {
+            ...base,
+            id: 'build-a',
+            status: 'installed',
+            comfyVersion: { commit: 'aaaa111', baseTag: 'v0.42.1' }
+          },
+          {
+            ...base,
+            id: 'build-b',
+            status: 'installed',
+            comfyVersion: { commit: 'bbbb222', baseTag: 'v0.49.1' }
+          }
+        ],
+        'build-a'
+      )
+    ).toBe('0.42.1')
+
+    expect(
+      effectiveComfyUIVersion(
+        [
+          {
+            ...base,
+            id: 'build-a',
+            status: 'installed',
+            comfyVersion: { commit: 'aaaa111', baseTag: 'v0.42.1' }
+          },
+          {
+            ...base,
+            id: 'build-b',
+            status: 'installed',
+            comfyVersion: { commit: 'bbbb222', baseTag: 'v0.49.1' }
+          }
+        ],
+        'build-b'
+      )
     ).toBe('0.49.1')
 
     expect(
-      effectiveComfyUIVersion([
-        {
-          ...base,
-          id: 'old-launched',
-          lastLaunchedAt: 2000,
-          comfyVersion: { commit: 'aaaa111', baseTag: 'v0.42.1' }
-        },
-        {
-          ...base,
-          id: 'unversioned-installing',
-          status: 'installing'
-        }
-      ])
-    ).toBeNull()
-
-    expect(
-      effectiveComfyUIVersion([
-        {
-          ...base,
-          id: 'old-launched',
-          comfyVersion: { commit: 'aaaa111', baseTag: 'v0.42.1' }
-        },
-        {
-          ...base,
-          id: 'unversioned-updating',
-          status: 'updating'
-        }
-      ])
-    ).toBeNull()
+      effectiveComfyUIVersion(
+        [
+          {
+            ...base,
+            id: 'unversioned-updating',
+            status: 'updating',
+            version: 'v0.50.0'
+          },
+          {
+            ...base,
+            id: 'runnable-fallback',
+            status: 'installed',
+            comfyVersion: { commit: 'aaaa111', baseTag: 'v0.42.1' }
+          }
+        ],
+        'unversioned-updating'
+      )
+    ).toBe('0.42.1')
   })
 
   it('suppresses worksOffline when requiresUpdate, requiresHfAuth, or incompatible hardware applies', () => {
@@ -1426,6 +1466,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
             hardware_badge: 'ok',
             min_total_mem_gb: 18,
             min_vram_gb: 6,
+            disk_gb: 2.5,
             speed_tier: 'fast'
           }
         ]
@@ -1436,8 +1477,9 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     const legacyFirst = legacyParsed?.results[0]
     expect(legacyFirst && isWorkflowSearchHit(legacyFirst)).toBe(true)
     if (legacyFirst && isWorkflowSearchHit(legacyFirst)) {
-      expect(legacyFirst.residentGb).toBe(18)
+      expect(legacyFirst.residentGb).toBeNull()
       expect(legacyFirst.speedTier).toBe('fast')
+      expect(legacyFirst.downloadBytes).toBe(2_500_000_000)
     }
   })
 
@@ -2407,6 +2449,69 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       expect(res.result.searchEngine).toBe('semantic_v1')
       expect(res.result.degradedReason).toBeNull()
       expect(res.result.results.map((r) => r.id)).toEqual(['image_upscale_photo_esrgan'])
+    }
+  })
+
+  it('drops stale semantic app hits when the app has been excluded from searchable apps (G2)', async () => {
+    const allowedApp = makeApp({
+      id: 'allowed-app',
+      title: 'Allowed Studio App',
+      aliases: ['studio']
+    })
+
+    const desktopSearch = createDesktopSearch({
+      process: {
+        search: vi.fn(async () => ({
+          kind: 'answer' as const,
+          coldStart: false,
+          roundTripMs: 9,
+          partnerSwitch: true,
+          snapshotId: 'snap-g2',
+          bundleVersion: '0.1.0-snap-g2-12345678',
+          body: {
+            protocol: 2,
+            answer: 'templates',
+            data: { version: '0.1.0', catalog: 'snap-g2' },
+            results: [
+              {
+                id: 'app:revoked-hidden-app',
+                resource_uid: 'uid-revoked-app',
+                template_kind: 'hosted_app',
+                launch_kind: 'hosted_app',
+                open_source: true,
+                fit: 0.99
+              },
+              {
+                id: 'app:allowed-app',
+                resource_uid: allowedApp.resourceUid,
+                template_kind: 'hosted_app',
+                launch_kind: 'hosted_app',
+                open_source: true,
+                fit: 0.91
+              }
+            ]
+          }
+        })),
+        availability: async () => ({ kind: 'ready' })
+      },
+      isLocalInstallation: () => true,
+      terminalEnvOf: () => null,
+      isFlagEnabled: async () => true,
+      getSearchMode: async () => 'semantic',
+      getBadHwFitMode: async () => 'badge',
+      partnersOn: () => true,
+      catalog: {
+        getLocale: () => 'en',
+        loadWorkflows: async () => ({ workflows: [], snapshotId: 'snap-g2' }),
+        loadApps: async () => [allowedApp],
+        loadHostEnv: async () => SIGNED_OUT_8GB_ENV
+      }
+    })
+
+    const res = await desktopSearch.search('studio')
+    expect(res.kind).toBe('result')
+    if (res.kind === 'result') {
+      expect(res.result.results.map((r) => r.id)).toEqual(['app:allowed-app'])
     }
   })
 })

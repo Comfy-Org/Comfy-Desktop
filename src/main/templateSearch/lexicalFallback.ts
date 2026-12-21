@@ -13,7 +13,6 @@ import {
   type TemplateSearchInput,
   type TemplateSearchItemHit,
   type TemplateSearchResult,
-  type TemplateSearchShowMoreRelated,
   type TemplateSearchSpeedTier,
   type TemplateSearchSurface,
   type TemplateSearchWorkflowHit
@@ -359,7 +358,6 @@ export interface LexicalFallbackParams {
   degradedReason: TemplateSearchFallbackReason
   availability: TemplateSearchAvailability
   hideBadHwFit?: boolean
-  showMoreRelated?: TemplateSearchShowMoreRelated
 }
 
 export function runLexicalFallbackSearch(params: LexicalFallbackParams): TemplateSearchResult {
@@ -699,7 +697,6 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
     shownIds: buildShownIds([...effectiveResults, ...effectiveAlsoTry]),
     partnerSwitch: false,
     partnersShown: params.partnersShown,
-    ...(hiddenBadHwCount > 0 && { hiddenBadHwCount }),
-    ...(params.showMoreRelated && { showMoreRelated: params.showMoreRelated })
+    ...(hiddenBadHwCount > 0 && { hiddenBadHwCount })
   }
 }

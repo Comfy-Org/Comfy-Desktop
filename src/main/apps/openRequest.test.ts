@@ -1127,6 +1127,32 @@ describe('promptPrefill sanitization and delivery in meta', () => {
         promptPrefill: { text: '', target: VALID_PREFILL.target }
       })
     ).toBeNull()
+    expect(
+      sanitizePromptPrefill({
+        text: 'ok',
+        target: { ...VALID_PREFILL.target, widgetIndex: 256 }
+      })?.target.widgetIndex
+    ).toBe(256)
+    expect(
+      sanitizePromptPrefill({
+        text: 'ok',
+        target: { ...VALID_PREFILL.target, widgetIndex: 257 }
+      })
+    ).toBeUndefined()
+    expect(
+      sanitizePromptPrefill({
+        text: 'ok',
+        target: {
+          ...VALID_PREFILL.target,
+          subgraphTarget: { ...VALID_PREFILL.target.subgraphTarget, widgetIndex: 257 }
+        }
+      })
+    ).toBeUndefined()
+    const template200 = 't'.repeat(200)
+    expect(sanitizeWorkflowLoadAttribution({ templateName: template200 })?.templateName).toBe(
+      template200
+    )
+    expect(sanitizeWorkflowLoadAttribution({ templateName: 't'.repeat(201) })).toBeNull()
   })
 })
 

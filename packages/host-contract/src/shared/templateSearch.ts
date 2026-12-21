@@ -1,7 +1,6 @@
 import { EVENTS } from './telemetryEvents'
 
 export const TEMPLATE_SEARCH_FLAG_KEY = 'desktop_template_search_v1'
-export const TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY = 'desktop_template_search_prompt_prefill_v1'
 
 export const TEMPLATE_SEARCH_MAX_QUERY = 2000
 
@@ -58,10 +57,6 @@ export type TemplateSearchBadHwFitMode = 'badge' | 'hide'
 
 export const DEFAULT_TEMPLATE_SEARCH_BAD_HW_FIT_MODE: TemplateSearchBadHwFitMode = 'badge'
 
-export type TemplateSearchShowMoreRelated = 'visible' | 'collapsed' | 'hidden'
-
-export const DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED: TemplateSearchShowMoreRelated = 'visible'
-
 export interface TemplateSearchConfig {
   enabled: boolean
   enrolled: boolean
@@ -69,7 +64,6 @@ export interface TemplateSearchConfig {
   popoverLayout: TemplateSearchPopoverLayout
   promptPrefillEnabled: boolean
   badHwFitMode: TemplateSearchBadHwFitMode
-  showMoreRelated: TemplateSearchShowMoreRelated
 }
 
 export type TemplateSearchArm = 'treatment' | 'control'
@@ -254,7 +248,6 @@ export interface TemplateSearchResult {
   partnerSwitch: boolean
   partnersShown: boolean
   hiddenBadHwCount?: number
-  showMoreRelated?: TemplateSearchShowMoreRelated
 }
 
 export interface TemplateSearchMetrics {
@@ -312,17 +305,6 @@ export function parseTemplateSearchBadHwFitMode(raw: unknown): TemplateSearchBad
   return null
 }
 
-export function parseTemplateSearchShowMoreRelated(
-  raw: unknown
-): TemplateSearchShowMoreRelated | null {
-  if (typeof raw !== 'string') return null
-  const normalized = raw.trim().toLowerCase()
-  if (normalized === 'visible' || normalized === 'collapsed' || normalized === 'hidden') {
-    return normalized
-  }
-  return null
-}
-
 export function isWorkflowSearchHit(hit: TemplateSearchHit): hit is TemplateSearchWorkflowHit {
   return hit.kind === 'workflow' && hit.legalAction === 'open_workflow'
 }
@@ -363,10 +345,7 @@ export function parseCatalogHardware(raw: unknown): CatalogWorkflowHardware | nu
   const record = raw as Record<string, unknown>
   const num = (value: unknown): number | null =>
     typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
-  const residentGb =
-    num(record.resident_gb ?? record.residentGb) ??
-    num(record.min_total_mem_gb ?? record.minTotalMemGb) ??
-    num(record.min_vram_gb ?? record.minVramGb)
+  const residentGb = num(record.resident_gb ?? record.residentGb)
   const rawVramBound = record.vram_bound ?? record.vramBound
   const vramBound = typeof rawVramBound === 'boolean' ? rawVramBound : undefined
   const rawProv =

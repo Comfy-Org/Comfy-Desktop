@@ -10,9 +10,13 @@ const WORKFLOW_NAME = new RegExp(`^[\\p{L}\\p{N} .,()'&_-]{1,${MAX_WORKFLOW_NAME
 const CREDENTIAL_INPUT = /^(api_key_comfy_org|auth_token_comfy_org)$/i
 const SEARCH_ATTRIBUTION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/
 const OPEN_SOURCE_TOKEN = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}$/
-const TEMPLATE_NAME_TOKEN = /^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,127}$/
+const MAX_TEMPLATE_NAME_LENGTH = 200
+const TEMPLATE_NAME_TOKEN = new RegExp(
+  `^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,${MAX_TEMPLATE_NAME_LENGTH - 1}}$`
+)
 const MAX_PROMPT_PREFILL_TEXT_LENGTH = 4096
 const MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH = 256
+const MAX_PROMPT_PREFILL_WIDGET_INDEX = 256
 export const DEFAULT_WORKFLOW_NAME = 'Comfy app'
 
 export interface WorkflowLoadAttribution {
@@ -175,13 +179,19 @@ function nonNegativeSafeInt(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
 }
 
+function nonNegativeBoundedInt(value: unknown, max: number): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max
+    ? value
+    : null
+}
+
 function sanitizeSubgraphPromptTarget(
   raw: unknown
 ): NonNullable<TemplateSearchPromptPrefill['target']['subgraphTarget']> | undefined {
   if (!isRecord(raw)) return undefined
   const subNodeId = nonNegativeSafeInt(raw.nodeId)
   const subWidgetName = nonEmptyBoundedString(raw.widgetName, MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH)
-  const subWidgetIndex = nonNegativeSafeInt(raw.widgetIndex)
+  const subWidgetIndex = nonNegativeBoundedInt(raw.widgetIndex, MAX_PROMPT_PREFILL_WIDGET_INDEX)
   if (subNodeId === null || !subWidgetName || subWidgetIndex === null) return undefined
   let subgraphId: string | undefined
   if (raw.subgraphId !== undefined && raw.subgraphId !== null) {
@@ -215,7 +225,7 @@ export function sanitizePromptPrefill(raw: unknown): TemplateSearchPromptPrefill
     raw.target.widgetName,
     MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH
   )
-  const widgetIndex = nonNegativeSafeInt(raw.target.widgetIndex)
+  const widgetIndex = nonNegativeBoundedInt(raw.target.widgetIndex, MAX_PROMPT_PREFILL_WIDGET_INDEX)
   if (nodeId === null || !nodeType || !widgetName || widgetIndex === null) return undefined
 
   let subgraphTarget:

@@ -14,7 +14,6 @@ import {
   type TemplateSearchOfferReason,
   type TemplateSearchPromptTarget,
   type TemplateSearchResult,
-  type TemplateSearchShowMoreRelated,
   type TemplateSearchSpeedTier,
   type TemplateSearchSubgraphPromptTarget,
   type TemplateSearchSurface,
@@ -319,8 +318,7 @@ function resolveHitHardware(
   speedTier: TemplateSearchSpeedTier | null
 } {
   const rawProv = hardwareProvenanceOf(raw.hardware_provenance)
-  const rawResidentGb =
-    numOrNull(raw.resident_gb) ?? numOrNull(raw.min_total_mem_gb) ?? numOrNull(raw.min_vram_gb)
+  const rawResidentGb = numOrNull(raw.resident_gb)
   const rawVramBound = typeof raw.vram_bound === 'boolean' ? raw.vram_bound : undefined
   const rawSpeedTier = speedTierOf(raw.speed_tier)
   const sidecarCalibrated = rawProv !== 'unknown' || rawResidentGb !== null || rawSpeedTier !== null
@@ -605,8 +603,7 @@ function resolveWorkflowHit(
   const wireDownloadBytes = bytesOf(raw.download_bytes)
   const diskGb = numOrNull(raw.disk_gb)
   const catalogDownloadBytes =
-    workflow.downloadBytes ??
-    (diskGb !== null && diskGb > 0 ? Math.round(diskGb * 1024 ** 3) : null)
+    workflow.downloadBytes ?? (diskGb !== null && diskGb > 0 ? Math.round(diskGb * 1e9) : null)
   const downloadBytes =
     !runsOnlyOnCloud && missingCount !== 0 ? (wireDownloadBytes ?? catalogDownloadBytes) : null
   const downloadSizeEstimated =
@@ -820,7 +817,6 @@ export function parseSearchReply(
     bundleVersion?: string | null
     comfyuiVersion?: string | null
     hideBadHwFit?: boolean
-    showMoreRelated?: TemplateSearchShowMoreRelated
   }
 ): TemplateSearchResult | null {
   const reply = asRecord(body)
@@ -995,7 +991,6 @@ export function parseSearchReply(
     shownIds: buildShownIds([...cappedResults, ...alsoTry]),
     partnerSwitch: options?.partnerSwitch ?? false,
     partnersShown,
-    ...(hiddenBadHwCount > 0 && { hiddenBadHwCount }),
-    ...(options?.showMoreRelated && { showMoreRelated: options.showMoreRelated })
+    ...(hiddenBadHwCount > 0 && { hiddenBadHwCount })
   }
 }

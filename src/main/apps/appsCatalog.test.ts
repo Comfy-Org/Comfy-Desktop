@@ -28,6 +28,7 @@ import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
 import {
   _resetAppsCatalogForTest,
   listApps,
+  listSearchableApps,
   pageTestGroupForListedApp,
   pageUrlForListedApp,
   pictureForListedApp,
@@ -919,5 +920,223 @@ describe("an app's page_test in the list Desktop reads", () => {
       variant: 'comfy',
       pageUrl: COMFY_PAGE
     })
+  })
+})
+
+describe('listSearchableApps revocation, pagination, TTL, and offline exclusion retention (G2)', () => {
+  it('filters hidden apps still in apps.json even when base cards already include resourceUid and aliases', async () => {
+    const keptApp = websiteApp({
+      id: 'visible-app',
+      page: '/apps/visible-app/desktop.html',
+      title: 'Visible App',
+      resourceUid: 'uid-visible',
+      aliases: ['vis']
+    })
+    const hiddenApp = websiteApp({
+      id: 'secret-hidden-app',
+      page: '/apps/secret-hidden-app/desktop.html',
+      title: 'Secret Hidden App',
+      resourceUid: 'uid-hidden',
+      aliases: ['secret']
+    })
+
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (url === LIST_URL) return [keptApp, hiddenApp]
+      if (url.includes('/api/v1/catalog/items')) {
+        return {
+          items: [
+            {
+              uid: 'uid-visible',
+              slug: '/hub/apps/visible-app',
+              enabled: true,
+              deleted: false,
+              data: { slug: 'visible-app', search_visibility: 'generic' }
+            },
+            {
+              uid: 'uid-hidden',
+              slug: '/hub/apps/secret-hidden-app',
+              enabled: true,
+              deleted: false,
+              data: { slug: 'secret-hidden-app', search_visibility: 'hidden' }
+            }
+          ]
+        }
+      }
+      throw new Error(`unexpected url ${url}`)
+    })
+
+    const searchable = await listSearchableApps()
+    expect(searchable.map((card) => card.id)).toEqual(['visible-app'])
+  })
+
+  it('honors cache TTL expiry and removes disabled or deleted cached apps after refresh', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-06-01T00:00:00.000Z'))
+
+    let appDisabled = false
+    const appA = websiteApp({
+      id: 'app-active',
+      page: '/apps/app-active/desktop.html',
+      title: 'Active App'
+    })
+    const appB = websiteApp({
+      id: 'app-revoked',
+      page: '/apps/app-revoked/desktop.html',
+      title: 'Revoked App'
+    })
+
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (url === LIST_URL) return [appA, appB]
+      if (url.includes('/api/v1/catalog/items')) {
+        return {
+          items: [
+            {
+              uid: 'uid-active',
+              slug: '/hub/apps/app-active',
+              enabled: true,
+              deleted: false,
+              data: { slug: 'app-active' }
+            },
+            {
+              uid: 'uid-revoked',
+              slug: '/hub/apps/app-revoked',
+              enabled: !appDisabled,
+              deleted: false,
+              data: { slug: 'app-revoked' }
+            }
+          ]
+        }
+      }
+      throw new Error(`unexpected url ${url}`)
+    })
+
+    expect((await listSearchableApps()).map((c) => c.id)).toEqual(['app-active', 'app-revoked'])
+
+    appDisabled = true
+    vi.advanceTimersByTime(6 * 60 * 1000)
+
+    expect((await listSearchableApps()).map((c) => c.id)).toEqual(['app-active'])
+  })
+
+  it('paginates catalog app metadata beyond 100 items and excludes revoked apps on later pages', async () => {
+    const appPage1 = websiteApp({
+      id: 'app-p1',
+      page: '/apps/app-p1/desktop.html',
+      title: 'Page 1 App'
+    })
+    const appPage2Revoked = websiteApp({
+      id: 'app-p2-revoked',
+      page: '/apps/app-p2-revoked/desktop.html',
+      title: 'Page 2 Revoked App'
+    })
+    const appPage2Kept = websiteApp({
+      id: 'app-p2-kept',
+      page: '/apps/app-p2-kept/desktop.html',
+      title: 'Page 2 Kept App'
+    })
+
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (url === LIST_URL) return [appPage1, appPage2Revoked, appPage2Kept]
+      if (url.includes('/api/v1/catalog/items') && !url.includes('cursor=')) {
+        return {
+          has_more: true,
+          next_cursor: 'cursor-page-2',
+          items: [
+            {
+              uid: 'uid-p1',
+              slug: '/hub/apps/app-p1',
+              enabled: true,
+              deleted: false,
+              data: { slug: 'app-p1' }
+            }
+          ]
+        }
+      }
+      if (url.includes('cursor=cursor-page-2')) {
+        return {
+          has_more: false,
+          items: [
+            {
+              uid: 'uid-p2-revoked',
+              slug: '/hub/apps/app-p2-revoked',
+              enabled: true,
+              deleted: true,
+              data: { slug: 'app-p2-revoked' }
+            },
+            {
+              uid: 'uid-p2-kept',
+              slug: '/hub/apps/app-p2-kept',
+              enabled: true,
+              deleted: false,
+              data: { slug: 'app-p2-kept', aliases: ['page2'] }
+            }
+          ]
+        }
+      }
+      throw new Error(`unexpected url ${url}`)
+    })
+
+    const result = await listSearchableApps()
+    expect(result.map((c) => c.id)).toEqual(['app-p1', 'app-p2-kept'])
+    expect(result.find((c) => c.id === 'app-p2-kept')?.aliases).toEqual(['page2'])
+  })
+
+  it('persists app exclusions on disk and retains revocations after an offline restart', async () => {
+    const files = new Map<string, string>()
+    mockedWriteSaved.mockImplementation(async (filePath, contents) => {
+      files.set(filePath, contents)
+    })
+    mockedReadSaved.mockImplementation(async (filePath) => {
+      const data = files.get(filePath)
+      return data ? { kind: 'data', data } : { kind: 'absent' }
+    })
+
+    const keptApp = websiteApp({
+      id: 'offline-kept',
+      page: '/apps/offline-kept/desktop.html',
+      title: 'Offline Kept'
+    })
+    const revokedApp = websiteApp({
+      id: 'offline-revoked',
+      page: '/apps/offline-revoked/desktop.html',
+      title: 'Offline Revoked'
+    })
+
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (url === LIST_URL) return [keptApp, revokedApp]
+      if (url.includes('/api/v1/catalog/items')) {
+        return {
+          items: [
+            {
+              uid: 'uid-kept',
+              slug: '/hub/apps/offline-kept',
+              enabled: true,
+              deleted: false,
+              data: { slug: 'offline-kept' }
+            },
+            {
+              uid: 'uid-revoked',
+              slug: '/hub/apps/offline-revoked',
+              enabled: false,
+              deleted: false,
+              data: { slug: 'offline-revoked' }
+            }
+          ]
+        }
+      }
+      throw new Error(`unexpected url ${url}`)
+    })
+
+    expect((await listSearchableApps()).map((c) => c.id)).toEqual(['offline-kept'])
+    await vi.waitFor(() =>
+      expect([...files.keys()].some((k) => k.endsWith('apps-catalog-exclusions.json'))).toBe(true)
+    )
+
+    _resetAppsCatalogForTest()
+    electron.online = false
+    mockedFetchJSON.mockRejectedValue(new Error('offline'))
+
+    const offlineResult = await listSearchableApps()
+    expect(offlineResult.map((c) => c.id)).toEqual(['offline-kept'])
   })
 })

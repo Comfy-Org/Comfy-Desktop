@@ -1,4 +1,3 @@
-import semver from 'semver'
 import type {
   AppCard,
   CatalogWorkflow,
@@ -9,7 +8,6 @@ import type {
   TemplateSearchMode,
   TemplateSearchQueryOptions,
   TemplateSearchResponse,
-  TemplateSearchShowMoreRelated,
   TemplateSearchSurface
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { listSearchableApps, resetSearchableAppsCooldown } from '../apps/appsCatalog'
@@ -62,7 +60,6 @@ export interface DesktopSearchOptions {
   isFlagEnabled: () => Promise<boolean>
   getSearchMode?: () => Promise<TemplateSearchMode>
   getBadHwFitMode?: () => Promise<TemplateSearchBadHwFitMode>
-  getShowMoreRelated?: () => Promise<TemplateSearchShowMoreRelated>
   partnersOn: () => boolean
   catalog?: Partial<DesktopSearchCatalogSource>
   readTemplates?: typeof readBuildTemplates
@@ -147,21 +144,21 @@ async function defaultLoadWorkflows(
   }
 }
 
-export function effectiveComfyUIVersion(localBuilds: readonly InstallationRecord[]): string | null {
-  let highest: string | null = null
-  for (const build of localBuilds) {
-    const version = coreSemver(build)
-    if (version === null) {
-      if (build.status === 'installing' || build.status === 'updating') {
-        return null
-      }
-      continue
-    }
-    if (highest === null || semver.gt(version, highest)) {
-      highest = version
-    }
+function isRunnableInstalledBuild(build: InstallationRecord): boolean {
+  return build.status === 'installed' || build.status === undefined
+}
+
+export function effectiveComfyUIVersion(
+  localBuilds: readonly InstallationRecord[],
+  selectedInstallationId?: string | null
+): string | null {
+  const runnable = localBuilds.filter(isRunnableInstalledBuild)
+  if (selectedInstallationId) {
+    const selected = runnable.find((build) => build.id === selectedInstallationId)
+    if (selected) return coreSemver(selected)
   }
-  return highest
+  const firstRunnable = runnable[0]
+  return firstRunnable ? coreSemver(firstRunnable) : null
 }
 
 export function createDesktopSearch({
@@ -171,7 +168,6 @@ export function createDesktopSearch({
   isFlagEnabled,
   getSearchMode,
   getBadHwFitMode = async () => (await getTemplateSearchConfig()).badHwFitMode,
-  getShowMoreRelated = async () => (await getTemplateSearchConfig()).showMoreRelated,
   partnersOn,
   catalog,
   readTemplates = readBuildTemplates,
@@ -201,7 +197,7 @@ export function createDesktopSearch({
   ): Promise<{ buildTemplates: BuildTemplates | null; comfyuiVersion: string | null }> {
     const builds = await listInstallations().catch(() => [] as InstallationRecord[])
     const localBuilds = builds.filter((b) => isLocalInstallation(b))
-    const comfyuiVersion = effectiveComfyUIVersion(localBuilds)
+    const comfyuiVersion = effectiveComfyUIVersion(localBuilds, installationId)
     if (installationId) {
       const selected = localBuilds.find((b) => b.id === installationId)
       return {
@@ -258,23 +254,15 @@ export function createDesktopSearch({
       return (await isFlagEnabled()) ? 'semantic' : 'lexical'
     }
     const locale = currentLocale()
-    const [
-      searchMode,
-      badHwFitMode,
-      showMoreRelated,
-      workflowPayload,
-      apps,
-      hostEnv,
-      buildContext
-    ] = await Promise.all([
-      resolveMode(),
-      getBadHwFitMode().catch((): TemplateSearchBadHwFitMode => 'badge'),
-      getShowMoreRelated().catch((): TemplateSearchShowMoreRelated => 'visible'),
-      loadWorkflows(locale),
-      loadApps(),
-      loadHostEnv(),
-      resolveBuildContext(opts.installationId)
-    ])
+    const [searchMode, badHwFitMode, workflowPayload, apps, hostEnv, buildContext] =
+      await Promise.all([
+        resolveMode(),
+        getBadHwFitMode().catch((): TemplateSearchBadHwFitMode => 'badge'),
+        loadWorkflows(locale),
+        loadApps(),
+        loadHostEnv(),
+        resolveBuildContext(opts.installationId)
+      ])
     const { buildTemplates, comfyuiVersion } = buildContext
     const hideBadHwFit = badHwFitMode === 'hide' && !opts.includeBadHwFit
 
@@ -307,8 +295,7 @@ export function createDesktopSearch({
         searchEngine: 'legacy_client',
         degradedReason: 'flag_off',
         availability: { kind: 'off' },
-        hideBadHwFit,
-        showMoreRelated
+        hideBadHwFit
       })
       return {
         kind: 'result',
@@ -364,8 +351,7 @@ export function createDesktopSearch({
         searchEngine: 'lexical_fallback',
         degradedReason,
         availability: fallbackAvailability,
-        hideBadHwFit,
-        showMoreRelated
+        hideBadHwFit
       })
       return {
         kind: 'result',
@@ -383,7 +369,6 @@ export function createDesktopSearch({
       bundleVersion: sidecarOutcome.bundleVersion,
       comfyuiVersion,
       hideBadHwFit,
-      showMoreRelated,
       availability: {
         kind: 'ready' as const,
         snapshotId: sidecarOutcome.snapshotId ?? workflowPayload.snapshotId,
@@ -449,8 +434,7 @@ export function createDesktopSearch({
         searchEngine: 'lexical_fallback',
         degradedReason: 'failed',
         availability: { kind: 'lexical_fallback', reason: 'failed' },
-        hideBadHwFit,
-        showMoreRelated
+        hideBadHwFit
       })
       return {
         kind: 'result',

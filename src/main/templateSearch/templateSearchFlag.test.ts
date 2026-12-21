@@ -10,15 +10,12 @@ import type { FeatureFlagValue } from '../lib/telemetry'
 interface MockResolvedFlag {
   config: TemplateSearchConfig
   enrolled: boolean
-  promptPrefillExplicit: boolean
   source: ExperimentExposureSource
 }
 
 const electronState = vi.hoisted(() => ({ isPackaged: false }))
 const experimentMocks = vi.hoisted(() => ({
-  recordExposure: vi.fn(),
-  flags: new Map<string, string | boolean>(),
-  payloads: new Map<string, unknown>()
+  recordExposure: vi.fn()
 }))
 const opsState = vi.hoisted(() => ({
   liveValue: {
@@ -28,11 +25,9 @@ const opsState = vi.hoisted(() => ({
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     } as TemplateSearchConfig,
     enrolled: false,
-    promptPrefillExplicit: false,
     source: 'fallback' as ExperimentExposureSource
   } as MockResolvedFlag,
   savedValue: undefined as MockResolvedFlag | undefined,
@@ -55,9 +50,7 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('../lib/experiments', () => ({
-  recordExposure: experimentMocks.recordExposure,
-  getFlag: (key: string) => experimentMocks.flags.get(key),
-  getFlagPayload: (key: string) => experimentMocks.payloads.get(key)
+  recordExposure: experimentMocks.recordExposure
 }))
 
 vi.mock('../lib/opsFlag', () => ({
@@ -84,11 +77,9 @@ vi.mock('../lib/opsFlag', () => ({
             mode: 'off',
             popoverLayout: 'off',
             promptPrefillEnabled: false,
-            badHwFitMode: 'badge',
-            showMoreRelated: 'visible'
+            badHwFitMode: 'badge'
           },
           enrolled: false,
-          promptPrefillExplicit: false,
           source: 'fallback'
         }
         opsState.savedValue = undefined
@@ -101,7 +92,6 @@ import {
   DEFAULT_TEMPLATE_SEARCH_BAD_HW_FIT_MODE,
   DEFAULT_TEMPLATE_SEARCH_MODE,
   DEFAULT_TEMPLATE_SEARCH_POPOVER_LAYOUT,
-  DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED,
   LEGACY_TEMPLATE_SEARCH_MODE_ENV,
   TEMPLATE_SEARCH_BAD_HW_FIT_MODE_ENV,
   TEMPLATE_SEARCH_FLAG_KEY,
@@ -109,9 +99,7 @@ import {
   TEMPLATE_SEARCH_MODE_ENV,
   TEMPLATE_SEARCH_POPOVER_LAYOUT_ENV,
   TEMPLATE_SEARCH_PROMPT_PREFILL_ENV,
-  TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY,
   TEMPLATE_SEARCH_SAVED_MAX_AGE_MS,
-  TEMPLATE_SEARCH_SHOW_MORE_RELATED_ENV,
   _resetTemplateSearchFlagForTest,
   getTemplateSearchConfig,
   hasTemplateSearchDecisionPending,
@@ -124,7 +112,6 @@ import {
   parseTemplateSearchModePayload,
   parseTemplateSearchPopoverLayoutPayload,
   parseTemplateSearchPromptPrefillPayload,
-  parseTemplateSearchShowMoreRelatedPayload,
   peekTemplateSearchConfig,
   peekTemplateSearchEnrolled,
   peekTemplateSearchFlagEnabled
@@ -136,16 +123,13 @@ const ENV_KEYS = [
   LEGACY_TEMPLATE_SEARCH_MODE_ENV,
   TEMPLATE_SEARCH_POPOVER_LAYOUT_ENV,
   TEMPLATE_SEARCH_PROMPT_PREFILL_ENV,
-  TEMPLATE_SEARCH_BAD_HW_FIT_MODE_ENV,
-  TEMPLATE_SEARCH_SHOW_MORE_RELATED_ENV
+  TEMPLATE_SEARCH_BAD_HW_FIT_MODE_ENV
 ] as const
 
 const ORIGINAL_ENV = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]))
 
 beforeEach(() => {
   electronState.isPackaged = false
-  experimentMocks.flags.clear()
-  experimentMocks.payloads.clear()
   experimentMocks.recordExposure.mockClear()
   opsState.liveValue = {
     config: {
@@ -154,11 +138,9 @@ beforeEach(() => {
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     },
     enrolled: false,
-    promptPrefillExplicit: false,
     source: 'fallback'
   }
   opsState.savedValue = undefined
@@ -175,15 +157,11 @@ afterEach(() => {
 })
 
 describe('templateSearchFlag (desktop_template_search_v1)', () => {
-  it('uses canonical flag keys and safe defaults when disabled without recording unenrolled exposure', async () => {
+  it('uses canonical flag key and safe defaults when disabled without recording unenrolled exposure', async () => {
     expect(TEMPLATE_SEARCH_FLAG_KEY).toBe('desktop_template_search_v1')
-    expect(TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY).toBe(
-      'desktop_template_search_prompt_prefill_v1'
-    )
     expect(DEFAULT_TEMPLATE_SEARCH_MODE).toBe('off')
     expect(DEFAULT_TEMPLATE_SEARCH_POPOVER_LAYOUT).toBe('off')
     expect(DEFAULT_TEMPLATE_SEARCH_BAD_HW_FIT_MODE).toBe('badge')
-    expect(DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED).toBe('visible')
     expect(await isTemplateSearchFlagEnabled()).toBe(false)
     expect(peekTemplateSearchFlagEnabled()).toBe(false)
     expect(peekTemplateSearchEnrolled()).toBe(false)
@@ -194,8 +172,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
     expect(peekTemplateSearchConfig()).toEqual({
       enabled: false,
@@ -203,13 +180,12 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
     expect(experimentMocks.recordExposure).not.toHaveBeenCalled()
   })
 
-  it('parses popoverLayout variants, single JSON payload knobs, standalone promptPrefill fallback, and stale TTL', () => {
+  it('parses popoverLayout variants, exclusive 3-knob JSON payload, emergency mode:off, and stale TTL (D04, D05)', () => {
     expect(parseTemplateSearchFlagValue(true)).toBe(true)
     expect(parseTemplateSearchFlagValue('list_expand')).toBe(true)
     expect(parseTemplateSearchFlagValue('grid_cards')).toBe(true)
@@ -245,12 +221,6 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     expect(parseTemplateSearchBadHwFitModePayload({ bad_hw_fit_mode: 'badge' })).toBe('badge')
     expect(parseTemplateSearchBadHwFitModePayload({ bad_hw_fit_mode: 'invalid' })).toBeNull()
 
-    expect(parseTemplateSearchShowMoreRelatedPayload({ show_more_related: 'collapsed' })).toBe(
-      'collapsed'
-    )
-    expect(parseTemplateSearchShowMoreRelatedPayload({ show_more_related: 'bogus' })).toBe(
-      'visible'
-    )
     expect(parseTemplateSearchMode('LEXICAL')).toBe('lexical')
     expect(parseTemplateSearchModePayload({ mode: 'semantic' })).toBe('semantic')
 
@@ -264,8 +234,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
     expect(parseTemplateSearchConfig(false, undefined)).toEqual({
       enabled: false,
@@ -273,8 +242,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
     expect(parseTemplateSearchConfig(false, { popover_layout: 'grid_cards' })).toEqual({
       enabled: false,
@@ -282,8 +250,35 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
+    })
+    expect(
+      parseTemplateSearchConfig(true, {
+        mode: 'off',
+        popover_layout: 'grid_cards',
+        prompt_prefill: true
+      })
+    ).toEqual({
+      enabled: false,
+      enrolled: true,
+      mode: 'off',
+      popoverLayout: 'off',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge'
+    })
+    expect(
+      parseTemplateSearchConfig('split_preview', {
+        mode: 'off',
+        popover_layout: 'split_preview',
+        bad_hw_fit_mode: 'hide'
+      })
+    ).toEqual({
+      enabled: false,
+      enrolled: true,
+      mode: 'off',
+      popoverLayout: 'off',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'hide'
     })
     expect(parseTemplateSearchConfig('list_expand', undefined)).toEqual({
       enabled: true,
@@ -291,8 +286,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'semantic',
       popoverLayout: 'list_expand',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
     expect(parseTemplateSearchConfig('semantic', undefined)).toEqual({
       enabled: true,
@@ -300,8 +294,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'semantic',
       popoverLayout: 'list_expand',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
     expect(parseTemplateSearchConfig(true, undefined)).toEqual({
       enabled: true,
@@ -309,8 +302,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'semantic',
       popoverLayout: 'list_expand',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
     expect(parseTemplateSearchConfig('grid_cards', undefined)).toEqual({
       enabled: true,
@@ -318,8 +310,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'semantic',
       popoverLayout: 'grid_cards',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
     expect(parseTemplateSearchConfig('split_preview', undefined)).toEqual({
       enabled: true,
@@ -327,8 +318,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'semantic',
       popoverLayout: 'split_preview',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
     expect(parseTemplateSearchConfig('lexical', undefined)).toEqual({
       enabled: true,
@@ -336,15 +326,13 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'lexical',
       popoverLayout: 'list_expand',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
     expect(
       parseTemplateSearchConfig(true, {
         popover_layout: 'split_preview',
         prompt_prefill: true,
-        bad_hw_fit_mode: 'hide',
-        show_more_related: 'hidden'
+        bad_hw_fit_mode: 'hide'
       })
     ).toEqual({
       enabled: true,
@@ -352,8 +340,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'semantic',
       popoverLayout: 'split_preview',
       promptPrefillEnabled: true,
-      badHwFitMode: 'hide',
-      showMoreRelated: 'hidden'
+      badHwFitMode: 'hide'
     })
     expect(parseTemplateSearchConfig(true, { popover_layout: 'off' })).toEqual({
       enabled: false,
@@ -361,77 +348,20 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
-    expect(parseTemplateSearchConfig('list_expand', {}, undefined, true)).toEqual({
+    expect(parseTemplateSearchConfig('grid_cards', { prompt_prefill: 'on' })).toEqual({
       enabled: true,
       enrolled: true,
       mode: 'semantic',
-      popoverLayout: 'list_expand',
-      promptPrefillEnabled: true,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      popoverLayout: 'grid_cards',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge'
     })
   })
 
-  it('keeps explicit payload prompt_prefill:false authoritative over standalone flag and rejects malformed strings (P1-9)', async () => {
-    expect(
-      parseTemplateSearchConfig('grid_cards', { prompt_prefill: false }, undefined, true)
-    ).toEqual({
-      enabled: true,
-      enrolled: true,
-      mode: 'semantic',
-      popoverLayout: 'grid_cards',
-      promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
-    })
-    expect(
-      parseTemplateSearchConfig('grid_cards', { prompt_prefill: 'on' }, undefined, true)
-    ).toEqual({
-      enabled: true,
-      enrolled: true,
-      mode: 'semantic',
-      popoverLayout: 'grid_cards',
-      promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
-    })
-    expect(parseTemplateSearchConfig('grid_cards', {}, undefined, '1')).toEqual({
-      enabled: true,
-      enrolled: true,
-      mode: 'semantic',
-      popoverLayout: 'grid_cards',
-      promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
-    })
-
+  it('freezes one immutable session result and reports true provenance (P1-2)', async () => {
     electronState.isPackaged = true
-    experimentMocks.flags.set(TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY, true)
-    const parsedExplicitFalse = opsState.capturedParse?.(
-      'grid_cards',
-      { popover_layout: 'grid_cards', prompt_prefill: false },
-      Date.now(),
-      'remote'
-    )
-    expect(parsedExplicitFalse?.config.promptPrefillEnabled).toBe(false)
-    expect(parsedExplicitFalse?.promptPrefillExplicit).toBe(true)
-
-    opsState.liveValue = parsedExplicitFalse!
-    await initTemplateSearchFlag({ distinctId: 'user-prefill-false' })
-    const config = await getTemplateSearchConfig()
-    expect(config.promptPrefillEnabled).toBe(false)
-    expect(peekTemplateSearchConfig().promptPrefillEnabled).toBe(false)
-  })
-
-  it('ignores stale experiments cache payloads, freezes one immutable session result, and reports true provenance (P1-2)', async () => {
-    electronState.isPackaged = true
-    experimentMocks.payloads.set(TEMPLATE_SEARCH_FLAG_KEY, {
-      popover_layout: 'grid_cards',
-      prompt_prefill: true
-    })
 
     const parsedFalse = opsState.capturedParse?.(false, null, Date.now(), 'remote')
     expect(parsedFalse).toEqual({
@@ -441,11 +371,9 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
         mode: 'off',
         popoverLayout: 'off',
         promptPrefillEnabled: false,
-        badHwFitMode: 'badge',
-        showMoreRelated: 'visible'
+        badHwFitMode: 'badge'
       },
       enrolled: true,
-      promptPrefillExplicit: true,
       source: 'remote'
     })
 
@@ -462,11 +390,9 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
         mode: 'off',
         popoverLayout: 'off',
         promptPrefillEnabled: false,
-        badHwFitMode: 'badge',
-        showMoreRelated: 'visible'
+        badHwFitMode: 'badge'
       },
       enrolled: false,
-      promptPrefillExplicit: false,
       source: 'fallback'
     })
 
@@ -477,11 +403,9 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
         mode: 'semantic',
         popoverLayout: 'list_expand',
         promptPrefillEnabled: false,
-        badHwFitMode: 'badge',
-        showMoreRelated: 'visible'
+        badHwFitMode: 'badge'
       },
       enrolled: true,
-      promptPrefillExplicit: false,
       source: 'cache'
     }
     await initTemplateSearchFlag({ distinctId: 'user-timeout-cache' })
@@ -502,19 +426,13 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
         mode: 'semantic',
         popoverLayout: 'split_preview',
         promptPrefillEnabled: true,
-        badHwFitMode: 'hide',
-        showMoreRelated: 'hidden'
+        badHwFitMode: 'hide'
       },
       enrolled: true,
-      promptPrefillExplicit: true,
       source: 'remote'
     }
     expect(await getTemplateSearchConfig()).toEqual(first)
     expect(peekTemplateSearchConfig()).toEqual(first)
-
-    experimentMocks.flags.set(TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY, true)
-    expect((await getTemplateSearchConfig()).promptPrefillEnabled).toBe(false)
-    expect(peekTemplateSearchConfig().promptPrefillEnabled).toBe(false)
 
     experimentMocks.recordExposure.mockClear()
     _resetTemplateSearchFlagForTest()
@@ -525,11 +443,9 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
         mode: 'off',
         popoverLayout: 'off',
         promptPrefillEnabled: false,
-        badHwFitMode: 'badge',
-        showMoreRelated: 'visible'
+        badHwFitMode: 'badge'
       },
       enrolled: false,
-      promptPrefillExplicit: false,
       source: 'fallback'
     }
     await initTemplateSearchFlag({ distinctId: 'user-unreachable' })
@@ -538,11 +454,10 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     expect(experimentMocks.recordExposure).not.toHaveBeenCalled()
   })
 
-  it('honors env overrides in unpackaged dev builds only and falls back to standalone prompt prefill flag', async () => {
+  it('honors env overrides in unpackaged dev builds only', async () => {
     process.env[TEMPLATE_SEARCH_POPOVER_LAYOUT_ENV] = 'grid_cards'
     process.env[TEMPLATE_SEARCH_PROMPT_PREFILL_ENV] = 'true'
     process.env[TEMPLATE_SEARCH_BAD_HW_FIT_MODE_ENV] = 'hide'
-    process.env[TEMPLATE_SEARCH_SHOW_MORE_RELATED_ENV] = 'collapsed'
 
     expect(await isTemplateSearchFlagEnabled()).toBe(true)
     expect(peekTemplateSearchFlagEnabled()).toBe(true)
@@ -553,27 +468,23 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'semantic',
       popoverLayout: 'grid_cards',
       promptPrefillEnabled: true,
-      badHwFitMode: 'hide',
-      showMoreRelated: 'collapsed'
+      badHwFitMode: 'hide'
     })
 
     delete process.env[TEMPLATE_SEARCH_POPOVER_LAYOUT_ENV]
     delete process.env[TEMPLATE_SEARCH_PROMPT_PREFILL_ENV]
     process.env[TEMPLATE_SEARCH_MODE_ENV] = 'lexical'
-    experimentMocks.flags.set(TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY, true)
     expect(await isTemplateSearchFlagEnabled()).toBe(false)
     expect(await getTemplateSearchConfig()).toEqual({
       enabled: true,
       enrolled: true,
       mode: 'lexical',
       popoverLayout: 'list_expand',
-      promptPrefillEnabled: true,
-      badHwFitMode: 'hide',
-      showMoreRelated: 'collapsed'
+      promptPrefillEnabled: false,
+      badHwFitMode: 'hide'
     })
 
     electronState.isPackaged = true
-    experimentMocks.flags.clear()
     opsState.liveValue = {
       config: {
         enabled: true,
@@ -581,11 +492,9 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
         mode: 'semantic',
         popoverLayout: 'split_preview',
         promptPrefillEnabled: false,
-        badHwFitMode: 'badge',
-        showMoreRelated: 'hidden'
+        badHwFitMode: 'badge'
       },
       enrolled: true,
-      promptPrefillExplicit: false,
       source: 'remote'
     }
     await initTemplateSearchFlag({ distinctId: 'dev-1' })
@@ -595,8 +504,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       mode: 'semantic',
       popoverLayout: 'split_preview',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'hidden'
+      badHwFitMode: 'badge'
     })
   })
 
@@ -609,11 +517,9 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
         mode: 'off',
         popoverLayout: 'off',
         promptPrefillEnabled: false,
-        badHwFitMode: 'badge',
-        showMoreRelated: 'visible'
+        badHwFitMode: 'badge'
       },
       enrolled: true,
-      promptPrefillExplicit: true,
       source: 'remote'
     }
     await initTemplateSearchFlag({ distinctId: 'user-off' })
@@ -634,11 +540,9 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
         mode: 'lexical',
         popoverLayout: 'list_expand',
         promptPrefillEnabled: false,
-        badHwFitMode: 'badge',
-        showMoreRelated: 'visible'
+        badHwFitMode: 'badge'
       },
       enrolled: true,
-      promptPrefillExplicit: false,
       source: 'cache'
     }
     expect((await getTemplateSearchConfig()).mode).toBe('lexical')
@@ -657,11 +561,9 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
         mode: 'semantic',
         popoverLayout: 'grid_cards',
         promptPrefillEnabled: false,
-        badHwFitMode: 'hide',
-        showMoreRelated: 'visible'
+        badHwFitMode: 'hide'
       },
       enrolled: true,
-      promptPrefillExplicit: false,
       source: 'remote'
     }
     await initTemplateSearchFlag({ distinctId: 'user-grid' })

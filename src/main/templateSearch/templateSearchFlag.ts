@@ -3,20 +3,16 @@ import {
   DEFAULT_TEMPLATE_SEARCH_BAD_HW_FIT_MODE,
   DEFAULT_TEMPLATE_SEARCH_MODE,
   DEFAULT_TEMPLATE_SEARCH_POPOVER_LAYOUT,
-  DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED,
   TEMPLATE_SEARCH_FLAG_KEY,
-  TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY,
   parseTemplateSearchBadHwFitMode,
   parseTemplateSearchMode,
   parseTemplateSearchPopoverLayout,
-  parseTemplateSearchShowMoreRelated,
   type TemplateSearchBadHwFitMode,
   type TemplateSearchConfig,
   type TemplateSearchMode,
-  type TemplateSearchPopoverLayout,
-  type TemplateSearchShowMoreRelated
+  type TemplateSearchPopoverLayout
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
-import { getFlag, recordExposure, type ExperimentExposureSource } from '../lib/experiments'
+import { recordExposure, type ExperimentExposureSource } from '../lib/experiments'
 import { makeOpsFlag } from '../lib/opsFlag'
 import type { FeatureFlagValue } from '../lib/telemetry'
 
@@ -24,9 +20,7 @@ export {
   DEFAULT_TEMPLATE_SEARCH_BAD_HW_FIT_MODE,
   DEFAULT_TEMPLATE_SEARCH_MODE,
   DEFAULT_TEMPLATE_SEARCH_POPOVER_LAYOUT,
-  DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED,
-  TEMPLATE_SEARCH_FLAG_KEY,
-  TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY
+  TEMPLATE_SEARCH_FLAG_KEY
 }
 
 export const TEMPLATE_SEARCH_FORCE_ENV = 'COMFY_DESKTOP_TEMPLATE_SEARCH_FORCE'
@@ -35,8 +29,6 @@ export const LEGACY_TEMPLATE_SEARCH_MODE_ENV = 'COMFY_DESKTOP_TEMPLATE_SEARCH_MO
 export const TEMPLATE_SEARCH_POPOVER_LAYOUT_ENV = 'COMFY_TEMPLATE_SEARCH_POPOVER_LAYOUT'
 export const TEMPLATE_SEARCH_PROMPT_PREFILL_ENV = 'COMFY_TEMPLATE_SEARCH_PROMPT_PREFILL'
 export const TEMPLATE_SEARCH_BAD_HW_FIT_MODE_ENV = 'COMFY_TEMPLATE_SEARCH_BAD_HW_FIT_MODE'
-export const TEMPLATE_SEARCH_SHOW_MORE_RELATED_ENV =
-  'COMFY_DESKTOP_TEMPLATE_SEARCH_SHOW_MORE_RELATED'
 export const TEMPLATE_SEARCH_SAVED_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 const ENABLED_VARIANTS: ReadonlySet<string> = new Set([
@@ -58,21 +50,18 @@ const FALLBACK_CONFIG: TemplateSearchConfig = {
   mode: DEFAULT_TEMPLATE_SEARCH_MODE,
   popoverLayout: DEFAULT_TEMPLATE_SEARCH_POPOVER_LAYOUT,
   promptPrefillEnabled: false,
-  badHwFitMode: DEFAULT_TEMPLATE_SEARCH_BAD_HW_FIT_MODE,
-  showMoreRelated: DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED
+  badHwFitMode: DEFAULT_TEMPLATE_SEARCH_BAD_HW_FIT_MODE
 }
 
 interface ResolvedTemplateSearchFlag {
   config: TemplateSearchConfig
   enrolled: boolean
-  promptPrefillExplicit: boolean
   source: ExperimentExposureSource
 }
 
 const FALLBACK_FLAG: ResolvedTemplateSearchFlag = {
   config: FALLBACK_CONFIG,
   enrolled: false,
-  promptPrefillExplicit: false,
   source: 'fallback'
 }
 
@@ -118,15 +107,6 @@ function payloadRecordOf(payload: unknown): Record<string, unknown> | null {
   return candidate as Record<string, unknown>
 }
 
-function hasPayloadPromptPrefillKey(payload: unknown): boolean {
-  const record = payloadRecordOf(payload)
-  if (!record) return false
-  return (
-    Object.prototype.hasOwnProperty.call(record, 'prompt_prefill') ||
-    Object.prototype.hasOwnProperty.call(record, 'promptPrefill')
-  )
-}
-
 export function parseTemplateSearchPopoverLayoutPayload(
   payload: unknown
 ): TemplateSearchPopoverLayout | null {
@@ -164,18 +144,6 @@ export function parseTemplateSearchBadHwFitModePayload(
   )
 }
 
-export function parseTemplateSearchShowMoreRelatedPayload(
-  payload: unknown
-): TemplateSearchShowMoreRelated {
-  const record = payloadRecordOf(payload)
-  if (!record) return DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED
-  return (
-    parseTemplateSearchShowMoreRelated(record.show_more_related) ??
-    parseTemplateSearchShowMoreRelated(record.showMoreRelated) ??
-    DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED
-  )
-}
-
 export function parseTemplateSearchModePayload(payload: unknown): TemplateSearchMode | null {
   if (typeof payload === 'string') {
     const direct = parseTemplateSearchMode(payload)
@@ -193,8 +161,7 @@ export function parseTemplateSearchModePayload(payload: unknown): TemplateSearch
 export function parseTemplateSearchConfig(
   value: FeatureFlagValue | undefined,
   payload?: unknown,
-  fetchedAt?: number,
-  promptPrefillFlagValue?: FeatureFlagValue | undefined
+  fetchedAt?: number
 ): TemplateSearchConfig | undefined {
   if (savedTooOld(fetchedAt)) return undefined
   const flagEnabled = parseTemplateSearchFlagValue(value, fetchedAt)
@@ -222,7 +189,7 @@ export function parseTemplateSearchConfig(
 
   let mode: TemplateSearchMode
   let popoverLayout: TemplateSearchPopoverLayout
-  if (flagEnabled === false) {
+  if (flagEnabled === false || payloadMode === 'off') {
     mode = 'off'
     popoverLayout = 'off'
   } else if (payloadLayout !== null) {
@@ -243,7 +210,7 @@ export function parseTemplateSearchConfig(
     }
   } else if (payloadMode !== null) {
     mode = payloadMode
-    popoverLayout = mode === 'off' ? 'off' : 'list_expand'
+    popoverLayout = 'list_expand'
   } else if (variantMode !== null) {
     mode = variantMode
     popoverLayout = mode === 'off' ? 'off' : 'list_expand'
@@ -255,11 +222,8 @@ export function parseTemplateSearchConfig(
     popoverLayout = 'off'
   }
 
-  const payloadHasPrefill = hasPayloadPromptPrefillKey(payload)
-  const payloadPrefill = parseTemplateSearchPromptPrefillPayload(payload)
-  const standalonePrefill = promptPrefillFlagValue === true
   const promptPrefillEnabled =
-    mode === 'off' ? false : payloadHasPrefill ? payloadPrefill === true : standalonePrefill
+    mode === 'off' ? false : parseTemplateSearchPromptPrefillPayload(payload) === true
   const badHwFitMode =
     parseTemplateSearchBadHwFitModePayload(payload) ?? DEFAULT_TEMPLATE_SEARCH_BAD_HW_FIT_MODE
 
@@ -269,8 +233,7 @@ export function parseTemplateSearchConfig(
     mode,
     popoverLayout,
     promptPrefillEnabled,
-    badHwFitMode,
-    showMoreRelated: parseTemplateSearchShowMoreRelatedPayload(payload)
+    badHwFitMode
   }
 }
 
@@ -302,11 +265,6 @@ function devBadHwFitModeOverride(): TemplateSearchBadHwFitMode | null {
   return parseTemplateSearchBadHwFitMode(process.env[TEMPLATE_SEARCH_BAD_HW_FIT_MODE_ENV])
 }
 
-function devShowMoreRelatedOverride(): TemplateSearchShowMoreRelated | null {
-  if (app?.isPackaged === true) return null
-  return parseTemplateSearchShowMoreRelated(process.env[TEMPLATE_SEARCH_SHOW_MORE_RELATED_ENV])
-}
-
 function hasAnyDevEnrollmentOverride(): boolean {
   return (
     devPopoverLayoutOverride() !== null ||
@@ -315,32 +273,12 @@ function hasAnyDevEnrollmentOverride(): boolean {
   )
 }
 
-function freezeStandalonePrefill(resolved: ResolvedTemplateSearchFlag): ResolvedTemplateSearchFlag {
-  if (
-    resolved.promptPrefillExplicit ||
-    resolved.config.promptPrefillEnabled ||
-    resolved.config.mode === 'off'
-  ) {
-    return { ...resolved, promptPrefillExplicit: true }
-  }
-  const promptPrefillEnabled = getFlag(TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY) === true
-  return {
-    ...resolved,
-    promptPrefillExplicit: true,
-    config: { ...resolved.config, promptPrefillEnabled }
-  }
-}
-
-function withDevOverrides(
-  base: TemplateSearchConfig,
-  promptPrefillExplicit: boolean
-): TemplateSearchConfig {
+function withDevOverrides(base: TemplateSearchConfig): TemplateSearchConfig {
   const layoutOverride = devPopoverLayoutOverride()
   const modeOverride = devSearchModeOverride()
   const forced = devForceOverride()
   const prefillOverride = devPromptPrefillOverride()
   const badHwOverride = devBadHwFitModeOverride()
-  const showMoreRelated = devShowMoreRelatedOverride()
   const hasEnrollmentOverride = layoutOverride !== null || modeOverride !== null || forced !== null
 
   let mode: TemplateSearchMode = base.mode
@@ -364,26 +302,13 @@ function withDevOverrides(
       mode === 'off' ? 'off' : base.popoverLayout === 'off' ? 'list_expand' : base.popoverLayout
   }
 
-  let promptPrefillEnabled = prefillOverride ?? base.promptPrefillEnabled
-  if (
-    hasEnrollmentOverride &&
-    prefillOverride === null &&
-    !promptPrefillExplicit &&
-    !promptPrefillEnabled &&
-    mode !== 'off' &&
-    getFlag(TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY) === true
-  ) {
-    promptPrefillEnabled = true
-  }
-
   return {
     enabled: mode !== 'off',
     enrolled: hasEnrollmentOverride ? true : base.enrolled,
     mode,
     popoverLayout,
-    promptPrefillEnabled,
-    badHwFitMode: badHwOverride ?? base.badHwFitMode,
-    showMoreRelated: showMoreRelated ?? base.showMoreRelated
+    promptPrefillEnabled: prefillOverride ?? base.promptPrefillEnabled,
+    badHwFitMode: badHwOverride ?? base.badHwFitMode
   }
 }
 
@@ -395,18 +320,12 @@ const flag = makeOpsFlag<ResolvedTemplateSearchFlag>({
   key: TEMPLATE_SEARCH_FLAG_KEY,
   fallback: FALLBACK_FLAG,
   parse: (value, payload, fetchedAt, origin) => {
-    const config = parseTemplateSearchConfig(
-      value,
-      payload,
-      fetchedAt,
-      getFlag(TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY)
-    )
+    const config = parseTemplateSearchConfig(value, payload, fetchedAt)
     if (!config) {
       if (origin === 'remote' && value !== undefined) {
         return {
           config: FALLBACK_CONFIG,
           enrolled: false,
-          promptPrefillExplicit: false,
           source: 'fallback'
         }
       }
@@ -415,7 +334,6 @@ const flag = makeOpsFlag<ResolvedTemplateSearchFlag>({
     return {
       config,
       enrolled: true,
-      promptPrefillExplicit: config.mode === 'off' || hasPayloadPromptPrefillKey(payload),
       source: origin ?? 'remote'
     }
   },
@@ -442,15 +360,14 @@ async function rawTemplateSearchFlag(): Promise<ResolvedTemplateSearchFlag> {
   if (!booted) {
     const saved = flag.saved()
     if (saved !== undefined) {
-      return freezeStandalonePrefill({ ...saved, source: 'cache' })
+      return { ...saved, source: 'cache' }
     }
     const live = await flag.getLive()
     return { ...live, source: live.enrolled ? live.source : 'fallback' }
   }
   sessionPromise ??= flag.getLive().then((resolved) => {
-    const frozen = freezeStandalonePrefill(resolved)
-    sessionResolved = frozen
-    return frozen
+    sessionResolved = resolved
+    return resolved
   })
   return sessionPromise
 }
@@ -469,7 +386,7 @@ export function hasTemplateSearchDecisionPending(): boolean {
 export async function getTemplateSearchConfig(): Promise<TemplateSearchConfig> {
   const hasOverride = hasAnyDevEnrollmentOverride()
   const resolved = await rawTemplateSearchFlag()
-  const config = withDevOverrides(resolved.config, resolved.promptPrefillExplicit)
+  const config = withDevOverrides(resolved.config)
   if (config.enrolled) {
     recordExposure(
       TEMPLATE_SEARCH_FLAG_KEY,
@@ -481,8 +398,7 @@ export async function getTemplateSearchConfig(): Promise<TemplateSearchConfig> {
 }
 
 export function peekTemplateSearchConfig(): TemplateSearchConfig {
-  const resolved = currentPeekResolved()
-  return withDevOverrides(resolved.config, resolved.promptPrefillExplicit)
+  return withDevOverrides(currentPeekResolved().config)
 }
 
 export function peekTemplateSearchEnrolled(): boolean {

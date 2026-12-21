@@ -582,8 +582,7 @@ describe('packaged Home startup', () => {
         mode,
         popoverLayout,
         promptPrefillEnabled: false,
-        badHwFitMode: 'badge' as const,
-        showMoreRelated: 'visible' as const
+        badHwFitMode: 'badge' as const
       }
       vi.spyOn(templateSearchFlag, 'peekTemplateSearchEnrolled').mockReturnValue(true)
       vi.spyOn(templateSearchFlag, 'peekTemplateSearchConfig').mockReturnValue(config)
@@ -611,8 +610,7 @@ describe('packaged Home startup', () => {
       mode: 'off' as const,
       popoverLayout: 'off' as const,
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge' as const,
-      showMoreRelated: 'visible' as const
+      badHwFitMode: 'badge' as const
     }
     vi.spyOn(templateSearchFlag, 'peekTemplateSearchEnrolled').mockReturnValue(true)
     vi.spyOn(templateSearchFlag, 'peekTemplateSearchConfig').mockReturnValue(offConfig)
@@ -637,8 +635,7 @@ describe('packaged Home startup', () => {
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
     vi.spyOn(templateSearchFlag, 'hasTemplateSearchDecisionPending').mockReturnValue(true)
     let resolveConfig!: (config: {
@@ -648,7 +645,6 @@ describe('packaged Home startup', () => {
       popoverLayout: 'off'
       promptPrefillEnabled: boolean
       badHwFitMode: 'badge'
-      showMoreRelated: 'visible'
     }) => void
     const pendingConfig = new Promise<{
       enabled: boolean
@@ -657,7 +653,6 @@ describe('packaged Home startup', () => {
       popoverLayout: 'off'
       promptPrefillEnabled: boolean
       badHwFitMode: 'badge'
-      showMoreRelated: 'visible'
     }>((resolve) => {
       resolveConfig = resolve
     })
@@ -675,8 +670,7 @@ describe('packaged Home startup', () => {
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
     await new Promise((resolve) => setImmediate(resolve))
 
@@ -694,8 +688,7 @@ describe('packaged Home startup', () => {
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
     vi.spyOn(templateSearchFlag, 'hasTemplateSearchDecisionPending').mockReturnValue(true)
     vi.spyOn(templateSearchFlag, 'getTemplateSearchConfig').mockResolvedValue({
@@ -704,8 +697,7 @@ describe('packaged Home startup', () => {
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
-      badHwFitMode: 'badge',
-      showMoreRelated: 'visible'
+      badHwFitMode: 'badge'
     })
 
     hostedWorkspace.attachHostedWorkspace(entry)

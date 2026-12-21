@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_TEMPLATE_SEARCH_BAD_HW_FIT_MODE,
   DEFAULT_TEMPLATE_SEARCH_POPOVER_LAYOUT,
-  DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED,
   TEMPLATE_SEARCH_EVENTS,
   TEMPLATE_SEARCH_FLAG_KEY,
-  TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY,
   buildShownIds,
   isAgentCreateSearchHit,
   isAppSearchHit,
@@ -14,7 +12,6 @@ import {
   parseCatalogHardware,
   parseTemplateSearchBadHwFitMode,
   parseTemplateSearchPopoverLayout,
-  parseTemplateSearchShowMoreRelated,
   shownIdForSearchHit,
   type TemplateSearchAgentCreateHit,
   type TemplateSearchAppHit,
@@ -142,7 +139,7 @@ describe('templateSearch shared host contract', () => {
     ])
   })
 
-  it('parses catalog hardware records with provenance normalization and legacy fallback', () => {
+  it('parses catalog hardware records with provenance normalization and ignores legacy hardware aliases (I1)', () => {
     expect(
       parseCatalogHardware({
         resident_gb: 12,
@@ -161,18 +158,16 @@ describe('templateSearch shared host contract', () => {
       parseCatalogHardware({
         min_total_mem_gb: 24,
         min_vram_gb: 8,
+        rec_vram_gb: 16,
+        min_ram_gb: 32,
         provenance: 'estimated'
       })
     ).toEqual({
-      residentGb: 24,
+      residentGb: null,
       provenance: 'estimated'
     })
 
-    expect(parseCatalogHardware({ min_vram_gb: 6, provenance: 'unrecognized' })).toEqual({
-      residentGb: 6,
-      provenance: 'unknown'
-    })
-
+    expect(parseCatalogHardware({ min_vram_gb: 6 })).toBeNull()
     expect(parseCatalogHardware(null)).toBeNull()
     expect(parseCatalogHardware({})).toBeNull()
   })
@@ -184,10 +179,7 @@ describe('templateSearch shared host contract', () => {
     expect(opensInAWindow('headless')).toBe(false)
   })
 
-  it('validates PostHog popoverLayout, badHwFitMode, and showMoreRelated variants and defaults', () => {
-    expect(TEMPLATE_SEARCH_PROMPT_PREFILL_FLAG_KEY).toBe(
-      'desktop_template_search_prompt_prefill_v1'
-    )
+  it('validates PostHog popoverLayout and badHwFitMode variants and defaults (D04)', () => {
     expect(DEFAULT_TEMPLATE_SEARCH_POPOVER_LAYOUT).toBe('off')
     expect(parseTemplateSearchPopoverLayout('off')).toBe('off')
     expect(parseTemplateSearchPopoverLayout('list_expand')).toBe('list_expand')
@@ -202,12 +194,5 @@ describe('templateSearch shared host contract', () => {
     expect(parseTemplateSearchBadHwFitMode('hide')).toBe('hide')
     expect(parseTemplateSearchBadHwFitMode(' HIDE ')).toBe('hide')
     expect(parseTemplateSearchBadHwFitMode('drop')).toBeNull()
-
-    expect(DEFAULT_TEMPLATE_SEARCH_SHOW_MORE_RELATED).toBe('visible')
-    expect(parseTemplateSearchShowMoreRelated('visible')).toBe('visible')
-    expect(parseTemplateSearchShowMoreRelated('collapsed')).toBe('collapsed')
-    expect(parseTemplateSearchShowMoreRelated('hidden')).toBe('hidden')
-    expect(parseTemplateSearchShowMoreRelated(' HIDDEN ')).toBe('hidden')
-    expect(parseTemplateSearchShowMoreRelated('invalid')).toBeNull()
   })
 })

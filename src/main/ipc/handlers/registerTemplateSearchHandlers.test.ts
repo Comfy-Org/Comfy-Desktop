@@ -144,8 +144,7 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
         mode: 'semantic',
         popoverLayout: 'grid_cards',
         promptPrefillEnabled: false,
-        badHwFitMode: 'hide',
-        showMoreRelated: 'hidden'
+        badHwFitMode: 'hide'
       }),
       process: processMock,
       search: searchMock
@@ -178,8 +177,7 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
       mode: 'semantic',
       popoverLayout: 'grid_cards',
       promptPrefillEnabled: false,
-      badHwFitMode: 'hide',
-      showMoreRelated: 'hidden'
+      badHwFitMode: 'hide'
     })
 
     expect(ipcState.handlers.has('template-search:open')).toBe(false)
