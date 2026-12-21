@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   handlers: new Map<string, Handler>(),
   listeners: new Map<string, Listener>(),
   findFile: vi.fn<FindFile>(async () => null),
+  findResult: vi.fn(async (_file: unknown): Promise<string | null> => null),
   shownFile: null as string | null,
   sendAppOutputAction: vi.fn(),
   shownOutputFile: vi.fn((_panel: unknown, _index: number) => mocks.shownFile),
@@ -45,12 +46,14 @@ vi.mock('../../installations', () => ({ get: async (id: string) => ({ id }) }))
 vi.mock('../outputFolders', () => ({
   comfyOutputPath: (_build: unknown, file: unknown, bytes: Uint8Array) =>
     mocks.findFile(file, bytes),
+  comfyResultPath: (_build: unknown, file: unknown) => mocks.findResult(file),
   revealOutputFile: mocks.revealOutputFile
 }))
 
 import {
   APPS_OUTPUT_ACTION_CHANNEL,
   APPS_OUTPUTS_SHOW_CHANNEL,
+  APPS_OUTPUTS_SHOW_IN_FOLDER_CHANNEL,
   registerAppsOutputsHandlers
 } from './registerAppsOutputsHandlers'
 
@@ -75,6 +78,7 @@ beforeEach(() => {
   mocks.listeners.clear()
   mocks.shownFile = null
   mocks.findFile.mockResolvedValue(null)
+  mocks.findResult.mockResolvedValue(null)
   mocks.isAppsPage = true
   mocks.pageAdmitted = true
   mocks.page = { appId: 'remove-background', document: 1 }
@@ -183,6 +187,67 @@ describe('showOutput from the hosted Apps page', () => {
     expect(await showOutput()).toBe(false)
 
     expect(mocks.showAppOutputs).not.toHaveBeenCalled()
+  })
+})
+
+describe('showFileInFolder from the hosted Apps page', () => {
+  const FILE = { filename: 'cutout_00001_.png', subfolder: 'apps', type: 'output', size: 12 }
+
+  function showInFolder(file: unknown = FILE): Promise<boolean> {
+    const handler = mocks.handlers.get(APPS_OUTPUTS_SHOW_IN_FOLDER_CHANNEL)
+    if (!handler) throw new Error('No handler for showFileInFolder')
+    return handler(EVENT, file)
+  }
+
+  it('answers on the channel the Apps preload invokes', () => {
+    expect(APPS_OUTPUTS_SHOW_IN_FOLDER_CHANNEL).toBe('apps-outputs:show-in-folder')
+  })
+
+  it('shows the file it found in its folder', async () => {
+    mocks.findResult.mockResolvedValue('/outputs/apps/cutout_00001_.png')
+
+    expect(await showInFolder()).toBe(true)
+
+    expect(mocks.findResult).toHaveBeenCalledExactlyOnceWith({
+      filename: 'cutout_00001_.png',
+      subfolder: 'apps',
+      size: 12
+    })
+    expect(mocks.revealOutputFile).toHaveBeenCalledExactlyOnceWith(
+      '/outputs/apps/cutout_00001_.png'
+    )
+  })
+
+  it('says so and shows nothing when the file is gone or Desktop cannot look for it', async () => {
+    expect(await showInFolder()).toBe(false)
+    mocks.findResult.mockRejectedValueOnce(new Error('no disk'))
+    expect(await showInFolder()).toBe(false)
+
+    expect(mocks.revealOutputFile).not.toHaveBeenCalled()
+  })
+
+  it('looks for nothing without a size or for a file outside the output folder type', async () => {
+    expect(await showInFolder({ ...FILE, size: undefined })).toBe(false)
+    expect(await showInFolder({ ...FILE, type: 'temp' })).toBe(false)
+    expect(await showInFolder('/etc/hosts')).toBe(false)
+
+    expect(mocks.findResult).not.toHaveBeenCalled()
+  })
+
+  it('refuses a sender that is not the hosted Apps page, a page it does not admit, or no loaded app', async () => {
+    mocks.findResult.mockResolvedValue('/outputs/apps/cutout_00001_.png')
+    mocks.isAppsPage = false
+    expect(await showInFolder()).toBe(false)
+
+    mocks.isAppsPage = true
+    mocks.pageAdmitted = false
+    expect(await showInFolder()).toBe(false)
+
+    mocks.pageAdmitted = true
+    mocks.page = null
+    expect(await showInFolder()).toBe(false)
+
+    expect(mocks.revealOutputFile).not.toHaveBeenCalled()
   })
 })
 
