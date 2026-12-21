@@ -23,6 +23,7 @@ vi.mock('node:timers/promises', () => ({
   setTimeout: (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 }))
 
+import { net } from 'electron'
 import path from 'path'
 import type { CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { CLOUD_CONFIG } from '../cloud/config'
@@ -44,6 +45,7 @@ import {
   parseLocalTemplatesOverlay,
   readCloudTemplatesOverlay,
   readLocalTemplatesOverlay,
+  resetCatalogOverlayCooldowns,
   savedCatalogWorkflows,
   warmCatalogWorkflows
 } from './workflows'
@@ -2583,5 +2585,53 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
     expect(restoredCloud?.byName.has('video_wan_offline_cloud_1')).toBe(true)
     expect(listedWorkflow('wf-offline-local-1')?.templateName).toBe('video_wan_offline_1')
     expect(listedWorkflow('wf-offline-cloud-1')?.templateName).toBe('video_wan_offline_cloud_1')
+  })
+
+  it('clears 30s overlay failure cooldown via resetCatalogOverlayCooldowns and force refresh when network returns (QA-OF1)', async () => {
+    let online = false
+    const overlayFetch = vi.mocked(net.fetch)
+    overlayFetch.mockImplementation(async () => {
+      if (!online) throw new Error('net::ERR_CONNECTION_REFUSED')
+      return new Response(
+        JSON.stringify({
+          categories: [
+            {
+              title: 'Image',
+              type: 'image',
+              templates: [
+                {
+                  uid: 'wf-upscale-photo-1',
+                  name: 'upscale_photo_esrgan',
+                  title: 'Upscale Photo ESRGAN',
+                  openSource: true,
+                  workflowUrl: '/api/v1/catalog/media/upscale-1/v1'
+                }
+              ]
+            }
+          ]
+        }),
+        {
+          status: 200,
+          headers: { etag: '"up-1"', 'x-catalog-snapshot': 'snap-of1' }
+        }
+      )
+    })
+
+    expect(await readLocalTemplatesOverlay({ now: 10_000 })).toBeNull()
+    expect(await readCloudTemplatesOverlay({ now: 10_000 })).toBeNull()
+    const callsAfterOffline = overlayFetch.mock.calls.length
+    expect(callsAfterOffline).toBe(2)
+
+    online = true
+    expect(await readLocalTemplatesOverlay({ now: 15_000 })).toBeNull()
+    expect(await readCloudTemplatesOverlay({ now: 15_000 })).toBeNull()
+    expect(overlayFetch.mock.calls.length).toBe(callsAfterOffline)
+
+    resetCatalogOverlayCooldowns()
+    const recoveredLocal = await readLocalTemplatesOverlay({ now: 16_000 })
+    const recoveredCloud = await readCloudTemplatesOverlay({ now: 16_000 })
+    expect(recoveredLocal?.byName.has('upscale_photo_esrgan')).toBe(true)
+    expect(recoveredCloud?.byName.has('upscale_photo_esrgan')).toBe(true)
+    expect(listedWorkflow('wf-upscale-photo-1')?.templateName).toBe('upscale_photo_esrgan')
   })
 })

@@ -12,13 +12,14 @@ import type {
   TemplateSearchShowMoreRelated,
   TemplateSearchSurface
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
-import { listSearchableApps } from '../apps/appsCatalog'
+import { listSearchableApps, resetSearchableAppsCooldown } from '../apps/appsCatalog'
 import {
   currentCatalogSnapshotId,
   listCatalogWorkflows,
   mergeSearchableCatalogWorkflows,
   readCloudTemplatesOverlay,
   readLocalTemplatesOverlay,
+  resetCatalogOverlayCooldowns,
   savedCatalogWorkflows
 } from '../catalog/workflows'
 import { list as listInstallations, type InstallationRecord } from '../installations'
@@ -42,11 +43,14 @@ import { getTemplateSearchConfig } from './templateSearchFlag'
 const TEMPLATES_TTL_MS = 60_000
 
 export interface DesktopSearchCatalogSource {
-  loadWorkflows: (locale: string) => Promise<{
+  loadWorkflows: (
+    locale: string,
+    options?: { force?: boolean }
+  ) => Promise<{
     workflows: CatalogWorkflow[]
     snapshotId: string | null
   }>
-  loadApps: () => Promise<AppCard[]>
+  loadApps: (options?: { force?: boolean }) => Promise<AppCard[]>
   loadHostEnv: () => Promise<SearchHostEnvironment>
   getLocale: () => string
 }
@@ -127,12 +131,15 @@ function fallbackReasonOf(availability: TemplateSearchAvailability): TemplateSea
 }
 
 async function defaultLoadWorkflows(
-  locale: string
+  locale: string,
+  options?: { force?: boolean }
 ): Promise<{ workflows: CatalogWorkflow[]; snapshotId: string | null }> {
+  if (options?.force) resetCatalogOverlayCooldowns()
+  const overlayOpts = options?.force ? { force: true } : undefined
   const [baseWorkflows, localOverlay, cloudOverlay] = await Promise.all([
     listCatalogWorkflows(locale).catch(async () => (await savedCatalogWorkflows(locale)) ?? []),
-    readLocalTemplatesOverlay().catch(() => null),
-    readCloudTemplatesOverlay().catch(() => null)
+    readLocalTemplatesOverlay(overlayOpts).catch(() => null),
+    readCloudTemplatesOverlay(overlayOpts).catch(() => null)
   ])
   return {
     workflows: mergeSearchableCatalogWorkflows(baseWorkflows, localOverlay, cloudOverlay),
@@ -172,7 +179,9 @@ export function createDesktopSearch({
 }: DesktopSearchOptions) {
   const templates = new Map<string, { at: number; value: Promise<BuildTemplates | null> }>()
   const loadWorkflows = catalog?.loadWorkflows ?? defaultLoadWorkflows
-  const loadApps = catalog?.loadApps ?? (() => listSearchableApps().catch(() => []))
+  const loadApps =
+    catalog?.loadApps ??
+    ((options?: { force?: boolean }) => listSearchableApps(options).catch(() => []))
   const loadHostEnv = catalog?.loadHostEnv ?? readSearchHostEnvironment
   const currentLocale = catalog?.getLocale ?? getLocale
 
@@ -365,14 +374,7 @@ export function createDesktopSearch({
       }
     }
 
-    const ctx = buildResolutionContext(
-      workflowPayload.workflows,
-      apps,
-      hostEnv,
-      buildTemplates,
-      sidecarOutcome.snapshotId ?? workflowPayload.snapshotId
-    )
-    const parsed = parseSearchReply(sidecarOutcome.body, ctx, {
+    const replyOptions = {
       query,
       surface: opts.surface,
       filterMode: opts.filterMode,
@@ -383,11 +385,48 @@ export function createDesktopSearch({
       hideBadHwFit,
       showMoreRelated,
       availability: {
-        kind: 'ready',
+        kind: 'ready' as const,
         snapshotId: sidecarOutcome.snapshotId ?? workflowPayload.snapshotId,
         modelVersion: sidecarOutcome.bundleVersion
       }
-    })
+    }
+    const ctx = buildResolutionContext(
+      workflowPayload.workflows,
+      apps,
+      hostEnv,
+      buildTemplates,
+      sidecarOutcome.snapshotId ?? workflowPayload.snapshotId
+    )
+    let parsed = parseSearchReply(sidecarOutcome.body, ctx, replyOptions)
+    let effectiveWorkflows = workflowPayload.workflows
+    let effectiveApps = apps
+    let effectiveSnapshotId = workflowPayload.snapshotId
+    if (!parsed) {
+      resetCatalogOverlayCooldowns()
+      resetSearchableAppsCooldown()
+      const [refreshedWorkflows, refreshedApps] = await Promise.all([
+        loadWorkflows(locale, { force: true }).catch(() => workflowPayload),
+        loadApps({ force: true }).catch(() => apps)
+      ])
+      effectiveWorkflows = refreshedWorkflows.workflows
+      effectiveApps = refreshedApps
+      effectiveSnapshotId = refreshedWorkflows.snapshotId
+      const refreshedCtx = buildResolutionContext(
+        effectiveWorkflows,
+        effectiveApps,
+        hostEnv,
+        buildTemplates,
+        sidecarOutcome.snapshotId ?? effectiveSnapshotId
+      )
+      parsed = parseSearchReply(sidecarOutcome.body, refreshedCtx, {
+        ...replyOptions,
+        availability: {
+          kind: 'ready',
+          snapshotId: sidecarOutcome.snapshotId ?? effectiveSnapshotId,
+          modelVersion: sidecarOutcome.bundleVersion
+        }
+      })
+    }
     if (!parsed) {
       if (opts.browseDefault) {
         return {
@@ -397,12 +436,12 @@ export function createDesktopSearch({
       }
       const fallbackResult = runLexicalFallbackSearch({
         query,
-        workflows: workflowPayload.workflows,
-        apps,
+        workflows: effectiveWorkflows,
+        apps: effectiveApps,
         hostEnv,
         buildTemplates,
         comfyuiVersion,
-        cccSnapshotId: workflowPayload.snapshotId,
+        cccSnapshotId: effectiveSnapshotId,
         filterMode: opts.filterMode,
         surface: opts.surface,
         partnersShown: opts.partnersShown,

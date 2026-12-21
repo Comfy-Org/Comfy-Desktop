@@ -7,7 +7,13 @@ import https from 'https'
 import path from 'path'
 import { occupiesInstall } from '@comfyorg/desktop-host-contract/src/shared/occupiesInstall'
 import type { TemplateSearchAvailability } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { listSearchableApps, resetSearchableAppsCooldown } from '../apps/appsCatalog'
 import { currentCatalogUrl, isDevCatalogUrlOverrideActive } from '../catalog/catalogConfig'
+import {
+  readCloudTemplatesOverlay,
+  readLocalTemplatesOverlay,
+  resetCatalogOverlayCooldowns
+} from '../catalog/workflows'
 import { list as listInstallations, type InstallationRecord } from '../installations'
 import { getBundledScriptPath } from '../lib/bundledScript'
 import { _getActiveOperations } from '../lib/ipc/sessionActions'
@@ -641,6 +647,7 @@ export interface SearchProcessOptions {
   cacheRoot?: string
   venvRoot?: string
   isOnline?: () => boolean
+  refreshCatalog?: () => Promise<void>
 }
 
 export function createSearchProcess({
@@ -660,10 +667,24 @@ export function createSearchProcess({
   storeRoot = path.join(cacheDir(), 'template-search'),
   cacheRoot = path.join(cacheDir(), 'template-search-cache'),
   venvRoot = path.join(cacheDir(), SEARCH_VENV_DIRNAME),
-  isOnline = () => (Boolean(app) && typeof net?.isOnline === 'function' ? net.isOnline() : true)
+  isOnline = () => (Boolean(app) && typeof net?.isOnline === 'function' ? net.isOnline() : true),
+  refreshCatalog
 }: SearchProcessOptions) {
   const helpers = new Map<string, Set<ChildProcess>>()
   const cancelled = new WeakSet<ChildProcess>()
+
+  const warmCatalogOnRetry =
+    refreshCatalog ??
+    (async (): Promise<void> => {
+      resetCatalogOverlayCooldowns()
+      resetSearchableAppsCooldown()
+      if (!isOnline()) return
+      await Promise.all([
+        readLocalTemplatesOverlay({ force: true }).catch(() => null),
+        readCloudTemplatesOverlay({ force: true }).catch(() => null),
+        listSearchableApps({ force: true }).catch(() => [])
+      ])
+    })
 
   const resolveSearchVenv: () => Promise<string | null> =
     ensureVenv ??
@@ -802,10 +823,12 @@ export function createSearchProcess({
       return { kind: 'off' }
     }
     const venvTask = resolveSearchVenv().catch(() => null)
+    const catalogTask = warmCatalogOnRetry().catch(() => {})
     await store.download()
     if ((await store.newest()) === null && (await venvTask) !== null) {
       await store.download({ quietly: true, trigger: 'build_ready' })
     }
+    await catalogTask
     return service.availability()
   }
 
@@ -817,7 +840,12 @@ export function createSearchProcess({
     if ((await store.newest()) === null && (await venvTask) !== null) {
       await store.download({ quietly: true, trigger })
     }
-    return (await store.newest()) !== null
+    const ready = (await store.newest()) !== null
+    if (ready) {
+      resetCatalogOverlayCooldowns()
+      resetSearchableAppsCooldown()
+    }
+    return ready
   }
 
   async function prepare(): Promise<TemplateSearchAvailability> {

@@ -487,4 +487,75 @@ describe('streamTransferToTemp via Electron net.request', () => {
       await proc.stopAll()
     }
   })
+
+  it('clears cooldowns and refreshes catalog overlays/apps during explicit download() retry (QA-OF1)', async () => {
+    const { createSearchProcess } = await import('./searchProcess')
+    const blobBytes = Buffer.from('retry-refresh-blob')
+    const blobSha = crypto.createHash('sha256').update(blobBytes).digest('hex')
+    const manifestBody = JSON.stringify({
+      snapshot_id: 'snap-of1-retry',
+      model_version: 'v1',
+      files: ['weights.bin', 'tokenizer.model', 'search_bank.npz'].map((filePath) => ({
+        path: filePath,
+        url: `https://catalog-assets.comfy.org/search/${filePath}`,
+        mirror_url: null,
+        sha256: blobSha,
+        bytes: blobBytes.byteLength
+      }))
+    })
+
+    const fakePyz = path.join(tempRoot, 'of1-sidecar.pyz')
+    await fs.promises.writeFile(fakePyz, 'sidecar')
+
+    let catalogRefreshed = false
+    const refreshCatalog = vi.fn(async () => {
+      catalogRefreshed = true
+    })
+    const spawnHelper = vi.fn(() => {
+      const child = new EventEmitter() as EventEmitter & {
+        stdout: EventEmitter
+        stderr: EventEmitter
+        kill: ReturnType<typeof vi.fn>
+      }
+      child.stdout = new EventEmitter()
+      child.stderr = new EventEmitter()
+      child.kill = vi.fn()
+      queueMicrotask(() => child.emit('close', 0))
+      return child as never
+    })
+
+    const proc = createSearchProcess({
+      isLocalInstallation: () => false,
+      terminalEnvOf: () => null,
+      broadcast: () => {},
+      isFlagEnabled: async () => true,
+      resolvePyz: () => fakePyz,
+      catalogBaseUrl: () => 'https://cloud.comfy.org',
+      fetchManifest: async () => ({
+        kind: 'ok',
+        body: manifestBody,
+        etag: '"of1-1"',
+        snapshotId: 'snap-of1-retry'
+      }),
+      transferFile: async (file) => {
+        await fs.promises.mkdir(path.dirname(file.tempPath), { recursive: true })
+        await fs.promises.writeFile(file.tempPath, blobBytes)
+        return { ok: true }
+      },
+      spawnHelper,
+      extraPythons: () => [{ installationId: 'inst-of1', python: '/fake/python' }],
+      refreshCatalog,
+      storeRoot: path.join(tempRoot, 'of1-store'),
+      cacheRoot: path.join(tempRoot, 'of1-cache'),
+      isOnline: () => true
+    })
+
+    try {
+      await proc.download()
+      expect(refreshCatalog).toHaveBeenCalledOnce()
+      expect(catalogRefreshed).toBe(true)
+    } finally {
+      await proc.stopAll()
+    }
+  })
 })

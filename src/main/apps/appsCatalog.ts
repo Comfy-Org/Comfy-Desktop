@@ -261,6 +261,10 @@ const SEARCHABLE_APPS_RETRY_COOLDOWN_MS = 30_000
 
 let searchableAppsFailed: { listUrl: string; at: number } | null = null
 
+export function resetSearchableAppsCooldown(): void {
+  searchableAppsFailed = null
+}
+
 interface CatalogAppMetadata {
   resourceUid: string | null
   workflowUid: string | null
@@ -348,20 +352,23 @@ async function readCatalogAppsMetadata(): Promise<ReadonlyMap<string, CatalogApp
   }
 }
 
-export async function listSearchableApps(): Promise<AppCard[]> {
+export async function listSearchableApps(options?: { force?: boolean }): Promise<AppCard[]> {
   const location = currentAppsLocation()
   const listUrl = appsListUrl(location)
+  if (options?.force) searchableAppsFailed = null
   let baseCards: AppCard[]
-  if (cache && cache.listUrl === listUrl && cache.apps.length > 0) {
+  if (!options?.force && cache && cache.listUrl === listUrl && cache.apps.length > 0) {
     baseCards = cache.apps.map((item) => item.card)
   } else {
-    const saved = await savedAppsFor(listUrl, location).catch(() => null)
+    const saved = options?.force ? null : await savedAppsFor(listUrl, location).catch(() => null)
     if (saved && saved.length > 0) {
       baseCards = saved.map((item) => item.card)
       if (net.isOnline()) void listApps().catch(() => {})
     } else if (!net.isOnline()) {
-      baseCards = []
+      const offlineSaved = await savedAppsFor(listUrl, location).catch(() => null)
+      baseCards = offlineSaved ? offlineSaved.map((item) => item.card) : []
     } else if (
+      !options?.force &&
       searchableAppsFailed &&
       searchableAppsFailed.listUrl === listUrl &&
       Date.now() - searchableAppsFailed.at < SEARCHABLE_APPS_RETRY_COOLDOWN_MS
@@ -381,7 +388,8 @@ export async function listSearchableApps(): Promise<AppCard[]> {
         baseCards = apps.map((item) => item.card)
       } catch {
         searchableAppsFailed = { listUrl, at: Date.now() }
-        baseCards = []
+        const fallbackSaved = await savedAppsFor(listUrl, location).catch(() => null)
+        baseCards = fallbackSaved ? fallbackSaved.map((item) => item.card) : []
       }
     }
   }

@@ -2333,4 +2333,80 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
       fs.rmSync(tempRoot, { recursive: true, force: true })
     }
   })
+
+  it('force-refreshes overlays when sidecar returns hits absent from stale starter-only catalog after coming back online (QA-OF1)', async () => {
+    const starterWf = makeWorkflow({
+      id: 'wf-starter-only',
+      templateName: 'starter_basic_t2i',
+      title: 'Starter Basic Image',
+      models: ['SDXL']
+    })
+    const overlayUpscaleWf = makeWorkflow({
+      id: 'wf-overlay-upscale',
+      templateName: 'image_upscale_photo_esrgan',
+      title: 'Upscale Photo ESRGAN',
+      models: ['ESRGAN']
+    })
+
+    const loadWorkflows = vi.fn(async (_locale: string, options?: { force?: boolean }) => ({
+      workflows: options?.force ? [starterWf, overlayUpscaleWf] : [starterWf],
+      snapshotId: options?.force ? 'snap-of1-full' : null
+    }))
+    const loadApps = vi.fn(async () => [])
+
+    const desktopSearch = createDesktopSearch({
+      process: {
+        search: vi.fn(async () => ({
+          kind: 'answer' as const,
+          coldStart: false,
+          roundTripMs: 11,
+          partnerSwitch: true,
+          snapshotId: 'snap-of1-full',
+          bundleVersion: '0.1.0-snap-of1-12345678',
+          body: {
+            protocol: 2,
+            answer: 'templates',
+            data: { version: '0.1.0', catalog: 'snap-of1-full' },
+            results: [
+              {
+                id: 'image_upscale_photo_esrgan',
+                resource_uid: overlayUpscaleWf.id,
+                template_name: 'image_upscale_photo_esrgan',
+                open_source: true,
+                fit: 0.94,
+                hardware_provenance: 'measured',
+                hardware_badge: 'ok',
+                resident_gb: 4,
+                speed_tier: 'fast'
+              }
+            ]
+          }
+        })),
+        availability: async () => ({ kind: 'ready' })
+      },
+      isLocalInstallation: () => true,
+      terminalEnvOf: () => null,
+      isFlagEnabled: async () => true,
+      getSearchMode: async () => 'semantic',
+      getBadHwFitMode: async () => 'badge',
+      partnersOn: () => true,
+      catalog: {
+        getLocale: () => 'en',
+        loadWorkflows,
+        loadApps,
+        loadHostEnv: async () => SIGNED_OUT_8GB_ENV
+      }
+    })
+
+    const res = await desktopSearch.search('upscale photo')
+    expect(loadWorkflows).toHaveBeenCalledTimes(2)
+    expect(loadWorkflows).toHaveBeenNthCalledWith(2, 'en', { force: true })
+    expect(loadApps).toHaveBeenCalledWith({ force: true })
+    expect(res.kind).toBe('result')
+    if (res.kind === 'result') {
+      expect(res.result.searchEngine).toBe('semantic_v1')
+      expect(res.result.degradedReason).toBeNull()
+      expect(res.result.results.map((r) => r.id)).toEqual(['image_upscale_photo_esrgan'])
+    }
+  })
 })

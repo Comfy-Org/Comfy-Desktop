@@ -1388,6 +1388,11 @@ const OVERLAY_RETRY_COOLDOWN_MS = 30_000
 let localOverlayFailed: { issuer: string; at: number } | null = null
 let cloudOverlayFailed: { issuer: string; at: number } | null = null
 
+export function resetCatalogOverlayCooldowns(): void {
+  localOverlayFailed = null
+  cloudOverlayFailed = null
+}
+
 function savedOverlayPath(fileName: string): string {
   return path.join(cacheDir(), fileName)
 }
