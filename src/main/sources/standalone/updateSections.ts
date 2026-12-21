@@ -30,6 +30,7 @@ import {
   isDevVersion
 } from './torchStackTypes'
 import { getCachedTorchStacks } from './torchStackCatalog'
+import { torchSeriesBase } from './torchSeriesLabel'
 import type { TorchStackEntry } from './torchStackCatalog'
 import { torchSeriesInfo, nvidiaDriverMismatch } from './torchIndexManifest'
 import type { InstallationRecord } from '../../installations'
@@ -158,18 +159,6 @@ function compareStackDisplay(a: TorchStackEntry, b: TorchStackEntry): number {
   return b.date.localeCompare(a.date)
 }
 
-function torchSeriesBase(torch: string | null | undefined): { id: string; label: string } {
-  const tag = torchLocalTag(torch)
-  const cu = /^cu(\d{2,})$/.exec(tag)?.[1]
-  if (cu) return { id: tag, label: `CUDA ${cu.slice(0, -1)}.${cu.slice(-1)} (${tag})` }
-  const rocm = /^rocm([\d.]+)$/.exec(tag)?.[1]
-  if (rocm) return { id: tag, label: `ROCm ${rocm}` }
-  if (tag === 'xpu') return { id: 'xpu', label: 'Intel XPU' }
-  if (tag === 'cpu') return { id: 'cpu', label: 'CPU' }
-  if (tag === '') return { id: 'default', label: t('standalone.pytorchSeriesDefault') }
-  return { id: tag, label: tag }
-}
-
 function buildPytorchSection(
   installation: InstallationRecord,
   installed: boolean
@@ -265,11 +254,8 @@ function buildPytorchSection(
             data: { stackId: s.stackId },
             confirm: {
               title: t('standalone.pytorchConfirmTitle'),
-              message:
-                confirmMessage +
-                capNotice +
-                driverNotice +
-                `\n\n${t('standalone.updateSnapshotUndoHint')}`
+              message: confirmMessage + capNotice + driverNotice,
+              note: t('standalone.updateSnapshotUndoHint')
             }
           },
           {
@@ -341,7 +327,11 @@ export function getDetailSections(installation: InstallationRecord): Record<stri
   const installed = installation.status === 'installed'
 
   const infoFields: Record<string, unknown>[] = [
-    { label: t('common.installMethod'), value: installation.sourceLabel as string },
+    {
+      key: 'install-method',
+      label: t('common.installMethod'),
+      value: installation.sourceLabel as string
+    },
     {
       key: 'comfyui-version',
       label: t('standalone.currentVersion'),
@@ -434,11 +424,12 @@ export function getDetailSections(installation: InstallationRecord): Record<stri
         card.value === 'stable' && cv
           ? isStableDowngrade(cv, channelInfo.baseTag || channelInfo.latestTag)
           : false
+      const isPlainUpdate = !isSwitching && !isDowngrade && card.value !== 'latest'
       const msgKey = isDowngrade
         ? 'standalone.updateConfirmMessageDowngrade'
         : card.value === 'latest'
           ? 'standalone.updateConfirmMessageLatest'
-          : 'standalone.updateConfirmMessage'
+          : 'standalone.updateConfirmVersionChange'
       const notes = truncateNotes(channelInfo.releaseNotes || '', 2000)
       const notesDetails = notes
         ? [{ label: t('standalone.releaseNotesLabel'), items: [notes] }]
@@ -454,7 +445,6 @@ export function getDetailSections(installation: InstallationRecord): Record<stri
       const baseConfirmMessage = isSwitching
         ? t('channelCards.movingTo', { channel: `**${card.label}**` })
         : t(msgKey, { installed: boldInstalled, latest: boldLatest })
-      const confirmMessage = `${baseConfirmMessage}\n\n${t('standalone.updateSnapshotUndoHint')}`
       actions.push({
         id: 'update-comfyui',
         label: t('standalone.updateNow'),
@@ -462,6 +452,7 @@ export function getDetailSections(installation: InstallationRecord): Record<stri
         enabled: installed,
         tooltip: t('tooltips.updateNow'),
         showProgress: true,
+        cancellable: true,
         progressTitle: isSwitching
           ? t('channelCards.switchingToTitle', { channel: card.label })
           : isDowngrade
@@ -472,8 +463,11 @@ export function getDetailSections(installation: InstallationRecord): Record<stri
           isDowngrade
         },
         confirm: {
-          title: t('standalone.updateConfirmTitle'),
-          message: confirmMessage,
+          title: isPlainUpdate
+            ? t('standalone.updateConfirmTitleTo', { version: latestDisplay })
+            : t('standalone.updateConfirmTitle'),
+          message: baseConfirmMessage,
+          note: t('standalone.updateSnapshotUndoHint'),
           messageDetails: notesDetails
         }
       })

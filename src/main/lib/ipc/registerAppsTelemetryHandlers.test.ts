@@ -9,7 +9,7 @@ interface LoadedPage {
 const mocks = vi.hoisted(() => ({
   listeners: new Map<string, Listener>(),
   isAppsPage: true,
-  appsEnabled: true,
+  pageAdmitted: true,
   page: { appId: 'remove-background', document: 1 } as LoadedPage | null,
   whileAuthorizing: () => {},
   capture: vi.fn<(event: string, properties: unknown) => boolean>(() => true),
@@ -25,13 +25,13 @@ vi.mock('electron', () => ({
     on: (channel: string, listener: Listener) => mocks.listeners.set(channel, listener)
   }
 }))
-vi.mock('../../apps/appsConfig', () => ({
-  areAppsEnabled: async () => {
+vi.mock('../../apps/appsPages', () => ({
+  appsPageAdmits: async () => {
     mocks.whileAuthorizing()
-    return mocks.appsEnabled
-  }
+    return mocks.pageAdmitted
+  },
+  isAppsPageSender: () => mocks.isAppsPage
 }))
-vi.mock('../../apps/appsPages', () => ({ isAppsPageSender: () => mocks.isAppsPage }))
 vi.mock('../../apps/appPageView', () => ({ loadedAppPage: () => mocks.page }))
 vi.mock('../telemetry', () => ({
   capture: mocks.capture,
@@ -41,6 +41,7 @@ vi.mock('../telemetry', () => ({
 import {
   PAGE_EVENTS_PER_MINUTE,
   PAGE_EVENTS_PER_SESSION,
+  PAGE_RUN_FINISHED_PER_MINUTE,
   _resetPageEventLimitsForTest,
   trackAppPageEvent
 } from '../../apps/appPageEvents'
@@ -57,7 +58,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.listeners.clear()
   mocks.isAppsPage = true
-  mocks.appsEnabled = true
+  mocks.pageAdmitted = true
   mocks.page = { appId: 'remove-background', document: 1 }
   mocks.whileAuthorizing = () => {}
   _resetPageEventLimitsForTest()
@@ -74,9 +75,10 @@ describe('usage events from the hosted Apps page', () => {
     listener?.(EVENT, RUN)
 
     await vi.waitFor(() =>
-      expect(mocks.capture).toHaveBeenCalledWith('comfy.desktop.apps.run_started', {
+      expect(mocks.capture).toHaveBeenCalledWith('comfy.platform.apps.run_started', {
         where: 'cloud',
-        app_id: 'remove-background'
+        app_id: 'remove-background',
+        telemetry_origin: 'app_page'
       })
     )
   })
@@ -91,10 +93,19 @@ describe('usage events from the hosted Apps page', () => {
     ).toBe(true)
 
     expect(mocks.capture.mock.calls).toEqual([
-      ['comfy.desktop.apps.click', { target: 'run', app_id: 'remove-background' }],
       [
-        'comfy.desktop.apps.example_used',
-        { example: 'dance-1', first: true, index: 2, app_id: 'remove-background' }
+        'comfy.platform.apps.click',
+        { target: 'run', app_id: 'remove-background', telemetry_origin: 'app_page' }
+      ],
+      [
+        'comfy.platform.apps.example_used',
+        {
+          example: 'dance-1',
+          first: true,
+          index: 2,
+          app_id: 'remove-background',
+          telemetry_origin: 'app_page'
+        }
       ]
     ])
   })
@@ -107,15 +118,16 @@ describe('usage events from the hosted Apps page', () => {
       props: { app: 'remove-background', app_id: 'remove-background', target: 'run' }
     })
 
-    expect(mocks.capture).toHaveBeenCalledWith('comfy.desktop.apps.click', {
+    expect(mocks.capture).toHaveBeenCalledWith('comfy.platform.apps.click', {
       target: 'run',
-      app_id: 'upscale'
+      app_id: 'upscale',
+      telemetry_origin: 'app_page'
     })
   })
 
   it.each([
     ['a sender that is not the hosted Apps page', { isAppsPage: false }],
-    ['the Apps page while Apps is switched off', { appsEnabled: false }],
+    ['a draft app page whose draft was dropped', { pageAdmitted: false }],
     ['a page Desktop holds no loaded app for, as while the next app loads', { page: null }]
   ])('refuses %s', async (_who, state) => {
     Object.assign(mocks, state)
@@ -144,7 +156,7 @@ describe('usage events from the hosted Apps page', () => {
     ['app_opened, which Desktop sends itself', { name: 'app_opened', props: {} }],
     ['app_page_failed, which Desktop sends itself', { name: 'app_page_failed', props: {} }],
     [
-      'run_finished, which Desktop sends itself',
+      'run_finished for a run on this computer, which Desktop sends itself',
       { name: 'run_finished', props: { where: 'local', outcome: 'success' } }
     ],
     ['setup, which Desktop sends itself', { name: 'setup', props: { stage: 'start' } }],
@@ -166,13 +178,16 @@ describe('usage events from the hosted Apps page', () => {
         prompt: 'a cat on the moon',
         file: '/Users/someone/me.png',
         app_version: '9.9.9',
-        installation_id: 'fake'
+        installation_id: 'fake',
+        telemetry_origin: 'desktop_main',
+        origin_role: 'title-bar'
       }
     })
 
-    expect(mocks.capture).toHaveBeenCalledWith('comfy.desktop.apps.run_started', {
+    expect(mocks.capture).toHaveBeenCalledWith('comfy.platform.apps.run_started', {
       where: 'cloud',
-      app_id: 'remove-background'
+      app_id: 'remove-background',
+      telemetry_origin: 'app_page'
     })
   })
 })
@@ -220,6 +235,26 @@ describe('how many page events Desktop sends', () => {
       vi.setSystemTime(new Date('2026-11-14T10:01:01Z'))
       expect(trackAppPageEvent('click', {}, 'genjutsu')).toBe(true)
       expect(sent()).toBe(PAGE_EVENTS_PER_MINUTE + 2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it(`sends at most ${PAGE_RUN_FINISHED_PER_MINUTE} Comfy Cloud run_finished a minute from all pages, so Desktop keeps room for its own`, () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-11-14T10:00:00Z'))
+      const cloudRunEnd = { where: 'cloud', outcome: 'success' }
+      for (let i = 0; i < PAGE_RUN_FINISHED_PER_MINUTE; i++) {
+        trackAppPageEvent('run_finished', cloudRunEnd, i % 2 ? 'genjutsu' : 'upscale')
+      }
+      expect(sent()).toBe(PAGE_RUN_FINISHED_PER_MINUTE)
+
+      expect(trackAppPageEvent('run_finished', cloudRunEnd, 'hdr')).toBe(false)
+      expect(trackAppPageEvent('click', {}, 'hdr')).toBe(true)
+
+      vi.setSystemTime(new Date('2026-11-14T10:01:01Z'))
+      expect(trackAppPageEvent('run_finished', cloudRunEnd, 'hdr')).toBe(true)
     } finally {
       vi.useRealTimers()
     }

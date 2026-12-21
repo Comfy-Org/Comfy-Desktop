@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import path from 'path'
 import fs from 'fs'
 import * as telemetry from './telemetry'
@@ -32,7 +33,7 @@ export function noteCloudEntered(): void {
     markCloudEntered()
     telemetry.registerPersonProperties({ has_launched_cloud: true })
   }
-  telemetry.emit('comfy.desktop.cloud.entered', {
+  telemetry.emit(EVENTS.CLOUD.ENTERED, {
     first_time: firstTime,
     deployment: 'cloud' satisfies telemetry.Deployment
   })

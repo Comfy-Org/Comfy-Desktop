@@ -12,12 +12,15 @@ import {
 } from './shared'
 import { updateTitleBarOverlay } from '../titleBarOverlay'
 import * as mainTelemetry from '../telemetry'
+import { refreshCoreBetaFlags } from '../coreBetaCampaignFlags'
 import { detectFirstUseState } from '../firstUseDetection'
 import * as updater from '../updater'
 import { globalSettingsEvents } from '../globalSettingsEvents'
 import { acknowledgeBetaActivationNotice, peekBetaActivationNotice } from '../betaActivationNotice'
 import { recordIpcInvocation } from '../e2eOverrides'
-import type { SettingsSection } from '../../../types/ipc'
+import type { SettingsSection } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { isShownDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
+import { catalogWorkflowsEnabled } from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflows'
 
 export function buildSettingsSections(): SettingsSection[] {
   const s = settings.getAll()
@@ -43,7 +46,30 @@ export function buildSettingsSections(): SettingsSection[] {
           value: s.language || i18n.getLocale(),
           options: i18n.getAvailableLocales()
         },
+        {
+          id: 'startPage',
+          label: i18n.t('settings.startPage'),
+          type: 'select',
+          value: isShownDashboardPage(s.startPage) ? s.startPage : 'home',
+          options: [
+            { value: 'home', label: i18n.t('sidebar.home') },
+            { value: 'chooser', label: i18n.t('sidebar.builds') },
+            ...(catalogWorkflowsEnabled()
+              ? [{ value: 'workflows', label: i18n.t('sidebar.workflows') }]
+              : []),
+            { value: 'apps', label: i18n.t('sidebar.apps') },
+            { value: 'assets', label: i18n.t('sidebar.assets') }
+          ],
+          tooltip: i18n.t('settings.startPageDescription')
+        },
 
+        {
+          id: 'openComfyInNewWindow',
+          label: i18n.t('settings.openComfyInNewWindow'),
+          type: 'boolean',
+          value: s.openComfyInNewWindow !== false,
+          tooltip: i18n.t('settings.openComfyInNewWindowDescription')
+        },
         {
           id: 'confirmBeforeClosingWindow',
           label: i18n.t('settings.confirmBeforeClosingWindow'),
@@ -65,6 +91,13 @@ export function buildSettingsSections(): SettingsSection[] {
           type: 'boolean',
           value: s.hideCloudFromPicker === true,
           tooltip: i18n.t('settings.hideCloudFromPickerDescription')
+        },
+        {
+          id: 'agentEnabled',
+          label: i18n.t('settings.agentEnabled'),
+          type: 'boolean',
+          value: s.agentEnabled !== false,
+          tooltip: i18n.t('settings.agentEnabledDescription')
         },
 
         {
@@ -121,7 +154,6 @@ export function buildSettingsSections(): SettingsSection[] {
           label: i18n.t('settings.hardwareAcceleration'),
           type: 'boolean',
           value: s.hardwareAcceleration !== false,
-          description: i18n.t('settings.hardwareAccelerationDescription'),
           tooltip: i18n.t('settings.hardwareAccelerationDescription')
         }
       ]
@@ -229,7 +261,7 @@ export function applySettingSet(key: string, value: unknown): void {
     key === 'betaFeaturesEnabled' &&
     value === true &&
     settings.get('betaFeaturesEnabled') !== true &&
-    settings.get('telemetryEnabled') !== true
+    settings.telemetryConsent() !== true
   ) {
     return
   }
@@ -253,6 +285,10 @@ export function applySettingSet(key: string, value: unknown): void {
       value === true ? 'granted' : value === false ? 'denied' : 'undecided'
     mainTelemetry.setConsentState(state)
   }
+  if (key === 'betaFeaturesEnabled' || key === 'telemetryEnabled') {
+    mainTelemetry.setFlagEvaluationBetaFeatures(settings.peekBetaFeaturesEnabled())
+    void refreshCoreBetaFlags()
+  }
   if (key === 'autoInstallUpdates' || key === 'autoUpdate') {
     updater.notifyAutoUpdateChanged()
   }
@@ -261,7 +297,7 @@ export function applySettingSet(key: string, value: unknown): void {
     mainTelemetry.registerPersonProperties(trackedProps)
   }
   _broadcastToRenderer('settings-changed', { key })
-  globalSettingsEvents.emit('changed')
+  globalSettingsEvents.emit('changed', key)
 }
 
 export function registerSettingsHandlers(): void {
@@ -276,7 +312,7 @@ export function registerSettingsHandlers(): void {
   })
 
   ipcMain.handle('get-setting', (_event, key: string) => {
-    return settings.get(key)
+    return key === 'telemetryEnabled' ? settings.telemetryConsent() : settings.get(key)
   })
 
   ipcMain.handle('get-pending-beta-notice', (_event, installationId: unknown) => {

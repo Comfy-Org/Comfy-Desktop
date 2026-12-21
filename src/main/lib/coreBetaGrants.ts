@@ -3,7 +3,7 @@ import { filterUnsupportedArgs } from './comfy-args'
 import type { ComfyArgsSchema } from './comfy-args'
 import { makeOpsFlag } from './opsFlag'
 import type { FeatureFlagValue } from './telemetry'
-import type { BetaArgView } from '../../types/ipc'
+import type { BetaArgView } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export const CORE_BETA_FEATURES_FLAG_KEY = 'desktop_core_beta_features'
 

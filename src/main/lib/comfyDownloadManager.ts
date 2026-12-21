@@ -6,12 +6,17 @@ import path from 'path'
 import { pathToFileURL } from 'url'
 import * as settings from '../settings'
 import * as installations from '../installations'
-import { findInstallationIdByComfySender } from '../host/registry'
+import { findEntryByComfySender, findInstallationIdByComfySender } from '../host/registry'
+import { showsInstallSite } from '../host/installSite'
 import { expectedPartitionFor } from '../host/partition'
+import { downloadSessionByName, downloadSessionName } from './huggingFaceSession'
 import { TEMP_DIR_NAME } from './models'
 import { _broadcastToRenderer } from './ipc/shared'
-import { ALLOWED_EXTENSIONS, stripQueryParams } from './downloadFilename'
-import type { ComfyTemplateInputReference } from '../../types/comfyDesktopBridge'
+import {
+  ALLOWED_EXTENSIONS,
+  stripQueryParams
+} from '@comfyorg/desktop-host-contract/src/shared/catalogWorkflowGraph'
+import type { ComfyTemplateInputReference } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import {
   buildExistenceCandidates,
   collectModelScanRoots,
@@ -26,11 +31,27 @@ import {
   revalidateStagedPair,
   scanForStagedDownloads,
   sha256File,
+  skipEmptyDownload,
+  stagingMetaPathFor,
+  writeStagedMeta,
   type DiscoveredStagedDownload
 } from './modelDownloadStaging'
 import { startModelTransfer, type ModelTransferHandle } from './modelDownloadTransport'
+import { SPACE_PAUSE_RETENTION_MS } from './modelDownloadSpace'
 import { ModelDownloadTelemetry, type ModelDownloadSource } from './modelDownloadTelemetry'
 import { isQuitInProgress } from './quit-state'
+import { createSpeedMeter, type SpeedMeter } from './downloadSpeed'
+import { resolveRedirects } from './redirectResolver'
+import {
+  downloadUrlPolicyByName,
+  downloadUrlPolicyName,
+  isPermittedChain,
+  isPermittedDownloadUrl,
+  isPermittedPageDownloadChain,
+  isSameOrigin,
+  isSecurePublicDownloadUrl,
+  type DownloadUrlCheck
+} from './downloadUrlPolicy'
 
 export const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.gif']
 
@@ -71,6 +92,7 @@ export interface DownloadProgress {
   totalBytes?: number
   speedBytesPerSec?: number
   etaSeconds?: number
+  needsDiskSpace?: boolean
   status: 'pending' | 'downloading' | 'paused' | 'completed' | 'error' | 'cancelled'
   error?: string
   createdAt?: number
@@ -95,12 +117,16 @@ interface PendingDownload {
   senderContents?: Electron.WebContents
   subscriberWindows: Set<BrowserWindow>
   subscriberContents: Set<Electron.WebContents>
+  installationSubscribers?: Map<Electron.WebContents, string | null>
   item?: Electron.DownloadItem
   abort?: AbortController
   canPause?: boolean
   transport?: ModelTransferHandle | null
   suspended?: boolean
+  pausedByUser?: boolean
+  spacePauseTimer?: ReturnType<typeof setTimeout>
   resumeOnWake?: boolean
+  retryOnStall?: boolean
   attemptGen?: number
   starting?: boolean
   cancelRequested?: boolean
@@ -111,14 +137,18 @@ interface PendingDownload {
   installationId?: string | null
   expectedSize?: number
   sha256?: string
+  validateUrl?: DownloadUrlCheck
+  fetchUrl?: string
+  sentCredentials?: boolean
   explicitSession?: Electron.Session
   progressSubscribers?: Set<(receivedBytes: number, totalBytes: number) => void>
   settleJob?: (outcome: ModelJobOutcome) => void
   completion?: Promise<ModelJobOutcome>
   telemetry?: ModelDownloadTelemetry
   lastProgress: DownloadProgress & { id: string }
-  lastSpeedBytes: number
-  lastSpeedTime: number
+  speed: SpeedMeter
+  transferBytes?: { receivedBytes: number; totalBytes: number }
+  lastReportAt?: number
 }
 
 const attachedSessions = new WeakSet<Electron.Session>()
@@ -135,6 +165,7 @@ function registerPending(pending: PendingDownload): void {
 }
 
 function unregisterPending(pending: PendingDownload): void {
+  clearTimeout(pending.spacePauseTimer)
   pendingDownloads.delete(pending.id)
   const ids = activeIdsByUrl.get(pending.url)
   if (ids) {
@@ -161,7 +192,7 @@ function findActiveByRef(ref: string): PendingDownload | undefined {
   return byUrl.length === 1 ? byUrl[0] : undefined
 }
 
-export type ModelJobErrorCode = 'checksum-mismatch' | 'existing-file-mismatch'
+export type ModelJobErrorCode = 'checksum-mismatch' | 'existing-file-mismatch' | 'disk-space'
 
 export type ModelJobOutcome =
   | { status: 'completed'; savePath: string; alreadyPresent?: boolean }
@@ -237,13 +268,46 @@ export function releaseParkedModelJobsUnder(modelsRoot: string): void {
     if (!pending.suspended || pending.transport || pending.starting || pending.cancelling) continue
     if (pending.leases && pending.leases.size > 0) continue
     if (closingStreamsByDest.has(canonicalDestKey(pending.savePath))) continue
-    unregisterModelJob(pending)
-    createdAtById.delete(pending.id)
-    retryParamsById.delete(pending.id)
-    _broadcastToRenderer('model-download-removed', { url: pending.url, id: pending.id })
-    downloadEvents.emit('tray-state-changed')
-    pending.telemetry?.report({ status: 'cancelled' })
-    pending.settleJob?.({ status: 'cancelled' })
+    retireParkedModelJob(pending)
+  }
+}
+
+function retireParkedModelJob(pending: PendingDownload): void {
+  unregisterModelJob(pending)
+  dropRowBookkeeping(pending.lastProgress)
+  _broadcastToRenderer('model-download-removed', { url: pending.url, id: pending.id })
+  downloadEvents.emit('tray-state-changed')
+  pending.telemetry?.report({ status: 'cancelled' })
+  pending.settleJob?.({ status: 'cancelled' })
+}
+
+function markEmptyAppDownloadAbandoned(pending: PendingDownload): boolean {
+  if (pending.pausedByUser || !isAppModel(pending.lastProgress)) return false
+  const staged = revalidateStagedPair(pending.savePath)
+  if (!staged || staged.stagedBytes !== 0) return false
+  const { meta } = staged
+  if (meta.version !== 2 || meta.spacePauseExpiresAt || meta.jobId !== pending.id) return false
+  return writeStagedMeta(stagingMetaPathFor(pending.savePath), { ...meta, restoreEmpty: false })
+}
+
+async function retireEmptyAppDownload(pending: PendingDownload): Promise<void> {
+  const gen = pending.attemptGen
+  const key = canonicalDestKey(pending.savePath)
+  await Promise.all([pending.preflight, pending.transport?.done, closingStreamsByDest.get(key)])
+  if (
+    pendingDownloads.get(pending.id) !== pending ||
+    pending.attemptGen !== gen ||
+    !pending.suspended ||
+    pending.transport ||
+    pending.leases?.size ||
+    isCancellationUnderWay(pending) ||
+    pending.lastProgress.needsDiskSpace
+  ) {
+    return
+  }
+  if (markEmptyAppDownloadAbandoned(pending)) {
+    broadcastProgress({ ...pending.lastProgress, status: 'cancelled' }, false)
+    retireParkedModelJob(pending)
   }
 }
 
@@ -290,21 +354,24 @@ interface RetryParams {
   filename: string
   window?: BrowserWindow
   senderContents?: Electron.WebContents
+  session?: Electron.Session
   directory?: string
   outputDir?: string
   authToken?: string
   installationId?: string | null
   savePath?: string
   sha256?: string
+  validateUrl?: DownloadUrlCheck
   destinationBaseDir?: string
   modelSource?: ModelDownloadSource
+  verifyAfterStall?: boolean
   appId?: string | null
   existingFilePolicy?: 'deduplicate' | 'skip'
   templateInput?: ComfyTemplateInputReference
 }
 const retryParamsById = new Map<string, RetryParams>()
 
-const RECENT_LIMIT = 10
+const RECENT_LIMIT_PER_GROUP = 10
 const recentDownloads: DownloadProgress[] = []
 
 export const downloadEvents = new EventEmitter()
@@ -333,14 +400,26 @@ function findRecentByRef(ref: string): DownloadProgress | undefined {
   return byUrl.length === 1 ? byUrl[0] : undefined
 }
 
+function isAppModel(row: DownloadProgress): boolean {
+  return row.id !== undefined && retryParamsById.get(row.id)?.modelSource === 'app'
+}
+
+function modelDestination(row: DownloadProgress): string | undefined {
+  const params = row.id ? retryParamsById.get(row.id) : undefined
+  if (params?.kind !== 'model') return undefined
+  const savePath = row.savePath ?? params.savePath
+  return savePath ? canonicalDestKey(savePath) : undefined
+}
+
 function pushRecent(progress: DownloadProgress): void {
-  const idx = recentDownloads.findIndex(
-    (d) =>
-      d.id === progress.id ||
-      (progress.url !== '' &&
-        d.url === progress.url &&
-        (d.directory ?? '') === (progress.directory ?? ''))
-  )
+  const destination = modelDestination(progress)
+  const idx = recentDownloads.findIndex((row) => {
+    if (row.id === progress.id) return true
+    if (!progress.url || row.url !== progress.url) return false
+    const previous = modelDestination(row)
+    if (destination || previous) return destination === previous
+    return (row.directory ?? '') === (progress.directory ?? '')
+  })
   if (idx >= 0) {
     const [replaced] = recentDownloads.splice(idx, 1)
     if (replaced && replaced.id !== undefined && replaced.id !== progress.id) {
@@ -349,24 +428,28 @@ function pushRecent(progress: DownloadProgress): void {
     }
   }
   recentDownloads.push({ ...progress })
-  while (recentDownloads.length > RECENT_LIMIT) {
-    const evicted = recentDownloads.shift()
-    if (evicted) {
-      dropRowBookkeeping(evicted)
-      _broadcastToRenderer('model-download-removed', { url: evicted.url, id: evicted.id })
-    }
+  const appModel = isAppModel(progress)
+  const group = recentDownloads.filter((row) => isAppModel(row) === appModel)
+  if (group.length > RECENT_LIMIT_PER_GROUP) {
+    const evicted = group[0]!
+    recentDownloads.splice(recentDownloads.indexOf(evicted), 1)
+    dropRowBookkeeping(evicted)
+    _broadcastToRenderer('model-download-removed', { url: evicted.url, id: evicted.id })
   }
 }
 
 export function getDownloadsTrayState(): DownloadsTrayState {
   const active: DownloadProgress[] = []
-  const recent: DownloadProgress[] = recentDownloads.slice()
   for (const pending of pendingDownloads.values()) {
-    const s = pending.lastProgress.status
-    if (s === 'pending' || s === 'downloading' || s === 'paused') {
-      active.push(pending.lastProgress)
-    }
+    if (isLiveStatus(pending.lastProgress.status)) active.push(pending.lastProgress)
   }
+  const recent = recentDownloads.filter((row) => {
+    if (row.status !== 'error') return true
+    const destination = modelDestination(row)
+    if (!destination) return true
+    const owner = modelJobIdByDest.get(destination)
+    return !owner || !active.some((job) => job.id === owner && job.url === row.url)
+  })
   return { active, recent }
 }
 
@@ -511,7 +594,14 @@ function discardTempFile(tempPath: string): void {
   } catch {}
 }
 
-function broadcastProgress(progress: DownloadProgress): void {
+function sendDownloadProgress(contents: Electron.WebContents, progress: DownloadProgress): void {
+  if (contents.isDestroyed()) return
+  const entry = findEntryByComfySender(contents)
+  if (entry && !showsInstallSite(entry, contents.getURL())) return
+  contents.send('desktop2-download-progress', progress)
+}
+
+function broadcastProgress(progress: DownloadProgress, keepHistory = true): void {
   const pending = progress.id !== undefined ? pendingDownloads.get(progress.id) : undefined
   if (pending) {
     if (pending.templateInput) {
@@ -521,12 +611,10 @@ function broadcastProgress(progress: DownloadProgress): void {
     const target =
       pending.senderContents ||
       (pending.window && !pending.window.isDestroyed() ? pending.window.webContents : undefined)
-    if (target && !target.isDestroyed()) {
-      target.send('desktop2-download-progress', progress)
-    }
+    if (target) sendDownloadProgress(target, progress)
     for (const sub of pending.subscriberWindows) {
       if (!sub.isDestroyed()) {
-        sub.webContents.send('desktop2-download-progress', progress)
+        sendDownloadProgress(sub.webContents, progress)
       } else {
         pending.subscriberWindows.delete(sub)
       }
@@ -535,11 +623,19 @@ function broadcastProgress(progress: DownloadProgress): void {
       if (contents.isDestroyed()) {
         pending.subscriberContents.delete(contents)
       } else if (contents !== target) {
-        contents.send('desktop2-download-progress', progress)
+        sendDownloadProgress(contents, progress)
+      }
+    }
+    for (const [contents, installationId] of pending.installationSubscribers ?? []) {
+      if (contents.isDestroyed() || resolveSenderInstallationId(contents) !== installationId) {
+        pending.installationSubscribers?.delete(contents)
+      } else if (!reachesContentsDirectly(pending, contents, target)) {
+        sendDownloadProgress(contents, forNonOwnerView(progress))
       }
     }
   }
   _broadcastToRenderer('model-download-progress', progress)
+  if (!keepHistory) return
   if (isTerminalStatus(progress.status)) {
     pushRecent(progress)
   }
@@ -615,7 +711,14 @@ function resolveServerFilename(item: Electron.DownloadItem): string | null {
 function findPendingForItem(item: Electron.DownloadItem): PendingDownload | undefined {
   const candidates = [...item.getURLChain(), item.getURL()].filter(Boolean)
   for (const u of candidates) {
-    const pending = activeJobsForUrl(u).find((p) => p.kind === 'asset' && !p.item)
+    for (const pending of pendingDownloads.values()) {
+      if (pending.kind === 'asset' && !pending.item && pending.fetchUrl === u) return pending
+    }
+  }
+  for (const u of candidates) {
+    const pending = activeJobsForUrl(u).find(
+      (p) => p.kind === 'asset' && !p.item && p.fetchUrl === undefined
+    )
     if (pending) return pending
   }
   return undefined
@@ -631,11 +734,13 @@ export interface ModelJobOptions {
   session?: Electron.Session
   expectedSize?: number
   sha256?: string
+  validateUrl?: DownloadUrlCheck
   destinationBaseDir?: string
   bypassRootLockFor?: string
   source?: ModelDownloadSource
   appId?: string | null
   isRetry?: boolean
+  verifyAfterStall?: boolean
   onProgress?: (receivedBytes: number, totalBytes: number) => void
 }
 
@@ -644,8 +749,10 @@ export interface ModelJobHandle {
   url: string
   savePath: string
   completion: Promise<ModelJobOutcome>
-  release: () => void
+  release: (intent?: ModelJobReleaseIntent) => void
 }
+
+export type ModelJobReleaseIntent = 'pause' | 'cancel'
 
 function settledJobHandle(
   id: string,
@@ -656,42 +763,138 @@ function settledJobHandle(
   return { id, url, savePath, completion: Promise.resolve(outcome), release: () => {} }
 }
 
-function acquireModelJobLease(pending: PendingDownload, cleanup?: () => void): () => void {
+function acquireModelJobLease(
+  pending: PendingDownload,
+  source: ModelJobOptions['source'],
+  cleanup?: () => void
+): (intent?: ModelJobReleaseIntent) => void {
   const leaseId = randomUUID()
   ;(pending.leases ??= new Set()).add(leaseId)
-  return () => {
+  return (intent = 'pause') => {
     const leases = pending.leases
     if (!leases?.delete(leaseId)) return
     cleanup?.()
     if (leases.size > 0) return
     if (quittingModelDownloads || isQuitInProgress()) return
-    if (pendingDownloads.get(pending.id) === pending && !pending.suspended) {
-      pauseModelDownload(pending.id)
+    if (pendingDownloads.get(pending.id) !== pending) return
+    if (intent === 'cancel') cancelModelDownload(pending.id)
+    else if (!pending.suspended) {
+      suspendModelJob(pending, 'lease')
+      if (source === 'app' && isAppModel(pending.lastProgress)) {
+        void retireEmptyAppDownload(pending)
+      }
     }
   }
 }
 
-function joinModelJob(existing: PendingDownload, opts: ModelJobOptions): ModelJobHandle {
-  if (opts.window && opts.window !== existing.window && !opts.window.isDestroyed()) {
+function forNonOwnerView({
+  savePath: _savePath,
+  error: _error,
+  ...progress
+}: DownloadProgress): DownloadProgress {
+  return progress
+}
+
+function reachesContentsDirectly(
+  pending: PendingDownload,
+  contents: Electron.WebContents,
+  target: Electron.WebContents | undefined
+): boolean {
+  return (
+    contents === target ||
+    pending.subscriberContents.has(contents) ||
+    [...pending.subscriberWindows].some((win) => !win.isDestroyed() && win.webContents === contents)
+  )
+}
+
+const contentsWatchedForTeardown = new WeakSet<Electron.WebContents>()
+
+function addInstallationSubscriber(
+  pending: PendingDownload,
+  contents: Electron.WebContents,
+  installationId: string | null
+): void {
+  ;(pending.installationSubscribers ??= new Map()).set(contents, installationId)
+  if (contentsWatchedForTeardown.has(contents)) return
+  contentsWatchedForTeardown.add(contents)
+  const unsubscribe = (): void => {
+    for (const job of pendingDownloads.values()) job.installationSubscribers?.delete(contents)
+  }
+  contents.once('destroyed', unsubscribe)
+  contents.on('did-navigate', unsubscribe)
+}
+
+function adoptJoinerUrlPolicy(
+  existing: PendingDownload,
+  joiner: DownloadUrlCheck | undefined
+): boolean {
+  if (joiner === undefined || joiner === existing.validateUrl) return true
+  const name = downloadUrlPolicyName(joiner)
+  if (existing.validateUrl !== undefined || name === undefined) return false
+  if (existing.transport && !existing.suspended) return false
+  if (
+    !existing.starting &&
+    !ensureStagedPlaceholder(existing.savePath, {
+      version: 2,
+      url: existing.url,
+      expectedSize: existing.expectedSize ?? 0,
+      directory: existing.directory,
+      filename: existing.filename,
+      urlPolicy: name,
+      sessionName: downloadSessionName(existing.explicitSession)
+    })
+  ) {
+    return false
+  }
+  existing.validateUrl = joiner
+  const retry = retryParamsById.get(existing.id)
+  if (retry) retry.validateUrl = joiner
+  return true
+}
+
+function joinModelJob(
+  existing: PendingDownload,
+  opts: ModelJobOptions,
+  installationId: string | null
+): ModelJobHandle {
+  const windowContents =
+    opts.window && !opts.window.isDestroyed() ? opts.window.webContents : undefined
+  if (opts.window && opts.window !== existing.window && windowContents) {
     existing.subscriberWindows.add(opts.window)
-    opts.window.webContents.send('desktop2-download-progress', existing.lastProgress)
+    sendDownloadProgress(windowContents, existing.lastProgress)
+  }
+  const joiner = opts.senderContents
+  if (
+    joiner &&
+    !joiner.isDestroyed() &&
+    joiner !== windowContents &&
+    resolveSenderInstallationId(joiner) === installationId
+  ) {
+    const isOwner = joiner === existing.senderContents
+    if (!isOwner) addInstallationSubscriber(existing, joiner, installationId)
+    sendDownloadProgress(
+      joiner,
+      isOwner ? existing.lastProgress : forNonOwnerView(existing.lastProgress)
+    )
   }
   const onProgress = opts.onProgress
   if (onProgress) {
     ;(existing.progressSubscribers ??= new Set()).add(onProgress)
   }
+  const heldByNoCaller = !existing.leases?.size
   const release = acquireModelJobLease(
     existing,
+    opts.source,
     onProgress ? () => existing.progressSubscribers?.delete(onProgress) : undefined
   )
-  if (existing.suspended) resumeModelDownload(existing.id)
+  if (existing.suspended) resumeModelJob(existing, 'automatic')
   return {
     id: existing.id,
     url: existing.url,
     savePath: existing.savePath,
     completion:
       existing.completion ?? Promise.resolve({ status: 'error', error: 'Download not joinable' }),
-    release
+    release: heldByNoCaller ? () => release('pause') : release
   }
 }
 
@@ -756,11 +959,87 @@ function finishDestructiveCancel(pending: PendingDownload, destKey: string): voi
 }
 
 const MODEL_PROGRESS_REPORT_MS = 500
+const MODEL_SPEED_TICK_MS = 1000
 
-async function runModelTransport(pending: PendingDownload): Promise<void> {
+let speedTicker: ReturnType<typeof setInterval> | null = null
+
+function reportModelTransferProgress(pending: PendingDownload, now: number): void {
+  const bytes = pending.transferBytes
+  if (!bytes) return
+  const { receivedBytes, totalBytes } = bytes
+  pending.lastReportAt = now
+  const speed = pending.speed.read(now)
+  reportProgress({
+    id: pending.id,
+    url: pending.url,
+    filename: pending.filename,
+    directory: pending.directory,
+    progress: totalBytes > 0 ? Math.min(1, receivedBytes / totalBytes) : 0,
+    receivedBytes,
+    totalBytes: totalBytes > 0 ? totalBytes : undefined,
+    speedBytesPerSec: speed,
+    etaSeconds:
+      speed !== undefined && speed > 0 && totalBytes > 0
+        ? Math.max(0, totalBytes - receivedBytes) / speed
+        : undefined,
+    status: 'downloading'
+  })
+}
+
+function tickModelSpeeds(now = Date.now()): void {
+  let active = false
+  for (const pending of pendingDownloads.values()) {
+    if (pending.kind !== 'model' || !pending.transport || pending.suspended || pending.cancelling) {
+      continue
+    }
+    active = true
+    if (now - (pending.lastReportAt ?? 0) >= MODEL_SPEED_TICK_MS) {
+      reportModelTransferProgress(pending, now)
+    }
+  }
+  if (!active && speedTicker) {
+    clearInterval(speedTicker)
+    speedTicker = null
+  }
+}
+
+function ensureSpeedTicker(): void {
+  if (speedTicker) return
+  speedTicker = setInterval(() => tickModelSpeeds(), MODEL_SPEED_TICK_MS)
+  speedTicker.unref?.()
+}
+
+function withoutSpeed(
+  progress: DownloadProgress & { id: string }
+): DownloadProgress & { id: string } {
+  return { ...progress, speedBytesPerSec: undefined, etaSeconds: undefined }
+}
+
+function scheduleSpacePauseExpiry(pending: PendingDownload, expiresAt: number): void {
+  clearTimeout(pending.spacePauseTimer)
+  const expire = (): void => {
+    if (pendingDownloads.get(pending.id) !== pending || !pending.suspended || pending.transport)
+      return
+    const remaining = expiresAt - Date.now()
+    if (remaining > 0) {
+      pending.spacePauseTimer = setTimeout(expire, Math.min(remaining, SPACE_PAUSE_RETENTION_MS))
+      pending.spacePauseTimer.unref()
+      return
+    }
+    const staged = revalidateStagedPair(pending.savePath)
+    if (staged?.meta.spacePauseExpiresAt !== expiresAt) return
+    cancelModelDownload(pending.id)
+  }
+  expire()
+}
+
+async function runModelTransport(pending: PendingDownload, reason?: 'stall-retry'): Promise<void> {
   const gen = (pending.attemptGen = (pending.attemptGen ?? 0) + 1)
   pending.cancelRequested = false
   pending.pauseHoldsClaim = false
+  pending.speed.reset()
+  pending.transferBytes = undefined
+  pending.lastReportAt = undefined
   const destKey = canonicalDestKey(pending.savePath)
   const prior = pending.transport
   if (prior) {
@@ -787,8 +1066,11 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
     filename: pending.filename,
     installationId: pending.installationId,
     session: sess,
+    sessionName: downloadSessionName(pending.explicitSession),
     expectedSize: pending.expectedSize,
     sha256: pending.sha256,
+    retryAfterStall: retryParamsById.get(pending.id)?.verifyAfterStall === true,
+    ...(pending.validateUrl ? { validateUrl: pending.validateUrl } : {}),
     onProgress: ({ receivedBytes, totalBytes }) => {
       if (gen !== pending.attemptGen) return
       pending.telemetry?.updateBytes(receivedBytes, totalBytes)
@@ -796,30 +1078,27 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
         for (const sub of pending.progressSubscribers) sub(receivedBytes, totalBytes)
       }
       const now = Date.now()
-      const elapsed = (now - pending.lastSpeedTime) / 1000
-      if (elapsed * 1000 < MODEL_PROGRESS_REPORT_MS) return
-      const delta = receivedBytes - pending.lastSpeedBytes
-      const speed = delta > 0 ? delta / elapsed : 0
-      pending.lastSpeedBytes = receivedBytes
-      pending.lastSpeedTime = now
-      const eta = speed > 0 && totalBytes > 0 ? (totalBytes - receivedBytes) / speed : undefined
-      reportProgress({
-        id: pending.id,
-        url: pending.url,
-        filename: pending.filename,
-        directory: pending.directory,
-        progress: totalBytes > 0 ? Math.min(1, receivedBytes / totalBytes) : 0,
-        receivedBytes,
-        totalBytes: totalBytes > 0 ? totalBytes : undefined,
-        speedBytesPerSec: speed > 0 ? speed : undefined,
-        etaSeconds: eta,
-        status: 'downloading'
-      })
+      pending.speed.record(receivedBytes, now)
+      pending.transferBytes = { receivedBytes, totalBytes }
+      if (now - (pending.lastReportAt ?? 0) < MODEL_PROGRESS_REPORT_MS) return
+      reportModelTransferProgress(pending, now)
+    },
+    onStagingSparse: (sparse) => {
+      if (gen === pending.attemptGen) pending.telemetry?.noteSparseStaging(sparse)
     }
   })
   pending.transport = transport
+  if (reason === 'stall-retry') {
+    pending.retryOnStall = false
+    pending.telemetry?.noteStallRetry()
+  }
+  ensureSpeedTicker()
 
   const outcome = await transport.done
+  if (outcome.outcome === 'error' && outcome.stalled) {
+    const params = retryParamsById.get(pending.id)
+    if (params) params.verifyAfterStall = true
+  }
   if (pending.transport === transport) pending.transport = null
   if (gen !== pending.attemptGen) return
   const base = {
@@ -847,16 +1126,27 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
       pending.settleJob?.({ status: 'cancelled' })
       break
     case 'error':
+      if (outcome.stalled && pending.cancelRequested) {
+        finishDestructiveCancel(pending, destKey)
+        return
+      }
+      if (outcome.stalled && pending.suspended) return
+      if (outcome.stalled && pending.retryOnStall) {
+        return runModelTransport(pending, 'stall-retry')
+      }
+      if (outcome.code !== 'disk-space') markEmptyAppDownloadAbandoned(pending)
       reportProgress({
         ...base,
         progress: pending.lastProgress.progress,
         receivedBytes: pending.lastProgress.receivedBytes,
         totalBytes: pending.lastProgress.totalBytes,
         status: 'error',
-        error: outcome.error
+        error: outcome.error,
+        needsDiskSpace: outcome.code === 'disk-space'
       })
       unregisterModelJob(pending)
       pending.settleJob?.({ status: 'error', error: outcome.error, code: outcome.code })
+      if (outcome.code === 'disk-space') downloadEvents.emit('disk-space-required', pending.id)
       break
     case 'paused':
       if (pending.cancelRequested) {
@@ -865,6 +1155,20 @@ async function runModelTransport(pending: PendingDownload): Promise<void> {
         break
       }
       pending.suspended = true
+      if (outcome.spacePause) {
+        pending.resumeOnWake = false
+        const { receivedBytes, totalBytes, expiresAt } = outcome.spacePause
+        reportProgress({
+          ...base,
+          status: 'paused',
+          progress: totalBytes > 0 ? receivedBytes / totalBytes : 0,
+          receivedBytes,
+          totalBytes: totalBytes || undefined,
+          needsDiskSpace: true
+        })
+        scheduleSpacePauseExpiry(pending, expiresAt)
+        downloadEvents.emit('disk-space-required', pending.id)
+      }
       break
   }
 }
@@ -901,11 +1205,14 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
     directory,
     window: opts.window,
     senderContents: opts.senderContents,
+    session: opts.session,
     installationId: resolvedInstallId,
     savePath,
     sha256,
+    validateUrl: opts.validateUrl,
     destinationBaseDir: opts.destinationBaseDir,
     modelSource: opts.source,
+    verifyAfterStall: opts.verifyAfterStall,
     appId: opts.appId
   })
 
@@ -936,6 +1243,10 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
     if (!isModelPathLocked(candidatePath, lockExemptKey)) return null
     const error = 'The model directory is busy while the installation is being updated'
     return rejectJob(error)
+  }
+
+  if (!(opts.validateUrl ?? isPermittedDownloadUrl)(url)) {
+    return rejectJob('The download URL is not allowed')
   }
 
   if (!isPathContained(savePath, baseDir)) {
@@ -1017,9 +1328,14 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
         const error = `Another download is already writing ${filename} from a different source`
         return rejectJob(error)
       }
+      if (!adoptJoinerUrlPolicy(active, opts.validateUrl)) {
+        return rejectJob(
+          `Another download is already writing ${filename} under a less strict URL policy`
+        )
+      }
       retryParamsById.delete(id)
       createdAtById.delete(id)
-      return joinModelJob(active, opts)
+      return joinModelJob(active, opts, resolvedInstallId)
     }
     modelJobIdByDest.delete(destKey)
   }
@@ -1045,21 +1361,23 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
     subscriberContents: new Set(),
     transport: null,
     suspended: false,
+    retryOnStall: opts.source === 'app',
     installationId: resolvedInstallId,
     expectedSize: opts.expectedSize,
     sha256,
+    validateUrl: opts.validateUrl,
     explicitSession: opts.session,
     progressSubscribers: opts.onProgress ? new Set([opts.onProgress]) : undefined,
     settleJob,
     completion,
     telemetry,
     lastProgress: initial,
-    lastSpeedBytes: 0,
-    lastSpeedTime: Date.now()
+    speed: createSpeedMeter()
   }
   const starterOnProgress = opts.onProgress
   const release = acquireModelJobLease(
     pending,
+    opts.source,
     starterOnProgress ? () => pending.progressSubscribers?.delete(starterOnProgress) : undefined
   )
   registerPending(pending)
@@ -1087,13 +1405,16 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
     }
     const staged = ensureStagedPlaceholder(savePath, {
       version: 2,
+      restoreEmpty: true,
       jobId: id,
       url,
       expectedSize: opts.expectedSize && opts.expectedSize > 0 ? opts.expectedSize : 0,
       directory,
       filename,
       installationId: resolvedInstallId ?? undefined,
-      sha256
+      sha256,
+      urlPolicy: downloadUrlPolicyName(pending.validateUrl),
+      sessionName: downloadSessionName(pending.explicitSession)
     })
     pending.starting = false
     if (!staged) {
@@ -1122,7 +1443,8 @@ export async function startModelDownload(
     window: win,
     senderContents,
     installationId,
-    source: 'comfyui'
+    source: 'comfyui',
+    validateUrl: isSecurePublicDownloadUrl
   })
   const active = pendingDownloads.get(handle.id)
   if (active) return true
@@ -1134,6 +1456,7 @@ export async function startModelDownload(
 export interface AssetDownloadOptions {
   existingFilePolicy?: 'deduplicate' | 'skip'
   templateInput?: ComfyTemplateInputReference
+  validateUrl?: DownloadUrlCheck
 }
 
 export type AssetDownloadAdmission =
@@ -1162,7 +1485,7 @@ function joinActiveAssetDownload(
   const joiner = senderContents ?? (win.isDestroyed() ? undefined : win.webContents)
   if (joiner && !joiner.isDestroyed()) {
     if (joiner !== existing.senderContents) existing.subscriberContents.add(joiner)
-    joiner.send('desktop2-download-progress', existing.lastProgress)
+    sendDownloadProgress(joiner, existing.lastProgress)
   }
   return existing
 }
@@ -1174,8 +1497,13 @@ export async function startManagedAssetDownload(
   outputDir: string,
   authToken?: string,
   senderContents?: Electron.WebContents,
-  { existingFilePolicy = 'deduplicate', templateInput }: AssetDownloadOptions = {}
+  {
+    existingFilePolicy = 'deduplicate',
+    templateInput,
+    validateUrl = isPermittedDownloadUrl
+  }: AssetDownloadOptions = {}
 ): Promise<AssetDownloadAdmission> {
+  if (!validateUrl(url)) return { status: 'not-started' }
   const safeFilename = sanitizeAssetFilename(filename, outputDir)
   if (!safeFilename) return { status: 'not-started' }
   if (existingFilePolicy === 'skip' && safeFilename !== filename) {
@@ -1216,6 +1544,7 @@ export async function startManagedAssetDownload(
     requestedSavePath,
     preserveRequestedFilename: existingFilePolicy === 'skip',
     templateInput,
+    validateUrl,
     outputDir,
     window: win,
     senderContents: senderContents !== win.webContents ? senderContents : undefined,
@@ -1229,8 +1558,7 @@ export async function startManagedAssetDownload(
       progress: 0,
       status: 'pending'
     },
-    lastSpeedBytes: 0,
-    lastSpeedTime: Date.now()
+    speed: createSpeedMeter()
   }
   registerPending(pending)
 
@@ -1282,17 +1610,39 @@ export async function startManagedAssetDownload(
     senderContents,
     savePath: requestedSavePath,
     existingFilePolicy,
-    templateInput
+    templateInput,
+    validateUrl
   })
 
   const sess = (senderContents || win.webContents).session
   attachSessionDownloadHandler(sess)
-  const downloadOptions = authToken
-    ? { headers: { Authorization: `Bearer ${authToken}` } }
-    : undefined
-  sess.downloadURL(url, downloadOptions)
+  const headers = authToken ? { Authorization: `Bearer ${authToken}` } : undefined
+  const abort = new AbortController()
+  pending.abort = abort
 
   reportProgress(pending.lastProgress)
+  void (async () => {
+    const resolved = await resolveRedirects({
+      url,
+      session: sess,
+      headers,
+      validateUrl,
+      validateHop: isPermittedDownloadUrl,
+      signal: abort.signal
+    })
+    if (abort.signal.aborted || pendingDownloads.get(pending.id) !== pending || pending.item) {
+      return
+    }
+    pending.abort = undefined
+    if (!resolved.ok) {
+      reportProgress({ ...pending.lastProgress, status: 'error', error: resolved.error })
+      unregisterPending(pending)
+      return
+    }
+    pending.fetchUrl = resolved.url
+    pending.sentCredentials = !!headers && resolved.sendCredentials
+    sess.downloadURL(resolved.url, pending.sentCredentials ? { headers } : undefined)
+  })()
   return { status: 'accepted', downloadId: pending.id }
 }
 
@@ -1397,8 +1747,7 @@ export function startFileSave(options: FileSaveOptions): string {
       status: 'pending',
       canPause: false
     },
-    lastSpeedBytes: 0,
-    lastSpeedTime: Date.now()
+    speed: createSpeedMeter()
   }
   registerPending(pending)
   retryParamsById.set(id, {
@@ -1449,21 +1798,12 @@ function reportTransferProgress(
   status: 'downloading' | 'paused'
 ): void {
   const now = Date.now()
-  const elapsed = (now - pending.lastSpeedTime) / 1000
-  let speed: number | undefined
-  let eta: number | undefined
-  if (elapsed >= 0.5) {
-    const delta = received - pending.lastSpeedBytes
-    speed = delta / elapsed
-    pending.lastSpeedBytes = received
-    pending.lastSpeedTime = now
-    if (speed > 0 && total > 0) {
-      eta = (total - received) / speed
-    }
-  } else {
-    speed = pending.lastProgress.speedBytesPerSec
-    eta = pending.lastProgress.etaSeconds
-  }
+  pending.speed.record(received, now)
+  const speed = status === 'downloading' ? pending.speed.read(now) : undefined
+  const eta =
+    speed !== undefined && speed > 0 && total > 0
+      ? Math.max(0, total - received) / speed
+      : undefined
 
   reportProgress({
     id: pending.id,
@@ -1619,6 +1959,29 @@ export function attachSessionDownloadHandler(sess: Electron.Session): void {
     if (pending) {
       pending.item = item
 
+      const chain = item.getURLChain()
+      const followed = chain.length > 0 ? chain : [item.getURL()]
+      if (pending.sentCredentials && followed.some((hop) => !isSameOrigin(hop, pending.url))) {
+        item.cancel()
+        reportProgress({
+          ...pending.lastProgress,
+          status: 'error',
+          error: 'Download failed: an authenticated download was redirected to another origin'
+        })
+        unregisterPending(pending)
+        return
+      }
+      if (!isPermittedChain(followed, isPermittedDownloadUrl)) {
+        item.cancel()
+        reportProgress({
+          ...pending.lastProgress,
+          status: 'error',
+          error: 'Download failed: redirected to a URL that is not allowed'
+        })
+        unregisterPending(pending)
+        return
+      }
+
       if (pending.tempPath && pending.outputDir && !pending.preserveRequestedFilename) {
         const serverName = resolveServerFilename(item)
         if (serverName) {
@@ -1656,6 +2019,11 @@ export function attachSessionDownloadHandler(sess: Electron.Session): void {
       item.setSavePath(pending.tempPath!)
       attachDownloadListeners(item, pending)
     } else {
+      const generalChain = item.getURLChain()
+      if (!isPermittedPageDownloadChain(generalChain.length > 0 ? generalChain : [item.getURL()])) {
+        item.cancel()
+        return
+      }
       const suggestedName = item.getFilename()
       const downloadsDir = app.getPath('downloads')
       const remembered = settings.get('lastSaveDialogDir')
@@ -1707,8 +2075,7 @@ export function attachSessionDownloadHandler(sess: Electron.Session): void {
         subscriberContents: new Set(),
         item,
         lastProgress: { id, url, filename, progress: 0, status: 'pending' },
-        lastSpeedBytes: 0,
-        lastSpeedTime: Date.now()
+        speed: createSpeedMeter()
       }
       registerPending(general)
       reportProgress(general.lastProgress)
@@ -1717,27 +2084,49 @@ export function attachSessionDownloadHandler(sess: Electron.Session): void {
   })
 }
 
+function suspendModelJob(pending: PendingDownload, reason: 'user' | 'lease'): boolean {
+  if (pending.cancelling) return false
+  pending.resumeOnWake = false
+  if (reason === 'user') pending.pausedByUser = true
+  if (pending.suspended) return true
+  pending.suspended = true
+  if (pending.transport) {
+    pending.pauseHoldsClaim = pending.transport.pause()
+  }
+  reportProgress({ ...withoutSpeed(pending.lastProgress), status: 'paused' })
+  return true
+}
+
 export function pauseModelDownload(ref: string): boolean {
   const pending = findActiveByRef(ref)
   if (!pending) return false
-  if (pending.kind === 'model') {
-    if (pending.cancelling) return false
-    pending.resumeOnWake = false
-    if (pending.suspended) return true
-    pending.suspended = true
-    if (pending.transport) {
-      pending.pauseHoldsClaim = pending.transport.pause()
-    }
-    reportProgress({ ...pending.lastProgress, status: 'paused' })
-    return true
-  }
+  if (pending.kind === 'model') return suspendModelJob(pending, 'user')
   if (pending.canPause === false) return false
   if (pending.item && !pending.item.isPaused()) {
     pending.item.pause()
+    pending.speed.reset()
     reportProgress({
-      ...pending.lastProgress,
+      ...withoutSpeed(pending.lastProgress),
       status: 'paused'
     })
+  }
+  return true
+}
+
+function resumeModelJob(pending: PendingDownload, reason: 'user' | 'automatic'): boolean {
+  if (pending.cancelling) return false
+  pending.resumeOnWake = false
+  if (quittingModelDownloads || isQuitInProgress()) return false
+  if (reason === 'user') pending.pausedByUser = false
+  if (pending.suspended) {
+    pending.suspended = false
+    clearTimeout(pending.spacePauseTimer)
+    reportProgress({
+      ...withoutSpeed(pending.lastProgress),
+      needsDiskSpace: undefined,
+      status: 'downloading'
+    })
+    if (!pending.starting) void runModelTransport(pending)
   }
   return true
 }
@@ -1745,21 +2134,12 @@ export function pauseModelDownload(ref: string): boolean {
 export function resumeModelDownload(ref: string): boolean {
   const pending = findActiveByRef(ref)
   if (!pending) return false
-  if (pending.kind === 'model') {
-    if (pending.cancelling) return false
-    pending.resumeOnWake = false
-    if (quittingModelDownloads || isQuitInProgress()) return false
-    if (pending.suspended) {
-      pending.suspended = false
-      reportProgress({ ...pending.lastProgress, status: 'downloading' })
-      if (!pending.starting) void runModelTransport(pending)
-    }
-    return true
-  }
+  if (pending.kind === 'model') return resumeModelJob(pending, 'user')
   if (pending.item && pending.item.isPaused()) {
     pending.item.resume()
+    pending.speed.reset()
     reportProgress({
-      ...pending.lastProgress,
+      ...withoutSpeed(pending.lastProgress),
       status: 'downloading'
     })
   }
@@ -1877,25 +2257,67 @@ export function retryDownload(ref: string): boolean {
       sender,
       {
         existingFilePolicy: params.existingFilePolicy ?? 'deduplicate',
-        templateInput: params.templateInput
+        templateInput: params.templateInput,
+        validateUrl: params.validateUrl
       }
     )
   } else {
-    void startManagedModelJob({
+    const retry = startManagedModelJob({
       url: params.url,
       filename: params.filename,
       directory: params.directory ?? '',
       window: win ?? undefined,
       senderContents: sender,
+      session: params.session,
       installationId: params.installationId,
       sha256: params.sha256,
+      validateUrl: params.validateUrl,
       destinationBaseDir: params.destinationBaseDir,
       source: params.modelSource,
+      verifyAfterStall: params.verifyAfterStall,
       appId: params.appId,
       isRetry: true
     })
+    const { installationId } = params
+    if (params.modelSource === 'app' && installationId) {
+      void retry
+        .then((job) => job.completion)
+        .then((outcome) => {
+          if (outcome.status === 'completed') {
+            downloadEvents.emit('app-model-retry-completed', installationId)
+          }
+        })
+        .catch((err) => console.error('App model retry failed:', err))
+    }
   }
   return true
+}
+
+function isLiveStatus(status: DownloadProgress['status']): boolean {
+  return status === 'pending' || status === 'downloading' || status === 'paused'
+}
+
+function isCancellationUnderWay(pending: PendingDownload): boolean {
+  return pending.cancelling === true || pending.cancelRequested === true
+}
+
+export function subscribeToInstallationModelJobs(
+  installationId: string,
+  contents: Electron.WebContents
+): DownloadProgress[] {
+  if (contents.isDestroyed()) return []
+  const jobs = [...pendingDownloads.values()].filter(
+    (pending) =>
+      pending.kind === 'model' &&
+      pending.installationId === installationId &&
+      isLiveStatus(pending.lastProgress.status) &&
+      !isCancellationUnderWay(pending)
+  )
+  for (const job of jobs) addInstallationSubscriber(job, contents, installationId)
+  return jobs.map(({ lastProgress, suspended }) => ({
+    ...forNonOwnerView(lastProgress),
+    ...(suspended ? { status: 'paused' as const } : {})
+  }))
 }
 
 export function getActiveDownloads(): DownloadProgress[] {
@@ -2005,6 +2427,9 @@ export function detachWindowDownloads(win: BrowserWindow): void {
     }
     pending.subscriberWindows.delete(win)
     if (ownedByWin(pending.senderContents)) pending.senderContents = undefined
+    for (const subscriber of pending.installationSubscribers?.keys() ?? []) {
+      if (ownedByWin(subscriber)) pending.installationSubscribers?.delete(subscriber)
+    }
   }
   for (const params of retryParamsById.values()) {
     if (params.window === win) params.window = undefined
@@ -2189,6 +2614,15 @@ async function doInitializeModelDownloads(): Promise<ModelDownloadStartupSafety>
     const fresh = revalidateStagedPair(finalPath)
     if (fresh === null) continue
     const { meta, stagedBytes } = fresh
+    if (
+      meta.spacePauseExpiresAt &&
+      meta.spacePauseExpiresAt <= Date.now() &&
+      removeStagedArtifacts(finalPath)
+    ) {
+      continue
+    }
+    if (stagedBytes === 0 && skipEmptyDownload(meta)) continue
+    const restoredSession = downloadSessionByName(meta.sessionName)
 
     const id = meta.jobId && !pendingDownloads.has(meta.jobId) ? meta.jobId : randomUUID()
     const progress: DownloadProgress & { id: string } = {
@@ -2199,6 +2633,7 @@ async function doInitializeModelDownloads(): Promise<ModelDownloadStartupSafety>
       progress: meta.expectedSize > 0 ? Math.min(1, stagedBytes / meta.expectedSize) : 0,
       receivedBytes: stagedBytes,
       totalBytes: meta.expectedSize > 0 ? meta.expectedSize : undefined,
+      needsDiskSpace: meta.spacePauseExpiresAt ? true : undefined,
       status: 'paused'
     }
     let settleJob!: (outcome: ModelJobOutcome) => void
@@ -2219,11 +2654,12 @@ async function doInitializeModelDownloads(): Promise<ModelDownloadStartupSafety>
       installationId: meta.installationId ?? null,
       expectedSize: meta.expectedSize > 0 ? meta.expectedSize : undefined,
       sha256: meta.sha256,
+      validateUrl: downloadUrlPolicyByName(meta.urlPolicy),
+      explicitSession: restoredSession,
       settleJob,
       completion,
       lastProgress: progress,
-      lastSpeedBytes: stagedBytes,
-      lastSpeedTime: Date.now()
+      speed: createSpeedMeter()
     }
     registerPending(pending)
     modelJobIdByDest.set(destKey, id)
@@ -2235,9 +2671,12 @@ async function doInitializeModelDownloads(): Promise<ModelDownloadStartupSafety>
       installationId: meta.installationId ?? null,
       savePath: finalPath,
       sha256: meta.sha256,
+      validateUrl: downloadUrlPolicyByName(meta.urlPolicy),
+      session: restoredSession,
       destinationBaseDir: deriveDestinationBaseDir(finalPath, meta.directory)
     })
     reportProgress(progress)
+    if (meta.spacePauseExpiresAt) scheduleSpacePauseExpiry(pending, meta.spacePauseExpiresAt)
   }
   return safety
 }
@@ -2320,7 +2759,7 @@ export async function resumeModelDownloadsAfterWake(): Promise<void> {
   for (const pending of [...pendingDownloads.values()]) {
     if (pending.kind !== 'model' || !pending.resumeOnWake) continue
     pending.resumeOnWake = false
-    if (pending.suspended) resumeModelDownload(pending.id)
+    if (pending.suspended) resumeModelJob(pending, 'automatic')
   }
 }
 
@@ -2335,6 +2774,10 @@ async function waitForOnline(timeoutMs: number): Promise<void> {
     if (Date.now() >= deadline) return
     await new Promise((resolve) => setTimeout(resolve, 2000))
   }
+}
+
+export function _test_tickModelSpeeds(now: number): void {
+  tickModelSpeeds(now)
 }
 
 export function _test_resetModelDownloadsQuitLatch(): void {
@@ -2371,8 +2814,7 @@ export function _test_setSeededTrayState(snapshot: DownloadsTrayState): void {
       subscriberWindows: new Set(),
       subscriberContents: new Set(),
       lastProgress: { ...entry, id },
-      lastSpeedBytes: 0,
-      lastSpeedTime: Date.now()
+      speed: createSpeedMeter()
     }
     registerPending(stub)
   }

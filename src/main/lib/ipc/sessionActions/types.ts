@@ -1,7 +1,11 @@
 import type { InstallationRecord } from '../shared'
+import type {
+  BlockingSession,
+  NvidiaDriverLaunchHint
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 export interface ActionContext {
-  event: Electron.IpcMainInvokeEvent
+  event: Pick<Electron.IpcMainInvokeEvent, 'sender'>
   installationId: string
   sessionId?: string
   inst: InstallationRecord
@@ -17,6 +21,9 @@ export interface ActionResult {
   mode?: string
   port?: number
   url?: string
+  cloudDeploymentId?: string
   portConflict?: Record<string, unknown>
   newInstallationId?: string
+  blockingSessions?: BlockingSession[]
+  nvidiaDriverHint?: NvidiaDriverLaunchHint
 }

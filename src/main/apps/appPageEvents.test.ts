@@ -35,14 +35,14 @@ vi.mock('posthog-node', () => ({
 
 import * as telemetry from '../lib/telemetry'
 import {
-  APP_PAGE_EVENT_PREFIX,
-  DESKTOP_APP_EVENTS,
   MAX_PAGE_EVENT_PROPERTIES,
-  UNLIMITED_EVENT_NAMES,
+  PAGE_RUN_FINISHED_PER_MINUTE,
   _resetPageEventLimitsForTest,
   checkAppPageEvent,
   trackAppPageEvent
 } from './appPageEvents'
+import { _resetForTest as _resetRunsForTest, noteRunMessage, runAccepted } from './localAppEvents'
+import type { PageTestGroup } from './pageTest'
 
 const APP = 'remove-background'
 
@@ -55,7 +55,7 @@ describe('checkAppPageEvent', () => {
         APP
       )
     ).toEqual({
-      event: 'comfy.desktop.apps.run_started',
+      event: 'comfy.platform.apps.run_started',
       properties: { where: 'cloud', model: 'birefnet', seconds: 12.4, fast: true, app_id: APP }
     })
   })
@@ -63,7 +63,7 @@ describe('checkAppPageEvent', () => {
   it.each(['click', 'run_started', 'example_used', 'a', `a${'b'.repeat(47)}`, 'step_2_done'])(
     'accepts the event name %s',
     (name) => {
-      expect(checkAppPageEvent(name, {}, APP)?.event).toBe(`${APP_PAGE_EVENT_PREFIX}${name}`)
+      expect(checkAppPageEvent(name, {}, APP)?.event).toBe(`comfy.platform.apps.${name}`)
     }
   )
 
@@ -81,16 +81,65 @@ describe('checkAppPageEvent', () => {
     expect(checkAppPageEvent(name, {}, APP)).toBeNull()
   })
 
-  it.each([...DESKTOP_APP_EVENTS])('refuses %s, which only Desktop sends', (name) => {
-    expect(['app_opened', 'app_page_failed', 'run_finished', 'setup']).toContain(name)
-    expect(checkAppPageEvent(name, {}, APP)).toBeNull()
-  })
+  it.each(['app_opened', 'app_page_failed', 'run_finished', 'setup'])(
+    'refuses %s with no Comfy Cloud run end, as Desktop sends it itself',
+    (name) => {
+      expect(checkAppPageEvent(name, {}, APP)).toBeNull()
+    }
+  )
 
   it.each(['run_finished', 'setup'])(
     'refuses %s from a page, so a page cannot forge how a run or setup ended',
     (name) => {
-      expect(DESKTOP_APP_EVENTS.has(name)).toBe(true)
       expect(checkAppPageEvent(name, { where: 'local', outcome: 'success' }, APP)).toBeNull()
+    }
+  )
+
+  it('takes run_finished for a Comfy Cloud run with only where and outcome, dropping what Desktop measures itself', () => {
+    expect(
+      checkAppPageEvent(
+        'run_finished',
+        {
+          where: 'cloud',
+          outcome: 'cancelled',
+          run_seconds: 5,
+          queue_seconds: 2,
+          error_class: 'comfyui_exited',
+          model: 'h3'
+        },
+        APP
+      )
+    ).toEqual({
+      event: 'comfy.platform.apps.run_finished',
+      properties: { where: 'cloud', outcome: 'cancelled', app_id: APP }
+    })
+  })
+
+  it('keeps where on a Comfy Cloud run_finished that names more properties than Desktop keeps', () => {
+    const many = Object.fromEntries(
+      Array.from({ length: MAX_PAGE_EVENT_PROPERTIES }, (_, i) => [`p${i}`, i])
+    )
+    expect(
+      checkAppPageEvent('run_finished', { ...many, where: 'cloud', outcome: 'success' }, APP)
+        ?.properties
+    ).toEqual({ where: 'cloud', outcome: 'success', app_id: APP })
+  })
+
+  it.each([
+    ['no where', { outcome: 'success' }],
+    ['where in capitals', { where: 'Cloud', outcome: 'success' }],
+    ['no outcome', { where: 'cloud' }],
+    ['an outcome Desktop does not send', { where: 'cloud', outcome: 'done' }],
+    ['an outcome that is not text', { where: 'cloud', outcome: 1 }],
+    ['no properties', undefined]
+  ])('refuses run_finished from a page with %s', (_why, props) => {
+    expect(checkAppPageEvent('run_finished', props, APP)).toBeNull()
+  })
+
+  it.each(['app_opened', 'app_page_failed', 'setup'])(
+    'refuses %s with where cloud, which lets only run_finished through',
+    (name) => {
+      expect(checkAppPageEvent(name, { where: 'cloud', outcome: 'success' }, APP)).toBeNull()
     }
   )
 
@@ -98,7 +147,7 @@ describe('checkAppPageEvent', () => {
     expect(
       checkAppPageEvent('click', { app: 'other-app', app_id: 'other-app', target: 'run' }, APP)
     ).toEqual({
-      event: 'comfy.desktop.apps.click',
+      event: 'comfy.platform.apps.click',
       properties: { target: 'run', app_id: APP }
     })
   })
@@ -120,9 +169,8 @@ describe('checkAppPageEvent', () => {
   )
 
   it('refuses error, whose full name the shared telemetry limit lets through unlimited', () => {
-    expect(UNLIMITED_EVENT_NAMES.has('error')).toBe(true)
     expect(checkAppPageEvent('error', {}, APP)).toBeNull()
-    expect(checkAppPageEvent('run_error', {}, APP)?.event).toBe('comfy.desktop.apps.run_error')
+    expect(checkAppPageEvent('run_error', {}, APP)?.event).toBe('comfy.platform.apps.run_error')
   })
 
   it('drops free text, bad values and bad property names, keeping the event', () => {
@@ -152,7 +200,7 @@ describe('checkAppPageEvent', () => {
         APP
       )
     ).toEqual({
-      event: 'comfy.desktop.apps.run_started',
+      event: 'comfy.platform.apps.run_started',
       properties: { where: 'local', ok: false, count: 0, app_id: APP }
     })
   })
@@ -200,7 +248,7 @@ describe('trackAppPageEvent through Desktop telemetry', () => {
   })
 
   function appCaptures(): Array<{ event: string; properties?: Record<string, unknown> }> {
-    return sdkCaptures.filter((c) => c.event.startsWith(APP_PAGE_EVENT_PREFIX))
+    return sdkCaptures.filter((c) => c.event.startsWith('comfy.platform.apps.'))
   }
 
   it('sends a good event to PostHog when the person allows telemetry', () => {
@@ -210,7 +258,7 @@ describe('trackAppPageEvent through Desktop telemetry', () => {
     expect(trackAppPageEvent('run_started', { where: 'cloud', prompt: 'a cat' }, APP)).toBe(true)
 
     const sent = appCaptures()
-    expect(sent.map((c) => c.event)).toEqual(['comfy.desktop.apps.run_started'])
+    expect(sent.map((c) => c.event)).toEqual(['comfy.platform.apps.run_started'])
     expect(sent[0]?.properties).toMatchObject({ app_id: APP, where: 'cloud' })
     expect(sent[0]?.properties).not.toHaveProperty('prompt')
   })
@@ -234,5 +282,104 @@ describe('trackAppPageEvent through Desktop telemetry', () => {
     expect(trackAppPageEvent('click', {}, null)).toBe(false)
 
     expect(appCaptures()).toEqual([])
+  })
+
+  it('sends once how a request ended after a step it continued from succeeded, and keeps the prompt id off the wire', () => {
+    telemetry.setConsentState('granted')
+    telemetry.bindAnonymousId('anon-1', 'anon-1', {})
+    _resetRunsForTest()
+    const promptId = '0b1c2d3e-aaaa-bbbb-cccc-0123456789ab'
+    runAccepted(promptId, 'studio', APP, 1_000, undefined, null, true)
+    noteRunMessage({ type: 'execution_start', data: { prompt_id: promptId, timestamp: 2_000 } })
+    noteRunMessage({ type: 'execution_success', data: { prompt_id: promptId, timestamp: 3_000 } })
+    const end = { where: 'local', outcome: 'failed', prompt_id: promptId }
+
+    expect(trackAppPageEvent('run_finished', end, APP)).toBe(true)
+    expect(trackAppPageEvent('run_finished', end, APP)).toBe(false)
+    expect(trackAppPageEvent('run_finished', end, 'product-ads')).toBe(false)
+
+    expect(appCaptures()).toEqual([
+      expect.objectContaining({
+        event: 'comfy.platform.apps.run_finished',
+        properties: expect.objectContaining({
+          app_id: APP,
+          where: 'local',
+          outcome: 'failed',
+          telemetry_origin: 'app_page'
+        })
+      })
+    ])
+    expect(JSON.stringify(sdkCaptures)).not.toContain(promptId)
+    _resetRunsForTest()
+  })
+
+  it('counts a local request end against the page run_finished budget, and refuses it once that is spent', () => {
+    telemetry.setConsentState('granted')
+    telemetry.bindAnonymousId('anon-1', 'anon-1', {})
+    _resetRunsForTest()
+    const promptId = '0b1c2d3e-aaaa-bbbb-cccc-0123456789ab'
+    runAccepted(promptId, 'studio', APP, 1_000, undefined, null, true)
+    noteRunMessage({ type: 'execution_start', data: { prompt_id: promptId, timestamp: 2_000 } })
+    noteRunMessage({ type: 'execution_success', data: { prompt_id: promptId, timestamp: 3_000 } })
+    for (let i = 0; i < PAGE_RUN_FINISHED_PER_MINUTE; i++) {
+      trackAppPageEvent('run_finished', { where: 'cloud', outcome: 'success' }, APP)
+    }
+    const before = appCaptures().length
+
+    expect(
+      trackAppPageEvent(
+        'run_finished',
+        { where: 'local', outcome: 'failed', prompt_id: promptId },
+        APP
+      )
+    ).toBe(false)
+    expect(appCaptures()).toHaveLength(before)
+    _resetRunsForTest()
+  })
+})
+
+describe('page events from an app with a page_test', () => {
+  const KEY = 't2i-2026-12'
+  const IN_VARIANT: PageTestGroup = { key: KEY, variant: 'comfy', pageUrl: null }
+  const IN_CONTROL: PageTestGroup = { key: KEY, variant: 'control', pageUrl: null }
+
+  it('carry the page_test key and variant of the document that sent them, beside the app id', () => {
+    expect(
+      checkAppPageEvent('run_started', { where: 'cloud' }, APP, IN_VARIANT)?.properties
+    ).toEqual({
+      where: 'cloud',
+      app_id: APP,
+      page_test_key: KEY,
+      page_test_variant: 'comfy'
+    })
+  })
+
+  it('ignore the page_test properties a page names for itself', () => {
+    expect(
+      checkAppPageEvent(
+        'click',
+        { page_test_key: 'made-up', page_test_variant: 'comfy', target: 'run' },
+        APP,
+        IN_CONTROL
+      )?.properties
+    ).toEqual({ target: 'run', app_id: APP, page_test_key: KEY, page_test_variant: 'control' })
+  })
+
+  it('carry none for an app with no page_test, even when the page names them', () => {
+    expect(
+      checkAppPageEvent('click', { page_test_key: 'made-up', page_test_variant: 'comfy' }, APP)
+        ?.properties
+    ).toEqual({ app_id: APP })
+  })
+
+  it('carry the labels of the document that sent each one, with nothing kept between them', () => {
+    const labelsOf = (pageTest?: PageTestGroup): unknown =>
+      checkAppPageEvent('click', {}, APP, pageTest)?.properties
+
+    expect([labelsOf(IN_VARIANT), labelsOf(IN_CONTROL), labelsOf()]).toEqual([
+      { app_id: APP, page_test_key: KEY, page_test_variant: 'comfy' },
+      { app_id: APP, page_test_key: KEY, page_test_variant: 'control' },
+      { app_id: APP }
+    ])
   })
 })

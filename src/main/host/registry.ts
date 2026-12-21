@@ -1,9 +1,11 @@
 import { EventEmitter } from 'events'
 import type { BrowserWindow, WebContents, WebContentsView } from 'electron'
-import { _runningSessions, _isStopping, noteStartWindowClosed } from '../lib/ipc/shared'
-import type { FirstUseMode } from '../../shared/firstUseMode'
-import { normaliseCategory, viewKindFor } from '../../shared/viewKind'
-import type { ViewKind } from '../../shared/viewKind'
+import { _runningSessions, _isStopping, noteStartHadWindow } from '../lib/ipc/shared'
+import type { FirstUseMode } from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
+import type { NewWindowDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
+import { isLocalInstall } from './localInstall'
+import { normaliseCategory, viewKindFor } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
+import type { ViewKind } from '@comfyorg/desktop-host-contract/src/shared/viewKind'
 
 export const hostInstallEvents = new EventEmitter()
 
@@ -15,9 +17,7 @@ export type ComfyPanelKey =
   | 'new-install'
   | 'track'
   | 'load-snapshot'
-  | 'quick-install'
   | 'progress'
-  | 'announcement'
 
 export const VALID_PANELS: ReadonlySet<ComfyPanelKey> = new Set([
   'comfy',
@@ -27,9 +27,7 @@ export const VALID_PANELS: ReadonlySet<ComfyPanelKey> = new Set([
   'new-install',
   'track',
   'load-snapshot',
-  'quick-install',
-  'progress',
-  'announcement'
+  'progress'
 ])
 
 export type BodyMode =
@@ -43,8 +41,8 @@ export type BodyMode =
   | 'new-install'
   | 'track'
   | 'load-snapshot'
-  | 'quick-install'
-  | 'announcement'
+
+export type ZoomResetSource = 'titlebar' | 'menu' | 'shortcut'
 
 export interface ComfyWindowEntry {
   windowKey: number
@@ -54,6 +52,7 @@ export interface ComfyWindowEntry {
   panelView: WebContentsView | null
   activePanel: ComfyPanelKey
   pendingOverlayReveal?: boolean
+  resetZoom?: (source: ZoomResetSource) => void
   overlayRevealTimer?: ReturnType<typeof setTimeout>
 
   lastTheme: { bg: string; text: string }
@@ -61,9 +60,12 @@ export interface ComfyWindowEntry {
   comfyUrl: string
   installationId: string | null
   sourceId?: string
+  cloudDeploymentId?: string | null
   constructedPartition: string | null
   firstUseMode: FirstUseMode
   titleBarText: string
+  titleBarOverride?: string | null
+  leaveConsent?: 'ask' | 'refused' | null
   sourceCategory: string | null
   previewInstallationId: string | null
   coldStartPendingReveal: boolean
@@ -100,7 +102,7 @@ export function dropAttachClaimsForWindow(windowKey: number): void {
   for (const [installationId, claimedKey] of pendingAttachClaims) {
     if (claimedKey !== windowKey) continue
     pendingAttachClaims.delete(installationId)
-    noteStartWindowClosed(installationId)
+    noteStartHadWindow(installationId)
   }
 }
 
@@ -118,11 +120,24 @@ export function getEntryByInstallationId(installationId: string): ComfyWindowEnt
   return key === undefined ? undefined : comfyWindows.get(key)
 }
 
+export function findCloudDeploymentWindow(
+  installationId: string,
+  deploymentId: string
+): ComfyWindowEntry | null {
+  for (const entry of comfyWindows.values()) {
+    if (entry.window.isDestroyed()) continue
+    if (entry.installationId === installationId && entry.cloudDeploymentId === deploymentId) {
+      return entry
+    }
+  }
+  return null
+}
+
 function isInstallationShownInWindow(installationId: string): boolean {
   if (pendingAttachClaims.has(installationId)) return true
   for (const entry of comfyWindows.values()) {
     if (entry.window.isDestroyed()) continue
-    if (entry.installationId === installationId) return true
+    if (entry.installationId === installationId && entry.cloudDeploymentId == null) return true
     if (entry.previewInstallationId === installationId) return true
   }
   return false
@@ -137,6 +152,7 @@ export function canRestartFromPicker(
   installationId: string,
   launchingInstallationIds: readonly string[]
 ): boolean {
+  if (parentEntry.cloudDeploymentId != null) return false
   const boundInstallationId = parentEntry.installationId ?? parentEntry.previewInstallationId
   if (boundInstallationId != null) return boundInstallationId === installationId
   return unhostedLaunches(launchingInstallationIds).includes(installationId)
@@ -186,7 +202,7 @@ export function isInstallHost(
 export function shouldConfirmKillForEntry(
   entry: ComfyWindowEntry | null | undefined
 ): entry is ComfyWindowEntry & { installationId: string } {
-  return !!entry && isInstallHost(entry) && entry.sourceCategory === 'local'
+  return isLocalInstall(entry)
 }
 
 export function hasRunningSessionForEntry(
@@ -200,6 +216,7 @@ export function computeBodyMode(entry: ComfyWindowEntry): BodyMode {
     return entry.activePanel === 'comfy' ? 'chooser' : entry.activePanel
   }
   if (entry.activePanel !== 'comfy') return entry.activePanel
+  if (entry.cloudDeploymentId != null) return 'comfy'
   if (_isStopping(entry.installationId)) return 'comfy-lifecycle'
   return _runningSessions.has(entry.installationId) ? 'comfy' : 'comfy-lifecycle'
 }
@@ -309,13 +326,13 @@ export function revealColdStartHostIfPending(windowKey: number): void {
 }
 
 interface HostFactories {
-  createChooser: () => BrowserWindow
+  createChooser: (dashboardPage?: NewWindowDashboardPage) => BrowserWindow
 }
 let hostFactories: HostFactories | null = null
 export function setHostFactories(factories: HostFactories): void {
   hostFactories = factories
 }
-function requireChooserFactory(): () => BrowserWindow {
+function requireChooserFactory(): (dashboardPage?: NewWindowDashboardPage) => BrowserWindow {
   if (!hostFactories) {
     throw new Error('host registry: setHostFactories() must be called before openOrFocus*')
   }
@@ -347,13 +364,13 @@ function findHomeHostWindow(): BrowserWindow | null {
   return findPreferredHostByVisibility(isHomeHostEntry)?.window ?? null
 }
 
-export function openOrFocusHomeHostWindow(): BrowserWindow {
+export function openOrFocusHomeHostWindow(dashboardPage?: NewWindowDashboardPage): BrowserWindow {
   const existing = findHomeHostWindow()
   if (existing) {
     bringToFront(existing)
     return existing
   }
-  return requireChooserFactory()()
+  return requireChooserFactory()(dashboardPage)
 }
 
 export type BuildOpenRoute =
@@ -378,7 +395,9 @@ export function routeBuildOpen(
 ): BuildOpenRoute {
   const own = findWindowForBuild(installationId)
   if (own) return { kind: 'focus', entry: own }
-  if (requester?.installationId === installationId) return { kind: 'ignore' }
+  if (requester?.installationId === installationId && requester.cloudDeploymentId == null) {
+    return { kind: 'ignore' }
+  }
   const homeRequester = requester && isHomeHostEntry(requester) ? requester : null
   if (launchingInstallationIds.includes(installationId)) {
     return { kind: 'show-starting', entry: homeRequester }

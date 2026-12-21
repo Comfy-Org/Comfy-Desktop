@@ -15,7 +15,8 @@ vi.mock('electron', () => ({
 const { createAssetsTap, ASSETS_EVENT_LINE, ALLOWED_EVENTS, ALLOWED_FIELD_NAMES } =
   await import('./assetsTap')
 const telemetry = await import('./telemetry')
-const { DATADOG_GLOBAL_CONTEXT_KEYS } = await import('../../shared/datadogMirroredEvents')
+const { DATADOG_GLOBAL_CONTEXT_KEYS } =
+  await import('@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents')
 
 const FIXTURE_PATH = path.resolve('src/main/lib/__fixtures__/assets-event-lines.txt')
 
@@ -217,7 +218,7 @@ describe('assetsTap', () => {
       const tap = createAssetsTap(baseOpts)
       tap.ingest(`${line}\n`, 'stdout')
       expect(captured).toHaveLength(1)
-      expect(captured[0]!.event).toBe(`comfy.desktop.comfyui.assets.${event}`)
+      expect(captured[0]!.event).toBe(`comfy.platform.comfyui.assets.${event}`)
       expect(captured[0]!.ctx).toMatchObject(fields)
     })
 
@@ -265,7 +266,7 @@ describe('assetsTap', () => {
       const tap = createAssetsTap(baseOpts)
       tap.ingest(taggedLine('seeder.scan_completed', { root: 'models', created: 12 }), 'stdout')
       expect(captured).toHaveLength(1)
-      expect(captured[0]!.event).toBe('comfy.desktop.comfyui.assets.seeder.scan_completed')
+      expect(captured[0]!.event).toBe('comfy.platform.comfyui.assets.seeder.scan_completed')
       expect(captured[0]!.ctx).toEqual({
         installation_id: 'inst-1',
         variant: 'desktop',
@@ -309,7 +310,7 @@ describe('assetsTap', () => {
         'stdout'
       )
       expect(captured).toHaveLength(1)
-      expect(captured[0]!.event).toBe('comfy.desktop.comfyui.assets.scanner.stat_failed')
+      expect(captured[0]!.event).toBe('comfy.platform.comfyui.assets.scanner.stat_failed')
       expect(captured[0]!.ctx).toMatchObject({ error_type: 'PermissionError', site: 'discovery' })
     })
 
@@ -317,7 +318,7 @@ describe('assetsTap', () => {
       const tap = createAssetsTap(baseOpts)
       tap.ingest(taggedLine('scanner.invalid_mtime', { count: 5 }), 'stdout')
       expect(captured).toHaveLength(1)
-      expect(captured[0]!.event).toBe('comfy.desktop.comfyui.assets.scanner.invalid_mtime')
+      expect(captured[0]!.event).toBe('comfy.platform.comfyui.assets.scanner.invalid_mtime')
       expect(captured[0]!.ctx).toMatchObject({ count: 5 })
     })
 
@@ -329,7 +330,7 @@ describe('assetsTap', () => {
       const tap = createAssetsTap(baseOpts)
       tap.ingest(taggedLine(event, { error_type: 'PermissionError' }), 'stdout')
       expect(captured).toHaveLength(1)
-      expect(captured[0]!.event).toBe(`comfy.desktop.comfyui.assets.${event}`)
+      expect(captured[0]!.event).toBe(`comfy.platform.comfyui.assets.${event}`)
       expect(captured[0]!.ctx).toMatchObject({ error_type: 'PermissionError' })
     })
 
@@ -382,7 +383,7 @@ describe('assetsTap', () => {
 
       tap.flushSummary()
       expect(captured).toHaveLength(1)
-      expect(captured[0]!.event).toBe('comfy.desktop.comfyui.assets.unknown_events_dropped')
+      expect(captured[0]!.event).toBe('comfy.platform.comfyui.assets.unknown_events_dropped')
       expect(captured[0]!.ctx).toMatchObject({ count: 2 })
       expect(JSON.stringify(captured[0]!.ctx)).not.toContain('exfiltrate')
       expect(JSON.stringify(captured[0]!.ctx)).not.toContain('scan_exploded')
@@ -402,10 +403,10 @@ describe('assetsTap', () => {
         tap.flushSummary()
 
         expect(captured.map((c) => c.event)).not.toContain(
-          'comfy.desktop.comfyui.assets.unknown_events_dropped'
+          'comfy.platform.comfyui.assets.unknown_events_dropped'
         )
         expect(captured.map((c) => c.event)).not.toContain(
-          'comfy.desktop.comfyui.assets.unknown_enum_values_omitted'
+          'comfy.platform.comfyui.assets.unknown_enum_values_omitted'
         )
 
         tap.ingest(taggedLine('seeder.scan_exploded', { phase: 'fast' }), 'stdout')
@@ -421,8 +422,8 @@ describe('assetsTap', () => {
             .map((c) => [c.event, c.ctx.count])
         )
         expect(counts).toEqual({
-          'comfy.desktop.comfyui.assets.unknown_events_dropped': 1,
-          'comfy.desktop.comfyui.assets.unknown_enum_values_omitted': 1
+          'comfy.platform.comfyui.assets.unknown_events_dropped': 1,
+          'comfy.platform.comfyui.assets.unknown_enum_values_omitted': 1
         })
       }
     )
@@ -438,7 +439,7 @@ describe('assetsTap', () => {
       tap.ingest(taggedLine('seeder.scan_started', { phase: 'fast' }), 'stdout')
 
       expect(captured.map((c) => c.event)).toEqual([
-        'comfy.desktop.comfyui.assets.seeder.scan_started'
+        'comfy.platform.comfyui.assets.seeder.scan_started'
       ])
     })
 
@@ -454,7 +455,7 @@ describe('assetsTap', () => {
 
       tap.flushSummary()
       expect(captured).toHaveLength(3)
-      expect(captured[2]!.event).toBe('comfy.desktop.comfyui.assets.unknown_enum_values_omitted')
+      expect(captured[2]!.event).toBe('comfy.platform.comfyui.assets.unknown_enum_values_omitted')
       expect(captured[2]!.ctx).toMatchObject({ count: 3 })
       const serialized = JSON.stringify(captured[2]!.ctx)
       for (const value of ['quantum_flux', 'warp_core', 'new_one']) {
@@ -470,7 +471,7 @@ describe('assetsTap', () => {
       tap.ingest(taggedLine('unknown_enum_values_omitted', { count: 999 }), 'stdout')
       tap.flushSummary()
       expect(captured.map((c) => c.ctx.count)).toEqual([1])
-      expect(captured[0]!.event).toBe('comfy.desktop.comfyui.assets.unknown_events_dropped')
+      expect(captured[0]!.event).toBe('comfy.platform.comfyui.assets.unknown_events_dropped')
     })
 
     it('cannot have its dropped-event counter forged by a crafted line', () => {
@@ -1011,7 +1012,7 @@ describe('assetsTap', () => {
       expect(captured).toHaveLength(0)
       tap.flushSummary()
       expect(captured).toHaveLength(1)
-      expect(captured[0]!.event).toBe('comfy.desktop.comfyui.assets.unknown_events_dropped')
+      expect(captured[0]!.event).toBe('comfy.platform.comfyui.assets.unknown_events_dropped')
       expect(captured[0]!.ctx.count).toBe(1)
     })
 
@@ -1027,7 +1028,7 @@ describe('assetsTap', () => {
       tap.ingest(taggedLine('seeder.scan_completed', { cpu_ms: true }), 'stdout')
       tap.flushSummary()
       expect(captured.map(({ event }) => event)).toEqual([
-        'comfy.desktop.comfyui.assets.seeder.scan_completed'
+        'comfy.platform.comfyui.assets.seeder.scan_completed'
       ])
     })
   })
@@ -1098,7 +1099,7 @@ describe('assetsTap', () => {
       const tap = createAssetsTap(baseOpts)
       tap.ingest(taggedLine(event, { error_type: 'OSError', error_kind: 'disk_full' }), 'stdout')
       expect(captured).toHaveLength(1)
-      expect(captured[0]!.event).toBe(`comfy.desktop.comfyui.assets.${event}`)
+      expect(captured[0]!.event).toBe(`comfy.platform.comfyui.assets.${event}`)
       expect(captured[0]!.ctx).toMatchObject({ error_type: 'OSError', error_kind: 'disk_full' })
     })
 
@@ -1119,7 +1120,7 @@ describe('assetsTap', () => {
       expect(captured[0]!.ctx.error_type).toBe('OSError')
       expect(captured[0]!.ctx).not.toHaveProperty('error_kind')
       tap.flushSummary()
-      expect(captured[1]!.event).toBe('comfy.desktop.comfyui.assets.unknown_enum_values_omitted')
+      expect(captured[1]!.event).toBe('comfy.platform.comfyui.assets.unknown_enum_values_omitted')
       expect(captured[1]!.ctx).toMatchObject({ count: 1 })
       expect(JSON.stringify(captured[1]!.ctx)).not.toContain('quota_exceeded')
     })

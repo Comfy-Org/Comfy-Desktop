@@ -4,9 +4,12 @@ Desktop compares boot duration and outcomes for launches with and without the As
 This is an observational comparison, not a controlled experiment or a measurement of causal effect.
 It uses the existing ComfyUI boot lifecycle without adding Core instrumentation or asset metadata.
 
+Desktop uses `comfy.platform.*` throughout. PostHog receives these events with
+`client=desktop`. Include the older `comfy.desktop.*` prefix when comparing older and newer releases.
+
 ## Cohort contract
 
-Each `comfy.desktop.comfyui.boot_started`, `boot_completed`, and `boot_failed` event carries:
+Each `comfy.platform.comfyui.boot_started`, `boot_completed`, and `boot_failed` event carries:
 
 - `assets_enabled`: whether the final launch arguments contain `--enable-assets`, including
   manual/source arguments.
@@ -27,6 +30,9 @@ Each `comfy.desktop.comfyui.boot_started`, `boot_completed`, and `boot_failed` e
   because Core could not open an asset database migrated by a newer ComfyUI, else 0. Such a
   launch sends `boot_started` with `assets_enabled` true and then false under one `boot_id`, and
   ends in the false cohort. Count it in the cohort of its final attempt, or filter on this field.
+- `db_lock_retry_count`: 1 when Desktop stopped a ComfyUI from the same installation that was
+  still holding its database after a Desktop update (started before the old Desktop quit for the
+  update, at most 15 minutes ago) and launched again, else 0.
 - `session_kind`: `performance_test` for a launch from File → Performance Tests, else `normal`.
   Filter Performance Test runs out of (or into) rollout metrics on this. The same field is on
   `comfyui.exited`, `comfyui.boot_log`, `session.instance_started`, and the execution, hardware
@@ -49,7 +55,7 @@ metadata, or other user content are added. This follows the telemetry privacy ru
 ## Asset event-log fields
 
 Core's assets system writes `[assets-event] <event> key=value ...` lines, which Desktop forwards as
-`comfy.desktop.comfyui.assets.<event>` (`src/main/lib/assetsTap.ts`). Events and string fields are
+`comfy.platform.comfyui.assets.<event>` (`src/main/lib/assetsTap.ts`). Events and string fields are
 a closed vocabulary mirrored from Core's `app/assets/event_log.py`; adding one needs a change on
 both sides. Numeric and boolean metrics can skip the Desktop change by following a naming
 convention:
@@ -82,6 +88,24 @@ its reviewed allowlist.
 The shared line fixture (`src/main/lib/__fixtures__/assets-event-lines.txt`, a byte-identical copy
 of Core's) gains a convention example when Core next changes its copy.
 
+### Sampled seeder events
+
+`seeder.scan_started`, `seeder.scan_completed`, `seeder.scan_cancelled` and `seeder.marked_missing`
+come from 2.5% of installations (`src/main/lib/telemetryVolumePolicy.ts`). An installation is in or
+out of the sample for good, and for all four events together, so the sample has no bias towards busy
+installations. Each kept event carries `telemetry_sample_rate`. Percentiles, ratios and scaled
+counts from these events are estimates from the sampled installations, with sampling error, and are
+not exact values for all installations.
+
+Count with weights, not by dividing every count by the rate: weight an event that carries
+`telemetry_sample_rate` by `1 / telemetry_sample_rate`, and any other event by 1. The rule covers
+the two cases where events without the property sit next to sampled ones:
+
+- Desktop versions from before sampling send these four events from every installation, with no
+  `telemetry_sample_rate`. During the rollout a query sees both.
+- Seeder failures and every other assets event are not sampled. A ratio that mixes the two, such as
+  failures per scan, is wrong on raw counts.
+
 ## PostHog queries
 
 Boot duration by Desktop version, recorded Core version, beta opt-in and Assets argument:
@@ -97,7 +121,8 @@ SELECT
   round(quantile(0.5)(toFloat(properties.boot_time_ms)), 0) AS p50_boot_ms,
   round(quantile(0.95)(toFloat(properties.boot_time_ms)), 0) AS p95_boot_ms
 FROM events
-WHERE event = 'comfy.desktop.comfyui.boot_completed'
+WHERE (event = 'comfy.desktop.comfyui.boot_completed'
+  OR (event = 'comfy.platform.comfyui.boot_completed' AND properties.client = 'desktop'))
   AND timestamp >= now() - INTERVAL 14 DAY
   AND properties.assets_enabled IS NOT NULL
 GROUP BY desktop_version, core_version, beta_opted_in, assets_enabled
@@ -125,18 +150,22 @@ FROM (
     argMax(properties.core_version, timestamp) AS core_version,
     argMax(properties.core_beta_opted_in, timestamp) AS beta_opted_in,
     argMax(properties.assets_enabled, timestamp) AS assets_enabled,
-    max(event = 'comfy.desktop.comfyui.boot_completed') AS completed,
-    max(event = 'comfy.desktop.comfyui.boot_failed') AS failed
+    max(event IN ('comfy.desktop.comfyui.boot_completed', 'comfy.platform.comfyui.boot_completed')) AS completed,
+    max(event IN ('comfy.desktop.comfyui.boot_failed', 'comfy.platform.comfyui.boot_failed')) AS failed
   FROM events
-  WHERE event IN (
+  WHERE (event IN (
     'comfy.desktop.comfyui.boot_started',
     'comfy.desktop.comfyui.boot_completed',
     'comfy.desktop.comfyui.boot_failed'
-  )
+  ) OR (properties.client = 'desktop' AND event IN (
+    'comfy.platform.comfyui.boot_started',
+    'comfy.platform.comfyui.boot_completed',
+    'comfy.platform.comfyui.boot_failed'
+  )))
     AND timestamp >= now() - INTERVAL 14 DAY
     AND properties.assets_enabled IS NOT NULL
   GROUP BY boot_id
-  HAVING max(event = 'comfy.desktop.comfyui.boot_started')
+  HAVING max(event IN ('comfy.desktop.comfyui.boot_started', 'comfy.platform.comfyui.boot_started'))
 )
 GROUP BY desktop_version, core_version, beta_opted_in, assets_enabled
 ORDER BY desktop_version DESC, core_version DESC, beta_opted_in DESC, assets_enabled DESC

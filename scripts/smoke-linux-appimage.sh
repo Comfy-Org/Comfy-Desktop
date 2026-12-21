@@ -78,6 +78,10 @@ if [[ ! -f "$desktop_file" ]]; then
   echo "Desktop entry is missing: $desktop_file" >&2
   exit 1
 fi
+if ! grep -Fxq 'Name=Comfy' "$desktop_file"; then
+  echo "Expected the launcher name to be Comfy in $desktop_file" >&2
+  exit 1
+fi
 desktop_exec="$(
   awk '
     /^\[Desktop Entry\]$/ { in_desktop = 1; next }

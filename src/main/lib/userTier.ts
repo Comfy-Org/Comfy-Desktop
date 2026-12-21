@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { app, type WebContents } from 'electron'
 import * as fs from 'fs/promises'
 import * as path from 'path'
@@ -5,9 +6,9 @@ import {
   FIREBASE_AUTH_KEY_PREFIX,
   FIREBASE_IDB_NAME,
   FIREBASE_IDB_STORE
-} from '../../shared/firebaseAuthStorage'
+} from '@comfyorg/desktop-host-contract/src/shared/firebaseAuthStorage'
 import * as telemetry from './telemetry'
-import type { CloudUserTier } from '../../types/ipc'
+import type { CloudUserTier } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 const PAID_TIER_NAMES: ReadonlySet<string> = new Set([
   'STANDARD',
@@ -74,7 +75,7 @@ async function setTier(rawTierName: string | null | undefined): Promise<void> {
   cached = next
   telemetry.setFlagEvaluationUserTier(next)
   if (previous === 'free' || previous === 'paid') {
-    telemetry.capture('comfy.desktop.billing.tier_changed', {
+    telemetry.capture(EVENTS.BILLING.TIER_CHANGED, {
       from_tier: previous,
       to_tier: next
     })

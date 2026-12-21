@@ -1,13 +1,19 @@
-import { BrowserWindow, ipcMain } from 'electron'
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
+import { BrowserWindow, dialog, ipcMain } from 'electron'
 import type { WebContentsView } from 'electron'
 import path from 'path'
+import { titleBarApps, TITLE_BAR_APPS_CHANNEL } from '../apps/appPageView'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
-import type { DatadogForwardedError } from '../../types/ipc'
-import type { NewWindowDashboardPage } from '../../shared/dashboardPages'
+import type { DatadogForwardedError } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type { NewWindowDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
 import type { InstallationRecord } from '../installations'
 import { getAppVersion } from '../lib/ipc'
 import { hasBuildsRunningForAppsOnly, stopEveryBuildRunningForAppsOnly } from '../apps/localComfy'
+import { removeAppMenu } from '../menu'
 import { attachContextMenu } from '../lib/contextMenu'
+import * as i18n from '../lib/i18n'
+import { passkeyBannerScript } from '../auth/passkeyBanner'
+import { LEAVE_PAGE_BUTTON, leavePagePrompt } from './leavePagePrompt'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import { guardPermissionRequests } from '../lib/sessionPermissions'
 import {
@@ -20,7 +26,12 @@ import {
   isFirebaseAuthHandlerUrl,
   type SignInFailureContext
 } from '../auth/firebaseBridge'
-import { isCheckoutUrl, isLikelyDownloadUrl, shouldOpenInPopup } from '../lib/allowedPopups'
+import {
+  isCheckoutUrl,
+  isLikelyDownloadUrl,
+  shouldOpenInPopup,
+  startPopupDownload
+} from '../lib/allowedPopups'
 import { COMFY_BG, TITLEBAR_BG } from '../lib/theme'
 import {
   TITLEBAR_HEIGHT,
@@ -29,6 +40,7 @@ import {
 } from '../lib/titleBarOverlay'
 import {
   _hasActiveLocalLaunch,
+  _isRestartingLocalBuild,
   _registerExtraBroadcastTarget,
   _runningSessions,
   _unregisterExtraBroadcastTarget,
@@ -43,17 +55,29 @@ import { forwardDatadogError } from '../lib/processErrorHandlers'
 import { recordDashboardSurface, recordInstanceSurface } from '../lib/lastSession'
 import * as settings from '../settings'
 import * as updater from '../lib/updater'
-import { getSavedBounds, getWindowOptions, saveWindowBounds } from '../lib/windowState'
+import {
+  getSavedBounds,
+  getWindowOptions,
+  saveWindowBounds,
+  type WindowBounds
+} from '../lib/windowState'
 import {
   defaultWindowBoundsMatching,
   defaultWindowBoundsUnderCursor,
   fitWindowToDisplay,
   fitWindowToWorkArea,
-  type FittedWindow
+  type FittedWindow,
+  type FreshWindowBounds
 } from '../lib/defaultWindowSize'
 import { ensureSystemModal } from '../popups/systemModal'
-import { hideTitlePopupForParent, prewarmTitlePopup } from '../popups/titlePopup'
+import {
+  hideTitlePopupForParent,
+  prewarmTitlePopup,
+  showPendingDiskSpaceWarning
+} from '../popups/titlePopup'
+import { showsInstallSite } from './installSite'
 import { destroyPanelView, ensurePanelView } from './panelView'
+import { layoutHostedWorkspace } from './hostedWorkspace'
 import { expectedPartitionFor } from './partition'
 import {
   comfyWindows,
@@ -117,7 +141,11 @@ export function shouldShowInstallCloseConfirm(
 }
 
 function localComfyRunningOrStarting(): boolean {
-  return [..._runningSessions.values()].some((session) => !session.url) || _hasActiveLocalLaunch()
+  return (
+    [..._runningSessions.values()].some((session) => !session.url) ||
+    _hasActiveLocalLaunch() ||
+    _isRestartingLocalBuild()
+  )
 }
 
 export function desktopStaysWithoutWindows(): boolean {
@@ -154,10 +182,11 @@ export function shouldBailAfterCloseChoice(
 const APP_ICON = path.join(__dirname, '..', '..', 'assets', 'Comfy_Logo_x256.png')
 const APP_VERSION = getAppVersion()
 
-export const CHOOSER_HOST_TITLE_TEXT = 'Comfy Desktop'
-export const CHOOSER_HOST_WINDOW_TITLE = `${CHOOSER_HOST_TITLE_TEXT} — v${APP_VERSION}`
+export const CHOOSER_HOST_TITLE_TEXT = 'Comfy'
+export const CHOOSER_HOST_WINDOW_TITLE = `${CHOOSER_HOST_TITLE_TEXT} · v${APP_VERSION}`
 
 const CHOOSER_HOST_BOUNDS_KEY = 'chooser'
+export const CLOUD_DEPLOYMENT_BOUNDS_KEY = 'cloud-deployment'
 
 export interface HostWindowFactories {
   consultPanelRendererClose: (
@@ -196,20 +225,6 @@ const PASSKEY_BANNER_CSS =
   `background:#eff6ff;color:#1e40af;font:13px/1.4 system-ui,sans-serif;` +
   `padding:8px 12px;text-align:center;border-bottom:1px solid #93c5fd;box-sizing:border-box;}`
 
-const PASSKEY_BANNER_JS =
-  `(function(){` +
-  `if(document.getElementById('comfy-passkey-banner'))return;` +
-  `const b=document.createElement('div');b.id='comfy-passkey-banner';` +
-  `b.textContent='\\u24d8 Passkeys are not supported in Comfy Desktop on macOS. Please use your password or verification code to sign in.';` +
-  `document.body.prepend(b);` +
-  `document.body.style.paddingTop=(b.offsetHeight)+'px';` +
-  `new MutationObserver(function(){` +
-  `if(!document.getElementById('comfy-passkey-banner')){` +
-  `document.body.prepend(b);document.body.style.paddingTop=(b.offsetHeight)+'px'` +
-  `}` +
-  `}).observe(document.body,{childList:true});` +
-  `})()`
-
 function injectMacPasskeyWarning(childWindow: BrowserWindow): void {
   if (process.platform !== 'darwin') return
 
@@ -218,7 +233,7 @@ function injectMacPasskeyWarning(childWindow: BrowserWindow): void {
     if (!PASSKEY_BANNER_PREFIXES.some((prefix) => url.startsWith(prefix))) return
     childWindow.webContents
       .insertCSS(PASSKEY_BANNER_CSS)
-      .then(() => childWindow.webContents.executeJavaScript(PASSKEY_BANNER_JS))
+      .then(() => childWindow.webContents.executeJavaScript(passkeyBannerScript()))
       .catch(() => {})
   }
 
@@ -284,6 +299,7 @@ function liveHostOrigins(): { x: number; y: number }[] {
 }
 
 function liveBoundsKeyFor(entry: ComfyWindowEntry): string {
+  if (entry.cloudDeploymentId != null) return CLOUD_DEPLOYMENT_BOUNDS_KEY
   return entry.installationId ?? CHOOSER_HOST_BOUNDS_KEY
 }
 
@@ -295,7 +311,7 @@ function liveBoundsOf(win: BrowserWindow | undefined): Electron.Rectangle | null
 function findLiveSiblingBounds(boundsKey: string): Electron.Rectangle | null {
   for (const [, entry] of comfyWindows) {
     if (entry.window.isDestroyed()) continue
-    if (liveBoundsKeyFor(entry) !== boundsKey) continue
+    if (boundsKey !== CHOOSER_HOST_BOUNDS_KEY && liveBoundsKeyFor(entry) !== boundsKey) continue
     return entry.window.getBounds()
   }
   return null
@@ -307,6 +323,12 @@ export interface HostWindowPlacement {
   maximizeOnReveal: boolean
 }
 
+function defaultWhenLargerThanScreen(saved: WindowBounds): FreshWindowBounds | null {
+  const fresh = defaultWindowBoundsMatching(saved)
+  const fits = saved.width <= fresh.workArea.width && saved.height <= fresh.workArea.height
+  return fits ? null : fresh
+}
+
 export function placeHostWindow(
   boundsKey: string,
   initiallyHidden: boolean,
@@ -314,12 +336,12 @@ export function placeHostWindow(
   existingOrigins: ReadonlyArray<{ x: number; y: number }>,
   requester: Electron.Rectangle | null = null
 ): HostWindowPlacement {
-  const saved = boundsKey === CHOOSER_HOST_BOUNDS_KEY ? undefined : getSavedBounds(boundsKey)
+  const saved = getSavedBounds(boundsKey)
   const anchor = requester ?? sibling
   const fresh = anchor
     ? defaultWindowBoundsMatching(anchor)
     : saved
-      ? null
+      ? defaultWhenLargerThanScreen(saved)
       : defaultWindowBoundsUnderCursor()
   const initialOptions = fresh
     ? {
@@ -330,7 +352,7 @@ export function placeHostWindow(
       }
     : getWindowOptions(boundsKey)
   const cascaded = cascadeOffsetForCollisions(initialOptions, existingOrigins)
-  const maximize = saved ? saved.maximized : fresh?.maximize === true
+  const maximize = fresh ? fresh.maximize : saved?.maximized === true
   return {
     bounds: fresh ? fitWindowToWorkArea(cascaded, fresh.workArea) : fitWindowToDisplay(cascaded),
     maximizeNow: maximize && !initiallyHidden,
@@ -454,11 +476,17 @@ export function createHostWindow(opts: CreateHostWindowOpts): CreateHostWindowRe
     const activeComfyView = entry?.comfyView ?? comfyView
 
     const mode = entry ? computeBodyMode(entry) : 'comfy'
-    const isOverlayMode = mode === 'feedback' || mode === 'announcement'
+    const isOverlayMode = mode === 'feedback'
     const showPanel = mode !== 'comfy' && !(isOverlayMode && entry?.pendingOverlayReveal)
+    const showHosted = entry
+      ? layoutHostedWorkspace(
+          entry,
+          mode === 'chooser' && entry.installationId === null ? bodyRect : null
+        )
+      : false
     if (showPanel && entry?.panelView) {
       entry.panelView.setBounds(bodyRect)
-      entry.panelView.setVisible(true)
+      entry.panelView.setVisible(!showHosted)
       if (isOverlayMode) {
         activeComfyView.setBounds(bodyRect)
         activeComfyView.setVisible(true)
@@ -509,19 +537,24 @@ export function createHostWindow(opts: CreateHostWindowOpts): CreateHostWindowRe
 
   const persistBounds = (): void => {
     const live = comfyWindows.get(windowKey)
-    if (!live || isChooserHost(live)) return
+    if (!live) return
     if (!isWindowLayoutable(comfyWindow)) return
-    saveWindowBounds(liveBoundsKeyFor(live), comfyWindow)
+    const boundsKey = liveBoundsKeyFor(live)
+    saveWindowBounds(boundsKey, comfyWindow)
+    if (boundsKey !== CHOOSER_HOST_BOUNDS_KEY) {
+      saveWindowBounds(CHOOSER_HOST_BOUNDS_KEY, comfyWindow)
+    }
   }
   comfyWindow.on('resize', persistBounds)
   comfyWindow.on('move', persistBounds)
 
   comfyWindow.on('focus', () => {
     const entry = comfyWindows.get(windowKey)
-    if (entry?.installationId) {
+    if (entry) showPendingDiskSpaceWarning(entry)
+    if (entry?.installationId && entry.cloudDeploymentId == null) {
       setLastFocusedInstallationId(entry.installationId)
     }
-    if (entry) {
+    if (entry && entry.cloudDeploymentId == null) {
       if (hasRunningSessionForEntry(entry)) recordInstanceSurface(entry.installationId)
       else recordDashboardSurface()
     }
@@ -553,6 +586,7 @@ export function createHostWindow(opts: CreateHostWindowOpts): CreateHostWindowRe
       updater.getCurrentUpdateState()
     )
     titleBarView.webContents.send('comfy-titlebar:downloads-changed', getDownloadsTrayState())
+    titleBarView.webContents.send(TITLE_BAR_APPS_CHANNEL, titleBarApps(windowKey))
     const installId = entry?.installationId ?? null
     if (installId !== null) {
       void fx.computeInstallUpdateAvailable(installId).then((state) => {
@@ -695,11 +729,13 @@ export function buildComfyView(
 
   comfyContents.on('did-create-window', (childWindow) => {
     childWindow.setIcon(APP_ICON)
-    if (process.platform !== 'darwin') childWindow.removeMenu()
+    if (process.platform !== 'darwin') removeAppMenu(childWindow)
     injectMacPasskeyWarning(childWindow)
   })
   comfyContents.setWindowOpenHandler(({ url: childUrl }) => {
     if (isFirebaseAuthHandlerUrl(childUrl)) {
+      const entry = comfyWindows.get(windowKey)
+      if (!entry || !showsInstallSite(entry, comfyContents.getURL())) return { action: 'deny' }
       void handleFirebasePopup(childUrl, comfyContents, {
         parentWindow: comfyWindow,
         onError: (failure) => {
@@ -709,7 +745,7 @@ export function buildComfyView(
       return { action: 'deny' }
     }
     if (isCheckoutUrl(childUrl)) {
-      mainTelemetry.capture('comfy.desktop.billing.checkout_opened', {
+      mainTelemetry.capture(EVENTS.BILLING.CHECKOUT_OPENED, {
         source: 'system_browser',
         user_tier: getUserTier()
       })
@@ -724,19 +760,33 @@ export function buildComfyView(
       }
     }
     if (isLikelyDownloadUrl(childUrl)) {
-      comfyContents.session.downloadURL(childUrl)
+      startPopupDownload(comfyContents.session, childUrl)
       return { action: 'deny' }
     }
     void tryOpenExternalUrl(childUrl)
     return { action: 'deny' }
   })
   comfyContents.on('will-prevent-unload', (e) => {
-    const liveEntry = comfyWindows.get(windowKey)
-    if (!liveEntry || isChooserHost(liveEntry)) return
+    const entry = comfyWindows.get(windowKey)
+    if (!entry) return
+    if (entry.leaveConsent === 'ask' && !confirmsLeavingPage(entry)) {
+      entry.leaveConsent = 'refused'
+      return
+    }
     e.preventDefault()
   })
   attachContextMenu(comfyWindow, comfyContents)
   return comfyView
+}
+
+function confirmsLeavingPage(entry: ComfyWindowEntry): boolean {
+  if (entry.window.isDestroyed()) return true
+  return (
+    dialog.showMessageBoxSync(
+      entry.window,
+      leavePagePrompt((key, params) => i18n.t(key, params))
+    ) === LEAVE_PAGE_BUTTON
+  )
 }
 
 export function rebuildComfyViewIfNeeded(
@@ -831,7 +881,12 @@ export function openChooserHostWindow(
   entry.coldStartPendingReveal = !opts.deferColdStartReveal
 
   entry.activePanel = initialPanel
-  ensurePanelView(entry.windowKey, entry, computeBodyMode(entry), opts.dashboardPage)
+  ensurePanelView(
+    entry.windowKey,
+    entry,
+    computeBodyMode(entry),
+    opts.dashboardPage ?? settings.startPage()
+  )
 
   entry.layoutViews()
 

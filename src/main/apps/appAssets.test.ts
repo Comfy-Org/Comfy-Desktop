@@ -47,7 +47,7 @@ vi.mock('../lib/assets', () => ({
 }))
 
 import type { WebContents } from 'electron'
-import type { ComfyDesktopAssetRef } from '../../types/comfyDesktopBridge'
+import type { ComfyDesktopAssetRef } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import type { CloudOutput, CloudOutputPage } from '../lib/assets'
 import {
   _heldRefsForTest,

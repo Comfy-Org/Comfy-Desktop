@@ -16,7 +16,7 @@ import {
 
 const mockedEmit = vi.mocked(telemetry.emit)
 
-const BOOT_PHASE_EVENT = 'comfy.desktop.comfyui.boot_phase'
+const BOOT_PHASE_EVENT = 'comfy.platform.comfyui.boot_phase'
 
 beforeEach(() => {
   vi.useFakeTimers()

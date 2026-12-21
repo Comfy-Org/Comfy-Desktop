@@ -1,13 +1,13 @@
 import { computed, onMounted, onUnmounted, ref, type ComputedRef, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { installTypeMetaFor } from '../lib/installTypeIcon'
+import { installTypeMetaFor } from '@renderer/lib/installTypeIcon'
 import {
   isChromeLockedMode,
   isFirstUseLockdownMode,
   isLoadingLockdownMode,
   type FirstUseMode
-} from '../../../shared/firstUseMode'
-import { isColorLight } from '../lib/colorScheme'
+} from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
+import { isColorLight } from '@renderer/lib/colorScheme'
 
 interface InstallTypeMeta {
   icon: ReturnType<typeof installTypeMetaFor>['icon']
@@ -30,6 +30,7 @@ interface UseTitleBarIdentityOpts {
 
 interface TitleBarIdentityApi {
   installLabel: Ref<string>
+  hasReceivedTitle: Ref<boolean>
   sourceCategory: Ref<string | null>
   themeBg: Ref<string | null>
   themeText: Ref<string | null>
@@ -51,6 +52,7 @@ export function useTitleBarIdentity(opts: UseTitleBarIdentityOpts): TitleBarIden
   const { t } = useI18n()
 
   const installLabel = ref('ComfyUI')
+  const hasReceivedTitle = ref(false)
   const sourceCategory = ref<string | null>(null)
   const themeBg = ref<string | null>(null)
   const themeText = ref<string | null>(null)
@@ -88,6 +90,7 @@ export function useTitleBarIdentity(opts: UseTitleBarIdentityOpts): TitleBarIden
     if (!opts.bridge) return
     unsubTitle = opts.bridge.onTitleChanged((title) => {
       installLabel.value = title || 'ComfyUI'
+      hasReceivedTitle.value = true
     })
     unsubSourceCategory = opts.bridge.onSourceCategoryChanged((category) => {
       sourceCategory.value = category
@@ -118,6 +121,7 @@ export function useTitleBarIdentity(opts: UseTitleBarIdentityOpts): TitleBarIden
 
   return {
     installLabel,
+    hasReceivedTitle,
     sourceCategory,
     themeBg,
     themeText,

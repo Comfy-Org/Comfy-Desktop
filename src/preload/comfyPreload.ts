@@ -7,6 +7,7 @@ import type {
   ComfyDesktop2LogsBridge,
   ComfyDesktop2TelemetryBridge,
   ComfyDesktop2TerminalBridge,
+  ComfyDesktopLocalMcpTools,
   ComfyDownloadProgress,
   ComfyTemplateInputAssetDownload,
   ComfyTemplateInputAssetDownloadResult,
@@ -15,8 +16,9 @@ import type {
   LogsOutputMsg,
   LogsRestore,
   TerminalRestore
-} from '../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { startLocalFirebaseAuthMonitor } from './localFirebaseAuthMonitor'
+import { bootInLinkWorkspace } from './cloudLinkWorkspace'
 
 export type LegacyTerminalBridge = ComfyDesktop2TerminalBridge & {
   restore(): Promise<TerminalRestore>
@@ -98,7 +100,11 @@ const Telemetry: ComfyDesktop2TelemetryBridge = {
     ipcRenderer.on(channel, handler)
     return () => ipcRenderer.removeListener(channel, handler)
   },
+  isLocalRunImageOutputEnabled: async () =>
+    (await ipcRenderer.invoke('telemetry:localRunImageOutputEnabled')) === true,
   capture: (event, properties): void => sendTelemetry('telemetry:capture', { event, properties }),
+  captureRunImageOutput: (name, properties) =>
+    sendTelemetry('telemetry:runImageOutput', { name, properties }),
   captureException,
   reportFirebaseAuthState
 }
@@ -280,6 +286,7 @@ const onTemplateInputDownloadProgress: NonNullable<
 }
 
 const Auth: ComfyDesktop2AuthBridge = {
+  getCloudLaunchAccount: () => ipcRenderer.invoke('desktop2-auth:get-cloud-launch-account'),
   getState: () => ipcRenderer.invoke('desktop2-auth:get-state'),
   getWorkspaceToken: (workspaceId) =>
     ipcRenderer.invoke('desktop2-auth:get-workspace-token', workspaceId),
@@ -310,6 +317,8 @@ const bridge = {
   isRemote: (): boolean => ipcRenderer.sendSync('desktop2-is-remote') as boolean,
   getInstallId: (): string | undefined =>
     (installId ??= ipcRenderer.sendSync('desktop2-get-install-id') as string | undefined),
+  shouldAutoOpenAgent: (): boolean =>
+    ipcRenderer.sendSync('desktop2-should-auto-open-agent') === true,
   openModelAccessPage: (url: string): Promise<boolean> => {
     return ipcRenderer.invoke('desktop2-open-model-access-page', { url })
   },
@@ -335,6 +344,9 @@ const bridge = {
   cancelDownload: (url: string): Promise<boolean> => {
     return ipcRenderer.invoke('model-download-cancel', { url })
   },
+  listModelDownloads: (): Promise<ComfyDownloadProgress[]> => {
+    return ipcRenderer.invoke('desktop2-list-model-downloads')
+  },
   onDownloadProgress: (callback: (data: ComfyDownloadProgress) => void): (() => void) => {
     const handler = (_event: IpcRendererEvent, data: unknown) =>
       callback(data as ComfyDownloadProgress)
@@ -344,11 +356,23 @@ const bridge = {
   reportTheme: (bg: string, text: string): void => {
     ipcRenderer.send('desktop2-theme-report', { bg, text })
   },
+  setAttentionNeeded: (needed: boolean): void => {
+    ipcRenderer.send('desktop2-attention-needed', needed === true)
+  },
+  showHome: (): void => {
+    ipcRenderer.send('desktop2-show-home')
+  },
+  getLocalMcpTools: (): Promise<ComfyDesktopLocalMcpTools | null> =>
+    ipcRenderer.invoke('desktop2-get-local-mcp-tools'),
   openTerminal,
   Terminal,
   Logs,
   Telemetry,
   Auth
 } satisfies ComfyDesktop2BridgeImplementation
+
+try {
+  bootInLinkWorkspace(window.location.href, window.sessionStorage)
+} catch {}
 
 contextBridge.exposeInMainWorld('__comfyDesktop2', bridge)

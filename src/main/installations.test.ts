@@ -4,6 +4,7 @@ import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { InstallationRecord } from './installations'
+import { INSTALL_MARKER_FILE } from './lib/installMarker'
 
 let tmpRoot = ''
 let userDataPath = ''
@@ -180,6 +181,207 @@ describe('installations.add (id uniqueness)', () => {
   })
 })
 
+describe('installations.remove', () => {
+  function folderOwnedBy(folder: string, owner: string): void {
+    fs.mkdirSync(path.join(folder, 'ComfyUI'), { recursive: true })
+    fs.writeFileSync(path.join(folder, INSTALL_MARKER_FILE), owner)
+    fs.writeFileSync(path.join(folder, 'ComfyUI', 'main.py'), 'print("hi")\n')
+  }
+
+  it('forgets the saved log while retaining the current folder and any files the user added', async () => {
+    const installations = await loadInstallations()
+    const { saveInstallFailure, hasInstallFailure } = await import('./lib/installFailureRecord')
+    const installPath = path.join(tmpRoot, 'failed')
+    const entry = await installations.add({
+      name: 'Failed',
+      sourceId: 'standalone',
+      status: 'failed',
+      installPath
+    })
+    folderOwnedBy(installPath, entry.id)
+    const userFile = path.join(installPath, 'workflow.json')
+    fs.writeFileSync(userFile, '{}')
+    saveInstallFailure(entry.id, {
+      message: 'failed',
+      steps: [],
+      failedPhase: null,
+      log: 'failed',
+      at: 1
+    })
+    expect(hasInstallFailure(entry.id)).toBe(true)
+
+    await installations.remove(entry.id)
+
+    expect(await installations.get(entry.id)).toBeNull()
+    expect(hasInstallFailure(entry.id)).toBe(false)
+    expect(fs.readFileSync(userFile, 'utf8')).toBe('{}')
+  })
+
+  it('rechecks registrations added while old attempts are being discovered', async () => {
+    const installations = await loadInstallations()
+    const { discardSetAsideInstalls } = await import('./lib/failedInstallFolder')
+    const installPath = path.join(tmpRoot, 'late')
+    const entry = await installations.add({ name: 'Failed', sourceId: 'standalone', installPath })
+    const attempt = `${installPath}.failed-1`
+    folderOwnedBy(attempt, entry.id)
+    const nested = path.join(attempt, 'ComfyUI')
+    const cleanup = discardSetAsideInstalls(entry, installations.listForCleanup)
+    await installations.add({ name: 'Previous', sourceId: 'git', installPath: nested })
+    await cleanup
+    expect(fs.readFileSync(path.join(nested, 'main.py'), 'utf8')).toBe('print("hi")\n')
+  })
+
+  it('blocks registrations only inside an attempt while cleanup owns the path', async () => {
+    const installations = await loadInstallations()
+    const { discardSetAsideInstalls, isBeingDiscarded } = await import('./lib/failedInstallFolder')
+    const installPath = path.join(tmpRoot, 'busy')
+    const entry = await installations.add({ name: 'Failed', sourceId: 'standalone', installPath })
+    const attempt = `${installPath}.failed-1`
+    folderOwnedBy(attempt, entry.id)
+    const alias = path.join(tmpRoot, 'alias')
+    fs.symlinkSync(attempt, alias, 'junction')
+    const nested = path.join(alias, 'ComfyUI')
+    const gate = Promise.withResolvers<InstallationRecord[]>()
+    const cleanup = discardSetAsideInstalls(entry, () => gate.promise)
+    try {
+      await vi.waitFor(() => expect(isBeingDiscarded(nested)).toBe(true))
+      await expect(
+        installations.add({ name: 'Previous', sourceId: 'git', installPath: nested })
+      ).rejects.toThrow('being removed')
+      await installations.add({
+        name: 'Other',
+        sourceId: 'git',
+        installPath: path.join(tmpRoot, 'other')
+      })
+    } finally {
+      gate.resolve(await installations.listForCleanup())
+      await cleanup
+    }
+    expect(isBeingDiscarded(nested)).toBe(false)
+    expect(fs.existsSync(attempt)).toBe(false)
+  })
+
+  it('keeps a forgotten build inside an old attempt through later cleanup', async () => {
+    const installations = await loadInstallations()
+    const { discardSetAsideInstalls } = await import('./lib/failedInstallFolder')
+    const installPath = path.join(tmpRoot, 'Build')
+    const owner = await installations.add({ name: 'Build', sourceId: 'standalone', installPath })
+    const attempt = `${installPath}.failed-1`
+    folderOwnedBy(attempt, owner.id)
+    folderOwnedBy(`${installPath}.failed-2`, owner.id)
+    const nested = path.join(attempt, 'ComfyUI')
+    fs.writeFileSync(path.join(nested, INSTALL_MARKER_FILE), 'tracked')
+    const alias = path.join(tmpRoot, 'previous')
+    fs.symlinkSync(nested, alias, 'junction')
+    const previous = await installations.add({
+      name: 'Previous',
+      sourceId: 'git',
+      installPath: alias
+    })
+
+    await installations.remove(previous.id)
+    await discardSetAsideInstalls(owner, installations.listForCleanup)
+
+    expect(await installations.get(previous.id)).toBeNull()
+    expect(fs.existsSync(`${installPath}.failed-2`)).toBe(false)
+    expect(fs.readFileSync(path.join(alias, 'main.py'), 'utf8')).toBe('print("hi")\n')
+    expect(fs.readFileSync(path.join(alias, INSTALL_MARKER_FILE), 'utf8')).toBe('tracked')
+  })
+
+  it('ignores a locked marker when no remaining build could own the attempt', async () => {
+    const installations = await loadInstallations()
+    const attempt = path.join(tmpRoot, 'Build.failed-1')
+    folderOwnedBy(attempt, 'unrelated')
+    await installations.add({
+      name: 'Other',
+      sourceId: 'standalone',
+      installPath: path.join(tmpRoot, 'other', 'Build')
+    })
+    const previous = await installations.add({
+      name: 'Previous',
+      sourceId: 'git',
+      installPath: path.join(attempt, 'ComfyUI')
+    })
+    const marker = fs.realpathSync(path.join(attempt, INSTALL_MARKER_FILE))
+    const read = fs.readFileSync.bind(fs)
+    vi.spyOn(fs, 'readFileSync').mockImplementation((file, options) => {
+      if (file === marker) throw Object.assign(new Error('locked'), { code: 'EACCES' })
+      return read(file, options)
+    })
+
+    await installations.remove(previous.id)
+
+    expect(await installations.get(previous.id)).toBeNull()
+    expect(fs.existsSync(marker)).toBe(true)
+  })
+
+  it('keeps the marker of a current build whose name resembles an old attempt', async () => {
+    const installations = await loadInstallations()
+    const installPath = path.join(tmpRoot, 'Build.failed-1')
+    const owner = await installations.add({ name: 'Build', sourceId: 'standalone', installPath })
+    folderOwnedBy(installPath, owner.id)
+    const previous = await installations.add({
+      name: 'Previous',
+      sourceId: 'git',
+      installPath: path.join(installPath, 'ComfyUI')
+    })
+
+    await installations.remove(previous.id)
+
+    expect(fs.readFileSync(path.join(installPath, INSTALL_MARKER_FILE), 'utf8')).toBe(owner.id)
+  })
+
+  it('keeps files reached through the folder being forgotten', async () => {
+    const installations = await loadInstallations()
+    const installPath = path.join(tmpRoot, 'linked')
+    const entry = await installations.add({ name: 'Linked', sourceId: 'standalone', installPath })
+    const target = `${installPath}.failed-1`
+    folderOwnedBy(target, entry.id)
+    folderOwnedBy(`${installPath}.failed-2`, entry.id)
+    fs.symlinkSync(target, installPath, 'junction')
+
+    await installations.remove(entry.id)
+
+    await vi.waitFor(() => expect(fs.existsSync(`${installPath}.failed-2`)).toBe(false))
+    expect(fs.readFileSync(path.join(installPath, 'ComfyUI', 'main.py'), 'utf8')).toBe(
+      'print("hi")\n'
+    )
+  })
+
+  it('deletes the attempts Try again set aside for the build, and nothing of another build', async () => {
+    const installations = await loadInstallations()
+    const installPath = path.join(tmpRoot, 'ComfyUI Build')
+    const entry = await installations.add({
+      name: 'Failed build',
+      installPath,
+      sourceId: 'standalone',
+      status: 'failed'
+    })
+    folderOwnedBy(installPath, entry.id)
+    folderOwnedBy(`${installPath}.failed-1`, entry.id)
+    folderOwnedBy(`${installPath}.failed-2`, 'another-build')
+    const protectedAttempt = `${installPath}.failed-3`
+    folderOwnedBy(protectedAttempt, entry.id)
+    const nested = path.join(protectedAttempt, 'ComfyUI')
+    fs.writeFileSync(path.join(nested, INSTALL_MARKER_FILE), 'tracked')
+    const previous = await installations.add({
+      name: 'Previous',
+      sourceId: 'git',
+      installPath: nested,
+      status: 'installed'
+    })
+
+    await installations.remove(entry.id)
+
+    await vi.waitFor(() => expect(fs.existsSync(`${installPath}.failed-1`)).toBe(false))
+    expect(fs.existsSync(`${installPath}.failed-2`)).toBe(true)
+    expect(await installations.get(previous.id)).not.toBeNull()
+    expect(fs.readFileSync(path.join(nested, 'main.py'), 'utf8')).toBe('print("hi")\n')
+    expect(fs.existsSync(installPath)).toBe(true)
+    expect(await installations.get(entry.id)).toBeNull()
+  })
+})
+
 describe('installations.associateUnownedBuildInstalls', () => {
   it('associates exact legacy matches once without overwriting existing ownership', async () => {
     const installations = await loadInstallations()
@@ -309,6 +511,29 @@ describe('installations.getRecent', () => {
     const recent = await installations.getRecent()
     expect(recent!.id).toBe(b.id)
     expect(recent!.id).not.toBe(a.id)
+  })
+
+  it('picks the build that ran 09:00 to 18:00 over one that ran 12:00 to 12:30', async () => {
+    const installations = await loadInstallations()
+    const day = (hour: number, minute = 0) => new Date(2026, 10, 18, hour, minute).getTime()
+    const longRun = await installations.add({
+      name: 'Long run',
+      installPath: path.join(tmpRoot, 'long'),
+      sourceId: 'standalone',
+      status: 'installed',
+      lastLaunchedAt: day(9),
+      lastStoppedAt: day(18)
+    })
+    await installations.add({
+      name: 'Short run',
+      installPath: path.join(tmpRoot, 'short'),
+      sourceId: 'standalone',
+      status: 'installed',
+      lastLaunchedAt: day(12),
+      lastStoppedAt: day(12, 30)
+    })
+
+    expect((await installations.getRecent())!.id).toBe(longRun.id)
   })
 })
 
@@ -691,7 +916,7 @@ describe('installations.hasNameConflict', () => {
   })
 })
 
-describe('installations.enforceCloudName', () => {
+describe('installations.enforceCloudDefaults', () => {
   it('resets a renamed Cloud entry back to the canonical name', async () => {
     const installations = await loadInstallations()
     const cloud = await installations.add({
@@ -700,7 +925,7 @@ describe('installations.enforceCloudName', () => {
       sourceId: installations.CLOUD_SOURCE_ID,
       status: 'installed'
     })
-    await installations.enforceCloudName()
+    await installations.enforceCloudDefaults(null)
     const rec = (await installations.list()).find((r) => r.id === cloud.id)!
     expect(rec.name).toBe(installations.CLOUD_INSTALL_NAME)
   })
@@ -713,9 +938,26 @@ describe('installations.enforceCloudName', () => {
       sourceId: installations.CLOUD_SOURCE_ID,
       status: 'installed'
     })
-    await installations.enforceCloudName()
+    await installations.enforceCloudDefaults(null)
     const rec = (await installations.list()).find((r) => r.id === cloud.id)!
     expect(rec.name).toBe(installations.CLOUD_INSTALL_NAME)
+  })
+
+  it('corrects a stored Cloud destination in a staging preview', async () => {
+    const installations = await loadInstallations()
+    const previewUrl = 'https://pr-42.testenvs.comfy.org/'
+    const cloud = await installations.add({
+      name: installations.CLOUD_INSTALL_NAME,
+      sourceId: installations.CLOUD_SOURCE_ID,
+      remoteUrl: 'https://cloud.comfy.org/',
+      status: 'installed'
+    })
+
+    await installations.enforceCloudDefaults(null)
+    expect((await installations.get(cloud.id))?.remoteUrl).toBe('https://cloud.comfy.org/')
+
+    await installations.enforceCloudDefaults(previewUrl)
+    expect((await installations.get(cloud.id))?.remoteUrl).toBe(previewUrl)
   })
 
   it('does not touch non-Cloud installs', async () => {
@@ -726,14 +968,14 @@ describe('installations.enforceCloudName', () => {
       sourceId: 'standalone',
       status: 'installed'
     })
-    await installations.enforceCloudName()
+    await installations.enforceCloudDefaults(null)
     const rec = (await installations.list()).find((r) => r.id === local.id)!
     expect(rec.name).toBe('My Local')
   })
 
   it('is a no-op when there is no Cloud entry', async () => {
     const installations = await loadInstallations()
-    await expect(installations.enforceCloudName()).resolves.toBeUndefined()
+    await expect(installations.enforceCloudDefaults(null)).resolves.toBeUndefined()
   })
 })
 

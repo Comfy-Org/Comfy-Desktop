@@ -1,3 +1,8 @@
+import {
+  EVENTS,
+  TELEMETRY_DIAGNOSTIC_PREFIX
+} from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
+import { randomUUID } from 'node:crypto'
 import { app } from 'electron'
 import { PostHog } from 'posthog-node'
 import {
@@ -7,6 +12,7 @@ import {
   PROACTIVE_GREETING_FLAG
 } from './proactiveGreetingTelemetry'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { setDatadogConsent, setDatadogUser } from './datadog'
 
 export type FeatureFlagValue = string | boolean
 
@@ -17,11 +23,23 @@ import {
   DEFAULT_POSTHOG_HOST,
   isPostHogFlagDisabled as isFlagDisabled,
   isPostHogFlagEnabled as isFlagEnabled
-} from '../../shared/posthogConfig'
-import { isDatadogMirroredEvent } from '../../shared/datadogMirroredEvents'
-import { bucketError as sharedBucketError } from '../../shared/errorBucket'
-import { buildErrorFields, ERROR_MESSAGE_MAX, ERROR_STACK_MAX } from '../../shared/errorEvent'
-import { normalizeExceptionContext, scrubAll } from '../../shared/piiScrub'
+} from '@comfyorg/desktop-host-contract/src/shared/posthogConfig'
+import { isDatadogMirroredEvent } from '@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents'
+import {
+  TELEMETRY_ORIGIN_KEY,
+  telemetryAttributionOf,
+  withDefaultTelemetryOrigin
+} from '@comfyorg/desktop-host-contract/src/shared/telemetryOrigin'
+import { bucketError as sharedBucketError } from '@comfyorg/desktop-host-contract/src/shared/errorBucket'
+import {
+  buildErrorFields,
+  ERROR_MESSAGE_MAX,
+  ERROR_STACK_MAX
+} from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
+import {
+  normalizeExceptionContext,
+  scrubAll
+} from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
 import {
   clearPersistedUnmergeableAnonymousEpoch,
   hasPersistedUnmergeableAnonymousEpoch,
@@ -29,7 +47,9 @@ import {
   rotatePersistedAnonymousDistinctId
 } from './anonymousIdentity'
 import { normalizePostHogUserId } from './opaqueIdentifier'
-import type { CloudUserTier } from '../../types/ipc'
+import { withFileUrlFrames } from './stackFrameFileUrls'
+import { decideTelemetryVolume, TELEMETRY_SAMPLE_RATE_PROPERTY } from './telemetryVolumePolicy'
+import type { CloudUserTier } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { SmartAppControlState } from './smartAppControl'
 import { recordIpcInvocation } from './e2eOverrides'
 import {
@@ -42,19 +62,184 @@ import {
 export type TelemetryValue = boolean | number | string | null | undefined
 export type TelemetryContext = Record<string, TelemetryValue | TelemetryValue[]>
 
+type RelayChannel = 'telemetry-action-from-main' | 'dd-error'
+
+interface RelayMessage {
+  channel: RelayChannel
+  data: unknown
+}
+
+export const RELAY_BUFFER_CAP = 200
+export const RELAY_READY_FALLBACK_MS = 2_000
+const RELAY_DROPPED_EVENT = EVENTS.TELEMETRY.RELAY_DROPPED
+
 const _telemetryRelayTargets = new Set<Electron.WebContents>()
+const _readyTelemetryRelayTargets = new Set<Electron.WebContents>()
+const _relayReadyFallbackTimers = new Map<Electron.WebContents, ReturnType<typeof setTimeout>>()
+const targetedRelayBuffers = new Map<Electron.WebContents, RelayMessage[]>()
+let _relayBuffer: RelayMessage[] = []
+let _relayDroppedCount = 0
+let _reportingRelayDrops = false
+
+function cancelRelayReadyFallback(wc: Electron.WebContents): void {
+  const timer = _relayReadyFallbackTimers.get(wc)
+  if (timer === undefined) return
+  clearTimeout(timer)
+  _relayReadyFallbackTimers.delete(wc)
+}
+
+function armRelayReadyFallback(wc: Electron.WebContents): void {
+  if (!_telemetryRelayTargets.has(wc) || _readyTelemetryRelayTargets.has(wc)) return
+  cancelRelayReadyFallback(wc)
+  _relayReadyFallbackTimers.set(
+    wc,
+    setTimeout(() => {
+      _relayReadyFallbackTimers.delete(wc)
+      markTelemetryRelayTargetReady(wc)
+    }, RELAY_READY_FALLBACK_MS)
+  )
+}
+
+function withdrawRelayReadiness(wc: Electron.WebContents): void {
+  cancelRelayReadyFallback(wc)
+  _readyTelemetryRelayTargets.delete(wc)
+}
+
+function removeRelayTarget(wc: Electron.WebContents): void {
+  withdrawRelayReadiness(wc)
+  _telemetryRelayTargets.delete(wc)
+  targetedRelayBuffers.delete(wc)
+}
 
 export function registerTelemetryRelayTarget(wc: Electron.WebContents): void {
   _telemetryRelayTargets.add(wc)
-  wc.once('destroyed', () => _telemetryRelayTargets.delete(wc))
+  wc.once('destroyed', () => removeRelayTarget(wc))
+  wc.on('did-start-loading', () => withdrawRelayReadiness(wc))
+  wc.on('render-process-gone', () => withdrawRelayReadiness(wc))
+  wc.on('did-finish-load', () => armRelayReadyFallback(wc))
 }
 
 export function unregisterTelemetryRelayTarget(wc: Electron.WebContents): void {
-  _telemetryRelayTargets.delete(wc)
+  removeRelayTarget(wc)
+}
+
+export function markTelemetryRelayTargetReady(wc: Electron.WebContents): boolean {
+  if (!_telemetryRelayTargets.has(wc) || wc.isDestroyed()) return false
+  cancelRelayReadyFallback(wc)
+  _readyTelemetryRelayTargets.add(wc)
+  flushTargetedRelayBuffer(wc)
+  flushRelayBuffer()
+  return true
 }
 
 export function _resetTelemetryRelayTargets(): void {
+  for (const timer of _relayReadyFallbackTimers.values()) clearTimeout(timer)
+  _relayReadyFallbackTimers.clear()
   _telemetryRelayTargets.clear()
+  _readyTelemetryRelayTargets.clear()
+  _relayBuffer = []
+  targetedRelayBuffers.clear()
+  _relayDroppedCount = 0
+  _reportingRelayDrops = false
+}
+
+export function _relayBufferLength(): number {
+  return _relayBuffer.length
+}
+
+function activeRelayTarget(): Electron.WebContents | null {
+  for (const wc of _readyTelemetryRelayTargets) {
+    if (!wc.isDestroyed()) return wc
+  }
+  return null
+}
+
+function bufferRelayMessage(message: RelayMessage, buffer = _relayBuffer): void {
+  buffer.push(message)
+  if (buffer.length > RELAY_BUFFER_CAP) {
+    buffer.shift()
+    _relayDroppedCount++
+  }
+}
+
+function sendRelayMessage(message: RelayMessage, target = activeRelayTarget()): boolean {
+  if (!target || target.isDestroyed()) return false
+  try {
+    target.send(message.channel, message.data)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function relayToDatadog(message: RelayMessage): void {
+  bufferRelayMessage(message)
+  flushRelayBuffer()
+}
+
+export function relayRunImageOutput(
+  target: Electron.WebContents,
+  event: string,
+  context: TelemetryContext
+): void {
+  if (
+    getConsentState() !== 'granted' ||
+    !_telemetryRelayTargets.has(target) ||
+    target.isDestroyed()
+  )
+    return
+  const buffer = targetedRelayBuffers.get(target) ?? []
+  targetedRelayBuffers.set(target, buffer)
+  bufferRelayMessage(
+    {
+      channel: 'telemetry-action-from-main',
+      data: { event, context, mainAlreadyCaptured: true }
+    },
+    buffer
+  )
+  flushTargetedRelayBuffer(target)
+}
+
+function flushTargetedRelayBuffer(target: Electron.WebContents): void {
+  if (!_readyTelemetryRelayTargets.has(target)) return
+  const buffer = targetedRelayBuffers.get(target)
+  if (!buffer) return
+  if (getConsentState() === 'granted' && !drainRelayBuffer(buffer, target)) return
+  targetedRelayBuffers.delete(target)
+  reportRelayDrops()
+}
+
+function drainRelayBuffer(buffer = _relayBuffer, target?: Electron.WebContents): boolean {
+  while (buffer.length > 0) {
+    if (!sendRelayMessage(buffer[0]!, target)) return false
+    buffer.shift()
+  }
+  return true
+}
+
+function flushRelayBuffer(): void {
+  if (drainRelayBuffer()) reportRelayDrops()
+}
+
+function reportRelayDrops(): void {
+  if (_relayDroppedCount === 0 || _reportingRelayDrops) return
+  _reportingRelayDrops = true
+  try {
+    const dropped = _relayDroppedCount
+    if (
+      _emitWarning(RELAY_DROPPED_EVENT, { dropped_count: dropped, buffer_cap: RELAY_BUFFER_CAP })
+    ) {
+      _relayDroppedCount -= dropped
+    }
+  } finally {
+    _reportingRelayDrops = false
+  }
+}
+
+function discardRelayBuffer(): void {
+  _relayBuffer = []
+  targetedRelayBuffers.clear()
+  _relayDroppedCount = 0
 }
 
 export function _resetForTest(): void {
@@ -75,7 +260,9 @@ export function _resetForTest(): void {
   flagEvaluationUserTier = null
   flagEvaluationSacState = null
   flagEvaluationAppVersion = null
+  flagEvaluationBetaFeatures = null
   pendingSessionStart = null
+  pendingStartupEvents = []
   pendingFirstLaunch = null
   pendingPersonSet = null
   pendingPersonSetOnce = null
@@ -84,11 +271,14 @@ export function _resetForTest(): void {
   defaultEventProperties = {}
   initialized = false
   suppressEmit = false
-  drainingForQuit = false
+  quitDrainState = 'idle'
   pendingIdentityMergeFlush = null
   pendingIdentityMergeFileDirty = true
   queuedPendingIdentityMergeIds.clear()
   pendingLoginAttribution = null
+  surveyClient = null
+  surveyClientConfig = null
+  surveySendQueue = Promise.resolve()
 }
 
 export function _telemetryRelayTargetCount(): number {
@@ -146,6 +336,9 @@ function readPostHogConfig(isPackaged: boolean): PostHogConfig {
 }
 
 let client: PostHog | null = null
+let surveyClient: PostHog | null = null
+let surveyClientConfig: Pick<PostHogConfig, 'apiKey' | 'host'> | null = null
+let surveySendQueue: Promise<unknown> = Promise.resolve()
 let distinctId: string | null = null
 let bootstrapTimeMs: number = Date.now()
 let initialized = false
@@ -167,12 +360,14 @@ export const DEFAULT_EVENT_PROPERTY_NAMES: ReadonlySet<string> = new Set([
   'app_version',
   'app_channel',
   'app_env',
+  'env',
   'is_packaged',
   'platform',
   'arch',
   'client',
   'installation_id',
-  'sac_state'
+  'sac_state',
+  TELEMETRY_ORIGIN_KEY
 ])
 
 export type Deployment = 'local' | 'cloud' | 'remote'
@@ -203,6 +398,12 @@ let flagEvaluationSacState: SmartAppControlState | null = null
 
 let flagEvaluationAppVersion: string | null = null
 
+let flagEvaluationBetaFeatures: boolean | null = null
+
+export function setFlagEvaluationBetaFeatures(enabled: boolean): void {
+  flagEvaluationBetaFeatures = enabled
+}
+
 export function setFlagEvaluationStaff(isStaff: boolean): void {
   flagEvaluationStaff = isStaff
 }
@@ -225,6 +426,9 @@ function opsFlagPersonProperties(): Record<string, string> {
   if (flagEvaluationAppVersion) properties['app_version'] = flagEvaluationAppVersion
   properties['platform'] = process.platform
   if (flagEvaluationSacState) properties['sac_state'] = flagEvaluationSacState
+  if (flagEvaluationBetaFeatures !== null) {
+    properties['beta_features'] = flagEvaluationBetaFeatures ? 'on' : 'off'
+  }
   if (sendsStaffProperty(flagEvaluationStaff)) properties['comfy_staff'] = 'true'
   if (consentState === 'granted' && flagEvaluationUserTier) {
     properties['user_tier'] = flagEvaluationUserTier
@@ -232,9 +436,7 @@ function opsFlagPersonProperties(): Record<string, string> {
   return properties
 }
 
-const PRE_CONSENT_ALLOWED_EVENTS: ReadonlySet<string> = new Set([
-  'comfy.desktop.first_use.consent_decision'
-])
+const PRE_CONSENT_ALLOWED_EVENTS: ReadonlySet<string> = new Set([EVENTS.FIRST_USE.CONSENT_DECISION])
 
 function isAllowedToFire(event: string): boolean {
   if (PRE_CONSENT_ALLOWED_EVENTS.has(event)) return true
@@ -245,37 +447,53 @@ function isAllowedToFire(event: string): boolean {
 const RATE_LIMIT_COUNT = 60
 const RATE_LIMIT_WINDOW_MS = 60_000
 const SESSION_EVENT_CAP = 5_000
+export const EXCEPTION_REPEAT_CAP = 5
 const _rateLimitStamps: Map<string, number[]> = new Map()
 const _rateLimitWarned: Set<string> = new Set()
+const _exceptionRepeatCounts: Map<string, number> = new Map()
+const _exceptionRepeatCapWarned: Set<string> = new Set()
 let _eventsCapturedThisProcess = 0
 let _sessionCapWarned = false
 
 function _bypassRateLimit(event: string): boolean {
-  return event.endsWith('.error') || event.startsWith('comfy.desktop.telemetry.')
+  return event.endsWith('.error') || event.startsWith(TELEMETRY_DIAGNOSTIC_PREFIX)
 }
 
-function enforcePersonProcessingPolicy(properties: TelemetryContext): TelemetryContext {
-  if (boundUserId) return properties
+function postHogProperties(context: TelemetryContext, verifiedActor?: string): TelemetryContext {
+  const appEnv = defaultEventProperties.app_env
+  const properties = {
+    ...defaultEventProperties,
+    ...context,
+    client: 'desktop',
+    env: defaultEventProperties.env,
+    app_env: appEnv
+  }
+  if (verifiedActor || boundUserId) return properties
   return { ...properties, $process_person_profile: false }
 }
 
-function _emitWarning(event: string, properties: TelemetryContext): void {
-  if (!canEmit() || !distinctId || firebaseWritesQuarantined()) return
+function _emitWarning(event: string, warning: TelemetryContext): boolean {
+  if (!canEmit() || !distinctId || !isAllowedToFire(event) || firebaseWritesQuarantined())
+    return false
+  const properties = withDefaultTelemetryOrigin(warning, 'desktop_main')
   try {
     client!.capture({
       distinctId,
       event,
-      properties: enforcePersonProcessingPolicy({ ...defaultEventProperties, ...properties })
+      properties: postHogProperties(properties)
     })
     forwardToRenderer(event, properties)
-  } catch {}
+    return true
+  } catch {
+    return false
+  }
 }
 
 function _checkRateLimit(event: string): boolean {
   if (_eventsCapturedThisProcess >= SESSION_EVENT_CAP) {
     if (!_sessionCapWarned) {
       _sessionCapWarned = true
-      _emitWarning('comfy.desktop.telemetry.session_cap_hit', {
+      _emitWarning(EVENTS.TELEMETRY.SESSION_CAP_HIT, {
         cap: SESSION_EVENT_CAP,
         last_event: event
       })
@@ -295,7 +513,7 @@ function _checkRateLimit(event: string): boolean {
   if (stamps.length >= RATE_LIMIT_COUNT) {
     if (!_rateLimitWarned.has(event)) {
       _rateLimitWarned.add(event)
-      _emitWarning('comfy.desktop.telemetry.rate_limited', {
+      _emitWarning(EVENTS.TELEMETRY.RATE_LIMITED, {
         event_name: event,
         limit: RATE_LIMIT_COUNT,
         window_ms: RATE_LIMIT_WINDOW_MS
@@ -317,6 +535,8 @@ function _recordCapturedEvent(event: string): void {
 export function _test_resetVolumeGuards(): void {
   _rateLimitStamps.clear()
   _rateLimitWarned.clear()
+  _exceptionRepeatCounts.clear()
+  _exceptionRepeatCapWarned.clear()
   _eventsCapturedThisProcess = 0
   _sessionCapWarned = false
 }
@@ -325,9 +545,11 @@ export function setConsentState(state: ConsentState): void {
   const previous = consentState
   if (state !== previous) ++consentRevision
   consentState = state
+  setDatadogConsent(state === 'granted', installationIdProperty)
   if (state !== 'granted') {
     void client?.flush().catch(() => {})
     if (state === 'denied') discardDeferredTelemetry()
+    else targetedRelayBuffers.clear()
     publishProactiveGreetingAdmission()
     return
   }
@@ -352,6 +574,7 @@ export function isInitialized(): boolean {
 export interface InitOptions {
   appVersion: string
   appEnv: string
+  deploymentEnv?: 'prod' | 'staging' | 'test' | undefined
   isPackaged: boolean
   sessionStartProps?: Record<string, TelemetryValue>
 }
@@ -366,15 +589,19 @@ export function initTelemetry(opts: InitOptions): void {
     app_version: opts.appVersion,
     app_channel: deriveAppChannel(opts.appVersion),
     app_env: opts.appEnv,
+    env: opts.deploymentEnv,
     is_packaged: opts.isPackaged,
     platform: process.platform,
-    arch: process.arch,
-    client: 'desktop'
+    arch: process.arch
   }
 
-  suppressEmit = !opts.isPackaged
-
-  const cfg = readPostHogConfig(opts.isPackaged)
+  const e2ePort =
+    !opts.isPackaged && process.env['E2E'] === '1' ? Number(process.env['E2E_POSTHOG_PORT']) : 0
+  const captureLocally = Number.isInteger(e2ePort) && e2ePort > 0 && e2ePort <= 65_535
+  const cfg = captureLocally
+    ? { apiKey: 'phc_desktop_e2e', host: `http://127.0.0.1:${e2ePort}`, enabled: true }
+    : readPostHogConfig(opts.isPackaged)
+  suppressEmit = !opts.isPackaged && !captureLocally
   if (!cfg.enabled) return
 
   try {
@@ -385,6 +612,7 @@ export function initTelemetry(opts: InitOptions): void {
       featureFlagsRequestTimeoutMs: 10_000,
       disableGeoip: false
     })
+    surveyClientConfig = { apiKey: cfg.apiKey, host: cfg.host }
     client.on('flush', acknowledgeDeliveredIdentityMerges)
     client.on('error', () => {
       queuedPendingIdentityMergeIds.clear()
@@ -396,13 +624,24 @@ export function initTelemetry(opts: InitOptions): void {
 
   pendingSessionStart = {
     ...opts.sessionStartProps,
+    launch_id: launchId,
     app_env: opts.appEnv,
     app_version: opts.appVersion,
     is_packaged: opts.isPackaged
   }
 }
 
+export const launchId = randomUUID()
+
 let pendingSessionStart: Record<string, TelemetryValue> | null = null
+let pendingStartupEvents: { event: string; properties: TelemetryContext }[] = []
+
+export function stageStartupEvent(event: string, properties: TelemetryContext = {}): void {
+  if (consentState === 'denied') return
+  pendingStartupEvents.push({ event, properties })
+  tryFlushDeferred()
+}
+
 let pendingFirstLaunch: TelemetryContext | null = null
 let pendingPersonSet: Record<string, TelemetryValue> | null = null
 let pendingPersonSetOnce: Record<string, TelemetryValue> | null = null
@@ -415,7 +654,7 @@ interface PendingUserBinding {
 
 let pendingUserBinding: PendingUserBinding | null = null
 
-const FIREBASE_LOGIN_ATTRIBUTION_EVENT = 'comfy.desktop.identity.login_attributed'
+const FIREBASE_LOGIN_ATTRIBUTION_EVENT = EVENTS.IDENTITY.LOGIN_ATTRIBUTED
 
 let pendingLoginAttribution: { userId: string; context: TelemetryContext } | null = null
 
@@ -476,6 +715,8 @@ let pendingIdentityMergeFileDirty = true
 const queuedPendingIdentityMergeIds = new Set<string>()
 
 function discardDeferredTelemetry(): void {
+  discardRelayBuffer()
+  pendingStartupEvents = []
   pendingSessionStart = null
   pendingFirstLaunch = null
   pendingPersonSet = null
@@ -568,10 +809,16 @@ function tryFlushDeferred(): void {
       pendingPersonSetOnce = null
     }
   }
-  if (pendingSessionStart && capture('comfy.desktop.session.started', pendingSessionStart)) {
+  if (pendingSessionStart && captureEvent(EVENTS.SESSION.STARTED, pendingSessionStart, true)) {
     pendingSessionStart = null
   }
-  if (pendingFirstLaunch && capture('comfy.desktop.app.first_launch', pendingFirstLaunch)) {
+  if (pendingStartupEvents.length > 0) {
+    const staged = pendingStartupEvents
+    pendingStartupEvents = staged.filter(
+      ({ event, properties }) => !captureEvent(event, properties, true)
+    )
+  }
+  if (pendingFirstLaunch && capture(EVENTS.APP.FIRST_LAUNCH, pendingFirstLaunch)) {
     pendingFirstLaunch = null
   }
   if (pendingUserBinding && !firebaseConsensusPending) {
@@ -592,6 +839,7 @@ export function bindAnonymousId(
   nextAnonymousDistinctId = null
   boundUserId = null
   installationIdProperty = installationId
+  setDatadogUser(installationId)
   defaultEventProperties = { ...defaultEventProperties, installation_id: installationId }
   if (consentState !== 'denied' && Object.keys(properties).length > 0) {
     pendingPersonSet = {
@@ -850,7 +1098,7 @@ function capturePersonProperties(
       setOnce as TelemetryContext
     )
   }
-  return capture('comfy.desktop.person.set', properties)
+  return capture(EVENTS.PERSON.SET, properties)
 }
 
 const proactiveGreetingExposures = new Set<string>()
@@ -932,14 +1180,14 @@ export function capture(event: string, properties: TelemetryContext = {}): boole
 
 function captureEvent(
   event: string,
-  properties: TelemetryContext,
+  context: TelemetryContext,
   forward: boolean,
   verifiedActor?: string
 ): boolean {
-  recordIpcInvocation(`telemetry:${event}`, properties)
+  recordIpcInvocation(`telemetry:${event}`, context)
   if (!canEmit() || !(verifiedActor ?? distinctId)) return false
   if (!isAllowedToFire(event)) return false
-  const attribution = parseProactiveGreetingAttribution(event, properties)
+  const attribution = parseProactiveGreetingAttribution(event, context)
   if (
     attribution === null ||
     (attribution && attribution.userId !== (verifiedActor ?? boundUserId))
@@ -947,6 +1195,13 @@ function captureEvent(
     return false
   if (verifiedActor && (!attribution || !canCaptureVerifiedProactiveGreeting(verifiedActor)))
     return false
+  const volume = decideTelemetryVolume(event, installationIdProperty)
+  if (!volume.send) return false
+  const attributed = withDefaultTelemetryOrigin(context, 'desktop_main')
+  const properties =
+    volume.sampleRate === null
+      ? attributed
+      : { ...attributed, [TELEMETRY_SAMPLE_RATE_PROPERTY]: volume.sampleRate }
   if (!_checkRateLimit(event)) return false
   if (firebaseWritesQuarantined()) {
     if (
@@ -980,14 +1235,13 @@ function deliverEvent(
         ? proactiveGreetingExposureKey(attribution)
         : null
     if (exposureKey && proactiveGreetingExposures.has(exposureKey)) return false
-    const merged = { ...defaultEventProperties, ...properties }
-    const policyProperties = verifiedActor ? merged : enforcePersonProcessingPolicy(merged)
+    const merged = postHogProperties(properties, verifiedActor)
     client!.capture({
       distinctId: (verifiedActor ?? distinctId)!,
       event,
       ...(attribution ? { groups: { user_workspace: attribution.groupKey } } : {}),
       properties: {
-        ...scrubProperties(policyProperties),
+        ...scrubProperties(merged),
         ...(attribution ? proactiveGreetingProperties(attribution) : {}),
         ...(exposureKey
           ? {
@@ -1006,13 +1260,78 @@ function deliverEvent(
   }
 }
 
+const SURVEY_SENT_EVENT = 'survey sent'
+
+function getSurveyClient(): PostHog | null {
+  if (surveyClient) return surveyClient
+  if (!surveyClientConfig) return null
+  try {
+    surveyClient = new PostHog(surveyClientConfig.apiKey, {
+      host: surveyClientConfig.host,
+      disableGeoip: false
+    })
+  } catch {
+    return null
+  }
+  return surveyClient
+}
+
+async function deliverSurveyResponse(
+  surveyDistinctId: string,
+  properties: TelemetryContext
+): Promise<boolean> {
+  const sender = getSurveyClient()
+  if (!sender) return false
+  let failed = false
+  const stopWatchingErrors = sender.on('error', () => {
+    failed = true
+  })
+  try {
+    await sender.captureImmediate({
+      distinctId: surveyDistinctId,
+      event: SURVEY_SENT_EVENT,
+      properties
+    })
+  } catch {
+    failed = true
+  } finally {
+    stopWatchingErrors()
+  }
+  return !failed
+}
+
+async function shutdownSurveyClient(): Promise<void> {
+  const sender = surveyClient
+  surveyClient = null
+  surveyClientConfig = null
+  if (sender) await sender.shutdown()
+}
+
+export async function sendSurveyResponse(properties: TelemetryContext): Promise<boolean> {
+  recordIpcInvocation(`telemetry:${SURVEY_SENT_EVENT}`, properties)
+  const surveyDistinctId = distinctId
+  if (!canEmit() || !surveyDistinctId) return false
+  if (!_checkRateLimit(SURVEY_SENT_EVENT)) return false
+  if (firebaseWritesQuarantined()) return false
+  const merged = postHogProperties(properties)
+  const scrubbed = scrubProperties(merged)
+  _recordCapturedEvent(SURVEY_SENT_EVENT)
+  const send = surveySendQueue.then(() =>
+    firebaseWritesQuarantined() || distinctId !== surveyDistinctId
+      ? false
+      : deliverSurveyResponse(surveyDistinctId, scrubbed)
+  )
+  surveySendQueue = send
+  return send
+}
+
 export function captureFirstLaunch(properties: TelemetryContext = {}): void {
   if (consentState === 'denied') return
   if (
     !canEmit() ||
     !distinctId ||
     consentState !== 'granted' ||
-    !capture('comfy.desktop.app.first_launch', properties)
+    !capture(EVENTS.APP.FIRST_LAUNCH, properties)
   ) {
     pendingFirstLaunch = { ...(pendingFirstLaunch || {}), ...properties }
   }
@@ -1043,7 +1362,7 @@ export function captureInstallCompleted(opts: {
   method: InstallMethod
   express: boolean
 }): void {
-  capture('comfy.desktop.install.completed', {
+  emit(EVENTS.INSTALL.COMPLETED, {
     installation_id: opts.installationId,
     method: opts.method,
     express: opts.express
@@ -1064,12 +1383,15 @@ export function captureExceptionAndForward(
 
 function captureExceptionWrite(
   error: unknown,
-  properties: TelemetryContext,
+  context: TelemetryContext,
   forward: boolean
 ): boolean {
+  const properties = withDefaultTelemetryOrigin(context, 'desktop_main')
   if (!canEmit() || !distinctId) return false
   if (consentState !== 'granted') return false
-  if (!_checkRateLimit('comfy.desktop.exception.error')) return false
+  if (!_checkRateLimit(EVENTS.EXCEPTION.ERROR)) return false
+  const repeatKey = exceptionRepeatKey(error)
+  if (!_checkExceptionRepeatCap(repeatKey, properties)) return false
   if (firebaseWritesQuarantined()) {
     if (
       !queueQuarantinedWrite({
@@ -1081,12 +1403,36 @@ function captureExceptionWrite(
       })
     )
       return false
-    _recordCapturedEvent('comfy.desktop.exception.error')
+    _recordCapturedException(repeatKey)
     return true
   }
   if (!deliverException(error, properties, forward)) return false
-  _recordCapturedEvent('comfy.desktop.exception.error')
+  _recordCapturedException(repeatKey)
   return true
+}
+
+function exceptionRepeatKey(error: unknown): string {
+  const source = error instanceof Error ? error : new Error(String(error))
+  const name = scrubAll(source.name || 'Error').slice(0, 128)
+  const message = scrubAll(source.message || source.name).slice(0, ERROR_MESSAGE_MAX)
+  return `${name}: ${message}`
+}
+
+function _checkExceptionRepeatCap(key: string, properties: TelemetryContext): boolean {
+  if ((_exceptionRepeatCounts.get(key) ?? 0) < EXCEPTION_REPEAT_CAP) return true
+  if (!_exceptionRepeatCapWarned.has(key)) {
+    _exceptionRepeatCapWarned.add(key)
+    _emitWarning(EVENTS.TELEMETRY.EXCEPTION_REPEATS_CAPPED, {
+      cap: EXCEPTION_REPEAT_CAP,
+      source: typeof properties['source'] === 'string' ? properties['source'] : null
+    })
+  }
+  return false
+}
+
+function _recordCapturedException(key: string): void {
+  _recordCapturedEvent(EVENTS.EXCEPTION.ERROR)
+  _exceptionRepeatCounts.set(key, (_exceptionRepeatCounts.get(key) ?? 0) + 1)
 }
 
 function isPostHogExceptionCaptureEnabled(): boolean {
@@ -1106,13 +1452,28 @@ function deliverException(error: unknown, properties: TelemetryContext, forward:
       }
     }
     if (isPostHogExceptionCaptureEnabled()) {
-      client!.captureException(
-        safeError,
-        distinctId!,
-        normalizeExceptionContext(
-          enforcePersonProcessingPolicy({ ...defaultEventProperties, ...properties })
-        ) as TelemetryContext
-      )
+      const {
+        client: surface,
+        env,
+        app_env,
+        $process_person_profile,
+        telemetry_origin,
+        origin_role,
+        ...context
+      } = postHogProperties(properties)
+      const reserved = normalizeExceptionContext({
+        client: surface,
+        env,
+        app_env,
+        $process_person_profile,
+        telemetry_origin,
+        origin_role
+      })
+      const maxKeys = 64 - Object.keys(reserved).length
+      client!.captureException(safeError, distinctId!, {
+        ...normalizeExceptionContext(context, { maxKeys }),
+        ...reserved
+      })
     }
     if (forward) forwardExceptionToRenderer(properties, safeError)
     return true
@@ -1156,7 +1517,7 @@ function toOpsFlagValue(
 
 type LateOpsFlagOutcome = 'value' | 'no_result' | 'rejected'
 
-const OPS_FLAG_LATE_RESULT_EVENT = 'comfy.desktop.ops_flag.late_result'
+const OPS_FLAG_LATE_RESULT_EVENT = EVENTS.OPS_FLAG.LATE_RESULT
 
 interface AbandonedOpsFlagFetch {
   key: string
@@ -1276,14 +1637,32 @@ export const bucketError = sharedBucketError
 export function forwardToRenderer(event: string, context: TelemetryContext = {}): void {
   if (!isAllowedToFire(event)) return
   if (!isDatadogMirroredEvent(event)) return
-  const payload = { event, context, mainAlreadyCaptured: true }
-  for (const wc of _telemetryRelayTargets) {
-    if (!wc.isDestroyed()) {
-      try {
-        wc.send('telemetry-action-from-main', payload)
-      } catch {}
-    }
-  }
+  relayToDatadog({
+    channel: 'telemetry-action-from-main',
+    data: { event, context, mainAlreadyCaptured: true }
+  })
+}
+
+const FORWARDED_TOKEN_KEYS = [
+  'code',
+  'outcome',
+  'credential_rail',
+  'failure_code',
+  'mismatch_kind',
+  'slot_divergence',
+  'surface',
+  'upload_failure_cause',
+  'widget_cause'
+] as const
+const FORWARDED_TOKEN = /^[a-z0-9_]{1,64}$/
+const FORWARDED_VERSION_KEYS = ['frontend_version'] as const
+const FORWARDED_VERSION = /^[0-9A-Za-z.+-]{1,64}$/
+const FORWARDED_MIME_TYPE_KEYS = ['file_type'] as const
+const FORWARDED_MIME_TYPE = /^[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,63}$/
+const FORWARDED_BYTE_COUNT_KEYS = ['file_size_bytes'] as const
+
+function isForwardedByteCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= -1
 }
 
 export function forwardExceptionToRenderer(context: TelemetryContext = {}, error?: Error): void {
@@ -1298,27 +1677,37 @@ export function forwardExceptionToRenderer(context: TelemetryContext = {}, error
     'type',
     'error_type'
   ]
-  const safeContext: TelemetryContext = {}
+  const safeContext: TelemetryContext = { ...telemetryAttributionOf(context) }
   for (const key of allowedKeys) {
     const value = context[key]
     if (!Array.isArray(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_TOKEN_KEYS) {
+    const value = context[key]
+    if (typeof value === 'string' && FORWARDED_TOKEN.test(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_VERSION_KEYS) {
+    const value = context[key]
+    if (typeof value === 'string' && FORWARDED_VERSION.test(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_MIME_TYPE_KEYS) {
+    const value = context[key]
+    if (typeof value === 'string' && FORWARDED_MIME_TYPE.test(value)) safeContext[key] = value
+  }
+  for (const key of FORWARDED_BYTE_COUNT_KEYS) {
+    const value = context[key]
+    if (isForwardedByteCount(value)) safeContext[key] = value
   }
   const payload = {
     source: String(
       safeContext['source'] ?? safeContext['forwarded_source'] ?? 'captured-exception'
     ),
     message: error?.message || 'Desktop application exception',
-    ...(error?.stack ? { stack: error.stack } : {}),
+    ...(error?.stack ? { stack: withFileUrlFrames(error.stack) } : {}),
     context: safeContext,
     skipPostHog: true
   }
-  for (const wc of _telemetryRelayTargets) {
-    if (!wc.isDestroyed()) {
-      try {
-        wc.send('dd-error', payload)
-      } catch {}
-    }
-  }
+  relayToDatadog({ channel: 'dd-error', data: payload })
 }
 
 export function emit(event: string, context: TelemetryContext = {}): void {
@@ -1337,7 +1726,7 @@ export async function shutdown(reason: string): Promise<void> {
         capture(FIREBASE_LOGIN_ATTRIBUTION_EVENT, context)
       }
     }
-    capture('comfy.desktop.session.ended', {
+    capture(EVENTS.SESSION.ENDED, {
       reason,
       uptime_ms: uptimeMs,
       uptime_seconds: Math.round(uptimeMs / 1000)
@@ -1345,7 +1734,7 @@ export async function shutdown(reason: string): Promise<void> {
   } catch {}
   try {
     await flushPendingIdentityMerges()
-    await client.shutdown()
+    await Promise.all([client.shutdown(), shutdownSurveyClient()])
   } catch {
   } finally {
     client = null
@@ -1355,7 +1744,7 @@ export async function shutdown(reason: string): Promise<void> {
 }
 
 let beforeQuitHooked = false
-let drainingForQuit = false
+let quitDrainState: 'idle' | 'draining' | 'finished' = 'idle'
 
 const SHUTDOWN_DRAIN_TIMEOUT_MS = 1500
 
@@ -1364,14 +1753,22 @@ export function installAppHooks(): void {
   beforeQuitHooked = true
 
   app.on('before-quit', (event) => {
-    if (event.defaultPrevented || drainingForQuit || !client) return
-    drainingForQuit = true
+    if (quitDrainState === 'draining') {
+      event.preventDefault()
+      return
+    }
+    if (event.defaultPrevented || quitDrainState === 'finished' || !client) return
+
+    quitDrainState = 'draining'
     event.preventDefault()
     const drainPromise = shutdown('quit').catch(() => {})
-    const timeoutPromise = new Promise<void>((resolve) =>
-      setTimeout(resolve, SHUTDOWN_DRAIN_TIMEOUT_MS)
-    )
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    const timeoutPromise = new Promise<void>((resolve) => {
+      timeout = setTimeout(resolve, SHUTDOWN_DRAIN_TIMEOUT_MS)
+    })
     void Promise.race([drainPromise, timeoutPromise]).finally(() => {
+      clearTimeout(timeout)
+      quitDrainState = 'finished'
       app.quit()
     })
   })

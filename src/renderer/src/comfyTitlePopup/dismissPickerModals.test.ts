@@ -1,11 +1,11 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest'
 
-vi.mock('../main', () => ({
+vi.mock('@renderer/main', () => ({
   i18n: { global: { t: (k: string) => k } }
 }))
 
-import { useDialogs } from '../composables/useDialogs'
-import { useModal } from '../composables/useModal'
+import { useDialogs } from '@renderer/composables/useDialogs'
+import { useModal } from '@renderer/composables/useModal'
 import { dismissPickerModals } from './dismissPickerModals'
 
 describe('dismissPickerModals', () => {

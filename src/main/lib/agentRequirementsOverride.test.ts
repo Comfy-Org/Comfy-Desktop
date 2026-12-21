@@ -25,7 +25,8 @@ import {
   reportAgentCoreFailure,
   reportCacheRescued,
   reportOverrideDecision,
-  resolveOverride
+  resolveOverride,
+  withAgentGoExtra
 } from './agentRequirementsOverride'
 import type { AgentStartOutcome, OverridePins } from './agentRequirementsOverride'
 import type { InstallationRecord } from '../installations'
@@ -250,6 +251,34 @@ describe('installedConstraints', () => {
     expect(installedConstraints(after)).toBe('requests>=2.32.0\n')
   })
 
+  it("never floors the agent's runtime package, so an older pinned agent still resolves", () => {
+    const list = JSON.stringify([
+      { name: 'comfy-agent', version: '0.1.10' },
+      { name: 'comfy_agent_node', version: '22.23.2.post2' },
+      { name: 'requests', version: '2.32.0' }
+    ])
+    expect(
+      installedConstraints(list, pins({ 'comfy-agent': '0.1.7' }), 'comfy-agent\n'),
+      'comfy-agent 0.1.7 needs comfy-agent-node<=22.23.2.post1'
+    ).toBe('requests>=2.32.0\n')
+  })
+
+  it('lets the pinned agent select an older comfy-cli-slim without accepting direct slim pins', () => {
+    const list = JSON.stringify([
+      { name: 'comfy-agent', version: '0.2.0' },
+      { name: 'comfy_cli_slim', version: '1.29.0.post6' },
+      { name: 'requests', version: '2.32.0' }
+    ])
+    expect(
+      installedConstraints(list, pins({ 'comfy-agent': '0.1.7' }), 'comfy-agent\n'),
+      'comfy-agent-go 0.1.7 needs comfy-cli-slim<=1.27.0.post2'
+    ).toBe('requests>=2.32.0\n')
+    expect(parseAgentRequirementsOverride({ 'comfy-cli-slim': '1.27.0.post2' })).toEqual({
+      kind: 'refused',
+      reason: 'unknown_package'
+    })
+  })
+
   it('cannot be read from anything but a list of named, versioned packages', () => {
     expect(installedConstraints('error: no virtual environment found')).toBeNull()
     expect(installedConstraints('[{"name": "requests"}]')).toBeNull()
@@ -409,6 +438,39 @@ describe('the start-failure latch', () => {
     expect(nextOverrideState(reverted.state, next, 'failed')!.state.failures).toBe(1)
   })
 
+  it('gives the same pin a fresh try after a Desktop upgrade', () => {
+    const reverted = nextOverrideState(
+      nextOverrideState(null, p, 'failed', true, '1.2.4')!.state,
+      p,
+      'failed',
+      true,
+      '1.2.4'
+    )!
+    expect(reverted.state.desktopVersion).toBe('1.2.4')
+    const record = {
+      id: 'i',
+      agentRequirementsOverride: reverted.state
+    } as unknown as InstallationRecord
+    expect(isRevertedFor(readOverrideState(record, '1.2.4'), p)).toBe(true)
+    const upgraded = readOverrideState(record, '1.2.5')
+    expect(isRevertedFor(upgraded, p)).toBe(false)
+    const retried = nextOverrideState(upgraded, p, 'failed', true, '1.2.5')!
+    expect(retried.state).toEqual({
+      signature: 'comfy-agent==0.2.3',
+      failures: 1,
+      startFailures: 1,
+      desktopVersion: '1.2.5'
+    })
+    expect(nextOverrideState(retried.state, p, 'failed', true, '1.2.5')!.reverted).toBe(true)
+  })
+
+  it('treats a state saved before Desktop recorded its version as from an older Desktop', () => {
+    const legacy = { signature: overrideSignature(p), failures: 2, startFailures: 2 }
+    const record = { id: 'i', agentRequirementsOverride: legacy } as unknown as InstallationRecord
+    expect(readOverrideState(record)).toEqual(legacy)
+    expect(readOverrideState(record, '1.2.5')).toBeNull()
+  })
+
   it('reads its state back off the install record, ignoring anything malformed', () => {
     const state = { signature: overrideSignature(p), failures: 1 }
     const record = (value: unknown): InstallationRecord =>
@@ -469,6 +531,38 @@ describe('compareVersions', () => {
     expect(compareVersions('1!0.1.dev1', '0!9.9')).toBe(1)
     expect(compareVersions('0!1.0', '1.0')).toBe(0)
     expect(compareVersions('1!1.0', '1!1.0.1')).toBe(-1)
+  })
+})
+
+describe('withAgentGoExtra', () => {
+  it.each([
+    ['comfy-agent\n', 'comfy-agent[go-nonfree]\n'],
+    ['comfy-agent==0.1.7\n', 'comfy-agent[go-nonfree]==0.1.7\n'],
+    [
+      'comfy-agent >= 0.1\ncomfy-cli==1.21.0\n',
+      'comfy-agent[go-nonfree] >= 0.1\ncomfy-cli==1.21.0\n'
+    ],
+    ['Comfy_Agent==0.1.7\n', 'Comfy_Agent[go-nonfree]==0.1.7\n'],
+    ['comfy-agent[extra]==0.1.7\n', 'comfy-agent[extra,go-nonfree]==0.1.7\n'],
+    [
+      'comfy-agent; sys_platform != "win32"\n',
+      'comfy-agent[go-nonfree]; sys_platform != "win32"\n'
+    ],
+    ['comfy-agent\r\ncomfy-cli\r\n', 'comfy-agent[go-nonfree]\r\ncomfy-cli\r\n']
+  ])("asks for the Go agent with ComfyUI's agent line %j", (coreText, expected) => {
+    expect(withAgentGoExtra(coreText)).toBe(expected)
+  })
+
+  it.each([
+    'comfy-agent[go-nonfree]\n',
+    'comfy-agent[Go_NonFree]==0.1.7\n',
+    'comfy-agent\ncomfy-agent-go==0.1.7\n',
+    'comfy-agent-node==22.23.2\n',
+    'comfyui-agent==1.0.0\n',
+    '# comfy-agent\n',
+    ''
+  ])('leaves %j as ComfyUI wrote it', (coreText) => {
+    expect(withAgentGoExtra(coreText)).toBe(coreText)
   })
 })
 
@@ -620,8 +714,29 @@ describe('placeholderAgentFloor', () => {
     )
   })
 
+  it('floors an installed pre-release at its own release', () => {
+    expect(placeholderAgentFloor('comfy-agent\n', listed('0.1.0rc3'))).toEqual({
+      coreText: 'comfy-agent\n',
+      placeholder: 'comfy-agent==0.1.0rc3',
+      prerelease: true,
+      constraints: 'comfy-agent>=0.1.0\n',
+      agentFloor: 'comfy-agent>=0.1.0\n'
+    })
+  })
+
+  it.each([
+    ['0.2.0rc3', 'comfy-agent>=0.2.0\n'],
+    ['0.1.1.dev4', 'comfy-agent>=0.1.1\n'],
+    ['0.3.0b1.dev2', 'comfy-agent>=0.3.0\n'],
+    ['1!2.0a1', 'comfy-agent>=1!2.0\n']
+  ])('floors the installed pre-release %s at %s', (version, agentFloor) => {
+    expect(placeholderAgentFloor('comfy-agent\n', listed(version))?.agentFloor).toBe(agentFloor)
+  })
+
   it.each([
     ['a released agent is installed', 'comfy-agent\n', listed('0.1.0')],
+    ['a post-release agent is installed', 'comfy-agent\n', listed('0.1.0.post1')],
+    ["core's file pins a pre-release", 'comfy-agent==0.1.0rc3\n', listed('0.1.0rc3')],
     [
       'a 0.0.0 post-release already above the floor is installed',
       'comfy-agent\n',
@@ -754,10 +869,10 @@ describe('reportAgentCoreFailure', () => {
       reportAgentCoreFailure('i', report, 'custom')
 
       expect(
-        emit.mock.calls.filter(([event]) => event === 'comfy.desktop.agent_requirements_core')
+        emit.mock.calls.filter(([event]) => event === 'comfy.platform.agent_requirements_core')
       ).toEqual([
         [
-          'comfy.desktop.agent_requirements_core',
+          'comfy.platform.agent_requirements_core',
           {
             installation_id: 'i',
             install_outcome: 'exited',
@@ -1290,7 +1405,7 @@ describe('reportCacheRescued', () => {
 
       expect(emit.mock.calls).toEqual([
         [
-          'comfy.desktop.agent_requirements_cache_rescued',
+          'comfy.platform.agent_requirements_cache_rescued',
           { installation_id: 'i', step: 'core', index: 'cn_mirror' }
         ]
       ])
@@ -1348,7 +1463,7 @@ describe('reportOverrideDecision: a kept agent', () => {
         emit.mock.calls.map(([, props]) => (props as Record<string, unknown>).exit_code)
       ).toEqual([2, null, null])
       expect(new Set(emit.mock.calls.map(([name]) => name))).toEqual(
-        new Set(['comfy.desktop.agent_requirements_override'])
+        new Set(['comfy.platform.agent_requirements_override'])
       )
     } finally {
       emit.mockRestore()

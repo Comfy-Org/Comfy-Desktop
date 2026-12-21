@@ -1,4 +1,7 @@
-import { perceivedLuminance, LUMINANCE_LIGHT_THRESHOLD } from '../../shared/colorLuminance'
+import {
+  perceivedLuminance,
+  LUMINANCE_LIGHT_THRESHOLD
+} from '@comfyorg/desktop-host-contract/src/shared/colorLuminance'
 
 export const BRAND_YELLOW = '#F0FF41'
 

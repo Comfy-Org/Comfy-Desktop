@@ -12,6 +12,7 @@ import type * as CoreBetaAncestryModule from './coreBetaAncestry'
 const h = vi.hoisted(() => ({
   grants: [] as CoreBetaGrant[],
   betaEnabled: true,
+  agentEnabled: true,
   schema: null as ComfyArgsSchema | null,
   checkout: { kind: 'not-git' } as CoreCheckout,
   prove: vi.fn(),
@@ -31,7 +32,10 @@ vi.mock('./coreBetaGrants', async (importOriginal) => ({
   ...(await importOriginal<typeof CoreBetaGrantsModule>()),
   getCoreBetaGrantsAsync: async () => h.grants
 }))
-vi.mock('../settings', () => ({ peekBetaFeaturesEnabled: () => h.betaEnabled }))
+vi.mock('../settings', () => ({
+  peekBetaFeaturesEnabled: () => h.betaEnabled,
+  peekAgentEnabled: () => h.agentEnabled
+}))
 vi.mock('./comfy-args', async (importOriginal) => ({
   ...(await importOriginal<typeof ComfyArgsModule>()),
   peekComfyArgsSchema: () => h.schema
@@ -103,6 +107,7 @@ beforeEach(() => {
   _resetForTest()
   h.grants = [versionGrant, commitGrant]
   h.betaEnabled = true
+  h.agentEnabled = true
   h.schema = SCHEMA
   h.checkout = { kind: 'head', commit: HEAD }
   h.prove.mockReset()
@@ -280,6 +285,23 @@ describe('previewCoreBetaArgs', () => {
     await expect(preview()).resolves.toEqual([
       { arg: '--enable-asset-hashing', name: 'Asset hashing' },
       { arg: '--enable-agent', name: null }
+    ])
+  })
+
+  it('lists no agent, from the beta flag or a campaign, while the Comfy Agent setting is off', async () => {
+    h.grants = [versionGrant, { arg: '--enable-agent', minCoreVersion: '0.3.80' }]
+    await expect(preview(), 'the beta flag grants it with the switch on').resolves.toContainEqual({
+      arg: '--enable-agent',
+      name: null
+    })
+    h.agentEnabled = false
+    await expect(preview()).resolves.toEqual([
+      { arg: '--enable-asset-hashing', name: 'Asset hashing' }
+    ])
+    h.grants = [versionGrant]
+    serveCampaign('enrol')
+    await expect(preview()).resolves.toEqual([
+      { arg: '--enable-asset-hashing', name: 'Asset hashing' }
     ])
   })
 

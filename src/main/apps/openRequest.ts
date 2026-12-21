@@ -1,7 +1,11 @@
-const MAX_WORKFLOW_BYTES = 1_000_000
+import { readPromptId, readWorkflowLayout, SHOW_RUN_FUNCTION } from './workflowLayout'
+import type { WorkflowLayout } from './workflowLayout'
+
+export const MAX_WORKFLOW_BYTES = 1_000_000
 const MAX_NODES = 500
 const BUILD_ID = /^[A-Za-z0-9_-]{1,64}$/
-const WORKFLOW_NAME = /^[\p{L}\p{N} .,()'&_-]{1,80}$/u
+const MAX_WORKFLOW_NAME_LENGTH = 80
+const WORKFLOW_NAME = new RegExp(`^[\\p{L}\\p{N} .,()'&_-]{1,${MAX_WORKFLOW_NAME_LENGTH}}$`, 'u')
 const CREDENTIAL_INPUT = /^(api_key_comfy_org|auth_token_comfy_org)$/i
 export const DEFAULT_WORKFLOW_NAME = 'Comfy app'
 
@@ -10,7 +14,18 @@ export interface OpenRequest {
   where: 'local' | 'cloud'
   name: string
   build?: string
+  layout?: WorkflowLayout
+  promptId?: string
 }
+
+export interface EditorWorkflowRequest {
+  graph: Record<string, unknown>
+  where: 'local' | 'cloud'
+  name: string
+  build?: string
+}
+
+export type WorkflowRequest = OpenRequest | EditorWorkflowRequest
 
 export type OpenRefusal = 'not-a-workflow' | 'unknown-place' | 'unknown-build' | 'carries-keys'
 
@@ -42,13 +57,41 @@ export function isApiWorkflow(value: unknown): value is Record<string, unknown> 
   return nodes.every(isNode) && serializedBytes(value) <= MAX_WORKFLOW_BYTES
 }
 
+export function isEditorWorkflow(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value) || !Array.isArray(value.nodes)) return false
+  const { nodes } = value
+  return (
+    nodes.length > 0 &&
+    nodes.length <= MAX_NODES &&
+    nodes.every(
+      (node: unknown) => isRecord(node) && typeof node.type === 'string' && node.type !== ''
+    )
+  )
+}
+
 export function isBuildId(value: unknown): value is string {
   return typeof value === 'string' && BUILD_ID.test(value)
 }
 
-export function workflowName(value: unknown): string {
+export function workflowName(value: unknown, fallback = DEFAULT_WORKFLOW_NAME): string {
   const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : ''
-  return WORKFLOW_NAME.test(name) ? name : DEFAULT_WORKFLOW_NAME
+  return WORKFLOW_NAME.test(name) ? name : fallback
+}
+
+export function workflowNameFromTitle(title: string, fallback: string): string {
+  const name = title
+    .replace(/[[{]/g, '(')
+    .replace(/[\]}]/g, ')')
+    .replace(/[‘’‛`´]/g, "'")
+    .replace(/\s*\+\s*/g, ' & ')
+    .replace(/\s*[:：|]\s*/g, ' - ')
+    .replace(/[/\\→–—‐‑]/g, '-')
+    .replace(/[^\p{L}\p{N} .,()'&_-]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_WORKFLOW_NAME_LENGTH)
+    .replace(/[\s.-]+$/, '')
+  return workflowName(name, fallback)
 }
 
 function carriesCredentials(prompt: Record<string, unknown>): boolean {
@@ -64,7 +107,16 @@ export function readOpenRequest(raw: unknown): OpenRequest | OpenRefusal {
   if (build !== undefined && (where !== 'local' || !isBuildId(build))) return 'unknown-build'
   if (!isApiWorkflow(prompt)) return 'not-a-workflow'
   if (carriesCredentials(prompt)) return 'carries-keys'
-  return { prompt, where, name: workflowName(name), ...(build === undefined ? {} : { build }) }
+  const layout = readWorkflowLayout(raw['layout'])
+  const promptId = readPromptId(raw['promptId'])
+  return {
+    prompt,
+    where,
+    name: workflowName(name),
+    ...(build === undefined ? {} : { build }),
+    ...(layout === null ? {} : { layout }),
+    ...(promptId === null ? {} : { promptId })
+  }
 }
 
 const STALE_PAGE_MARK = '__comfyDesktopStalePage'
@@ -87,17 +139,86 @@ export const COMFY_STATE_SCRIPT =
   `if(workspace.spinner===true)return 'starting';` +
   `var workflows=workspace.workflow;` +
   `if(!workflows)return 'ready';` +
-  `if(workflows.isBusy===true)return 'starting';` +
+  `if(workflows.isBusy===true||workflows.tabsRestored===false)return 'starting';` +
   `return workflows.activeWorkflow?'ready':'no-workflow'})()`
 
-export function openWorkflowScript(request: OpenRequest): string {
+const NAME_NO_WORKFLOW_USES =
+  `var workflows=app.extensionManager&&app.extensionManager.workflow;` +
+  `var inUse=function(candidate){return !!workflows&&typeof workflows.getWorkflowByPath==='function'` +
+  `&&!!workflows.getWorkflowByPath('workflows/'+candidate+'.json')};` +
+  `var base=name;for(var copy=2;copy<1000&&inUse(name);copy++)name=base+' ('+copy+')';`
+
+function loadScript(
+  call: string,
+  data: Record<string, unknown>,
+  name: string,
+  view: Record<string, unknown> = {}
+): string {
   return (
-    `(function(promptText,name){` +
+    `(function(dataText,name,viewText){` +
     FIND_COMFY_APP +
     `if(!usable)return false;` +
-    `return Promise.resolve(app.loadApiJson(JSON.parse(promptText),name))` +
+    NAME_NO_WORKFLOW_USES +
+    `var data=JSON.parse(dataText);var view=JSON.parse(viewText);` +
+    `return Promise.resolve(${call})` +
     `.then(function(r){return r!==false},function(){return false});` +
-    `})(${JSON.stringify(JSON.stringify(request.prompt))},${JSON.stringify(request.name)})`
+    `})(${JSON.stringify(JSON.stringify(data))},${JSON.stringify(name)},${JSON.stringify(JSON.stringify(view))})`
+  )
+}
+
+const LOAD_PROMPT = 'app.loadApiJson(data,name)'
+
+const LOAD_PROMPT_THEN_SHOW_RUN =
+  `Promise.resolve(${LOAD_PROMPT}).then(function(r){if(r===false)return false;` +
+  `try{${SHOW_RUN_FUNCTION}(app,data,view)}catch(e){}return r})`
+
+export function openWorkflowScript(request: OpenRequest): string {
+  const { layout, promptId } = request
+  if (layout === undefined && promptId === undefined) {
+    return loadScript(LOAD_PROMPT, request.prompt, request.name)
+  }
+  return loadScript(LOAD_PROMPT_THEN_SHOW_RUN, request.prompt, request.name, {
+    layout: layout ?? null,
+    promptId: promptId ?? null
+  })
+}
+
+const LOAD_GRAPH = `typeof app.loadGraphData==='function'?app.loadGraphData(data,true,true,name):false`
+
+export const REFRESH_MODEL_LISTS_SCRIPT =
+  `(function(){${FIND_COMFY_APP}` +
+  `if(!usable||typeof app.refreshComboInNodes!=='function')return false;` +
+  `return Promise.resolve(app.refreshComboInNodes())` +
+  `.then(function(){if(typeof app.refreshMissingModels==='function')` +
+  `return app.refreshMissingModels({silent:true,reloadDefs:false})})` +
+  `.then(function(){return true},function(){return false})})()`
+
+export function openGraphScript(graph: Record<string, unknown>, name: string): string {
+  return loadScript(LOAD_GRAPH, graph, name)
+}
+
+const OPEN_PERSISTED_WORKFLOW =
+  `var workflows=app.extensionManager&&app.extensionManager.workflow;` +
+  `if(!workflows||typeof workflows.getWorkflowByPath!=='function'` +
+  `||typeof app.loadGraphData!=='function')return false;` +
+  `var find=function(){return workflows.getWorkflowByPath(path)};` +
+  `var listed=find()?null:typeof workflows.syncWorkflows==='function'?workflows.syncWorkflows():null;` +
+  `return Promise.resolve(listed).then(function(){` +
+  `var workflow=find();if(!workflow)return false;` +
+  `var active=workflows.activeWorkflow;` +
+  `if(active&&active.path===workflow.path)return true;` +
+  `return Promise.resolve(workflow.isLoaded?null:workflow.load()).then(function(){` +
+  `var state=workflow.activeState||workflow.initialState;` +
+  `return state?app.loadGraphData(state,true,true,workflow):false})})`
+
+export function openPersistedWorkflowScript(savedPath: string): string {
+  return (
+    `(function(path){` +
+    FIND_COMFY_APP +
+    `if(!usable)return false;` +
+    `return Promise.resolve().then(function(){${OPEN_PERSISTED_WORKFLOW}})` +
+    `.then(function(r){return r!==false},function(){return false});` +
+    `})(${JSON.stringify(`workflows/${savedPath}`)})`
   )
 }
 

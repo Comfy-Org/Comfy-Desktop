@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import {
   path,
   fs,
@@ -26,6 +27,7 @@ import {
   _onComfyRestarted,
   _onModelFolderRelaunch,
   _operationAborts,
+  _hasActiveLaunch,
   _runningSessions,
   _pendingPorts,
   _reservePort,
@@ -55,8 +57,10 @@ import {
   makeSendProgress,
   makeSendOutput,
   getComfyArgsSchema,
+  dropValuelessArgs,
   filterUnsupportedArgs,
   getComfyFeatureFlagRegistry,
+  sessionLifecycleEvents,
   _broadcastToRenderer
 } from '../shared'
 import type { ChildProcess, InstallationRecord, LaunchCmd } from '../shared'
@@ -64,32 +68,40 @@ import type { LaunchCommand } from '../../../types/sources'
 import { randomUUID } from 'node:crypto'
 import { displayLaunchUrl } from '../../cloudUrl'
 import { cloudWorkspaceUrl } from '../../cloudWorkspace'
+import { pickDeploymentForLaunch, undoDesktopDeploymentPicks } from '../../../cloud/deploymentPick'
 import type { ModelPathsOptions } from '../../models'
 import type { ActionContext, ActionResult } from './types'
 import { lastNLines, stripAnsi } from '../../stderrTail'
 import { decodeExitCode } from '../../exitCodeInfo'
-import { auditVcRuntime } from '../../vcRuntimeAudit'
+import { auditVcRuntime, isDllLoadFailure } from '../../vcRuntimeAudit'
 import { rotateLogFiles, getLogDir } from '../../logRotation'
 import { createAssetsTap } from '../../assetsTap'
 import { createAgentTap } from '../../agentTap'
 import { createExecutionTap } from '../../executionTap'
 import { createHardwareTap } from '../../hardwareTap'
-import { createLaunchProgressTracker } from '../../launchProgress'
+import { createLaunchProgressTracker } from '@comfyorg/desktop-host-contract/src/shared/launchProgress'
 import {
   buildLaunchPhases,
   AGENT_REQUIREMENTS_PHASE,
   FRONTEND_RESTORE_PHASE
-} from '../../launchPhases'
+} from '@comfyorg/desktop-host-contract/src/shared/launchPhases'
 import { restageBuildModelsIfNeeded } from '../../../sources/comfybuilder/modelStagingTask'
 import { initializeModelDownloads } from '../../comfyDownloadManager'
-import type { PreLaunchPhase } from '../../launchPhases'
+import type { PreLaunchPhase } from '@comfyorg/desktop-host-contract/src/shared/launchPhases'
 import { scanCustomNodes } from '../../nodes'
-import type { LaunchProgressTracker } from '../../launchProgress'
+import type { LaunchProgressTracker } from '@comfyorg/desktop-host-contract/src/shared/launchProgress'
 import { clearCrash, recordCrash } from '../../crashBuffer'
 import { settleAutoStartOnFirstStart } from '../../firstBuildAutoStart'
-import type { ComfyExitedData } from '../../../../types/ipc'
+import type {
+  BlockingSession,
+  ComfyExitedData
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import * as telemetry from '../../telemetry'
-import { buildErrorFields, errorTail } from '../../../../shared/errorEvent'
+import {
+  buildErrorFields,
+  errorTail,
+  findExceptionLine
+} from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import {
   startBootPhases,
   recordBootPhase,
@@ -107,7 +119,7 @@ import {
 } from '../../agentRequirementsLaunch'
 import type { PrefetchRequest } from '../../agentRequirementsLaunch'
 import { startAgentPrefetch } from '../../agentPrefetch'
-import { agentClientContext } from '../../agentClientContext'
+import { launchContext } from '../../agentClientContext'
 import {
   FRONTEND_PACKAGE,
   createAgentStartWatcher,
@@ -129,15 +141,21 @@ import {
   trackSpawn,
   type PriorProcessOutcome
 } from '../../comfyProcessRecord'
-import { identifyDbLockHolder, isDbLockFailure, type DbLockHolder } from '../../comfyDbLock'
+import {
+  clearUpdateLeftover,
+  identifyDbLockHolder,
+  isDbLockFailure,
+  type DbLockHolder
+} from '../../comfyDbLock'
 import { isNewerAssetDbFailure, parseAssetsStartupFailure } from '../../assetsStartupFailure'
 import {
   installationIdOf,
   sessionKindOf,
   type SessionKind
-} from '../../../../shared/performanceTestSession'
+} from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import { migrateEnvLayout } from '../../../sources/standalone/install'
 import { writeComfyEnvironment } from '../../../sources/standalone/envPaths'
+import { nvidiaDriverTooOldHint } from '../../../sources/standalone/nvidiaDriverHint'
 import type { PersistedTorchStack } from '../../../sources/standalone/torchStackTypes'
 import type { WriteStream } from 'fs'
 import {
@@ -152,7 +170,13 @@ import { armBetaActivationNotice, clearBetaActivationClaim } from '../../betaAct
 import type { CoreBetaGrant, CoreCommitState } from '../../coreBetaGrants'
 import { coreSemver, formatComfyVersion } from '../../version'
 import type { CoreCheckout } from '../../version'
-import { coreVersionState, resolveCoreCheckout, splitLaunchCommand } from '../../coreBetaInputs'
+import {
+  AGENT_OFF_ARG,
+  coreVersionState,
+  plannedUserArgs,
+  resolveCoreCheckout,
+  splitLaunchCommand
+} from '../../coreBetaInputs'
 import { resolveCoreCommitState } from '../../coreBetaAncestry'
 import {
   appliedPassThrough,
@@ -169,25 +193,42 @@ import {
 } from '../../coreBetaCampaignFlags'
 import { getIdClass } from '../../deviceId'
 import { launchFoldersOf, outputDirOverride } from '../../outputFolders'
+import {
+  FOLDER_FLAG,
+  comfyStartDir,
+  lastArgValue,
+  resolveFolderArg,
+  sharedFolder,
+  usesStartupArgFolders,
+  type ComfyFolderKind
+} from '../../startupArgFolders'
 import type { ComfyArgsSchema } from '../../comfy-args'
 
-export function desktopFeatureFlags(
-  inst: InstallationRecord,
-  telemetryEnabled: boolean
-): Record<string, string> {
+function withCloudDeployment(url: string | undefined, deploymentId: unknown): string | undefined {
+  if (!url || typeof deploymentId !== 'string' || !deploymentId) return url
+  try {
+    const withDeployment = new URL(url)
+    withDeployment.searchParams.set('deployment', deploymentId)
+    return withDeployment.href
+  } catch {
+    return url
+  }
+}
+
+export function desktopFeatureFlags(inst: InstallationRecord): Record<string, string> {
   const flags: Record<string, string> = {
     show_signin_button: 'true',
     supports_terminal: 'false'
   }
-  if (inst.sourceId === 'standalone' && telemetryEnabled) {
+  if (inst.sourceId === 'standalone' && settings.telemetryConsent() === true) {
     flags.enable_telemetry = 'true'
   }
   return flags
 }
 
-async function launchClientContext(): ReturnType<typeof agentClientContext> {
+async function launchClientContext(): ReturnType<typeof launchContext> {
   try {
-    return await agentClientContext(settings.get('telemetryEnabled') === true, getAppVersion())
+    return await launchContext(settings.telemetryConsent() === true, getAppVersion())
   } catch {
     return undefined
   }
@@ -236,12 +277,18 @@ function noCoreBeta(optedIn: boolean): CoreBetaLaunch {
 function coreBetaLogRecord(
   grant: CoreBetaGrant,
   coreVersion: string | null,
-  coreHead: string | null
+  coreHead: string | null,
+  optedIn: boolean
 ): string {
+  const [tag, consent] = optedIn ? ['[core-beta]', ', opted in'] : ['[core-campaign]', '']
   if (isCommitGrant(grant)) {
-    return `[core-beta] ${grant.arg} (core ${coreHead?.slice(0, 12)} in a granted commit range, opted in)\n`
+    return `${tag} ${grant.arg} (core ${coreHead?.slice(0, 12)} in a granted commit range${consent})\n`
   }
-  return `[core-beta] ${grant.arg} (core ${coreVersion} >= ${grant.minCoreVersion}, opted in)\n`
+  return `${tag} ${grant.arg} (core ${coreVersion} >= ${grant.minCoreVersion}${consent})\n`
+}
+
+function betaLabelledGrants(beta: CoreBetaLaunch): readonly CoreBetaGrant[] {
+  return beta.optedIn ? beta.applied : []
 }
 
 export function buildLaunchArgs(input: {
@@ -259,7 +306,7 @@ export function buildLaunchArgs(input: {
   campaign?: Pick<CampaignFacts, 'registry' | 'answers' | 'records' | 'idClass' | 'now'>
 }): { args: string[]; beta: CoreBetaLaunch } {
   const { prefixArgs, userArgs, desktopFlagArgs, schema, coreVersion } = input
-  const filtered = filterUnsupportedArgs([...userArgs], schema)
+  const filtered = dropValuelessArgs(filterUnsupportedArgs([...userArgs], schema), schema)
   const plan = planCoreBetaArgs({
     grants: input.betaFlags,
     betaEnabled: input.betaEnabled,
@@ -309,7 +356,9 @@ export function buildLaunchArgs(input: {
       droppedUnsupported: plan.droppedUnsupported,
       logRecords: [
         `${plan.assetsRecord}\n`,
-        ...applied.map((grant) => coreBetaLogRecord(grant, coreVersion, input.coreCommits.head)),
+        ...applied.map((grant) =>
+          coreBetaLogRecord(grant, coreVersion, input.coreCommits.head, input.betaEnabled)
+        ),
         ...plan.withheld.map((line) => `${line}\n`),
         ...plan.droppedUnsupported.map(
           (arg) => `[core-beta] ${arg} withheld: not supported by this core\n`
@@ -321,7 +370,7 @@ export function buildLaunchArgs(input: {
   }
 }
 
-async function loadCampaignInputs(): Promise<
+async function loadCampaignInputs(betaEnabled: boolean): Promise<
   | (Awaited<ReturnType<typeof getCoreBetaCampaigns>> & {
       records: CampaignRecords
       grants: CoreBetaGrant[]
@@ -329,7 +378,7 @@ async function loadCampaignInputs(): Promise<
   | null
 > {
   try {
-    const campaigns = await getCoreBetaCampaigns()
+    const campaigns = await getCoreBetaCampaigns({ betaEnabled })
     const records = readCampaignRecords()
     const grants = campaignCandidateGrants(
       campaigns.registry,
@@ -360,7 +409,7 @@ export function recordCampaignEnrolments(
       continue
     }
     try {
-      telemetry.emit('comfy.desktop.core_beta.enrolled', {
+      telemetry.emit(EVENTS.CORE_BETA.ENROLLED, {
         key,
         arg: grant.arg,
         epoch,
@@ -402,7 +451,7 @@ export function emitCoreBetaTelemetry(input: {
   )
   const active = campaign.applied.filter(({ key, grant }) => !unrecorded.has(`${key}:${grant.arg}`))
   if (input.appliedArgs.length > 0 || input.droppedUnsupported.length > 0) {
-    telemetry.emit('comfy.desktop.core_beta.applied', {
+    telemetry.emit(EVENTS.CORE_BETA.APPLIED, {
       args: [...input.appliedArgs],
       core_version: input.coreVersion,
       core_commit: input.coreCommit,
@@ -418,12 +467,12 @@ export function emitCoreBetaTelemetry(input: {
       campaign.misses
         .filter((miss) => miss.member === member)
         .map(({ key, arg, reason }) => `${key}:${arg}:${reason}`)
-    telemetry.emit('comfy.desktop.core_beta.campaign_missed', {
+    telemetry.emit(EVENTS.CORE_BETA.CAMPAIGN_MISSED, {
       idle: misses(true),
       enrol_refused: misses(false)
     })
   }
-  telemetry.emit('comfy.desktop.core_beta.opt_state', { opted_in: input.optedIn })
+  telemetry.emit(EVENTS.CORE_BETA.OPT_STATE, { opted_in: input.optedIn })
 }
 
 const overrideRecording = new Map<string, Promise<void>>()
@@ -450,11 +499,13 @@ async function foldOverrideOutcome(
   try {
     const current = await installations.get(installationId)
     if (!current) return
+    const desktopVersion = getAppVersion()
     const next = nextOverrideState(
-      readOverrideState(current),
+      readOverrideState(current, desktopVersion),
       pins,
       outcome,
-      failedBy === 'start_failed'
+      failedBy === 'start_failed',
+      desktopVersion
     )
     if (!next) return
     await installations.update(installationId, { agentRequirementsOverride: next.state })
@@ -484,6 +535,30 @@ export interface StorageLaunchState {
   manageModelFolders: boolean
   modelDirsForLaunch: string[] | undefined
   modelSyncOptions: ModelPathsOptions
+}
+
+function createArgFolder(dir: string): void {
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+  } catch (err) {
+    console.warn(`could not create the folder ${dir} named in Startup arguments:`, err)
+  }
+}
+
+function applySharedFolderUnlessArgsSetIt(
+  inst: InstallationRecord,
+  { args, cwd }: { args: string[]; cwd?: string },
+  kind: ComfyFolderKind,
+  storage: Pick<settings.Settings, 'inputDir' | 'outputDir'>
+): void {
+  const fromArgs = lastArgValue(args, FOLDER_FLAG[kind])
+  if (fromArgs) {
+    createArgFolder(resolveFolderArg(fromArgs, () => cwd ?? comfyStartDir(inst)))
+    return
+  }
+  const dir = sharedFolder(kind, storage)
+  fs.mkdirSync(dir, { recursive: true })
+  args.push(FOLDER_FLAG[kind], dir)
 }
 
 export function applyStorageLaunchArgs(
@@ -520,7 +595,16 @@ export function applyStorageLaunchArgs(
     const baselineSet = new Set([...(config?.extraFolders ?? []), ...installExtras])
     preLaunchExtras = [...baselineSet].sort()
   }
-  if (argsAvailable) {
+  if (argsAvailable && usesStartupArgFolders(inst)) {
+    for (const kind of ['input', 'output'] as const) {
+      applySharedFolderUnlessArgsSetIt(
+        inst,
+        { args: launchCmd.args!, cwd: launchCmd.cwd },
+        kind,
+        storage
+      )
+    }
+  } else if (argsAvailable) {
     const useSharedInput = (inst.useSharedInput as boolean | undefined) !== false
     if (useSharedInput) {
       const inputDir = storage.inputDir || settings.defaults.inputDir
@@ -601,13 +685,16 @@ async function diagnoseCrash(
   return out
 }
 
-async function describeExitCode(code: number | null): Promise<string> {
+async function describeExitCode(code: number | null, stderr: string): Promise<string> {
   if (code == null) return 'unknown'
   const decoded = decodeExitCode(code)
-  if (!decoded) return String(code)
-  let out = `${decoded.code} / ${decoded.hex}`
-  if (decoded.kind === 'access-violation') {
+  const accessViolation = decoded?.kind === 'access-violation'
+  const dllFailure = !decoded && isDllLoadFailure(findExceptionLine(stderr) ?? '')
+  let out = decoded ? `${decoded.code} / ${decoded.hex}` : String(code)
+  if (accessViolation) {
     out += ' (memory access violation — usually a faulty or missing native library)'
+  }
+  if (accessViolation || dllFailure) {
     try {
       if ((await auditVcRuntime()).length > 0) {
         out +=
@@ -639,7 +726,7 @@ export function writeLog(stream: WriteStream, text: string): void {
 }
 
 export function emitPriorProcessFound(installationId: string, prior: PriorProcessOutcome): void {
-  telemetry.capture('comfy.desktop.comfyui.prior_process_found', {
+  telemetry.capture(EVENTS.COMFYUI.PRIOR_PROCESS_FOUND, {
     installation_id: installationId,
     action: prior.action,
     proof: prior.proof,
@@ -704,7 +791,8 @@ export function _resolveLaunchMode(
   inst: InstallationRecord,
   actionData?: Record<string, unknown>
 ): string {
-  if (actionData?.launchModeOverride === 'console') return 'console'
+  const override = actionData?.launchModeOverride
+  if (override === 'console' || override === 'window') return override
   return (inst.launchMode as string | undefined) || 'window'
 }
 
@@ -827,8 +915,8 @@ export function attachLaunchStreams(
     const text = chunk.toString('utf-8')
     writeLog(logStream, text)
     sendOutput(text)
-    execTap.ingest(text, 'stdout')
     hwTap.ingest(text, 'stdout')
+    execTap.ingest(text, 'stdout')
     assetsTap.ingest(text, 'stdout')
     agentTap.ingest(text, 'stdout')
     agentStartWatch?.ingest(text, 'stdout')
@@ -842,8 +930,8 @@ export function attachLaunchStreams(
     if (stderrBuf.length > 16 * 1024) stderrBuf = stderrBuf.slice(-(16 * 1024))
     writeLog(logStream, text)
     sendOutput(text)
-    execTap.ingest(text, 'stderr')
     hwTap.ingest(text, 'stderr')
+    execTap.ingest(text, 'stderr')
     assetsTap.ingest(text, 'stderr')
     agentTap.ingest(text, 'stderr')
     agentStartWatch?.ingest(text, 'stderr')
@@ -865,27 +953,29 @@ export function _cleanupFailedLaunchSetup(
   clearBetaActivationClaim(installationId)
 }
 
-const isLocalSource = (sourceId: string): boolean =>
+export const isLocalSource = (sourceId: string): boolean =>
   (sourceMap[sourceId]?.category ?? 'local') === 'local'
 
-export function otherLocalComfyUIs(sessionId: string, records: InstallationRecord[]): string[] {
+export function otherLocalComfyUIs(
+  sessionId: string,
+  records: InstallationRecord[]
+): BlockingSession[] {
   const ids = new Set([
     ..._runningSessions.keys(),
     ..._getActiveLaunchIds().filter((id) => _operationAborts.has(id))
   ])
   ids.delete(sessionId)
   for (const id of _getStoppingInstallationIds()) ids.add(id)
-  const names: string[] = []
-  const perfTests: string[] = []
+  const builds: BlockingSession[] = []
+  const perfTests: BlockingSession[] = []
   for (const id of ids) {
-    const perf = sessionKindOf(id) === 'performance_test'
     const inst = records.find((r) => r.id === installationIdOf(id))
     if (inst && !isLocalSource(inst.sourceId)) continue
     const name = inst?.name ?? _runningSessions.get(id)?.installationName ?? id
-    if (perf) perfTests.push(i18n.t('errors.performanceTestOfInstallation', { name }))
-    else names.push(`“${name}”`)
+    const target = sessionKindOf(id) === 'performance_test' ? perfTests : builds
+    target.push({ sessionId: id, name })
   }
-  return [...names, ...perfTests]
+  return [...builds, ...perfTests]
 }
 
 export async function handleLaunch(ctx: ActionContext): Promise<ActionResult> {
@@ -895,25 +985,27 @@ export async function handleLaunch(ctx: ActionContext): Promise<ActionResult> {
     const records = await installations.list()
     const others = otherLocalComfyUIs(sessionId, records)
     if (others.length > 0) {
-      appendLog(sessionId, `[launch] Performance Test refused: also running ${others.join(', ')}\n`)
-      telemetry.emit('comfy.desktop.performance_test.refused', {
+      appendLog(
+        sessionId,
+        `[launch] Performance Test refused: also running ${others.map((other) => other.sessionId).join(', ')}\n`
+      )
+      telemetry.emit(EVENTS.PERFORMANCE_TEST.REFUSED, {
         installation_id: installationId,
         other_count: others.length
       })
-      const names = new Intl.ListFormat(i18n.getLocale(), { type: 'conjunction' }).format(others)
       return {
         ok: false,
-        message:
-          others.length === 1
-            ? i18n.t('errors.performanceTestOtherInstanceRunningOne', { name: names })
-            : i18n.t('errors.performanceTestOtherInstanceRunning', { names })
+        message: i18n.t('errors.performanceTestOtherInstanceRunning'),
+        blockingSessions: others
       }
     }
   }
   if (_runningSessions.has(sessionId)) {
     return { ok: false, message: i18n.t('errors.alreadyRunning') }
   }
-  if (_operationAborts.has(sessionId)) {
+  const sourceUnderMaintenance =
+    _operationAborts.has(installationId) && !_hasActiveLaunch(installationId)
+  if (_operationAborts.has(sessionId) || sourceUnderMaintenance) {
     return { ok: false, message: 'Another operation is already running for this installation.' }
   }
   const launch = _beginLaunch(sessionId, { local: isLocalSource(ctx.inst.sourceId) })
@@ -1056,27 +1148,24 @@ async function runLaunch(
     assetsTap: ReturnType<typeof createAssetsTap>
     agentTap: ReturnType<typeof createAgentTap>
     tracker: LaunchProgressTracker
+    flushTelemetry: () => void
   }> {
     const logStream = await openLogStream(inst.installPath)
     const coreBetaFlags = coreBeta.applied.map((grant) => grant.arg)
     try {
+      const context = {
+        installationId,
+        variant: (inst.variant as string | undefined) ?? null,
+        release: (inst.release as string | undefined) ?? null,
+        coreBetaFlags,
+        coreCommit,
+        coreVersionLabel: coreVersionLabel(),
+        sessionKind
+      }
+      const hwTap = createHardwareTap({ ...context, systemGpuModel })
       const execTap = createExecutionTap({
-        installationId,
-        variant: (inst.variant as string | undefined) ?? null,
-        release: (inst.release as string | undefined) ?? null,
-        coreBetaFlags,
-        coreCommit,
-        coreVersionLabel: coreVersionLabel(),
-        sessionKind
-      })
-      const hwTap = createHardwareTap({
-        installationId,
-        variant: (inst.variant as string | undefined) ?? null,
-        release: (inst.release as string | undefined) ?? null,
-        coreBetaFlags,
-        coreCommit,
-        coreVersionLabel: coreVersionLabel(),
-        sessionKind
+        ...context,
+        getFailureGpuContext: hwTap.getFailureGpuContext
       })
       const assetsTap = createAssetsTapSafe({
         installationId,
@@ -1092,7 +1181,12 @@ async function runLaunch(
         coreBetaFlags
       })
       const tracker = await armLaunchTracker()
-      return { logStream, execTap, hwTap, assetsTap, agentTap, tracker }
+      const flushTelemetry = (): void => {
+        hwTap.flushSummary()
+        execTap.flushSummary()
+        assetsTap.flushSummary()
+      }
+      return { logStream, execTap, hwTap, assetsTap, agentTap, tracker, flushTelemetry }
     } catch (err) {
       logStream.end()
       throw err
@@ -1122,7 +1216,7 @@ async function runLaunch(
     if (coreBetaReported) return
     coreBetaReported = true
     coreBeta = { ...coreBeta, campaign: recordCampaignEnrolments(coreBeta.campaign) }
-    armBetaActivationNotice(installationId, coreBeta.applied)
+    armBetaActivationNotice(installationId, betaLabelledGrants(coreBeta))
     try {
       emitCoreBetaTelemetry({
         appliedArgs: coreBeta.applied.map((grant) => grant.arg),
@@ -1257,7 +1351,10 @@ async function runLaunch(
     return { ok: false, message: i18n.t('errors.noEnvFound') }
   }
   const launchCmd = launchCmdRaw
-  const storageSettings =
+  const storageSettings: Pick<
+    settings.Settings,
+    'modelsDirs' | 'inputDir' | 'outputDir' | 'agentEnabled'
+  > | null =
     !launchCmd.skipSharedPaths && launchCmd.args
       ? await settings.readSettled(abort.signal)
       : settings.defaults
@@ -1267,7 +1364,8 @@ async function runLaunch(
   if (launchCmd.cmd && launchCmd.args && launchCmd.cwd) {
     const split = splitLaunchCommand(launchCmd)
     if (split) {
-      const { prefixArgs, userArgs, mainPyAbs, comfyuiDir } = split
+      const { prefixArgs, mainPyAbs, comfyuiDir } = split
+      const userArgs = plannedUserArgs(split.userArgs, storageSettings.agentEnabled !== false)
       const revision = inst.comfyVersion?.commit ?? (inst.version as string | undefined)
       const checkout = resolveCoreCheckout(comfyuiDir)
       coreCommit = launchedCoreCommit(inst, checkout)
@@ -1289,9 +1387,7 @@ async function runLaunch(
             installationId,
             revision
           )
-          const flagEntries = Object.entries(
-            desktopFeatureFlags(inst, settings.get('telemetryEnabled') === true)
-          )
+          const flagEntries = Object.entries(desktopFeatureFlags(inst))
           for (const [key, value] of flagEntries) {
             if (key in registry) {
               desktopFlagArgs.push('--feature-flag', `${key}=${value}`)
@@ -1301,7 +1397,7 @@ async function runLaunch(
 
         const [betaFlags, campaigns] = await Promise.all([
           getCoreBetaGrantsAsync(),
-          betaEnabled ? loadCampaignInputs() : null
+          loadCampaignInputs(betaEnabled)
         ])
         const campaignGrants = campaigns?.grants ?? []
         const core = coreVersionState(inst, checkout)
@@ -1315,7 +1411,7 @@ async function runLaunch(
           resolveCoreCommitState(
             comfyuiDir,
             checkout,
-            betaEnabled ? commitGrantShas([...betaFlags, ...campaignGrants], userArgs) : [],
+            commitGrantShas([...(betaEnabled ? betaFlags : []), ...campaignGrants], userArgs),
             abort.signal
           )
         ])
@@ -1351,12 +1447,17 @@ async function runLaunch(
           !!campaigns &&
           heldArgUnanswered(built.beta.campaign.misses, campaigns, '--enable-agent') &&
           !built.args.includes('--enable-agent') &&
-          !built.args.includes('--disable-agent') &&
-          !userArgs.includes('--disable-agent') &&
+          !built.args.includes(AGENT_OFF_ARG) &&
+          !userArgs.includes(AGENT_OFF_ARG) &&
           filterUnsupportedArgs(['--enable-agent'], schema).length > 0
         desktopAddedAssets =
           built.args.includes('--enable-assets') && !userArgs.includes('--enable-assets')
-      } catch {}
+      } catch (err) {
+        console.warn(
+          '[launch] flag planning failed; launching without Desktop-planned flags or the unsupported-arg filter:',
+          err
+        )
+      }
     }
   }
   if (abort.signal.aborted) return { ok: false, cancelled: true }
@@ -1404,7 +1505,7 @@ async function runLaunch(
       makeSendOutput(sender, installationId),
       abort.signal,
       appliedPassThrough(coreBeta.campaign.applied, '--enable-agent'),
-      readOverrideState(inst),
+      readOverrideState(inst, getAppVersion()),
       (request, deferral) => {
         sendProgress('agentRequirements', {
           percent: -1,
@@ -1513,19 +1614,58 @@ async function runLaunch(
       launch.pickerWorkspaceId ??
       (typeof initialPickerWorkspaceId === 'string' ? initialPickerWorkspaceId : undefined)
     let pickerWorkspaceId: string | undefined
-    do {
-      if (abort.signal.aborted) return { ok: false, cancelled: true }
-      pickerWorkspaceId = getPickerWorkspaceId()
-      try {
-        launchCmd.url = await cloudWorkspaceUrl(inst, rawUrl, pickerWorkspaceId)
-      } catch (error) {
-        if (abort.signal.aborted) return { ok: false, cancelled: true }
-        if (getPickerWorkspaceId() === pickerWorkspaceId) throw error
-      }
-    } while (getPickerWorkspaceId() !== pickerWorkspaceId)
+    const resolvePickerUrl = async (): Promise<void> => {
+      do {
+        if (abort.signal.aborted) return
+        pickerWorkspaceId = getPickerWorkspaceId()
+        try {
+          launchCmd.url = await cloudWorkspaceUrl(inst, rawUrl, pickerWorkspaceId, true)
+        } catch (error) {
+          if (abort.signal.aborted) return
+          if (getPickerWorkspaceId() === pickerWorkspaceId) throw error
+        }
+      } while (getPickerWorkspaceId() !== pickerWorkspaceId)
+    }
+    await resolvePickerUrl()
     if (abort.signal.aborted) return { ok: false, cancelled: true }
 
+    const requestedDeploymentId = actionData?.cloudDeploymentId
+    let launchDeploymentId: string | undefined
+    if (
+      launchCmd.url &&
+      pickerWorkspaceId &&
+      pickerWorkspaceId === initialPickerWorkspaceId &&
+      typeof requestedDeploymentId === 'string' &&
+      requestedDeploymentId
+    ) {
+      const pickedWorkspaceId = pickerWorkspaceId
+      const pickUrl = launchCmd.url
+      const stillPicked = (): boolean =>
+        !abort.signal.aborted && getPickerWorkspaceId() === pickedWorkspaceId
+      let pick = await pickDeploymentForLaunch(
+        inst,
+        pickUrl,
+        pickedWorkspaceId,
+        requestedDeploymentId,
+        stillPicked
+      )
+      while (pick === 'abandoned' && stillPicked())
+        pick = await pickDeploymentForLaunch(
+          inst,
+          pickUrl,
+          pickedWorkspaceId,
+          requestedDeploymentId,
+          stillPicked
+        )
+      if (pick !== 'abandoned' && stillPicked()) launchDeploymentId = requestedDeploymentId
+      else await resolvePickerUrl()
+    }
+    if (!launchDeploymentId && !abort.signal.aborted) {
+      await undoDesktopDeploymentPicks(inst)
+      if (getPickerWorkspaceId() !== pickerWorkspaceId) await resolvePickerUrl()
+    }
     if (_operationAborts.get(sessionId) === abort) _operationAborts.delete(sessionId)
+    if (abort.signal.aborted) return { ok: false, cancelled: true }
     const mode = _resolveLaunchMode(inst, actionData)
     _addSession(
       sessionId,
@@ -1537,13 +1677,19 @@ async function runLaunch(
     if (_onLaunch) {
       _onLaunch({
         port: launchCmd.port!,
-        url: launchCmd.url,
+        url: withCloudDeployment(launchCmd.url, launchDeploymentId),
         process: null,
         installation: inst,
         mode
       })
     }
-    return { ok: true, mode, port: launchCmd.port, url: launchCmd.url }
+    return {
+      ok: true,
+      mode,
+      port: launchCmd.port,
+      url: launchCmd.url,
+      ...(launchDeploymentId ? { cloudDeploymentId: launchDeploymentId } : {})
+    }
   }
 
   if (!fs.existsSync(launchCmd.cmd!)) {
@@ -1551,18 +1697,17 @@ async function runLaunch(
     return { ok: false, message: i18n.t('errors.executableNotFound', { cmd: launchCmd.cmd ?? '' }) }
   }
 
-  const clientContext = await launchClientContext()
+  const { agent, systemGpuModel } = (await launchClientContext()) ?? {}
 
   if (launchCmd.skipPortWait) {
     const sendOutput = makeSendOutput(sender, sessionId)
-    const launchEnv = buildLaunchEnv(inst, undefined, clientContext)
+    const launchEnv = buildLaunchEnv(inst, undefined, agent)
 
-    const { logStream, execTap, hwTap, assetsTap, agentTap, tracker } = await guardLaunchSetup(
-      () => {
+    const { logStream, execTap, hwTap, assetsTap, agentTap, tracker, flushTelemetry } =
+      await guardLaunchSetup(() => {
         _markLaunching(sessionId, inst.name)
         return acquireLaunchResources()
-      }
-    )
+      })
     if (abort.signal.aborted) {
       logStream.end()
       _clearLaunchingFailed(sessionId)
@@ -1611,14 +1756,10 @@ async function runLaunch(
         port: 0,
         mode,
         installationName: inst.name,
-        coreBetaArgs: coreBeta.applied.map(toBetaArgView),
+        coreBetaArgs: betaLabelledGrants(coreBeta).map(toBetaArgView),
         launchFolders: launchFoldersOf(inst, launchCmd),
         getAcceleratorInfo: () => hwTap.getAcceleratorInfo(),
-        flushTelemetry: () => {
-          execTap.flushSummary()
-          hwTap.flushSummary()
-          assetsTap.flushSummary()
-        }
+        flushTelemetry
       },
       Date.now() - launchStartedAt,
       undefined,
@@ -1629,9 +1770,7 @@ async function runLaunch(
       logStream.end()
       const crashed = _runningSessions.has(sessionId) && isCrashedExit(code, signal)
       const lastStderr = lastNLines(getStderr(), 100)
-      execTap.flushSummary()
-      hwTap.flushSummary()
-      assetsTap.flushSummary()
+      flushTelemetry()
       const crashDiagnosis = crashed ? await diagnoseCrash(code) : {}
       _removeSession(sessionId)
       const exitedPayload = {
@@ -1643,9 +1782,10 @@ async function runLaunch(
         lastStderr,
         ...crashDiagnosis
       }
-      telemetry.emit('comfy.desktop.comfyui.exited', {
+      telemetry.emit(EVENTS.COMFYUI.EXITED, {
         installation_id: installationId,
         crashed,
+        ...(crashed && hwTap.getFailureGpuContext()),
         exit_code: code ?? null,
         session_kind: sessionKind,
         last_stderr: lastStderr ?? null,
@@ -1848,17 +1988,18 @@ async function runLaunch(
   if (abort.signal.aborted) return { ok: false, cancelled: true }
 
   const sessionPath = createSessionPath()
-  const launchEnv = buildLaunchEnv(inst, sessionPath, clientContext)
+  const launchEnv = buildLaunchEnv(inst, sessionPath, agent)
   const sendOutput = makeSendOutput(sender, sessionId)
 
-  const { logStream, execTap, hwTap, assetsTap, agentTap, tracker } = await guardLaunchSetup(
-    () => {
-      _reservePort(launchCmd.port!, inst.name)
-      _markLaunching(sessionId, inst.name)
-      return acquireLaunchResources()
-    },
-    { port: launchCmd.port! }
-  )
+  const { logStream, execTap, hwTap, assetsTap, agentTap, tracker, flushTelemetry } =
+    await guardLaunchSetup(
+      () => {
+        _reservePort(launchCmd.port!, inst.name)
+        _markLaunching(sessionId, inst.name)
+        return acquireLaunchResources()
+      },
+      { port: launchCmd.port! }
+    )
 
   const bootId = randomUUID()
 
@@ -1867,6 +2008,7 @@ async function runLaunch(
     getStderr: () => string
     lastOutputAt: () => number
   }> {
+    execTap.flushPendingErrors()
     hwTap.beginBoot()
     assetsTap.flushSummary()
     assetsTap.beginBoot()
@@ -1908,6 +2050,7 @@ async function runLaunch(
   let portRetries = 0
   let rebootRetries = 0
   let assetsRetries = 0
+  let dbLockRetries = 0
 
   const tryLaunch = async (): Promise<
     | { ok: true; proc: ChildProcess; getStderr: () => string }
@@ -1937,7 +2080,7 @@ async function runLaunch(
       sender.send('comfy-output', { installationId: sessionId, text: `> ${cmdLine}\n\n` })
     }
     appendLog(sessionId, `> ${cmdLine}\n\n`)
-    telemetry.capture('comfy.desktop.comfyui.boot_started', {
+    telemetry.capture(EVENTS.COMFYUI.BOOT_STARTED, {
       installation_id: installationId,
       boot_id: bootId,
       variant: (inst.variant as string | undefined) ?? null,
@@ -1945,6 +2088,7 @@ async function runLaunch(
       port_retry_count: portRetries,
       reboot_retry_count: rebootRetries,
       assets_retry_count: assetsRetries,
+      db_lock_retry_count: dbLockRetries,
       port: launchCmd.port ?? null,
       port_bumped_from: portBumpedFrom
     })
@@ -1968,7 +2112,9 @@ async function runLaunch(
         exitSignal = signal
         if (!earlyExit) {
           const detail = spawned.getStderr().trim() ? `\n\n${spawned.getStderr().trim()}` : ''
-          const rendered = signal ? `signal ${signal}` : `code ${await describeExitCode(code)}`
+          const rendered = signal
+            ? `signal ${signal}`
+            : `code ${await describeExitCode(code, spawned.getStderr())}`
           earlyExit = `Process exited with ${rendered}${detail}`
           reject(new Error(earlyExit))
         }
@@ -2026,6 +2172,30 @@ async function runLaunch(
         return tryLaunch()
       }
       const failureStderr = spawned.getStderr()
+      if (
+        stopped.exited &&
+        exitedDuringStartup &&
+        dbLockRetries === 0 &&
+        (parseAssetsStartupFailure(failureStderr)?.kind === 'in_use' ||
+          (launchCmd.args!.includes('--enable-assets') && isDbLockFailure(failureStderr)))
+      ) {
+        const leftover = await clearUpdateLeftover({
+          sessionKey: sessionId,
+          installationId,
+          installPath: inst.installPath,
+          cwd: launchCmd.cwd!,
+          args: launchCmd.args!
+        })
+        if (leftover.cleared && !abort.signal.aborted) {
+          dbLockRetries++
+          const record =
+            `[launch] stopped ComfyUI pid ${leftover.holder?.pid} left running by the Desktop ` +
+            `update; it still held this installation's database\n`
+          writeLog(logStream, record)
+          sendOutput(`\n${record}\n`)
+          return tryLaunch()
+        }
+      }
       if (
         stopped.exited &&
         mentionsBusyPort(failureStderr) &&
@@ -2089,15 +2259,17 @@ async function runLaunch(
       boot_id: bootId,
       variant: (inst.variant as string | undefined) ?? null,
       ...bootCohort(),
+      ...hwTap.getFailureGpuContext(),
       failed_phase: failedPhase,
       ...buildErrorFields(errorSource),
       error_tail: tail,
       exit_code: launchResult.exitCode ?? null,
       signal: launchResult.signal ?? null,
-      retry_count: portRetries + rebootRetries + assetsRetries,
+      retry_count: portRetries + rebootRetries + assetsRetries + dbLockRetries,
       port_retry_count: portRetries,
       reboot_retry_count: rebootRetries,
       assets_retry_count: assetsRetries,
+      db_lock_retry_count: dbLockRetries,
       assets_startup_failure: assetsFailure?.kind ?? null
     }
     if (dbLocked) {
@@ -2115,7 +2287,7 @@ async function runLaunch(
             `[launch] ComfyUI could not start: another process holds this installation's ` +
               `database lock (${describeLockHolder(holder)})\n`
           )
-          telemetry.emit('comfy.desktop.comfyui.boot_failed', {
+          telemetry.emit(EVENTS.COMFYUI.BOOT_FAILED, {
             ...bootFailed,
             error_class: 'comfyui_db_locked',
             lock_holder_pid: holder?.pid ?? null,
@@ -2127,7 +2299,7 @@ async function runLaunch(
           })
         })
     } else {
-      telemetry.emit('comfy.desktop.comfyui.boot_failed', bootFailed)
+      telemetry.emit(EVENTS.COMFYUI.BOOT_FAILED, bootFailed)
     }
     if (dbLocked) {
       return { ok: false, message: i18n.t('errors.comfyDbLocked') }
@@ -2145,7 +2317,14 @@ async function runLaunch(
         nextPort: await nextUnclaimedPort(lostPort)
       })
     }
-    return { ok: false, message: assetsFailure?.message || launchResult.message }
+    const driverHint = await nvidiaDriverTooOldHint(launchResult.stderr, inst)
+    if (assetsFailure?.message) return { ok: false, message: assetsFailure.message }
+    if (!driverHint) return { ok: false, message: launchResult.message }
+    return {
+      ok: false,
+      message: `${driverHint.message}\n\n${launchResult.message}`,
+      nvidiaDriverHint: driverHint
+    }
   }
   clearBootPhases(sessionId)
   let { proc } = launchResult
@@ -2161,20 +2340,16 @@ async function runLaunch(
       port: launchCmd.port!,
       mode,
       installationName: inst.name,
-      coreBetaArgs: coreBeta.applied.map(toBetaArgView),
+      coreBetaArgs: betaLabelledGrants(coreBeta).map(toBetaArgView),
       launchFolders: launchFoldersOf(inst, launchCmd),
       getAcceleratorInfo: () => hwTap.getAcceleratorInfo(),
-      flushTelemetry: () => {
-        execTap.flushSummary()
-        hwTap.flushSummary()
-        assetsTap.flushSummary()
-      }
+      flushTelemetry
     },
     bootTimeMs,
     { portRetries, rebootRetries },
     installationId
   )
-  telemetry.capture('comfy.desktop.comfyui.boot_completed', {
+  telemetry.emit(EVENTS.COMFYUI.BOOT_COMPLETED, {
     installation_id: installationId,
     boot_id: bootId,
     variant: (inst.variant as string | undefined) ?? null,
@@ -2182,7 +2357,8 @@ async function runLaunch(
     boot_time_ms: bootTimeMs,
     port_retry_count: portRetries,
     reboot_retry_count: rebootRetries,
-    assets_retry_count: assetsRetries
+    assets_retry_count: assetsRetries,
+    db_lock_retry_count: dbLockRetries
   })
   writePortLock(launchCmd.port!, { pid: proc.pid!, installationName: inst.name })
 
@@ -2217,9 +2393,7 @@ async function runLaunch(
       }
       const abandonRelaunch = (): void => {
         logStream.end()
-        execTap.flushSummary()
-        hwTap.flushSummary()
-        assetsTap.flushSummary()
+        flushTelemetry()
         _removeSession(sessionId)
         _clearLaunchingFailed(sessionId)
         clearBetaActivationClaim(installationId)
@@ -2282,6 +2456,7 @@ async function runLaunch(
       if (pendingModelFolderRelaunch || checkRebootMarker(sessionPath)) {
         const isModelRelaunch = pendingModelFolderRelaunch
         pendingModelFolderRelaunch = false
+        sessionLifecycleEvents.emit('restarting', sessionId)
         if (!isModelRelaunch) {
           sendOutput('\n--- ComfyUI restarting ---\n\n')
         }
@@ -2370,11 +2545,9 @@ async function runLaunch(
       logStream.end()
       const crashed = _runningSessions.has(sessionId) && isCrashedExit(code, signal)
       const lastStderr = lastNLines(currentGetStderr(), 100)
-      execTap.flushSummary()
-      hwTap.flushSummary()
-      assetsTap.flushSummary()
+      flushTelemetry()
+      _removeSession(sessionId, crashed)
       const crashDiagnosis = crashed ? await diagnoseCrash(code) : {}
-      _removeSession(sessionId)
       const exitedPayload = {
         installationId: sessionId,
         crashed,
@@ -2384,9 +2557,10 @@ async function runLaunch(
         lastStderr,
         ...crashDiagnosis
       }
-      telemetry.emit('comfy.desktop.comfyui.exited', {
+      telemetry.emit(EVENTS.COMFYUI.EXITED, {
         installation_id: installationId,
         crashed,
+        ...(crashed && hwTap.getFailureGpuContext()),
         exit_code: code ?? null,
         session_kind: sessionKind,
         last_stderr: lastStderr ?? null,

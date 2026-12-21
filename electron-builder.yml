@@ -21,6 +21,10 @@ asarUnpack:
   - node_modules/7zip-bin/**/*
   - node_modules/node-pty/**/*
 afterPack: ./scripts/afterPack.mjs
+protocols:
+  - name: Comfy
+    schemes:
+      - comfy
 publish:
   provider: github
   owner: Comfy-Org
@@ -52,8 +56,8 @@ mac:
       filter:
         - '**/*'
 dmg:
-  title: Comfy Desktop
-  background: dmg/background.png
+  title: Comfy
+  backgroundColor: '#211927'
   iconSize: 84
   iconTextSize: 11
   window:
@@ -61,10 +65,10 @@ dmg:
     height: 400
   contents:
     - x: 135
-      y: 195
+      y: 270
       type: file
     - x: 405
-      y: 195
+      y: 190
       type: link
       path: /Applications
 linux:

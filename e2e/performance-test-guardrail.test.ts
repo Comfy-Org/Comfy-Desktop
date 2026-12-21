@@ -22,6 +22,7 @@ test.setTimeout(180_000)
 interface LaunchResult {
   ok: boolean
   message?: string
+  blockingSessions?: Array<{ sessionId: string; name: string }>
 }
 
 async function launch(installationId: string, sessionKey: string): Promise<LaunchResult> {
@@ -99,17 +100,18 @@ test('a Performance Test is refused while another installation runs, and named @
   const other = await launch(OTHER_ID, OTHER_ID)
   expect(other, other.message).toMatchObject({ ok: true })
 
-  const bootsBefore = (await events('comfy.desktop.comfyui.boot_started')).length
+  const bootsBefore = (await events('comfy.platform.comfyui.boot_started')).length
   const perf = await launch(BENCH_ID, PERF_SESSION)
 
   expect(perf.ok).toBe(false)
-  expect(perf.message).toContain('Stop “Other Install” in Comfy Desktop, or wait for it to finish')
-  expect(await events('comfy.desktop.performance_test.refused')).toEqual([
+  expect(perf.message).toContain('Stop the running builds then run the test again.')
+  expect(perf.blockingSessions).toEqual([{ sessionId: OTHER_ID, name: 'Other Install' }])
+  expect(await events('comfy.platform.performance_test.refused')).toEqual([
     expect.objectContaining({ installation_id: BENCH_ID, other_count: 1 })
   ])
   expect(await getRunningSessionSnapshot(ctx!.app, PERF_SESSION)).toBeNull()
   expect(
-    (await events('comfy.desktop.comfyui.boot_started')).length,
+    (await events('comfy.platform.comfyui.boot_started')).length,
     'no ComfyUI was started'
   ).toBe(bootsBefore)
   expect(await getRunningSessionSnapshot(ctx!.app, OTHER_ID)).not.toBeNull()
@@ -121,11 +123,11 @@ test('once that is stopped, the Performance Test boots on its installation, on i
   const perf = await launch(BENCH_ID, PERF_SESSION)
 
   expect(perf, perf.message).toMatchObject({ ok: true })
-  const boot = (await events('comfy.desktop.comfyui.boot_started')).at(-1)!
+  const boot = (await events('comfy.platform.comfyui.boot_started')).at(-1)!
   expect(boot).toMatchObject({ session_kind: 'performance_test' })
   expect(boot.port_bumped_from ?? boot.port).toBe(ports[BENCH_ID])
   expect((await getRunningSessionSnapshot(ctx!.app, PERF_SESSION))?.port).toBe(boot.port)
-  expect((await events('comfy.desktop.comfyui.boot_completed')).at(-1)).toMatchObject({
+  expect((await events('comfy.platform.comfyui.boot_completed')).at(-1)).toMatchObject({
     session_kind: 'performance_test'
   })
 })
@@ -134,7 +136,7 @@ test('another installation still launches while a Performance Test runs @linux @
   const other = await launch(OTHER_ID, OTHER_ID)
 
   expect(other, other.message).toMatchObject({ ok: true })
-  expect((await events('comfy.desktop.comfyui.boot_completed')).at(-1)).toMatchObject({
+  expect((await events('comfy.platform.comfyui.boot_completed')).at(-1)).toMatchObject({
     session_kind: 'normal'
   })
   await stop(OTHER_ID)

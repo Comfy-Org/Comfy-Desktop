@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import fs from 'fs'
 import path from 'path'
 import { configDir } from './paths'
@@ -6,7 +7,7 @@ import type { FeatureFlagValue } from './telemetry'
 
 const DEFAULT_TIMEOUT_MS = 10_000
 
-export type ExperimentExposureSource = 'cache' | 'remote' | 'fallback'
+export type ExperimentExposureSource = 'cache' | 'remote' | 'fallback' | 'shard'
 
 function cacheFilePath(): string {
   return path.join(configDir(), 'experiment-flags.json')
@@ -91,7 +92,7 @@ export function recordExposure(
   const dedupKey = `${experimentKey}:${variant}`
   if (exposedThisSession.has(dedupKey)) return
   exposedThisSession.add(dedupKey)
-  mainTelemetry.capture('comfy.desktop.experiment.exposed', {
+  mainTelemetry.capture(EVENTS.EXPERIMENT.EXPOSED, {
     experiment_key: experimentKey,
     variant,
     source

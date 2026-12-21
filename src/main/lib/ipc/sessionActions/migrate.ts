@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { randomUUID } from 'node:crypto'
 import {
   fs,
@@ -15,7 +16,10 @@ import {
 import type { InstallationRecord } from '../shared'
 import { adoptDesktopInstall, type AdoptPromptKind, type UserChoice } from '../../desktopAdopt'
 import type { ActionContext, ActionResult } from './types'
-import type { AdoptPromptAck, AdoptPromptResponse } from '../../../../types/ipc'
+import type {
+  AdoptPromptAck,
+  AdoptPromptResponse
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
 import * as telemetry from '../../telemetry'
 
 interface PromptSpec {
@@ -273,7 +277,7 @@ export async function handleMigrateToStandalone({
     let adopted: InstallationRecord | null = null
     try {
       adopted = await telemetry.trackedStep(
-        'comfy.desktop.migrate.flow',
+        EVENTS.MIGRATE.FLOW,
         flowContext,
         async () => {
           return adoptDesktopInstall({
@@ -320,7 +324,7 @@ export async function handleMigrateToStandalone({
       uniqueName
     }
     const result = await telemetry.trackedStep(
-      'comfy.desktop.migrate.flow',
+      EVENTS.MIGRATE.FLOW,
       flowContext,
       async () => {
         return performLocalMigration(inst, actionData, migrationTools)

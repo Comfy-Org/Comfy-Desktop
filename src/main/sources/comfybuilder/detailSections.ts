@@ -13,6 +13,7 @@ import { formatComfyVersion } from '../../lib/version'
 import type { ComfyVersion } from '../../lib/version'
 import type { InstallationRecord } from '../../installations'
 import { DEFAULT_LAUNCH_ARGS } from './constants'
+import { readEnvironmentFacts } from './environmentFacts'
 
 function buildVersion(installation: InstallationRecord): string {
   return (installation.version as string | undefined) || ''
@@ -25,9 +26,11 @@ function comfyVersionLabel(installation: InstallationRecord): string {
 
 function buildStatusFields(installation: InstallationRecord): Record<string, unknown>[] {
   const build = buildVersion(installation)
-  const comfy = comfyVersionLabel(installation)
+  const environment = readEnvironmentFacts(installation.installPath)
+  const comfy = comfyVersionLabel(installation) || environment.comfyuiVersion
   return [
     {
+      key: 'install-method',
       label: t('common.installMethod'),
       value: (installation.sourceLabel as string) || 'ComfyBuilder'
     },
@@ -41,7 +44,13 @@ function buildStatusFields(installation: InstallationRecord): Record<string, unk
       value: build ? `v${build}` : '-'
     },
     { key: 'comfyui-version', label: t('comfybuilder.comfyuiVersion'), value: comfy || '—' },
-    { label: t('common.location'), value: (installation.installPath as string) || '—' }
+    { key: 'python', label: t('standalone.python'), value: environment.pythonVersion || '—' },
+    { key: 'pytorch', label: t('standalone.pytorch'), value: environment.torchVersion || '—' },
+    {
+      key: 'location',
+      label: t('common.location'),
+      value: (installation.installPath as string) || '—'
+    }
   ]
 }
 
@@ -97,6 +106,7 @@ function buildUpdateSection(installation: InstallationRecord): Record<string, un
               ? t('comfybuilder.upToDate')
               : null,
           badgeTone: updateAvailable ? 'update' : 'current',
+          ...(cached?.fetchedAt ? { lastCheckedAt: cached.fetchedAt } : {}),
           rows
         }
       }
@@ -116,10 +126,11 @@ function buildUpdateSection(installation: InstallationRecord): Record<string, un
               data: { version: availableUpdate },
               confirm: {
                 title: t('comfybuilder.updateConfirmTitle'),
-                message: `${t('comfybuilder.updateConfirmMessage', {
+                message: t('comfybuilder.updateConfirmMessage', {
                   from: `**v${current}**`,
                   to: `**v${availableUpdate}**`
-                })}\n\n${t('comfybuilder.updateConfirmInfo')}`,
+                }),
+                note: t('comfybuilder.updateConfirmInfo'),
                 confirmLabel: t('comfybuilder.updateNow')
               }
             }

@@ -1,28 +1,9 @@
-import { ipcMain } from 'electron'
+import { dialog, ipcMain } from 'electron'
 import type { BrowserWindow } from 'electron'
 import { TITLEBAR_HEIGHT } from '../lib/titleBarOverlay'
 import { EmbeddedPopupView } from './embeddedPopupView'
 
-type SystemModalConfirmStyle = 'primary' | 'danger'
-type SystemModalSecondaryStyle = 'primary' | 'danger' | 'default'
-
-export interface SystemModalDetailGroup {
-  label: string
-  items: string[]
-}
-
-export interface SystemModalSpec {
-  id: string
-  title: string
-  message: string
-  details?: SystemModalDetailGroup[]
-  confirmLabel: string
-  cancelLabel: string
-  confirmStyle?: SystemModalConfirmStyle
-  secondaryLabel?: string
-  secondaryStyle?: SystemModalSecondaryStyle
-  theme: { bg: string; text: string }
-}
+import type { SystemModalSpec } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
 type SystemModalAction = 'confirm' | 'cancel' | 'secondary'
 
@@ -33,28 +14,113 @@ export interface SystemModalEntry {
   currentSpec: SystemModalSpec | null
   currentCallback: SystemModalCallback | null
   pendingSpec: { spec: SystemModalSpec; callback: SystemModalCallback } | null
+  nativeRequest: { callback: SystemModalCallback; abort: AbortController } | null
 }
 
 const systemModalsByParent = new Map<number, SystemModalEntry>()
 const systemModalsByWebContents = new Map<number, SystemModalEntry>()
 
+export function hasSystemModal(parent: BrowserWindow): boolean {
+  const entry = systemModalsByParent.get(parent.id)
+  return !!(entry?.currentSpec || entry?.pendingSpec || entry?.nativeRequest)
+}
+
 function cancelEntry(entry: SystemModalEntry): void {
   const current = entry.currentCallback
   const pending = entry.pendingSpec?.callback
+  const native = entry.nativeRequest
   entry.currentSpec = null
   entry.currentCallback = null
   entry.pendingSpec = null
+  entry.nativeRequest = null
+  native?.abort.abort()
   try {
     current?.('cancel')
   } catch {}
   try {
     pending?.('cancel')
   } catch {}
+  try {
+    native?.callback('cancel')
+  } catch {}
+}
+
+function nativeDialogActions(spec: SystemModalSpec): SystemModalAction[] {
+  return spec.secondaryLabel ? ['confirm', 'secondary', 'cancel'] : ['confirm', 'cancel']
+}
+
+function nativeDialogDetail(spec: SystemModalSpec): string {
+  const groups = (spec.details ?? []).map((group) =>
+    [group.label, ...group.items.map((item) => `• ${item}`)].join('\n')
+  )
+  return [spec.message, ...groups, spec.hint, spec.note].filter(Boolean).join('\n\n')
+}
+
+async function askWithNativeDialog(
+  parent: BrowserWindow,
+  spec: SystemModalSpec,
+  signal: AbortSignal
+): Promise<SystemModalAction> {
+  const actions = nativeDialogActions(spec)
+  const labels: Record<SystemModalAction, string> = {
+    confirm: spec.confirmLabel,
+    secondary: spec.secondaryLabel ?? '',
+    cancel: spec.cancelLabel
+  }
+  try {
+    const { response } = await dialog.showMessageBox(parent, {
+      type: 'question',
+      title: spec.title,
+      message: spec.title,
+      detail: nativeDialogDetail(spec),
+      buttons: actions.map((action) => labels[action]),
+      defaultId: 0,
+      cancelId: actions.length - 1,
+      noLink: true,
+      signal
+    })
+    return actions[response] ?? 'cancel'
+  } catch {
+    return 'cancel'
+  }
+}
+
+function answerWithNativeDialog(entry: SystemModalEntry): void {
+  const spec = entry.currentSpec ?? entry.pendingSpec?.spec
+  const callback = entry.currentCallback ?? entry.pendingSpec?.callback
+  entry.currentSpec = null
+  entry.currentCallback = null
+  entry.pendingSpec = null
+  entry.view.cancelPendingShow()
+  entry.view.hide()
+  if (!spec || !callback) return
+  const parent = entry.view.parentWindow
+  const request = { callback, abort: new AbortController() }
+  entry.nativeRequest = request
+  const cancelOnClose = () => {
+    if (entry.nativeRequest === request) cancelEntry(entry)
+  }
+  parent.once('closed', cancelOnClose)
+  const answer: Promise<SystemModalAction> = parent.isDestroyed()
+    ? Promise.resolve('cancel')
+    : askWithNativeDialog(parent, spec, request.abort.signal)
+  void answer.then((action) => {
+    parent.removeListener('closed', cancelOnClose)
+    if (entry.view.isDestroyed() && systemModalsByParent.get(entry.view.parentWindowId) === entry) {
+      systemModalsByParent.delete(entry.view.parentWindowId)
+    }
+    if (entry.nativeRequest !== request) return
+    entry.nativeRequest = null
+    try {
+      callback(action)
+    } catch {}
+  })
 }
 
 export function ensureSystemModal(parent: BrowserWindow): SystemModalEntry {
   const existing = systemModalsByParent.get(parent.id)
   if (existing && !existing.view.isDestroyed()) return existing
+  if (existing) cancelEntry(existing)
 
   let layoutBelowTitleBar: () => void = () => {}
   const detachResizeListener = (): void => {
@@ -76,7 +142,7 @@ export function ensureSystemModal(parent: BrowserWindow): SystemModalEntry {
     onDestroyed: () => {
       detachResizeListener()
       const cur = systemModalsByParent.get(parent.id)
-      if (cur && cur.view === view) {
+      if (cur && cur.view === view && !cur.nativeRequest) {
         cancelEntry(cur)
         systemModalsByParent.delete(parent.id)
       }
@@ -87,10 +153,12 @@ export function ensureSystemModal(parent: BrowserWindow): SystemModalEntry {
     view,
     currentSpec: null,
     currentCallback: null,
-    pendingSpec: null
+    pendingSpec: null,
+    nativeRequest: null
   }
   systemModalsByParent.set(view.parentWindowId, entry)
   systemModalsByWebContents.set(view.popupWebContentsId, entry)
+  view.popup.webContents.on('render-process-gone', () => answerWithNativeDialog(entry))
 
   layoutBelowTitleBar = (): void => {
     if (view.popup.webContents.isDestroyed() || parent.isDestroyed()) return
@@ -126,6 +194,13 @@ export function openSystemModal(opts: OpenSystemModalOpts): string {
   const id = opts.spec.id ?? `sysmodal-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const spec: SystemModalSpec = { ...opts.spec, id }
   const callback: SystemModalCallback = opts.callback ?? (() => {})
+
+  if (entry.view.popup.webContents.isCrashed()) {
+    entry.currentSpec = spec
+    entry.currentCallback = callback
+    answerWithNativeDialog(entry)
+    return id
+  }
 
   if (!entry.view.rendererReady) {
     entry.pendingSpec = { spec, callback }
@@ -175,17 +250,23 @@ export function registerSystemModalIpc(): void {
       entry.pendingSpec = null
       entry.currentSpec = spec
       entry.currentCallback = callback
-      if (!entry.view.popup.webContents.isDestroyed()) {
-        entry.view.popup.webContents.send('comfy-systemmodal:set-modal', spec)
-      }
+    }
+    if (entry.currentSpec && !entry.view.popup.webContents.isDestroyed()) {
+      entry.view.popup.webContents.send('comfy-systemmodal:set-modal', entry.currentSpec)
       entry.view.scheduleShowFallback(200, () => showSystemModalNow(entry))
     }
   })
 
   ipcMain.on('comfy-systemmodal:rendered', (event) => {
     const entry = systemModalsByWebContents.get(event.sender.id)
-    if (!entry) return
+    if (!entry || !entry.currentSpec) return
     showSystemModalNow(entry)
+  })
+
+  ipcMain.on('comfy-systemmodal:render-failed', (event) => {
+    const entry = systemModalsByWebContents.get(event.sender.id)
+    if (!entry) return
+    answerWithNativeDialog(entry)
   })
 
   ipcMain.on(

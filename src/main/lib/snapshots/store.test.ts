@@ -185,7 +185,7 @@ describe('captureState commit-matching guard', () => {
     expect(state.comfyui.commitsAhead).toBe(0)
   })
 
-  it('freezes packages via the adopted-aware uv path so adopted installs do not snapshot 0 packages', async () => {
+  it('captures reviewed nodes and keeps the installation commit and Python packages', async () => {
     mockedReadGitHead.mockReturnValue('abc1234')
     vi.mocked(getActiveUvPath).mockReturnValue('/legacy/.venv/bin/uv')
     vi.mocked(getActivePythonPath).mockReturnValue('/legacy/.venv/bin/python3')
@@ -203,11 +203,35 @@ describe('captureState commit-matching guard', () => {
       adoptedPythonPath: '/legacy/.venv/bin/python3'
     } as unknown as InstallationRecord
 
-    const state = await captureState('/installs/adopted', installation)
+    const state = await captureState('/installs/adopted', installation, {
+      coreDir: path.join('/installs/adopted', 'ComfyUI'),
+      customNodeRoot: '/legacy'
+    })
 
+    expect(mockedScanCustomNodes).toHaveBeenCalledWith('/legacy', true)
+    expect(mockedReadGitHead).toHaveBeenCalledWith(path.join('/installs/adopted', 'ComfyUI'))
+    expect(state.comfyui.commit).toBe('abc1234')
     expect(getActiveUvPath).toHaveBeenCalledWith(installation)
     expect(pipFreeze).toHaveBeenCalledWith('/legacy/.venv/bin/uv', '/legacy/.venv/bin/python3')
     expect(Object.keys(state.pipPackages).length).toBe(2)
+  })
+
+  it('reads a flat checkout commit independently of the reviewed node root', async () => {
+    mockedReadGitHead.mockReturnValue('abc1234')
+    const installation = {
+      id: 'flat',
+      name: 'Flat',
+      createdAt: '',
+      installPath: '/flat',
+      sourceId: 'git'
+    }
+    const state = await captureState('/flat', installation, {
+      coreDir: '/flat',
+      customNodeRoot: '/active'
+    })
+    expect(mockedReadGitHead).toHaveBeenCalledWith('/flat')
+    expect(mockedScanCustomNodes).toHaveBeenCalledWith('/active', true)
+    expect(state.comfyui.commit).toBe('abc1234')
   })
 
   it('leaves baseTag undefined when readGitHead returns null', async () => {
@@ -239,7 +263,7 @@ describe('saveSnapshot telemetry', () => {
     mockedReadGitHead.mockReturnValue('abc1234')
   })
 
-  it('emits comfy.desktop.snapshot.created with installation_id, trigger, counts, and dedup flag', async () => {
+  it('emits comfy.platform.snapshot.created with installation_id, trigger, counts, and dedup flag', async () => {
     const installation = {
       id: 'install-42',
       name: 'Test',
@@ -251,7 +275,7 @@ describe('saveSnapshot telemetry', () => {
     await saveSnapshot('/test/install', installation, 'manual', 'my label')
 
     expect(mockedTelemetryEmit).toHaveBeenCalledTimes(1)
-    expect(mockedTelemetryEmit).toHaveBeenCalledWith('comfy.desktop.snapshot.created', {
+    expect(mockedTelemetryEmit).toHaveBeenCalledWith('comfy.platform.snapshot.created', {
       installation_id: 'install-42',
       trigger: 'manual',
       custom_nodes_count: 2,
@@ -273,7 +297,7 @@ describe('saveSnapshot telemetry', () => {
     await saveSnapshot('/test/install', installation, 'pre-update')
 
     expect(mockedTelemetryEmit).toHaveBeenCalledWith(
-      'comfy.desktop.snapshot.created',
+      'comfy.platform.snapshot.created',
       expect.objectContaining({ trigger: 'pre-update', has_label: false })
     )
   })
@@ -357,7 +381,7 @@ describe('captureSnapshotIfChanged telemetry', () => {
     expect(result.saved).toBe(true)
     expect(result.deduplicated).toBe(intermediateFilename)
     expect(mockedTelemetryEmit).toHaveBeenCalledTimes(1)
-    expect(mockedTelemetryEmit).toHaveBeenCalledWith('comfy.desktop.snapshot.created', {
+    expect(mockedTelemetryEmit).toHaveBeenCalledWith('comfy.platform.snapshot.created', {
       installation_id: 'install-9',
       trigger: 'restart',
       custom_nodes_count: 0,
@@ -435,7 +459,7 @@ describe('ensureCurrentSnapshotOnTop', () => {
     expect(written.comfyui.commit).toBe('abc1234')
     expect(written.trigger).toBe('post-restore')
     expect(mockedTelemetryEmit).toHaveBeenCalledWith(
-      'comfy.desktop.snapshot.created',
+      'comfy.platform.snapshot.created',
       expect.objectContaining({ trigger: 'post-restore' })
     )
   })

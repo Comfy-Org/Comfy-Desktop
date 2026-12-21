@@ -1,3 +1,5 @@
+import { getLocale, t } from '../../lib/i18n'
+import { escapeHtml, jsonForScript } from '../../lib/webPage'
 import type { FirebaseProjectConfig } from './config'
 import type { SupportedProvider } from './intercept'
 
@@ -151,18 +153,9 @@ p { color: var(--muted); margin: 0; line-height: 1.55; font-size: 14px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 `
 
-function escapeHtml(s: string): string {
-  return s
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
-}
-
 function shell(title: string, body: string): string {
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${escapeHtml(getLocale())}">
 <head>
   <meta charset="utf-8">
   <title>${escapeHtml(title)}</title>
@@ -179,44 +172,46 @@ function shell(title: string, body: string): string {
 </html>`
 }
 
+const COUNTDOWN_SECONDS = 3
+
+function doneContent(): string {
+  return `<div class="status-icon success">${CHECK_ICON}</div>
+    <h1>${escapeHtml(t('browserSignIn.signedIn'))}</h1>
+    <p id="countdown">${escapeHtml(t('browserSignIn.countdown', { seconds: COUNTDOWN_SECONDS }))}</p>
+    <div class="hint">${escapeHtml(t('browserSignIn.closeTab'))}</div>`
+}
+
+function countdownScript(): string {
+  return `
+    let seconds = ${COUNTDOWN_SECONDS}
+    const countdown = document.getElementById('countdown')
+    function tick() {
+      seconds -= 1
+      if (seconds <= 0) {
+        countdown.textContent = ${jsonForScript(t('browserSignIn.returning'))}
+        setTimeout(function(){ try { window.close() } catch (_) {} }, 250)
+        return
+      }
+      countdown.textContent = ${jsonForScript(t('browserSignIn.countdown'))}.replace('{seconds}', seconds)
+      setTimeout(tick, 1000)
+    }
+    setTimeout(tick, 1000)
+  `
+}
+
 export function renderDoneHtml(): string {
   return shell(
-    "You're signed in — Comfy Desktop",
-    `<div class="status-icon success">${CHECK_ICON}</div>
-    <h1>You're signed in</h1>
-    <p id="countdown">Returning to Comfy Desktop in 3…</p>
-    <div class="hint">You can close this tab when you're back in the app.</div>
-    <script>
-      (function(){
-        var n = 3;
-        var el = document.getElementById('countdown');
-        function tick(){
-          n -= 1;
-          if (n <= 0) {
-            el.textContent = 'Returning to Comfy Desktop…';
-            // Best-effort tab close. Browsers block window.close on tabs
-            // that weren't opened by window.open() — but Chrome / Safari
-            // increasingly allow it when the tab originated from an
-            // external-app deep link (shell.openExternal). If blocked,
-            // the user just keeps seeing this page until they close it.
-            setTimeout(function(){ try { window.close() } catch (_) {} }, 250);
-            return;
-          }
-          el.textContent = 'Returning to Comfy Desktop in ' + n + '…';
-          setTimeout(tick, 1000);
-        }
-        setTimeout(tick, 1000);
-      })();
-    </script>`
+    `${t('browserSignIn.signedIn')} · Comfy Desktop`,
+    `${doneContent()}<script>${countdownScript()}</script>`
   )
 }
 
 export function renderErrorHtml(message: string): string {
   return shell(
-    'Sign-in failed — Comfy Desktop',
+    `${t('browserSignIn.failed')} · Comfy Desktop`,
     `<div class="status-icon error">${ERROR_ICON}</div>
-    <h1>Sign-in failed</h1>
-    <p>We weren't able to complete sign-in. Return to Comfy Desktop and click Sign in again to retry.</p>
+    <h1>${escapeHtml(t('browserSignIn.failed'))}</h1>
+    <p>${escapeHtml(t('browserSignIn.retryHint'))}</p>
     <div class="error-block">${escapeHtml(message)}</div>`
   )
 }
@@ -225,17 +220,14 @@ export function renderPopupBridgeHtml(
   firebaseConfig: FirebaseProjectConfig,
   providerId: SupportedProvider
 ): string {
-  const configJson = JSON.stringify(firebaseConfig)
-  const providerJson = JSON.stringify(providerId)
-  const providerLabelJson = JSON.stringify(PROVIDER_LABEL[providerId])
-  const providerIconJson = JSON.stringify(PROVIDER_ICON[providerId])
+  const provider = PROVIDER_LABEL[providerId]
   const sdkBase = `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}`
 
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${escapeHtml(getLocale())}">
 <head>
   <meta charset="utf-8">
-  <title>Sign in to Comfy Desktop</title>
+  <title>${escapeHtml(t('browserSignIn.title'))}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <style>${STYLES}</style>
@@ -245,6 +237,29 @@ export function renderPopupBridgeHtml(
     <div class="brand">${COMFY_MARK}</div>
     <div id="content"></div>
   </div>
+  <template id="idle">
+    <h1>${escapeHtml(t('browserSignIn.continue'))}</h1>
+    <p>${escapeHtml(t('browserSignIn.browserHint'))}</p>
+    <button class="btn" id="signinBtn" type="button">
+      ${PROVIDER_ICON[providerId]}
+      <span>${escapeHtml(t('browserSignIn.providerButton', { provider }))}</span>
+    </button>
+    <div class="error-block" hidden></div>
+    <div class="hint">${escapeHtml(t('browserSignIn.returnHint'))}</div>
+  </template>
+  <template id="working">
+    <h1>${escapeHtml(t('browserSignIn.popupTitle'))}</h1>
+    <p>${escapeHtml(t('browserSignIn.popupHint', { provider }))}</p>
+    <button class="btn" type="button" disabled>
+      <span class="btn-spinner"></span>
+      <span>${escapeHtml(t('browserSignIn.waiting', { provider }))}</span>
+    </button>
+  </template>
+  <template id="done">${doneContent()}</template>
+  <template id="unavailable">
+    <h1>${escapeHtml(t('browserSignIn.unavailable'))}</h1>
+    <p>${escapeHtml(t('browserSignIn.sdkFailed'))}</p>
+  </template>
   <script type="module">
     import { initializeApp } from '${sdkBase}/firebase-app.js'
     import {
@@ -255,68 +270,28 @@ export function renderPopupBridgeHtml(
       getRedirectResult,
     } from '${sdkBase}/firebase-auth.js'
 
-    const firebaseConfig = ${configJson}
-    const providerId = ${providerJson}
-    const providerLabel = ${providerLabelJson}
-    const providerIcon = ${providerIconJson}
-
+    const firebaseConfig = ${jsonForScript(firebaseConfig)}
+    const providerId = ${jsonForScript(providerId)}
     const contentEl = document.getElementById('content')
 
-    function escapeHtml(s) {
-      return String(s)
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#39;')
+    function show(id) {
+      contentEl.replaceChildren(document.getElementById(id).content.cloneNode(true))
     }
 
     function renderIdle(errorMessage) {
-      const err = errorMessage ? '<div class="error-block">' + escapeHtml(errorMessage) + '</div>' : ''
-      contentEl.innerHTML = \`
-        <h1>\${errorMessage ? 'Try sign-in again' : 'Sign in to continue'}</h1>
-        <p>Your browser keeps the passkeys, saved passwords, and provider sessions that the embedded popup can't.</p>
-        <button class="btn" id="signinBtn" type="button">
-          \${providerIcon}
-          <span>Continue with \${providerLabel}</span>
-        </button>
-        \${err}
-        <div class="hint">You'll be returned to Comfy Desktop automatically once sign-in completes.</div>
-      \`
+      show('idle')
+      if (errorMessage) {
+        contentEl.querySelector('h1').textContent = ${jsonForScript(t('browserSignIn.retry'))}
+        const detail = contentEl.querySelector('.error-block')
+        detail.textContent = errorMessage
+        detail.hidden = false
+      }
       document.getElementById('signinBtn').addEventListener('click', onClick)
     }
 
-    function renderWorking() {
-      contentEl.innerHTML = \`
-        <h1>Finish in the popup</h1>
-        <p>Complete sign-in with \${providerLabel} in the window that just opened.</p>
-        <button class="btn" type="button" disabled>
-          <span class="btn-spinner"></span>
-          <span>Waiting for \${providerLabel}...</span>
-        </button>
-      \`
-    }
-
     function renderDone() {
-      contentEl.innerHTML = \`
-        <div class="status-icon success">${CHECK_ICON}</div>
-        <h1>You're signed in</h1>
-        <p id="countdown">Returning to Comfy Desktop in 3…</p>
-        <div class="hint">You can close this tab when you're back in the app.</div>
-      \`
-      var n = 3
-      var el = document.getElementById('countdown')
-      function tick(){
-        n -= 1
-        if (n <= 0) {
-          el.textContent = 'Returning to Comfy Desktop…'
-          setTimeout(function(){ try { window.close() } catch (_) {} }, 250)
-          return
-        }
-        el.textContent = 'Returning to Comfy Desktop in ' + n + '…'
-        setTimeout(tick, 1000)
-      }
-      setTimeout(tick, 1000)
+      show('done')
+      ${countdownScript()}
     }
 
     function buildProvider() {
@@ -337,23 +312,18 @@ export function renderPopupBridgeHtml(
       const app = initializeApp(firebaseConfig)
       auth = getAuth(app)
     } catch (err) {
-      contentEl.innerHTML = '<h1>Sign-in unavailable</h1><p>The Firebase SDK failed to load. Please reopen sign-in from Comfy Desktop.</p>'
+      show('unavailable')
       throw err
     }
 
     async function runSignIn() {
       const result = await signInWithPopup(auth, buildProvider())
-      if (!result || !result.user) throw new Error('Sign-in completed without a user')
-      const resp = await fetch('/callback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: result.user.toJSON() }),
-      })
-      if (!resp.ok) throw new Error('Callback responded ' + resp.status)
+      if (!result || !result.user) throw new Error(${jsonForScript(t('browserSignIn.noUser'))})
+      await postUserAndFinish(result.user)
     }
 
     async function onClick() {
-      renderWorking()
+      show('working')
       try {
         await runSignIn()
         renderDone()
@@ -368,7 +338,7 @@ export function renderPopupBridgeHtml(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ user: user.toJSON() }),
       })
-      if (!resp.ok) throw new Error('Callback responded ' + resp.status)
+      if (!resp.ok) throw new Error(${jsonForScript(t('browserSignIn.callbackError'))}.replace('{status}', resp.status))
     }
 
     // Auto-attempt on load: a tab opened by shell.openExternal often
@@ -379,7 +349,7 @@ export function renderPopupBridgeHtml(
     // from an in-flight Firebase redirect, getRedirectResult resolves
     // with the user even though we never explicitly called signInWithRedirect.
     async function autoAttempt() {
-      renderWorking()
+      show('working')
       try {
         const redirectResult = await getRedirectResult(auth)
         if (redirectResult && redirectResult.user) {

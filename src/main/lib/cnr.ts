@@ -1,11 +1,13 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import { fetchJSON } from './fetch'
 import { download } from './download'
+import { isSecurePublicDownloadUrl } from './downloadUrlPolicy'
 import { extract } from './extract'
 import * as telemetry from './telemetry'
-import { buildErrorFields } from '../../shared/errorEvent'
+import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 
 interface CnrInstallInfo {
   downloadUrl: string
@@ -36,58 +38,64 @@ function walkDir(dir: string, base: string = ''): string[] {
 
 export async function getCnrInstallInfo(
   nodeId: string,
-  version?: string
+  version?: string,
+  signal?: AbortSignal
 ): Promise<CnrInstallInfo | null> {
   try {
     let url = `https://api.comfy.org/nodes/${encodeURIComponent(nodeId)}/install`
     if (version) {
       url += `?version=${encodeURIComponent(version)}`
     }
-    const data = (await fetchJSON(url)) as Record<string, unknown>
+    const data = (await fetchJSON(url, { signal })) as Record<string, unknown>
     if (!data || typeof data.downloadUrl !== 'string' || typeof data.version !== 'string') {
       return null
     }
     return { downloadUrl: data.downloadUrl as string, version: data.version as string }
-  } catch {
+  } catch (err) {
+    if (signal?.aborted) throw err
     return null
   }
 }
 
 export async function installCnrNode(
   nodeId: string,
-  version: string,
+  version: string | undefined,
   customNodesDir: string,
-  sendOutput: (text: string) => void
+  sendOutput: (text: string) => void,
+  signal?: AbortSignal
 ): Promise<string[]> {
   const startedAt = Date.now()
-  let resolvedVersion = version
+  let resolvedVersion = version ?? 'latest'
   try {
     if (!isSafePathComponent(nodeId)) {
       throw new Error(`Invalid node ID: ${nodeId}`)
     }
 
-    const info = await getCnrInstallInfo(nodeId, version)
+    const info = await getCnrInstallInfo(nodeId, version, signal)
     if (!info) {
-      throw new Error(`Failed to get install info for ${nodeId}@${version}`)
+      throw new Error(`Failed to get install info for ${nodeId}@${resolvedVersion}`)
     }
     resolvedVersion = info.version
 
     const installPath = path.join(customNodesDir, nodeId)
-    const tmpZip = path.join(os.tmpdir(), `cnr-${nodeId}-${version}-${Date.now()}.zip`)
+    const tmpZip = path.join(os.tmpdir(), `cnr-${nodeId}-${info.version}-${Date.now()}.zip`)
 
     try {
       sendOutput(`Downloading ${nodeId}@${info.version}...\n`)
-      await download(info.downloadUrl, tmpZip, null)
+      await download(info.downloadUrl, tmpZip, null, {
+        validateUrl: isSecurePublicDownloadUrl,
+        signal
+      })
 
       sendOutput(`Extracting ${nodeId}@${info.version}...\n`)
       await fs.promises.mkdir(installPath, { recursive: true })
-      await extract(tmpZip, installPath)
+      await extract(tmpZip, installPath, null, { signal })
 
       const files = walkDir(installPath)
       await fs.promises.writeFile(path.join(installPath, TRACKING_FILE), files.join('\n') + '\n')
 
       sendOutput(`Installed ${nodeId}@${info.version}\n`)
-      telemetry.capture('comfy.desktop.node.installed', {
+      telemetry.capture(EVENTS.NODE.INSTALLED, {
         node_id: nodeId,
         version: info.version,
         action: 'install',
@@ -102,7 +110,7 @@ export async function installCnrNode(
       } catch {}
     }
   } catch (err) {
-    telemetry.capture('comfy.desktop.node.installed', {
+    telemetry.capture(EVENTS.NODE.INSTALLED, {
       node_id: nodeId,
       version: resolvedVersion,
       action: 'install',
@@ -145,7 +153,7 @@ export async function switchCnrVersion(
 
     try {
       sendOutput(`Downloading ${nodeId}@${info.version}...\n`)
-      await download(info.downloadUrl, tmpZip, null)
+      await download(info.downloadUrl, tmpZip, null, { validateUrl: isSecurePublicDownloadUrl })
 
       sendOutput(`Extracting ${nodeId}@${info.version}...\n`)
       await fs.promises.mkdir(tmpExtract, { recursive: true })
@@ -188,7 +196,7 @@ export async function switchCnrVersion(
       await fs.promises.writeFile(path.join(nodePath, TRACKING_FILE), newFiles.join('\n') + '\n')
 
       sendOutput(`Switched ${nodeId} to ${info.version}\n`)
-      telemetry.capture('comfy.desktop.node.installed', {
+      telemetry.capture(EVENTS.NODE.INSTALLED, {
         node_id: nodeId,
         version: info.version,
         action: 'switch',
@@ -206,7 +214,7 @@ export async function switchCnrVersion(
       } catch {}
     }
   } catch (err) {
-    telemetry.capture('comfy.desktop.node.installed', {
+    telemetry.capture(EVENTS.NODE.INSTALLED, {
       node_id: nodeId,
       version: resolvedVersion,
       action: 'switch',

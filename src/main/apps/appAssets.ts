@@ -13,7 +13,7 @@ import type {
   ComfyDesktopAssetRef,
   ComfyDesktopAssetValue,
   ComfyDesktopAssetWhere
-} from '../../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import * as installations from '../installations'
 import { listNewestCloudOutputs, readCloudOutput } from '../lib/assets'
 import type { CloudOutput } from '../lib/assets'

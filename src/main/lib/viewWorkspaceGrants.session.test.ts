@@ -30,7 +30,7 @@ vi.mock('./workspaceMintSwitchFlag', () => ({
 
 import { CLOUD_CONFIG } from '../cloud/config'
 import { openAuthorizePage, refresh, signIn } from '../cloud/oauth'
-import { CloudSession } from '../cloud/session'
+import { _resetForTest as resetSessionForTest, CloudSession } from '../cloud/session'
 import { _resetForTest, clearTokens, saveGrant } from '../cloud/tokenStore'
 import type { AuthTokens } from '../cloud/types'
 import { ViewWorkspaceGrants } from './viewWorkspaceGrants'
@@ -91,6 +91,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  resetSessionForTest()
   vi.useRealTimers()
   clearTokens()
   _resetForTest()
@@ -132,6 +133,21 @@ describe('view token path through a real session', () => {
 
     expect(mintRequests).toEqual(['w1'])
     expect(signIn).not.toHaveBeenCalled()
+  })
+
+  it('keeps Desktop signed in on a grant without the mint scope while refusing the view', async () => {
+    const legacyGrant: AuthTokens = {
+      accessToken: jwt({ sub: 'user-1', workspace_id: 'w1', scope: 'comfy-cloud:user:read' }),
+      refreshToken: 'refresh-legacy',
+      expiresAt: Date.now() + 3_600_000
+    }
+    saveGrant(legacyGrant)
+    session = new CloudSession()
+    grants = new ViewWorkspaceGrants(session)
+
+    await expect(session.getGrantAccessToken()).resolves.toBe(legacyGrant.accessToken)
+    await expect(grants.tokenFor(view, 'w1')).resolves.toBeNull()
+    expect(mintRequests).toEqual([])
   })
 
   it.each([

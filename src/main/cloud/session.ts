@@ -1,3 +1,5 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
+import { cloudAuthEvents } from '../lib/cloudAuthEvents'
 import type { TokenProvider } from '../comfybuilder'
 import * as mainTelemetry from '../lib/telemetry'
 import { isWorkspaceMintSwitchEnabled } from '../lib/workspaceMintSwitchFlag'
@@ -5,11 +7,12 @@ import {
   canMintWorkspaceTokens,
   grantFamilyOf,
   holdsPartnerNodeScope,
+  identityOf,
   subjectOf,
   workspaceIdOf
 } from './claims'
 import { CLOUD_CONFIG } from './config'
-import { openAuthorizePage, refresh, signIn } from './oauth'
+import { refresh, signIn } from './oauth'
 import type { OAuthOptions } from './oauth'
 import { Revocations } from './revocation'
 import { SignInFailure, signInFailureReport } from './signInFailure'
@@ -18,6 +21,7 @@ import {
   clearTokens,
   dropWorkspaceToken,
   endGrant,
+  flushVault,
   getAuthStatus,
   getCachedWorkspaceName,
   isSecureStorageUnavailable,
@@ -27,6 +31,7 @@ import {
   loadWorkspaceToken,
   replaceGrant,
   saveGrant,
+  savedVaultWrites,
   saveWorkspaceNames,
   saveWorkspaceToken
 } from './tokenStore'
@@ -50,17 +55,19 @@ import type { ReauthorizeReason, WorkspaceMintOutcome } from './workspaceToken'
 import { listWorkspaceMembers, listWorkspaces } from './workspaces'
 
 const REFRESH_SKEW_MS = 60_000
+export const REFRESH_RETRY_DELAYS_MS: readonly number[] = [2_000, 10_000, 60_000]
 const MAX_MINT_BLOCK_MS = 5 * 60_000
 
-export const WORKSPACE_SWITCH_EVENT = 'comfy.desktop.auth.workspace_switch'
-export const WORKSPACE_SWITCH_BROWSER_EVENT = 'comfy.desktop.auth.workspace_switch_browser'
-export const MINT_SCOPE_NOT_GRANTED_EVENT = 'comfy.desktop.auth.mint_scope_not_granted'
-export const WORKSPACE_RETURNED_TO_ANCHOR_EVENT = 'comfy.desktop.auth.workspace_returned_to_anchor'
-export const SIGNED_OUT_EVENT = 'comfy.desktop.auth.signed_out'
-export const EXPIRED_GRANT_REJECTED_EVENT = 'comfy.desktop.auth.expired_grant_rejected'
-export const SESSION_SIGN_IN_EVENT = 'comfy.desktop.auth.session_sign_in'
-export const GRANT_REFRESH_FAILED_EVENT = 'comfy.desktop.auth.grant_refresh_failed'
-export const WORKSPACE_TOKEN_MINT_FAILED_EVENT = 'comfy.desktop.auth.workspace_token_mint_failed'
+export const WORKSPACE_SWITCH_EVENT = EVENTS.AUTH.WORKSPACE_SWITCH
+export const WORKSPACE_SWITCH_BROWSER_EVENT = EVENTS.AUTH.WORKSPACE_SWITCH_BROWSER
+export const MINT_SCOPE_NOT_GRANTED_EVENT = EVENTS.AUTH.MINT_SCOPE_NOT_GRANTED
+export const WORKSPACE_RETURNED_TO_ANCHOR_EVENT = EVENTS.AUTH.WORKSPACE_RETURNED_TO_ANCHOR
+export const SIGNED_OUT_EVENT = EVENTS.AUTH.SIGNED_OUT
+export const EXPIRED_GRANT_REJECTED_EVENT = EVENTS.AUTH.EXPIRED_GRANT_REJECTED
+export const SESSION_SIGN_IN_EVENT = EVENTS.AUTH.SESSION_SIGN_IN
+export const GRANT_REFRESH_FAILED_EVENT = EVENTS.AUTH.GRANT_REFRESH_FAILED
+export const GRANT_REFRESH_RECOVERED_EVENT = EVENTS.AUTH.GRANT_REFRESH_RECOVERED
+export const WORKSPACE_TOKEN_MINT_FAILED_EVENT = EVENTS.AUTH.WORKSPACE_TOKEN_MINT_FAILED
 
 type SignOutReason = 'user' | 'grant_rejected' | 'refresh_refused'
 
@@ -77,6 +84,79 @@ type SwitchTelemetryOutcome =
 type SwitchReason = ReauthorizeReason | 'scope_not_granted'
 
 type GrantRefresh = 'refreshed' | 'ended' | 'unavailable'
+
+interface RefreshFailureReport extends mainTelemetry.TelemetryContext {
+  outcome: Exclude<GrantRefresh, 'refreshed'> | 'refreshed_unpersisted'
+}
+
+function unpersistedRotation(): RefreshFailureReport {
+  return {
+    outcome: 'refreshed_unpersisted',
+    reason: isSecureStorageUnavailable() ? 'secure_storage_unavailable' : 'write_failed'
+  }
+}
+
+function isReportedRepeat(count: number): boolean {
+  return (count & (count - 1)) === 0
+}
+
+interface DeferredSignOut {
+  accessToken: string
+  reason: SignOutReason
+  notify: (() => void) | undefined
+}
+
+interface RotationAttempt {
+  outcome: GrantRefresh
+  retryable: boolean
+  installed: boolean
+}
+
+interface RefreshFlight {
+  attempt: Promise<GrantRefresh>
+  settled: Promise<GrantRefresh>
+  retryWait: RetryWait | null
+  retryAtOnce: boolean
+}
+
+interface RetryWait {
+  done: Promise<boolean>
+  end: (retry: boolean) => void
+}
+
+const pendingRetryWaits = new Set<RetryWait>()
+
+function waitToRetry(ms: number): RetryWait {
+  let finish: (retry: boolean) => void = () => {}
+  const done = new Promise<boolean>((resolve) => {
+    finish = resolve
+  })
+  const wait: RetryWait = {
+    done,
+    end: (retry) => {
+      clearTimeout(timer)
+      pendingRetryWaits.delete(wait)
+      finish(retry)
+    }
+  }
+  const timer = setTimeout(() => wait.end(true), ms)
+  pendingRetryWaits.add(wait)
+  return wait
+}
+
+function settledWithin(work: Promise<unknown>[], timeoutMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs)
+  })
+  return Promise.race([Promise.allSettled(work).then(() => undefined), deadline]).finally(() =>
+    clearTimeout(timer)
+  )
+}
+
+export function _resetForTest(): void {
+  for (const wait of [...pendingRetryWaits]) wait.end(false)
+}
 
 type SettledMintOutcome = Exclude<WorkspaceMintOutcome, { kind: 'unauthorized' }>
 
@@ -101,6 +181,13 @@ function isDefinitiveRefreshRefusal(error: unknown): boolean {
   )
 }
 
+function isRetryableRefreshFailure(error: unknown): boolean {
+  if (!(error instanceof SignInFailure)) return false
+  if (error.reason === 'timeout' || error.reason === 'network') return true
+  if (error.reason !== 'server_error') return false
+  return error.httpStatus === undefined || error.httpStatus >= 500
+}
+
 function refreshFailureOutcome(refreshed: GrantRefresh): SettledMintOutcome {
   return refreshed === 'ended' ? { kind: 'reauthorize', reason: 'grant_ended' } : RETRYABLE
 }
@@ -121,6 +208,15 @@ function reportSignIn(purpose: SignInPurpose, result: mainTelemetry.TelemetryCon
   mainTelemetry.emit(SESSION_SIGN_IN_EVENT, { purpose, ...result })
 }
 
+function isDroppedSignIn(
+  error: unknown
+): error is SignInFailure & { reason: 'restarted' | 'superseded' } {
+  return (
+    error instanceof SignInFailure &&
+    (error.reason === 'restarted' || error.reason === 'superseded')
+  )
+}
+
 async function reportedSignIn(
   purpose: SignInPurpose,
   options: OAuthOptions
@@ -128,27 +224,37 @@ async function reportedSignIn(
   try {
     return await signIn(options)
   } catch (error) {
-    reportSignIn(purpose, { outcome: 'failed', ...signInFailureReport(error) })
+    reportSignIn(
+      purpose,
+      isDroppedSignIn(error)
+        ? { outcome: error.reason }
+        : { outcome: 'failed', ...signInFailureReport(error) }
+    )
     throw error
   }
 }
 
 export class CloudSession {
-  private readonly refreshing = new Map<string, Promise<GrantRefresh>>()
+  private readonly refreshing = new Map<string, RefreshFlight>()
   private readonly rotatedTo = new Map<string, string>()
   private readonly minting = new Map<string, Promise<SettledMintOutcome>>()
   private switching: { workspaceId: string; result: Promise<SessionSwitchReply> } | null = null
   private switchIntent: WorkspaceSwitchIntent = 'chosen'
   private mintBlockedUntil = 0
   private loginInFlight: Promise<AuthStatus> | null = null
-  private loginAuthorizeUrl: string | null = null
+  private loginAbort: AbortController | null = null
   private viewConsentOpen = false
   private returnedToAnchorHandler: (() => void) | null = null
+  private signedOutHandler: (() => void) | null = null
   private readonly revocations = new Revocations()
   private readonly retiredRefreshTokens = new Set<string>()
-  private readonly reportedRefreshFailures = new Set<string>()
+  private readonly refreshFailureCounts = new Map<string, number>()
+  private deferredSignOut: DeferredSignOut | null = null
+  private rejectedAccessToken: string | null = null
+  private vaultWritesAtUnpersistedRotation: number | null = null
 
   private authGeneration = 0
+  private grantGeneration = 0
 
   async isWorkspaceMintAllowed(workspaceId: string): Promise<boolean> {
     const grant = loadGrant()
@@ -160,26 +266,44 @@ export class CloudSession {
     this.returnedToAnchorHandler = handler
   }
 
+  setSignedOutHandler(handler: () => void): void {
+    this.signedOutHandler = handler
+  }
+
   login(): Promise<AuthStatus> {
     if (this.loginInFlight) {
-      if (this.loginAuthorizeUrl) void openAuthorizePage(this.loginAuthorizeUrl).catch(() => {})
+      this.restartPendingLogin()
       return this.loginInFlight
     }
     this.switching = null
     const generation = ++this.authGeneration
-    const login = this.signInAtGeneration(generation).finally(() => {
+    const login = this.signInUntilSettled(generation).finally(() => {
       if (this.loginInFlight === login) this.clearPendingLogin()
+      this.finishDeferredSignOut()
     })
     this.loginInFlight = login
     return login
   }
 
-  private async signInAtGeneration(generation: number): Promise<AuthStatus> {
-    const { tokens, status } = await reportedSignIn('sign_in', {
-      onAuthorizeUrl: (url) => {
-        if (generation === this.authGeneration) this.loginAuthorizeUrl = url
+  private async signInUntilSettled(generation: number): Promise<AuthStatus> {
+    for (;;) {
+      const abort = new AbortController()
+      this.loginAbort = abort
+      try {
+        return await this.signInAtGeneration(generation, abort.signal)
+      } catch (error) {
+        const restarted = abort.signal.aborted && generation === this.authGeneration
+        if (!restarted) throw error
       }
-    })
+    }
+  }
+
+  private restartPendingLogin(): void {
+    this.loginAbort?.abort(new SignInFailure('Sign-in restarted from Comfy Desktop', 'restarted'))
+  }
+
+  private async signInAtGeneration(generation: number, signal: AbortSignal): Promise<AuthStatus> {
+    const { tokens, status } = await reportedSignIn('sign_in', { signal })
     if (generation !== this.authGeneration) {
       this.revokeUnstored(tokens.refreshToken)
       reportSignIn('sign_in', { outcome: 'superseded' })
@@ -195,8 +319,11 @@ export class CloudSession {
     const replaced = loadGrant()?.refreshToken
     const origin = loadGrantOrigin()
     this.mintBlockedUntil = 0
-    this.reportedRefreshFailures.clear()
+    this.refreshFailureCounts.clear()
+    this.rejectedAccessToken = null
     const saved = saveGrant(tokens)
+    this.grantGeneration += 1
+    cloudAuthEvents.emit('grant-changed')
     const sessionSaved = saved && !isSecureStorageUnavailable()
     if (saved && replaced !== tokens.refreshToken) this.retireGrant(replaced, origin)
     const mintScope = canMintWorkspaceTokens(tokens.accessToken)
@@ -211,18 +338,23 @@ export class CloudSession {
 
   private clearPendingLogin(): void {
     this.loginInFlight = null
-    this.loginAuthorizeUrl = null
+    this.loginAbort = null
   }
 
   logout(reason: SignOutReason = 'user'): void {
     const grant = loadGrant()
     const origin = loadGrantOrigin()
     this.authGeneration += 1
+    this.grantGeneration += 1
     this.switching = null
+    this.deferredSignOut = null
+    this.rejectedAccessToken = null
     this.mintBlockedUntil = 0
+    this.loginAbort?.abort(new SignInFailure('Signed out while signing in', 'superseded'))
     this.clearPendingLogin()
     this.retireGrant(grant?.refreshToken, origin)
     const removed = clearTokens()
+    cloudAuthEvents.emit('grant-changed')
     if (grant) mainTelemetry.emit(SIGNED_OUT_EVENT, { reason, stored_session_removed: removed })
   }
 
@@ -253,6 +385,10 @@ export class CloudSession {
     return getAuthStatus().signedIn
   }
 
+  currentGrantGeneration(): number {
+    return this.grantGeneration
+  }
+
   currentAuthGeneration(): number {
     return this.authGeneration
   }
@@ -271,18 +407,20 @@ export class CloudSession {
     return loadActiveWorkspaceId()
   }
 
-  heldWorkspaceToken(workspaceId: string): string | null {
-    const held = loadWorkspaceToken(workspaceId)
-    return held && held.expiresAt > Date.now() ? held.accessToken : null
+  private isRejected(grant: AuthTokens): boolean {
+    return grant.accessToken === this.rejectedAccessToken
   }
 
   async getGrantAccessToken(): Promise<string | null> {
     const grant = loadGrant()
-    if (!grant) return null
+    if (!grant || this.isRejected(grant)) return null
     if (isFresh(grant) || !grant.refreshToken) return grant.accessToken
     const subject = subjectOf(grant.accessToken)
-    await this.refreshGrant(grant)
-    return this.currentSubject() === subject ? (loadGrant()?.accessToken ?? null) : null
+    const refreshed = await this.refreshGrant(grant)
+    const current = loadGrant()
+    if (!current || this.currentSubject() !== subject) return null
+    if (refreshed === 'ended' && current.accessToken === grant.accessToken) return null
+    return current.accessToken
   }
 
   async getAccessToken(): Promise<string | null> {
@@ -296,9 +434,10 @@ export class CloudSession {
       subject === this.currentSubject() &&
       workspaceId === loadActiveWorkspaceId()
     if (!workspaceId || workspaceId === workspaceIdOf(grant.accessToken)) {
+      if (this.isRejected(grant)) return null
       if (isFresh(grant) || !grant.refreshToken) return grant.accessToken
       const refreshed = await this.refreshGrant(grant)
-      if (!unchanged()) return null
+      if (!unchanged() || refreshed === 'ended') return null
       if (refreshed === 'unavailable' && isExpired(grant)) return null
       return loadGrant()?.accessToken ?? null
     }
@@ -331,39 +470,158 @@ export class CloudSession {
     const refreshToken = grant.refreshToken
     if (!refreshToken) return Promise.resolve('ended')
     const inFlight = this.refreshing.get(refreshToken)
-    if (inFlight) return inFlight
-    const refreshing = this.rotateGrant(grant, refreshToken).finally(() => {
-      if (this.refreshing.get(refreshToken) === refreshing) this.refreshing.delete(refreshToken)
+    if (inFlight) return inFlight.attempt
+    const flight: RefreshFlight = {
+      attempt: Promise.resolve('unavailable'),
+      settled: Promise.resolve('unavailable'),
+      retryWait: null,
+      retryAtOnce: false
+    }
+    this.refreshing.set(refreshToken, flight)
+    flight.settled = this.rotateGrantWithRetries(grant, refreshToken, flight).finally(() => {
+      if (this.refreshing.get(refreshToken) === flight) this.refreshing.delete(refreshToken)
+      this.retiredRefreshTokens.delete(refreshToken)
     })
-    this.refreshing.set(refreshToken, refreshing)
-    return refreshing
+    return flight.attempt
   }
 
-  private async rotateGrant(grant: AuthTokens, refreshToken: string): Promise<GrantRefresh> {
-    try {
-      const rotated = await refresh(refreshToken)
-      this.reportedRefreshFailures.clear()
-      const stored = replaceGrant(grant.accessToken, refreshToken, rotated)
-      if (stored) this.rotatedTo.set(grant.accessToken, rotated.accessToken)
-      if (!stored && this.retiredRefreshTokens.has(refreshToken)) {
-        this.revokeUnstored(rotated.refreshToken)
+  private async rotateGrantWithRetries(
+    grant: AuthTokens,
+    refreshToken: string,
+    flight: RefreshFlight
+  ): Promise<GrantRefresh> {
+    for (let retry = 0; ; retry += 1) {
+      const attempt = this.rotateGrant(grant, refreshToken)
+      flight.attempt = attempt.then(({ outcome }) => outcome)
+      const { outcome, retryable, installed } = await attempt
+      if (installed && retry > 0) {
+        mainTelemetry.emit(GRANT_REFRESH_RECOVERED_EVENT, { retries: retry })
       }
-      return 'refreshed'
-    } catch (error) {
-      const outcome = isDefinitiveRefreshRefusal(error) ? 'ended' : 'unavailable'
-      this.reportRefreshFailure(outcome, error)
-      return outcome
-    } finally {
-      this.retiredRefreshTokens.delete(refreshToken)
+      const delay = REFRESH_RETRY_DELAYS_MS[retry]
+      if (!retryable || delay === undefined || !this.holdsUnretiredGrant(refreshToken)) {
+        return outcome
+      }
+      if (!flight.retryAtOnce) {
+        flight.retryWait = waitToRetry(delay)
+        const woken = await flight.retryWait.done
+        flight.retryWait = null
+        if (!woken) return outcome
+      }
+      if (!this.holdsUnretiredGrant(refreshToken)) return outcome
     }
   }
 
-  private reportRefreshFailure(outcome: Exclude<GrantRefresh, 'refreshed'>, error: unknown): void {
-    const failure = { outcome, ...signInFailureReport(error) }
+  hasRefreshInFlight(): boolean {
+    return this.refreshing.size > 0
+  }
+
+  async settleInFlight(timeoutMs: number): Promise<void> {
+    const flights = [...this.refreshing.values()]
+    for (const flight of flights) this.retryNow(flight, true)
+    await settledWithin(
+      flights.map((flight) => flight.settled),
+      timeoutMs
+    )
+    flushVault()
+  }
+
+  refreshAfterResume(): void {
+    const grant = loadGrant()
+    const refreshToken = grant?.refreshToken
+    if (!grant || !refreshToken) return
+    const flight = this.refreshing.get(refreshToken)
+    if (flight) this.retryNow(flight, false)
+    else if (!isFresh(grant)) void this.refreshGrant(grant)
+  }
+
+  private retryNow(flight: RefreshFlight, untilSettled: boolean): void {
+    if (untilSettled) flight.retryAtOnce = true
+    flight.retryWait?.end(true)
+  }
+
+  private holdsUnretiredGrant(refreshToken: string): boolean {
+    return (
+      loadGrant()?.refreshToken === refreshToken && !this.retiredRefreshTokens.has(refreshToken)
+    )
+  }
+
+  private async rotateGrant(grant: AuthTokens, refreshToken: string): Promise<RotationAttempt> {
+    try {
+      const rotated = await refresh(refreshToken)
+      const stored = replaceGrant(grant.accessToken, refreshToken, rotated)
+      const unpersisted = stored === 'unpersisted' ? unpersistedRotation() : null
+      this.clearRefreshFailures(unpersisted)
+      if (unpersisted) this.reportUnpersistedRotation(unpersisted)
+      if (stored !== 'refused') {
+        this.rotatedTo.set(grant.accessToken, rotated.accessToken)
+        const previous = identityOf(grant.accessToken)
+        const current = identityOf(rotated.accessToken)
+        if (previous?.name !== current?.name || previous?.email !== current?.email) {
+          cloudAuthEvents.emit('profile-changed')
+        }
+      } else if (this.retiredRefreshTokens.has(refreshToken)) {
+        this.revokeUnstored(rotated.refreshToken)
+      }
+      return { outcome: 'refreshed', retryable: false, installed: stored !== 'refused' }
+    } catch (error) {
+      const outcome = isDefinitiveRefreshRefusal(error) ? 'ended' : 'unavailable'
+      this.reportRefreshFailure({ outcome, ...signInFailureReport(error) })
+      if (outcome === 'ended') this.endRefusedGrant(grant, refreshToken)
+      return {
+        outcome,
+        retryable: outcome === 'unavailable' && isRetryableRefreshFailure(error),
+        installed: false
+      }
+    }
+  }
+
+  private endRefusedGrant(grant: AuthTokens, refreshToken: string): void {
+    if (loadGrant()?.refreshToken !== refreshToken) return
+    if (this.switching || this.loginInFlight) endGrant(grant.accessToken)
+    this.signOutOnceSettled({
+      accessToken: grant.accessToken,
+      reason: 'refresh_refused',
+      notify: this.signedOutHandler ?? undefined
+    })
+  }
+
+  private signOutOnceSettled(signOut: DeferredSignOut): void {
+    this.deferredSignOut = signOut
+    this.finishDeferredSignOut()
+  }
+
+  private finishDeferredSignOut(): boolean {
+    const signOut = this.deferredSignOut
+    if (!signOut || this.switching || this.loginInFlight) return false
+    this.deferredSignOut = null
+    if (loadGrant()?.accessToken !== signOut.accessToken) return false
+    this.logout(signOut.reason)
+    signOut.notify?.()
+    return true
+  }
+
+  private clearRefreshFailures(kept: RefreshFailureReport | null): void {
+    const keptReport = kept && JSON.stringify(kept)
+    for (const report of [...this.refreshFailureCounts.keys()]) {
+      if (report !== keptReport) this.refreshFailureCounts.delete(report)
+    }
+  }
+
+  private reportUnpersistedRotation(failure: RefreshFailureReport): void {
+    if (savedVaultWrites() !== this.vaultWritesAtUnpersistedRotation) {
+      this.refreshFailureCounts.delete(JSON.stringify(failure))
+    }
+    this.reportRefreshFailure(failure)
+    this.vaultWritesAtUnpersistedRotation = savedVaultWrites()
+  }
+
+  private reportRefreshFailure(failure: RefreshFailureReport): void {
     const report = JSON.stringify(failure)
-    if (this.reportedRefreshFailures.has(report)) return
-    this.reportedRefreshFailures.add(report)
-    mainTelemetry.emit(GRANT_REFRESH_FAILED_EVENT, failure)
+    const count = (this.refreshFailureCounts.get(report) ?? 0) + 1
+    this.refreshFailureCounts.set(report, count)
+    if (isReportedRepeat(count)) {
+      mainTelemetry.emit(GRANT_REFRESH_FAILED_EVENT, { ...failure, failure_count: count })
+    }
   }
 
   private mintForWorkspace(workspaceId: string, generation: number): Promise<SettledMintOutcome> {
@@ -489,11 +747,28 @@ export class CloudSession {
     this.clearPendingLogin()
     this.switchIntent = intent
     const generation = ++this.authGeneration
-    const result = this.runSwitch(workspaceId, generation).finally(() => {
+    const settle = (): boolean => {
       if (this.switching?.result === result) this.switching = null
-    })
+      return this.finishDeferredSignOut()
+    }
+    const result = this.runSwitch(workspaceId, generation).then(
+      (reply) => (settle() ? this.signedOutDuringSwitch(reply) : reply),
+      (error: unknown) => {
+        settle()
+        throw error
+      }
+    )
     this.switching = { workspaceId, result }
     return result
+  }
+
+  private signedOutDuringSwitch(reply: SessionSwitchReply): SessionSwitchReply {
+    const failure = reply.workspaceSwitchFailure
+    return {
+      ...this.status(),
+      ...(failure ? { workspaceSwitchFailure: failure } : {}),
+      reached: false
+    }
   }
 
   private async runSwitch(workspaceId: string, generation: number): Promise<SessionSwitchReply> {
@@ -633,22 +908,21 @@ export class CloudSession {
         const grant = loadGrant()
         if (grant?.accessToken !== rejectedAccessToken) return
         if (isExpired(grant) && grant.refreshToken) {
-          void this.signOutIfGrantEnded(grant, onSignedOut)
+          void this.refreshRejectedGrant(grant)
           return
         }
-        this.logout('grant_rejected')
-        onSignedOut?.()
+        this.rejectedAccessToken = grant.accessToken
+        this.signOutOnceSettled({
+          accessToken: grant.accessToken,
+          reason: 'grant_rejected',
+          notify: onSignedOut
+        })
       }
     }
   }
 
-  private async signOutIfGrantEnded(grant: AuthTokens, onSignedOut?: () => void): Promise<void> {
-    const generation = this.authGeneration
+  private async refreshRejectedGrant(grant: AuthTokens): Promise<void> {
     const refreshed = await this.refreshGrant(grant)
     mainTelemetry.emit(EXPIRED_GRANT_REJECTED_EVENT, { refresh: refreshed })
-    if (refreshed !== 'ended' || generation !== this.authGeneration) return
-    if (loadGrant()?.accessToken !== grant.accessToken) return
-    this.logout('refresh_refused')
-    onSignedOut?.()
   }
 }

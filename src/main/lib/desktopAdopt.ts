@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -21,13 +22,13 @@ import {
 import { resolveLocalVersion } from './version-resolve'
 import type { ComfyVersion } from './version'
 import { getComfyUIRemoteUrl } from './github-mirror'
-import { installFilteredRequirements, runUvPip, getPipIndexArgs } from './pip'
+import { installFilteredRequirements, runUvPip } from './pip'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
 import * as settings from '../settings'
 import * as telemetry from './telemetry'
 import { startFirstBuildWithDesktop } from './firstBuildAutoStart'
-import { DEFAULT_INSTALL_NAME } from '../../shared/defaultInstallName'
+import { DEFAULT_INSTALL_NAME } from '@comfyorg/desktop-host-contract/src/shared/defaultInstallName'
 import * as i18n from './i18n'
 import {
   KNOWN_MODEL_FOLDERS,
@@ -492,24 +493,18 @@ async function installAdoptedRequirements(
   tools.sendOutput('Installing pygit2 into legacy venv (enables Manager + in-place updates)…\n')
   const pygit2Code = await runUvPip(
     uvPath,
-    [
-      'pip',
-      'install',
-      'pygit2',
-      '--python',
-      pythonPath,
-      ...getPipIndexArgs(mirrors.pypiMirror, mirrors.useChineseMirrors)
-    ],
+    ['pip', 'install', 'pygit2', '--python', pythonPath],
     installPath,
     tools.sendOutput,
-    tools.signal
+    tools.signal,
+    mirrors
   )
   report.pygit2ExitCode = pygit2Code
   if (pygit2Code !== 0) {
     tools.sendOutput(
       `Warning: pygit2 install exited with code ${pygit2Code}. Manager will fall back ` +
         `to GitPython (requires system git) and in-place ComfyUI updates will be unavailable ` +
-        `until pygit2 is installed manually or via "Copy & Update".\n`
+        `until pygit2 is installed manually or via "Duplicate & update".\n`
     )
   }
 
@@ -688,7 +683,7 @@ async function reconcileAdoptedRequirements(
   const basePath = (existing.adoptedBaseDir as string | undefined) ?? info.basePath
   try {
     await telemetry.trackedStep(
-      'comfy.desktop.adopt.requirements_reconcile',
+      EVENTS.ADOPT.REQUIREMENTS_RECONCILE,
       { installation_id: existing.id },
       async () => {
         await installAdoptedRequirements(
@@ -717,13 +712,13 @@ export async function adoptDesktopInstall(opts: AdoptOptions): Promise<Installat
     now: opts.deps?.now ?? (() => new Date())
   }
 
-  const info = await telemetry.trackedStep('comfy.desktop.adopt.detect', {}, async () => {
+  const info = await telemetry.trackedStep(EVENTS.ADOPT.DETECT, {}, async () => {
     const detected = deps.detectDesktopInstall()
     if (!detected) throw new Error('no-legacy-install')
     return detected
   })
 
-  const existing = await telemetry.trackedStep('comfy.desktop.adopt.find_existing', {}, async () =>
+  const existing = await telemetry.trackedStep(EVENTS.ADOPT.FIND_EXISTING, {}, async () =>
     findExistingAdoption(info.basePath)
   )
   if (existing) {
@@ -740,7 +735,7 @@ export async function adoptDesktopInstall(opts: AdoptOptions): Promise<Installat
     return existing
   }
 
-  telemetry.capture('comfy.desktop.adopt.started', {})
+  telemetry.capture(EVENTS.ADOPT.STARTED, {})
 
   return runAdoption(info, tools, deps)
 }
@@ -770,13 +765,13 @@ async function runAdoption(
   })
 
   sendProgress('backup', { percent: 0 })
-  await telemetry.trackedStep('comfy.desktop.adopt.backup', {}, async () => {
+  await telemetry.trackedStep(EVENTS.ADOPT.BACKUP, {}, async () => {
     await backupLegacyState(info.configDir, info.basePath, timestamp, sendOutput)
   })
 
   if (process.platform === 'darwin') {
     sendProgress('tcc', { percent: 0 })
-    await telemetry.trackedStep('comfy.desktop.adopt.tcc', {}, async () => {
+    await telemetry.trackedStep(EVENTS.ADOPT.TCC, {}, async () => {
       try {
         await fs.promises.readdir(info.basePath)
       } catch (err) {
@@ -796,7 +791,7 @@ async function runAdoption(
       ? path.join(info.basePath, '.venv', 'Scripts', 'python.exe')
       : path.join(info.basePath, '.venv', 'bin', 'python3')
 
-  await telemetry.trackedStep('comfy.desktop.adopt.validate_venv', {}, async () => {
+  await telemetry.trackedStep(EVENTS.ADOPT.VALIDATE_VENV, {}, async () => {
     if (!fs.existsSync(pythonPath)) {
       const choice = await tools.promptUser('venv-broken', { reason: 'venv-missing', pythonPath })
       if (choice.kind === 'venv-broken' && choice.choice === 'cancel')
@@ -815,7 +810,7 @@ async function runAdoption(
   })
 
   sendProgress('snapshot', { percent: 0 })
-  await telemetry.trackedStep('comfy.desktop.adopt.snapshot', {}, async () => {
+  await telemetry.trackedStep(EVENTS.ADOPT.SNAPSHOT, {}, async () => {
     try {
       const snap = await deps.captureDesktopSnapshot(info)
       const snapshotsDir = path.join(info.basePath, SNAPSHOTS_REL)
@@ -831,7 +826,7 @@ async function runAdoption(
   })
 
   sendProgress('allocate', { percent: 0 })
-  const installPath = await telemetry.trackedStep('comfy.desktop.adopt.allocate', {}, async () => {
+  const installPath = await telemetry.trackedStep(EVENTS.ADOPT.ALLOCATE, {}, async () => {
     const allocated = allocateUniqueDir(defaultInstallDir(), sanitizeDirName(ADOPT_INSTALL_NAME))
     await fs.promises.mkdir(allocated, { recursive: true })
     return allocated
@@ -844,7 +839,7 @@ async function runAdoption(
   while (sourceMode === null) {
     sourceAttempts++
     sourceMode = await telemetry.trackedStep(
-      'comfy.desktop.adopt.source',
+      EVENTS.ADOPT.SOURCE,
       { attempt: sourceAttempts },
       async () => {
         const sourceResult = await sourceComfyUI(info, destSource, tools, deps)
@@ -880,29 +875,25 @@ async function runAdoption(
   }
 
   sendProgress('requirements', { percent: 0 })
-  const reqReport = await telemetry.trackedStep(
-    'comfy.desktop.adopt.requirements',
-    {},
-    async () => {
-      try {
-        return await installAdoptedRequirements(
-          destSource,
-          installPath,
-          pythonPath,
-          info.basePath,
-          tools
-        )
-      } catch (err) {
-        sendOutput(`Warning: requirements install threw: ${(err as Error).message}\n`)
-        return {
-          uvAvailable: false,
-          coreExitCode: null,
-          managerExitCode: null,
-          pygit2ExitCode: null
-        }
+  const reqReport = await telemetry.trackedStep(EVENTS.ADOPT.REQUIREMENTS, {}, async () => {
+    try {
+      return await installAdoptedRequirements(
+        destSource,
+        installPath,
+        pythonPath,
+        info.basePath,
+        tools
+      )
+    } catch (err) {
+      sendOutput(`Warning: requirements install threw: ${(err as Error).message}\n`)
+      return {
+        uvAvailable: false,
+        coreExitCode: null,
+        managerExitCode: null,
+        pygit2ExitCode: null
       }
     }
-  )
+  })
 
   const settingsRead = readLegacyComfySettings(info.basePath)
   const rawComfySettings = settingsRead.settings
@@ -920,12 +911,12 @@ async function runAdoption(
   const derived = deriveLaunchArgs(rawComfySettings, selectedDevice)
 
   sendProgress('settings', { percent: 0 })
-  const carry = await telemetry.trackedStep('comfy.desktop.adopt.carry_settings', {}, async () => {
+  const carry = await telemetry.trackedStep(EVENTS.ADOPT.CARRY_SETTINGS, {}, async () => {
     return carryLegacySettings(info.basePath, info.configDir, prefs, sendOutput)
   })
 
   sendProgress('register', { percent: 0 })
-  const record = await telemetry.trackedStep('comfy.desktop.adopt.register', {}, async () => {
+  const record = await telemetry.trackedStep(EVENTS.ADOPT.REGISTER, {}, async () => {
     const comfyVersion = readComfyVersion(destSource) ?? undefined
 
     const inputDir = derived.pathOverrides.inputDir ?? path.join(info.basePath, 'input')
@@ -987,7 +978,7 @@ async function runAdoption(
     return entry
   })
 
-  telemetry.capture('comfy.desktop.adopt.succeeded', {
+  telemetry.capture(EVENTS.ADOPT.SUCCEEDED, {
     installation_id: record.id,
     legacy_version: legacyAppVersion ?? null,
     adopted_source_mode: sourceMode,

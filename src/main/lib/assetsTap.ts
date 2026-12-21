@@ -1,38 +1,38 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import * as telemetry from './telemetry'
-import type { SessionKind } from '../../shared/performanceTestSession'
+import type { SessionKind } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import type { TelemetryValue } from './telemetry'
-import { DATADOG_GLOBAL_CONTEXT_KEYS } from '../../shared/datadogMirroredEvents'
+import { DATADOG_GLOBAL_CONTEXT_KEYS } from '@comfyorg/desktop-host-contract/src/shared/datadogMirroredEvents'
 import { createStreamLineBuffer, stripAnsi, stripLogLevelPrefix } from './stderrTail'
 
 export const ASSETS_EVENT_LINE =
   /^\[assets-event\] ([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*)((?: [a-z_]+=[^ =]+)*)$/
 
-const EVENT_PREFIX = 'comfy.desktop.comfyui.assets.'
-
-export const ALLOWED_EVENTS: ReadonlySet<string> = new Set([
-  'assets.enabled',
-  'seeder.scan_started',
-  'seeder.scan_completed',
-  'seeder.scan_failed',
-  'seeder.scan_cancelled',
-  'seeder.marked_missing',
-  'seeder.batch_insert_failed',
-  'scanner.hash_failed',
-  'scanner.enrich_failed',
-  'scanner.hash_discarded_modified',
-  'scanner.fast_scan_failed',
-  'scanner.temp_sync_failed',
-  'scanner.mark_missing_failed',
-  'scanner.stat_failed',
-  'scanner.invalid_mtime',
-  'scanner.watch_stat_failed',
-  'scanner.watch_spec_failed',
-  'scanner.watch_seed_failed',
-  'scanner.failure_bucket',
-  'scanner.root_unreachable',
-  'scanner.walk_failed',
-  'scanner.metadata_failed'
+const eventNames: ReadonlyMap<string, string> = new Map([
+  ['assets.enabled', EVENTS.COMFYUI.ASSETS_ASSETS_ENABLED],
+  ['seeder.scan_started', EVENTS.COMFYUI.ASSETS_SEEDER_SCAN_STARTED],
+  ['seeder.scan_completed', EVENTS.COMFYUI.ASSETS_SEEDER_SCAN_COMPLETED],
+  ['seeder.scan_failed', EVENTS.COMFYUI.ASSETS_SEEDER_SCAN_FAILED],
+  ['seeder.scan_cancelled', EVENTS.COMFYUI.ASSETS_SEEDER_SCAN_CANCELLED],
+  ['seeder.marked_missing', EVENTS.COMFYUI.ASSETS_SEEDER_MARKED_MISSING],
+  ['seeder.batch_insert_failed', EVENTS.COMFYUI.ASSETS_SEEDER_BATCH_INSERT_FAILED],
+  ['scanner.hash_failed', EVENTS.COMFYUI.ASSETS_SCANNER_HASH_FAILED],
+  ['scanner.enrich_failed', EVENTS.COMFYUI.ASSETS_SCANNER_ENRICH_FAILED],
+  ['scanner.hash_discarded_modified', EVENTS.COMFYUI.ASSETS_SCANNER_HASH_DISCARDED_MODIFIED],
+  ['scanner.fast_scan_failed', EVENTS.COMFYUI.ASSETS_SCANNER_FAST_SCAN_FAILED],
+  ['scanner.temp_sync_failed', EVENTS.COMFYUI.ASSETS_SCANNER_TEMP_SYNC_FAILED],
+  ['scanner.mark_missing_failed', EVENTS.COMFYUI.ASSETS_SCANNER_MARK_MISSING_FAILED],
+  ['scanner.stat_failed', EVENTS.COMFYUI.ASSETS_SCANNER_STAT_FAILED],
+  ['scanner.invalid_mtime', EVENTS.COMFYUI.ASSETS_SCANNER_INVALID_MTIME],
+  ['scanner.watch_stat_failed', EVENTS.COMFYUI.ASSETS_SCANNER_WATCH_STAT_FAILED],
+  ['scanner.watch_spec_failed', EVENTS.COMFYUI.ASSETS_SCANNER_WATCH_SPEC_FAILED],
+  ['scanner.watch_seed_failed', EVENTS.COMFYUI.ASSETS_SCANNER_WATCH_SEED_FAILED],
+  ['scanner.failure_bucket', EVENTS.COMFYUI.ASSETS_SCANNER_FAILURE_BUCKET],
+  ['scanner.root_unreachable', EVENTS.COMFYUI.ASSETS_SCANNER_ROOT_UNREACHABLE],
+  ['scanner.walk_failed', EVENTS.COMFYUI.ASSETS_SCANNER_WALK_FAILED],
+  ['scanner.metadata_failed', EVENTS.COMFYUI.ASSETS_SCANNER_METADATA_FAILED]
 ])
+export const ALLOWED_EVENTS: ReadonlySet<string> = new Set(eventNames.keys())
 
 const UNKNOWN_EVENTS_DROPPED = 'unknown_events_dropped'
 const UNKNOWN_ENUM_VALUES_OMITTED = 'unknown_enum_values_omitted'
@@ -341,7 +341,8 @@ export function createAssetsTap(opts: {
     const [, event, tail] = match
     if (!event || tail === undefined) return
     if (telemetry.getConsentState() !== 'granted') return
-    if (!ALLOWED_EVENTS.has(event)) {
+    const eventName = eventNames.get(event)
+    if (!eventName) {
       unknownEventsDropped++
       return
     }
@@ -352,7 +353,7 @@ export function createAssetsTap(opts: {
     if (!withinRateCap(event)) return
     for (const name of parsed.newNames) conventionNames.add(name)
     try {
-      telemetry.emit(`${EVENT_PREFIX}${event}`, { ...fields, ...baseContext })
+      telemetry.emit(eventName, { ...fields, ...baseContext })
     } catch {}
   }
 
@@ -376,7 +377,7 @@ export function createAssetsTap(opts: {
         if (unknownEventsDropped > 0 && withinRateCap(UNKNOWN_EVENTS_DROPPED)) {
           const count = unknownEventsDropped
           unknownEventsDropped = 0
-          telemetry.emit(`${EVENT_PREFIX}${UNKNOWN_EVENTS_DROPPED}`, {
+          telemetry.emit(EVENTS.COMFYUI.ASSETS_UNKNOWN_EVENTS_DROPPED, {
             count,
             ...baseContext
           })
@@ -384,7 +385,7 @@ export function createAssetsTap(opts: {
         if (unknownEnumValuesOmitted > 0 && withinRateCap(UNKNOWN_ENUM_VALUES_OMITTED)) {
           const count = unknownEnumValuesOmitted
           unknownEnumValuesOmitted = 0
-          telemetry.emit(`${EVENT_PREFIX}${UNKNOWN_ENUM_VALUES_OMITTED}`, {
+          telemetry.emit(EVENTS.COMFYUI.ASSETS_UNKNOWN_ENUM_VALUES_OMITTED, {
             count,
             ...baseContext
           })

@@ -1,6 +1,8 @@
 import http from 'node:http'
-import { afterEach, describe, expect, it } from 'vitest'
+import { init } from '../lib/i18n'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { startLoopbackListener, type LoopbackListener } from './loopback'
+import { SignInFailure } from './signInFailure'
 
 function get(url: string): Promise<{ status: number; body: string; contentType?: string }> {
   return new Promise((resolve, reject) => {
@@ -27,18 +29,40 @@ const drain = (): Promise<void> => new Promise((r) => setImmediate(r))
 
 describe('loopback listener', () => {
   let listener: LoopbackListener | undefined
+  beforeEach(() => init('en'))
   afterEach(() => listener?.close())
+
+  it('uses the current Desktop language for invalid, successful and failed callbacks', async () => {
+    listener = await startLoopbackListener({ expectedState: 'st', timeoutMs: 5000 })
+    init('zh')
+    const invalid = await get(`${listener.redirectUri}?state=wrong&code=x`)
+    expect(invalid.body).toContain('<html lang="zh">')
+    expect(invalid.body).toContain('登录响应无效')
+    const success = await get(`${listener.redirectUri}?state=st&code=real`)
+    expect(success.body).toContain('<html lang="zh">')
+    expect(success.body).toContain('返回 Comfy Desktop')
+    expect(success.body).toContain('已授权。你可以关闭此标签页。')
+    expect(await listener.waitForCode()).toEqual({ code: 'real' })
+
+    listener = await startLoopbackListener({ expectedState: 'st', timeoutMs: 5000 })
+    const error = await get(`${listener.redirectUri}?state=st&error=access_denied`)
+    expect(error.body).toContain('未能登录')
+    expect(error.body).toContain('请返回 Comfy Desktop 重新登录。')
+    await expect(listener.waitForCode()).rejects.toMatchObject({ reason: 'cancelled' })
+  })
 
   it('resolves the code on a matching-state callback', async () => {
     listener = await startLoopbackListener({ expectedState: 'st', timeoutMs: 5000 })
     const codeP = listener.waitForCode()
     const response = await get(`${listener.redirectUri}?state=st&code=the-code`)
     expect(response).toMatchObject({ status: 200, contentType: 'text/html; charset=utf-8' })
-    expect(response.body).toContain('Authorization complete')
-    expect(response.body).toContain('You can close this window and return to Comfy Desktop.')
-    expect(response.body).toContain('This page is served locally by Comfy Desktop.')
+    expect(response.body).toContain('<html lang="en">')
+    expect(response.body).toContain('Return to Comfy Desktop')
+    expect(response.body).toContain('Access granted. You can close this tab.')
+    expect(response.body).not.toContain('<script')
     expect(response.body).toContain('<style>')
     expect(await codeP).toEqual({ code: 'the-code' })
+    await expect(get(listener.redirectUri)).rejects.toThrow()
   })
 
   it('ignores a wrong-state callback (400) and keeps listening (not aborted)', async () => {
@@ -91,5 +115,28 @@ describe('loopback listener', () => {
       name: 'SignInFailure',
       reason: 'timeout'
     })
+  })
+  it('stops listening with the reason the app gave for ending the wait', async () => {
+    const abort = new AbortController()
+    listener = await startLoopbackListener({
+      expectedState: 'st',
+      timeoutMs: 5000,
+      signal: abort.signal
+    })
+    const redirectUri = listener.redirectUri
+
+    abort.abort(new SignInFailure('Sign-in restarted from Comfy Desktop', 'restarted'))
+
+    await expect(listener.waitForCode()).rejects.toMatchObject({ reason: 'restarted' })
+    await expect(get(`${redirectUri}?state=st&code=late`)).rejects.toThrow()
+  })
+
+  it('refuses to start for a sign-in that was already ended', async () => {
+    const abort = new AbortController()
+    abort.abort(new SignInFailure('Sign-in restarted from Comfy Desktop', 'restarted'))
+
+    await expect(
+      startLoopbackListener({ expectedState: 'st', timeoutMs: 5000, signal: abort.signal })
+    ).rejects.toMatchObject({ reason: 'restarted' })
   })
 })

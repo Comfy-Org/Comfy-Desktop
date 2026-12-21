@@ -11,7 +11,11 @@ import type * as DownloadModule from '../download'
 import type * as ReleasesModule from '../comfyui-releases'
 import type * as SnapshotsModule from '../snapshots'
 import type * as MigrationModule from '../standaloneMigration'
+import type * as AppLogModule from '../appLog'
+import type * as CnrModule from '../cnr'
 import type { DownloadProgress } from '../download'
+import { translateMessage } from '../localeTestHelper'
+import { FAILED_THEN_INSTALLED_CUSTOM_NODES } from '../../sources/standalone/__fixtures__/failedThenInstalledCustomNodes'
 import type { ExtractProgress } from '../extract'
 import type { InstallationRecord } from '../../installations'
 
@@ -29,7 +33,26 @@ const h = vi.hoisted(() => ({
   updateScriptExitCode: 0,
   updateScriptRuns: [] as string[][],
   restoredSnapshots: [] as string[],
-  settings: new Map<string, unknown>()
+  settings: new Map<string, unknown>(),
+  logDir: '',
+  unreachableRegistryNodes: new Set<string>()
+}))
+
+vi.mock('../cnr', async (importOriginal) => ({
+  ...(await importOriginal<typeof CnrModule>()),
+  installCnrNode: vi.fn(async (nodeId: string, _version: unknown, customNodesDir: string) => {
+    if (h.unreachableRegistryNodes.has(nodeId)) {
+      throw new Error(`Failed to get install info for ${nodeId}@latest`)
+    }
+    fs.mkdirSync(path.join(customNodesDir, nodeId), { recursive: true })
+    fs.writeFileSync(path.join(customNodesDir, nodeId, '__init__.py'), '')
+    return ['__init__.py']
+  })
+}))
+
+vi.mock('../appLog', async (importOriginal) => ({
+  ...(await importOriginal<typeof AppLogModule>()),
+  getAppLogDir: () => h.logDir
 }))
 
 vi.mock('electron', () => ({
@@ -82,6 +105,7 @@ vi.mock('../../installations', () => ({
   installationEvents: new EventEmitter(),
   CLOUD_SOURCE_ID: 'cloud',
   list: vi.fn(async () => Array.from(h.records.values())),
+  listForCleanup: vi.fn(async () => Array.from(h.records.values())),
   get: vi.fn(async (id: string) => h.records.get(id) ?? null),
   update: vi.fn(async (id: string, data: Record<string, unknown>) => {
     const current = h.records.get(id)
@@ -259,6 +283,7 @@ vi.mock('child_process', async (importOriginal) => {
 })
 
 import { registerInstallationHandlers } from './registerInstallationHandlers'
+import { _operationAborts } from './shared'
 import { download } from '../download'
 import { restoreSnapshotIntoInstallation } from '../standaloneMigration'
 import * as installations from '../../installations'
@@ -266,6 +291,8 @@ import { getLogsBuffer } from '../logsBroadcast'
 import { clearVersionCache } from '../version-resolve'
 import { standalone } from '../../sources/standalone'
 import { getVenvDir } from '../../sources/standalone/envPaths'
+import { readInstallFailure, saveInstallFailure } from '../installFailureRecord'
+import { INSTALL_MARKER_FILE } from '../installMarker'
 
 interface ProgressEvent {
   installationId: string
@@ -422,6 +449,8 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
     h.updateScriptRuns = []
     h.restoredSnapshots = []
     h.settings.clear()
+    h.unreachableRegistryNodes.clear()
+    h.logDir = path.join(root, 'logs')
     buildBundle(root)
     clearVersionCache()
     sent = []
@@ -444,7 +473,9 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
     return standaloneRecord(installId, installPath, pick)
   }
 
-  async function install(record: Record<string, unknown>): Promise<{ ok: boolean }> {
+  async function install(
+    record: Record<string, unknown>
+  ): Promise<{ ok: boolean; message?: string }> {
     h.records.set(installId, record)
     const registered = h.handle.mock.calls.find(([channel]) => channel === 'install-instance')
     expect(registered, 'install-instance is registered').toBeDefined()
@@ -489,6 +520,404 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
   function record(): InstallationRecord {
     return h.records.get(installId) as unknown as InstallationRecord
   }
+
+  async function tryAgain(): Promise<{ ok: boolean; message?: string }> {
+    const registered = h.handle.mock.calls.find(([channel]) => channel === 'reinstall-build')
+    expect(registered, 'reinstall-build is registered').toBeDefined()
+    return (registered![1] as InstallHandler)({ sender }, installId)
+  }
+
+  function setAsideFolders(): string[] {
+    return fs.readdirSync(root).filter((name) => /^ComfyUI Build\.failed-\d+$/.test(name))
+  }
+
+  describe('trying a failed install again', () => {
+    const firstAttempt = (): string => path.join(installPath, 'first-attempt.txt')
+
+    afterEach(() => {
+      if (vi.isMockFunction(fs.promises.rename)) vi.mocked(fs.promises.rename).mockRestore()
+    })
+
+    async function failFirstInstall(): Promise<void> {
+      vi.mocked(download).mockRejectedValueOnce(new Error('read ECONNRESET'))
+      const result = await install(picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }))
+      expect(result.ok).toBe(false)
+      expect(record().status).toBe('failed')
+      fs.writeFileSync(firstAttempt(), 'left by the first attempt\n')
+    }
+
+    async function offersDelete(): Promise<boolean> {
+      const handler = h.handle.mock.calls.find(
+        ([channel]) => channel === 'get-list-actions'
+      )![1] as (event: unknown, id: string) => Promise<Array<{ id: string }>>
+      return (await handler({}, installId)).some((action) => action.id === 'delete')
+    }
+
+    it('preserves a previous build added inside a failed install', async () => {
+      await failFirstInstall()
+      const previous = path.join(installPath, 'previous')
+      fs.mkdirSync(previous)
+      fs.writeFileSync(path.join(previous, INSTALL_MARKER_FILE), 'tracked')
+      h.records.set('previous', {
+        ...record(),
+        id: 'previous',
+        status: 'installed',
+        installPath: previous
+      })
+
+      expect(await offersDelete()).toBe(false)
+      expect(await tryAgain()).toMatchObject({ ok: false })
+      expect(fs.existsSync(path.join(previous, INSTALL_MARKER_FILE))).toBe(true)
+      expect(fs.existsSync(firstAttempt())).toBe(true)
+    })
+
+    it('offers deletion only while Desktop owns the failed fresh install', async () => {
+      await failFirstInstall()
+      expect(await offersDelete()).toBe(true)
+      const failed = record()
+      h.records.set(installId, { ...failed, installedOnce: true })
+      expect(await offersDelete()).toBe(false)
+      h.records.set(installId, { ...failed, adopted: true })
+      expect(await offersDelete()).toBe(false)
+      h.records.set(installId, { ...failed })
+      fs.writeFileSync(path.join(installPath, INSTALL_MARKER_FILE), 'tracked')
+      expect(await offersDelete()).toBe(false)
+      fs.rmSync(path.join(installPath, INSTALL_MARKER_FILE))
+      expect(await offersDelete()).toBe(false)
+    })
+
+    it('keeps the old settings menu from offering an unverified uninstall', async () => {
+      await failFirstInstall()
+      const getDetails = h.handle.mock.calls.find(
+        ([channel]) => channel === 'get-detail-sections'
+      )![1] as (event: unknown, id: string) => Promise<Array<{ actions?: Array<{ id: string }> }>>
+      const sections = await getDetails({}, installId)
+      const ids = sections.flatMap((section) => section.actions?.map((action) => action.id) ?? [])
+      expect(ids).toContain('remove')
+      expect(ids).not.toContain('delete')
+    })
+
+    it('saves why a fresh install failed, with the step and the log', async () => {
+      await failFirstInstall()
+
+      const saved = readInstallFailure(installId)
+      expect(saved?.message).toContain('ECONNRESET')
+      expect(saved?.failedPhase).toBe('download')
+      expect(saved?.steps.map((step) => step.phase)).toEqual(stepList().map((step) => step.phase))
+    })
+
+    it('installs again from an empty folder and removes the first attempt', async () => {
+      await failFirstInstall()
+
+      expect(await tryAgain()).toEqual({ ok: true })
+
+      expect(record().status).toBe('installed')
+      expect(record().installedOnce, 'the build is known to have installed').toBe(true)
+      expect(fs.existsSync(firstAttempt())).toBe(false)
+      expect(fs.existsSync(path.join(installPath, 'ComfyUI', 'main.py'))).toBe(true)
+      expect(readInstallFailure(installId), 'a working build has no saved failure').toBeNull()
+      await vi.waitFor(() => expect(setAsideFolders()).toEqual([]))
+    })
+
+    it('keeps the retry as the failed build when trying again fails too', async () => {
+      await failFirstInstall()
+      vi.mocked(download).mockRejectedValueOnce(new Error('ENOSPC: no space left on device'))
+
+      const result = await tryAgain()
+
+      expect(result.ok).toBe(false)
+      expect(record().status).toBe('failed')
+      expect(fs.existsSync(firstAttempt()), 'the first attempt is not put back').toBe(false)
+      expect(fs.readFileSync(path.join(installPath, INSTALL_MARKER_FILE), 'utf-8')).toBe(installId)
+      await vi.waitFor(() => expect(setAsideFolders()).toEqual([]))
+      expect(readInstallFailure(installId)?.message, 'it shows the latest attempt').toContain(
+        'ENOSPC'
+      )
+    })
+
+    it('can be tried again after a retry that failed', async () => {
+      await failFirstInstall()
+      vi.mocked(download).mockRejectedValueOnce(new Error('ENOSPC: no space left on device'))
+      await tryAgain()
+
+      expect(await tryAgain()).toEqual({ ok: true })
+
+      expect(record().status).toBe('installed')
+      await vi.waitFor(() => expect(setAsideFolders()).toEqual([]))
+    })
+
+    it('keeps the build in the list as failed when the retry is cancelled', async () => {
+      await failFirstInstall()
+      vi.mocked(download).mockImplementationOnce(async () => {
+        _operationAborts.get(installId)!.abort()
+        throw new Error('The download was cancelled')
+      })
+
+      const result = await tryAgain()
+
+      expect(result).toEqual({ ok: false, cancelled: true })
+      expect(h.records.has(installId), 'the build stays in the list').toBe(true)
+      expect(record().status).toBe('failed')
+      await vi.waitFor(() => expect(setAsideFolders()).toEqual([]))
+      expect(readInstallFailure(installId)?.message, 'Try again is still offered').toContain(
+        'ECONNRESET'
+      )
+    })
+
+    it('counts a retry as a new install even when the first attempt saved its version', async () => {
+      await failFirstInstall()
+      h.records.set(installId, {
+        ...record(),
+        comfyVersion: { baseTag: BUNDLED_TAG, commitsAhead: 0 },
+        lastSnapshot: 'install-snapshot.json',
+        snapshotCount: 1
+      })
+
+      expect(await tryAgain()).toEqual({ ok: true })
+
+      expect(h.settings.get('autoLaunchOnStartup'), 'first-build Auto start still runs').toBe(
+        installId
+      )
+    })
+
+    it('refuses a build whose failure was not a fresh install, and touches nothing', async () => {
+      fs.mkdirSync(installPath, { recursive: true })
+      fs.writeFileSync(path.join(installPath, INSTALL_MARKER_FILE), installId)
+      fs.writeFileSync(path.join(installPath, 'custom-node.py'), 'user work\n')
+      h.records.set(installId, {
+        ...picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }),
+        status: 'failed'
+      })
+      vi.mocked(download).mockClear()
+
+      const result = await tryAgain()
+
+      expect(result.ok).toBe(false)
+      expect(fs.readFileSync(path.join(installPath, 'custom-node.py'), 'utf-8')).toBe('user work\n')
+      await vi.waitFor(() => expect(setAsideFolders()).toEqual([]))
+      expect(vi.mocked(download)).not.toHaveBeenCalled()
+    })
+
+    it('refuses a build that is not marked failed, even with a saved failure', async () => {
+      h.records.set(installId, {
+        ...picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }),
+        status: 'installed'
+      })
+      saveInstallFailure(installId, {
+        message: 'old',
+        steps: [],
+        failedPhase: null,
+        log: '',
+        at: 0
+      })
+      vi.mocked(download).mockClear()
+
+      expect((await tryAgain()).ok).toBe(false)
+      expect(vi.mocked(download)).not.toHaveBeenCalled()
+    })
+
+    it('refuses a failed build that installed once, even with a saved failure', async () => {
+      fs.mkdirSync(installPath, { recursive: true })
+      fs.writeFileSync(path.join(installPath, INSTALL_MARKER_FILE), installId)
+      fs.writeFileSync(path.join(installPath, 'custom-node.py'), 'user work\n')
+      h.records.set(installId, {
+        ...picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }),
+        status: 'failed',
+        installedOnce: true
+      })
+      saveInstallFailure(installId, {
+        message: 'left over from before the build worked',
+        steps: [],
+        failedPhase: null,
+        log: '',
+        at: 0
+      })
+      vi.mocked(download).mockClear()
+
+      const result = await tryAgain()
+
+      expect(result.ok).toBe(false)
+      expect(fs.readFileSync(path.join(installPath, 'custom-node.py'), 'utf-8')).toBe('user work\n')
+      expect(setAsideFolders()).toEqual([])
+      expect(vi.mocked(download)).not.toHaveBeenCalled()
+    })
+
+    it('refuses to move a folder this build did not create', async () => {
+      await failFirstInstall()
+      fs.writeFileSync(path.join(installPath, INSTALL_MARKER_FILE), 'someone-else')
+
+      const result = await tryAgain()
+
+      expect(result.ok).toBe(false)
+      expect(result.message).toBe(
+        translateMessage('en', 'errors.retryInstallFolderNotOwned', { path: installPath })
+      )
+      expect(result.message).toContain(installPath)
+      expect(fs.existsSync(firstAttempt())).toBe(true)
+      expect(record().status).toBe('failed')
+    })
+
+    it('keeps everything when the failed install cannot be moved out of the way', async () => {
+      await failFirstInstall()
+      vi.spyOn(fs.promises, 'rename').mockRejectedValueOnce(
+        Object.assign(new Error('EXDEV: cross-device link not permitted'), { code: 'EXDEV' })
+      )
+
+      const result = await tryAgain()
+
+      expect(result.ok).toBe(false)
+      expect(result.message).toContain('EXDEV')
+      expect(fs.existsSync(firstAttempt())).toBe(true)
+      expect(record().status).toBe('failed')
+      expect(readInstallFailure(installId)?.message).toContain('ECONNRESET')
+    })
+
+    it('refuses a second Try again while the first is still moving the old attempt aside', async () => {
+      await failFirstInstall()
+      vi.mocked(download).mockRejectedValueOnce(new Error('read ECONNRESET'))
+      let second: { ok: boolean; message?: string } | undefined
+      const rename = fs.promises.rename.bind(fs.promises)
+      vi.spyOn(fs.promises, 'rename').mockImplementationOnce(async (from, to) => {
+        second = await tryAgain()
+        return rename(from, to)
+      })
+
+      await tryAgain()
+
+      expect(second?.ok).toBe(false)
+      expect(second?.message, 'the busy build refused it').toContain(
+        'Another operation is already running'
+      )
+    })
+
+    it('refuses a second Try again while the retry is installing', async () => {
+      await failFirstInstall()
+      let second: { ok: boolean; message?: string } | undefined
+      vi.mocked(download).mockImplementationOnce(async () => {
+        second = await tryAgain()
+        throw new Error('read ECONNRESET')
+      })
+
+      await tryAgain()
+
+      expect(second?.ok).toBe(false)
+    })
+
+    it('frees the build as soon as the retry has installed', async () => {
+      await failFirstInstall()
+      const settings = vi.mocked(await import('../../settings'))
+      const saveSetting = settings.set.getMockImplementation()!
+      let busyOnceInstalled: boolean | undefined
+      settings.set.mockImplementation((key, value) => {
+        if (key === 'autoLaunchOnStartup') busyOnceInstalled = _operationAborts.has(installId)
+        saveSetting(key, value)
+      })
+
+      let result: { ok: boolean }
+      try {
+        result = await tryAgain()
+      } finally {
+        settings.set.mockImplementation(saveSetting)
+      }
+
+      expect(result).toEqual({ ok: true })
+      expect(busyOnceInstalled).toBe(false)
+    })
+
+    it('keeps the build busy from moving the first attempt aside until the retry ends', async () => {
+      await failFirstInstall()
+      const busy: Record<string, boolean> = {}
+      const rename = fs.promises.rename.bind(fs.promises)
+      vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+        if (String(to).includes('.failed-')) busy.movingAside = _operationAborts.has(installId)
+        return rename(from, to)
+      })
+      vi.mocked(download).mockImplementationOnce(async () => {
+        busy.installing = _operationAborts.has(installId)
+        throw new Error('read ECONNRESET')
+      })
+
+      await tryAgain()
+
+      expect(busy).toEqual({ movingAside: true, installing: true })
+      expect(_operationAborts.has(installId), 'free again afterwards').toBe(false)
+    })
+
+    it('clears an earlier attempt left behind before trying again', async () => {
+      await failFirstInstall()
+      const earlier = path.join(root, 'ComfyUI Build.failed-1')
+      fs.mkdirSync(earlier)
+      fs.writeFileSync(path.join(earlier, INSTALL_MARKER_FILE), installId)
+      vi.mocked(download).mockRejectedValueOnce(new Error('read ECONNRESET'))
+
+      await tryAgain()
+
+      await vi.waitFor(() => expect(setAsideFolders()).toEqual([]))
+    })
+
+    it('saves the failure when the build folder cannot be created', async () => {
+      const blocker = path.join(root, 'not-a-folder')
+      fs.writeFileSync(blocker, '')
+      installPath = path.join(blocker, 'ComfyUI Build')
+
+      const result = await install(picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }))
+
+      expect(result.ok).toBe(false)
+      expect(record().status).toBe('failed')
+      expect(readInstallFailure(installId)).not.toBeNull()
+    })
+  })
+
+  describe('installing the chosen custom nodes', () => {
+    const scenario = FAILED_THEN_INSTALLED_CUSTOM_NODES
+    const chosen = scenario.choices
+
+    function customNodeProgress(): Record<string, unknown>[] {
+      return progressEvents()
+        .filter((event) => event.phase.startsWith('custom-node:'))
+        .map(({ installationId: _id, ...event }) => event)
+    }
+
+    it('fails the install with every failed node, kept on the build, when one failed before one installed', async () => {
+      for (const nodeId of scenario.unreachableRegistryNodes) h.unreachableRegistryNodes.add(nodeId)
+
+      const result = await install({
+        ...picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }),
+        customNodes: chosen
+      })
+
+      expect(result, 'the progress screen only shows a message on a failed result').toEqual(
+        scenario.result
+      )
+      expect(stepList()).toEqual(expect.arrayContaining([...scenario.steps]))
+      expect(customNodeProgress()).toEqual(scenario.progress)
+      expect(
+        progressEvents().some((event) => event.phase === 'done'),
+        'the steps are not marked done'
+      ).toBe(false)
+      expect(record().status, 'ComfyUI itself stays usable').toBe('installed')
+      expect(fs.existsSync(path.join(installPath, 'ComfyUI', 'custom_nodes', 'good-pack'))).toBe(
+        true
+      )
+      expect(
+        h.settings.get('autoLaunchOnStartup') ?? 'none',
+        'the build does not start over the failure'
+      ).toBe('none')
+      expect(
+        getLogsBuffer(installId).join(''),
+        'the build’s saved log keeps the failure'
+      ).toContain(scenario.result.message)
+    })
+
+    it('finishes without a message when every chosen node installs', async () => {
+      const result = await install({
+        ...picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }),
+        customNodes: chosen
+      })
+
+      expect(result).toEqual({ ok: true })
+    })
+  })
 
   describe('Auto start after the first build installs', () => {
     const autoStart = (): unknown => h.settings.get('autoLaunchOnStartup') ?? 'none'
@@ -590,6 +1019,32 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
       await install(picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }))
 
       expect(autoStart()).toBe('updating')
+    })
+  })
+
+  describe('Nodes 2.0 for a new install', () => {
+    const settingsFile = (): string =>
+      path.join(installPath, 'ComfyUI', 'user', 'default', 'comfy.settings.json')
+
+    it('turns Nodes 2.0 on in the frontend settings of a fresh install', async () => {
+      expect(await install(picked({ release: 'v0.3.48-env1' }))).toEqual({ ok: true })
+
+      expect(JSON.parse(fs.readFileSync(settingsFile(), 'utf-8'))).toEqual({
+        'Comfy.VueNodes.Enabled': true
+      })
+    })
+
+    it('keeps a Nodes 2.0 value the download already sets', async () => {
+      writeFile(
+        path.join(h.bundleDir, 'ComfyUI', 'user', 'default', 'comfy.settings.json'),
+        JSON.stringify({ 'Comfy.VueNodes.Enabled': false })
+      )
+
+      await install(picked({ release: 'v0.3.48-env1' }))
+
+      expect(JSON.parse(fs.readFileSync(settingsFile(), 'utf-8'))).toEqual({
+        'Comfy.VueNodes.Enabled': false
+      })
     })
   })
 
@@ -696,8 +1151,8 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
       { phase: 'download', label: 'Download' },
       { phase: 'extract', label: 'Extract' },
       { phase: 'setup', label: 'Set up environment' },
-      { phase: 'restore-nodes', label: 'Restore Nodes' },
-      { phase: 'restore-pip', label: 'Restore Packages' }
+      { phase: 'restore-nodes', label: 'Restore nodes' },
+      { phase: 'restore-pip', label: 'Restore packages' }
     ])
     expect(reportedPhases()).toEqual([
       'download',

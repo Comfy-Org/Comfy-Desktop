@@ -25,7 +25,9 @@ vi.mock('./telemetry', () => ({
 
 import {
   buildExportEnvelope,
+  buildUploadEnvelope,
   validateExportEnvelope,
+  captureSnapshotIfChanged,
   importSnapshots,
   stageSnapshotEnvelope,
   loadStagedSnapshotEnvelope,
@@ -553,6 +555,28 @@ describe('buildExportEnvelope', () => {
   })
 })
 
+describe('buildUploadEnvelope', () => {
+  it('marks the envelope version 3 and carries the install models beside the snapshot', () => {
+    const entry = makeEntry()
+    const models = [{ folder: 'loras', name: 'sdxl/detail.safetensors', size: 1024 }]
+
+    const result = buildUploadEnvelope('My Install', [entry], { models, truncated: true })
+
+    expect(result).toMatchObject({
+      type: 'comfyui-desktop-2-snapshot',
+      version: 3,
+      installationName: 'My Install',
+      snapshots: [entry.snapshot],
+      models,
+      modelsTruncated: true
+    })
+  })
+
+  it('leaves the file export at version 2 so older Desktops can still import it', () => {
+    expect(buildExportEnvelope('My Install', [makeEntry()]).version).toBe(2)
+  })
+})
+
 describe('diffSnapshots', () => {
   it('returns empty diff for identical snapshots', () => {
     const snap = makeSnapshot()
@@ -746,7 +770,7 @@ describe('diffSnapshots', () => {
   })
 })
 
-describe('importSnapshots', () => {
+describe('snapshot storage', () => {
   let tmpDir: string
 
   beforeEach(async () => {
@@ -755,6 +779,31 @@ describe('importSnapshots', () => {
 
   afterEach(async () => {
     await fs.promises.rm(tmpDir, { recursive: true, force: true })
+  })
+
+  it('does not recreate a build uninstalled during boot snapshot capture', async () => {
+    const pending = captureSnapshotIfChanged(
+      tmpDir,
+      {
+        id: 'test-install',
+        name: 'ComfyUI',
+        sourceId: 'standalone',
+        createdAt: new Date().toISOString(),
+        installPath: tmpDir
+      },
+      'boot'
+    )
+    fs.rmdirSync(tmpDir)
+    await expect(pending).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(fs.existsSync(tmpDir)).toBe(false)
+  })
+
+  it('does not recreate a missing build to import snapshots', async () => {
+    fs.rmdirSync(tmpDir)
+    await expect(importSnapshots(tmpDir, makeEnvelope(), 'test-install')).rejects.toMatchObject({
+      code: 'ENOENT'
+    })
+    expect(fs.existsSync(tmpDir)).toBe(false)
   })
 
   it('imports snapshots into an empty directory', async () => {
@@ -843,7 +892,7 @@ describe('importSnapshots', () => {
     expect(result.imported).toBe(2)
   })
 
-  it('emits comfy.desktop.snapshot.imported once per imported snapshot with batch context', async () => {
+  it('emits comfy.platform.snapshot.imported once per imported snapshot with batch context', async () => {
     mockedTelemetryEmit.mockClear()
     const envelope = makeEnvelope([
       makeSnapshot({
@@ -864,7 +913,7 @@ describe('importSnapshots', () => {
     await importSnapshots(tmpDir, envelope, 'install-99')
 
     expect(mockedTelemetryEmit).toHaveBeenCalledTimes(2)
-    expect(mockedTelemetryEmit).toHaveBeenNthCalledWith(1, 'comfy.desktop.snapshot.imported', {
+    expect(mockedTelemetryEmit).toHaveBeenNthCalledWith(1, 'comfy.platform.snapshot.imported', {
       installation_id: 'install-99',
       original_trigger: 'manual',
       custom_nodes_count: 1,
@@ -873,7 +922,7 @@ describe('importSnapshots', () => {
       batch_size: 2,
       batch_index: 0
     })
-    expect(mockedTelemetryEmit).toHaveBeenNthCalledWith(2, 'comfy.desktop.snapshot.imported', {
+    expect(mockedTelemetryEmit).toHaveBeenNthCalledWith(2, 'comfy.platform.snapshot.imported', {
       installation_id: 'install-99',
       original_trigger: 'boot',
       custom_nodes_count: 0,

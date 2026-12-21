@@ -4,7 +4,7 @@ import type {
   ComfyDownloadProgress,
   ComfyTemplateInputAssetDownload,
   TerminalRestore
-} from '../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 
 const mocks = vi.hoisted(() => ({
   exposeInMainWorld: vi.fn(),
@@ -132,6 +132,37 @@ describe('comfyPreload model access bridge', () => {
     expect(mocks.removeListener).toHaveBeenCalledWith(channel, handler)
   })
 
+  it('tells Desktop whether the page is waiting on the user', () => {
+    const bridge = hostedBridge()
+
+    bridge.setAttentionNeeded(true)
+    bridge.setAttentionNeeded(false)
+
+    expect(mocks.send.mock.calls).toEqual([
+      ['desktop2-attention-needed', true],
+      ['desktop2-attention-needed', false]
+    ])
+  })
+
+  it('asks Desktop to show Home', () => {
+    hostedBridge().showHome()
+
+    expect(mocks.send.mock.calls).toEqual([['desktop2-show-home']])
+  })
+
+  it('reads the local Run image flag through its dedicated preload API', async () => {
+    mocks.invoke.mockResolvedValue(true)
+    await expect(hostedBridge().Telemetry.isLocalRunImageOutputEnabled!()).resolves.toBe(true)
+    expect(mocks.invoke).toHaveBeenCalledWith('telemetry:localRunImageOutputEnabled')
+  })
+
+  it('sends Run image vitals through the dedicated editor channel', () => {
+    const name = 'app:workflow_run_image_output_started'
+    const properties = { started_at_unix_ms: 1000, duration_ms: 1 } as const
+    hostedBridge().Telemetry.captureRunImageOutput!(name, properties)
+    expect(mocks.send).toHaveBeenCalledWith('telemetry:runImageOutput', { name, properties })
+  })
+
   it('forwards hosted frontend exceptions through the scrubbed Desktop telemetry channel', () => {
     const bridge = hostedBridge()
     const error = new Error('boom')
@@ -161,6 +192,15 @@ describe('comfyPreload model access bridge', () => {
 
     expect(mocks.exposeInMainWorld).toHaveBeenCalledWith('__comfyDesktop2', expect.any(Object))
     expect(mocks.invoke).toHaveBeenCalledWith('desktop2-open-model-access-page', { url })
+  })
+
+  it('lists the model download snapshot through the desktop2 IPC contract', async () => {
+    const snapshot = [downloadProgress('job-1', 'paused', 0.4)]
+    mocks.invoke.mockResolvedValueOnce(snapshot)
+
+    await expect(hostedBridge().listModelDownloads()).resolves.toEqual(snapshot)
+
+    expect(mocks.invoke).toHaveBeenCalledWith('desktop2-list-model-downloads')
   })
 
   it('exposes only a navigation request for the hosted terminal', async () => {

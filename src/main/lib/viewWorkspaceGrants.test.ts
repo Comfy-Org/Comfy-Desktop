@@ -73,8 +73,7 @@ function signInAt(workspaceId: string | null): void {
 }
 
 function grantSession(
-  getGrantAccessToken: () => Promise<string | null>,
-  heldWorkspaceToken: (workspaceId: string) => string | null = () => null
+  getGrantAccessToken: () => Promise<string | null>
 ): ConstructorParameters<typeof ViewWorkspaceGrants>[0] {
   return {
     currentWorkspaceId: () => current,
@@ -82,7 +81,6 @@ function grantSession(
     currentGrantFamily: () => null,
     currentAuthGeneration: () => generation,
     getGrantAccessToken,
-    heldWorkspaceToken,
     isWorkspaceMintAllowed: async () => true,
     endGrantFamily: () => {}
   }
@@ -414,42 +412,24 @@ describe('ViewWorkspaceGrants', () => {
     await expect(grants.tokenFor(viewA, 'ws-1')).resolves.toBeNull()
   })
 
-  it('hands out the grant itself, without asking Cloud, when it cannot mint', async () => {
+  it('hands out nothing, without asking Cloud, when the grant cannot mint', async () => {
     grants = new ViewWorkspaceGrants(
       grantSession(async () => accessToken('ws-1', 'comfy-cloud:user:read')),
       mint
     )
 
-    await expect(grants.tokenFor(viewA, 'ws-1')).resolves.toBe(
-      accessToken('ws-1', 'comfy-cloud:user:read')
-    )
+    await expect(grants.tokenFor(viewA, 'ws-1')).resolves.toBeNull()
     expect(mint).not.toHaveBeenCalled()
   })
 
-  it('hands a view the token Desktop holds for a workspace it reached without the mint scope', async () => {
-    const held = accessToken('ws-1', 'comfy-cloud:user:read')
+  it('never hands out a token when the grant lacks the mint scope even for another workspace', async () => {
     grants = new ViewWorkspaceGrants(
-      grantSession(
-        async () => accessToken('ws-2', 'comfy-cloud:user:read'),
-        () => held
-      ),
-      mint
-    )
-
-    await expect(grants.tokenFor(viewA, 'ws-1')).resolves.toBe(held)
-    expect(mint).not.toHaveBeenCalled()
-  })
-
-  it('never hands out a token that can mint, even one Desktop holds for the workspace', async () => {
-    grants = new ViewWorkspaceGrants(
-      grantSession(
-        async () => accessToken('ws-2', 'comfy-cloud:user:read'),
-        () => accessToken('ws-1')
-      ),
+      grantSession(async () => accessToken('ws-2', 'comfy-cloud:user:read')),
       mint
     )
 
     await expect(grants.tokenFor(viewA, 'ws-1')).resolves.toBeNull()
+    expect(mint).not.toHaveBeenCalled()
   })
 
   it('never hands one account a token minted for another account in the same workspace', async () => {

@@ -2,7 +2,7 @@ import type {
   ComfyDesktop2BillingHandoff,
   ComfyDesktop2BillingHandoffIntent,
   ComfyDesktop2BillingHandoffReceiver
-} from '../../types/comfyDesktopBridge'
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { CLOUD_CONFIG } from './config'
 
 const TIMEOUT_MS = 15_000

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -96,6 +97,7 @@ async function seedStagedPair(job: SeededJob): Promise<void> {
       version: 2,
       jobId: `lc-e2e-${job.file}`,
       url: server.urlFor(job.file),
+      responseUrlSha256: createHash('sha256').update(server.urlFor(job.file)).digest('hex'),
       expectedSize: job.totalSize,
       etag: ETAG,
       lastModified: LAST_MODIFIED,
@@ -129,7 +131,7 @@ async function openFullDownloads(): Promise<void> {
     .toBe(true)
   await popup.waitForSelector('.downloads-link', { timeout: 10_000 })
   await waitForStableBounds()
-  expect(await popup.clickByText('.downloads-link', 'View All')).toBe(true)
+  expect(await popup.clickByText('.downloads-link', 'View all')).toBe(true)
   await popup.waitForSelector('.dlm-panel', { timeout: 10_000 })
 }
 
@@ -287,7 +289,7 @@ test('network interruption preserves staged bytes and Retry resumes them @real-c
   server.configure(job.file, { failAfterBytes: undefined })
   server.clearLog()
   const sizeBeforeRetry = await fileSize(part)
-  expect(await clickRowButton(job.file, 'Retry')).toBe(true)
+  expect(await clickRowButton(job.file, 'Try again')).toBe(true)
   await expectRowStatus(job.file, 'is-completed')
   await expectCompletedOnDisk(job)
 

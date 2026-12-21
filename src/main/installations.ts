@@ -5,6 +5,13 @@ import { app } from 'electron'
 import { dataDir } from './lib/paths'
 import { readFileSafeAsync, writeFileSafe, writeFileSafeAsync } from './lib/safe-file'
 import type { ComfyVersion } from './lib/version'
+import { lastUsedAt } from '@comfyorg/desktop-host-contract/src/shared/lastUsed'
+import { clearInstallFailure } from './lib/installFailureRecord'
+import {
+  discardSetAsideInstalls,
+  isBeingDiscarded,
+  releaseEnclosingAttempts
+} from './lib/failedInstallFolder'
 
 export const installationEvents = new EventEmitter()
 
@@ -19,10 +26,12 @@ export interface InstallationRecord {
   sourceId: string
   workspaceId?: string
   status?: string
+  installedOnce?: boolean
   seen?: boolean
   comfyVersion?: ComfyVersion
   lastLaunchedAt?: number
   lastLaunchedAtByCategory?: Record<string, number>
+  lastStoppedAt?: number
   useSharedModels?: boolean
   useSharedInput?: boolean
   useSharedOutput?: boolean
@@ -151,6 +160,10 @@ export async function list(): Promise<InstallationRecord[]> {
   return loadAfterRequestedWrites()
 }
 
+export function listForCleanup(): Promise<InstallationRecord[]> {
+  return _queue.then(loadForWrite)
+}
+
 export async function hasNameConflict(id: string, name: string): Promise<boolean> {
   const all = await loadAfterRequestedWrites()
   return all.some((i) => i.id !== id && i.name === name)
@@ -170,6 +183,9 @@ export function uniqueName(
 }
 
 export async function add(installation: Record<string, unknown>): Promise<InstallationRecord> {
+  if (isBeingDiscarded(installation.installPath)) {
+    throw new Error('This folder is being removed. Choose a different folder.')
+  }
   const entry = await enqueue(async () => {
     const installations = await loadForWrite()
     installation.name = uniqueName(installation.name as string, installations)
@@ -187,10 +203,18 @@ export async function add(installation: Record<string, unknown>): Promise<Instal
 }
 
 export async function remove(id: string): Promise<void> {
-  await enqueue(async () => {
-    const installations = (await loadForWrite()).filter((i) => i.id !== id)
-    await save(installations)
+  const { removed, remaining } = await enqueue(async () => {
+    const installations = await loadForWrite()
+    const removed = installations.find((i) => i.id === id)
+    const remaining = installations.filter((i) => i.id !== id)
+    if (removed) releaseEnclosingAttempts(removed.installPath, remaining)
+    await save(remaining)
+    return { removed, remaining }
   })
+  clearInstallFailure(id)
+  if (removed) {
+    void discardSetAsideInstalls(removed, async () => [...remaining, ...(await listForCleanup())])
+  }
   installationEvents.emit('changed')
 }
 
@@ -312,14 +336,22 @@ export async function ensureExists(sourceId: string, data: Record<string, unknow
   if (added) installationEvents.emit('changed')
 }
 
-export async function enforceCloudName(): Promise<void> {
+export async function enforceCloudDefaults(previewUrl: string | null): Promise<void> {
   const updated = await enqueue(async () => {
     const all = await loadForWrite()
     const index = all.findIndex((i) => i.sourceId === CLOUD_SOURCE_ID)
     if (index === -1) return null
     const existing = all[index]!
-    if (existing.name === CLOUD_INSTALL_NAME) return null
-    all[index] = { ...existing, name: CLOUD_INSTALL_NAME } as InstallationRecord
+    if (
+      existing.name === CLOUD_INSTALL_NAME &&
+      (previewUrl === null || existing.remoteUrl === previewUrl)
+    )
+      return null
+    all[index] = {
+      ...existing,
+      name: CLOUD_INSTALL_NAME,
+      ...(previewUrl === null ? {} : { remoteUrl: previewUrl })
+    }
     await save(all)
     return all[index]!
   })
@@ -363,7 +395,7 @@ export async function getRecent(): Promise<InstallationRecord | null> {
   let best: InstallationRecord | null = null
   let bestTs = -Infinity
   for (const inst of list) {
-    const ts = typeof inst.lastLaunchedAt === 'number' ? inst.lastLaunchedAt : -Infinity
+    const ts = lastUsedAt(inst) ?? -Infinity
     if (ts > bestTs) {
       bestTs = ts
       best = inst

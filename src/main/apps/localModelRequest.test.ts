@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { readModelRequest } from './localModelRequest'
+import { readModelRequest, readRunKey } from './localModelRequest'
 
 const BIREFNET = {
   url: 'https://huggingface.co/Comfy-Org/BiRefNet/resolve/main/background_removal/birefnet.safetensors',
@@ -71,4 +71,18 @@ describe('a model an app page may ask Desktop to download', () => {
       expect(readModelRequest(raw)).toBeNull()
     }
   )
+})
+
+describe('the run an app page names when it asks for a model', () => {
+  it('is a short key of letters, digits and a few marks', () => {
+    expect(readRunKey({ ...BIREFNET, run: 'take-1' })).toBe('take-1')
+    expect(readRunKey({ ...BIREFNET, run: '1764531200000.3:a_b' })).toBe('1764531200000.3:a_b')
+  })
+
+  it('is absent when the page names none, or names one that is not such a key', () => {
+    expect(readRunKey(BIREFNET)).toBeNull()
+    expect(readRunKey(null)).toBeNull()
+    for (const run of ['', '../take', 'take 1', 'x'.repeat(101), 7])
+      expect(readRunKey({ ...BIREFNET, run })).toBeNull()
+  })
 })

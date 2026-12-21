@@ -18,7 +18,7 @@ vi.mock('./managerConfig', async (importOriginal) => ({
 import { reconcileManagerConfigForLaunch } from './managerConfigLaunch'
 import { ensureManagerConfig } from './managerConfig'
 import * as telemetry from './telemetry'
-import { buildErrorFields } from '../../shared/errorEvent'
+import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 
 const mockEnsure = vi.mocked(ensureManagerConfig)
 
@@ -127,7 +127,7 @@ describe('reconcileManagerConfigForLaunch', () => {
 
       expect(warn).toHaveBeenCalledWith('Failed to reconcile ComfyUI-Manager config:', err)
       expect(telemetry.capture).toHaveBeenCalledWith(
-        'comfy.desktop.manager.config_seed_failed',
+        'comfy.platform.manager.config_seed_failed',
         buildErrorFields(err)
       )
     } finally {
@@ -149,7 +149,7 @@ describe('reconcileManagerConfigForLaunch', () => {
         })
       ).resolves.toEqual({ ok: false, error: err })
       expect(telemetry.capture).toHaveBeenCalledWith(
-        'comfy.desktop.manager.config_seed_failed',
+        'comfy.platform.manager.config_seed_failed',
         buildErrorFields(err)
       )
     } finally {

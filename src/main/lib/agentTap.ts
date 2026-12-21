@@ -1,31 +1,31 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import * as telemetry from './telemetry'
 import type { TelemetryValue } from './telemetry'
 import { createStreamLineBuffer, stripAnsi } from './stderrTail'
 
 export const AGENT_EVENT_LINE = /^\[agent-event\] ([a-z][a-z0-9_]*)((?: [a-z_]+=[^ =]+)*)$/
 
-const EVENT_PREFIX = 'comfy.desktop.comfyui.agent.'
-
-export const ALLOWED_EVENTS: ReadonlySet<string> = new Set([
-  'flag_enabled',
-  'package_missing',
-  'install_hint',
-  'agent_starting',
-  'agent_waiting',
-  'agent_started',
-  'node_found',
-  'node_fetch_started',
-  'node_fetched',
-  'node_fetch_failed',
-  'health_check_failed',
-  'agent_exited',
-  'agent_error',
-  'startup_step',
-  'startup_stalled',
-  'startup_failed',
-  'document_host_degraded',
-  'agent_orphans_stopped'
+const eventNames: ReadonlyMap<string, string> = new Map([
+  ['flag_enabled', EVENTS.COMFYUI.AGENT_FLAG_ENABLED],
+  ['package_missing', EVENTS.COMFYUI.AGENT_PACKAGE_MISSING],
+  ['install_hint', EVENTS.COMFYUI.AGENT_INSTALL_HINT],
+  ['agent_starting', EVENTS.COMFYUI.AGENT_AGENT_STARTING],
+  ['agent_waiting', EVENTS.COMFYUI.AGENT_AGENT_WAITING],
+  ['agent_started', EVENTS.COMFYUI.AGENT_AGENT_STARTED],
+  ['node_found', EVENTS.COMFYUI.AGENT_NODE_FOUND],
+  ['node_fetch_started', EVENTS.COMFYUI.AGENT_NODE_FETCH_STARTED],
+  ['node_fetched', EVENTS.COMFYUI.AGENT_NODE_FETCHED],
+  ['node_fetch_failed', EVENTS.COMFYUI.AGENT_NODE_FETCH_FAILED],
+  ['health_check_failed', EVENTS.COMFYUI.AGENT_HEALTH_CHECK_FAILED],
+  ['agent_exited', EVENTS.COMFYUI.AGENT_AGENT_EXITED],
+  ['agent_error', EVENTS.COMFYUI.AGENT_AGENT_ERROR],
+  ['startup_step', EVENTS.COMFYUI.AGENT_STARTUP_STEP],
+  ['startup_stalled', EVENTS.COMFYUI.AGENT_STARTUP_STALLED],
+  ['startup_failed', EVENTS.COMFYUI.AGENT_STARTUP_FAILED],
+  ['document_host_degraded', EVENTS.COMFYUI.AGENT_DOCUMENT_HOST_DEGRADED],
+  ['agent_orphans_stopped', EVENTS.COMFYUI.AGENT_AGENT_ORPHANS_STOPPED]
 ])
+export const ALLOWED_EVENTS: ReadonlySet<string> = new Set(eventNames.keys())
 
 const UNKNOWN_EVENTS_DROPPED = 'unknown_events_dropped'
 
@@ -94,7 +94,15 @@ export const STARTUP_OPERATIONS: ReadonlySet<string> = new Set([
   'accept',
   'bind',
   'connect',
-  'socket'
+  'socket',
+  'status_404',
+  'status_auth',
+  'status_4xx',
+  'status_5xx',
+  'status_other',
+  'redirect',
+  'oversize',
+  'invalid_body'
 ])
 
 export const STARTUP_FILES: ReadonlySet<string> = new Set([
@@ -220,8 +228,14 @@ export const PRODUCT_FIELDS: ReadonlyMap<string, FieldValue> = new Map([
   ['mutation_id', matching(HEX64)],
   ...fieldsOfType('occurred_at timestamp accepted_at', timestamp),
   ['agent_version', matching(VERSION)],
-  ...fieldsOfType('feature_flag_cohort model', matching(TOKEN)),
-  ...fieldsOfType('is_resume retryable is_blank_canvas_start has_api_nodes', bool),
+  ...fieldsOfType(
+    'feature_flag_cohort model llm_slug llm_alias_set llm_thinking llm_effort tool_idle_stop_tools repeat_guard_stop_tool',
+    matching(TOKEN)
+  ),
+  ...fieldsOfType(
+    'is_resume retryable is_blank_canvas_start has_api_nodes repeat_guard_stopped auth_credential_expired',
+    bool
+  ),
   ['entry_source', oneOf('new_tab existing_thread')],
   ['run_mode', oneOf('ask_approval auto auto_limited')],
   ['engine', oneOf('inline temporal')],
@@ -247,16 +261,24 @@ export const PRODUCT_FIELDS: ReadonlyMap<string, FieldValue> = new Map([
     )
   ],
   ...fieldsOfType(
-    'time_to_first_response_ms op_count base_version result_version apply_duration_ms duration_ms mutation_count tool_call_count input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units canvas_node_count_before canvas_node_count_after api_node_count api_node_class_count',
+    'time_to_first_response_ms op_count base_version result_version apply_duration_ms duration_ms mutation_count tool_call_count input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units priced_rounds unpriced_rounds canvas_node_count_before canvas_node_count_after api_node_count api_node_class_count tool_idle_stop_count auth_credential_age_s',
     count
   )
 ])
 
-type ProductEvent = { required: readonly string[]; optional: readonly string[]; hourlyCap: number }
+type ProductEvent = {
+  required: readonly string[]
+  optional: readonly string[]
+  hourlyCap: number
+  processBudget?: number
+  fields?: ReadonlyMap<string, FieldValue>
+}
 
 const TURNS_PER_HOUR = 120
 
 const AGENT_MAX_RUNS_PER_TURN = 10
+
+const MODEL_ROUNDS_PER_PROCESS = 300
 
 const productEvent = (
   required: string,
@@ -296,12 +318,25 @@ export const PRODUCT_EVENTS: ReadonlyMap<string, ProductEvent> = new Map([
     'agent_turn_completed',
     productEvent(
       'session_id thread_id turn_id workflow_id',
-      'event_schema_version timestamp duration_ms mutation_count tool_call_count input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units canvas_node_count_before canvas_node_count_after is_blank_canvas_start'
+      'event_schema_version timestamp duration_ms mutation_count tool_call_count input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units canvas_node_count_before canvas_node_count_after is_blank_canvas_start tool_idle_stop_count tool_idle_stop_tools repeat_guard_stopped repeat_guard_stop_tool'
     )
   ],
   [
     'agent_turn_failed',
-    productEvent('thread_id turn_id workflow_id', 'error_class failure_stage retryable duration_ms')
+    productEvent(
+      'thread_id turn_id workflow_id',
+      'error_class failure_stage retryable duration_ms input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units priced_rounds unpriced_rounds tool_idle_stop_count tool_idle_stop_tools repeat_guard_stopped repeat_guard_stop_tool auth_credential_age_s auth_credential_expired'
+    )
+  ],
+  [
+    'agent_model_round',
+    {
+      ...productEvent(
+        'thread_id turn_id',
+        'workflow_id event_schema_version llm_slug llm_alias_set llm_thinking llm_effort'
+      ),
+      processBudget: MODEL_ROUNDS_PER_PROCESS
+    }
   ],
   [
     'agent_run_submitted',
@@ -321,11 +356,101 @@ export const PRODUCT_EVENTS: ReadonlyMap<string, ProductEvent> = new Map([
   ]
 ])
 
+export const AUTHORING_PRODUCER_SCHEMA =
+  'Comfy-Org/cloud@16930008deec1940d76c5e0b14b6fa8f7e2bed1c:services/agent/internal/productevents/stdout.go'
+
+const strictOneOf = (values: string): FieldValue => {
+  const allowed = new Set(values.split(' '))
+  return (raw) => (allowed.has(raw) ? raw : undefined)
+}
+const hex64 = matching(HEX64)
+
+const authoringEvent = (
+  fields: Record<string, FieldValue>,
+  required: string,
+  hourlyCap: number
+): ProductEvent => {
+  const names = Object.keys(fields)
+  const requiredNames = required.split(' ')
+  return {
+    required: requiredNames,
+    optional: names.filter((name) => !requiredNames.includes(name)),
+    hourlyCap,
+    fields: new Map(Object.entries(fields))
+  }
+}
+
+const AUTHORING_COMMON = {
+  event_schema_version: strictOneOf('1'),
+  agent_version: matching(VERSION),
+  occurred_at: timestamp
+}
+
+export const AUTHORING_EVENTS: ReadonlyMap<string, ProductEvent> = new Map([
+  [
+    'agent_authoring_install',
+    authoringEvent(
+      {
+        ...AUTHORING_COMMON,
+        pack_session_key: hex64,
+        attempt_key: hex64,
+        outcome: strictOneOf('installed replaced failed'),
+        local_validation: strictOneOf('passed failed unknown'),
+        cloud_compatibility: strictOneOf('passed failed unknown'),
+        cloud_check: strictOneOf('routeguard'),
+        compatibility_schema: strictOneOf('envelope/1'),
+        duration_ms: count,
+        failure_class: strictOneOf(
+          'pack_exists install_failed path_denied node_id_conflict launch_failed exec validation_failed'
+        )
+      },
+      'event_schema_version agent_version occurred_at pack_session_key attempt_key outcome local_validation cloud_compatibility duration_ms',
+      TURNS_PER_HOUR
+    )
+  ],
+  [
+    'agent_authoring_lifecycle',
+    authoringEvent(
+      {
+        ...AUTHORING_COMMON,
+        pack_session_key: hex64,
+        stage: strictOneOf('staged installed discovered invoked revised'),
+        outcome: strictOneOf('confirmed succeeded failed cancelled'),
+        failure_class: strictOneOf('execution_error execution_interrupted')
+      },
+      'event_schema_version agent_version occurred_at pack_session_key stage outcome',
+      TURNS_PER_HOUR * 5
+    )
+  ],
+  [
+    'agent_authoring_consent',
+    authoringEvent(
+      {
+        ...AUTHORING_COMMON,
+        stage: strictOneOf('offer accept skill_load mutation terminal'),
+        outcome: strictOneOf('shown accepted declined unanswered allowed refused consumed'),
+        route: strictOneOf('capability_gap requested_code'),
+        reason: strictOneOf(
+          'not_local no_card no_offer not_accepted expired target_changed route_changed consumed in_flight'
+        ),
+        offer_key: hex64,
+        pack_session_key: hex64,
+        turn_outcome: strictOneOf('completed error cancelled'),
+        duration_ms: count
+      },
+      'event_schema_version occurred_at stage outcome',
+      TURNS_PER_HOUR * 5
+    )
+  ]
+])
+
 const PRODUCT_EVENTS_PER_PROCESS = 1500
 let productEventsThisProcess = 0
+const ownBudgetUsed = new Map<string, number>()
 
 export function _resetProductEventBudgetForTest(): void {
   productEventsThisProcess = 0
+  ownBudgetUsed.clear()
 }
 
 type AgentTapOptions = {
@@ -376,6 +501,7 @@ function parseProductFields(
 ): Record<string, TelemetryValue> | null {
   const names = new Set([...event.required, ...event.optional])
   const fields = parseFields(tail, (key, rawValue) => {
+    if (event.fields) return event.fields.get(key)?.(rawValue)
     const value = names.has(key) ? PRODUCT_FIELDS.get(key) : undefined
     if (!value) return null
     const parsed = value(rawValue)
@@ -405,7 +531,7 @@ function parseLine(line: string): ParsedLine | typeof UNKNOWN_EVENT | null {
   if (!match) return null
   const [, event, tail] = match
   if (!event || tail === undefined) return null
-  const product = PRODUCT_EVENTS.get(event)
+  const product = PRODUCT_EVENTS.get(event) ?? AUTHORING_EVENTS.get(event)
   if (product) {
     const fields = parseProductFields(product, tail)
     return fields ? { event, fields, product } : null
@@ -453,24 +579,31 @@ export function createAgentTap(opts: AgentTapOptions): {
     const parsed = parseLine(line)
     if (!parsed) return
     if (parsed !== UNKNOWN_EVENT && parsed.product) {
-      if (productEventsThisProcess >= PRODUCT_EVENTS_PER_PROCESS) return
+      const own = parsed.product.processBudget
+      const used =
+        own === undefined ? productEventsThisProcess : (ownBudgetUsed.get(parsed.event) ?? 0)
+      if (used >= (own ?? PRODUCT_EVENTS_PER_PROCESS)) return
       const bucket = rateBucket(parsed.event)
       if (bucket.count >= parsed.product.hourlyCap) return
       try {
         if (telemetry.capture(parsed.event, { ...parsed.fields, ...productContext })) {
           bucket.count++
-          productEventsThisProcess++
+          if (own === undefined) productEventsThisProcess++
+          else ownBudgetUsed.set(parsed.event, used + 1)
         }
       } catch {}
       return
     }
     const { event, fields } =
       parsed === UNKNOWN_EVENT ? { event: UNKNOWN_EVENTS_DROPPED, fields: { count: 1 } } : parsed
+    const eventName =
+      parsed === UNKNOWN_EVENT ? EVENTS.COMFYUI.AGENT_UNKNOWN_EVENTS_DROPPED : eventNames.get(event)
+    if (!eventName) return
     const bucket = rateBucket(event)
     if (bucket.count >= (LIFECYCLE_HOURLY_CAPS[event] ?? PER_EVENT_HOURLY_CAP)) return
     bucket.count++
     try {
-      telemetry.emit(`${EVENT_PREFIX}${event}`, { ...fields, ...baseContext })
+      telemetry.emit(eventName, { ...fields, ...baseContext })
     } catch {}
   }
 

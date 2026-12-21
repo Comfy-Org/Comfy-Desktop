@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { AsyncLocalStorage } from 'async_hooks'
 import { execFile, spawn, type ExecFileException } from 'child_process'
 import fs from 'fs'
@@ -7,7 +8,7 @@ import { killProcTree } from './process'
 import { getBundledScriptPath } from './bundledScript'
 import { removeQuarantine, codesignBinaries } from '../sources/standalone/macRepair'
 import * as telemetry from './telemetry'
-import { buildErrorFields } from '../../shared/errorEvent'
+import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 
 type Pygit2State =
   | { status: 'unconfigured' }
@@ -54,7 +55,7 @@ function disablePygit2(reason: string): void {
   if (_pygit2.status === 'disabled') return
   console.warn('[git] disabling pygit2 fallback:', reason)
   const failures = _pygit2.status === 'healthy' ? _pygit2.failures : 0
-  telemetry.emit('comfy.desktop.pygit2.circuit_broken', {
+  telemetry.emit(EVENTS.PYGIT2.CIRCUIT_BROKEN, {
     reason_bucket: telemetry.bucketError(reason),
     failures
   })
@@ -143,7 +144,7 @@ async function repairEnvForPygit2(envDir: string): Promise<void> {
     result = 'failed'
     console.warn('[git] pygit2 repair failed:', err)
   }
-  telemetry.emit('comfy.desktop.pygit2.repair_attempted', { result })
+  telemetry.emit(EVENTS.PYGIT2.REPAIR_ATTEMPTED, { result })
 }
 
 export async function tryConfigurePygit2Fallback(installPath: string): Promise<boolean> {
@@ -162,7 +163,7 @@ export async function tryConfigurePygit2Fallback(installPath: string): Promise<b
 
   if (!probe.ok) {
     console.warn(`[git] pygit2 fallback rejected for ${installPath}: ${probe.reason}`)
-    telemetry.emit('comfy.desktop.pygit2.probe_failed', {
+    telemetry.emit(EVENTS.PYGIT2.PROBE_FAILED, {
       source: 'standalone',
       ...buildErrorFields(probe.reason)
     })
@@ -199,7 +200,7 @@ export async function tryConfigureBootstrapPygit2(): Promise<boolean> {
 
   if (!probe.ok) {
     console.warn(`[git] bootstrap pygit2 rejected at ${pythonPath}: ${probe.reason}`)
-    telemetry.emit('comfy.desktop.pygit2.probe_failed', {
+    telemetry.emit(EVENTS.PYGIT2.PROBE_FAILED, {
       source: 'bootstrap',
       ...buildErrorFields(probe.reason)
     })
@@ -993,7 +994,7 @@ async function withSystemGitFallback(
   const result = await pygit2Op()
   if (!isPygit2AuthFailure(result) || isForcePygit2()) return result
   if (!(await isSystemGitAvailable())) return result
-  telemetry.emit('comfy.desktop.git.system_fallback', {
+  telemetry.emit(EVENTS.GIT.SYSTEM_FALLBACK, {
     op,
     error_bucket: telemetry.bucketError(result.stderr)
   })

@@ -1,6 +1,7 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import * as settings from '../settings'
 import * as telemetry from './telemetry'
-import { buildErrorFields } from '../../shared/errorEvent'
+import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import { ensureManagerConfig, isManagerSecurityLevel, isManagerNetworkMode } from './managerConfig'
 
 export type ManagerReconcileResult = { ok: true } | { ok: false; error: unknown }
@@ -23,7 +24,7 @@ export async function reconcileManagerConfigForLaunch(opts: {
     return { ok: true }
   } catch (err) {
     console.warn('Failed to reconcile ComfyUI-Manager config:', err)
-    telemetry.capture('comfy.desktop.manager.config_seed_failed', {
+    telemetry.capture(EVENTS.MANAGER.CONFIG_SEED_FAILED, {
       ...buildErrorFields(err)
     })
     if (securityLevel !== undefined || networkMode !== undefined) {

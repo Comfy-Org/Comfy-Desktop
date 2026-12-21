@@ -16,10 +16,16 @@
     "noUncheckedIndexedAccess": true,
     "jsx": "preserve",
     "paths": {
-      "@renderer/*": ["./src/renderer/src/*"],
-      "@locales/*": ["./locales/*"]
+      "@renderer/*": ["./node_modules/@comfyorg/shell-ui/renderer/src/*"],
+      "@locales/*": ["./node_modules/@comfyorg/shell-ui/locales/*"]
     },
     "types": ["vitest/globals"]
   },
-  "include": ["src/**/*.test.ts", "locales/*.json", "src/types/css.d.ts"]
+  "include": [
+    "src/**/*.test.ts",
+    "node_modules/@comfyorg/shell-ui/renderer/**/*.test.ts",
+    "packages/host-contract/src/**/*.test.ts",
+    "node_modules/@comfyorg/shell-ui/locales/*.json",
+    "packages/host-contract/src/types/css.d.ts"
+  ]
 }

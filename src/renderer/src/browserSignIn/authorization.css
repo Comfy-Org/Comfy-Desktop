@@ -1,0 +1,5 @@
+@import 'tailwindcss' source(none);
+@import '@comfyorg/shell-ui/renderer/src/assets/design-system-theme.css';
+
+@source './AuthorizationComplete.vue';
+@source not '../../../../node_modules/**';
