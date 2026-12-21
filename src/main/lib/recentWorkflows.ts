@@ -7,7 +7,8 @@ import { openSavedWorkflow } from '../apps/openInComfy'
 import type { CatalogWorkflowScope, WorkflowPlace } from '../apps/openInComfy'
 import { usableLocalBuilds } from '../apps/localBuild'
 import { CLOUD_CONFIG } from '../cloud/config'
-import { getCloudSession } from '../devplatform/session'
+import { buildFolderKey, buildsLeftWithoutDeployment } from '../devplatform/deletedDeployments'
+import { getBuilderClient, getCloudSession, getDeployClient } from '../devplatform/session'
 import { isPanelSender } from '../host/registry'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
@@ -39,6 +40,7 @@ const MAX_FILES_PER_BUILD = 2_000
 const MAX_DEPTH = 6
 const MAX_WORKFLOW_BYTES = 8_000_000
 const CLOUD_TIMEOUT_MS = 10_000
+const DEPLOYMENT_CHECK_TIMEOUT_MS = 5_000
 const SECONDS_EPOCH_LIMIT = 1e12
 
 interface SavedFile {
@@ -228,6 +230,23 @@ async function cloudToken(session: CloudSession, isCurrent: () => boolean): Prom
   return isCurrent() ? token : null
 }
 
+async function withoutDeletedDeployments(files: SavedFile[]): Promise<SavedFile[]> {
+  if (!files.some((file) => buildFolderKey(file.path) !== null)) return files
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const gaveUp = new Promise<ReadonlySet<string>>((resolve) => {
+    timer = setTimeout(() => resolve(new Set()), DEPLOYMENT_CHECK_TIMEOUT_MS)
+  })
+  const checked = buildsLeftWithoutDeployment(getBuilderClient(), getDeployClient()).catch(
+    () => new Set<string>()
+  )
+  const gone = await Promise.race([checked, gaveUp])
+  clearTimeout(timer)
+  return files.filter((file) => {
+    const key = buildFolderKey(file.path)
+    return key === null || !gone.has(key)
+  })
+}
+
 async function cloudRecents(
   buildIds: BuildScope,
   identity: ListingIdentity,
@@ -247,7 +266,9 @@ async function cloudRecents(
       signal: AbortSignal.timeout(CLOUD_TIMEOUT_MS)
     })
     if (!res.ok) return []
-    const files = readCloudListing(await res.json())
+    const listed = readCloudListing(await res.json())
+    if (!isCurrent()) return []
+    const files = await withoutDeletedDeployments(listed)
     if (!isCurrent()) return []
     return files.map((file) => toRecent(file, { id: inst.id, name: inst.name }, 'cloud', identity))
   } catch {
