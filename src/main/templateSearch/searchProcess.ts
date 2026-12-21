@@ -667,7 +667,17 @@ export function createSearchProcess({
 
   const resolveSearchVenv: () => Promise<string | null> =
     ensureVenv ??
-    (extraPythons ? async () => null : () => ensureSearchVenv({ isFlagEnabled, venvDir: venvRoot }))
+    (extraPythons
+      ? async () => null
+      : () =>
+          ensureSearchVenv({
+            isFlagEnabled,
+            venvDir: venvRoot,
+            getMirrorConfig: () => ({
+              ...settings.getMirrorConfig(),
+              useChineseMirrors: useChineseMirrors()
+            })
+          }))
 
   function defaultExtraPythons(searchVenvPython: string | null): SidecarPython[] {
     const out: SidecarPython[] = []
@@ -738,6 +748,9 @@ export function createSearchProcess({
       return 'invalid'
     },
     activeBundleVersion: () => serviceRef?.activeBundleVersion() ?? null,
+    onDownloadStart: () => {
+      if (isOnline()) void resolveSearchVenv().catch(() => null)
+    },
     onBundlePromoted: (version) => serviceRef?.onBundlePromoted(version),
     onAvailability: (availability) => {
       if (serviceRef) serviceRef.onBundleAvailability(availability)
@@ -807,9 +820,16 @@ export function createSearchProcess({
     return (await store.newest()) !== null
   }
 
+  async function prepare(): Promise<TemplateSearchAvailability> {
+    if (isOnline() && (await isFlagEnabled())) {
+      void resolveSearchVenv().catch(() => null)
+    }
+    return service.prepare()
+  }
+
   return {
     search: (request: SidecarRequest): Promise<SidecarAnswer> => service.search(request),
-    prepare: (): Promise<TemplateSearchAvailability> => service.prepare(),
+    prepare,
     availability: (): Promise<TemplateSearchAvailability> => service.availability(),
     download,
     downloadInBackground,

@@ -234,4 +234,38 @@ describe('ensureSearchVenv isolated numpy-only search runtime', () => {
       'local-build-1'
     ])
   })
+
+  it('passes Chinese PyPI mirror index args to uv pip install when useChineseMirrors is enabled', async () => {
+    const venvDir = path.join(tempRoot, 'cn-mirror-venv')
+    const expectedPy = path.join(venvDir, 'bin', 'python3')
+    const commands: [string, string[]][] = []
+
+    const runCommand = vi.fn<RunSearchVenvCommand>(async (exe, args) => {
+      commands.push([exe, args])
+      if (args[0] === 'venv') {
+        await fs.promises.mkdir(path.dirname(expectedPy), { recursive: true })
+        await fs.promises.writeFile(expectedPy, '')
+      }
+      return { code: 0, stdout: '', stderr: '' }
+    })
+
+    const result = await ensureSearchVenv({
+      isFlagEnabled: async () => true,
+      venvDir,
+      platform: 'linux',
+      resolveBootstrapPython: () => '/bootstrap/bin/python3',
+      resolveBootstrapUv: () => '/bootstrap/bin/uv',
+      getMirrorConfig: () => ({ useChineseMirrors: true }),
+      runCommand
+    })
+
+    expect(result).toBe(expectedPy)
+    const installArgs = commands.find(([, args]) => args[0] === 'pip')?.[1] ?? []
+    const indexFlagPos = installArgs.indexOf('--index-url')
+    expect(indexFlagPos).toBeGreaterThan(-1)
+    expect(installArgs[indexFlagPos + 1]).toMatch(/aliyun|tsinghua|ustc/i)
+    expect(installArgs).toContain('--extra-index-url')
+    expect(installArgs).toContain('https://pypi.org/simple/')
+    expect(installArgs.at(-1)).toBe('numpy>=2.0,<3.0')
+  })
 })

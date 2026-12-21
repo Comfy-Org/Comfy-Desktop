@@ -4,8 +4,10 @@ import fs from 'fs'
 import path from 'path'
 import type { InstallationRecord } from '../installations'
 import { cacheDir } from '../lib/paths'
+import { getPipIndexArgs } from '../lib/pip'
 import { killProcessTree } from '../lib/process'
 import { getActivePythonPath, getActiveVenvDir } from '../lib/pythonEnv'
+import { getMirrorConfig as defaultGetMirrorConfig } from '../settings'
 import { findSitePackages } from '../sources/standalone/envPaths'
 import type { TerminalEnv } from '../types/sources'
 import { sidecarEnv } from './sidecar'
@@ -55,6 +57,7 @@ export interface EnsureSearchVenvOptions {
   exists?: (candidate: string) => boolean
   resolveBootstrapPython?: () => string | null
   resolveBootstrapUv?: () => string | null
+  getMirrorConfig?: () => { pypiMirror?: string; useChineseMirrors?: boolean }
   runCommand?: RunSearchVenvCommand
   now?: () => number
 }
@@ -206,6 +209,17 @@ function tailLine(output: string): string {
   )
 }
 
+function readMirrorConfig(getter?: () => { pypiMirror?: string; useChineseMirrors?: boolean }): {
+  pypiMirror?: string
+  useChineseMirrors?: boolean
+} {
+  try {
+    return (getter ?? defaultGetMirrorConfig)()
+  } catch {
+    return {}
+  }
+}
+
 export async function ensureSearchVenv(options?: EnsureSearchVenvOptions): Promise<string | null> {
   const isFlagEnabled = options?.isFlagEnabled ?? isTemplateSearchFlagEnabled
   if (!(await isFlagEnabled())) return null
@@ -276,9 +290,23 @@ export async function ensureSearchVenv(options?: EnsureSearchVenvOptions): Promi
       return null
     }
 
+    const mirrorConfig = readMirrorConfig(options?.getMirrorConfig)
+    const mirrorIndexArgs =
+      mirrorConfig.pypiMirror?.trim() || mirrorConfig.useChineseMirrors
+        ? getPipIndexArgs(mirrorConfig.pypiMirror, mirrorConfig.useChineseMirrors)
+        : []
     const installed = await runCommand(
       uvBin,
-      ['pip', 'install', '--python', createdPy, '--only-binary', ':all:', 'numpy>=2.0,<3.0'],
+      [
+        'pip',
+        'install',
+        '--python',
+        createdPy,
+        '--only-binary',
+        ':all:',
+        ...mirrorIndexArgs,
+        'numpy>=2.0,<3.0'
+      ],
       {
         env: uvEnv(),
         timeoutMs: UV_INSTALL_TIMEOUT_MS

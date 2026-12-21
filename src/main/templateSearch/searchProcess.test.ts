@@ -391,4 +391,100 @@ describe('streamTransferToTemp via Electron net.request', () => {
       await proc.stopAll()
     }
   })
+
+  it('starts ensureSearchVenv in parallel with blob downloads during prepare()', async () => {
+    const { createSearchProcess } = await import('./searchProcess')
+    const blobBytes = Buffer.from('parallel-venv-blob-payload')
+    const blobSha = crypto.createHash('sha256').update(blobBytes).digest('hex')
+    const manifestBody = JSON.stringify({
+      snapshot_id: 'snap-parallel-venv',
+      model_version: 'v1',
+      files: ['weights.bin', 'tokenizer.model', 'search_bank.npz'].map((filePath) => ({
+        path: filePath,
+        url: `https://catalog-assets.comfy.org/search/${filePath}`,
+        mirror_url: null,
+        sha256: blobSha,
+        bytes: blobBytes.byteLength
+      }))
+    })
+
+    const fakePyz = path.join(tempRoot, 'parallel-sidecar.pyz')
+    await fs.promises.writeFile(fakePyz, 'sidecar')
+
+    let venvStarted = false
+    let venvWasStartedBeforeTransferFinished = false
+    let releaseTransfer!: () => void
+    const transferGate = new Promise<void>((resolve) => {
+      releaseTransfer = resolve
+    })
+    let venvPromise: Promise<string | null> | null = null
+    let venvRunCount = 0
+
+    const ensureVenv = vi.fn(() => {
+      venvStarted = true
+      if (!venvPromise) {
+        venvRunCount++
+        venvPromise = Promise.resolve('/fake/search-venv/bin/python3')
+      }
+      return venvPromise
+    })
+
+    const spawnHelper = vi.fn(() => {
+      const child = new EventEmitter() as EventEmitter & {
+        stdout: EventEmitter
+        stderr: EventEmitter
+        kill: ReturnType<typeof vi.fn>
+      }
+      child.stdout = new EventEmitter()
+      child.stderr = new EventEmitter()
+      child.kill = vi.fn()
+      queueMicrotask(() => child.emit('close', 0))
+      return child as never
+    })
+
+    const proc = createSearchProcess({
+      isLocalInstallation: () => false,
+      terminalEnvOf: () => null,
+      broadcast: () => {},
+      isFlagEnabled: async () => true,
+      resolvePyz: () => fakePyz,
+      catalogBaseUrl: () => 'https://cloud.comfy.org',
+      fetchManifest: async () => ({
+        kind: 'ok',
+        body: manifestBody,
+        etag: '"pv-1"',
+        snapshotId: 'snap-parallel-venv'
+      }),
+      transferFile: async (file) => {
+        venvWasStartedBeforeTransferFinished = venvStarted
+        await transferGate
+        await fs.promises.mkdir(path.dirname(file.tempPath), { recursive: true })
+        await fs.promises.writeFile(file.tempPath, blobBytes)
+        return { ok: true }
+      },
+      spawnHelper,
+      ensureVenv,
+      storeRoot: path.join(tempRoot, 'parallel-store'),
+      cacheRoot: path.join(tempRoot, 'parallel-cache'),
+      isOnline: () => true
+    })
+
+    try {
+      const prep = await proc.prepare()
+      expect(prep.kind).toBe('downloading')
+      expect(venvStarted).toBe(true)
+      expect(venvWasStartedBeforeTransferFinished).toBe(true)
+      expect(venvRunCount).toBe(1)
+      releaseTransfer()
+      await vi.waitFor(async () => {
+        const bundles = await fs.promises
+          .readdir(path.join(tempRoot, 'parallel-store', 'bundles'))
+          .catch(() => [] as string[])
+        expect(bundles.some((name) => name.startsWith('v1-snap-parallel-venv-'))).toBe(true)
+      })
+    } finally {
+      releaseTransfer()
+      await proc.stopAll()
+    }
+  })
 })

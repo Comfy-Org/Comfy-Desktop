@@ -123,6 +123,7 @@ export interface BundleStoreDeps {
   supports?: () => Promise<Supported | null>
   check: (bundleDir: string) => Promise<BundleCheckOutcome | boolean>
   activeBundleVersion?: () => string | null
+  onDownloadStart?: () => void
   onBundlePromoted?: (version: string) => void
   onAvailability: (availability: TemplateSearchAvailability) => void
   onDownloaded?: (download: BundleDownload) => void
@@ -800,6 +801,9 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
     }
 
     const { downloadedBytes, usedMirror } = await downloadMissingBlobs(parsed.files)
+    if (!deps.activeBundleVersion?.()) {
+      report({ kind: 'starting' })
+    }
     const assembled = await assembleBundle(bundleKey, parsed)
     if (assembled === 'deferred') {
       return { kind: 'deferred' }
@@ -854,6 +858,7 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
     }
     quiet = quietly
     const startedAt = now()
+    deps.onDownloadStart?.()
     const reportDownload = (
       payload: Pick<BundleDownload, 'result' | 'bytes' | 'version' | 'snapshotId' | 'usedMirror'>
     ): void => deps.onDownloaded?.({ ...payload, durationMs: now() - startedAt, trigger })

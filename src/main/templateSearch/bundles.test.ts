@@ -656,4 +656,48 @@ describe('lean C2 flat files[] bundle downloader', () => {
     expect(await store.prepare()).toEqual({ kind: 'unavailable', reason: 'offline' })
     expect(fetchCalls).toBe(1)
   })
+
+  it('emits starting availability between 100% blob completion and bundle integrity check', async () => {
+    const payloadsBySha = new Map<string, Buffer>([
+      [sha256Hex(WEIGHTS_BYTES), WEIGHTS_BYTES],
+      [sha256Hex(TOKENIZER_BYTES), TOKENIZER_BYTES],
+      [sha256Hex(BANK_V1_BYTES), BANK_V1_BYTES]
+    ])
+    const events: string[] = []
+
+    const store = createBundleStore({
+      root: tempRoot,
+      base: () => 'https://cloud.comfy.org',
+      fetchManifest: async () => ({
+        kind: 'ok',
+        body: JSON.stringify(makeManifestJson('snap-starting')),
+        etag: '"start-1"',
+        snapshotId: 'snap-starting'
+      }),
+      transfer: async (file) => {
+        const payload = payloadsBySha.get(file.sha256)!
+        await fs.promises.writeFile(file.tempPath, payload)
+        file.onProgress(payload.byteLength)
+        return { ok: true }
+      },
+      check: async () => {
+        events.push('check')
+        return 'ok'
+      },
+      onAvailability: (a) => {
+        if (a.kind === 'downloading') events.push(`downloading:${a.received}/${a.total}`)
+        else events.push(a.kind)
+      }
+    })
+
+    await store.download({ trigger: 'bar' })
+
+    const total = WEIGHTS_BYTES.byteLength + TOKENIZER_BYTES.byteLength + BANK_V1_BYTES.byteLength
+    const fullDownloadIdx = events.lastIndexOf(`downloading:${total}/${total}`)
+    const startingIdx = events.indexOf('starting')
+    const checkIdx = events.indexOf('check')
+    expect(fullDownloadIdx).toBeGreaterThanOrEqual(0)
+    expect(startingIdx).toBeGreaterThan(fullDownloadIdx)
+    expect(checkIdx).toBeGreaterThan(startingIdx)
+  })
 })
