@@ -100,6 +100,80 @@ jobs:
           datadog-ci-version: v5.29.0
           env: ci
 
+  repeat-changed-specs:
+    name: Repeat changed specs
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VITEST_REPEATS: 5
+      PLAYWRIGHT_REPEATS: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Find changed specs and shell-ui bumps
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/changed-specs.mjs "$BASE_SHA" "$HEAD_SHA"
+
+      - name: Install pnpm
+        if: steps.changes.outputs.vitest != '' || steps.changes.outputs.playwright != '' || steps.changes.outputs.shell_ui == 'true'
+        uses: pnpm/action-setup@v6
+
+      - name: Install dependencies
+        if: steps.changes.outputs.vitest != '' || steps.changes.outputs.playwright != '' || steps.changes.outputs.shell_ui == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium for browser tests
+        if: steps.changes.outputs.vitest != '' || steps.changes.outputs.shell_ui == 'true'
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
+      - name: Repeat changed Vitest specs
+        if: steps.changes.outputs.vitest != ''
+        timeout-minutes: 15
+        env:
+          SPECS: ${{ steps.changes.outputs.vitest }}
+        run: |
+          for i in $(seq 1 "$VITEST_REPEATS"); do
+            echo "::group::Vitest iteration $i/$VITEST_REPEATS: $SPECS"
+            pnpm exec vitest run $SPECS
+            echo "::endgroup::"
+          done
+
+      - name: Repeat shell-ui renderer tests
+        if: steps.changes.outputs.shell_ui == 'true'
+        timeout-minutes: 15
+        run: |
+          for i in $(seq 1 "$VITEST_REPEATS"); do
+            echo "::group::shell-ui iteration $i/$VITEST_REPEATS"
+            pnpm exec vitest run --project browser node_modules/@comfyorg/shell-ui/renderer
+            echo "::endgroup::"
+          done
+
+      - name: Bundle app for E2E
+        if: steps.changes.outputs.playwright != ''
+        run: pnpm exec electron-vite build
+
+      - name: Repeat changed Playwright specs
+        if: steps.changes.outputs.playwright != ''
+        timeout-minutes: 20
+        env:
+          SPECS: ${{ steps.changes.outputs.playwright }}
+        run: |
+          echo "Playwright --repeat-each=$PLAYWRIGHT_REPEATS: $SPECS"
+          xvfb-run --auto-servernum pnpm exec playwright test --project=linux --project=dev-server --pass-with-no-tests --repeat-each="$PLAYWRIGHT_REPEATS" $SPECS
+
   python-git-helpers:
     name: Test (Python git helpers)
     runs-on: ubuntu-latest
