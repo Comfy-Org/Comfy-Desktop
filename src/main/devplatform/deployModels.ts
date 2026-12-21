@@ -131,11 +131,12 @@ async function unmatched<T extends HashedFile>(
       signal.throwIfAborted()
       const verified = matched.has(file)
       if (!verified) remaining.push(file)
+      const settled = verified || !laterCheck(file)
       await onCheck?.({
         pass: 'fingerprint',
         name: file.folder + '/' + file.name,
         result: verified ? 'verified' : 'unknown',
-        settled: verified || !laterCheck(file)
+        settled
       })
     }
   }
