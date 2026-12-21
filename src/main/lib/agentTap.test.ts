@@ -977,6 +977,33 @@ describe('agentTap product events', () => {
     })
   })
 
+  it('forwards the web and custom-node need counters on agent_turn_completed', () => {
+    ingest(
+      relayed(
+        `[agent-event] agent_turn_completed session_id=${THREAD} thread_id=${THREAD} turn_id=${TURN} workflow_id=${WORKFLOW} web_search_count=1 web_import_count=0 node_code_search_count=2 node_list_extensions_count=1 node_pack_install_count=1 authoring_offer_count=0 authoring_install_count=0`
+      )
+    )
+    expect(captured).toHaveLength(1)
+    expect(captured[0]?.ctx).toMatchObject({
+      web_search_count: 1,
+      web_import_count: 0,
+      node_code_search_count: 2,
+      node_list_extensions_count: 1,
+      node_pack_install_count: 1,
+      authoring_offer_count: 0,
+      authoring_install_count: 0
+    })
+  })
+
+  it('drops agent_turn_completed with a negative custom-node need counter', () => {
+    ingest(
+      relayed(
+        `[agent-event] agent_turn_completed session_id=${THREAD} thread_id=${THREAD} turn_id=${TURN} workflow_id=${WORKFLOW} node_pack_install_count=-1`
+      )
+    )
+    expect(captured).toHaveLength(0)
+  })
+
   it('forwards an enum value it doesn’t know as unknown', () => {
     ingest(turnStarted(' engine=warp run_mode=auto'))
     expect(captured[0]?.ctx).toMatchObject({ engine: 'unknown', run_mode: 'auto' })
