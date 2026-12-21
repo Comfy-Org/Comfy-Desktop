@@ -248,6 +248,29 @@ E2E_VIDEO=1 pnpm exec playwright test e2e/home.test.ts --project=macos -g "Auto 
 
 The videos land in `test-results/videos/` at 1280x800. Playwright writes one `.webm` per view; the page view is the largest file. While recording, each `click`, `clickNth`, `clickByText` and `fill` in `e2e/support/cdpPages.ts` pauses about 1 s before and after, so each change shows on screen. Dropdown helpers (`clickUntilVisible`, `selectOption`) and clicks made in the page's own script are not slowed down.
 
+### Test the installed app
+
+The [packaged app workflow](.github/workflows/packaged-app.yml) builds the macOS DMG, the Windows
+installer and the Linux .deb on every pull request. It installs each one, runs the tests tagged
+`@packaged` against the installed app, then uninstalls it. Linux skips the test that installs ComfyUI,
+because there is no CPU build of ComfyUI for Linux yet.
+
+To run the same tests yourself, use a disposable VM with this repository's dependencies installed.
+The script replaces any copy of Comfy Desktop already on the machine, so it only runs when `CI` is set.
+This example is for an Apple silicon Mac:
+
+```bash
+pnpm run bootstrap:fetch --platform mac-arm64
+pnpm exec electron-vite build
+pnpm exec electron-builder --mac dmg --arm64 --publish never
+CI=1 node scripts/packaged-app.mjs install
+DESKTOP_EXECUTABLE="/Applications/Comfy Desktop.app/Contents/MacOS/Comfy Desktop" pnpm run test:e2e:packaged
+CI=1 node scripts/packaged-app.mjs uninstall
+```
+
+An installed app ignores seeded installations and flags, so a `@packaged` test has to reach its
+starting point through the UI.
+
 ## Releasing
 
 Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.

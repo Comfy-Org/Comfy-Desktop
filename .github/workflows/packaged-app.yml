@@ -1,0 +1,92 @@
+name: Packaged app
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packaged-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packaged-app:
+    name: Packaged app (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            os: macos-latest
+            bootstrap: mac-arm64
+            package: --mac dmg --arm64
+            specs: ''
+          - platform: windows
+            os: windows-latest
+            bootstrap: win-x64
+            package: --win nsis --x64
+            specs: ''
+          - platform: linux
+            os: ubuntu-24.04
+            bootstrap: linux-x64
+            package: --linux AppImage deb --x64
+            specs: --grep-invert @sec-editor
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Fetch bootstrap Python
+        run: pnpm run bootstrap:fetch --platform ${{ matrix.bootstrap }}
+
+      - name: Bundle app
+        run: pnpm exec electron-vite build
+
+      - name: Build the installer
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: pnpm exec electron-builder ${{ matrix.package }} --publish never
+
+      - name: Install it the way a user does
+        run: node scripts/packaged-app.mjs install
+
+      - name: Drive the installed app
+        run: ${{ matrix.platform == 'linux' && 'xvfb-run --auto-servernum ' || '' }}pnpm run test:e2e:packaged ${{ matrix.specs }}
+
+      - name: Uninstall it
+        run: node scripts/packaged-app.mjs uninstall
+
+      - name: Smoke-test the AppImage
+        if: ${{ !cancelled() && matrix.platform == 'linux' }}
+        env:
+          COMFY_DESKTOP_POSTHOG_ENABLED: '0'
+        run: ./scripts/smoke-linux-appimage.sh dist/*.AppImage "$(node -p "require('./package.json').version")"
+
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: packaged-app-${{ matrix.platform }}-failure
+          path: |
+            test-results/
+            dist/builder-debug.yml
+          retention-days: 7
+          if-no-files-found: ignore
