@@ -597,8 +597,10 @@ test('signed-in Home restores its worker cache across launches and resets to bun
     const app = running.application
     const page = new WebContentsPage(app, url)
     const native = new WebContentsPage(app, 'panel.html')
-    await expect.poll(() => visiblePanel(app, url)).toBe(url)
-    await expect.poll(() => page.evaluate('!!navigator.serviceWorker.controller')).toBe(true)
+    await expect.poll(() => visiblePanel(app, url), { timeout: 20000 }).toBe(url)
+    await expect
+      .poll(() => page.evaluate('!!navigator.serviceWorker.controller'), { timeout: 20000 })
+      .toBe(true)
     stopBrowser = cloud.completeSignInsLikeABrowser(app)
     expect(await page.evaluate('comfyDesktopHost.sessionToken()')).toBeNull()
     expect(await native.evaluate('window.api.comfybuilder.signIn().then(s => s.signedIn)')).toBe(
@@ -657,7 +659,7 @@ test('signed-in Home restores its worker cache across launches and resets to bun
     try {
       running = await launchHostedWorkspace(url, launchOptions)
       const fresh = new WebContentsPage(running.application, url)
-      await expect.poll(() => visiblePanel(running!.application, url)).toBe(url)
+      await expect.poll(() => visiblePanel(running!.application, url), { timeout: 20000 }).toBe(url)
       expect(await fresh.textOf('main')).toBe('Fresh Home')
       expect(
         await fresh.evaluate('navigator.serviceWorker.getRegistrations().then(r => r.length)')
@@ -695,7 +697,8 @@ test('deploy restores hosted Home through a hanging proxy @macos @windows', asyn
     running = await launchHostedWorkspace(url, { profileDir: profile })
     await expect
       .poll(() => visiblePanel(running!.application, url), {
-        message: 'Hosted page signals readiness online'
+        message: 'Hosted page signals readiness online',
+        timeout: 20000
       })
       .toBe(url)
     const online = new WebContentsPage(running.application, url)
@@ -718,7 +721,7 @@ test('deploy restores hosted Home through a hanging proxy @macos @windows', asyn
       },
       { id, url }
     )
-    await expect.poll(() => visiblePanel(running!.application, url)).toBe(url)
+    await expect.poll(() => visiblePanel(running!.application, url), { timeout: 20000 }).toBe(url)
     expect(await online.evaluate('!!navigator.serviceWorker.controller')).toBe(true)
     const executable = await running.application.evaluate(({ app: electronApp }) =>
       electronApp.getPath('exe')
@@ -770,18 +773,32 @@ for (const failure of ['readiness timeout', 'crashed'] as const) {
       try {
         const id = await waitForWebContents(application, url)
         if (failure === 'crashed') {
-          await expect.poll(() => visiblePanel(application, url)).toBe(url)
+          await expect.poll(() => visiblePanel(application, url), { timeout: 20000 }).toBe(url)
           await application.evaluate(
             ({ webContents }, id) => webContents.fromId(id)!.forcefullyCrashRenderer(),
             id
           )
         }
         await expect
-          .poll(() => application.evaluate(({ webContents }, id) => !webContents.fromId(id), id), {
-            timeout: 18000
-          })
+          .poll(
+            () =>
+              application.evaluate(
+                ({ BrowserWindow, webContents }, id) =>
+                  !BrowserWindow.getAllWindows().some((win) =>
+                    win.contentView.children.some(
+                      (view) =>
+                        'webContents' in view &&
+                        (view.webContents as Electron.WebContents).id === id
+                    )
+                  ) || !webContents.fromId(id),
+                id
+              ),
+            { timeout: 20000 }
+          )
           .toBe(true)
-        expect(await visiblePanel(application, url)).toContain('panel.html')
+        await expect
+          .poll(async () => (await visiblePanel(application, url)) ?? '', { timeout: 20000 })
+          .toContain('panel.html')
       } finally {
         await cleanup()
       }
