@@ -32,6 +32,18 @@ export function savingModelsFolder(
   return folder.slice(0, -type.length - 1)
 }
 
+const DRIVE_START =
+  /^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+\\|\/(?:Volumes|mnt)\/[^/]+\/|(?:\/run)?\/media\/[^/]+\/[^/]+\/|\/[^/]+\/)/i
+
+export function savingFolderParts(
+  d: Parameters<typeof savingModelsFolder>[0]
+): { start: string; rest: string } | null {
+  const folder = savingModelsFolder(d)
+  if (folder === null) return null
+  const start = DRIVE_START.exec(folder)?.[0] ?? ''
+  return { start, rest: folder.slice(start.length) }
+}
+
 function formatEta(seconds: number, t: Translator): string {
   if (seconds < 60) return t('downloadsPopup.etaSeconds', { seconds: Math.ceil(seconds) })
   if (seconds < 3600) {

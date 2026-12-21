@@ -16,7 +16,7 @@ import {
   TriangleAlert,
   X
 } from '@lucide/vue'
-import { fileLabel, savingModelsFolder, statusKindClass, statusLine } from './downloadFormatters'
+import { fileLabel, savingFolderParts, statusKindClass, statusLine } from './downloadFormatters'
 import { orderedDownloads } from './downloadOrder'
 import { revealInFolderKey } from '@renderer/composables/usePlatform'
 import DownloadThumbnail from './DownloadThumbnail.vue'
@@ -263,13 +263,18 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
             >{{ subtitle(d) }}</span
           >
           <span
-            v-if="savingModelsFolder(d)"
+            v-if="savingFolderParts(d)"
             class="downloads-item-folder mt-0.5 flex gap-1 text-xs leading-3.5 text-text-muted"
             :title="d.savePath"
           >
             <span class="shrink-0">{{ t('downloadsPopup.savingTo') }}</span>
-            <span class="min-w-0 truncate text-left [direction:rtl]">
-              <bdi dir="ltr">{{ savingModelsFolder(d) }}</bdi>
+            <span class="downloads-item-folder-path flex min-w-0">
+              <span class="max-w-1/2 shrink-0 truncate whitespace-pre">{{
+                savingFolderParts(d)?.start
+              }}</span>
+              <span class="min-w-0 truncate text-left [direction:rtl]">
+                <bdi dir="ltr">{{ savingFolderParts(d)?.rest }}</bdi>
+              </span>
             </span>
           </span>
         </div>

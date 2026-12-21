@@ -133,6 +133,40 @@ describe('comfyTitlePopup/DownloadsView', () => {
     }
   )
 
+  it.each([
+    ['D:\\', 'Studio projects\\Shared library\\ComfyUI-Shared\\models'],
+    ['\\\\nas\\media\\', 'Studio projects\\Shared library\\ComfyUI-Shared\\models'],
+    ['/Volumes/Media/', 'Studio projects/Shared library/ComfyUI-Shared/models'],
+    ['/media/ada/Disk/', 'Studio projects/Shared library/ComfyUI-Shared/models'],
+    ['/home/', 'ada/Studio projects/Shared library/ComfyUI-Shared/models']
+  ])('keeps %s and the end of a path that does not fit in the tray', async (drive, rest) => {
+    const { default: DownloadsView } = await import('./DownloadsView.vue')
+    const separator = rest.includes('\\') ? '\\' : '/'
+    const wrapper = mount(DownloadsView, {
+      props: {
+        state: {
+          active: [
+            {
+              url: 'https://example.com/a.bin',
+              filename: 'a.bin',
+              directory: 'vae',
+              savePath: [drive + rest, 'vae', 'a.bin'].join(separator),
+              progress: 0.4,
+              status: 'downloading'
+            }
+          ],
+          recent: []
+        } satisfies MockDownloadsState
+      }
+    })
+    await flushPromises()
+    const [start, end] = wrapper.findAll('.downloads-item-folder-path > span')
+    expect(start!.element.textContent).toBe(drive)
+    expect(start!.classes()).toContain('shrink-0')
+    expect(end!.text()).toBe(rest)
+    expect(end!.classes(), 'the cut falls at the start of the rest').toContain('[direction:rtl]')
+  })
+
   it('renders a paused entry with a paused subtitle showing the percentage', async () => {
     const { default: DownloadsView } = await import('./DownloadsView.vue')
     const state: MockDownloadsState = {
