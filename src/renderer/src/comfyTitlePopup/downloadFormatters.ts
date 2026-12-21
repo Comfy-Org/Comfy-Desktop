@@ -19,13 +19,17 @@ export function fileLabel(d: Pick<DownloadFormatInput, 'filename' | 'directory'>
   return d.directory ? `${d.directory} / ${d.filename}` : d.filename
 }
 
-export function savingFolder(
+export function savingModelsFolder(
   d: Pick<DownloadFormatInput, 'directory' | 'savePath' | 'status'>
 ): string | null {
   const live = d.status === 'pending' || d.status === 'downloading' || d.status === 'paused'
   if (!live || !d.directory || !d.savePath) return null
   const end = Math.max(d.savePath.lastIndexOf('/'), d.savePath.lastIndexOf('\\'))
-  return end > 0 ? d.savePath.slice(0, end) : null
+  if (end <= 0) return null
+  const folder = d.savePath.slice(0, end)
+  const type = d.directory.replaceAll('\\', '/')
+  if (!folder.replaceAll('\\', '/').endsWith(`/${type}`)) return folder
+  return folder.slice(0, -type.length - 1)
 }
 
 function formatEta(seconds: number, t: Translator): string {

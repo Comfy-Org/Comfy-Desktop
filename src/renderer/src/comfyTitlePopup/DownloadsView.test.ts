@@ -103,29 +103,35 @@ describe('comfyTitlePopup/DownloadsView', () => {
   })
 
   it.each([
-    ['/Volumes/Media/models/checkpoints/a.bin', '/Volumes/Media/models/checkpoints'],
-    ['D:\\ComfyUI-Shared\\models\\vae\\a.bin', 'D:\\ComfyUI-Shared\\models\\vae']
-  ])('says which folder a running model download saves to: %s', async (savePath, folder) => {
-    const { default: DownloadsView } = await import('./DownloadsView.vue')
-    const model = {
-      url: 'https://example.com/a.bin',
-      filename: 'a.bin',
-      directory: 'vae',
-      savePath
+    ['checkpoints', '/Volumes/Media/models/checkpoints/a.bin', '/Volumes/Media/models'],
+    ['vae', 'D:\\ComfyUI-Shared\\models\\vae\\a.bin', 'D:\\ComfyUI-Shared\\models'],
+    ['loras/flux', 'D:\\models\\loras\\flux\\a.bin', 'D:\\models'],
+    ['clip', '/models/text_encoders/a.bin', '/models/text_encoders']
+  ])(
+    'says which models folder a running %s download saves to: %s',
+    async (directory, savePath, folder) => {
+      const { default: DownloadsView } = await import('./DownloadsView.vue')
+      const model = { url: 'https://example.com/a.bin', filename: 'a.bin', directory, savePath }
+      const wrapper = mount(DownloadsView, {
+        props: {
+          state: {
+            active: [{ ...model, progress: 0.4, status: 'downloading' }],
+            recent: [
+              { ...model, url: 'https://example.com/b.bin', progress: 1, status: 'completed' }
+            ]
+          } satisfies MockDownloadsState
+        }
+      })
+      await flushPromises()
+      const lines = wrapper.findAll('.downloads-item-folder')
+      expect(lines).toHaveLength(1)
+      expect(lines[0]!.findAll(':scope > span').map((part) => part.text())).toEqual([
+        'Saving to',
+        folder
+      ])
+      expect(lines[0]!.attributes('title')).toBe(savePath)
     }
-    const wrapper = mount(DownloadsView, {
-      props: {
-        state: {
-          active: [{ ...model, progress: 0.4, status: 'downloading' }],
-          recent: [{ ...model, url: 'https://example.com/b.bin', progress: 1, status: 'completed' }]
-        } satisfies MockDownloadsState
-      }
-    })
-    await flushPromises()
-    const lines = wrapper.findAll('.downloads-item-folder')
-    expect(lines.map((line) => line.text())).toEqual([`Saving to ${folder}`])
-    expect(lines[0]!.attributes('title')).toBe(folder)
-  })
+  )
 
   it('renders a paused entry with a paused subtitle showing the percentage', async () => {
     const { default: DownloadsView } = await import('./DownloadsView.vue')

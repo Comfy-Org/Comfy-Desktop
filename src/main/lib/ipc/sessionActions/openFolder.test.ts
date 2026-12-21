@@ -105,10 +105,42 @@ describe('opening a folder of a build', () => {
     expect(mocks.openPath.mock.calls.flat()).toEqual([own, adopted, fromArgs])
   })
 
+  it.each([
+    ['models', 'modelsDirs'],
+    ['input', 'inputDir'],
+    ['output', 'outputDir']
+  ])('creates a missing %s folder where its parent exists, then opens it', async (kind, key) => {
+    const missing = path.join(root, 'shared', `new-${kind}`)
+    mocks.settings[key] = key === 'modelsDirs' ? [missing] : missing
+
+    expect(await open({}, kind)).toEqual({ ok: true })
+
+    expect(fs.statSync(missing).isDirectory()).toBe(true)
+    expect(mocks.openPath).toHaveBeenCalledExactlyOnceWith(missing)
+  })
+
+  it.each([
+    ['models', 'modelsDirs'],
+    ['input', 'inputDir'],
+    ['output', 'outputDir']
+  ])('creates nothing for a %s folder on a drive that is not there', async (kind, key) => {
+    const drive = path.join(root, 'unplugged-drive')
+    const missing = path.join(drive, kind)
+    mocks.settings[key] = key === 'modelsDirs' ? [missing] : missing
+
+    const result = await open({}, kind)
+
+    expect(result.ok).toBe(false)
+    expect(result.message).toContain(missing)
+    expect(fs.existsSync(drive)).toBe(false)
+    expect(mocks.openPath).not.toHaveBeenCalled()
+  })
+
   it('says which folder is missing instead of opening nothing', async () => {
     const result = await open({}, 'custom-nodes')
     expect(result.ok).toBe(false)
     expect(result.message).toContain(path.join(root, 'ComfyUI', 'custom_nodes'))
+    expect(fs.existsSync(path.join(root, 'ComfyUI', 'custom_nodes'))).toBe(false)
     expect(mocks.openPath).not.toHaveBeenCalled()
   })
 })

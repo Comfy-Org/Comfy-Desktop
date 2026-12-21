@@ -1,3 +1,4 @@
+import path from 'node:path'
 import {
   _runningSessions,
   fs,
@@ -61,10 +62,26 @@ function requestedFolder(inst: InstallationRecord, folder: BuildFolder | undefin
   }
 }
 
+const CREATED_WHEN_MISSING = new Set<BuildFolder | undefined>(['models', 'input', 'output'])
+
+function createInsideExistingFolder(folder: string): boolean {
+  if (!fs.existsSync(path.dirname(folder))) return false
+  try {
+    fs.mkdirSync(folder)
+    return true
+  } catch {
+    return false
+  }
+}
+
 export async function handleOpenFolder({ inst, actionData }: ActionContext): Promise<ActionResult> {
   if (!inst.installPath) return { ok: true }
-  const folder = requestedFolder(inst, actionData?.folder as BuildFolder | undefined)
-  if (!fs.existsSync(folder)) {
+  const wanted = actionData?.folder as BuildFolder | undefined
+  const folder = requestedFolder(inst, wanted)
+  const ready =
+    fs.existsSync(folder) ||
+    (CREATED_WHEN_MISSING.has(wanted) && createInsideExistingFolder(folder))
+  if (!ready) {
     return { ok: false, message: i18n.t('errors.dirNotExist', { path: folder }) }
   }
   const err = await openPath(folder)

@@ -105,7 +105,7 @@ describe('DownloadsFullView shared controls', () => {
       recent: state.recent
     })
     expect(view.findAll('.dlm-folder').map((line) => line.text())).toEqual([
-      'Saving to /Volumes/Media/models/checkpoints'
+      'Saving to /Volumes/Media/models'
     ])
   })
 

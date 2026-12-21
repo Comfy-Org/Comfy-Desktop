@@ -20,7 +20,7 @@ import {
 } from '@lucide/vue'
 import DownloadThumbnail from './DownloadThumbnail.vue'
 import EmptyState from '@renderer/components/ui/EmptyState.vue'
-import { fileLabel, modalSubtitle, savingFolder, statusKindClass } from './downloadFormatters'
+import { fileLabel, modalSubtitle, savingModelsFolder, statusKindClass } from './downloadFormatters'
 import { orderedDownloads } from './downloadOrder'
 import { revealInFolderKey } from '@renderer/composables/usePlatform'
 import type {
@@ -322,9 +322,10 @@ const footerStats = computed<string[]>(() =>
                   >{{ modalSubtitle(d, t, now) }}</span
                 >
                 <span
-                  v-if="savingFolder(d)"
+                  v-if="savingModelsFolder(d)"
                   class="dlm-folder text-xs wrap-anywhere text-text-muted"
-                  >{{ t('downloadsPopup.savingTo', { path: savingFolder(d) }) }}</span
+                  :title="d.savePath"
+                  >{{ t('downloadsPopup.savingTo') }} {{ savingModelsFolder(d) }}</span
                 >
               </div>
 
