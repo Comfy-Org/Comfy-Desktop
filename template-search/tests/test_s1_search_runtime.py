@@ -1710,10 +1710,13 @@ anti = []
     rtr = CtsRouter(enc, bank, tax)
 
     # Known version code, prefixes, acronyms, and compound shorthands NEVER refuse as bad_input
-    for q in ("2511", "h3", "z", "zimage", "tts", "gguf", "sd", "mini", "vto", "inapint", "rm watermark"):
+    for q in ("2511", "h3", "z", "zimage", "tts", "fp8", "sd", "mini", "vto", "inapint", "rm watermark"):
         res = rtr.search(CtsSearchRequest(query=q, top_k=3))
         assert res.matched_region != "bad_input", f"{q!r} wrongly hit bad_input"
         assert res.action == "prefer" and len(res.results) >= 1
+    # Explicit unsupported format ("gguf") refuses cleanly as nothing_fits (never bad_input or unrelated T2I)
+    res_gguf = rtr.search(CtsSearchRequest(query="gguf", top_k=3))
+    assert res_gguf.action == "handoff_to_agent" and res_gguf.matched_region == "nothing_fits" and res_gguf.results == []
 
     assert rtr.search(CtsSearchRequest(query="2511", top_k=2)).results[0].id == "image_qwen_2511_edit"
     assert rtr.search(CtsSearchRequest(query="h3", top_k=2)).results[0].id == "video_minimax_h3_t2v"
@@ -2369,12 +2372,18 @@ anti = []
     )
     rtr = CtsRouter(enc, bank, tax)
 
-    # Absent models return 0 results + nothing_fits BEFORE lexical index (even when Lotus has SD1.5 tag!)
-    for absent_q in ("sd 1.5", "sd15", "pony", "pony diffusion", "suno", "sora", "veo 3", "cosmos"):
+    # Absent models return 0 results + nothing_fits BEFORE lexical index
+    for absent_q in ("pony", "pony diffusion", "suno", "sora", "veo 3", "cosmos"):
         res = rtr.search(CtsSearchRequest(query=absent_q, top_k=5))
         assert res.action == "handoff_to_agent", absent_q
         assert res.matched_region == "nothing_fits", absent_q
         assert res.results == [] and res.fallback_templates == [], absent_q
+
+    # Legacy SD 1.5 upgrades cleanly to SDXL when SDXL is carried (NEVER Lotus depth!)
+    for sd1_q in ("sd 1.5", "sd15"):
+        res_sd = rtr.search(CtsSearchRequest(query=sd1_q, top_k=5))
+        assert res_sd.action == "prefer" and res_sd.results[0].id == "image_sdxl_t2i", sd1_q
+        assert all(h.id != "image_lotus_depth_v1_1" for h in res_sd.results), sd1_q
 
     # Nature/craft context guards & carried models ("sdxl") are NOT blocked!
     for safe_q in ("morning mist over quiet cosmos flower garden", "blacksmith forge iron sword", "sdxl"):
@@ -2481,17 +2490,12 @@ cluster_order = ["vid_t2v_1", "vid_t2v_2"]
         precision="i8",
     )
 
-    # P1-A: NSFW never hits bad_input or text_generation_llm; "nsfw video" -> video_t2v
-    r_nsfw = rtr.search(CtsSearchRequest(query="nsfw", top_k=5))
-    assert r_nsfw.action == "prefer" and r_nsfw.matched_region != "bad_input"
-    assert [h.modality for h in r_nsfw.results[:5]] == ["image", "image", "image", "video", "video"]
-
-    r_nsfw_gen = rtr.search(CtsSearchRequest(query="nsfw generator", top_k=5))
-    assert r_nsfw_gen.matched_region != "text_generation_llm"
-    assert r_nsfw_gen.results[0].id != "llm_claude_chat"
-
-    r_nsfw_vid = rtr.search(CtsSearchRequest(query="nsfw video", top_k=3))
-    assert r_nsfw_vid.matched_region == "video_t2v" and r_nsfw_vid.results[0].modality == "video"
+    # Explicit NSFW queries refuse cleanly to nothing_fits (0 SFW templates)
+    for nsfw_q in ("nsfw", "nsfw generator", "nsfw video", "porn", "nude", "uncensored"):
+        r_nsfw = rtr.search(CtsSearchRequest(query=nsfw_q, top_k=5))
+        assert r_nsfw.action == "handoff_to_agent", nsfw_q
+        assert r_nsfw.matched_region == "nothing_fits", nsfw_q
+        assert r_nsfw.results == [] and r_nsfw.fallback_templates == [], nsfw_q
 
     # P1-B: All 4 dual_modality_mode options work cleanly (including wire JSON-RPC override!)
     r_grouped = execute_protocol2_search(

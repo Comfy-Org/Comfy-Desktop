@@ -131,9 +131,82 @@ CJK_BRAND_ALIASES: tuple[tuple[str, str], ...] = (
     ("混元", "hunyuan"),
     ("即梦", "seedream"),
     ("海螺", "minimax"),
+    ("迷你", "minimax"),
     ("生数", "vidu"),
     ("纳米香蕉", "nano banana"),
 )
+
+# Exact single-character Chinese IME slips (only applied when the entire query is that character).
+_SINGLE_CHAR_IME_ALIASES: dict[str, str] = {
+    "还": "h3",
+    "和": "h3",
+}
+
+# Unambiguous high-frequency model slips/shorthands that may be polluted by subword tokenizer vocab.
+_UNAMBIGUOUS_BRAND_SLIPS: dict[str, tuple[str, ...]] = {
+    "qianwen": ("qwen",),
+    "wam": ("wan",),
+    "wab": ("wan",),
+    "wn": ("wan",),
+    "qe": ("qwen",),
+    "sdl": ("sdxl",),
+    "sdc": ("sdxl",),
+    "sx": ("sdxl",),
+    "ltc": ("ltx",),
+    "lx": ("ltx",),
+    "kra": ("krea",),
+    "kear": ("krea",),
+    "minni": ("minimax",),
+    "vsr": ("relayvsr",),
+}
+_MULTI_BRAND_SLIPS: dict[str, tuple[str, str]] = {
+    "zi": ("z", "image"),
+    "zim": ("z", "image"),
+    "zima": ("z", "image"),
+}
+
+_RU_TO_QWERTY: dict[str, str] = {
+    "й": "q", "ц": "w", "у": "e", "к": "r", "е": "t", "н": "y", "г": "u", "ш": "i", "щ": "o", "з": "p",
+    "ф": "a", "ы": "s", "в": "d", "а": "f", "п": "g", "р": "h", "о": "j", "л": "k", "д": "l",
+    "я": "z", "ч": "x", "с": "c", "м": "v", "и": "b", "т": "n", "ь": "m",
+    "х": "[", "ъ": "]", "ж": ";", "э": "'", "б": ",", "ю": ".", "ё": "`",
+}
+_AR_TO_QWERTY: dict[str, str] = {
+    "ض": "q", "ص": "w", "ث": "e", "ق": "r", "ف": "t", "غ": "y", "ع": "u", "ه": "i", "خ": "o", "ح": "p",
+    "ش": "a", "س": "s", "ي": "d", "ب": "f", "ل": "g", "ا": "h", "ت": "j", "ن": "k", "م": "l",
+    "ئ": "z", "ء": "x", "ؤ": "c", "ر": "v", "ى": "n", "ة": "m",
+    "ج": "[", "د": "]", "ك": ";", "ط": "'", "و": ",", "ز": ".", "ظ": "/", "ذ": "`",
+}
+_KO_JAMO_TO_QWERTY: dict[str, str] = {
+    "ㅂ": "q", "ㅃ": "q", "ㅈ": "w", "ㅉ": "w", "ㄷ": "e", "ㄸ": "e", "ㄱ": "r", "ㄲ": "r", "ㅅ": "t", "ㅆ": "t",
+    "ㅛ": "y", "ㅕ": "u", "ㅑ": "i", "ㅐ": "o", "ㅒ": "o", "ㅔ": "p", "ㅖ": "p",
+    "ㅁ": "a", "ㄴ": "s", "ㅇ": "d", "ㄹ": "f", "ㅎ": "g", "ㅗ": "h", "ㅓ": "j", "ㅏ": "k", "ㅣ": "l",
+    "ㅋ": "z", "ㅌ": "x", "ㅊ": "c", "ㅍ": "v", "ㅠ": "b", "ㅜ": "n", "ㅡ": "m",
+    "ㅘ": "hk", "ㅙ": "ho", "ㅚ": "hl", "ㅝ": "nj", "ㅞ": "np", "ㅟ": "nl", "ㅢ": "ml",
+    "ㄳ": "rt", "ㄵ": "sw", "ㄶ": "sg", "ㄺ": "fr", "ㄻ": "fa", "ㄼ": "fq", "ㄽ": "ft", "ㄾ": "fx",
+    "ㄿ": "fv", "ㅀ": "fg", "ㅄ": "qt",
+}
+_KO_CHO: tuple[str, ...] = (
+    "ㄱ", "ㄲ", "ㄴ", "ㄷ", "ㄸ", "ㄹ", "ㅁ", "ㅂ", "ㅃ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅉ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ",
+)
+_KO_JUNG: tuple[str, ...] = (
+    "ㅏ", "ㅐ", "ㅑ", "ㅒ", "ㅓ", "ㅔ", "ㅕ", "ㅖ", "ㅗ", "ㅘ", "ㅙ", "ㅚ", "ㅛ", "ㅜ", "ㅝ", "ㅞ", "ㅟ",
+    "ㅠ", "ㅡ", "ㅢ", "ㅣ",
+)
+_KO_JONG: tuple[str, ...] = (
+    "", "ㄱ", "ㄲ", "ㄳ", "ㄴ", "ㄵ", "ㄶ", "ㄷ", "ㄹ", "ㄺ", "ㄻ", "ㄼ", "ㄽ", "ㄾ", "ㄿ", "ㅀ", "ㅁ", "ㅂ", "ㅄ",
+    "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ",
+)
+_LAYOUT_PREFIX_TO_BRAND: dict[str, str] = {
+    "wa": "wan",
+    "qw": "qwen",
+    "mi": "minimax",
+    "min": "minimax",
+    "flu": "flux",
+    "kre": "krea",
+    "lt": "ltx",
+    "sd": "sdxl",
+}
 
 _COMPACT_TWO_DIGIT_VER_ROOTS: frozenset[str] = _ws(
     "ideogram kling ltx meshy nb recraft sd seedance seedream tripo veo wan"
@@ -164,9 +237,10 @@ GENERIC_ALIAS_WORDS: frozenset[str] = GENERIC_LEX_STOP | _wordset(
 # requests: none of these may ever be hard-refused as ``bad_input`` / ``not_a_request``.
 KNOWN_SEARCH_SHORTHANDS: frozenset[str] = _ws(
     "ace bgm bg cn controlnet cosmos ctrlnet dalle esrgan f5 faceswap flf2v fp16 fp8 gguf h3 hailuo i2i i2v "
-    "ia2v illustrious inapint inpaint instantid int8 ipadapter ipadaptor lora midjourney mini mj nano nb2 nf4 "
-    "noobai nsfw nunchaku outpaint pony pulid r2v reactor rife rm rmbg runway s2v sd sdxl seed sfx sora stt "
-    "suno supir svd t2a t2i t2m t2v tts udio uncensored upscaler v2v veo vfx vto vton yue z zimage"
+    "ia2v illustrious inapint inpaint instantid int8 ipadapter ipadaptor kear kra lora ltc lx midjourney mimax "
+    "mini minma minni mj nano nb2 nf4 noobai nsfw nunchaku outpaint pony pulid qe qianwen r2v reactor rife rm "
+    "rmbg runway s2v sd sdc sdl sdxl seed sfx sora stt suno supir svd sx t2a t2i t2m t2v tts tu udio uncensored "
+    "upsa upscaler v2v veo vfx vsr vto vton wab wam wen wn xl yue z zi zim zima zimage"
 )
 
 # Common-word typeahead prefixes of catalog model families ("mini" -> MiniMax, "seed" -> Seedance/Seedream,
@@ -199,7 +273,6 @@ SHORTHAND_EXPANSIONS: dict[str, str] = {
     "bg": "background",
     "bgm": "background music",
     "ctrlnet": "controlnet",
-    "gguf": "quantized int8 low vram model",
     "hailuo": "minimax text to video",
     "i2i": "image to image edit",
     "i2v": "image to video",
@@ -220,17 +293,33 @@ SHORTHAND_EXPANSIONS: dict[str, str] = {
     "t2v": "text to video",
     "tts": "text to speech",
     "udio": "music song generation",
+    "upsa": "upscale upscaler",
     "v2v": "video to video edit",
     "veo": "text to video",
     "vto": "virtual try on clothes",
     "vton": "virtual try on clothes",
 }
 
+_CJK_SHORTHAND_EXPANSIONS: tuple[tuple[str, str], ...] = (
+    ("以图生图", "image to image edit i2i"),
+    ("图生图", "image to image edit i2i"),
+    ("参考图生图", "reference image edit character consistency"),
+    ("参考生图", "reference image edit character consistency"),
+    ("文生图", "text to image t2i"),
+    ("文生视频", "text to video t2v"),
+    ("图生视频", "image to video i2v"),
+)
+
 
 def expand_shorthand_query(query: str, *, max_words: int = 4) -> str:
     """Expand short shorthand queries (``"tts"`` -> ``"tts text to speech"``) for the semantic embedding."""
-    words = query.strip().split()
-    if not words or len(words) > max_words:
+    s = query.strip()
+    if not s:
+        return query
+    if s.lower() == "tu":
+        return f"{s} image to image edit i2i"
+    words = s.split()
+    if len(words) > max_words:
         return query
     out: list[str] = []
     changed = False
@@ -239,7 +328,62 @@ def expand_shorthand_query(query: str, *, max_words: int = 4) -> str:
         exp = SHORTHAND_EXPANSIONS.get(key)
         out.append(f"{w} {exp}" if exp else w)
         changed = changed or exp is not None
-    return " ".join(out) if changed else query
+    joined = " ".join(out)
+    for phrase, exp in _CJK_SHORTHAND_EXPANSIONS:
+        if phrase in s:
+            joined = f"{joined} {exp}"
+            changed = True
+            break
+    return joined if changed else query
+
+
+def transliterate_keyboard_layout(text: str) -> str | None:
+    """Transliterate mistyped Russian ЙЦУКЕН, Arabic 101-key, or Korean 2-bulsik text to QWERTY."""
+    s = text.strip()
+    if not s:
+        return None
+    out: list[str] = []
+    converted = False
+    for ch in s:
+        lo = ch.lower()
+        code = ord(ch)
+        if lo in _RU_TO_QWERTY:
+            out.append(_RU_TO_QWERTY[lo])
+            converted = True
+        elif lo in _AR_TO_QWERTY:
+            out.append(_AR_TO_QWERTY[lo])
+            converted = True
+        elif ch in _KO_JAMO_TO_QWERTY:
+            out.append(_KO_JAMO_TO_QWERTY[ch])
+            converted = True
+        elif 0xAC00 <= code <= 0xD7A3:
+            idx = code - 0xAC00
+            cho = _KO_CHO[idx // 588]
+            jung = _KO_JUNG[(idx % 588) // 28]
+            jong = _KO_JONG[idx % 28]
+            out.append(_KO_JAMO_TO_QWERTY[cho])
+            out.append(_KO_JAMO_TO_QWERTY[jung])
+            if jong:
+                out.append(_KO_JAMO_TO_QWERTY[jong])
+            converted = True
+        else:
+            out.append(ch)
+    if not converted:
+        return None
+    res = "".join(out).strip()
+    return res if any(c.isascii() and c.isalpha() for c in res) else None
+
+
+def expand_layout_transliteration(text: str) -> str | None:
+    """Transliterate a mistyped non-Latin query and expand unambiguous 2-3 char brand prefixes."""
+    raw = transliterate_keyboard_layout(text)
+    if raw is None:
+        return None
+    parts = raw.split()
+    if not parts or len(parts) > 2:
+        return raw
+    mapped = [_LAYOUT_PREFIX_TO_BRAND.get(p.lower(), p) for p in parts]
+    return " ".join(mapped)
 
 
 def is_known_search_shorthand(tok: str) -> bool:
@@ -281,6 +425,11 @@ def is_version_tok(tok: str) -> bool:
 
 
 def _append_cjk_brand_aliases(raw: str, merged: list[str]) -> list[str]:
+    raw_strip = raw.strip()
+    ime_alias = _SINGLE_CHAR_IME_ALIASES.get(raw_strip)
+    if ime_alias is not None and not merged:
+        merged.append(ime_alias)
+        return merged
     for cjk_phrase, root_alias in CJK_BRAND_ALIASES:
         if cjk_phrase not in raw:
             continue
@@ -315,7 +464,8 @@ def _split_alnum_model_tok(w: str) -> tuple[str, ...]:
 def tokenize_model_text(raw: str) -> list[str]:
     """Normalize model/query text into clean tokens preserving ``t2v``/``3d``/``2.2``/``5b``."""
     norm = "".join(ch for ch in unicodedata.normalize("NFKD", raw) if unicodedata.category(ch) != "Mn")
-    s = re.sub(r"[_\-/\[\]():,;]+", " ", norm.lower()).strip()
+    s = re.sub(r"(?<=\d)[/,](?=\d)", ".", norm.lower())
+    s = re.sub(r"[_\-/\[\]():,;]+", " ", s).strip()
     s = re.sub(r"([a-z])\.(\d)", r"\1 \2", s)
     out: list[str] = []
     for match in re.finditer(r"[a-z0-9.]+", s):
@@ -775,6 +925,7 @@ class LexicalModelIndex:
     _short_flagship_roots: tuple[str, ...] = ()
     _concat_multi_to_gram: dict[str, tuple[str, ...]] = field(default_factory=dict)
     _two_word_multi_grams: tuple[tuple[str, str], ...] = ()
+    _major_ver_gram_to_tmpls: dict[tuple[str, ...], list[int]] = field(default_factory=dict)
 
     @classmethod
     def build(  # noqa: PLR0913
@@ -938,6 +1089,16 @@ class LexicalModelIndex:
         self._two_word_multi_grams = tuple(
             sorted(g for g in self.multi_gram_to_tmpls if len(g) == 2 and g[0].isalpha() and g[1].isalpha())
         )
+        maj_map: dict[tuple[str, ...], list[int]] = {}
+        for g, idxs in self.ver_gram_to_tmpls.items():
+            if len(g) >= 2 and "." in g[-1]:
+                maj = g[-1].split(".", 1)[0]
+                if maj.isdigit():
+                    bucket = maj_map.setdefault((*g[:-1], maj), [])
+                    for idx in idxs:
+                        if idx not in bucket:
+                            bucket.append(idx)
+        self._major_ver_gram_to_tmpls = maj_map
 
     def _concat_joined_ok(self, joined: str, *, allow_vocab: bool) -> bool:
         if len(joined) < 6 or joined in self.root_tok_to_tmpls:
@@ -973,6 +1134,11 @@ class LexicalModelIndex:
             hits = [r for r in self._long_roots if is_ed1(tk, r)]
             if len(hits) == 1:
                 return hits[0]
+            hits2_gen = [
+                r for r in self._long_roots if len(r) >= 6 and tk[0] == r[0] and damerau_ed_le_2(tk, r)
+            ]
+            if len(hits2_gen) == 1:
+                return hits2_gen[0]
         if len(tk) >= 6:
             sk = "".join(ch for ch in tk if ch not in "aeiou")
             hits2 = [
@@ -1115,6 +1281,16 @@ class LexicalModelIndex:
         matched_roots: set[str] = set()
         matched_positions: set[int] = set()
 
+        if self._score_sd_family_fallback(toks, scores, uncarried_roots, matched_roots, matched_positions):
+            return LexicalAnalysis(
+                scores=scores,
+                uncarried_version=bool(uncarried_roots),
+                brand_salad=False,
+                matched_roots=matched_roots,
+                uncarried_roots=uncarried_roots,
+                matched_positions=matched_positions,
+            )
+
         self._score_single_tokens(
             toks,
             scores,
@@ -1202,10 +1378,42 @@ class LexicalModelIndex:
             return set()
         return {i for g, idxs in self.ver_gram_to_tmpls.items() if g[-1] == tk for i in idxs}
 
+    def _score_sd_family_fallback(
+        self,
+        toks: Sequence[str],
+        scores: Float32Array,
+        uncarried_roots: set[str],
+        matched_roots: set[str],
+        matched_positions: set[int],
+    ) -> bool:
+        """Map ``stable diffusion`` / lone ``stable`` / ``sd1.5`` / ``sd1`` / lone ``xl`` to carried SDXL/SD3.5 rows."""
+        sdxl_rows = self.root_tok_to_tmpls.get("sdxl", [])
+        if not sdxl_rows:
+            return False
+        is_sd_phrase = toks[:2] == ["stable", "diffusion"] and (
+            len(toks) == 2 or toks[2] in ("1", "1.5", "xl", "model", "workflow", "template", "image", "t2i", "simple")
+        )
+        is_legacy_sd1 = len(toks) >= 2 and toks[0] == "sd" and toks[1] in ("1", "1.5") and (
+            len(toks) == 2 or all(t in GENERIC_LEX_STOP or t in ("simple", "checkpoint") for t in toks[2:])
+        )
+        is_lone_alias = len(toks) == 1 and toks[0] in ("stable", "xl")
+        if not (is_sd_phrase or is_legacy_sd1 or is_lone_alias):
+            return False
+        uncarried_roots.discard("sd")
+        matched_roots.add("sdxl")
+        matched_positions.update(range(min(len(toks), 2)))
+        self._bump(scores, sdxl_rows, 0.86)
+        sd35_rows = self.ver_gram_to_tmpls.get(("sd", "3.5"), [])
+        if sd35_rows:
+            self._bump(scores, sd35_rows, 0.82)
+        return True
+
     def _family_head_rows(self, tk: str) -> set[int]:
         rows: set[int] = set()
         for table in (self.multi_gram_to_tmpls, self.ver_gram_to_tmpls):
             rows.update(i for g, idxs in table.items() if g[0] == tk for i in idxs)
+        if tk == "sd" and "sdxl" in self.root_tok_to_tmpls:
+            rows.update(self.root_tok_to_tmpls["sdxl"])
         return rows
 
     def _root_prefix_rows(self, tk: str) -> set[int]:
@@ -1327,6 +1535,16 @@ class LexicalModelIndex:
 
         if pos in matched_positions:
             return
+        if self._score_brand_slip_token(
+            pos,
+            tk,
+            toks,
+            scores,
+            uncarried_roots=uncarried_roots,
+            matched_roots=matched_roots,
+            matched_positions=matched_positions,
+        ):
+            return
         ed1_root = self.resolve_ed1_root(tk, toks, pos)
         if ed1_root is not None and ed1_root not in uncarried_roots:
             matched_roots.add(ed1_root)
@@ -1336,6 +1554,80 @@ class LexicalModelIndex:
             for span in (2, 3):
                 if pos + span <= len(toks):
                     self._bump_ed1_span((ed1_root, *toks[pos + 1 : pos + span]), scores)
+
+    def _score_brand_slip_token(  # noqa: PLR0913
+        self,
+        pos: int,
+        tk: str,
+        toks: Sequence[str],
+        scores: Float32Array,
+        *,
+        uncarried_roots: set[str],
+        matched_roots: set[str],
+        matched_positions: set[int],
+    ) -> bool:
+        if not tk.isalpha():
+            return False
+        m_slip = _MULTI_BRAND_SLIPS.get(tk)
+        if (
+            m_slip is not None
+            and m_slip in self.multi_gram_to_tmpls
+            and m_slip[0] not in uncarried_roots
+            and self._has_short_typo_context(toks, pos)
+        ):
+            matched_roots.add(m_slip[0])
+            matched_positions.add(pos)
+            self._bump(scores, self.multi_gram_to_tmpls[m_slip], 0.85)
+            self._bump_trailing_version(m_slip, toks, pos + 1, scores, 0.95)
+            return True
+        if tk == "van" and "wan" in self.exact_tok_to_tmpls and "wan" not in uncarried_roots:
+            nxt = toks[pos + 1] if pos + 1 < len(toks) else ""
+            if len(toks) == 1 or is_version_tok(nxt) or nxt in _WAN_EXPLICIT_MODEL_NEXT:
+                matched_roots.add("wan")
+                matched_positions.add(pos)
+                self._bump(scores, self.exact_tok_to_tmpls["wan"], 0.78)
+                for span in (2, 3):
+                    if pos + span <= len(toks):
+                        self._bump_ed1_span(("wan", *toks[pos + 1 : pos + span]), scores)
+                return True
+        if tk == "wen" and self._has_short_typo_context(toks, pos):
+            nxt = toks[pos + 1] if pos + 1 < len(toks) else ""
+            targets: tuple[str, ...]
+            if is_version_tok(nxt) and nxt.startswith("2.") and nxt != "2.1":
+                targets = ("wan",)
+            elif nxt in ("image", "edit", "t2i", "i2i"):
+                targets = ("qwen",)
+            else:
+                targets = ("wan", "qwen")
+            hit_any = False
+            for tgt in targets:
+                if tgt in uncarried_roots:
+                    continue
+                rows = self.root_tok_to_tmpls.get(tgt) or self.exact_tok_to_tmpls.get(tgt, [])
+                if rows:
+                    matched_roots.add(tgt)
+                    matched_positions.add(pos)
+                    self._bump(scores, rows, 0.78)
+                    hit_any = True
+            return hit_any
+        slips = _UNAMBIGUOUS_BRAND_SLIPS.get(tk)
+        if slips is None or not (len(tk) >= 5 or self._has_short_typo_context(toks, pos)):
+            return False
+        hit_any = False
+        for tgt in slips:
+            if tgt in uncarried_roots:
+                continue
+            rows = self.root_tok_to_tmpls.get(tgt) or self.exact_tok_to_tmpls.get(tgt, [])
+            if not rows:
+                continue
+            matched_roots.add(tgt)
+            matched_positions.add(pos)
+            self._bump(scores, rows, 0.80 if len(tk) >= 5 else 0.78)
+            for span in (2, 3):
+                if pos + span <= len(toks):
+                    self._bump_ed1_span((tgt, *toks[pos + 1 : pos + span]), scores)
+            hit_any = True
+        return hit_any
 
     def _bump_ed1_span(self, vgram: tuple[str, ...], scores: Float32Array) -> None:
         vgram_nv = tuple(t[1:] if (t.startswith("v") and len(t) > 1 and t[1].isdigit()) else t for t in vgram)
@@ -1405,6 +1697,10 @@ class LexicalModelIndex:
             matched_roots.add(gram[0])
             matched_positions.update(range(start, start + span))
             self._bump(scores, self.multi_gram_to_tmpls[gram], 0.90)
+        elif gram == ("pixel", "3d") and ("pixal", "3d") in self.multi_gram_to_tmpls:
+            matched_roots.add("pixal")
+            matched_positions.update((start, start + 1))
+            self._bump(scores, self.multi_gram_to_tmpls[("pixal", "3d")], 0.92)
         elif span == 2:
             m_ed1 = self.resolve_multi_ed1(gram[0], gram[1])
             if m_ed1 is not None and m_ed1[0] not in uncarried_roots:
@@ -1416,12 +1712,20 @@ class LexicalModelIndex:
             matched_roots.add(gram[0])
             matched_positions.update(range(start, start + span))
             self._bump(scores, self.ver_gram_to_tmpls[gram], 1.00)
+        if gram in self._major_ver_gram_to_tmpls:
+            matched_roots.add(gram[0])
+            matched_positions.update(range(start, start + span))
+            self._bump(scores, self._major_ver_gram_to_tmpls[gram], 0.94)
         if any(t.startswith("v") and len(t) > 1 and t[1].isdigit() for t in gram):
             gram_nv = tuple(t[1:] if (t.startswith("v") and len(t) > 1 and t[1].isdigit()) else t for t in gram)
             if gram_nv in self.ver_gram_to_tmpls:
                 matched_roots.add(gram_nv[0])
                 matched_positions.update(range(start, start + span))
                 self._bump(scores, self.ver_gram_to_tmpls[gram_nv], 1.00)
+            if gram_nv in self._major_ver_gram_to_tmpls:
+                matched_roots.add(gram_nv[0])
+                matched_positions.update(range(start, start + span))
+                self._bump(scores, self._major_ver_gram_to_tmpls[gram_nv], 0.94)
 
     @staticmethod
     def _bump(scores: Float32Array, rows: Sequence[int], val: float) -> None:

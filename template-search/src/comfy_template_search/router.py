@@ -46,6 +46,7 @@ from comfy_template_search.lexical import (
     VERSION_BRIDGE_QUALS,
     LexicalAnalysis,
     LexicalModelIndex,
+    expand_layout_transliteration,
     expand_shorthand_query,
     extract_tokenizer_vocab,
     has_alnum_or_cjk,
@@ -97,7 +98,7 @@ _MOD_CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
         "image",
         re.compile(
             r"\b(?:image|images|photo|photograph|picture|pictures|illustration|drawing|painting|portrait|poster|logo|icon|wallpaper|t2i|i2i)\b"
-            r"|图片|照片|画图|插画|图像",
+            r"|图片|照片|画图|插画|图像|이미지|사진|그림|изображени\w*|картинк\w*|фото\w*",
             re.IGNORECASE,
         ),
     ),
@@ -105,7 +106,7 @@ _MOD_CUES: tuple[tuple[str, re.Pattern[str]], ...] = (
         "video",
         re.compile(
             r"\b(?:video|videos|clip|animation|animate|movie|footage|t2v|i2v|r2v|lipsync)\b"
-            r"|视频|动画|影片",
+            r"|视频|动画|影片|영상|동영상|비디오|видео\w*|ролик\w*|анимац\w*",
             re.IGNORECASE,
         ),
     ),
@@ -131,7 +132,7 @@ _REFERS_TO_FILE_RE = re.compile(
     r"\b(?:this|my|uploaded|attached)\s+(?:[a-z0-9\-]+\s+){0,2}"
     r"(?:photo|photograph|image|picture|pic|video|clip|footage|audio|song|track|recording|mesh|3d\s+model|sketch|drawing)\b"
     r"|\b(?:remove\s+background|inpaint|outpaint|upscale|relight|transcribe|voice\s+clone|stem\s+separation|lip\s*sync)\b"
-    r"|图生|图片转|照片转",
+    r"|图生|图片转|照片转|参考生图|参考图生图|垫图生图",
     re.IGNORECASE,
 )
 _SONG_OR_NARRATIVE_RE = re.compile(
@@ -357,7 +358,10 @@ _PONY_ANIMAL_CUES: frozenset[str] = frozenset({
 })
 _PONY_MODEL_CUES: frozenset[str] = frozenset({"checkpoint", "diffusion", "lora", "model", "v6", "workflow", "xl"})
 _FORGE_CRAFT_CUES: frozenset[str] = frozenset({"anvil", "blacksmith", "forging", "iron", "metal", "steel", "sword"})
-_NSFW_CUE_RE = re.compile(r"\b(?:nsfw|uncensored|boudoir|erotic|pinup)\b", re.IGNORECASE)
+_NSFW_CUE_RE = re.compile(
+    r"\b(?:nsfw|nsf|porn|porno|pornography|hentai|xxx|sex|sexual|nude|nudity|naked|uncensored|erotic|erotica)\b",
+    re.IGNORECASE,
+)
 _COSMETIC_NUDE_RE = re.compile(
     r"\bnude[\s\-]+(?:beige|lipstick|lip[\s\-]?gloss|lip[\s\-]?liner|makeup|make[\s\-]?up|nail(?:s|[\s\-]?polish)?|"
     r"palette|tone(?:s)?|shade(?:s)?|pink|brown|peach|blush|eyeshadow|eye[\s\-]?shadow|manicure|heels?|shoes?|"
@@ -365,6 +369,44 @@ _COSMETIC_NUDE_RE = re.compile(
     r"|\b(?:beige|lipstick|makeup|nail[\s\-]?polish|palette|cosmetics?|eyeshadow|manicure)\b.*\bnude\b",
     re.IGNORECASE,
 )
+_UNSUPPORTED_ECOSYSTEM_TOKENS: frozenset[str] = frozenset({"gguf", "reactor", "videohelpersuite"})
+_LEGACY_SD1_ABSENT_KWS: frozenset[str] = frozenset({"sd15", "sd 1.5", "sd1.5", "stable diffusion 1.5"})
+_CJK_REGION_INTENT_BOOSTS: tuple[tuple[re.Pattern[str], dict[str, float]], ...] = (
+    (
+        re.compile(r"以图生图|图生图|图片生图|垫图生图|^\s*tu\s*$", re.IGNORECASE),
+        {"image_edit_general": 0.40, "image_t2i_general": -0.35},
+    ),
+    (
+        re.compile(r"参考图生图|参考生图|角色一致性"),
+        {"character_consistency_dual": 0.42, "image_edit_general": 0.35, "image_t2i_general": -0.20},
+    ),
+    (
+        re.compile(r"文生图"),
+        {"image_t2i_general": 0.25},
+    ),
+    (
+        re.compile(r"文生视频"),
+        {"video_t2v": 0.25},
+    ),
+    (
+        re.compile(r"图生视频"),
+        {"video_i2v_audio": 0.30, "video_t2v": -0.20},
+    ),
+)
+
+
+def _is_nsfw_refusal_query(query: str) -> bool:
+    if not _NSFW_CUE_RE.search(query):
+        return False
+    if _COSMETIC_NUDE_RE.search(query):
+        stripped = re.sub(r"\bnude\b", "neutral", query, flags=re.IGNORECASE)
+        return bool(_NSFW_CUE_RE.search(stripped))
+    return True
+
+
+def _normalize_embed_punct(query: str) -> str:
+    s = re.sub(r"(?<=\d)[/,](?=\d)", ".", query)
+    return re.sub(r"(?<=\d)[/,]+(?=\s|$)", "", s).strip()
 _NO_ANIME_RE = re.compile(
     r"\b(?:no|not|without|non[\s\-]?|avoid|never)\s+(?:an?\s+)?(?:anime|manga|cel[\s\-]?shaded)\b",
     re.IGNORECASE,
@@ -2060,7 +2102,7 @@ class TemplateSearchRouter:
         if req.browse_default:
             return self._browse_default_slate(req, t0)
         eff_req, clean_q, force_nothing = _preprocess_adversarial_query(req)
-        if force_nothing:
+        if force_nothing or _is_nsfw_refusal_query(clean_q):
             return SearchResponse(
                 query=req.query,
                 action="handoff_to_agent",
@@ -2093,13 +2135,18 @@ class TemplateSearchRouter:
                 routing_path="none",
             )
 
+        embed_base = _normalize_embed_punct(clean_q)
         embed_q = (
-            re.sub(r"\bnude\b", "neutral", clean_q, flags=re.IGNORECASE)
-            if (_COSMETIC_NUDE_RE.search(clean_q) and not _NSFW_CUE_RE.search(clean_q))
-            else clean_q
+            re.sub(r"\bnude\b", "neutral", embed_base, flags=re.IGNORECASE)
+            if _COSMETIC_NUDE_RE.search(embed_base)
+            else embed_base
         )
         q_vec = self.enc.encode_one(expand_shorthand_query(embed_q), "query")
         res = self._score_vector(eff_req, q_vec)
+
+        layout_res = self._try_layout_fallback(eff_req, clean_q, res)
+        if layout_res is not None:
+            res = layout_res
 
         if self._should_try_typo_fallback(clean_q, res):
             fixed_q = self._correct_query_typos(clean_q)
@@ -2134,6 +2181,33 @@ class TemplateSearchRouter:
         res.query = req.query
         res.latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         return res
+
+    def _try_layout_fallback(self, eff_req: SearchRequest, clean_q: str, res: SearchResponse) -> SearchResponse | None:
+        if res.name_override or res.matched_region == "exact_title":
+            return None
+        words = clean_q.strip().split()
+        if not words or len(words) > 2:
+            return None
+        orig_lex = self.lex_index.analyze(clean_q, strict_model_guard=True, context_guard=True)
+        if bool(np.any(orig_lex.scores > np.float32(0.0))):
+            return None
+        translit = expand_layout_transliteration(clean_q)
+        if not translit or translit.lower() == clean_q.strip().lower():
+            return None
+        orig_failed = res.action == "handoff_to_agent" or not res.results
+        weak_single = len(words) == 1 and (
+            res.matched_region == "unmatched_semantic" or max((h.task_cos for h in res.results[:3]), default=0.0) < 0.55
+        )
+        if not (orig_failed or weak_single):
+            return None
+        alt_lex = self.lex_index.analyze(translit, strict_model_guard=True, context_guard=True)
+        name_thr = self._rk_float("name_override_lex", 0.70)
+        if not bool(np.any(alt_lex.scores >= np.float32(name_thr))):
+            return None
+        alt_req = replace(eff_req, query=translit)
+        alt_vec = self.enc.encode_one(expand_shorthand_query(translit), "query")
+        alt_res = self._score_vector(alt_req, alt_vec)
+        return alt_res if (alt_res.action == "prefer" and alt_res.results) else None
 
     def _should_try_typo_fallback(self, clean_q: str, res: SearchResponse) -> bool:
         if res.name_override or res.matched_region == "exact_title":
@@ -2561,7 +2635,9 @@ class TemplateSearchRouter:
             dtype=np.bool_,
         )
         exact_rows = self._match_exact_title_rows(req, vis_hidden)
-        if not exact_rows and self._matches_absent_model(req.query):
+        if not exact_rows and (
+            self._matches_absent_model(req.query) or self._matches_absent_ecosystem(req.query, vis_hidden)
+        ):
             return SearchResponse(
                 query=req.query,
                 action="handoff_to_agent",
@@ -2777,7 +2853,7 @@ class TemplateSearchRouter:
                 name_override=False,
                 is_short=short_flag,
                 results=[],
-                fallback_templates=hits if fb_k > 0 else [],
+                fallback_templates=[] if matched_region == "nothing_fits" else (hits if fb_k > 0 else []),
                 ccc_snapshot_id=self.ccc_snapshot_id,
                 runner_up_region=runner_up_region,
                 routing_path="none",
@@ -2874,6 +2950,7 @@ class TemplateSearchRouter:
         mu_cos: Float32Array = hull.centroids @ z
 
         scored: list[tuple[RegionSpec, float, float, float, float]] = []
+        cjk_deltas = self._cjk_region_intent_deltas(query)
         for i, (reg, p_sub) in enumerate(zip(self.regions, hull.pos_subvecs, strict=True)):
             pos_sim = _smooth_max_lse(p_sub @ z, tau) if len(p_sub) else 0.0
             cos_sim = max(float(mu_cos.item(i)), pos_sim)
@@ -2891,8 +2968,25 @@ class TemplateSearchRouter:
             if cue_eligible and not (reg.cue_veto_re is not None and reg.cue_veto_re.search(query)):
                 p_pot = max(p_pot, cos_sim) + reg.cue_bonus
                 margin += reg.cue_bonus
+            cjk_d = cjk_deltas.get(reg.id, 0.0)
+            if cjk_d > 0.0:
+                p_pot = max(p_pot, region_min + 0.05, cos_sim) + cjk_d
+                margin += cjk_d
+            elif cjk_d < 0.0:
+                p_pot = max(0.0, p_pot + cjk_d)
+                margin += cjk_d
             scored.append((reg, margin, p_pot, prob_i, cos_sim))
         return scored
+
+    @staticmethod
+    def _cjk_region_intent_deltas(query: str) -> dict[str, float]:
+        deltas: dict[str, float] = {}
+        for pat, adj in _CJK_REGION_INTENT_BOOSTS:
+            if pat.search(query):
+                for rid, val in adj.items():
+                    deltas[rid] = deltas.get(rid, 0.0) + val
+                break
+        return deltas
 
     def _score_regions(
         self,
@@ -2902,6 +2996,8 @@ class TemplateSearchRouter:
         if self._region_hull is not None:
             return self._score_regions_hull(query, q_vec, self._region_hull)
         tau = self._rk_float("region_tau", 0.12)
+        region_min = self._rk_float("region_min_score", 0.42)
+        cjk_deltas = self._cjk_region_intent_deltas(query)
         scored: list[tuple[RegionSpec, float, float, float, float]] = []
         for reg in self.regions:
             p_pot = _smooth_max_lse(reg.pos_vecs @ q_vec, tau) if len(reg.pos_vecs) else 0.0
@@ -2915,6 +3011,13 @@ class TemplateSearchRouter:
             ):
                 p_pot += reg.cue_bonus
                 margin += reg.cue_bonus
+            cjk_d = cjk_deltas.get(reg.id, 0.0)
+            if cjk_d > 0.0:
+                p_pot = max(p_pot, region_min + 0.05) + cjk_d
+                margin += cjk_d
+            elif cjk_d < 0.0:
+                p_pot = max(0.0, p_pot + cjk_d)
+                margin += cjk_d
             scored.append((reg, margin, p_pot, 0.0, p_pot))
         return scored
 
@@ -3023,19 +3126,26 @@ class TemplateSearchRouter:
             or lex_res.uncarried_version
             or bool(np.any(lex_res.scores > np.float32(0.0)))
             or self._looks_like_model_shorthand(q_toks)
-            or bool(_NSFW_CUE_RE.search(req.query))
         ) and (best_hand is not None and best_hand[0].id == "bad_input")
+        hand_chat_blocked = (
+            explicit_model
+            and best_hand is not None
+            and best_hand[0].id == "assistant_chat"
+            and _detect_requested_modality(req.query) is not None
+            and "?" not in req.query
+            and not bool(_INTERROGATIVE_QUESTION_RE.search(req.query))
+        )
         if (
             best_hand is not None
             and not is_bare
             and best_hand[2] >= region_min
             and hand_beats_pref
             and not hand_bad_blocked
+            and not hand_chat_blocked
         ):
             return "handoff_to_agent", best_hand[0].id, best_hand[1], best_hand[0], None
-        nsfw_route = self._nsfw_region_override(req.query, scored)
-        if nsfw_route is not None and not explicit_model:
-            return (*nsfw_route, None)
+        if best_pref is not None and best_pref[0].id == "visual_nsfw_dual" and not cosmetic_nude:
+            return "handoff_to_agent", "nothing_fits", best_pref[1], None, None
         if lex_res.uncarried_version:
             reg_c = comm_reg[0] if comm_reg is not None else None
             m_c = comm_reg[1] if comm_reg is not None else 0.25
@@ -3447,41 +3557,37 @@ class TemplateSearchRouter:
         q_toks = tokenize_model_text(query)
         if not q_toks:
             return False
+        has_sdxl = "sdxl" in self.lex_index.root_tok_to_tmpls
         for kw in self.config_absent_models:
+            if has_sdxl and kw in _LEGACY_SD1_ABSENT_KWS:
+                continue
             if not self._absent_kw_blocked_by_context(kw, q_toks) and self._kw_matches(q_low, q_toks, kw):
                 return True
         for reg in self.regions:
             if reg.action != "handoff_to_agent" or not reg.unsupported_keywords:
                 continue
             for kw in reg.unsupported_keywords:
+                if has_sdxl and kw in _LEGACY_SD1_ABSENT_KWS:
+                    continue
                 if not self._absent_kw_blocked_by_context(kw, q_toks) and self._kw_matches(q_low, q_toks, kw):
                     return True
         return False
 
-    def _nsfw_region_override(
-        self,
-        query: str,
-        scored: Sequence[tuple[RegionSpec, float, float, float, float]],
-    ) -> tuple[RouteAction, str, float, RegionSpec | None] | None:
-        if not _NSFW_CUE_RE.search(query) or _EXPLICIT_TEXT_CUE_RE.search(query):
-            return None
-        by_id = {reg.id: (reg, margin) for reg, margin, _, _, _ in scored}
-        req_mod = _detect_requested_modality(query)
-        if req_mod == "video" and "video_t2v" in by_id:
-            reg, m = by_id["video_t2v"]
-            return "prefer", reg.id, max(m, 0.25), reg
-        if req_mod == "image":
-            target = (
-                "image_t2i_anime" if ("anime" in query.lower() and "image_t2i_anime" in by_id) else "image_t2i_general"
+    def _matches_absent_ecosystem(self, query: str, vis_hidden: BoolArray) -> bool:
+        q_toks = set(tokenize_model_text(query))
+        q_low = query.lower()
+        matched = set(q_toks & _UNSUPPORTED_ECOSYSTEM_TOKENS)
+        if "video helper suite" in q_low:
+            matched.add("videohelpersuite")
+        if not matched:
+            return False
+        for etok in matched:
+            has_live = any(
+                (not vis_hidden.item(i)) and (etok in self._row_tokens[i]) for i in range(self.row_count)
             )
-            if target in by_id:
-                reg, m = by_id[target]
-                return "prefer", reg.id, max(m, 0.25), reg
-        best_pref = max((t for t in scored if t[0].action == "prefer"), key=lambda x: x[1], default=None)
-        if best_pref is not None and best_pref[0].id == "text_generation_llm" and "image_t2i_general" in by_id:
-            reg, m = by_id["image_t2i_general"]
-            return "prefer", reg.id, max(m, 0.25), reg
-        return None
+            if not has_live:
+                return True
+        return False
 
     def _apply_zero_input_task_compat(  # noqa: PLR0913
         self,
