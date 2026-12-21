@@ -44,6 +44,7 @@ export type ModelCheck = {
   pass: 'catalog' | 'fingerprint' | 'web'
   name: string
   result: 'verified' | 'different' | 'unknown'
+  settled: boolean
 }
 
 interface ModelJobs {
@@ -109,7 +110,8 @@ async function unmatched<T extends HashedFile>(
   match: (batch: T[]) => Promise<Match[]>,
   matches: VerifiedMatch[],
   signal: AbortSignal,
-  onCheck?: ModelJobs['onCheck']
+  onCheck?: ModelJobs['onCheck'],
+  laterCheck: (file: T) => boolean = () => false
 ): Promise<T[]> {
   const remaining: T[] = []
   for (let start = 0; start < files.length; start += batchSize) {
@@ -129,10 +131,12 @@ async function unmatched<T extends HashedFile>(
       signal.throwIfAborted()
       const verified = matched.has(file)
       if (!verified) remaining.push(file)
+      const settled = verified || !laterCheck(file)
       await onCheck?.({
         pass: 'fingerprint',
         name: file.folder + '/' + file.name,
-        result: verified ? 'verified' : 'unknown'
+        result: verified ? 'verified' : 'unknown',
+        settled
       })
     }
   }
@@ -187,7 +191,8 @@ async function unresolvedByName(
       await jobs.onCheck?.({
         pass: 'catalog',
         name: file.folder + '/' + file.name,
-        result: verified ? 'verified' : candidate ? 'different' : 'unknown'
+        result: verified ? 'verified' : candidate ? 'different' : 'unknown',
+        settled: Boolean(verified)
       })
     }
   }
@@ -361,6 +366,8 @@ export async function deployModels(
   if (destinations.size !== files.length)
     throw new Error('Two models would use the same destination.')
   const matches: VerifiedMatch[] = []
+  const available = () => jobs.searchAvailable?.() === true
+  const awaitingSearch = new Set<HashedFile>()
   const hashed = await unresolvedByName(files, jobs, matches, signal)
   const hashMisses = await unmatched(
     hashed,
@@ -368,26 +375,36 @@ export async function deployModels(
     (batch) => jobs.matchHashes(batch.map(lookupFile)),
     matches,
     signal,
-    jobs.onCheck
+    jobs.onCheck,
+    (file) => {
+      const searchable =
+        available() && !jobs.skipSearch?.aborted && searchableFilename(basename(file))
+      if (searchable) awaitingSearch.add(file)
+      return searchable
+    }
   )
   signal.throwIfAborted()
-  const available = () => jobs.searchAvailable?.() === true
-  async function reportSearch(targets: HashedFile[], names: string[], state: SearchState) {
-    if (state !== 'finished' || !jobs.onCheck) return
+  async function settle(targets: HashedFile[], pass: ModelCheck['pass']) {
     const found = new Set(matches.map((match) => match.id))
     for (const file of targets) {
       signal.throwIfAborted()
-      if (names.includes(basename(file)))
-        await jobs.onCheck({
-          pass: 'web',
-          name: file.folder + '/' + file.name,
-          result: found.has(file.id) ? 'verified' : 'unknown'
-        })
+      if (!awaitingSearch.delete(file)) continue
+      await jobs.onCheck?.({
+        pass,
+        name: file.folder + '/' + file.name,
+        result: found.has(file.id) ? 'verified' : 'unknown',
+        settled: true
+      })
     }
   }
   const names = available() && !jobs.skipSearch?.aborted ? searchNames(hashMisses) : []
+  await settle(
+    hashMisses.filter((file) => !names.includes(basename(file))),
+    'fingerprint'
+  )
+  for (const file of hashMisses) if (names.includes(basename(file))) awaitingSearch.add(file)
   const online = await runSearch(hashMisses, names, jobs, matches, signal, jobs.skipSearch)
-  await reportSearch(hashMisses, names, online.state)
+  await settle(hashMisses, 'web')
   const unresolved = online.files
   signal.throwIfAborted()
   if (!unresolved.length) {

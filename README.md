@@ -350,7 +350,7 @@ pnpm exec electron-vite build --mode staging-preview
 pnpm exec electron .
 ```
 
-Omitting `COMFY_DESKTOP_STAGING_SHARE_BUCKET` leaves sharing off. Saving a workspace draft does not publish a release or start a worker.
+Omitting `COMFY_DESKTOP_STAGING_SHARE_BUCKET` leaves sharing off. Panels that only request a draft still stop there. In a panel with publishing support, choose Windows to publish an installable release. Choosing Cloud also creates a deployment on the selected GPU after the requested targets build successfully. Check Builds before retrying an interrupted job.
 
 ## Data &amp; Troubleshooting
 
