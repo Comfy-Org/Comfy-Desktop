@@ -126,8 +126,9 @@
   },
   "quitWhileInstalling": {
     "title": "安装尚未完成，要退出吗？",
-    "messageOne": "{name} 仍在安装。如果现在退出，安装将停止。下次打开 Comfy 时可以重试。",
-    "messageMany": "仍有构建正在安装。如果现在退出，这些安装将停止。下次打开 Comfy 时可以重试。",
+    "messageOne": "{name} 仍在安装。如果退出，安装将停止，下次可以重新开始。",
+    "messageMany": "仍有构建正在安装。如果退出，这些安装将停止，下次可以重新开始。",
+    "alsoStopsComfy": "这也会停止正在运行的 ComfyUI 构建。",
     "keep": "继续安装",
     "quit": "退出"
   },

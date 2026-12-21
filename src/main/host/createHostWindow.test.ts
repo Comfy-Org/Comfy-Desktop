@@ -453,7 +453,8 @@ describe('confirmHostWindowClose', () => {
 
   function closeEffects(
     answer: CloseWindowChoice = 'close',
-    stopsInstalls = true
+    stopsInstalls = true,
+    installing = false
   ): {
     askedAboutInstalls: unknown[]
     asked: { quitsDesktop: boolean; stopsLocalComfy: boolean }[]
@@ -465,6 +466,7 @@ describe('confirmHostWindowClose', () => {
     const askedAboutInstalls: unknown[] = []
     const fx = {
       preClearedClose: new WeakSet<Electron.BrowserWindow>(),
+      quitNeedsInstallAnswer: () => installing,
       confirmQuitStopsInstalls: async (askIn?: ComfyWindowEntry) => {
         askedAboutInstalls.push(askIn)
         return stopsInstalls
@@ -546,6 +548,32 @@ describe('confirmHostWindowClose', () => {
 
       expect(await closing).toBe(stopsInstalls)
       expect(askedAboutInstalls).toEqual([only.entry])
+    }
+  )
+
+  it.each([true, false])(
+    'asks only the install question when a ComfyUI also runs, and stops it only after Quit: %s',
+    async (quits) => {
+      mocks.appsBuildRunning = true
+      const only = openDashboard()
+      const { asked, askedAboutInstalls, fx, consults } = closeEffects('close', quits, true)
+      const answerInstalls = fx.confirmQuitStopsInstalls
+      fx.confirmQuitStopsInstalls = async (askIn) => {
+        expect(mocks.stopAppsBuilds).not.toHaveBeenCalled()
+        return answerInstalls(askIn)
+      }
+
+      const closing = confirmHostWindowClose(
+        only.win as unknown as Electron.BrowserWindow,
+        only.entry.windowKey,
+        fx
+      )
+      consults[0]?.('defer')
+
+      expect(await closing).toBe(quits)
+      expect(asked).toEqual([])
+      expect(askedAboutInstalls).toEqual([only.entry])
+      expect(mocks.stopAppsBuilds).toHaveBeenCalledTimes(quits ? 1 : 0)
     }
   )
 

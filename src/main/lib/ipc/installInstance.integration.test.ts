@@ -283,7 +283,7 @@ vi.mock('child_process', async (importOriginal) => {
 })
 
 import { registerInstallationHandlers } from './registerInstallationHandlers'
-import { _operationAborts } from './shared'
+import { _operationAborts, cancelAll } from './shared'
 import { download } from '../download'
 import { restoreSnapshotIntoInstallation } from '../standaloneMigration'
 import * as installations from '../../installations'
@@ -671,7 +671,7 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
         vi.mocked(download).mockImplementationOnce(async () => {
           fs.writeFileSync(firstAttempt(), 'half done\n')
           setQuitReason(reason)
-          _operationAborts.get(installId)!.abort()
+          cancelAll()
           throw new Error('The download was cancelled')
         })
         try {
@@ -703,6 +703,30 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
       await install(picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }))
       expect(h.records.has(installId)).toBe(false)
       expect(fs.existsSync(installPath)).toBe(false)
+    })
+
+    it('does not bring back an install the person cancelled just before quitting', async () => {
+      let whileCancelling: unknown
+      vi.mocked(download).mockImplementationOnce(async () => {
+        _operationAborts.get(installId)!.abort()
+        setQuitReason('user-quit')
+        cancelAll()
+        await vi.waitFor(() => expect(record().status).not.toBe('installing'))
+        whileCancelling = record().status
+        throw new Error('The download was cancelled')
+      })
+      try {
+        await install(picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }))
+      } finally {
+        clearQuitReason()
+      }
+
+      expect(whileCancelling, 'what the next launch finds if Desktop closes now').toBe(
+        'partial-delete'
+      )
+      expect(h.records.has(installId)).toBe(false)
+      expect(fs.existsSync(installPath)).toBe(false)
+      expect(readInstallFailure(installId)).toBeNull()
     })
 
     it('counts a retry as a new install even when the first attempt saved its version', async () => {

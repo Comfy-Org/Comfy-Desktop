@@ -126,8 +126,9 @@
   },
   "quitWhileInstalling": {
     "title": "Quit while installing?",
-    "messageOne": "{name} is still installing. If you quit now, the install stops. You can try again the next time you open Comfy.",
-    "messageMany": "Some builds are still installing. If you quit now, those installs stop. You can try again the next time you open Comfy.",
+    "messageOne": "{name} is still installing. If you quit, the install stops and you can start it over next time.",
+    "messageMany": "Some builds are still installing. If you quit, the installs stop and you can start them over next time.",
+    "alsoStopsComfy": "This also stops the running ComfyUI build.",
     "keep": "Keep installing",
     "quit": "Quit"
   },

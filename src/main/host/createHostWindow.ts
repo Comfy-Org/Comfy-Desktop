@@ -140,7 +140,7 @@ export function shouldShowInstallCloseConfirm(
   )
 }
 
-function localComfyRunningOrStarting(): boolean {
+export function localComfyRunningOrStarting(): boolean {
   return (
     [..._runningSessions.values()].some((session) => !session.url) ||
     _hasActiveLocalLaunch() ||
@@ -199,6 +199,7 @@ export interface HostWindowFactories {
     theme: { bg: string; text: string }
   ) => Promise<CloseWindowChoice>
   detachInstallImpl: (entry: ComfyWindowEntry) => void
+  quitNeedsInstallAnswer: () => boolean
   confirmQuitStopsInstalls: (askIn?: ComfyWindowEntry) => Promise<boolean>
   preClearedClose: WeakSet<BrowserWindow>
   computeInstallUpdateAvailable: (
@@ -374,6 +375,7 @@ export async function confirmHostWindowClose(
     HostWindowFactories,
     | 'consultPanelRendererClose'
     | 'confirmCloseInstanceWindow'
+    | 'quitNeedsInstallAnswer'
     | 'confirmQuitStopsInstalls'
     | 'preClearedClose'
   >
@@ -403,12 +405,15 @@ export async function confirmHostWindowClose(
     ) &&
     entryForClose
   ) {
-    const closeChoice = await fx.confirmCloseInstanceWindow(
-      comfyWindow,
-      quitsDesktop,
-      stopsLocalComfy,
-      entryForClose.lastTheme
-    )
+    const installQuestionCoversClose = quitsDesktop && fx.quitNeedsInstallAnswer()
+    const closeChoice = installQuestionCoversClose
+      ? 'close'
+      : await fx.confirmCloseInstanceWindow(
+          comfyWindow,
+          quitsDesktop,
+          stopsLocalComfy,
+          entryForClose.lastTheme
+        )
     if (shouldBailAfterCloseChoice(closeChoice, fx.preClearedClose.has(comfyWindow))) {
       return false
     }

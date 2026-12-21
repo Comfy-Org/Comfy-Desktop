@@ -158,6 +158,40 @@ describe('system modal when its page cannot show the dialog', () => {
     expect(view.showTimer).toBeNull()
   })
 
+  it.each([
+    { cancelLabel: 'Keep installing', buttons: ['Keep installing', 'Quit'], cancelId: 0 },
+    { cancelLabel: 'Cancel', buttons: ['Keep installing', 'Quit', 'Cancel'], cancelId: 2 }
+  ])(
+    'offers $buttons natively when cancel is called $cancelLabel',
+    async ({ cancelLabel, buttons, cancelId }) => {
+      showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
+      const parent = makeParent()
+      const callback = vi.fn()
+      const answer = openSystemModalAsync({
+        parent,
+        spec: {
+          title: 'Quit while installing?',
+          message: '',
+          confirmLabel: 'Keep installing',
+          secondaryLabel: 'Quit',
+          cancelLabel,
+          theme: { bg: '#000000', text: '#ffffff' }
+        },
+        callback
+      })
+      const view = latestView()
+      sendFromModalPage(view, 'comfy-systemmodal:ready')
+      sendFromModalPage(view, 'comfy-systemmodal:render-failed')
+
+      await answer
+      expect(showMessageBox).toHaveBeenCalledWith(
+        parent,
+        expect.objectContaining({ buttons, defaultId: 0, cancelId })
+      )
+      expect(callback).toHaveBeenCalledWith('secondary')
+    }
+  )
+
   it('keeps the window open when Cancel is chosen in the native dialog', async () => {
     showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
     const answer = askToCloseWindow(makeParent())

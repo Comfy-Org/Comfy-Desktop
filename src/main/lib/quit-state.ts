@@ -22,6 +22,16 @@ export function isUpdateInstallQuit(): boolean {
   return quitReason === 'update-install'
 }
 
+const stoppedByQuit = new WeakSet<AbortSignal>()
+
+export function noteStoppedByQuit(signal: AbortSignal): void {
+  if (!signal.aborted) stoppedByQuit.add(signal)
+}
+
+export function wasStoppedByQuit(signal: AbortSignal): boolean {
+  return stoppedByQuit.has(signal)
+}
+
 let sessionEnding = false
 
 export function setSessionEnding(): void {

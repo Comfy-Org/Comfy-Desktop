@@ -1,10 +1,12 @@
 import { BrowserWindow, dialog } from 'electron'
 import { restoreParentWindow } from '../auth/firebaseBridge/restoreParentWindow'
+import type { ModalDetailGroup } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import * as installations from '../installations'
 import * as i18n from '../lib/i18n'
 import { runningInstallIds } from '../lib/ipc/installationVisibility'
 import { isOsShuttingDown } from '../lib/quit-state'
 import { openSystemModalAsync } from '../popups/systemModal'
+import { localComfyRunningOrStarting } from './createHostWindow'
 import {
   findEntryByHostWindow,
   findPreferredHostByVisibility,
@@ -38,11 +40,11 @@ async function messageAbout(installIds: string[]): Promise<string> {
     : i18n.t('quitWhileInstalling.messageMany')
 }
 
-async function askWithoutAWindow(message: string): Promise<boolean> {
+async function askWithoutAWindow(message: string, note: string | undefined): Promise<boolean> {
   const { response } = await dialog.showMessageBox({
     type: 'question',
     message: i18n.t('quitWhileInstalling.title'),
-    detail: message,
+    detail: [message, note].filter(Boolean).join('\n\n'),
     buttons: [i18n.t('quitWhileInstalling.keep'), i18n.t('quitWhileInstalling.quit')],
     defaultId: 0,
     cancelId: 0,
@@ -53,12 +55,18 @@ async function askWithoutAWindow(message: string): Promise<boolean> {
   return false
 }
 
-async function ask(host: ComfyWindowEntry | null): Promise<boolean> {
+async function ask(
+  host: ComfyWindowEntry | null,
+  details: ModalDetailGroup[] | undefined
+): Promise<boolean> {
   const installIds = runningInstallIds()
   const message = await messageAbout(installIds)
+  const note = localComfyRunningOrStarting()
+    ? i18n.t('quitWhileInstalling.alsoStopsComfy')
+    : undefined
   let quits = false
   if (!host || host.window.isDestroyed()) {
-    quits = await askWithoutAWindow(message)
+    quits = await askWithoutAWindow(message, note)
   } else {
     restoreParentWindow(host.window)
     await openSystemModalAsync({
@@ -66,10 +74,12 @@ async function ask(host: ComfyWindowEntry | null): Promise<boolean> {
       spec: {
         title: i18n.t('quitWhileInstalling.title'),
         message,
+        details,
+        note,
         confirmLabel: i18n.t('quitWhileInstalling.keep'),
         confirmStyle: 'primary',
         secondaryLabel: i18n.t('quitWhileInstalling.quit'),
-        cancelLabel: i18n.t('common.cancel'),
+        cancelLabel: i18n.t('quitWhileInstalling.keep'),
         theme: host.lastTheme
       },
       callback: (action) => {
@@ -81,14 +91,17 @@ async function ask(host: ComfyWindowEntry | null): Promise<boolean> {
   return quits
 }
 
-export function confirmQuitStopsInstalls(askIn?: ComfyWindowEntry): Promise<boolean> {
+export function confirmQuitStopsInstalls(
+  askIn?: ComfyWindowEntry,
+  details?: ModalDetailGroup[]
+): Promise<boolean> {
   if (openQuestion) {
     restoreParentWindow(openQuestion.host?.window)
     return openQuestion.answer
   }
   if (!quitNeedsInstallAnswer()) return Promise.resolve(true)
   const host = askIn ?? hostToAskIn()
-  const answer = ask(host).finally(() => {
+  const answer = ask(host, details).finally(() => {
     openQuestion = null
   })
   openQuestion = { answer, host }

@@ -1174,6 +1174,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     setHostWindowFactories({
       consultPanelRendererClose,
       confirmCloseInstanceWindow,
+      quitNeedsInstallAnswer,
       confirmQuitStopsInstalls,
       detachInstallImpl: _detachInstallImpl,
       preClearedClose,

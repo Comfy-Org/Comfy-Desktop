@@ -7,7 +7,8 @@ const h = vi.hoisted(() => ({
   modals: [] as unknown[],
   showMessageBox: vi.fn(),
   openHome: vi.fn(),
-  restore: vi.fn()
+  restore: vi.fn(),
+  comfyRuns: false
 }))
 
 vi.mock('electron', () => ({
@@ -21,6 +22,7 @@ vi.mock('../installations', () => ({
 vi.mock('../lib/i18n', () => ({
   t: (key: string, params?: Record<string, string>) => [key, params?.name].filter(Boolean).join(' ')
 }))
+vi.mock('./createHostWindow', () => ({ localComfyRunningOrStarting: () => h.comfyRuns }))
 vi.mock('./registry', () => ({
   findEntryByHostWindow: () => null,
   findPreferredHostByVisibility: () => h.host,
@@ -40,7 +42,11 @@ vi.mock('../popups/systemModal', () => ({
 }))
 
 import { confirmQuitStopsInstalls, quitNeedsInstallAnswer } from './installQuitPrompt'
-import { markInstallRunning, markInstallSettled } from '../lib/ipc/installationVisibility'
+import {
+  markInstallCancelled,
+  markInstallRunning,
+  markInstallSettled
+} from '../lib/ipc/installationVisibility'
 import { noteOsShutdownRequested } from '../lib/quit-state'
 
 interface Modal {
@@ -70,6 +76,7 @@ async function openModal(): Promise<Modal> {
 
 beforeEach(() => {
   h.host = host
+  h.comfyRuns = false
   h.modals = []
   h.showMessageBox.mockReset()
   h.openHome.mockReset()
@@ -97,10 +104,34 @@ describe('confirmQuitStopsInstalls', () => {
     expect(modal.spec).toMatchObject({
       message: `quitWhileInstalling.messageOne Build ${id}`,
       confirmLabel: 'quitWhileInstalling.keep',
+      cancelLabel: 'quitWhileInstalling.keep',
       secondaryLabel: 'quitWhileInstalling.quit'
     })
     modal.answer('secondary')
     expect(await answer).toBe(true)
+  })
+
+  it('says that quitting also stops ComfyUI only when one runs, and lists what it was given', async () => {
+    startInstall()
+    const details = [{ label: 'Open builds', items: ['Studio'] }]
+    const first = confirmQuitStopsInstalls()
+    const quiet = await openModal()
+    expect(quiet.spec.note).toBeUndefined()
+    quiet.answer('confirm')
+    await first
+
+    h.modals = []
+    h.comfyRuns = true
+    void confirmQuitStopsInstalls(undefined, details)
+    const modal = await openModal()
+    expect(modal.spec).toMatchObject({ note: 'quitWhileInstalling.alsoStopsComfy', details })
+    modal.answer('confirm')
+  })
+
+  it('does not ask about an install the person already cancelled', () => {
+    const id = startInstall()
+    markInstallCancelled(id)
+    expect(quitNeedsInstallAnswer()).toBe(false)
   })
 
   it('does not name one build when several are installing', async () => {
