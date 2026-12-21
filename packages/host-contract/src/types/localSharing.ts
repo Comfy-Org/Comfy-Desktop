@@ -25,8 +25,7 @@ export interface LocalPublicationOptions {
     gpuClass: string
     label: string
     vramGb: number
-    pricePerHourUsd: number
-    regions: string[]
+    hourlyUsdByRegion: Record<string, number>
   }[]
   storagePricePerGbMonth?: number
 }

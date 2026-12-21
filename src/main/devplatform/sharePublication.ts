@@ -9,7 +9,10 @@ import type { DeploymentDetail } from '../comfydeploy/client'
 type Token = (signal: AbortSignal) => Promise<string>
 type Gpu = LocalPublicationOptions['gpus'][number]
 type Catalog = {
-  regions: { region: string; gpus: (Omit<Gpu, 'regions'> & { status?: string })[] }[]
+  regions: {
+    region: string
+    gpus: (Omit<Gpu, 'hourlyUsdByRegion'> & { pricePerHourUsd: number; status?: string })[]
+  }[]
   storage?: { storageType: string; pricePerGbMonthUsd: number }[]
 }
 type Release = {
@@ -81,10 +84,9 @@ export function publicationOptions(catalog: Catalog): LocalPublicationOptions {
         gpuClass,
         label,
         vramGb,
-        pricePerHourUsd,
-        regions: [] as string[]
+        hourlyUsdByRegion: {} as Record<string, number>
       }
-      card.regions.push(region)
+      card.hourlyUsdByRegion[region] = pricePerHourUsd
       cards.set(gpuClass, card)
     }
   }
@@ -106,7 +108,12 @@ export function validPublication(
   if (c === undefined) return plan.windows
   return (
     !!c &&
-    options.gpus.some((g) => g.gpuClass === c.gpuClass && g.regions.includes(c.region)) &&
+    options.gpus.some(
+      (g) =>
+        g.gpuClass === c.gpuClass &&
+        typeof c.region === 'string' &&
+        Object.hasOwn(g.hourlyUsdByRegion, c.region)
+    ) &&
     Number.isInteger(c.min) &&
     Number.isInteger(c.max) &&
     c.min >= 0 &&

@@ -71,10 +71,10 @@ it('offers a GPU only in the regions where the catalog has capacity for it', () 
     regions: [
       { region: 'anywhere', gpus: [{ ...gpu, status: 'at_capacity' }] },
       { region: 'north-america', gpus: [gpu] },
-      { region: 'US-NE-1', gpus: [gpu] }
+      { region: 'US-NE-1', gpus: [{ ...gpu, pricePerHourUsd: 5 }] }
     ]
   })
-  expect(options.gpus).toEqual([{ ...gpu, regions: ['north-america', 'US-NE-1'] }])
+  expect(options.gpus[0].hourlyUsdByRegion).toEqual({ 'north-america': 4, 'US-NE-1': 5 })
   const cloud = { ...plan.cloud!, region: 'US-NE-1' }
   expect(validPublication({ ...plan, cloud }, options)).toBe(true)
   expect(validPublication(plan, options)).toBe(false)
