@@ -65,6 +65,56 @@ function blockFor(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
 }
 
+interface TimedLookup {
+  budget: number
+  startedAt: number
+  endedAt: number
+}
+
+function timedLookups(blockFirstFor: number): {
+  lookups: TimedLookup[]
+  readStartTime: (pid: number, timeoutMs: number) => string
+} {
+  const lookups: TimedLookup[] = []
+  return {
+    lookups,
+    readStartTime: (_pid, timeoutMs) => {
+      const startedAt = Date.now()
+      if (lookups.length === 0) blockFor(blockFirstFor)
+      lookups.push({ budget: timeoutMs, startedAt, endedAt: Date.now() })
+      return 'the start time recorded at launch'
+    }
+  }
+}
+
+function expectLateLookupsUseRemainingRecovery(
+  lookups: TimedLookup[],
+  calledAt: number,
+  shutdownMs: number
+): void {
+  const stopByEarliest = calledAt + shutdownMs
+  const stopByLatest = lookups[0]!.startedAt + shutdownMs
+  const budgetAt = (stopBy: number, now: number): number =>
+    startTimeQueryMs(process.platform, stopBy, stopBy + LATE_RECOVERY_MS, now)
+  lookups.slice(1).forEach((lookup, index) => {
+    const notBefore = lookups[index]!.endedAt
+    expect(notBefore, 'the late lookup starts after the shutdown deadline').toBeGreaterThan(
+      stopByLatest
+    )
+    expect(
+      lookup.budget,
+      'the late identity check gets no more than the recovery time left'
+    ).toBeLessThanOrEqual(budgetAt(stopByLatest, notBefore))
+    expect(
+      lookup.budget,
+      'the late identity check gets all of the recovery time left, up to its floor'
+    ).toBeGreaterThanOrEqual(budgetAt(stopByEarliest, lookup.startedAt))
+    expect(lookup.budget, 'the late identity check stays inside recovery').toBeLessThanOrEqual(
+      stopByLatest + LATE_RECOVERY_MS - notBefore
+    )
+  })
+}
+
 async function withoutProcessTools<T>(run: () => Promise<T>): Promise<T> {
   const path = process.env['PATH']
   process.env['PATH'] = ''
@@ -268,7 +318,7 @@ describe('app shutdown', () => {
 
   it('still checks the app and kills it when the deadline ran out before the forced kill', async () => {
     const { launcher, appPid } = await launchShellAndApp()
-    const lookupBudgets: number[] = []
+    const { lookups, readStartTime } = timedLookups(PAST_SHORT_SHUTDOWN_MS)
     const killBudgets: number[] = []
     const { shutdown } = createShutdown(
       {
@@ -282,11 +332,7 @@ describe('app shutdown', () => {
         gracefulCloseMs: 50,
         forcedExitMs: 200,
         log: () => {},
-        readStartTime: (_pid, timeoutMs) => {
-          lookupBudgets.push(timeoutMs)
-          if (lookupBudgets.length === 1) blockFor(PAST_SHORT_SHUTDOWN_MS)
-          return 'the start time recorded at launch'
-        },
+        readStartTime,
         forceKill: (pids, timeoutMs) => {
           killBudgets.push(timeoutMs)
           killProcessTrees(pids, timeoutMs)
@@ -294,16 +340,15 @@ describe('app shutdown', () => {
       }
     )
 
+    const calledAt = Date.now()
     await shutdown()
 
-    expect(lookupBudgets).toHaveLength(2)
+    expect(lookups).toHaveLength(2)
     expect(
-      lookupBudgets[1]!,
+      lookups[1]!.budget,
       'the late identity check keeps a usable budget'
     ).toBeGreaterThanOrEqual(MIN_PROCESS_QUERY_MS)
-    expect(lookupBudgets[1]!, 'the late identity check stays inside recovery').toBeLessThanOrEqual(
-      LATE_RECOVERY_MS
-    )
+    expectLateLookupsUseRemainingRecovery(lookups, calledAt, SHORT_SHUTDOWN_MS)
     expect(
       killBudgets[0]!,
       'the late kill gets no budget, so it signals at once'
@@ -514,7 +559,7 @@ describe('app shutdown', () => {
     const gracefulCloseMs = 50
     const forcedExitMs = 200
     const shutdownMs = gracefulCloseMs + EXIT_SETTLE_MS + forcedExitMs
-    const lookupBudgets: number[] = []
+    const { lookups, readStartTime } = timedLookups(PAST_SHORT_SHUTDOWN_MS)
     const startedAt = Date.now()
     await createShutdown(
       {
@@ -528,16 +573,12 @@ describe('app shutdown', () => {
         gracefulCloseMs,
         forcedExitMs,
         log: () => {},
-        readStartTime: (_pid, timeoutMs) => {
-          lookupBudgets.push(timeoutMs)
-          if (lookupBudgets.length === 1) blockFor(PAST_SHORT_SHUTDOWN_MS)
-          return 'the start time recorded at launch'
-        }
+        readStartTime
       }
     ).shutdown()
 
-    expect(lookupBudgets.length).toBeGreaterThan(1)
-    expect(lookupBudgets.slice(1).every((budget) => budget <= LATE_RECOVERY_MS)).toBe(true)
+    expect(lookups.length).toBeGreaterThan(1)
+    expectLateLookupsUseRemainingRecovery(lookups, startedAt, shutdownMs)
     expect(Date.now() - startedAt, 'late recovery stays inside its bound').toBeLessThan(
       shutdownMs + LATE_RECOVERY_MS + 500
     )
