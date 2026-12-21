@@ -1,15 +1,29 @@
 name: Packaged app
 
 on:
-  pull_request:
+  workflow_call:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/packaged-app.yml
+      - e2e/packaged-app.test.ts
+      - electron-builder.yml
+      - resources/**
+      - scripts/after-install.sh
+      - scripts/after-remove.sh
+      - scripts/afterPack.mjs
+      - scripts/fetch-bootstrap-python.mjs
+      - scripts/installer.nsh
+      - scripts/packaged-app.mjs
+      - scripts/smoke-linux-appimage.sh
+      - scripts/uninstallFeedback.ps1
 
 permissions:
   contents: read
 
 concurrency:
-  group: packaged-app-${{ github.ref }}
-  cancel-in-progress: true
+  group: packaged-app-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   packaged-app:

@@ -251,9 +251,10 @@ The videos land in `test-results/videos/` at 1280x800. Playwright writes one `.w
 ### Test the installed app
 
 The [packaged app workflow](.github/workflows/packaged-app.yml) builds the macOS DMG, the Windows
-installer and the Linux .deb on every pull request. It installs each one, runs the tests tagged
-`@packaged` against the installed app, then uninstalls it. Linux skips the test that installs ComfyUI,
-because there is no CPU build of ComfyUI for Linux yet.
+installer and the Linux .deb, installs each one, runs the tests tagged `@packaged` against the
+installed app, then uninstalls it. It runs nightly, and on pull requests that change packaging files.
+The test that installs ComfyUI runs on macOS and Windows only, because there is no CPU build of
+ComfyUI for Linux.
 
 To run the same tests yourself, use a disposable VM with this repository's dependencies installed.
 The script replaces any copy of Comfy Desktop already on the machine, so it only runs when `CI` is set.
