@@ -109,7 +109,7 @@ export const PARTS: readonly InspectPart[] = [
     id: 'template-card',
     label: 'Template card',
     target: '.mar-rt, [data-home-section] .mar-strip-slide:not(.mar-strip-add)',
-    design: ['graphHover', 'tplDetails'],
+    design: ['cardBadge', 'graphHover', 'tplDetails'],
     state: ['downloadScenario', 'wfCase', 'connection'],
     cases: [EVERY_CANT_RUN, ...TEMPLATE_EDGES]
   },

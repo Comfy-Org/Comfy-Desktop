@@ -26,6 +26,7 @@ import { defaultHomeSections, homeSections, normalizeHomeSections } from './home
 import { HOME_USERS, homeUser } from './home/homeUser'
 import { HOME_WF_ROWS, homeWfRow } from './home/homeWfRow'
 import { HOME_LAYOUTS, homeLayout } from './home/homeLayout'
+import { CARD_BADGE_SIZES, cardBadge } from './cardBadge'
 import { CCC_VIEW, ccc, openCcc } from './ccc/ccc'
 import { TPL_DETAILS, tplDetails } from './templateModal/tplDetails'
 import { TPL_FEEDS, tplFeed } from './templateModal/tplFeed'
@@ -194,6 +195,7 @@ const PARTS: Part[] = [
   one('homeUser', homeUser, 'new', HOME_USERS),
   one('homeWfRow', homeWfRow, 'one', HOME_WF_ROWS),
   one('homeLayout', homeLayout, 'current', HOME_LAYOUTS),
+  one('cardBadge', cardBadge, 'off', CARD_BADGE_SIZES),
   one('tplDetails', tplDetails, 'checklist', TPL_DETAILS),
   one('tplFeed', tplFeed, 'off', TPL_FEEDS),
   one('wfDetails', tplM3Look, 'new', TPL_M3_LOOKS),

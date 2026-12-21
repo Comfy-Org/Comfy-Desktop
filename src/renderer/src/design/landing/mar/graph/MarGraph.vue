@@ -2141,7 +2141,7 @@ function addFromPanel(kind: NodeKind): void {
           <span
             v-if="issuesTotal && !issuesOpen"
             class="mg-panel-dot"
-            :class="issues.errors.length && 'is-error'"
+            :class="issues.errors.length > 0 && 'is-error'"
             aria-hidden="true"
           />
         </button>

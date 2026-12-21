@@ -60,6 +60,7 @@ const requestThumbs = computed(() => tiles.slice(0, 3).map((t) => t.thumb))
           :download="t.download"
           :premium="t.premium"
           :meta="t.meta"
+          :place="tiles.indexOf(t)"
           :big="row.big"
           :wide
           role="button"
@@ -73,7 +74,7 @@ const requestThumbs = computed(() => tiles.slice(0, 3).map((t) => t.thumb))
     </div>
     <div v-else class="mar-ex-rhythm-row is-grid" :style="{ '--cols': cols }">
       <AppRhythmTile
-        v-for="t in tiles"
+        v-for="(t, i) in tiles"
         :key="t.id"
         :name="t.name"
         :blurb="t.blurb"
@@ -83,6 +84,7 @@ const requestThumbs = computed(() => tiles.slice(0, 3).map((t) => t.thumb))
         :download="t.download"
         :premium="t.premium"
         :meta="t.meta"
+        :place="i"
         :wide
         role="button"
         tabindex="0"

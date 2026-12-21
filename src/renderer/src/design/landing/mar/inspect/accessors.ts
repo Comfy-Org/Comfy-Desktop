@@ -41,6 +41,7 @@ import { exploreRows } from '../home/exploreRows'
 import { homeUser } from '../home/homeUser'
 import { homeWfRow } from '../home/homeWfRow'
 import { homeLayout } from '../home/homeLayout'
+import { cardBadge } from '../cardBadge'
 import { newTabOpens } from '../create/newTabOpens'
 import { TPL_DETAILS, tplDetails } from '../templateModal/tplDetails'
 import { tplFeed } from '../templateModal/tplFeed'
@@ -127,6 +128,7 @@ export const ACCESSORS: Record<string, Accessor> = {
   homeUser: store(homeUser),
   homeWfRow: store(homeWfRow),
   homeLayout: store(homeLayout),
+  cardBadge: store(cardBadge),
   newTabOpens: store(newTabOpens),
   recentsCover: store(recentsCover),
   homeTour: store(homeTour),

@@ -21,7 +21,7 @@ export function useCatalogPagesForExplore(): void {
     [() => proto.page, () => can.value.catalogPages],
     ([page, split]) => {
       if (!split || page !== 'explore') return
-      proto.page = catalogPage(exploreStart.value ?? 'templates')
+      proto.page = catalogPage(exploreStart.value === 'apps' ? 'apps' : 'templates')
     },
     { immediate: true }
   )

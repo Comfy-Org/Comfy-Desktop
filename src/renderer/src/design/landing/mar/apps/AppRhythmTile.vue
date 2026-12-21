@@ -2,6 +2,8 @@
 import { onBeforeUnmount, ref } from 'vue'
 import { ArrowUpRight, Workflow } from 'lucide-vue-next'
 import PremiumCrown from '../PremiumCrown.vue'
+import CardBadges from '../CardBadges.vue'
+import { cardBadge } from '../cardBadge'
 
 /**
  * One app in the Apps gallery's Rhythm layout (Firefly's Quick actions):
@@ -21,7 +23,8 @@ const {
   wide = false,
   download,
   premium = false,
-  meta
+  meta,
+  place
 } = defineProps<{
   name: string
   blurb: string
@@ -34,6 +37,8 @@ const {
   download?: string
   premium?: boolean
   meta?: string
+  /** Its place in the catalog grid, for the Card badges tweak. */
+  place?: number
 }>()
 
 const RETRY_MS = 1500
@@ -84,7 +89,8 @@ function play(e: MouseEvent, on: boolean): void {
     <span class="mar-rt-go" aria-hidden="true"
       ><ArrowUpRight :size="16" :stroke-width="2.25"
     /></span>
-    <span v-if="premium" class="mar-rt-crown"><PremiumCrown /></span>
+    <CardBadges v-if="place !== undefined && cardBadge.id !== 'off'" :index="place" />
+    <span v-else-if="premium" class="mar-rt-crown"><PremiumCrown /></span>
     <span class="mar-rt-text" :class="[download && 'has-size', meta && 'has-meta']">
       <span class="mar-rt-name" :title="name">{{ name }}</span>
       <span v-if="meta" class="mar-rt-meta" data-card-meta>{{ meta }}</span>

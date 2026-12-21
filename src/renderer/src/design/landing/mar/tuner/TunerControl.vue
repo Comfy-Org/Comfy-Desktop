@@ -63,6 +63,7 @@ import HomeSectionsTuner from '../home/HomeSectionsTuner.vue'
 import { HOME_USERS, homeUser } from '../home/homeUser'
 import { HOME_WF_ROWS, homeWfRow } from '../home/homeWfRow'
 import { HOME_LAYOUTS, homeLayout } from '../home/homeLayout'
+import { CARD_BADGE_SIZES, cardBadge } from '../cardBadge'
 import { NEW_TAB_OPENS, newTabOpens } from '../create/newTabOpens'
 import { openCcc } from '../ccc/ccc'
 import { TPL_DETAILS, tplDetails } from '../templateModal/tplDetails'
@@ -213,6 +214,12 @@ const onOff = (on: boolean): 'on' | 'off' => (on ? 'on' : 'off')
     v-model="homeLayout.id"
     :options="HOME_LAYOUTS"
     class="w-full"
+  />
+  <Seg
+    v-else-if="k === 'cardBadge'"
+    v-model="cardBadge.id"
+    label="Card badges"
+    :options="CARD_BADGE_SIZES"
   />
   <Seg v-else-if="k === 'homeUser'" v-model="homeUser.id" label="Home user" :options="HOME_USERS" />
   <Button v-else-if="k === 'ccc'" size="sm" data-testid="open-ccc" @click="openCcc"

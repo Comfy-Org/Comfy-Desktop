@@ -63,6 +63,7 @@ import {
 import { homeUser } from './home/homeUser'
 import { homeWfRow } from './home/homeWfRow'
 import { homeLayout } from './home/homeLayout'
+import { cardBadge } from './cardBadge'
 import { tplDetails } from './templateModal/tplDetails'
 import { tplFeed } from './templateModal/tplFeed'
 import { comfyTplLook } from './graph/comfyTplLook'
@@ -151,6 +152,10 @@ export const when = {
   homeUser: computed(() => onHome.value && can.value.library && !onFirstRun.value),
   homeWfRow: computed(() => onHome.value && can.value.library && !onFirstRun.value),
   homeLayout: computed(() => onHome.value && hasHomeSections() && !onFirstRun.value),
+  // Badges on the cards of the catalog pages.
+  cardBadge: computed(
+    () => onPage.value && can.value.library && CATALOG_PAGES.includes(proto.page)
+  ),
   // Rows or photos on the Builds page (milestone 1 shows only rows).
   buildCard: computed(
     () => onPage.value && proto.milestone >= 3 && ['environments', 'instances'].includes(proto.page)
@@ -420,6 +425,7 @@ export const TWEAKS = {
   homeUser: one(homeUser, 'new'),
   homeWfRow: one(homeWfRow, 'one'),
   homeLayout: one(homeLayout, 'current'),
+  cardBadge: one(cardBadge, 'off'),
   tplDetails: one(tplDetails, 'checklist'),
   tplFeed: one(tplFeed, 'off'),
   tplM3Look: one(tplM3Look, 'new'),

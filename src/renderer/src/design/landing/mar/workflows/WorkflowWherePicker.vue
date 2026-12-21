@@ -12,12 +12,14 @@ type Where = 'all' | 'local' | 'cloud'
 const { counts } = defineProps<{ counts: Record<Where, number> }>()
 const model = defineModel<Where>({ required: true })
 const open = ref(false)
-const ROWS: { id: Where; name: string }[] = [
-  { id: 'all', name: 'Everywhere' },
+type Row = { id: Where; name: string }
+const EVERYWHERE: Row = { id: 'all', name: 'Everywhere' }
+const ROWS: Row[] = [
+  EVERYWHERE,
   { id: 'local', name: 'This computer' },
   { id: 'cloud', name: 'Comfy Cloud' }
 ]
-const current = computed(() => ROWS.find((r) => r.id === model.value) ?? ROWS[0])
+const current = computed(() => ROWS.find((r) => r.id === model.value) ?? EVERYWHERE)
 function pick(id: Where): void {
   model.value = id
   open.value = false

@@ -352,3 +352,9 @@ Playground › Home layout, on Home in the versions with Home sections. It tries
   - `nodes`: the sections are nodes on a dotted canvas, joined by wires: Templates and Apps lead to Recently used, which leads to Builds. From the ComfyUI graph and Lovart's canvas.
   - `icons`: big Template tiles, and Apps as rounded app icons with labels on a springboard panel. Recents and Builds sit below. From the iOS home screen and Launchpad.
 - First run and the install card keep the current Home. On Cloud, Builds is left out.
+
+## Card badges tweak (2026-12-21)
+
+Playground › Card badges, on the Templates and Apps pages. Off (default), or the badges Desktop puts on a card's picture (crown, BETA, "Try HappyWan") at 24px, as shipped, or 20px. The badges are samples by place in the grid. Link: `cardBadge=` one of `24`, `20`; off is left out.
+
+Mar closed platform#2195, which made Desktop's badges 20px. The size stays here as an option, not in production.

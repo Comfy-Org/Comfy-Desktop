@@ -48,6 +48,7 @@ import { HOME_SECTIONS } from '../home/homeSections'
 import { HOME_USERS } from '../home/homeUser'
 import { HOME_WF_ROWS } from '../home/homeWfRow'
 import { HOME_LAYOUTS } from '../home/homeLayout'
+import { CARD_BADGE_SIZES } from '../cardBadge'
 import { CATALOG_NAME } from '../shell/catalogNames'
 import { TPL_DETAILS } from '../templateModal/tplDetails'
 import { TPL_FEEDS } from '../templateModal/tplFeed'
@@ -384,6 +385,15 @@ export const ENTRIES: TunerEntry[] = [
     ...tweak('blankStart')
   },
 
+  {
+    key: 'cardBadge',
+    label: 'Card badges',
+    group: 'templates',
+    options: CARD_BADGE_SIZES,
+    applies: () => when.cardBadge.value,
+    available: () => can.value.library,
+    ...tweak('cardBadge')
+  },
   {
     key: 'tplDetails',
     label: 'Template details',
