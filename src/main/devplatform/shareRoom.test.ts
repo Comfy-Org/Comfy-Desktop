@@ -254,3 +254,15 @@ it('deletes no further deployment once one fails', async () => {
   ).rejects.toThrow('Down')
   expect(deploy.deleteDeployment).toHaveBeenCalledExactlyOnceWith('first')
 })
+
+it('counts a build that disappears after an in-use refusal as removed', async () => {
+  const { builder, deploy, current } = setup()
+  builder.deleteBuild.mockRejectedValueOnce(
+    new ComfyBuilderApiError('server', 'In use', 409, 'BUILD_IN_USE')
+  )
+  builder.listVersions.mockRejectedValue(new ComfyBuilderApiError('not-found', 'Gone', 404))
+  await expect(
+    makeRoom('builds', 'flux', ['paused'], builder, deploy, current)
+  ).resolves.toBeUndefined()
+  expect(deploy.deleteDeployment).not.toHaveBeenCalled()
+})

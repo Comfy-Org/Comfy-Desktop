@@ -155,7 +155,8 @@ async function deploymentsHolding(
   builder: Builder,
   deploy: Deploy
 ): Promise<string[]> {
-  const versions = limit === 'versions' ? [{ id }] : await builder.listVersions(id)
+  const versions =
+    limit === 'versions' ? [{ id }] : ((await unlessGone(builder.listVersions(id))) ?? [])
   const releases = new Set(versions.map((version) => version.id))
   const deployments = await deploy.listLiveDeployments()
   return deployments.filter(({ releaseId }) => releases.has(releaseId)).map((row) => row.id)
