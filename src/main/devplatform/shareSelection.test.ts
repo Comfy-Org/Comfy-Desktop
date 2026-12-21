@@ -59,7 +59,7 @@ function setup() {
   }
   const jobs = {
     matchNames: vi.fn(async () => []),
-    matchHashes: vi.fn(async () => []),
+    matchHashes: vi.fn(async (): Promise<{ id: string; sourceUri: string }[]> => []),
     progress: vi.fn(),
     onNode: vi.fn(),
     onCheck: vi.fn(),
@@ -140,8 +140,72 @@ it('shows only enabled, selected packs and verified model outcomes', async () =>
   await run()
   expect(jobs.onNode.mock.calls).toEqual([['kept', 'git']])
   expect(jobs.onCheck.mock.calls).toEqual([
-    [{ pass: 'catalog', name: 'loras/one.pt', result: 'unknown' }],
-    [{ pass: 'fingerprint', name: 'loras/one.pt', result: 'unknown' }]
+    [{ pass: 'catalog', name: 'loras/one.pt', result: 'unknown', settled: false }],
+    [{ pass: 'fingerprint', name: 'loras/one.pt', result: 'unknown', settled: true }]
+  ])
+})
+
+function searchingRun(
+  search: (signal: AbortSignal) => Promise<void>,
+  skip = new AbortController()
+) {
+  const { jobs, request, snapshot, preview } = setup()
+  jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: [] })
+  jobs.search.mockImplementation(async (_names: string[], signal: AbortSignal) => search(signal))
+  const running = prepareLocalShare(
+    preview,
+    snapshot,
+    request,
+    { ...jobs, searchAvailable: () => true, skipSearch: skip.signal },
+    new AbortController().signal
+  )
+  return { jobs, running, skip }
+}
+
+it('settles a miss only after the online search has checked it', async () => {
+  const { jobs, running } = searchingRun(async () => {})
+  jobs.matchHashes
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([{ id: '1', sourceUri: 'hf://found' }])
+  await running
+  expect(jobs.onCheck.mock.calls).toEqual([
+    [{ pass: 'catalog', name: 'loras/one.pt', result: 'unknown', settled: false }],
+    [{ pass: 'fingerprint', name: 'loras/one.pt', result: 'unknown', settled: false }],
+    [{ pass: 'web', name: 'loras/one.pt', result: 'verified', settled: true }]
+  ])
+})
+
+it('settles the misses as unmatched when the person skips the online search', async () => {
+  const skip = new AbortController()
+  const { jobs, running } = searchingRun(
+    (signal) =>
+      new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason))
+        skip.abort()
+      }),
+    skip
+  )
+  await running
+  expect(jobs.onCheck.mock.calls.at(-1)).toEqual([
+    { pass: 'web', name: 'loras/one.pt', result: 'unknown', settled: true }
+  ])
+  expect(jobs.approve).toHaveBeenCalledOnce()
+})
+
+it('settles a miss at the fingerprint pass when its name cannot be searched online', async () => {
+  const { jobs, request, snapshot, preview } = setup()
+  snapshot.models[1]!.name = 'one (copy).pt'
+  preview.contents.models[0]!.name = 'loras/one (copy).pt'
+  await prepareLocalShare(
+    preview,
+    snapshot,
+    request,
+    { ...jobs, searchAvailable: () => true },
+    new AbortController().signal
+  )
+  expect(jobs.search).not.toHaveBeenCalled()
+  expect(jobs.onCheck.mock.calls.at(-1)).toEqual([
+    { pass: 'fingerprint', name: 'loras/one (copy).pt', result: 'unknown', settled: true }
   ])
 })
 
