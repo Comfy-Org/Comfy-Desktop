@@ -59,6 +59,13 @@ describe('what an app page may ask the ComfyUI on this computer', () => {
     })
   })
 
+  it.each(['Video Slice', 'Epsilon Scaling'])(
+    'reads the node ComfyUI names with a space, %s',
+    (node) => {
+      expect(readLocalCall({ path: `/object_info/${node}` })).toEqual({ kind: 'object-info', node })
+    }
+  )
+
   it('reads which run a result file came from, kept apart from the file', () => {
     expect(readLocalCall({ path: `/view?filename=a.png&prompt_id=${RUN}` })).toEqual({
       kind: 'view',
@@ -135,6 +142,13 @@ describe('what an app page may not ask', () => {
     '/history/a/b',
     '/object_info/..',
     '/object_info/%2e%2e',
+    '/object_info/ Video Slice',
+    '/object_info/Video%20Slice',
+    '/object_info/Video Slice/..',
+    '/object_info/Video\tSlice',
+    `/object_info/Video ${'Slice'.repeat(25)}`,
+    '/history/a b',
+    '/queue ',
     '/view/../queue',
     '/queue\\..\\free',
     `/history/${RUN}#/free`
@@ -142,18 +156,23 @@ describe('what an app page may not ask', () => {
     expect(readLocalCall({ path })).toBeNull()
   })
 
-  it.each(['/free', '/history', '/userdata/x', '/upload/mask', '/view', '/object_info/Node'])(
-    'refuses POST %s',
-    (path) => {
-      expect(
-        readLocalCall({
-          method: 'POST',
-          path,
-          body: JSON.stringify({ prompt: {}, delete: [RUN], prompt_id: RUN, clear: true })
-        })
-      ).toBeNull()
-    }
-  )
+  it.each([
+    '/free',
+    '/history',
+    '/userdata/x',
+    '/upload/mask',
+    '/view',
+    '/object_info/Node',
+    '/object_info/Video Slice'
+  ])('refuses POST %s', (path) => {
+    expect(
+      readLocalCall({
+        method: 'POST',
+        path,
+        body: JSON.stringify({ prompt: {}, delete: [RUN], prompt_id: RUN, clear: true })
+      })
+    ).toBeNull()
+  })
 
   it.each(['PUT', 'DELETE', 'PATCH', 'get', 42, null])('refuses the method %j', (method) => {
     expect(readLocalCall({ method, path: '/queue' })).toBeNull()
