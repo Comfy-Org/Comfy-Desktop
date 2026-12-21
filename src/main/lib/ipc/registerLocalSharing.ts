@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { ipcMain } from 'electron'
 import type { IpcMainInvokeEvent, WebContents } from 'electron'
 import type {
+  LocalPublicationOptions,
   LocalShareJob,
   LocalShareRequest,
   LocalShareStartResult
@@ -10,6 +11,11 @@ import { isPanelSender } from '../../host/registry'
 import { getBuilderClient, getCloudSession } from '../../devplatform/session'
 import { localModelName } from '../../devplatform/buildContents'
 import { modelPickerOptions } from '../../devplatform/deployModels'
+import {
+  publicationApi,
+  publicationOptions,
+  validPublication
+} from '../../devplatform/sharePublication'
 import { localShareJob } from '../../devplatform/shareJob'
 import type { ShareScan } from '../../devplatform/shareJob'
 import { cloudAuthEvents } from '../cloudAuthEvents'
@@ -69,6 +75,7 @@ export function registerLocalSharing() {
     const { sender, senderFrame } = event
     let closed = false
     let reviewed: Reviewed | undefined
+    let publication: LocalPublicationOptions | undefined
     function active() {
       const status = session.status()
       return (
@@ -116,8 +123,17 @@ export function registerLocalSharing() {
       },
       async options() {
         try {
-          const lookup = await getBuilderClient().modelLookups(AbortSignal.timeout(15000))
-          return active() ? { searchAvailable: lookup.searchAvailable?.() === true } : null
+          const signal = AbortSignal.timeout(15000)
+          const lookup = await getBuilderClient().modelLookups(signal)
+          if (!active()) return null
+          const api = publicationApi(lookup.currentToken, signal)
+          publication = await api
+            .catalog()
+            .then(publicationOptions)
+            .catch(() => ({ gpus: [] }))
+          return active()
+            ? { searchAvailable: lookup.searchAvailable?.() === true, publication }
+            : null
         } catch {
           return null
         }
@@ -145,6 +161,8 @@ export function registerLocalSharing() {
           typeof request.name !== 'string' ||
           !request.name.trim() ||
           request.name.trim().length > 200 ||
+          (request.publication !== undefined &&
+            !validPublication(request.publication, publication)) ||
           !validNames(request.removedNodes) ||
           !validNames(request.removedModels)
         )
@@ -171,14 +189,26 @@ export function registerLocalSharing() {
           await selection.current()
           if (!active()) throw new Error('The workspace changed.')
         }
-        const task = localShareJob(request, scan, workspaceId, current, (state) => {
-          const entry = jobs.get(state.id)
-          if (!entry) return
-          entry.state = state
-          if (state.steps.some((step) => step.id === 'build' && step.state === 'running'))
-            delete entry.control
-          notify(entry)
-        })
+        const auth = session.currentAuthGeneration()
+        const sessionCurrent = () =>
+          session.currentAuthGeneration() === auth &&
+          session.status().signedIn &&
+          session.status().workspaceId === workspaceId
+        const task = localShareJob(
+          request,
+          scan,
+          workspaceId,
+          current,
+          (state) => {
+            const entry = jobs.get(state.id)
+            if (!entry) return
+            entry.state = state
+            if (state.steps.some((step) => step.id === 'build' && step.state === 'running'))
+              delete entry.control
+            notify(entry)
+          },
+          sessionCurrent
+        )
         jobs.set(task.state().id, { state: task.state(), control: { sender, task } })
         void task.run(getBuilderClient(), async () => {
           const snapshot = await captureState(installation.installPath, installation, {
