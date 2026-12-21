@@ -429,3 +429,15 @@ it('does not ask for room when the refusal is about workers, not deployments', a
   expect(job.state().phase).toBe('failed')
   expect(job.state().limit).toBeUndefined()
 })
+
+it('does not ask for room when it cannot tell what the refusal is about', async () => {
+  const { job, running } = await publishing([
+    Response.json({ releaseId: 'release' }),
+    Response.json(release),
+    refused('CONCURRENCY_LIMIT', 429),
+    refused('NOT_FOUND', 404)
+  ])
+  await running
+  expect(job.state().phase).toBe('failed')
+  expect(job.state().limit).toBeUndefined()
+})

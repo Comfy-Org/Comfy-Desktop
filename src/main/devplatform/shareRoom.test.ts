@@ -120,10 +120,9 @@ it('deletes the confirmed deployment, then the version once its teardown finishe
   const { builder, deploy, current } = setup()
   builder.deleteVersion.mockRejectedValueOnce(inUse).mockRejectedValueOnce(inUse)
   const done = makeRoom('versions', 'video-1', ['running'], builder, deploy, current)
-  await vi.advanceTimersByTimeAsync(6000)
+  await vi.advanceTimersByTimeAsync(3000)
   await done
   expect(deploy.deleteDeployment).toHaveBeenCalledExactlyOnceWith('running')
-  expect(deploy.deleteDeployment).toHaveBeenCalledBefore(builder.deleteVersion)
   expect(builder.deleteVersion).toHaveBeenCalledTimes(3)
 })
 
@@ -138,30 +137,33 @@ it('does not delete or wait for a deployment that was not confirmed', async () =
 it('carries on when the deployment is already gone', async () => {
   const { builder, deploy, current } = setup()
   deploy.deleteDeployment.mockRejectedValue(new ComfyBuilderApiError('not-found', 'Gone', 404))
+  builder.deleteVersion.mockRejectedValueOnce(inUse)
   await makeRoom('versions', 'video-1', ['running'], builder, deploy, current)
-  expect(builder.deleteVersion).toHaveBeenCalledExactlyOnceWith('video-1')
+  expect(builder.deleteVersion).toHaveBeenCalledTimes(2)
 })
 
 it('leaves the version alone when its deployment cannot be deleted', async () => {
   const { builder, deploy, current } = setup()
+  builder.deleteVersion.mockRejectedValueOnce(inUse)
   deploy.deleteDeployment.mockRejectedValue(new ComfyBuilderApiError('forbidden', 'No', 403))
   await expect(
     makeRoom('versions', 'video-1', ['running'], builder, deploy, current)
   ).rejects.toThrow('No')
-  expect(builder.deleteVersion).not.toHaveBeenCalled()
+  expect(builder.deleteVersion).toHaveBeenCalledOnce()
 })
 
 it('stops retrying when the workspace changes', async () => {
   const { builder, deploy, current } = setup()
   builder.deleteVersion.mockRejectedValue(inUse)
-  current.mockReturnValueOnce(undefined).mockImplementation(() => {
+  for (let check = 0; check < 3; check++) current.mockReturnValueOnce(undefined)
+  current.mockImplementation(() => {
     throw new Error('The workspace changed.')
   })
   const done = makeRoom('versions', 'video-1', ['running'], builder, deploy, current)
   const refused = expect(done).rejects.toThrow('The workspace changed.')
   await vi.advanceTimersByTimeAsync(3000)
   await refused
-  expect(builder.deleteVersion).toHaveBeenCalledOnce()
+  expect(builder.deleteVersion).toHaveBeenCalledTimes(2)
 })
 
 it('waits until a deleted deployment gives up its slot', async () => {
@@ -174,4 +176,56 @@ it('waits until a deleted deployment gives up its slot', async () => {
   await done
   expect(deploy.listLiveDeployments).toHaveBeenCalledTimes(2)
   expect(builder.deleteVersion).not.toHaveBeenCalled()
+})
+
+it('keeps every deployment when the version is refused for another reason', async () => {
+  const { builder, deploy, current } = setup()
+  builder.deleteVersion.mockRejectedValue(new ComfyBuilderApiError('forbidden', 'No', 403))
+  await expect(
+    makeRoom('versions', 'video-1', ['running'], builder, deploy, current)
+  ).rejects.toThrow('No')
+  expect(deploy.deleteDeployment).not.toHaveBeenCalled()
+})
+
+it('leaves alone a confirmed deployment that no longer uses the version', async () => {
+  const { builder, deploy, current } = setup()
+  builder.deleteVersion.mockRejectedValueOnce(inUse)
+  await makeRoom('versions', 'video-1', ['running', 'paused'], builder, deploy, current)
+  expect(deploy.deleteDeployment).toHaveBeenCalledExactlyOnceWith('running')
+})
+
+it('deletes nothing when the build is used by a deployment that was not confirmed', async () => {
+  const { builder, deploy, current } = setup()
+  const buildInUse = new ComfyBuilderApiError('server', 'In use', 409, 'BUILD_IN_USE')
+  builder.deleteBuild.mockRejectedValue(buildInUse)
+  deploy.listLiveDeployments.mockResolvedValue([
+    deployment('paused', 'flux-2', 'stopped'),
+    deployment('new', 'flux-1')
+  ])
+  await expect(makeRoom('builds', 'flux', ['paused'], builder, deploy, current)).rejects.toBe(
+    buildInUse
+  )
+  expect(deploy.deleteDeployment).not.toHaveBeenCalled()
+})
+
+it('deletes nothing when the workspace has already changed', async () => {
+  const { builder, deploy, current } = setup()
+  current.mockImplementation(() => {
+    throw new Error('The workspace changed.')
+  })
+  await expect(makeRoom('versions', 'flux-1', [], builder, deploy, current)).rejects.toThrow(
+    'The workspace changed.'
+  )
+  await expect(makeRoom('deployments', 'running', [], builder, deploy, current)).rejects.toThrow(
+    'The workspace changed.'
+  )
+  expect(builder.deleteVersion).not.toHaveBeenCalled()
+  expect(deploy.deleteDeployment).not.toHaveBeenCalled()
+})
+
+it('still lists the other versions when a build disappears while listing', async () => {
+  const { builder, deploy } = setup()
+  builder.listVersions.mockRejectedValueOnce(new ComfyBuilderApiError('not-found', 'Gone', 404))
+  const rows = await listOccupants('versions', builder, deploy)
+  expect(rows.map(({ id }) => id)).toEqual(['video-1'])
 })

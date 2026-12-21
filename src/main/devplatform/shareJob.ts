@@ -9,7 +9,7 @@ import type { ComfyBuilderClient } from '../comfybuilder/client'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import type { inspectShare } from './buildContents'
 import { deployVersion, publicationApi, publishVersion } from './sharePublication'
-import { hasRoom, refusedLimit } from './shareRoom'
+import { deploymentsFull, refusedLimit } from './shareRoom'
 import { shareChecks } from './shareChecks'
 import { prepareLocalShare } from './shareSelection'
 import { stagingModelUpload } from './shareUpload'
@@ -121,7 +121,7 @@ export function localShareJob(
       } catch (error) {
         if (
           refusedLimit(error) === 'deployments' &&
-          hasRoom(await api.deployLimits().catch(() => ({})))
+          !deploymentsFull(await api.deployLimits().catch(() => ({})))
         )
           throw new Error('The deployment was refused.', { cause: error })
         throw error

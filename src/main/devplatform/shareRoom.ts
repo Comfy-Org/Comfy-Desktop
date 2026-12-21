@@ -55,9 +55,9 @@ function deploymentUsage(limits: DeployLimits) {
   return usage(limits.maxActiveDeployments, limits.used?.activeDeployments)
 }
 
-export function hasRoom(limits: DeployLimits): boolean {
+export function deploymentsFull(limits: DeployLimits): boolean {
   const deployments = deploymentUsage(limits)
-  return !!deployments && deployments.used < deployments.max
+  return !!deployments && deployments.used >= deployments.max
 }
 
 export async function shareLimits(
@@ -78,10 +78,19 @@ export async function shareLimits(
   }
 }
 
+async function unlessGone<T>(answer: Promise<T>): Promise<T | undefined> {
+  try {
+    return await answer
+  } catch (error) {
+    if (error instanceof ComfyBuilderApiError && error.kind === 'not-found') return undefined
+    throw error
+  }
+}
+
 async function versionsOf(builder: Builder, builds: Build[]) {
   const found = new Map<string, BuildVersion[]>()
   await runPool(builds, LOOKUP_CONCURRENCY, async (build) => {
-    found.set(build.id, await builder.listVersions(build.id))
+    found.set(build.id, (await unlessGone(builder.listVersions(build.id))) ?? [])
   })
   return found
 }
@@ -136,12 +145,20 @@ export async function listOccupants(
   )
 }
 
-async function removeDeployment(deploy: Deploy, id: string) {
-  try {
-    await deploy.deleteDeployment(id)
-  } catch (error) {
-    if (!(error instanceof ComfyBuilderApiError) || error.kind !== 'not-found') throw error
-  }
+function inUse(error: unknown): boolean {
+  return error instanceof ComfyBuilderApiError && IN_USE_CODES.has(error.code)
+}
+
+async function deploymentsHolding(
+  limit: 'builds' | 'versions',
+  id: string,
+  builder: Builder,
+  deploy: Deploy
+): Promise<string[]> {
+  const versions = limit === 'versions' ? [{ id }] : await builder.listVersions(id)
+  const releases = new Set(versions.map((version) => version.id))
+  const deployments = await deploy.listLiveDeployments()
+  return deployments.filter(({ releaseId }) => releases.has(releaseId)).map((row) => row.id)
 }
 
 async function retryThroughTeardown(attempt: () => Promise<boolean>, current: () => void) {
@@ -161,21 +178,33 @@ export async function makeRoom(
   deploy: Deploy,
   current: () => void
 ): Promise<void> {
+  current()
   if (limit === 'deployments') {
-    await removeDeployment(deploy, id)
+    await unlessGone(deploy.deleteDeployment(id))
     return retryThroughTeardown(async () => {
       const deployment = (await deploy.listLiveDeployments()).find((row) => row.id === id)
       return !deployment || WITHOUT_SLOT.has(deployment.status)
     }, current)
   }
-  await Promise.all(deploymentIds.map((deploymentId) => removeDeployment(deploy, deploymentId)))
+  const remove = () => (limit === 'versions' ? builder.deleteVersion(id) : builder.deleteBuild(id))
+  try {
+    return await remove()
+  } catch (error) {
+    if (!inUse(error) || !deploymentIds.length) throw error
+    const confirmed = new Set(deploymentIds)
+    const holding = await deploymentsHolding(limit, id, builder, deploy)
+    if (holding.some((deploymentId) => !confirmed.has(deploymentId))) throw error
+    current()
+    await runPool(holding, LOOKUP_CONCURRENCY, async (deploymentId) => {
+      await unlessGone(deploy.deleteDeployment(deploymentId))
+    })
+  }
   await retryThroughTeardown(async () => {
     try {
-      await (limit === 'versions' ? builder.deleteVersion(id) : builder.deleteBuild(id))
+      await remove()
       return true
     } catch (error) {
-      const inUse = error instanceof ComfyBuilderApiError && IN_USE_CODES.has(error.code)
-      if (!inUse || !deploymentIds.length) throw error
+      if (!inUse(error)) throw error
       return false
     }
   }, current)
