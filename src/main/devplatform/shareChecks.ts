@@ -69,7 +69,7 @@ export function shareChecks(nodeCount: number, modelCount: number) {
     model(check: ModelCheck) {
       begin(check.pass)
       if (check.result === 'verified') verified.add(check.name)
-      add(check.name, check.result)
+      add(check.name, check.settled ? check.result : 'searching')
       return steps()
     },
     online(names: string[]) {
