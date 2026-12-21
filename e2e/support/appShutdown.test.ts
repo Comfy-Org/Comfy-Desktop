@@ -530,12 +530,13 @@ describe('app shutdown', () => {
         log: () => {},
         readStartTime: (_pid, timeoutMs) => {
           lookupBudgets.push(timeoutMs)
-          blockFor(Math.min(timeoutMs, PAST_SHORT_SHUTDOWN_MS))
+          if (lookupBudgets.length === 1) blockFor(PAST_SHORT_SHUTDOWN_MS)
           return 'the start time recorded at launch'
         }
       }
     ).shutdown()
 
+    expect(lookupBudgets.length).toBeGreaterThan(1)
     expect(lookupBudgets.slice(1).every((budget) => budget <= LATE_RECOVERY_MS)).toBe(true)
     expect(Date.now() - startedAt, 'late recovery stays inside its bound').toBeLessThan(
       shutdownMs + LATE_RECOVERY_MS + 500
