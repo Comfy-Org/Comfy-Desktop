@@ -118,6 +118,11 @@ export function createSearchService(deps: SearchServiceDeps) {
     deps.onAvailability(availability)
   }
 
+  function onBundleAvailability(availability: TemplateSearchAvailability): void {
+    if (running) return
+    announce(availability)
+  }
+
   function clearIdleTimers(): void {
     clearTimeout(idleTrimTimer)
     clearTimeout(idleStopTimer)
@@ -261,7 +266,7 @@ export function createSearchService(deps: SearchServiceDeps) {
     if (!bundle) {
       const prepared = await deps.bundles.prepare()
       bundle = await deps.bundles.newest()
-      if (!bundle && prepared.kind === 'downloading') {
+      if (!bundle && (prepared.kind === 'downloading' || prepared.kind === 'unavailable')) {
         return { ok: false, availability: prepared }
       }
     }
@@ -500,6 +505,7 @@ export function createSearchService(deps: SearchServiceDeps) {
     freePythons,
     markUnsupported,
     activeBundleVersion,
+    onBundleAvailability,
     onBundlePromoted,
     onBuildAction,
     onBuildActionEnd

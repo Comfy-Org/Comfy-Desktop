@@ -1,3 +1,4 @@
+import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { describe, expect, it, vi } from 'vitest'
@@ -20,9 +21,15 @@ import {
   isAppSearchHit,
   isWorkflowSearchHit
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
-import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type {
+  AppCard,
+  CatalogWorkflow,
+  TemplateSearchAvailability
+} from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { Unreachable, createBundleStore } from './bundles'
 import { createDesktopSearch, effectiveComfyUIVersion } from './desktopSearch'
 import { runLexicalFallbackSearch } from './lexicalFallback'
+import { createSearchService } from './service'
 import type { SearchHostEnvironment } from './hostEnvironment'
 import type { SidecarReady } from './sidecar'
 import {
@@ -2235,5 +2242,95 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     expect(lexCloudAnimate?.speedTier).toBeNull()
     expect(lexCloudAnimate?.hardwareBadge).toBe('ok')
     expect(lexCloudAnimate?.needsDownload).toBe(false)
+  })
+
+  it('falls back immediately to lexical_fallback with degradedReason offline on repeated cold-start offline queries without sticking on downloading 0/0 (QA-D5)', async () => {
+    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-search-d5-'))
+    const availabilities: TemplateSearchAvailability[] = []
+    let fetchCalls = 0
+    const pythons = vi.fn(async () => [{ installationId: 'local-1', python: '/venv/bin/python' }])
+
+    try {
+      let serviceRef: ReturnType<typeof createSearchService> | null = null
+      const store = createBundleStore({
+        root: tempRoot,
+        base: () => 'http://127.0.0.1:18495',
+        allowHttp: () => true,
+        fetchManifest: async () => {
+          fetchCalls++
+          throw new Unreachable('Error: connect ECONNREFUSED 127.0.0.1:18495')
+        },
+        transfer: async () => ({ ok: false, error: 'ECONNREFUSED' }),
+        check: async () => 'ok',
+        onAvailability: (a) => {
+          if (serviceRef) serviceRef.onBundleAvailability(a)
+          else availabilities.push(a)
+        }
+      })
+
+      const service = createSearchService({
+        pyz: () => '/lib/fta-sidecar.pyz',
+        isFlagEnabled: async () => true,
+        cacheDir: path.join(tempRoot, 'cache'),
+        pythons,
+        isBusy: () => false,
+        bundles: store,
+        start: vi.fn(),
+        post: vi.fn(),
+        onAvailability: (a) => availabilities.push(a)
+      })
+      serviceRef = service
+
+      const wf = makeWorkflow({
+        id: 'wf-offline-flux',
+        templateName: 'image_flux_schnell',
+        title: 'Flux Schnell Fast Image',
+        models: ['Flux']
+      })
+
+      const desktopSearch = createDesktopSearch({
+        process: service,
+        isLocalInstallation: () => true,
+        terminalEnvOf: () => null,
+        isFlagEnabled: async () => true,
+        getSearchMode: async () => 'semantic',
+        getBadHwFitMode: async () => 'badge',
+        partnersOn: () => true,
+        catalog: {
+          getLocale: () => 'en',
+          loadWorkflows: async () => ({ workflows: [wf], snapshotId: null }),
+          loadApps: async () => [],
+          loadHostEnv: async () => SIGNED_OUT_8GB_ENV
+        }
+      })
+
+      const first = await desktopSearch.search('flux')
+      expect(first.kind).toBe('result')
+      if (first.kind === 'result') {
+        expect(first.result.searchEngine).toBe('lexical_fallback')
+        expect(first.result.degradedReason).toBe('offline')
+        expect(first.result.availability).toEqual({ kind: 'lexical_fallback', reason: 'offline' })
+        expect(first.result.results.map((r) => r.id)).toContain('image_flux_schnell')
+      }
+      expect(await service.availability()).toEqual({ kind: 'unavailable', reason: 'offline' })
+      expect(fetchCalls).toBe(1)
+      expect(pythons).not.toHaveBeenCalled()
+
+      const startedSecond = Date.now()
+      const second = await desktopSearch.search('flux schnell')
+      const elapsedSecond = Date.now() - startedSecond
+      expect(elapsedSecond).toBeLessThan(100)
+      expect(second.kind).toBe('result')
+      if (second.kind === 'result') {
+        expect(second.result.searchEngine).toBe('lexical_fallback')
+        expect(second.result.degradedReason).toBe('offline')
+        expect(second.result.availability).toEqual({ kind: 'lexical_fallback', reason: 'offline' })
+      }
+      expect(fetchCalls).toBe(1)
+      expect(pythons).not.toHaveBeenCalled()
+      expect(availabilities.at(-1)).toEqual({ kind: 'unavailable', reason: 'offline' })
+    } finally {
+      fs.rmSync(tempRoot, { recursive: true, force: true })
+    }
   })
 })

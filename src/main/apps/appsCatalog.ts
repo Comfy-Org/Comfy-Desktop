@@ -229,6 +229,7 @@ function loadApps(): Promise<ListedApp[]> {
   if (inFlight?.listUrl === listUrl) return inFlight.request
   const request = fetchApps(listUrl, location)
     .then((apps) => {
+      searchableAppsFailed = null
       const ttl = apps.length > 0 ? CACHE_TTL_MS : EMPTY_LIST_TTL_MS
       cache = { listUrl, expiresAt: Date.now() + ttl, apps, offline: false }
       return apps
@@ -256,6 +257,9 @@ export async function listApps(): Promise<AppCard[]> {
 const CATALOG_APPS_PATH = '/api/v1/catalog/items?type=app&surface=desktop_starters&limit=100'
 const HUB_APP_PREFIX = '/hub/apps/'
 const APP_METADATA_TTL_MS = 5 * 60 * 1000
+const SEARCHABLE_APPS_RETRY_COOLDOWN_MS = 30_000
+
+let searchableAppsFailed: { listUrl: string; at: number } | null = null
 
 interface CatalogAppMetadata {
   resourceUid: string | null
@@ -351,10 +355,35 @@ export async function listSearchableApps(): Promise<AppCard[]> {
   if (cache && cache.listUrl === listUrl && cache.apps.length > 0) {
     baseCards = cache.apps.map((item) => item.card)
   } else {
-    baseCards = await listApps().catch(async () => {
-      const saved = await savedAppsFor(listUrl, location).catch(() => null)
-      return saved ? saved.map((item) => item.card) : []
-    })
+    const saved = await savedAppsFor(listUrl, location).catch(() => null)
+    if (saved && saved.length > 0) {
+      baseCards = saved.map((item) => item.card)
+      if (net.isOnline()) void listApps().catch(() => {})
+    } else if (!net.isOnline()) {
+      baseCards = []
+    } else if (
+      searchableAppsFailed &&
+      searchableAppsFailed.listUrl === listUrl &&
+      Date.now() - searchableAppsFailed.at < SEARCHABLE_APPS_RETRY_COOLDOWN_MS
+    ) {
+      baseCards = []
+    } else {
+      try {
+        const raw = await fetchList(listUrl)
+        const apps = parseAppsList(raw, location)
+        searchableAppsFailed = null
+        if (apps.length > 0) {
+          void saveList(listUrl, raw as unknown[])
+          keepStills(apps)
+        }
+        const ttl = apps.length > 0 ? CACHE_TTL_MS : EMPTY_LIST_TTL_MS
+        cache = { listUrl, expiresAt: Date.now() + ttl, apps, offline: false }
+        baseCards = apps.map((item) => item.card)
+      } catch {
+        searchableAppsFailed = { listUrl, at: Date.now() }
+        baseCards = []
+      }
+    }
   }
   if (baseCards.length === 0) return []
   const needsEnrichment = baseCards.some((card) => !card.resourceUid || !card.aliases)
@@ -419,4 +448,5 @@ export function _resetAppsCatalogForTest(): void {
   inFlight = null
   savedList = null
   cachedAppMetadata = null
+  searchableAppsFailed = null
 }

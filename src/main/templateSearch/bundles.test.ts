@@ -574,4 +574,86 @@ describe('lean C2 flat files[] bundle downloader', () => {
     online = false
     expect(await store.prepare()).toEqual({ kind: 'unavailable', reason: 'offline' })
   })
+
+  it('fails fast on cold-start ECONNREFUSED without sticking on downloading 0/0, avoids re-downloading on subsequent prepare(), and recovers on explicit retry (QA-D5)', async () => {
+    const payloadsBySha = new Map<string, Buffer>([
+      [sha256Hex(WEIGHTS_BYTES), WEIGHTS_BYTES],
+      [sha256Hex(TOKENIZER_BYTES), TOKENIZER_BYTES],
+      [sha256Hex(BANK_V1_BYTES), BANK_V1_BYTES]
+    ])
+    const availabilities: TemplateSearchAvailability[] = []
+    let fetchCalls = 0
+    let serverOnline = false
+    let netOnline = true
+
+    const store = createBundleStore({
+      root: tempRoot,
+      base: () => 'https://cloud.comfy.org',
+      isOnline: () => netOnline,
+      fetchManifest: async () => {
+        fetchCalls++
+        if (!serverOnline) throw new Unreachable('Error: connect ECONNREFUSED 127.0.0.1:18495')
+        return {
+          kind: 'ok',
+          body: JSON.stringify(makeManifestJson('snap-recovered')),
+          etag: '"rec-1"',
+          snapshotId: 'snap-recovered'
+        }
+      },
+      transfer: async (file) => {
+        await fs.promises.writeFile(file.tempPath, payloadsBySha.get(file.sha256)!)
+        return { ok: true }
+      },
+      check: async () => 'ok',
+      onAvailability: (a) => availabilities.push(a)
+    })
+
+    const first = await store.prepare()
+    expect(first).toEqual({ kind: 'unavailable', reason: 'offline' })
+    expect(fetchCalls).toBe(1)
+
+    const second = await store.prepare()
+    const third = await store.prepare()
+    expect(second).toEqual({ kind: 'unavailable', reason: 'offline' })
+    expect(third).toEqual({ kind: 'unavailable', reason: 'offline' })
+    expect(fetchCalls).toBe(1)
+    expect(availabilities.at(-1)).toEqual({ kind: 'unavailable', reason: 'offline' })
+
+    serverOnline = true
+    await store.download({ trigger: 'retry' })
+    expect(fetchCalls).toBe(2)
+    expect(await store.newest()).toMatchObject({ snapshotId: 'snap-recovered' })
+    expect(await store.prepare()).toMatchObject({ kind: 'ready', snapshotId: 'snap-recovered' })
+
+    await store.discard((await store.newest())!.version)
+    fetchCalls = 0
+    netOnline = false
+    expect(await store.prepare()).toEqual({ kind: 'unavailable', reason: 'offline' })
+    await store.download({ trigger: 'retry' })
+    expect(fetchCalls).toBe(0)
+  })
+
+  it('marks waitingForRetry and emits offline availability when quiet cold-start launch download fails (QA-D5)', async () => {
+    const availabilities: TemplateSearchAvailability[] = []
+    let fetchCalls = 0
+
+    const store = createBundleStore({
+      root: tempRoot,
+      base: () => 'https://cloud.comfy.org',
+      fetchManifest: async () => {
+        fetchCalls++
+        throw new Unreachable('Error: net::ERR_CONNECTION_REFUSED')
+      },
+      transfer: async () => ({ ok: false, error: 'unreachable' }),
+      check: async () => 'ok',
+      onAvailability: (a) => availabilities.push(a)
+    })
+
+    await store.download({ quietly: true, trigger: 'launch' })
+    expect(fetchCalls).toBe(1)
+    expect(availabilities.at(-1)).toEqual({ kind: 'unavailable', reason: 'offline' })
+
+    expect(await store.prepare()).toEqual({ kind: 'unavailable', reason: 'offline' })
+    expect(fetchCalls).toBe(1)
+  })
 })

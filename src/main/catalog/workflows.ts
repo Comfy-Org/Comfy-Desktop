@@ -1019,6 +1019,11 @@ function workflowCache(
   async function load(locale: string): Promise<CacheEntry> {
     const saved = options?.fallbackOnly ? null : await savedWorkflows?.(locale, { freshOnly: true })
     if (saved) return saved
+    if (Boolean(app) && typeof net?.isOnline === 'function' && !net.isOnline()) {
+      const offlineSaved = await savedWorkflows?.(locale)
+      if (offlineSaved) return offlineSaved
+      throw new Error('offline')
+    }
     const workflows = await fetchWorkflows(locale)
     return { locale, loadedAt: Date.now(), workflows }
   }
@@ -1379,6 +1384,9 @@ export function parseLocalTemplatesOverlay(
 }
 
 let overlayWrites: Promise<void> = Promise.resolve()
+const OVERLAY_RETRY_COOLDOWN_MS = 30_000
+let localOverlayFailed: { issuer: string; at: number } | null = null
+let cloudOverlayFailed: { issuer: string; at: number } | null = null
 
 function savedOverlayPath(fileName: string): string {
   return path.join(cacheDir(), fileName)
@@ -1455,8 +1463,19 @@ export async function readLocalTemplatesOverlay(options?: {
     if (restored) {
       cachedOverlay = restored
       rememberOverlayWorkflows(restored)
+    } else {
+      localOverlayFailed = { issuer, at: now }
     }
     return restored
+  }
+  if (
+    !options?.fetchOverlay &&
+    !options?.force &&
+    !previous &&
+    localOverlayFailed?.issuer === issuer &&
+    now - localOverlayFailed.at < OVERLAY_RETRY_COOLDOWN_MS
+  ) {
+    return null
   }
   if (
     !options?.fetchOverlay &&
@@ -1474,6 +1493,7 @@ export async function readLocalTemplatesOverlay(options?: {
   const request = withinTimeout(async (signal) => {
     const response = await fetchOverlay(url, { headers, signal })
     if (response.status === 304 && previous) {
+      localOverlayFailed = null
       const refreshed: LocalTemplatesOverlay = {
         ...previous,
         snapshotId: response.snapshotId ?? previous.snapshotId,
@@ -1491,6 +1511,7 @@ export async function readLocalTemplatesOverlay(options?: {
       loadedAt: now
     })
     if (parsed) {
+      localOverlayFailed = null
       cachedOverlay = parsed
       rememberOverlayWorkflows(parsed)
       saveOverlayToDisk(SAVED_LOCAL_OVERLAY_FILE, {
@@ -1531,8 +1552,19 @@ export async function readCloudTemplatesOverlay(options?: {
     if (restored) {
       cachedCloudOverlay = restored
       rememberCloudOverlayWorkflows(restored)
+    } else {
+      cloudOverlayFailed = { issuer, at: now }
     }
     return restored
+  }
+  if (
+    !options?.fetchOverlay &&
+    !options?.force &&
+    !previous &&
+    cloudOverlayFailed?.issuer === issuer &&
+    now - cloudOverlayFailed.at < OVERLAY_RETRY_COOLDOWN_MS
+  ) {
+    return null
   }
   if (
     !options?.fetchOverlay &&
@@ -1550,6 +1582,7 @@ export async function readCloudTemplatesOverlay(options?: {
   const request = withinTimeout(async (signal) => {
     const response = await fetchOverlay(url, { headers, signal })
     if (response.status === 304 && previous) {
+      cloudOverlayFailed = null
       const refreshed: LocalTemplatesOverlay = {
         ...previous,
         snapshotId: response.snapshotId ?? previous.snapshotId,
@@ -1567,6 +1600,7 @@ export async function readCloudTemplatesOverlay(options?: {
       loadedAt: now
     })
     if (parsed) {
+      cloudOverlayFailed = null
       cachedCloudOverlay = parsed
       rememberCloudOverlayWorkflows(parsed)
       saveOverlayToDisk(SAVED_CLOUD_OVERLAY_FILE, {
@@ -2038,4 +2072,6 @@ export function _resetCatalogWorkflowsForTest(): void {
   inFlightOverlay = null
   cachedCloudOverlay = null
   inFlightCloudOverlay = null
+  localOverlayFailed = null
+  cloudOverlayFailed = null
 }

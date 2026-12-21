@@ -12,6 +12,7 @@ const BLOBS_DIR = 'blobs'
 const LOCAL_MANIFEST = 'manifest.json'
 const STATE_FILE = 'state.json'
 const PROGRESS_EVERY_MS = 200
+const FAST_FAIL_SETTLE_MS = 100
 const UPDATE_CHECK_MS = 60 * 60_000
 const SHA256_RE = /^[0-9a-f]{64}$/i
 const SNAPSHOT_RE = /^\S{1,128}$/
@@ -843,6 +844,14 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
       }
       return downloading
     }
+    if (deps.isOnline?.() === false) {
+      return newest().then((fallbackLocal) => {
+        if (fallbackLocal) return
+        waitingForRetry = true
+        lastFailure = OFFLINE
+        deps.onAvailability(OFFLINE)
+      })
+    }
     quiet = quietly
     const startedAt = now()
     const reportDownload = (
@@ -861,6 +870,7 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
           })
           waitingForRetry = false
           lastFailure = DOWNLOAD_FAILED
+          lastUpdateCheck = now()
           deps.onBundlePromoted?.(outcome.version)
           if (!deps.activeBundleVersion?.()) {
             deps.onAvailability({ kind: 'idle' })
@@ -877,6 +887,7 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
           })
           waitingForRetry = false
           lastFailure = DOWNLOAD_FAILED
+          lastUpdateCheck = now()
           if (!deps.activeBundleVersion?.()) {
             deps.onAvailability({ kind: 'idle' })
           }
@@ -920,11 +931,9 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
           usedMirror: false
         })
         const availability = failureAvailability(err)
-        if (!quiet) {
-          waitingForRetry = true
-          lastFailure = availability
-        }
-        report(availability)
+        waitingForRetry = true
+        lastFailure = availability
+        deps.onAvailability(availability)
       })
       .finally(() => {
         downloading = null
@@ -948,15 +957,40 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
       }
     }
     if (!endpoint) return { kind: 'off' }
+    if (deps.isOnline?.() === false) {
+      waitingForRetry = true
+      lastFailure = OFFLINE
+      deps.onAvailability(OFFLINE)
+      return OFFLINE
+    }
     if (downloading) {
       quiet = false
       return { kind: 'downloading', ...progress }
     }
-    if (deps.isOnline?.() === false) return OFFLINE
     if (waitingForRetry) return lastFailure
     const supported = await deps.supports?.()
     if (supported !== undefined && supported !== null && supported.major < 2) return UPDATE_DESKTOP
-    void download({ trigger: 'bar' })
+    const started = download({ trigger: 'bar' })
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      started,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, FAST_FAIL_SETTLE_MS)
+        timer.unref?.()
+      })
+    ]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer)
+    })
+    if (downloading) return { kind: 'downloading', ...progress }
+    const readyNow = await newest()
+    if (readyNow) {
+      return {
+        kind: 'ready',
+        snapshotId: readyNow.snapshotId ?? null,
+        modelVersion: readyNow.modelVersion ?? null
+      }
+    }
+    if (waitingForRetry) return lastFailure
     return { kind: 'downloading', ...progress }
   }
 

@@ -739,7 +739,10 @@ export function createSearchProcess({
     },
     activeBundleVersion: () => serviceRef?.activeBundleVersion() ?? null,
     onBundlePromoted: (version) => serviceRef?.onBundlePromoted(version),
-    onAvailability: broadcast,
+    onAvailability: (availability) => {
+      if (serviceRef) serviceRef.onBundleAvailability(availability)
+      else broadcast(availability)
+    },
     onDownloaded: reportBundleDownload,
     isOnline
   })
