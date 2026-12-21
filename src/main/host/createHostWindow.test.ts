@@ -451,15 +451,24 @@ describe('confirmHostWindowClose', () => {
     onTestFinished(() => _endLaunch('studio', launch))
   }
 
-  function closeEffects(answer: CloseWindowChoice = 'close'): {
+  function closeEffects(
+    answer: CloseWindowChoice = 'close',
+    stopsInstalls = true
+  ): {
+    askedAboutInstalls: unknown[]
     asked: { quitsDesktop: boolean; stopsLocalComfy: boolean }[]
     fx: Parameters<typeof confirmHostWindowClose>[2]
     consults: ((result: CloseConsultResult) => void)[]
   } {
     const consults: ((result: CloseConsultResult) => void)[] = []
     const asked: { quitsDesktop: boolean; stopsLocalComfy: boolean }[] = []
+    const askedAboutInstalls: unknown[] = []
     const fx = {
       preClearedClose: new WeakSet<Electron.BrowserWindow>(),
+      confirmQuitStopsInstalls: async (askIn?: ComfyWindowEntry) => {
+        askedAboutInstalls.push(askIn)
+        return stopsInstalls
+      },
       consultPanelRendererClose: () =>
         new Promise<CloseConsultResult>((resolve) => consults.push(resolve)),
       confirmCloseInstanceWindow: async (
@@ -471,7 +480,7 @@ describe('confirmHostWindowClose', () => {
         return answer
       }
     }
-    return { asked, fx, consults }
+    return { asked, askedAboutInstalls, fx, consults }
   }
 
   async function closeBothWindows({
@@ -520,6 +529,40 @@ describe('confirmHostWindowClose', () => {
 
     expect(effects.asked).toEqual([{ quitsDesktop: true, stopsLocalComfy: true }])
     expect(mocks.stopAppsBuilds).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([true, false])(
+    'asks about a running install in the last window before it closes, and closes: %s',
+    async (stopsInstalls) => {
+      const only = openDashboard()
+      const { askedAboutInstalls, fx, consults } = closeEffects('close', stopsInstalls)
+
+      const closing = confirmHostWindowClose(
+        only.win as unknown as Electron.BrowserWindow,
+        only.entry.windowKey,
+        fx
+      )
+      consults[0]?.('defer')
+
+      expect(await closing).toBe(stopsInstalls)
+      expect(askedAboutInstalls).toEqual([only.entry])
+    }
+  )
+
+  it('does not ask about a running install while another window stays open', async () => {
+    const closed = openDashboard()
+    openDashboard()
+    const { askedAboutInstalls, fx, consults } = closeEffects('close', false)
+
+    const closing = confirmHostWindowClose(
+      closed.win as unknown as Electron.BrowserWindow,
+      closed.entry.windowKey,
+      fx
+    )
+    consults[0]?.('defer')
+
+    expect(await closing).toBe(true)
+    expect(askedAboutInstalls).toEqual([])
   })
 
   it('with keepComfyRunningWhenWindowCloses off, asks before the last ComfyUI window on macOS closes', async () => {

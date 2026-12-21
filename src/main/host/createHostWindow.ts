@@ -199,6 +199,7 @@ export interface HostWindowFactories {
     theme: { bg: string; text: string }
   ) => Promise<CloseWindowChoice>
   detachInstallImpl: (entry: ComfyWindowEntry) => void
+  confirmQuitStopsInstalls: (askIn?: ComfyWindowEntry) => Promise<boolean>
   preClearedClose: WeakSet<BrowserWindow>
   computeInstallUpdateAvailable: (
     installationId: string
@@ -371,7 +372,10 @@ export async function confirmHostWindowClose(
   windowKey: number,
   fx: Pick<
     HostWindowFactories,
-    'consultPanelRendererClose' | 'confirmCloseInstanceWindow' | 'preClearedClose'
+    | 'consultPanelRendererClose'
+    | 'confirmCloseInstanceWindow'
+    | 'confirmQuitStopsInstalls'
+    | 'preClearedClose'
   >
 ): Promise<boolean> {
   const entry = comfyWindows.get(windowKey)
@@ -412,6 +416,8 @@ export async function confirmHostWindowClose(
       isLastWindow && closeChoice === 'close' && !keepsComfyRunningWhenWindowCloses()
   }
   fx.preClearedClose.delete(comfyWindow)
+  if (comfyWindow.isDestroyed()) return false
+  if (quitsDesktop && !(await fx.confirmQuitStopsInstalls(entryForClose))) return false
   if (comfyWindow.isDestroyed()) return false
   if (agreedToStopAppsBuilds) void stopEveryBuildRunningForAppsOnly()
   return true

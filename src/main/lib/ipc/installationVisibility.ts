@@ -20,6 +20,10 @@ export function isInstallRunning(installationId: string): boolean {
   return runningInstalls.has(installationId)
 }
 
+export function runningInstallIds(): string[] {
+  return [...runningInstalls.keys()]
+}
+
 export function hasRunningInstall(): boolean {
   return runningInstalls.size > 0
 }

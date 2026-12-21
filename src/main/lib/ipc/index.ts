@@ -64,7 +64,8 @@ import {
   backfillInstalledOnce,
   shouldPreserveRetry,
   forgetFailureOfWorkingBuild,
-  showInterruptedRetryAsFailed
+  rememberInterruptedFirstInstall,
+  showInterruptedInstallAsFailed
 } from '../installRetryRecovery'
 
 export {
@@ -159,6 +160,7 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
         try {
           const result = await recoverComfyBuilderInstallation(inst)
           if (result.action === 'update') {
+            if (result.data.status === 'failed') rememberInterruptedFirstInstall(inst)
             const updated = await installations.update(inst.id, result.data)
             if (!updated) continue
             recovered = true
@@ -182,7 +184,7 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
         }
         try {
           if (
-            await showInterruptedRetryAsFailed(inst, () =>
+            await showInterruptedInstallAsFailed(inst, () =>
               _broadcastToRenderer('installations-changed', {})
             )
           ) {
@@ -190,10 +192,7 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
             recoveredInstallationIds.add(inst.id)
           }
         } catch (err) {
-          console.warn(
-            `[ipc] Failed to show an interrupted Try again as failed for ${inst.id}:`,
-            err
-          )
+          console.warn(`[ipc] Failed to show the interrupted install of ${inst.id}:`, err)
         }
       }
       if (recovered) all = await installations.list()

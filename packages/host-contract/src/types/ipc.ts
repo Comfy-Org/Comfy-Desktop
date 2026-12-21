@@ -946,6 +946,7 @@ export interface InstallFailure {
   failedPhase: string | null
   log: string
   at: number
+  interrupted?: boolean
 }
 
 export interface AdoptPromptRequest {

@@ -124,6 +124,13 @@
     "messageOne": "要退出 Comfy 吗？这将关闭正在运行的 ComfyUI 构建。",
     "messageMany": "要退出 Comfy 吗？这将关闭 {count} 个正在运行的 ComfyUI 构建。"
   },
+  "quitWhileInstalling": {
+    "title": "安装尚未完成，要退出吗？",
+    "messageOne": "{name} 仍在安装。如果现在退出，安装将停止。下次打开 Comfy 时可以重试。",
+    "messageMany": "仍有构建正在安装。如果现在退出，这些安装将停止。下次打开 Comfy 时可以重试。",
+    "keep": "继续安装",
+    "quit": "退出"
+  },
   "closeWindow": {
     "messageQuits": "要关闭此窗口吗？这将退出 Comfy。",
     "messageStopsAndQuits": "要关闭此窗口吗？这将停止 ComfyUI 并退出 Comfy。"
@@ -140,7 +147,10 @@
     "nvidiaDriverTooOld": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请更新 NVIDIA 驱动，或在“更新”标签页中选择其他 PyTorch。",
     "nvidiaDriverTooOldSwitch": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请在“更新”标签页中将 PyTorch 切换为 {series}。",
     "nvidiaDriverTooOldUpdate": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请将驱动更新到 {version} 或更高版本。",
-    "nvidiaDriverTooOldUpdateOrSwitch": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请将驱动更新到 {version} 或更高版本，或在“更新”标签页中将 PyTorch 切换为 {series}。"
+    "nvidiaDriverTooOldUpdateOrSwitch": "你的 NVIDIA 驱动对当前 PyTorch 来说太旧了。请将驱动更新到 {version} 或更高版本，或在“更新”标签页中将 PyTorch 切换为 {series}。",
+    "installInterrupted": "安装已中断",
+    "installInterruptedDetail": "Comfy 在此安装完成前已关闭。打开它即可重试。",
+    "installInterruptedMessage": "Comfy 在此安装完成前已关闭。"
   },
   "newInstall": {
     "legacyGpuCpu": "{model} 不支持 GPU 加速，因此推荐使用 CPU 版本。",

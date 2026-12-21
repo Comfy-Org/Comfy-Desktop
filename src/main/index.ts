@@ -29,6 +29,7 @@ import {
   installsWillStop,
   localBuildsWillStop
 } from './lib/appUpdateReadyCopy'
+import { confirmQuitStopsInstalls, quitNeedsInstallAnswer } from './host/installQuitPrompt'
 import { hasRunningInstall } from './lib/ipc/installationVisibility'
 import { installationIdOf } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import { migrateXdgPaths, persistWinDataRootChoice } from './lib/paths'
@@ -55,6 +56,7 @@ import {
   clearQuitReason,
   isQuitInProgress,
   isUpdateInstallQuit,
+  noteOsShutdownRequested,
   setQuitReason,
   setSessionEnding
 } from './lib/quit-state'
@@ -280,7 +282,7 @@ function updateTrayMenu(): void {
       }
     },
     { type: 'separator' },
-    { label: i18n.t('tray.quit'), click: () => quitApp() }
+    { label: i18n.t('tray.quit'), click: () => void quitApp() }
   ])
   tray.setContextMenu(contextMenu)
 }
@@ -298,8 +300,17 @@ function confirmQuitStopsAppRuns(): boolean {
   return prompt === null || dialog.showMessageBoxSync(prompt) === QUIT_BUTTON
 }
 
-function quitApp(): void {
+async function quitApp(): Promise<void> {
   if (!confirmQuitStopsAppRuns()) return
+  if (quitNeedsInstallAnswer() && !(await confirmQuitStopsInstalls())) return
+  tearDownAndQuit()
+}
+
+function quitForRelaunch(): void {
+  if (confirmQuitStopsAppRuns()) tearDownAndQuit()
+}
+
+function tearDownAndQuit(): void {
   setQuitReason('user-quit')
   ipc.cancelAll()
   for (const [, entry] of comfyWindows) {
@@ -1163,6 +1174,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     setHostWindowFactories({
       consultPanelRendererClose,
       confirmCloseInstanceWindow,
+      confirmQuitStopsInstalls,
       detachInstallImpl: _detachInstallImpl,
       preClearedClose,
       computeInstallUpdateAvailable
@@ -1379,12 +1391,12 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       openChooserHostWindow,
       returnToDashboard,
       confirmAndCloseAllHostWindows: (parentWindow) =>
-        confirmAndCloseAllHostWindows(parentWindow, quitApp),
+        confirmAndCloseAllHostWindows(parentWindow, () => void quitApp()),
       confirmAndCloseHostWindow,
       removeAppDataAndQuit: (options) =>
         relaunchIntoUninstallCleanup(options, {
           suppressInstallOnQuit: updater.suppressInstallOnQuit,
-          quit: quitApp
+          quit: quitForRelaunch
         }),
       setActivePanel,
       triggerOpenFeedback,
@@ -1745,7 +1757,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         })
       }
     })
-    registerPickerSettingsIpc({ quitForRelaunch: quitApp })
+    registerPickerSettingsIpc({ quitForRelaunch })
     initializeShellPreview()
     registerDownloadHandlers()
     registerLocalMcpHandlers()
@@ -1873,6 +1885,13 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       event.preventDefault()
       return
     }
+    if (!isQuitInProgress() && quitNeedsInstallAnswer()) {
+      event.preventDefault()
+      void confirmQuitStopsInstalls().then((quits) => {
+        if (quits) tearDownAndQuit()
+      })
+      return
+    }
     if (!isQuitInProgress() && !asksAboutRuns && hasActiveTemplateDownloads()) {
       const choice = dialog.showMessageBoxSync({
         type: 'warning',
@@ -1931,6 +1950,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     })
   )
 
+  if (process.platform !== 'win32') {
+    powerMonitor.on('shutdown', () => noteOsShutdownRequested())
+  }
   powerMonitor.on('suspend', () => {
     suspendActiveModelDownloadsForSleep()
   })

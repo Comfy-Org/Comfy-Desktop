@@ -31,3 +31,17 @@ export function setSessionEnding(): void {
 export function isSessionEnding(): boolean {
   return sessionEnding
 }
+
+const OS_SHUTDOWN_REQUEST_LASTS_MS = 2 * 60_000
+let osShutdownRequestedAt: number | null = null
+
+export function noteOsShutdownRequested(now: number = Date.now()): void {
+  osShutdownRequestedAt = now
+}
+
+export function isOsShuttingDown(now: number = Date.now()): boolean {
+  if (sessionEnding) return true
+  return (
+    osShutdownRequestedAt !== null && now - osShutdownRequestedAt < OS_SHUTDOWN_REQUEST_LASTS_MS
+  )
+}

@@ -70,6 +70,7 @@ import {
   isBeingDiscarded,
   discardSetAsideInstalls
 } from '../failedInstallFolder'
+import { isQuitInProgress } from '../quit-state'
 import { canDeleteFailedInstall, canTryInstallAgain } from '../installRetryRecovery'
 
 type InstallResult = { ok: boolean; message?: string; navigate?: string; cancelled?: boolean }
@@ -118,6 +119,8 @@ export function enrichInstallationsForRenderer(allInstalls: InstallationRecord[]
             detail: withInstallPath(i18n.t('errors.installDirNotFound'))
           }
     const installFailureSaved = canTryInstallAgain(inst)
+    const installInterrupted =
+      installFailureSaved && readInstallFailure(inst.id)?.interrupted === true
     const statusTag =
       inst.status === 'partial-delete'
         ? {
@@ -127,11 +130,15 @@ export function enrichInstallationsForRenderer(allInstalls: InstallationRecord[]
           }
         : inst.status === 'failed'
           ? {
-              label: i18n.t('errors.installFailed'),
+              label: installInterrupted
+                ? i18n.t('errors.installInterrupted')
+                : i18n.t('errors.installFailed'),
               style: 'danger',
-              detail: installFailureSaved
-                ? i18n.t('errors.installFailedRetryDetail')
-                : i18n.t('errors.installFailedDetail')
+              detail: installInterrupted
+                ? i18n.t('errors.installInterruptedDetail')
+                : installFailureSaved
+                  ? i18n.t('errors.installFailedRetryDetail')
+                  : i18n.t('errors.installFailedDetail')
             }
           : dirUnavailable
             ? dirUnavailableTag
@@ -455,6 +462,16 @@ export function registerInstallationHandlers(): void {
         if (!retry) _operationAborts.delete(installationId)
         abortModelStaging(installationId)
         if (abort.signal.aborted) {
+          if (isQuitInProgress()) {
+            if (!isComfyUpdate) {
+              saveInstallFailure(installationId, {
+                ...failureTracker.failure(i18n.t('errors.installInterruptedMessage')),
+                interrupted: true
+              })
+              await installations.update(installationId, { status: 'failed' })
+            }
+            return { ok: false, cancelled: true }
+          }
           if (retry) return { ok: false, cancelled: true }
           if (isComfyUpdate) {
             mainTelemetry.emit(EVENTS.COMFYUI.UPDATE_APPLIED, {

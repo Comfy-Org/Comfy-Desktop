@@ -47,7 +47,8 @@ vi.mock('../../installations', () => ({
 
 vi.mock('../installFailureRecord', async (importOriginal) => ({
   ...(await importOriginal<typeof InstallFailureRecordModule>()),
-  hasInstallFailure: vi.fn((id: string) => id === 'retryable')
+  hasInstallFailure: vi.fn((id: string) => id === 'retryable' || id === 'interrupted'),
+  readInstallFailure: vi.fn((id: string) => ({ interrupted: id === 'interrupted' }))
 }))
 
 import { enrichInstallationsForRenderer } from './registerInstallationHandlers'
@@ -100,5 +101,20 @@ describe('enrichInstallationsForRenderer', () => {
       'installFailureSaved'
     )
     expect(workedOnce).toMatchObject({ statusTag: { detail: 'errors.installFailedDetail' } })
+  })
+
+  it('says the install was interrupted when Desktop closed during it, and still offers Try again', () => {
+    const { enriched } = enrichInstallationsForRenderer([
+      { ...installation('interrupted', 'standalone'), status: 'failed' }
+    ])
+
+    expect(enriched[0]).toMatchObject({
+      installFailureSaved: true,
+      statusTag: {
+        style: 'danger',
+        label: 'errors.installInterrupted',
+        detail: 'errors.installInterruptedDetail'
+      }
+    })
   })
 })
