@@ -62,7 +62,22 @@ it('offers priced cards for the workspace and rejects unavailable locations and 
     false
   )
   expect(validPublication({ ...plan, cloud: { ...plan.cloud!, min: 2 } }, options)).toBe(false)
+  expect(validPublication({ ...plan, cloud: { ...plan.cloud!, max: 0 } }, options)).toBe(false)
   expect(validPublication({ kind: 'run', windows: false }, options)).toBe(false)
+})
+
+it('offers a GPU only in the regions where the catalog has capacity for it', () => {
+  const options = publicationOptions({
+    regions: [
+      { region: 'anywhere', gpus: [{ ...gpu, status: 'at_capacity' }] },
+      { region: 'north-america', gpus: [gpu] },
+      { region: 'US-NE-1', gpus: [gpu] }
+    ]
+  })
+  expect(options.gpus).toEqual([{ ...gpu, regions: ['north-america', 'US-NE-1'] }])
+  const cloud = { ...plan.cloud!, region: 'US-NE-1' }
+  expect(validPublication({ ...plan, cloud }, options)).toBe(true)
+  expect(validPublication(plan, options)).toBe(false)
 })
 
 it('starts a deployment for the ready Linux release and returns its id', async () => {

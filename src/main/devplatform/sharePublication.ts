@@ -74,7 +74,7 @@ type Api = ReturnType<typeof publicationApi>
 export function publicationOptions(catalog: Catalog): LocalPublicationOptions {
   const cards = new Map<string, Gpu>()
   for (const { region, gpus } of catalog.regions) {
-    if (region !== 'anywhere' && region !== 'us') continue
+    if (typeof region !== 'string' || !region.trim()) continue
     for (const { gpuClass, label, vramGb, pricePerHourUsd, status } of gpus) {
       if (!gpuClass || status === 'at_capacity' || !Number.isFinite(pricePerHourUsd)) continue
       const card = cards.get(gpuClass) ?? {
@@ -90,7 +90,7 @@ export function publicationOptions(catalog: Catalog): LocalPublicationOptions {
   }
   const storage = catalog.storage?.find((rate) => rate.storageType === 'network_standard')
   return {
-    gpus: [...cards.values()].filter((g) => g.regions.includes('anywhere')),
+    gpus: [...cards.values()],
     storagePricePerGbMonth: storage?.pricePerGbMonthUsd
   }
 }
@@ -111,6 +111,7 @@ export function validPublication(
     Number.isInteger(c.max) &&
     c.min >= 0 &&
     c.min <= c.max &&
+    c.max >= 1 &&
     c.max <= 20 &&
     Number.isInteger(c.keepWarmSeconds) &&
     c.keepWarmSeconds >= 30 &&

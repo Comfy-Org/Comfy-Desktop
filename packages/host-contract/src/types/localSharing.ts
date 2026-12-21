@@ -12,7 +12,7 @@ export interface LocalPublication {
   windows: boolean
   cloud?: {
     gpuClass: string
-    region: 'anywhere' | 'us'
+    region: string
     min: number
     max: number
     keepWarmSeconds: number
