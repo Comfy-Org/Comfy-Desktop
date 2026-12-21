@@ -93,8 +93,6 @@ async function expectCloudReachable(layout: BuildsLayout): Promise<void> {
 }
 
 test('A wide Home shows three builds, including Cloud @windows @macos @linux', async () => {
-  // Resizing reflows the row asynchronously; retry until the layout settles
-  // instead of reading the visible cards once after two animation frames.
   await expect.poll(async () => (await readBuildsLayout('1000px')).visibleBuilds).toHaveLength(3)
   const layout = await readBuildsLayout()
 
