@@ -4,10 +4,34 @@ export interface LocalShareRequest {
   reviewId: string
   removedModels: string[]
   removedNodes: string[]
+  publication?: LocalPublication
+}
+
+export interface LocalPublication {
+  kind: 'share' | 'run'
+  windows: boolean
+  cloud?: {
+    gpuClass: string
+    region: string
+    min: number
+    max: number
+    keepWarmSeconds: number
+    startupArgs: string[]
+  }
+}
+
+export interface LocalPublicationOptions {
+  gpus: {
+    gpuClass: string
+    label: string
+    vramGb: number
+    hourlyUsdByRegion: Record<string, number>
+  }[]
+  storagePricePerGbMonth?: number
 }
 
 export interface LocalShareStep {
-  id: 'nodes' | 'models' | 'upload' | 'build'
+  id: 'nodes' | 'models' | 'upload' | 'build' | 'deploy'
   state: 'waiting' | 'running' | 'done' | 'failed'
   progress: number
   done: number
@@ -33,13 +57,16 @@ export interface LocalShareJob {
   searchingOnline: boolean
   uploadsMissingModels: boolean
   buildId: string | null
+  publication?: Pick<LocalPublication, 'kind' | 'windows'> & { gpuClass?: string }
+  releaseId?: string
+  deploymentId?: string
 }
 
 export type LocalShareStartResult =
   LocalShareJob | { error: 'queue-full' } | { error: 'unsupported-model'; name: string }
 
 export interface LocalSharing {
-  options(): Promise<{ searchAvailable: boolean } | null>
+  options(): Promise<{ searchAvailable: boolean; publication?: LocalPublicationOptions } | null>
   list(): Promise<LocalShareJob[]>
   start(request: LocalShareRequest): Promise<LocalShareStartResult>
   approve(id: string, names: string[]): Promise<void>
