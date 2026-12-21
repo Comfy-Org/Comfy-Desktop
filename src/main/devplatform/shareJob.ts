@@ -7,6 +7,7 @@ import type {
 import type { ComfyBuilderClient } from '../comfybuilder/client'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import type { inspectShare } from './buildContents'
+import { publicationApi, publishLocalBuild } from './sharePublication'
 import { shareChecks } from './shareChecks'
 import { prepareLocalShare } from './shareSelection'
 import { stagingModelUpload } from './shareUpload'
@@ -14,7 +15,7 @@ import { shareUploadReview } from './shareUploadReview'
 
 export type ShareScan = Awaited<ReturnType<typeof inspectShare>>
 
-function step(id: 'build' | 'upload', done: number, total: number): LocalShareStep {
+function step(id: 'build' | 'upload' | 'deploy', done: number, total: number): LocalShareStep {
   return {
     id,
     done,
@@ -30,9 +31,10 @@ export function localShareJob(
   scan: ShareScan,
   workspaceId: string,
   current: () => Promise<void>,
-  changed: (state: LocalShareJob) => void
+  changed: (state: LocalShareJob) => void,
+  sessionCurrent: () => boolean
 ) {
-  const { installationId, removedModels, removedNodes } = request
+  const { installationId, removedModels, removedNodes, publication } = request
   const { contents, read, checkFile } = scan
   const nodes = contents.nodes.filter((n) => !removedNodes.includes(n.name))
   const models = contents.models.filter((m) => !removedModels.includes(m.name))
@@ -54,7 +56,14 @@ export function localShareJob(
     missingModels: [],
     searchingOnline: false,
     uploadsMissingModels: false,
-    buildId: null
+    buildId: null,
+    ...(publication && {
+      publication: {
+        kind: publication.kind,
+        windows: publication.windows,
+        gpuClass: publication.cloud?.gpuClass
+      }
+    })
   }
   function update(patch: Partial<LocalShareJob>) {
     signal.throwIfAborted()
@@ -68,6 +77,28 @@ export function localShareJob(
     signal.throwIfAborted()
     await current()
     signal.throwIfAborted()
+  }
+  async function publish(buildId: string, currentToken: (stop: AbortSignal) => Promise<string>) {
+    if (!publication) return
+    update({ buildId })
+    const timeout = AbortSignal.any([signal, AbortSignal.timeout(60 * 60 * 1000)])
+    const api = publicationApi(async (stop) => {
+      const token = await currentToken(stop)
+      if (!sessionCurrent()) throw new Error('The workspace changed.')
+      return token
+    }, timeout)
+    await publishLocalBuild(api, publication, buildId, state.id, timeout, (phase, id) => {
+      if (phase === 'release') update({ releaseId: id })
+      else if (phase === 'deployment') update({ deploymentId: id })
+      else
+        update({
+          steps: [
+            ...state.steps.filter((s) => s.id !== 'build'),
+            step('build', 1, 1),
+            step('deploy', 0, 1)
+          ]
+        })
+    })
   }
   async function run(
     client: Pick<ComfyBuilderClient, 'modelLookups'>,
@@ -87,9 +118,9 @@ export function localShareJob(
         snapshot,
         {
           ...request,
-          kind: 'share',
-          targetOs: ['windows'],
-          runsOnCloud: false
+          kind: publication?.kind ?? 'share',
+          targetOs: publication && !publication.windows ? [] : ['windows'],
+          runsOnCloud: !!publication?.cloud
         },
         {
           ...lookup,
@@ -171,10 +202,13 @@ export function localShareJob(
       )
       if (!result || result.draft.workspaceId !== workspaceId || !result.draft.buildId)
         throw new Error('No draft.')
+      await publish(result.draft.buildId, lookup.currentToken)
       update({
         phase: 'done',
         buildId: result.draft.buildId,
-        steps: state.steps.map((s) => (s.id === 'build' ? step('build', 1, 1) : s))
+        steps: state.steps.map((s) =>
+          s.id === 'build' || s.id === 'deploy' ? step(s.id, 1, 1) : s
+        )
       })
     } catch {
       if (!signal.aborted)

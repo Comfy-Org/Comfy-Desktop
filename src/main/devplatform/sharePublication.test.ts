@@ -1,0 +1,130 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import {
+  publicationApi,
+  publicationOptions,
+  publishLocalBuild,
+  validPublication
+} from './sharePublication'
+import type { LocalPublication } from '@comfyorg/desktop-host-contract/src/types/localSharing'
+
+const gpu = { gpuClass: 'h100', label: 'H100', pricePerHourUsd: 4, vramGb: 80 }
+const plan: LocalPublication = {
+  kind: 'run',
+  windows: false,
+  cloud: {
+    gpuClass: 'h100',
+    region: 'anywhere',
+    min: 0,
+    max: 1,
+    keepWarmSeconds: 180,
+    startupArgs: []
+  }
+}
+const linux = { os: 'linux', gpu: 'nvidia', status: 'ready' }
+const release = {
+  id: 'release',
+  buildId: 'build',
+  status: 'complete',
+  deployable: true,
+  artifacts: [linux]
+}
+const deployment = { id: 'instance', releaseId: 'release', status: 'ready' }
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+function start(replies: unknown[], selection = plan, token = vi.fn(async () => 'signed-in')) {
+  const calls = vi.fn(async (_url: string, _init: RequestInit) => Response.json(replies.shift()))
+  vi.stubGlobal('fetch', calls)
+  const signal = new AbortController().signal
+  const progress = vi.fn()
+  const done = publishLocalBuild(
+    publicationApi(token, signal),
+    selection,
+    'build',
+    'job',
+    signal,
+    progress
+  )
+  return { calls, progress, done }
+}
+
+it('offers priced cards for the workspace and rejects unavailable locations and invalid worker limits', () => {
+  const options = publicationOptions({
+    regions: [
+      { region: 'anywhere', gpus: [gpu, { ...gpu, gpuClass: 'busy', status: 'at_capacity' }] }
+    ]
+  })
+  expect(options.gpus.map((g) => g.gpuClass)).toEqual(['h100'])
+  expect(validPublication(plan, options)).toBe(true)
+  expect(validPublication({ ...plan, cloud: { ...plan.cloud!, region: 'us' } }, options)).toBe(
+    false
+  )
+  expect(validPublication({ ...plan, cloud: { ...plan.cloud!, min: 2 } }, options)).toBe(false)
+  expect(validPublication({ kind: 'run', windows: false }, options)).toBe(false)
+})
+
+it('starts a deployment for the ready Linux release and returns its id', async () => {
+  const { calls, progress, done } = start([
+    { releaseId: 'release' },
+    release,
+    { id: 'instance' },
+    deployment
+  ])
+  await done
+  expect(calls.mock.calls.map(([url]) => url)).toEqual([
+    'https://stagingplatformapi.comfy.org/builder/v1/builds/build/releases',
+    'https://stagingplatformapi.comfy.org/builder/v1/releases/release',
+    'https://stagingplatformapi.comfy.org/deploy/v1/deployments',
+    'https://stagingplatformapi.comfy.org/deploy/v1/deployments/instance'
+  ])
+  expect(calls.mock.calls[2]![1]).toMatchObject({
+    method: 'POST',
+    headers: { 'Idempotency-Key': 'job' },
+    redirect: 'error'
+  })
+  expect(JSON.parse(String(calls.mock.calls[2]![1].body))).toEqual({
+    releaseId: 'release',
+    computeConfig: plan.cloud,
+    editor: true
+  })
+  expect(progress).toHaveBeenLastCalledWith('deployment', 'instance')
+})
+
+it('publishes Windows on its own without provisioning compute', async () => {
+  const { calls, done } = start(
+    [
+      { releaseId: 'release' },
+      { ...release, deployable: false, artifacts: [{ ...linux, os: 'windows' }] }
+    ],
+    { kind: 'share', windows: true }
+  )
+  await done
+  expect(JSON.parse(String(calls.mock.calls[0]![1].body))).toEqual({
+    targets: [{ os: 'windows', gpu: 'nvidia' }]
+  })
+  expect(calls).toHaveBeenCalledTimes(2)
+})
+
+it.each([
+  { ...release, deployable: false },
+  { ...release, buildId: 'other' },
+  { ...release, artifacts: [{ ...linux, status: 'failed' }] }
+])('does not deploy a failed or mismatched release', async (result) => {
+  const { calls, done } = start([{ releaseId: 'release' }, result])
+  await expect(done).rejects.toThrow()
+  expect(calls).toHaveBeenCalledTimes(2)
+})
+
+it('rechecks the session between a ready release and a deployment', async () => {
+  const token = vi
+    .fn(async (): Promise<string> => {
+      throw new Error('Switched workspace')
+    })
+    .mockResolvedValueOnce('first')
+    .mockResolvedValueOnce('first')
+  const { calls, done } = start([{ releaseId: 'release' }, release], plan, token)
+  await expect(done).rejects.toThrow('Switched workspace')
+  expect(calls).toHaveBeenCalledTimes(2)
+})

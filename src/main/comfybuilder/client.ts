@@ -148,6 +148,7 @@ export class ComfyBuilderClient {
 
   async modelLookups(signal: AbortSignal): Promise<
     LookupJobs & {
+      currentToken(stop: AbortSignal): Promise<string>
       saveDraft(snapshot: SnapshotUploadEnvelope, models: DraftModel[]): Promise<BuildDraft>
     }
   > {
@@ -195,6 +196,7 @@ export class ComfyBuilderClient {
     )
     return {
       ...lookups,
+      currentToken,
       saveDraft: async (snapshot, models) => {
         const current = await currentToken(signal)
         return this.saveSnapshot(snapshot, { models, token: current, signal })
