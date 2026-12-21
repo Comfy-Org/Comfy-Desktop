@@ -7,6 +7,7 @@ import type { Plugin } from 'vite'
 import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import { desktopFont } from './scripts/desktop-font.mjs'
+import { templateSearchSidecar } from './scripts/build-sidecar.mjs'
 import tailwindcss from '@tailwindcss/vite'
 import { authorizationPages } from './scripts/authorizationPages.mjs'
 import {
@@ -77,7 +78,7 @@ process.env.VITE_DATADOG_RUM_SERVICE = resolveDatadogService(process.env)
 
 const config = defineConfig({
   main: {
-    plugins: [tailwindcss(), authorizationPages()],
+    plugins: [tailwindcss(), authorizationPages(), templateSearchSidecar()],
     build: {
       externalizeDeps: { exclude: [HOST_CONTRACT] },
       sourcemap: 'hidden',
