@@ -201,7 +201,8 @@ const short = (n: string): string => n.replace(PREFIX, '').replace('--mar-', 'ma
           :key="t.name"
           :style="{ fontSize: `var(${t.name})`, lineHeight: `var(${t.name}--line-height)` }"
         >
-          <span>{{ short(t.name) }}</span>Make something beautiful
+          <span>{{ short(t.name) }}</span
+          >Make something beautiful
         </p>
       </div>
     </Section>
@@ -230,7 +231,8 @@ const short = (n: string): string => n.replace(PREFIX, '').replace('--mar-', 'ma
           :key="t.name"
           :style="{ fontSize: `var(${t.name})`, lineHeight: `var(${t.name}--line-height)` }"
         >
-          <span>{{ short(t.name) }}</span>Make something beautiful
+          <span>{{ short(t.name) }}</span
+          >Make something beautiful
         </p>
       </div>
     </Section>

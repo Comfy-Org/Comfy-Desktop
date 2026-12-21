@@ -11,7 +11,13 @@ import { inputsFor, type InputKind } from './tplInputs'
 import type { TplMedia } from './templateData'
 
 export type ModelMark =
-  'installed' | 'missing' | 'downloading' | 'paused' | 'stopped' | 'cloud' | 'none'
+  | 'installed'
+  | 'missing'
+  | 'downloading'
+  | 'paused'
+  | 'stopped'
+  | 'cloud'
+  | 'none'
 
 export interface ModelRow {
   name: string

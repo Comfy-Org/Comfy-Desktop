@@ -27,7 +27,13 @@ import en from '@locales/en.json'
  * changes are listed on the page to approve one by one.
  */
 export type AuditScreenId =
-  'first' | 'setup' | 'change' | 'workflow' | 'install' | 'two-workflow' | 'two-install'
+  | 'first'
+  | 'setup'
+  | 'change'
+  | 'workflow'
+  | 'install'
+  | 'two-workflow'
+  | 'two-install'
 const { screen, proposed = false } = defineProps<{
   screen: AuditScreenId
   proposed?: boolean
@@ -350,7 +356,8 @@ const stepState = (i: number, now: number): string =>
             :size="14"
             class="cv-spin" /><i v-else></i
         ></span>
-        <span>{{ s.label }}</span><span></span>
+        <span>{{ s.label }}</span
+        ><span></span>
       </div>
     </div>
     <div class="cv-foot">
@@ -375,7 +382,8 @@ const stepState = (i: number, now: number): string =>
             :size="14"
             class="cv-spin" /><i v-else></i
         ></span>
-        <span>{{ s.label }}</span><span class="cv-meta">{{ s.meta }}</span>
+        <span>{{ s.label }}</span
+        ><span class="cv-meta">{{ s.meta }}</span>
       </div>
     </div>
     <span class="cv-meta flex items-center gap-1" style="margin-top: 12px"
@@ -432,16 +440,16 @@ const stepState = (i: number, now: number): string =>
           <div class="cv-row">
             <dt><Cpu :size="15" />Machine</dt>
             <dd>
-              <span class="cv-val">{{ D.chip }}</span><span class="cv-meta">{{ D.build }}</span>
+              <span class="cv-val">{{ D.chip }}</span
+              ><span class="cv-meta">{{ D.build }}</span>
             </dd>
             <Check v-if="screen === 'two-install'" :size="14" /><span v-else></span>
           </div>
           <div class="cv-row">
             <dt><HardDrive :size="15" />Location</dt>
             <dd>
-              <span class="cv-val">{{ D.path }}</span><span class="cv-meta"
-                >{{ D.freeGb }} GB free</span
-              >
+              <span class="cv-val">{{ D.path }}</span
+              ><span class="cv-meta">{{ D.freeGb }} GB free</span>
             </dd>
             <Check v-if="screen === 'two-install'" :size="14" /><span v-else></span>
           </div>
@@ -460,7 +468,8 @@ const stepState = (i: number, now: number): string =>
           <div class="cv-row">
             <dt><Sparkles :size="15" />Workflow</dt>
             <dd>
-              <span class="cv-val">{{ ZIT.title }}</span><span class="cv-meta">{{
+              <span class="cv-val">{{ ZIT.title }}</span
+              ><span class="cv-meta">{{
                 screen === 'two-install'
                   ? `Next · ${ZIT.gb} GB of models`
                   : `${ZIT.gb} GB of models`

@@ -280,7 +280,8 @@ function fallback(e: Event): void {
         data-tpl-check="models"
         @toggle="onToggle"
       >
-        <span class="mar-tpl-total">{{ desk ? deskModelsLine : summary.title }}</span><span
+        <span class="mar-tpl-total">{{ desk ? deskModelsLine : summary.title }}</span
+        ><span
           v-for="p in desk ? deskParts : summary.parts"
           :key="p.id"
           class="mar-tpl-check-word ctd-word"

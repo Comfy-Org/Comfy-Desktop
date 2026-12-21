@@ -615,10 +615,8 @@ function confirmDelete(): void {
                     :title="`Edit session ${row.run.session}`"
                     @click="rename(row.run)"
                   >
-                    <span class="truncate">{{ row.run.session }}</span><Pencil
-                      :size="12"
-                      class="bench-name-pen"
-                    />
+                    <span class="truncate">{{ row.run.session }}</span
+                    ><Pencil :size="12" class="bench-name-pen" />
                   </button>
                   <span class="mar-table-sub"
                     >{{ row.run.date }} · {{ plural(row.run.durations.length, 'run') }}</span

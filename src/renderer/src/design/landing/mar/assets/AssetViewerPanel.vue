@@ -158,7 +158,8 @@ const histogram = computed(() => {
               :aria-expanded="gamutMenu"
               @click="gamutMenu = !gamutMenu"
             >
-              <span>{{ exrView.gamut }}</span><ChevronDown :size="13" />
+              <span>{{ exrView.gamut }}</span
+              ><ChevronDown :size="13" />
             </button>
             <div v-if="gamutMenu" class="mad-menu is-down" role="menu">
               <button

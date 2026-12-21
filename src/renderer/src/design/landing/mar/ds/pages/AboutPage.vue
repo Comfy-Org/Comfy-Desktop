@@ -52,7 +52,8 @@ const LEVELS = [
     <p>Everything shows M3 · Latest unless a page says otherwise.</p>
     <ul>
       <li v-for="v in VERSIONS" :key="v.id">
-        <strong>{{ v.name }}</strong>: {{ v.note }}
+        <strong>{{ v.name }}</strong
+        >: {{ v.note }}
       </li>
     </ul>
 

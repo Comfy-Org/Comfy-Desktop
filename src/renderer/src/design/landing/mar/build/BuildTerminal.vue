@@ -40,7 +40,8 @@ function restart(): void {
     <div ref="screen" class="mar-term-screen" @click="($refs.input as HTMLInputElement)?.focus()">
       <p v-for="(l, i) in lines" :key="i">{{ l }}</p>
       <div v-if="!ended" class="mar-term-line">
-        <span>{{ prompt }}</span><input
+        <span>{{ prompt }}</span
+        ><input
           ref="input"
           v-model="cmd"
           aria-label="Shell input"

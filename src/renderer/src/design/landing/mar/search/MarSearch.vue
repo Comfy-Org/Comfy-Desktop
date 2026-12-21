@@ -58,7 +58,15 @@ import './search.css'
  */
 type Scope = 'all' | 'templates' | 'workflows' | 'projects' | 'spaces' | 'apps' | 'assets'
 type Kind =
-  'template' | 'workflow' | 'project' | 'space' | 'app' | 'asset' | 'action' | 'more' | 'docs'
+  | 'template'
+  | 'workflow'
+  | 'project'
+  | 'space'
+  | 'app'
+  | 'asset'
+  | 'action'
+  | 'more'
+  | 'docs'
 
 interface Item {
   key: string

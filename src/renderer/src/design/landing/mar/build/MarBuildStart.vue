@@ -298,7 +298,8 @@ const LINKS = [
                 <p class="mar-bs-step-title">Queue a workflow</p>
                 <p class="mar-bs-step-body">
                   Export any workflow with File › Export (API), then run the script. It posts to
-                  <code class="mar-bs-inline">{{ HOST.replace('http://', '') }}</code>.
+                  <code class="mar-bs-inline">{{ HOST.replace('http://', '') }}</code
+                  >.
                 </p>
               </template>
             </div>

@@ -106,9 +106,8 @@ const PROVIDERS = [
           :key="p.name"
           class="grid min-h-12 grid-cols-[minmax(0,1fr)_200px_120px] items-center gap-4 border-b border-border-default px-5 last:border-b-0"
         >
-          <span>{{ p.name }}</span><code class="font-mono text-sm text-muted-foreground">{{
-            p.key
-          }}</code
+          <span>{{ p.name }}</span
+          ><code class="font-mono text-sm text-muted-foreground">{{ p.key }}</code
           ><span class="text-xs leading-5 text-subtle-foreground">{{ p.added }}</span>
         </div>
       </Card>

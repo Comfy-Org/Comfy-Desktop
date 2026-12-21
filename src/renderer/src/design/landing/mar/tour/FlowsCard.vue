@@ -61,7 +61,8 @@ onMounted(() =>
             {{ isEnd ? trackName(track) : kicker }}
           </p>
           <h2 id="tour-card-title" class="tour-card-title">
-            <span>{{ title }}</span><span v-if="isEnd" class="tour-card-done" aria-hidden="true"
+            <span>{{ title }}</span
+            ><span v-if="isEnd" class="tour-card-done" aria-hidden="true"
               ><Check :size="13" :stroke-width="3"
             /></span>
           </h2>

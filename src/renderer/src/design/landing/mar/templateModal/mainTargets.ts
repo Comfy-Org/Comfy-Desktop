@@ -2,7 +2,13 @@ import type { Template } from '../../mock'
 import { fmtGb, needsFor, totalGb, type Target } from './templateData'
 
 export type MainState =
-  'ready' | 'missing' | 'outdated' | 'not-on-cloud' | 'offline' | 'signed-out' | 'cloud-ready'
+  | 'ready'
+  | 'missing'
+  | 'outdated'
+  | 'not-on-cloud'
+  | 'offline'
+  | 'signed-out'
+  | 'cloud-ready'
 
 export interface MainChoice {
   key: string

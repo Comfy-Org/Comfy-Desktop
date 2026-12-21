@@ -13,7 +13,14 @@ import {
 } from '../../downloads/templateDownloads'
 
 export type ModelRowStatus =
-  'idle' | 'queued' | 'downloading' | 'paused' | 'failed' | 'done' | 'manual' | 'imported'
+  | 'idle'
+  | 'queued'
+  | 'downloading'
+  | 'paused'
+  | 'failed'
+  | 'done'
+  | 'manual'
+  | 'imported'
 
 export interface ModelIssueRow {
   name: string

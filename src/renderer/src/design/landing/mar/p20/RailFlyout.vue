@@ -152,7 +152,8 @@ const isHere = (e: Entry): boolean => proto.activeTab === 'home' && proto.page =
       <Transition name="p01-pop">
         <div v-if="open === g.id" class="p01-panel" role="menu" :aria-label="g.title">
           <div class="p01-head">
-            <span>{{ g.title }}</span><span class="p01-count">{{ g.entries.length }}</span>
+            <span>{{ g.title }}</span
+            ><span class="p01-count">{{ g.entries.length }}</span>
           </div>
           <button
             v-for="e in g.entries"

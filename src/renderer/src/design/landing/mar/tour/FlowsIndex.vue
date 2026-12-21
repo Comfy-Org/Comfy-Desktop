@@ -114,7 +114,8 @@ onMounted(() =>
                       v-if="overviewKicker(t)"
                       class="tour-irow-kicker"
                       :class="{ 'is-overview': t.group === 'main' }"
-                      >{{ overviewKicker(t) }}</span>{{ t.title
+                      >{{ overviewKicker(t) }}</span
+                    >{{ t.title
                     }}<span v-if="currentTrack?.id === t.id" class="tour-irow-now"
                       >In progress</span
                     >

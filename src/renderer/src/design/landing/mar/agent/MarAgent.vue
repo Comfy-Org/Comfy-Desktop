@@ -150,9 +150,8 @@ const ARTIFACT_LABEL: Record<string, string> = {
 
                 <p v-if="!m.pending" class="text-sm leading-relaxed">
                   <template v-for="(p, i) in parts(m.text)" :key="i">
-                    <b v-if="p.bold" class="font-semibold">{{ p.text }}</b><template v-else>{{
-                      p.text
-                    }}</template>
+                    <b v-if="p.bold" class="font-semibold">{{ p.text }}</b
+                    ><template v-else>{{ p.text }}</template>
                   </template>
                 </p>
 

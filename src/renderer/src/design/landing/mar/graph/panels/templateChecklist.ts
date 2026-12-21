@@ -6,7 +6,14 @@ import { fileRowsOf, type TemplateDownload } from '../../downloads/templateDownl
 import { manualForTemplate, manualModels } from '../missingModels'
 
 export type ModelRowState =
-  'installed' | 'cloud' | 'toDownload' | 'queued' | 'downloading' | 'failed' | 'manual' | 'offline'
+  | 'installed'
+  | 'cloud'
+  | 'toDownload'
+  | 'queued'
+  | 'downloading'
+  | 'failed'
+  | 'manual'
+  | 'offline'
 
 export interface ModelRow {
   name: string

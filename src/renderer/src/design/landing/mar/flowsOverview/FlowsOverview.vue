@@ -97,7 +97,8 @@ const open = (f: OverviewFlow): void => showFlow(f.id)
               </button>
               <div class="flov-text">
                 <h4 class="flov-title">
-                  <span v-if="f.kicker" class="flov-kicker">{{ f.kicker }}</span>{{ f.title }}
+                  <span v-if="f.kicker" class="flov-kicker">{{ f.kicker }}</span
+                  >{{ f.title }}
                 </h4>
                 <p class="flov-purpose" :title="f.purpose">{{ f.purpose }}</p>
                 <ul v-if="f.areas" class="flov-areas" role="list" aria-label="Areas">

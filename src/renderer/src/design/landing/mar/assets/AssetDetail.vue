@@ -373,7 +373,10 @@ const details = computed(() =>
       ['Saved in', improved.value ? savedLine.value : undefined],
       ['Length', improved.value ? undefined : facts.value.duration],
       ['Run time', facts.value.seconds ? `${facts.value.seconds.toFixed(1)}s` : undefined],
-      ['Uploaded by', facts.value.uploadedBy ?? (hasRunData.value && !alignedDetail.value ? build : undefined)]
+      [
+        'Uploaded by',
+        facts.value.uploadedBy ?? (hasRunData.value && !alignedDetail.value ? build : undefined)
+      ]
     ] as [string, string | undefined][]
   ).filter((r): r is [string, string] => !!r[1])
 )

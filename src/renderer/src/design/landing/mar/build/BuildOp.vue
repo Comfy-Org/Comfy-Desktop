@@ -13,7 +13,8 @@ const { op, id, name } = defineProps<{ op: BuildOp; id: string; name: string }>(
       <p class="mar-op-title">{{ op.title }}</p>
       <p class="mar-op-sub">{{ name }}</p>
       <div class="mar-op-bar-head">
-        <span>{{ op.step }}</span><span class="tabular-nums">{{ op.pct }}%</span>
+        <span>{{ op.step }}</span
+        ><span class="tabular-nums">{{ op.pct }}%</span>
       </div>
       <div class="mar-op-bar"><i :style="{ width: `${op.pct}%` }" /></div>
       <Button v-if="op.cancellable" class="mt-5" @click="cancelOp(id)">Cancel</Button>

@@ -131,7 +131,8 @@ const wires = computed(() =>
           <span v-if="n.outs[r - 1]" class="gp-out">{{ n.outs[r - 1] }}<i /></span>
         </div>
         <div v-for="[k, v] in n.widgets" :key="k" class="gp-widget">
-          <span>{{ k }}</span><span>{{ v }}</span>
+          <span>{{ k }}</span
+          ><span>{{ v }}</span>
         </div>
         <div v-if="n.text" class="gp-text">{{ n.text }}</div>
         <img v-if="n.image && thumbId" class="gp-img" :src="thumb(thumbId)" alt="" />

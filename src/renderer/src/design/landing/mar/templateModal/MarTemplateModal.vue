@@ -1411,11 +1411,8 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
               <BuildMenu v-if="buildMenu" :up="true" :bare="true" />
             </div>
             <TplCheckRow fold :tone="modelsRow.tone" :icon="modelsIcon" data-tpl-check="models">
-              <span class="mar-tpl-total">{{ modelsRow.title }}</span><span
-                v-if="modelsRow.word"
-                class="mar-tpl-check-word"
-                >· {{ modelsRow.word }}</span
-              >
+              <span class="mar-tpl-total">{{ modelsRow.title }}</span
+              ><span v-if="modelsRow.word" class="mar-tpl-check-word">· {{ modelsRow.word }}</span>
               <template #sub>
                 <span
                   v-if="runIssue?.at === 'models' && !bgDownload"
@@ -1506,9 +1503,7 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
         </DefineRunCard>
         <section class="mad-stage" @pointerdown.self="open = false">
           <header class="mad-bar">
-            <span
-              v-if="!hasFeed && !feedPick && example?.madeWith"
-              class="mar-tpl-made-with"
+            <span v-if="!hasFeed && !feedPick && example?.madeWith" class="mar-tpl-made-with"
               >Made with {{ example.madeWith }}</span
             >
           </header>
@@ -1750,12 +1745,7 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
               @pick="pickExample"
             />
             <span v-else />
-            <ZoomControl
-              ref="zoomCtl"
-              v-model="zoom"
-              :fit="picFit"
-              keys
-            />
+            <ZoomControl ref="zoomCtl" v-model="zoom" :fit="picFit" keys />
           </footer>
         </section>
 
@@ -1954,9 +1944,8 @@ const savedMeta = computed<SavedMeta | undefined>(() => {
                 </Tooltip>
               </div>
               <p class="mar-tpl-by mar-tpl-feed-credit">
-                <Avatar size="sm">{{ initialOf(feedPick.creator) }}</Avatar><span
-                  class="mar-tpl-feed-credit-name"
-                  >by @{{ feedPick.creator.handle }}</span
+                <Avatar size="sm">{{ initialOf(feedPick.creator) }}</Avatar
+                ><span class="mar-tpl-feed-credit-name">by @{{ feedPick.creator.handle }}</span
                 ><i />{{ fmtAgo(feedPick.minutesAgo) }}<i />{{ feedReused }}
               </p>
               <div class="mad-prompt">

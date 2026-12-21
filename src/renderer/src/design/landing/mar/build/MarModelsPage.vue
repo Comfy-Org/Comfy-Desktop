@@ -59,7 +59,14 @@ import {
  * Select); the info panel after the frontend's ModelInfoPanel.
  */
 type Scope =
-  'all' | 'installed' | 'available' | 'downloads' | 'favorites' | 'missing' | 'unused' | 'partner'
+  | 'all'
+  | 'installed'
+  | 'available'
+  | 'downloads'
+  | 'favorites'
+  | 'missing'
+  | 'unused'
+  | 'partner'
 const scope = ref<Scope>('installed')
 const q = ref('')
 const facet = ref<{

@@ -625,7 +625,8 @@ function upload(files: FileList | null | undefined): void {
                 :aria-checked="sort === o"
                 @click="sort = o"
               >
-                <span>{{ o }}</span><Check :size="14" :class="sort !== o && 'opacity-0'" />
+                <span>{{ o }}</span
+                ><Check :size="14" :class="sort !== o && 'opacity-0'" />
               </button>
             </template>
           </div>
@@ -698,7 +699,8 @@ function upload(files: FileList | null | undefined): void {
               @click="openSub(r.id, $event)"
               @mouseenter="openSub(r.id, $event)"
             >
-              <span class="ap-cap">{{ r.label }}</span><span class="ap-menu-val">{{ r.value }}</span
+              <span class="ap-cap">{{ r.label }}</span
+              ><span class="ap-menu-val">{{ r.value }}</span
               ><ChevronRight :size="14" />
             </button>
           </div>
@@ -720,7 +722,8 @@ function upload(files: FileList | null | undefined): void {
                 :aria-checked="sort === o"
                 @click="((sort = o), (menu = ''))"
               >
-                <span>{{ o }}</span><Check v-if="sort === o" :size="14" />
+                <span>{{ o }}</span
+                ><Check v-if="sort === o" :size="14" />
               </button>
             </template>
             <template v-else-if="sub === 'group'">
@@ -733,7 +736,8 @@ function upload(files: FileList | null | undefined): void {
                 :aria-checked="group === o.value"
                 @click="((group = o.value), (menu = ''))"
               >
-                <span>{{ o.label }}</span><Check v-if="group === o.value" :size="14" />
+                <span>{{ o.label }}</span
+                ><Check v-if="group === o.value" :size="14" />
               </button>
             </template>
             <template v-else>
@@ -746,7 +750,8 @@ function upload(files: FileList | null | undefined): void {
                 :aria-checked="d.on.value"
                 @click="d.on.value = !d.on.value"
               >
-                <span>{{ d.label }}</span><Check v-if="d.on.value" :size="14" />
+                <span>{{ d.label }}</span
+                ><Check v-if="d.on.value" :size="14" />
               </button>
             </template>
           </div>
@@ -787,7 +792,8 @@ function upload(files: FileList | null | undefined): void {
       >
         <template v-for="g in sections" :key="g.key">
           <p v-if="g.title" class="ap-group-head">
-            <span class="ap-group-name">{{ g.title }}</span><span>{{ g.items.length }}</span>
+            <span class="ap-group-name">{{ g.title }}</span
+            ><span>{{ g.items.length }}</span>
           </p>
           <div v-for="(col, ci) in g.cols" :key="ci" class="ap-col">
             <div

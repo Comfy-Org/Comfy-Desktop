@@ -130,7 +130,8 @@ function copy(text: string, what: string): void {
             <div class="relative">
               <pre
                 class="overflow-x-auto rounded-control border border-border-default bg-secondary-background/60 py-3 pr-12 pl-3 font-mono text-sm leading-relaxed text-muted-foreground"
-                >{{ curl }}</pre>
+                >{{ curl }}</pre
+              >
               <Button
                 variant="ghost"
                 size="icon-sm"

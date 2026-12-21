@@ -262,7 +262,8 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
               :data-socket-index="i"
               :style="{ height: `${g.slot}px`, '--sg-socket': SOCKETS[s.type] }"
             >
-              <span class="sg-slot-label">{{ typeName(s.type) }}</span><i class="sg-dot" />
+              <span class="sg-slot-label">{{ typeName(s.type) }}</span
+              ><i class="sg-dot" />
             </div>
           </div>
         </div>
@@ -574,7 +575,8 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
                       class="sg-menu-item"
                       @click="choose(c, o.value)"
                     >
-                      <span>{{ o.value }}</span><span class="sg-menu-note">{{ o.provider }}</span>
+                      <span>{{ o.value }}</span
+                      ><span class="sg-menu-note">{{ o.provider }}</span>
                       <Check v-if="o.value === c.value" :size="12" />
                     </button>
                   </template>
@@ -588,7 +590,8 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
                       class="sg-menu-item"
                       @click="choose(c, o)"
                     >
-                      <span>{{ o }}</span><Check v-if="o === c.value" :size="12" />
+                      <span>{{ o }}</span
+                      ><Check v-if="o === c.value" :size="12" />
                     </button>
                   </template>
                 </div>
@@ -619,7 +622,8 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
       @pointerdown.stop
       @click="emit('issue')"
     >
-      <span class="sg-footer-text">{{ node.error }}</span><CircleAlert :size="13" />
+      <span class="sg-footer-text">{{ node.error }}</span
+      ><CircleAlert :size="13" />
     </button>
     <button
       v-else-if="issue && !node.collapsed"
@@ -630,7 +634,8 @@ function socketFit(side: 'in' | 'out', type: SocketType): string {
       @pointerdown.stop
       @click="emit('issue')"
     >
-      <span class="sg-footer-text">{{ issue.label }}</span><CircleAlert :size="13" />
+      <span class="sg-footer-text">{{ issue.label }}</span
+      ><CircleAlert :size="13" />
     </button>
 
     <!-- Collapsed: its slots gather on the title bar's ends. -->

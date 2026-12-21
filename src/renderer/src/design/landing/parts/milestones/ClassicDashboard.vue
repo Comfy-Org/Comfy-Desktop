@@ -107,7 +107,8 @@ function lines(i: ProtoInstance): MenuLine[] {
           >Log in</Button
         >
         <span v-else class="flex items-center gap-2 text-sm text-muted-foreground">
-          <Avatar size="sm">{{ shownEmail.charAt(0).toUpperCase() }}</Avatar>{{ shownEmail }}
+          <Avatar size="sm">{{ shownEmail.charAt(0).toUpperCase() }}</Avatar
+          >{{ shownEmail }}
         </span>
       </div>
 

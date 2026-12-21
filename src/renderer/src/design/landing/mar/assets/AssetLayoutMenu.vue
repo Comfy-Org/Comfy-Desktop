@@ -184,7 +184,8 @@ const showLabel = computed(() => {
             :class="menuItem"
             @select.prevent="d.on.value = !d.on.value"
           >
-            <span class="flex-1">{{ d.label }}</span><Check v-if="d.on.value" :size="14" />
+            <span class="flex-1">{{ d.label }}</span
+            ><Check v-if="d.on.value" :size="14" />
           </DropdownMenuItem>
         </DropdownMenuSubContent>
       </DropdownMenuSub>

@@ -119,9 +119,8 @@ const { option } = defineProps<{ option: number }>()
               <span class="cv-meta">~{{ REQUIRED_GB }} GB required</span>
             </dd>
             <dd v-else>
-              <span class="cv-val">{{ D.path }}</span><span class="cv-meta"
-                >{{ D.freeGb }} GB free · ~{{ REQUIRED_GB }} GB required</span
-              >
+              <span class="cv-val">{{ D.path }}</span
+              ><span class="cv-meta">{{ D.freeGb }} GB free · ~{{ REQUIRED_GB }} GB required</span>
             </dd>
             <span v-if="option === 3" class="cv-btn is-sm">Done</span>
             <span v-else class="cv-btn is-ghost is-sm">Change</span>

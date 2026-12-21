@@ -504,7 +504,8 @@ function revokeAll(): void {
           </SectionHeader>
           <pre
             class="overflow-x-auto rounded-control border border-border-default bg-black/30 p-4 font-mono text-sm leading-relaxed text-muted-foreground"
-            >{{ code }}</pre>
+            >{{ code }}</pre
+          >
         </section>
       </div>
     </div>

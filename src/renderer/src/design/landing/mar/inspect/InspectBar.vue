@@ -47,7 +47,8 @@ const toggle = (p: 'changes' | 'context'): void => {
       data-ins-context
       @click="toggle('context')"
     >
-      <span class="ins-bar-context">{{ contextLine }}</span><ChevronDown :size="12" />
+      <span class="ins-bar-context">{{ contextLine }}</span
+      ><ChevronDown :size="12" />
     </button>
     <button
       type="button"
