@@ -10,7 +10,7 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { ElectronApplication } from '@playwright/test'
 import { WebContentsPage, waitForWebContents } from './support/cdpPages'
-import { getShellOpenExternalCalls } from './support/devHooks'
+import { getIpcInvocations, getShellOpenExternalCalls } from './support/devHooks'
 import { buildTestLaunch, launchLauncherApp } from './support/electronHarness'
 import { evalWithRetry } from './support/evalRetry'
 
@@ -39,6 +39,7 @@ function launchHostedWorkspace(
   url: string,
   options: {
     enabled?: boolean
+    openComfyInNewWindow?: boolean
     profileDir?: string
     resetHostedWorkspaceCache?: boolean
     cloud?: FakeCloud
@@ -54,7 +55,11 @@ function launchHostedWorkspace(
       COMFY_HOSTED_WORKSPACE: enabled ? '1' : '0',
       COMFY_WORKSPACE_URL: url
     },
-    settings: { firstUseCompleted: true, startPage: 'home' },
+    settings: {
+      firstUseCompleted: true,
+      startPage: 'home',
+      openComfyInNewWindow: options.openComfyInNewWindow ?? true
+    },
     installations: [
       { id: 'local-build', name: 'Local build', sourceId: 'standalone' },
       { id: 'remote-build', name: 'Remote build', sourceId: 'remote' }
@@ -139,6 +144,71 @@ test('Home stays bundled and makes no Workspace request when disabled @macos @wi
   }
 })
 
+test('hosted Assets opens or returns to built-in Home @macos @windows', async () => {
+  const server = await serve((_req, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end(`<button id="assets">Assets</button><output id="accepted"></output>
+      <script>
+        document.querySelector('#assets').onclick = async () => {
+          const accepted = await window.comfyDesktopHost.showDesktop({page: 'assets'})
+          document.querySelector('#accepted').textContent = String(accepted)
+        }
+        window.comfyDesktopHost.panelReady()
+      </script>`)
+  })
+  const url = server.origin + '/'
+  try {
+    const { application, cleanup } = await launchHostedWorkspace(url)
+    try {
+      const page = new WebContentsPage(application, url)
+      const native = new WebContentsPage(application, 'panel.html')
+      await native.waitForVisible('[data-testid="home-view"]')
+      await expect.poll(() => visiblePanel(application, url)).toBe(url)
+      expect(await page.click('#assets')).toBe(true)
+      await expect.poll(() => page.textOf('#accepted')).toMatch(/^(true|false)$/)
+      await expect.poll(() => visiblePanel(application, url)).toContain('panel.html')
+      if ((await page.textOf('#accepted')) === 'false') {
+        expect(await native.click('[data-testid="app-sidebar-assets"]')).toBe(true)
+      }
+      await native.waitForVisible('[data-testid="assets-view"]')
+    } finally {
+      await cleanup()
+    }
+  } finally {
+    await server.close()
+  }
+})
+
+test('hosted Home opens a local build through the Desktop picker @macos @windows', async () => {
+  const server = await serve((_req, res) => {
+    res.setHeader('content-type', 'text/html')
+    res.end(`<button id="open">Open local build</button>
+      <script>
+        document.querySelector('#open').onclick = () => window.comfyDesktopHost.builds.open('local-build')
+        window.comfyDesktopHost.panelReady()
+      </script>`)
+  })
+  const url = server.origin + '/'
+  try {
+    const { application, cleanup } = await launchHostedWorkspace(url, {
+      openComfyInNewWindow: false
+    })
+    try {
+      const page = new WebContentsPage(application, url)
+      await expect.poll(() => visiblePanel(application, url)).toBe(url)
+      expect(await page.click('#open')).toBe(true)
+      await expect
+        .poll(() => getIpcInvocations(application, 'open-build'))
+        .toEqual([{ installationId: 'local-build', route: 'start-from' }])
+      await expect.poll(() => visiblePanel(application, url)).toContain('panel.html')
+    } finally {
+      await cleanup()
+    }
+  } finally {
+    await server.close()
+  }
+})
+
 test('the hosted workspace admits only its configured origin and reveals on readiness @macos @windows', async () => {
   const refused = await serve((_req, res) => {
     res.setHeader('content-type', 'text/html')
@@ -178,9 +248,11 @@ test('the hosted workspace admits only its configured origin and reveals on read
       await expect.poll(() => visiblePanel(application, url)).toMatch(/^file:.*\/panel\.html/)
       expect(await native.evaluate('typeof window.comfyDesktopHost')).toBe('undefined')
       expect(await page.evaluate('Object.keys(window.comfyDesktopHost).sort()')).toEqual([
+        'account',
         'builds',
         'panelReady',
         'sessionToken',
+        'showDesktop',
         'version'
       ])
       expect(await page.evaluate('[typeof window.api, typeof require, typeof process]')).toEqual([
@@ -190,8 +262,12 @@ test('the hosted workspace admits only its configured origin and reveals on read
       ])
       expect(await page.evaluate('window.comfyDesktopHost.version()')).toMatch(/^\d+\.\d+\.\d+/)
       expect(await page.evaluate('window.comfyDesktopHost.builds.list()')).toEqual([
-        { id: 'local-build', name: 'Local build' }
+        { id: 'local-build', name: 'Local build', state: 'ready', workspaceId: undefined }
       ])
+
+      expect(await page.evaluate("window.comfyDesktopHost.showDesktop({page:'assets'})")).toBe(
+        false
+      )
 
       const partitionPath = await application.evaluate(
         ({ app, webContents, session }, contentsId) => {
@@ -219,7 +295,6 @@ test('the hosted workspace admits only its configured origin and reveals on read
       await expect.poll(() => visiblePanel(application, url)).toBe(url)
       expect(await page.click('#list-builds')).toBe(true)
       await expect.poll(() => page.textOf('#local-builds')).toBe('Local build')
-
       await application.evaluate(({ webContents }) => {
         const panel = webContents
           .getAllWebContents()
@@ -426,7 +501,7 @@ test('an unavailable hosted workspace leaves the native panel usable @macos @win
   }
 })
 
-test('losing the hosted network before reload returns to the native panel @macos @windows', async () => {
+test('losing the hosted network returns to the native panel without reloading @macos @windows', async () => {
   const allowed = await serve((_req, res) => {
     res.setHeader('content-type', 'text/html')
     res.setHeader('cache-control', 'no-store')
@@ -455,15 +530,6 @@ test('losing the hosted network before reload returns to the native panel @macos
           uploadThroughput: -1
         })
       }, id)
-      await expect.poll(() => page.evaluate('navigator.onLine')).toBe(false)
-      const loadError = await application.evaluate(({ webContents }, id) => {
-        const hosted = webContents.fromId(id)!
-        return new Promise<string>((resolve) => {
-          hosted.once('did-fail-load', (_event, _code, description) => resolve(description))
-          hosted.reloadIgnoringCache()
-        })
-      }, id)
-      expect(loadError).toBe('ERR_INTERNET_DISCONNECTED')
       await expect.poll(() => visiblePanel(application, url)).toMatch(/^file:.*\/panel\.html/)
       expect(await native.click('[data-testid="app-sidebar-assets"]')).toBe(true)
       await native.waitForVisible('[data-testid="assets-view"]')

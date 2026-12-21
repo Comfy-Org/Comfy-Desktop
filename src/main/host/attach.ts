@@ -110,6 +110,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   activateFirebaseAuthReporter(comfyContents)
 
   entry.installationId = installationId
+  entry.sourceId = installation.sourceId
   entry.comfyUrl = comfyUrl
   entry.titleBarText = installation.name
   entry.titleBarOverride = null
@@ -129,7 +130,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   const refreshOsWindowTitle = (): void => {
     if (comfyWindow.isDestroyed()) return
     const suffix = currentPageTitle ? ` · ${currentPageTitle}` : ''
-    comfyWindow.setTitle(`${currentInstallName}${suffix} · Comfy Desktop v${APP_VERSION}`)
+    comfyWindow.setTitle(`${currentInstallName}${suffix} · Comfy v${APP_VERSION}`)
   }
   refreshOsWindowTitle()
 
@@ -146,6 +147,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
 
   const onInstallationUpdated = (updated: InstallationRecord): void => {
     if (updated.id !== entry.installationId) return
+    entry.sourceId = updated.sourceId
     const nextTabText = entry.titleBarOverride ?? updated.name
     if (nextTabText !== entry.titleBarText) {
       entry.titleBarText = nextTabText
@@ -427,17 +429,19 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
     _event: Electron.Event,
     details: Electron.RenderProcessGoneDetails
   ): void => {
-    forwardDatadogError({
-      source: 'comfy-window-render-process-gone',
-      message: `Comfy window renderer process exited (${details.reason})`,
-      level: 'error',
-      context: {
-        origin: 'main-process',
-        installationId: entry.installationId ?? '(detached)',
-        reason: details.reason,
-        exitCode: details.exitCode
-      }
-    })
+    if (details.reason !== 'crashed' && details.reason !== 'clean-exit') {
+      forwardDatadogError({
+        source: 'comfy-window-render-process-gone',
+        message: `Comfy window renderer process exited (${details.reason})`,
+        level: 'error',
+        context: {
+          origin: 'main-process',
+          installationId: entry.installationId ?? '(detached)',
+          reason: details.reason,
+          exitCode: details.exitCode
+        }
+      })
+    }
     userAttention.setNeeded(false)
     if (navigator.reloadAfterCrash() === 'gave-up') reportCrashReloadsStopped(details)
   }
@@ -506,6 +510,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
       entry.installationId = null
     }
     entry.comfyUrl = ''
+    delete entry.sourceId
   }
   return true
 }

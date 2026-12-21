@@ -45,17 +45,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: read
     outputs:
       version: ${{ steps.target.outputs.version }}
     steps:
-      - name: Check for a pending shell-ui update
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=${GITHUB_REPOSITORY%/*}:bot/update-shell-ui" |
-            jq -e 'if length == 0 then true else "::error::Merge or close \(.[0].html_url) before retrying this job." | halt_error(1) end'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -179,3 +171,5 @@ jobs:
           [[ "$version" == "${TARGET_BRANCH#release/}-rc."* && "$shell" =~ ^[0-9]+\.[0-9]+\.[1-9][0-9]*$ ]] || exit 0
           gh workflow run version-bump.yml --repo "$GITHUB_REPOSITORY" --ref main \
             -f target_branch="$TARGET_BRANCH" -f hotfix_sha="$MERGE_SHA" -f channel=rc
+          gh workflow run update-shell-ui.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="$shell" ||
+            echo "::warning::Could not queue the main shell-ui update. Daily reconciliation will retry."

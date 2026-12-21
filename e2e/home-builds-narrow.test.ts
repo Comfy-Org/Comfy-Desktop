@@ -84,7 +84,10 @@ function includesCloud(layout: BuildsLayout): boolean {
 async function expectCloudReachable(layout: BuildsLayout): Promise<void> {
   if (includesCloud(layout)) return
 
-  expect(await ctx.panel.click('[data-testid="home-builds-next"]:not(:disabled)')).toBe(true)
+  const next = '[data-testid="home-builds-next"]:not(:disabled)'
+  await ctx.panel.hover('[data-testid="home-builds-row"]')
+  await ctx.panel.waitForVisible(next)
+  expect(await ctx.panel.click(next)).toBe(true)
   await expect.poll(async () => includesCloud(await readBuildsLayout())).toBe(true)
 }
 

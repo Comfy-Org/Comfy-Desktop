@@ -15,7 +15,7 @@ const SIDEBAR_HOME = '[data-testid="app-sidebar-home"]'
 const HOME_VIEW = '[data-testid="home-view"]'
 const HOME_WORKFLOWS_ROW = '[data-testid="home-workflows"]'
 const HOME_APPS_ROW = '[data-testid="home-apps"]'
-const HOME_ROW_HEADINGS = `${HOME_WORKFLOWS_ROW} h2, ${HOME_APPS_ROW} h2`
+const HOME_ROW_HEADINGS = '#home-workflows-title, #home-apps-title'
 const HOME_WORKFLOW_TITLES = `${HOME_WORKFLOWS_ROW} [data-testid="home-row-title"]`
 const HOME_APP_TITLES = `${HOME_APPS_ROW} [data-testid="home-row-title"]`
 const HOME_FIRST_APP_CARD = `${HOME_APPS_ROW} [data-testid="home-row-card"]`

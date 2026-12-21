@@ -113,7 +113,7 @@ jobs:
             test "$title" = "$target"
           fi
       - name: Check for a pending shell-ui update
-        if: inputs.prepare
+        if: inputs.prepare && inputs.desktop_run == ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -233,6 +233,8 @@ jobs:
         run: |
           gh workflow run version-bump.yml --repo "$GITHUB_REPOSITORY" --ref main \
             -f target_branch="$BRANCH" -f prepared_sha="$PIN_SHA" -f channel=rc
+          gh workflow run update-shell-ui.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="$VERSION" ||
+            echo "::warning::Could not queue the main shell-ui update. Daily reconciliation will retry."
       - uses: actions/create-github-app-token@v3
         id: app
         if: inputs.desktop_run == '' && steps.pin.outputs.changed == 'true'

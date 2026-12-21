@@ -772,6 +772,12 @@ export interface ComfyDesktopHostedAssetsBridge {
   ): Promise<ComfyDesktopAssetValue | ComfyDesktopAssetFailure>
 }
 
+/** Absolute paths to the local Comfy MCP tools in an install's Python environment. */
+export interface ComfyDesktopLocalMcpTools {
+  comfyMcp: string
+  comfy: string
+}
+
 export interface ComfyDesktop2TerminalBridge {
   subscribe(installationId?: string): Promise<TerminalRestore>
   unsubscribe(installationId?: string): Promise<void>
@@ -790,7 +796,20 @@ export interface ComfyDesktop2LogsBridge {
   onOutput(callback: (msg: LogsOutputMsg) => void): () => void
 }
 
+export type ComfyDesktop2ProactiveGreetingAdmission = 'allowed' | 'denied' | 'verify-firebase'
+
 export interface ComfyDesktop2TelemetryBridge {
+  /** Supports validated user/workspace attribution for the proactive greeting experiment. */
+  readonly proactiveGreetingExperimentVersion?: 1 | 2
+  /** Current analytics eligibility. Pass Firebase proof only in response to verify-firebase. */
+  getProactiveGreetingAdmission?(
+    userId: string,
+    firebaseIdToken?: string
+  ): Promise<ComfyDesktop2ProactiveGreetingAdmission>
+  /** Acknowledges local handoff to analytics, including a previously admitted pair and arm. */
+  enrollProactiveGreeting?(properties: ComfyDesktop2TelemetryProperties): Promise<boolean>
+  /** Signals that the hosted view should recheck its current actor's eligibility. */
+  onProactiveGreetingAdmissionChanged?(callback: () => void): () => void
   isLocalRunImageOutputEnabled?(): Promise<boolean>
   captureRunImageOutput?(
     ...args:
@@ -878,6 +897,12 @@ export interface ComfyDesktop2Bridge {
   /** Does what the title bar Home button does: focuses the window showing Home, or opens one.
    *  Ignored while first-use setup hides that button. Absent on Desktop builds predating it. */
   showHome?: () => void
+  /** Installs comfy-mcp, plus comfy-cli-slim unless a comfy-cli is already there, into this
+   *  local install's Python environment on first call, and resolves their absolute paths.
+   *  Resolves `null` for cloud or remote installs and when the install fails; a failed install
+   *  is not retried until Desktop restarts.
+   *  Absent on Desktop builds predating it. */
+  getLocalMcpTools?: () => Promise<ComfyDesktopLocalMcpTools | null>
   Terminal?: ComfyDesktop2TerminalBridge
   Logs?: ComfyDesktop2LogsBridge
   Telemetry?: ComfyDesktop2TelemetryBridge

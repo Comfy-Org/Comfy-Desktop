@@ -68,6 +68,17 @@ describe('reporting a renderer that is gone', () => {
     expect(forwardedSources()).toEqual(['main-render-process-gone'])
   })
 
+  it('leaves native renderer and child crashes to the Electron SDK', () => {
+    rendererGone({} as WebContents, 'crashed')
+    mocks.appListeners.get('child-process-gone')!({}, { reason: 'crashed', type: 'GPU' })
+    expect(forwardedSources()).toEqual([])
+  })
+
+  it('reports non-crash child exits such as an out-of-memory kill', () => {
+    mocks.appListeners.get('child-process-gone')!({}, { reason: 'oom', type: 'GPU' })
+    expect(forwardedSources()).toEqual(['main-child-process-gone'])
+  })
+
   it('ignores a renderer that exited cleanly', () => {
     rendererGone({} as WebContents, 'clean-exit')
 

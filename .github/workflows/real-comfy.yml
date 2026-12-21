@@ -2,6 +2,10 @@ name: Real ComfyUI
 
 on:
   workflow_call:
+    inputs:
+      editor_only:
+        type: boolean
+        default: false
   workflow_dispatch:
   pull_request:
     types: [labeled]
@@ -16,17 +20,13 @@ concurrency:
 jobs:
   real-comfy:
     name: Real ComfyUI (windows, ${{ matrix.journey }})
-    if: github.event_name != 'pull_request' || github.event.label.name == 'run-real-comfy'
+    if: inputs.editor_only || github.event_name != 'pull_request' || github.event.label.name == 'run-real-comfy'
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: ${{ matrix.journey == 'editor' && 40 || 120 }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - journey: editor
-            filter: --grep
-          - journey: lifecycle
-            filter: --grep-invert
+        journey: ${{ fromJSON(inputs.editor_only && '["editor"]' || '["editor", "lifecycle"]') }}
 
     steps:
       - name: Checkout
@@ -47,7 +47,7 @@ jobs:
       - name: Fetch bootstrap Python
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm run bootstrap:fetch
+        run: pnpm run bootstrap:fetch --platform win-x64
 
       - name: Bundle app
         run: pnpm exec electron-vite build
@@ -55,7 +55,7 @@ jobs:
       - name: Run real ComfyUI tests
         env:
           REAL_COMFY_VARIANT: cpu
-        run: pnpm run test:e2e:real-comfy ${{ matrix.filter }} "@sec-editor"
+        run: pnpm run test:e2e:real-comfy ${{ matrix.journey == 'editor' && '--grep' || '--grep-invert' }} "@sec-editor"
 
       - name: Upload Playwright failure artifacts
         if: failure()

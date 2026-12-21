@@ -15,6 +15,7 @@ import type { CallerRule } from './bridgeCallers'
 
 const installPageOrDesktop = anyOf(installPage, panelOrTitleBar)
 const installPageOrLogsWindow = anyOf(installPage, logsWindow)
+const installPageOrCloud = anyOf(installPage, trustedCloudPage)
 
 export const COMFY_BRIDGE_CALLERS = {
   'desktop2-is-remote': installPage,
@@ -31,6 +32,7 @@ export const COMFY_BRIDGE_CALLERS = {
   'desktop2-download-template-input-asset': installPage,
   'desktop2-open-terminal': installPage,
   'desktop2-open-terminal-popout': installPage,
+  'desktop2-get-local-mcp-tools': localInstallPage,
   'model-download-pause': installPageOrDesktop,
   'model-download-resume': installPageOrDesktop,
   'model-download-cancel': installPageOrDesktop,
@@ -43,6 +45,8 @@ export const COMFY_BRIDGE_CALLERS = {
   'telemetry:capture': installPageOrDesktop,
   'telemetry:captureException': installPageOrDesktop,
   'telemetry:firebaseAuthState': installPage,
+  'telemetry:get-proactive-greeting-admission': installPageOrCloud,
+  'telemetry:enroll-proactive-greeting': installPageOrCloud,
   'desktop2-auth:get-cloud-launch-account': installPage,
   'desktop2-auth:get-cloud-origin': sessionPage,
   'desktop2-auth:get-state': sessionPage,

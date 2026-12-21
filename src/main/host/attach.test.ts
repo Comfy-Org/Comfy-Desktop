@@ -420,7 +420,7 @@ describe('a window opened while its build is still starting', () => {
 })
 
 describe('a build window whose page keeps crashing', () => {
-  function openCrashingWindow(): {
+  function openCrashingWindow(reason = 'launch-failed'): {
     entry: ComfyWindowEntry
     crash: () => void
     loadURL: ReturnType<typeof vi.fn>
@@ -438,7 +438,7 @@ describe('a build window whose page keeps crashing', () => {
     })
     const crash = (): void => {
       for (const [name, listener] of listeners) {
-        if (name === 'render-process-gone') listener({}, { reason: 'launch-failed', exitCode: 18 })
+        if (name === 'render-process-gone') listener({}, { reason, exitCode: 18 })
       }
     }
     return { entry, crash, loadURL }
@@ -446,7 +446,18 @@ describe('a build window whose page keeps crashing', () => {
 
   const sources = (): string[] => mocks.forwardDatadogError.mock.calls.map(([p]) => p.source)
 
-  it('reports each crash and reloads the page right away the first time', () => {
+  it('recovers a native crash without forwarding a second Datadog error', () => {
+    const { entry, crash, loadURL } = openCrashingWindow('crashed')
+    showBuild(entry, false)
+    loadURL.mockClear()
+
+    crash()
+
+    expect(sources()).toEqual([])
+    expect(loadURL).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a launch failure and reloads the page right away the first time', () => {
     const { entry, crash, loadURL } = openCrashingWindow()
     showBuild(entry, false)
     loadURL.mockClear()

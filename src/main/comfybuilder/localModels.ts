@@ -31,6 +31,7 @@ interface LookupResponse {
   searches?: SearchName[]
   searchesEnded?: { state: string }[]
   searchId?: string
+  trackFollowers?: boolean
 }
 
 function plainName(name: string): string {
@@ -108,7 +109,7 @@ export function localModelLookups(
       const active = AbortSignal.any([signal, stop, AbortSignal.timeout(130_000)])
       const result = await send<LookupResponse>(
         '/v1/models/local',
-        { filenames, searchOnline: true },
+        { filenames, searchOnline: true, trackFollowers: true },
         active
       )
       if (result.searchAvailable !== true) {
@@ -123,12 +124,13 @@ export function localModelLookups(
         throw new Error('Unexpected model search names.')
       }
       const pending = running.map(({ name }) => ({ kind: 'model', name }))
+      const searchId = result.trackFollowers === true ? result.searchId : undefined
       try {
         while (pending.length) {
           active.throwIfAborted()
           const { names: states } = await send<{ names: (SearchName & { state: string })[] }>(
             '/v1/workflows/searches',
-            { names: pending },
+            searchId ? { names: pending, searchId } : { names: pending },
             active
           )
           if (
@@ -151,10 +153,10 @@ export function localModelLookups(
           throw new Error('Model search failed.')
         }
       } finally {
-        if (active.aborted && result.searchId) {
+        if (active.aborted && searchId) {
           await send(
             '/v1/workflows/searches/cancel',
-            { kind: 'model', searchId: result.searchId },
+            { kind: 'model', searchId },
             AbortSignal.timeout(5000)
           ).catch(() => undefined)
         }

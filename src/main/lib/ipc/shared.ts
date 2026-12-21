@@ -1503,6 +1503,7 @@ export async function stopRunning(
     if (!session) return
     _activeLaunches.get(installationId)?.abort.abort()
     _stoppingInstallationIds.add(installationId)
+    sessionLifecycleEvents.emit('changed')
     _broadcastToRenderer('instance-stopping', { installationId })
     onEnterStopping?.({ installationId })
     if (session.port) removePortLock(session.port)
@@ -1525,6 +1526,7 @@ export async function stopRunning(
       _broadcastToRenderer('instance-stopping', { installationId: id })
       onEnterStopping?.({ installationId: id })
     }
+    if (sessions.length > 0) sessionLifecycleEvents.emit('changed')
     for (const [id, session] of sessions) {
       if (session.port) removePortLock(session.port)
       markStopRequested(id)

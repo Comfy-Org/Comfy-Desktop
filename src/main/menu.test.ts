@@ -8,7 +8,6 @@ const { setApplicationMenu, buildFromTemplate } = vi.hoisted(() => ({
 }))
 
 vi.mock('electron', () => ({
-  app: { name: 'ComfyUI' },
   BrowserWindow: { getAllWindows: vi.fn(() => []) },
   Menu: {
     setApplicationMenu,
@@ -137,7 +136,7 @@ describe('installAppMenu', () => {
       role?: string
       label?: string
     }>
-    expect(template[0]).toMatchObject({ role: 'appMenu' })
+    expect(template[0]).toMatchObject({ role: 'appMenu', label: 'Comfy' })
   })
 
   it('adds a click-wired "Check for Updates…" item to the darwin app menu', () => {
@@ -204,7 +203,7 @@ describe('installAppMenu', () => {
 
     const template = buildFromTemplate.mock.calls[0]![0]
     expect(template).toMatchObject([
-      { label: 'ComfyUI' },
+      { label: 'Comfy' },
       { role: 'editMenu', label: '编辑' },
       { label: '窗口' }
     ])
@@ -219,7 +218,7 @@ describe('installAppMenu', () => {
 
     const commands = labels(template).slice(1)
     expect(commands).toContain('检查更新…')
-    expect(commands).toContain('退出 ComfyUI')
+    expect(commands).toContain('退出 Comfy')
     expect(commands).toContain('复制')
     expect(commands).toContain('智能引号')
     expect(commands).toContain('开始朗读')

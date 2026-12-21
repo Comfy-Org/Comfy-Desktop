@@ -39,7 +39,7 @@ describe('local model deployment', () => {
     const { jobs, controller } = setup()
     const files = [
       inventory[0]!,
-      ...['bad name.safetensors', 'a'.repeat(201), 'aux/one.safetensors'].map((name, index) => ({
+      ...['bad:name.safetensors', 'a'.repeat(201), 'aux/one.safetensors'].map((name, index) => ({
         ...inventory[index + 1]!,
         name
       }))
@@ -54,6 +54,21 @@ describe('local model deployment', () => {
       'Unsupported'
     )
     expect(jobs.matchNames).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    'folder name/file.safetensors',
+    '.hidden',
+    '-option',
+    ' leading',
+    'trailing ',
+    'a..b',
+    'a\u202eb',
+    'a\u00a0b',
+    'a\nb',
+    '模'.repeat(67)
+  ])('keeps %s out of the model picker selection', (name) => {
+    expect(modelPickerOptions([{ ...inventory[0]!, name }])[0]?.unsupported).toBe(true)
   })
 
   it('rejects excess choices and duplicate destinations before sending a filename', async () => {
@@ -250,6 +265,27 @@ function setupSearch(sizes: number[]) {
 }
 
 describe('search before uploading large models', () => {
+  it('keeps original upload names and searches only eligible misses', async () => {
+    const names = [
+      'lcm sdxl.safetensors',
+      'epicrealism (1).safetensors',
+      'Anything-V3.2++.safetensors',
+      '画 [LoRA].safetensors',
+      'placeholder.pt',
+      'None.pt',
+      'simple.pt'
+    ]
+    const { jobs, run, files } = setupSearch(names.map(() => 3))
+    for (const file of files) file.name = 'local/' + names[Number(file.id)]
+    jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: files.map((file) => file.id) })
+    const result = await run()
+    expect(jobs.matchNames).toHaveBeenCalledWith(
+      names.map((name, index) => ({ id: String(index), name }))
+    )
+    expect(jobs.search).toHaveBeenCalledExactlyOnceWith(['simple.pt'], expect.any(AbortSignal))
+    expect(result?.resolvedModels.map((model) => model.filename)).toEqual(names)
+  })
+
   it('searches the largest misses first, then checks the local hashes before offering uploads', async () => {
     const { jobs, run, files } = setupSearch([5, 4, 7, 9, 12])
     const known = { id: '4', sourceUri: 'https://example.invalid/known' }

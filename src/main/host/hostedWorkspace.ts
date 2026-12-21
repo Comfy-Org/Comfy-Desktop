@@ -2,7 +2,18 @@ import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEven
 import { app, ipcMain, session } from 'electron'
 import type { IpcMainInvokeEvent, Rectangle, WebContentsView } from 'electron'
 import path from 'path'
-import { list as listInstallations } from '../installations'
+import { cloudAuthEvents } from '../lib/cloudAuthEvents'
+import {
+  _isStartingBuild,
+  _isStopping,
+  _runningSessions,
+  sessionLifecycleEvents
+} from '../lib/ipc/shared'
+import {
+  installationEvents,
+  get as getInstallation,
+  list as listInstallations
+} from '../installations'
 import { requestWebSessionToken } from '../auth/cloudViewSession/client'
 import { keepsTokensInOsKeychain } from '../auth/cloudViewSession/storageStrength'
 import { holdsWebSessionScope, isCurrentWebSessionToken } from '../cloud/claims'
@@ -14,7 +25,10 @@ import { getFlag, getFlagAsync } from '../lib/experiments'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
 import { HOSTED_WORKSPACE_CHANNELS as channels } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
-import type { HostedWorkspaceBuild } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
+import type {
+  DesktopHomeAction,
+  HostedWorkspaceBuild
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 import {
   allowsHostedSessionToken,
   hostedWorkspaceUrl,
@@ -40,6 +54,10 @@ interface HostedWorkspace extends HomeState {
   view: WebContentsView
   origin: string
   ready: boolean
+  pageReady: boolean
+  requiresHomeActions?: boolean
+  startDeadline: () => void
+  dispose: () => void
   deadline?: NodeJS.Timeout
   navigation: number
 }
@@ -90,10 +108,32 @@ function loadHostedWorkspace(entry: ComfyWindowEntry, url: URL, state: HomeState
   view.setVisible(false)
   entry.window.contentView.addChildView(view)
 
+  const notify = () => {
+    if (workspace.pageReady && !view.webContents.isDestroyed())
+      view.webContents.send(channels.buildsChanged)
+  }
+  const accountChanged = () => {
+    if (view.webContents.isDestroyed()) return
+    workspace.pageReady = false
+    workspace.ready = false
+    entry.layoutViews()
+    startDeadline()
+    view.webContents.reload()
+  }
+  installationEvents.on('changed', notify)
+  sessionLifecycleEvents.on('changed', notify)
+  cloudAuthEvents.on('changed', accountChanged)
   const workspace: HostedWorkspace = {
+    dispose() {
+      installationEvents.off('changed', notify)
+      sessionLifecycleEvents.off('changed', notify)
+      cloudAuthEvents.off('changed', accountChanged)
+    },
     view,
     origin: url.origin,
     ready: false,
+    pageReady: false,
+    startDeadline,
     ...state,
     navigation: 0
   }
@@ -132,9 +172,14 @@ function loadHostedWorkspace(entry: ComfyWindowEntry, url: URL, state: HomeState
     workspace.navigation += 1
   })
   contents.on('did-navigate', () => {
-    if (workspace.ready) startDeadline()
+    startDeadline()
+    workspace.pageReady = false
     workspace.ready = false
     entry.layoutViews()
+  })
+  contents.on('ipc-message', (event, channel) => {
+    if (channel !== channels.offline || event.senderFrame !== contents.mainFrame) return
+    fallback('connection lost', true)
   })
   contents.on('did-fail-load', (_event, code, _description, _target, isMainFrame) => {
     if (isMainFrame && code !== ERR_ABORTED)
@@ -151,6 +196,7 @@ export function destroyHostedWorkspace(entry: ComfyWindowEntry): void {
   const workspace = workspaces.get(entry)
   if (!workspace) return
   clearTimeout(workspace.deadline)
+  workspace.dispose()
   workspaces.delete(entry)
   if (!entry.window.isDestroyed()) entry.window.contentView.removeChildView(workspace.view)
   const contents = workspace.view.webContents
@@ -162,7 +208,11 @@ export function layoutHostedWorkspace(entry: ComfyWindowEntry, bounds: Rectangle
   const workspace = workspaces.get(entry)
   if (!workspace || workspace.view.webContents.isDestroyed()) return false
   const show =
-    bounds !== null && workspace.ready && workspace.homeSelected && !workspace.nativeDialogOpen
+    bounds !== null &&
+    entry.previewInstallationId === null &&
+    workspace.ready &&
+    workspace.homeSelected &&
+    !workspace.nativeDialogOpen
   if (show) workspace.view.setBounds(bounds)
   workspace.view.setVisible(show)
   return show
@@ -241,7 +291,70 @@ export async function resetHostedWorkspaceCache(): Promise<void> {
   }
 }
 
-export function registerHostedWorkspaceIpc(): void {
+function localBuildState(id: string): HostedWorkspaceBuild['state'] {
+  if (_isStopping(id)) return 'stopping'
+  if (_isStartingBuild(id)) return 'starting'
+  return _runningSessions.has(id) ? 'running' : 'ready'
+}
+
+function desktopAction(input: unknown): DesktopHomeAction | null {
+  if (!input || typeof input !== 'object' || !('page' in input)) return null
+  const { page } = input
+  switch (page) {
+    case 'chooser':
+    case 'assets':
+    case 'new-install':
+    case 'settings':
+    case 'search':
+    case 'sign-in':
+    case 'sign-out':
+      return { page }
+    case 'template':
+    case 'stop':
+    case 'build':
+      if ('id' in input && typeof input.id === 'string' && input.id && input.id.length <= 512)
+        return { page, id: input.id }
+  }
+  return null
+}
+
+export function registerHostedWorkspaceIpc(
+  openBuild: (id: string, windowKey: number) => Promise<void>
+): void {
+  const panelListeners = new WeakMap<Electron.WebContents, Electron.WebFrameMain | null>()
+  function isListening(panel: Electron.WebContents) {
+    const frame = panelListeners.get(panel)
+    return !!frame && !panel.isDestroyed() && frame === panel.mainFrame
+  }
+  function setPanelListener(panel: Electron.WebContents, frame: Electron.WebFrameMain | null) {
+    panelListeners.set(panel, frame)
+    for (const [entry, workspace] of workspaces) {
+      if (entry.panelView?.webContents === panel) syncReadiness(entry, workspace)
+    }
+  }
+  function syncReadiness(entry: ComfyWindowEntry, workspace: HostedWorkspace) {
+    const panel = entry.panelView?.webContents
+    const ready =
+      workspace.pageReady && (!workspace.requiresHomeActions || (!!panel && isListening(panel)))
+    if (workspace.ready === ready) return
+    workspace.ready = ready
+    if (ready) clearTimeout(workspace.deadline)
+    else workspace.startDeadline()
+    entry.layoutViews()
+    if (ready && entry.window.isFocused() && workspace.view.getVisible())
+      workspace.view.webContents.focus()
+  }
+  ipcMain.on('comfy-panel:desktop-home-listening', (event, enabled: unknown) => {
+    const frame = event.senderFrame
+    if (!frame || frame !== event.sender.mainFrame) return
+    const panel = event.sender
+    if (!panelListeners.has(panel)) {
+      const reset = () => setPanelListener(panel, null)
+      panel.on('render-process-gone', reset)
+      panel.on('did-navigate', reset)
+    }
+    setPanelListener(panel, enabled === true ? frame : null)
+  })
   ipcMain.handle(channels.sessionToken, async (event): Promise<string | null> => {
     const { workspace } = bridgeCaller(event)
     if (
@@ -267,6 +380,51 @@ export function registerHostedWorkspaceIpc(): void {
       return null
     return result.customToken
   })
+  ipcMain.handle(channels.account, (event) => {
+    const { entry, workspace } = bridgeCaller(event)
+    workspace.requiresHomeActions = true
+    syncReadiness(entry, workspace)
+    const { signedIn, workspaceId } = getCloudSession().status()
+    return { signedIn, workspaceId }
+  })
+  ipcMain.handle(channels.action, async (event, input: unknown) => {
+    const { entry, workspace } = bridgeCaller(event)
+    const action = desktopAction(input)
+    if (!action || !workspace.ready || !workspace.view.getVisible()) return false
+    workspace.requiresHomeActions = true
+    syncReadiness(entry, workspace)
+    if (!workspace.ready) return false
+    const navigation = workspace.navigation
+    if (action.page === 'build' || action.page === 'stop') {
+      const build = await getInstallation(action.id)
+      if (!build || !localSourceIds.has(build.sourceId)) return false
+      requireHostedSender(event)
+      if (workspace.navigation !== navigation || !workspace.ready || !workspace.view.getVisible())
+        return false
+    }
+    const panel = entry.panelView?.webContents
+    if (!panel || panel.isDestroyed() || panel.isLoadingMainFrame()) return false
+    if (!isListening(panel)) return false
+    const { ipc } = panel.mainFrame
+    const reply = 'comfy-panel:desktop-home-result:' + crypto.randomUUID()
+    return new Promise<boolean>((resolve) => {
+      const timeout = setTimeout(() => finish(false), 5000)
+      function finish(accepted: boolean) {
+        clearTimeout(timeout)
+        ipc.off(reply, receive)
+        resolve(accepted)
+      }
+      function receive(_event: Electron.IpcMainEvent, accepted: unknown) {
+        finish(accepted === true)
+      }
+      ipc.once(reply, receive)
+      try {
+        panel.send('comfy-panel:desktop-home-action', action, reply)
+      } catch {
+        finish(false)
+      }
+    })
+  })
   ipcMain.handle(channels.version, (event) => {
     bridgeCaller(event)
     return app.getVersion()
@@ -279,14 +437,28 @@ export function registerHostedWorkspaceIpc(): void {
     if (workspace.navigation !== navigation) throw new Error('Hosted workspace navigated')
     return builds
       .filter(({ sourceId }) => localSourceIds.has(sourceId))
-      .map(({ id, name }) => ({ id, name }))
+      .map(({ id, name, workspaceId }) => ({ id, name, workspaceId, state: localBuildState(id) }))
+  })
+  ipcMain.handle(channels.openBuild, async (event, id: unknown): Promise<boolean> => {
+    const { entry, workspace } = bridgeCaller(event)
+    if (typeof id !== 'string' || !id || !workspace.ready || !workspace.view.getVisible())
+      return false
+    const navigation = workspace.navigation
+    const build = await getInstallation(id)
+    requireHostedSender(event)
+    if (
+      !build ||
+      !localSourceIds.has(build.sourceId) ||
+      navigation !== workspace.navigation ||
+      !workspace.view.getVisible()
+    )
+      return false
+    await openBuild(id, entry.windowKey)
+    return true
   })
   ipcMain.handle(channels.panelReady, (event) => {
     const { entry, workspace } = bridgeCaller(event)
-    if (workspace.ready) return
-    clearTimeout(workspace.deadline)
-    workspace.ready = true
-    entry.layoutViews()
-    if (entry.window.isFocused() && workspace.view.getVisible()) event.sender.focus()
+    workspace.pageReady = true
+    syncReadiness(entry, workspace)
   })
 }

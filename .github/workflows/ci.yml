@@ -365,18 +365,26 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  e2e-editor:
+    uses: ./.github/workflows/real-comfy.yml
+    with:
+      editor_only: true
+
   e2e-result:
     name: E2E
-    needs: [e2e, e2e-dev-server]
+    needs: [e2e, e2e-dev-server, e2e-editor]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Require every E2E shard to pass
+      - name: Require every E2E job to pass
         env:
           RESULT: ${{ needs.e2e.result }}
           DEV_SERVER_RESULT: ${{ needs.e2e-dev-server.result }}
+          EDITOR_RESULT: ${{ needs.e2e-editor.result }}
         run: |
           echo "E2E shards: $RESULT"
           echo "E2E dev server: $DEV_SERVER_RESULT"
+          echo "Real ComfyUI editor: $EDITOR_RESULT"
           test "$RESULT" = success
           test "$DEV_SERVER_RESULT" = success
+          test "$EDITOR_RESULT" = success

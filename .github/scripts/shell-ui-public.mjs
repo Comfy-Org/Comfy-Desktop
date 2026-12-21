@@ -120,13 +120,11 @@ switch (process.argv[2]) {
     break
   case 'next':
     if (current !== undefined) {
-      const latest = await download('/@comfyorg%2fshell-ui/latest').then((response) =>
-        response.json()
-      )
-      if (isNewer(latest.version, current)) {
-        await publicIntegrity(latest.version)
+      const version = process.argv[3]
+      if (isNewer(version, current)) {
+        await publicIntegrity(version)
         const saveFlag = dependencyGroup === 'devDependencies' ? '--save-dev' : '--save-prod'
-        log(`${latest.version} ${saveFlag}`)
+        log(`${version} ${saveFlag}`)
       }
     }
     break
