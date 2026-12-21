@@ -12,7 +12,8 @@ import {
   listProcesses,
   MIN_PROCESS_QUERY_MS,
   ProcessLookupError,
-  processStartTime
+  processStartTime,
+  startTimeQueryMs
 } from './appShutdown'
 
 const IDLE = 'setInterval(() => {}, 1000)'
@@ -36,6 +37,8 @@ ${IDLE}
 `
 
 const started: number[] = []
+const SHORT_SHUTDOWN_MS = 50 + EXIT_SETTLE_MS + 200
+const PAST_SHORT_SHUTDOWN_MS = SHORT_SHUTDOWN_MS + 50
 
 function exited(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve()
@@ -75,6 +78,44 @@ async function withoutProcessTools<T>(run: () => Promise<T>): Promise<T> {
 afterEach(() => {
   killProcessTrees(started.filter(isPidAlive))
   started.length = 0
+})
+
+describe('startTimeQueryMs', () => {
+  const shutdownStopBy = 10_000
+  const recoveryStopBy = shutdownStopBy + LATE_RECOVERY_MS
+
+  it('keeps the shutdown budget on every platform while plenty is left', () => {
+    expect(startTimeQueryMs('win32', shutdownStopBy, recoveryStopBy, 0)).toBe(10_000)
+    expect(startTimeQueryMs('linux', shutdownStopBy, recoveryStopBy, 0)).toBe(10_000)
+  })
+
+  it('raises a low shutdown budget to 5000ms on Windows and 500ms elsewhere', () => {
+    const now = shutdownStopBy - 100
+    expect(startTimeQueryMs('win32', shutdownStopBy, recoveryStopBy + 10_000, now)).toBe(5_000)
+    expect(startTimeQueryMs('linux', shutdownStopBy, recoveryStopBy + 10_000, now)).toBe(
+      MIN_PROCESS_QUERY_MS
+    )
+    expect(startTimeQueryMs('darwin', shutdownStopBy, recoveryStopBy + 10_000, now)).toBe(
+      MIN_PROCESS_QUERY_MS
+    )
+  })
+
+  it('never reaches past the recovery deadline', () => {
+    expect(startTimeQueryMs('win32', shutdownStopBy, recoveryStopBy, shutdownStopBy)).toBe(
+      LATE_RECOVERY_MS
+    )
+    expect(startTimeQueryMs('win32', shutdownStopBy, recoveryStopBy, recoveryStopBy - 700)).toBe(
+      700
+    )
+    expect(startTimeQueryMs('linux', shutdownStopBy, recoveryStopBy, recoveryStopBy - 200)).toBe(
+      200
+    )
+  })
+
+  it('leaves 1ms once the recovery deadline has passed', () => {
+    expect(startTimeQueryMs('win32', shutdownStopBy, recoveryStopBy, recoveryStopBy + 500)).toBe(1)
+    expect(startTimeQueryMs('linux', shutdownStopBy, recoveryStopBy, recoveryStopBy + 500)).toBe(1)
+  })
 })
 
 describe('app shutdown', () => {
@@ -243,7 +284,7 @@ describe('app shutdown', () => {
         log: () => {},
         readStartTime: (_pid, timeoutMs) => {
           lookupBudgets.push(timeoutMs)
-          if (lookupBudgets.length === 1) blockFor(timeoutMs + 50)
+          if (lookupBudgets.length === 1) blockFor(PAST_SHORT_SHUTDOWN_MS)
           return 'the start time recorded at launch'
         },
         forceKill: (pids, timeoutMs) => {
@@ -256,8 +297,12 @@ describe('app shutdown', () => {
     await shutdown()
 
     expect(lookupBudgets).toHaveLength(2)
-    expect(lookupBudgets[1]!, 'the late identity check keeps a usable budget').toBe(
-      MIN_PROCESS_QUERY_MS
+    expect(
+      lookupBudgets[1]!,
+      'the late identity check keeps a usable budget'
+    ).toBeGreaterThanOrEqual(MIN_PROCESS_QUERY_MS)
+    expect(lookupBudgets[1]!, 'the late identity check stays inside recovery').toBeLessThanOrEqual(
+      LATE_RECOVERY_MS
     )
     expect(
       killBudgets[0]!,
@@ -377,9 +422,9 @@ describe('app shutdown', () => {
           gracefulCloseMs: 50,
           forcedExitMs: 200,
           log: () => {},
-          readStartTime: (_pid, timeoutMs) => {
+          readStartTime: () => {
             lookups += 1
-            if (lookups === 1) blockFor(timeoutMs + 50)
+            if (lookups === 1) blockFor(PAST_SHORT_SHUTDOWN_MS)
             return 'the start time recorded at launch'
           },
           forceKill: (pids, timeoutMs) => {
@@ -485,7 +530,7 @@ describe('app shutdown', () => {
         log: () => {},
         readStartTime: (_pid, timeoutMs) => {
           lookupBudgets.push(timeoutMs)
-          blockFor(timeoutMs)
+          blockFor(Math.min(timeoutMs, PAST_SHORT_SHUTDOWN_MS))
           return 'the start time recorded at launch'
         }
       }

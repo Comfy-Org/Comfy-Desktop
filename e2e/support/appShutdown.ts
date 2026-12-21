@@ -43,6 +43,19 @@ const isZombieState = (state: string): boolean => state.startsWith('Z')
 
 const msUntil = (stopBy: number): number => Math.max(1, stopBy - Date.now())
 
+export function startTimeQueryMs(
+  platform: NodeJS.Platform,
+  shutdownStopBy: number,
+  recoveryStopBy: number,
+  now: number
+): number {
+  const floorMs = platform === 'win32' ? WINDOWS_POWERSHELL_QUERY_MS : MIN_PROCESS_QUERY_MS
+  return Math.min(
+    Math.max(floorMs, Math.max(1, shutdownStopBy - now)),
+    Math.max(1, recoveryStopBy - now)
+  )
+}
+
 function isUnreapedZombie(pid: number, timeoutMs: number): boolean {
   const result = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], {
     encoding: 'utf8',
@@ -188,13 +201,15 @@ export function createShutdown(
   let lastKnownAlive: number[] = []
   let lastKnownHelpers: number[] = []
 
-  const queryTimeoutMs = (floorMs = MIN_PROCESS_QUERY_MS): number =>
+  const queryTimeoutMs = (): number =>
     shutdownStopBy === undefined || recoveryStopBy === undefined
       ? FORCED_EXIT_DEADLINE_MS
-      : Math.min(Math.max(floorMs, msUntil(shutdownStopBy)), msUntil(recoveryStopBy))
+      : Math.min(Math.max(MIN_PROCESS_QUERY_MS, msUntil(shutdownStopBy)), msUntil(recoveryStopBy))
 
-  const startTimeQueryMs = (): number =>
-    queryTimeoutMs(process.platform === 'win32' ? WINDOWS_POWERSHELL_QUERY_MS : undefined)
+  const readStartTimeMs = (): number =>
+    shutdownStopBy === undefined || recoveryStopBy === undefined
+      ? FORCED_EXIT_DEADLINE_MS
+      : startTimeQueryMs(process.platform, shutdownStopBy, recoveryStopBy, Date.now())
 
   const helpersListedIn = (processes: Map<number, ListedProcess>): number[] =>
     [...helpers]
@@ -248,7 +263,7 @@ export function createShutdown(
   const forgetAppIfItsPidWasReused = (): void => {
     if (appPid === undefined || target.appStartTime === undefined) return
     if (!isPidAliveWithin(appPid, queryTimeoutMs())) return
-    const startTime = readStartTime(appPid, startTimeQueryMs())
+    const startTime = readStartTime(appPid, readStartTimeMs())
     if (startTime === undefined) {
       if (!isPidAliveWithin(appPid, queryTimeoutMs())) return
       throw new ProcessLookupError(
