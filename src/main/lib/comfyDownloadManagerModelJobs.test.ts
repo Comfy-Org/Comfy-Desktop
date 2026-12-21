@@ -258,6 +258,18 @@ describe('app model downloads', () => {
     ])
   })
 
+  it('tells the downloads list where a running job saves its file', async () => {
+    const { job, first } = await start()
+    expect(activeRows().find((row) => row.id === job.id)).toMatchObject({
+      status: 'pending',
+      savePath: job.savePath
+    })
+    first.opts.onProgress?.({ receivedBytes: 3, totalBytes: 10 })
+    expect(activeRows().find((row) => row.id === job.id)?.savePath).toBe(job.savePath)
+    first.resolve({ outcome: 'completed', savePath: job.savePath, finalBytes: 10 })
+    await job.completion
+  })
+
   it('stops after a second stall and keeps Try again available after other downloads', async () => {
     const { job, first } = await start()
     const before = transfers.length

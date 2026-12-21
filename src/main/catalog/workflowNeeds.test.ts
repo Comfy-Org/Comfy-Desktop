@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   listed: vi.fn(),
   builds: vi.fn(),
   missing: vi.fn(),
+  folder: vi.fn(),
   missingInputs: vi.fn()
 }))
 
@@ -32,7 +33,10 @@ vi.mock('../sources/standalone/curatedTemplates', () => ({
 vi.mock('../lib/fetch', () => ({ fetchJSON: vi.fn() }))
 vi.mock('./workflows', () => ({ listedWorkflow: mocks.listed }))
 vi.mock('../apps/localBuild', () => ({ usableLocalBuilds: mocks.builds }))
-vi.mock('../lib/modelDownloadPaths', () => ({ missingModelFiles: mocks.missing }))
+vi.mock('../lib/modelDownloadPaths', () => ({
+  missingModelFiles: mocks.missing,
+  modelsFolderOf: mocks.folder
+}))
 vi.mock('../sources/standalone/templateInputAssets', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   missingInputFiles: mocks.missingInputs
@@ -129,6 +133,9 @@ beforeEach(() => {
   mocks.missingInputs.mockImplementation(async (build: string, files: { filename: string }[]) =>
     build === 'sandbox' ? files : []
   )
+  mocks.folder.mockImplementation(async (build: string) =>
+    build === 'sandbox' ? { path: '/shared/models', shared: true } : null
+  )
 })
 
 describe('what a catalog workflow needs', () => {
@@ -145,7 +152,8 @@ describe('what a catalog workflow needs', () => {
         lab: [],
         sandbox: ['vae/ltx_vae.safetensors', 'diffusion_models/ltx_fp8.safetensors']
       },
-      missingInputsByBuild: { lab: [], sandbox: [] }
+      missingInputsByBuild: { lab: [], sandbox: [] },
+      modelsFolderByBuild: { sandbox: { path: '/shared/models', shared: true } }
     })
   })
 

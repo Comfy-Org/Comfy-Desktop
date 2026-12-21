@@ -1,7 +1,11 @@
 import path from 'path'
 import type { InstallationRecord } from '../installations'
 import { installInputDir, installOutputDir } from './models'
+import { parseArgs } from './util'
 import {
+  comfyStartDir,
+  lastArgValue,
+  resolveFolderArg,
   sharedFolder,
   startupArgOrSharedFolder,
   usesStartupArgFolders,
@@ -55,4 +59,13 @@ export function effectiveFolderOf(
     shared: samePath(launched, sharedFolder(kind)),
     nextStartPath: saved.path
   }
+}
+
+export function customNodesFolderOf(inst: InstallationRecord): string {
+  const args = parseArgs(typeof inst.launchArgs === 'string' ? inst.launchArgs : '')
+  const adoptedBase =
+    inst.adopted && typeof inst.adoptedBaseDir === 'string' ? inst.adoptedBaseDir : null
+  const base = lastArgValue(args, '--base-directory') ?? adoptedBase
+  const root = base ? resolveFolderArg(base, () => comfyStartDir(inst)) : comfyStartDir(inst)
+  return path.join(root, 'custom_nodes')
 }

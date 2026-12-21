@@ -493,7 +493,15 @@ export interface CatalogWorkflowNeeds {
   inputs3d: number
   missingByBuild: Record<string, string[]>
   missingInputsByBuild: Record<string, string[]>
+  modelsFolderByBuild?: Record<string, ModelsFolder>
 }
+
+export interface ModelsFolder {
+  path: string
+  shared: boolean
+}
+
+export type BuildFolder = 'models' | 'input' | 'output' | 'custom-nodes'
 
 export type CatalogWorkflowTarget = { where: 'cloud' } | { where: 'local'; build: string }
 

@@ -16,7 +16,7 @@ import {
   TriangleAlert,
   X
 } from '@lucide/vue'
-import { fileLabel, statusKindClass, statusLine } from './downloadFormatters'
+import { fileLabel, savingFolder, statusKindClass, statusLine } from './downloadFormatters'
 import { orderedDownloads } from './downloadOrder'
 import { revealInFolderKey } from '@renderer/composables/usePlatform'
 import DownloadThumbnail from './DownloadThumbnail.vue'
@@ -261,6 +261,12 @@ function progressStyle(d: DownloadEntry): Record<string, string> | undefined {
             class="downloads-item-sub text-xs leading-3.5 text-text-muted"
             :class="{ truncate: !d.needsDiskSpace }"
             >{{ subtitle(d) }}</span
+          >
+          <span
+            v-if="savingFolder(d)"
+            class="downloads-item-folder mt-0.5 truncate text-xs leading-3.5 text-text-muted"
+            :title="savingFolder(d) ?? undefined"
+            >{{ t('downloadsPopup.savingTo', { path: savingFolder(d) }) }}</span
           >
         </div>
         <div

@@ -102,6 +102,31 @@ describe('comfyTitlePopup/DownloadsView', () => {
     expect(style).toContain('42%')
   })
 
+  it.each([
+    ['/Volumes/Media/models/checkpoints/a.bin', '/Volumes/Media/models/checkpoints'],
+    ['D:\\ComfyUI-Shared\\models\\vae\\a.bin', 'D:\\ComfyUI-Shared\\models\\vae']
+  ])('says which folder a running model download saves to: %s', async (savePath, folder) => {
+    const { default: DownloadsView } = await import('./DownloadsView.vue')
+    const model = {
+      url: 'https://example.com/a.bin',
+      filename: 'a.bin',
+      directory: 'vae',
+      savePath
+    }
+    const wrapper = mount(DownloadsView, {
+      props: {
+        state: {
+          active: [{ ...model, progress: 0.4, status: 'downloading' }],
+          recent: [{ ...model, url: 'https://example.com/b.bin', progress: 1, status: 'completed' }]
+        } satisfies MockDownloadsState
+      }
+    })
+    await flushPromises()
+    const lines = wrapper.findAll('.downloads-item-folder')
+    expect(lines.map((line) => line.text())).toEqual([`Saving to ${folder}`])
+    expect(lines[0]!.attributes('title')).toBe(folder)
+  })
+
   it('renders a paused entry with a paused subtitle showing the percentage', async () => {
     const { default: DownloadsView } = await import('./DownloadsView.vue')
     const state: MockDownloadsState = {

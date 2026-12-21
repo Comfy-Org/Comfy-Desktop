@@ -4,6 +4,7 @@ import { formatRelativeFromMs, type Translator } from '@renderer/lib/datetime'
 export interface DownloadFormatInput {
   filename: string
   directory?: string
+  savePath?: string
   progress: number
   receivedBytes?: number
   totalBytes?: number
@@ -16,6 +17,15 @@ export interface DownloadFormatInput {
 
 export function fileLabel(d: Pick<DownloadFormatInput, 'filename' | 'directory'>): string {
   return d.directory ? `${d.directory} / ${d.filename}` : d.filename
+}
+
+export function savingFolder(
+  d: Pick<DownloadFormatInput, 'directory' | 'savePath' | 'status'>
+): string | null {
+  const live = d.status === 'pending' || d.status === 'downloading' || d.status === 'paused'
+  if (!live || !d.directory || !d.savePath) return null
+  const end = Math.max(d.savePath.lastIndexOf('/'), d.savePath.lastIndexOf('\\'))
+  return end > 0 ? d.savePath.slice(0, end) : null
 }
 
 function formatEta(seconds: number, t: Translator): string {

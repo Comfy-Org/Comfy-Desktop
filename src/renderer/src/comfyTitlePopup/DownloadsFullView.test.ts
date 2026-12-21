@@ -89,6 +89,26 @@ describe('DownloadsFullView shared controls', () => {
     expect(view.get('.dlm-row').text()).toContain('failed.bin')
   })
 
+  it('says which folder a running model download saves to', async () => {
+    const view = await mountView({
+      active: [
+        {
+          id: 'model',
+          url: 'https://example.com/model',
+          filename: 'flux.safetensors',
+          directory: 'checkpoints',
+          savePath: '/Volumes/Media/models/checkpoints/flux.safetensors',
+          progress: 0.5,
+          status: 'downloading'
+        }
+      ],
+      recent: state.recent
+    })
+    expect(view.findAll('.dlm-folder').map((line) => line.text())).toEqual([
+      'Saving to /Volumes/Media/models/checkpoints'
+    ])
+  })
+
   it('keeps per-download actions addressed by their stable job id', async () => {
     const view = await mountView()
     const rows = view.findAll('.dlm-row')
