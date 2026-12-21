@@ -187,10 +187,18 @@ function startSharing() {
     current,
     () => {
       if (job.state().phase === 'ask') ready.resolve()
-    }
+    },
+    () => true
   )
   const running = job.run(
-    { modelLookups: async () => ({ ...jobs, maxModels: 512, searchAvailable: () => false }) },
+    {
+      modelLookups: async () => ({
+        ...jobs,
+        currentToken: async () => 'test',
+        maxModels: 512,
+        searchAvailable: () => false
+      })
+    },
     async () => snapshot
   )
   return { jobs, job, current, running, ready: ready.promise }
