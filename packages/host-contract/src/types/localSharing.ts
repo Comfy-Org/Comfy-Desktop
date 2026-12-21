@@ -1,3 +1,5 @@
+import type { DevPlatformCloudBuildStatus } from './ipc'
+
 export interface LocalShareRequest {
   name: string
   installationId: string
@@ -45,6 +47,39 @@ export interface LocalShareStep {
   }[]
 }
 
+export type LocalShareLimit = 'builds' | 'versions' | 'deployments'
+
+export type LocalShareLimits = Partial<Record<LocalShareLimit, { max: number; used: number }>>
+
+export interface LocalShareOccupantDeployment {
+  id: string
+  name: string
+  status: DevPlatformCloudBuildStatus
+}
+
+export interface LocalShareOccupants {
+  builds: {
+    id: string
+    name: string
+    versions: number
+    deployments: LocalShareOccupantDeployment[]
+  }[]
+  versions: {
+    id: string
+    name: string
+    version: number
+    deployments: LocalShareOccupantDeployment[]
+  }[]
+  deployments: (LocalShareOccupantDeployment & { buildName: string; version?: number })[]
+}
+
+export interface LocalShareRoom {
+  limits(): Promise<LocalShareLimits>
+  list<K extends LocalShareLimit>(limit: K): Promise<LocalShareOccupants[K]>
+  remove(limit: LocalShareLimit, id: string, deploymentIds: string[]): Promise<void>
+  resume(jobId: string): Promise<void>
+}
+
 export interface LocalShareJob {
   id: string
   name: string
@@ -60,6 +95,7 @@ export interface LocalShareJob {
   publication?: Pick<LocalPublication, 'kind' | 'windows'> & { gpuClass?: string }
   releaseId?: string
   deploymentId?: string
+  limit?: LocalShareLimit
 }
 
 export type LocalShareStartResult =
@@ -73,4 +109,5 @@ export interface LocalSharing {
   skipSearch(id: string): Promise<void>
   cancel(id: string): Promise<void>
   onChange(callback: () => void): () => void
+  room?: LocalShareRoom
 }

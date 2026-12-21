@@ -536,6 +536,31 @@ describe('ComfyBuilderClient', () => {
     await expect(client.getReleaseOwner('r1')).rejects.toMatchObject({ kind: 'server' })
   })
 
+  it('reads the workspace limits and deletes versions and builds', async () => {
+    const limits = { maxTotalReleases: 5, used: { totalReleases: 5 } }
+    const f = vi.fn(async (_url: string, init: RequestInit) =>
+      init.method === 'GET' ? Response.json(limits) : new Response(null, { status: 204 })
+    )
+    vi.stubGlobal('fetch', f)
+    const client = new ComfyBuilderClient({ baseUrl: 'https://api.test/builder', auth: auth('t') })
+
+    await expect(client.getLimits()).resolves.toEqual(limits)
+    await client.deleteVersion('r 1')
+    await client.deleteBuild('b1')
+    expect(f.mock.calls.map(([url, init]) => [init.method, url])).toEqual([
+      ['GET', 'https://api.test/builder/v1/limits'],
+      ['DELETE', 'https://api.test/builder/v1/releases/r%201'],
+      ['DELETE', 'https://api.test/builder/v1/builds/b1']
+    ])
+  })
+
+  it('says which deployment rule refused a version delete', async () => {
+    vi.stubGlobal('fetch', mockFetch(409, { error: 'RELEASE_IN_USE', message: 'In use' }))
+    const client = new ComfyBuilderClient({ auth: auth('t') })
+
+    await expect(client.deleteVersion('r1')).rejects.toMatchObject({ code: 'RELEASE_IN_USE' })
+  })
+
   it('lists versions from the release path', async () => {
     const f = mockFetch(200, { releases: [{ id: 'v1', version: 1, status: 'complete' }] })
     vi.stubGlobal('fetch', f)
