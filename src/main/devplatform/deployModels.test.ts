@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
-import { deployModels, modelPickerOptions } from './deployModels'
+import { deployModels, modelPickerOptions, unsupportedModelReason } from './deployModels'
 
 const inventory = Array.from({ length: 70 }, (_, index) => ({
   id: String(index),
@@ -55,6 +55,12 @@ describe('local model deployment', () => {
       'Unsupported'
     )
     expect(jobs.matchNames).not.toHaveBeenCalled()
+  })
+
+  it('does not blame the folder characters for a Windows device name before a dot', () => {
+    expect(unsupportedModelReason({ ...inventory[0]!, name: 'con .old/file.safetensors' })).toBe(
+      'other'
+    )
   })
 
   it.each([
