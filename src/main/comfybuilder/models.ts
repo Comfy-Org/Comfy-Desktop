@@ -36,7 +36,7 @@ const MODEL_DOWNLOAD_RETRIES = 2
 const PROGRESS_REPORT_MS = 500
 
 function isSafeSegment(seg: string): boolean {
-  if (!seg || seg === '.' || seg === '..') return false
+  if (!seg || /^[. ]+$/.test(seg)) return false
   if (seg.includes('/') || seg.includes('\\') || seg.includes('\0')) return false
   if (path.isAbsolute(seg) || /^[a-zA-Z]:/.test(seg)) return false
   return true

@@ -188,6 +188,7 @@ describe('stageModels', () => {
     ['type ending in a dot', { type: 'loras/flux.' }],
     ['type ending in a space', { type: 'loras/flux ' }],
     ['type with a colon', { type: 'loras/a:b' }],
+    ['filename of only dots and spaces', { filename: '.. ' }],
     ['type of only dots', { type: 'loras/...' }],
     ['absolute type', { type: '/loras' }],
     ['type with an empty folder', { type: 'loras//flux' }],
