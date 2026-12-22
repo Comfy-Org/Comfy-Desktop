@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import type { UnsupportedModelReason } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { BuildDraft } from '../comfybuilder/types'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import type { InstallModelEntry } from '../lib/installModelList'
@@ -300,10 +301,14 @@ function validModelFilename(name: string): boolean {
   )
 }
 
-function modelDestination(file: FileChoice) {
+function modelPath(file: InstallModelEntry) {
   const parts = file.name.split(/[\\/]/)
   const filename = parts.pop() ?? ''
-  const type = [file.folder, ...parts].join('/')
+  return { type: [file.folder, ...parts].join('/'), filename }
+}
+
+function modelDestination(file: InstallModelEntry) {
+  const { type, filename } = modelPath(file)
   const validFolder = (s: string) => /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/.test(s)
   if (
     !Number.isSafeInteger(file.size) ||
@@ -328,6 +333,13 @@ function destination(file: FileChoice) {
   const target = modelDestination(file)
   if (!target) throw new Error('Unsupported model destination.')
   return target
+}
+
+export function unsupportedModelReason(
+  file: InstallModelEntry
+): UnsupportedModelReason | undefined {
+  if (modelDestination(file)) return undefined
+  return /[^a-zA-Z0-9_./-]/.test(modelPath(file).type) ? 'folder-name' : 'other'
 }
 
 export function modelPickerOptions(inventory: readonly InstallModelEntry[]) {

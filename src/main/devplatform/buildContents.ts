@@ -5,6 +5,7 @@ import type { LocalBuildContents } from '@comfyorg/desktop-host-contract/src/typ
 import type { InstallationRecord } from '../installations'
 import type { LaunchCommand } from '../types/sources'
 import { MAX_SCANNED_ENTRIES, MODEL_FILE_EXTENSIONS } from '../lib/installModelList'
+import { unsupportedModelReason } from './deployModels'
 import { scanShareModels } from './shareFiles'
 import { scanCustomNodes, type ScannedNode } from '../lib/nodes'
 import { comfyStartDir, lastArgValue, resolveFolderArg } from '../lib/startupArgFolders'
@@ -96,7 +97,8 @@ export async function inspectShare(
     name: localModelName(model),
     type: model.folder,
     sizeBytes: model.size,
-    lastUsedDaysAgo: null
+    lastUsedDaysAgo: null,
+    unsupported: unsupportedModelReason(model)
   }))
   if (new Set(models.map((item) => item.name)).size !== models.length) {
     throw new Error('Ambiguous model selection.')

@@ -178,12 +178,18 @@ export interface LocalBuildItem {
   lastUsedDaysAgo: number | null
 }
 
+export type UnsupportedModelReason = 'folder-name' | 'other'
+
+export interface LocalBuildModel extends LocalBuildItem {
+  unsupported?: UnsupportedModelReason
+}
+
 export interface LocalBuildContents {
   reviewId?: string
   comfyuiVersion: string
   baseSizeBytes: number
   nodes: LocalBuildItem[]
-  models: LocalBuildItem[]
+  models: LocalBuildModel[]
 }
 
 export interface DeployHandoff {
