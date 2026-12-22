@@ -823,7 +823,8 @@ export function hasTrackedChanges(repoPath: string): Promise<boolean | null> {
         '-c',
         'safe.directory=*',
         '-c',
-        'core.fsmonitor=false',
+        'core.fsmonitor=',
+        '--no-optional-locks',
         'status',
         '--porcelain',
         '--untracked-files=no'
