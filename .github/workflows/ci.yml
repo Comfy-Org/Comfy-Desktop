@@ -442,7 +442,7 @@ jobs:
   e2e-editor:
     uses: ./.github/workflows/real-comfy.yml
     with:
-      editor_only: true
+      journeys: '["editor"]'
 
   e2e-result:
     name: E2E
