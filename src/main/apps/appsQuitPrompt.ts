@@ -23,7 +23,7 @@ function sharesDetail({ shares }: AppsQuitState, t: Translate): string | null {
   if (name === undefined) return null
   return shares.length === 1
     ? t('shareQuit.detailOne', { name })
-    : [t('shareQuit.detailMany', { count: shares.length }), ...shares].join('\n')
+    : t('shareQuit.detailMany', { count: shares.length })
 }
 
 export function appsQuitPrompt(state: AppsQuitState, t: Translate): MessageBoxSyncOptions | null {

@@ -128,8 +128,14 @@
     "detailOne": "{name}尚未完成共享。退出会停止共享。",
     "detailMany": "{count} 个构建尚未完成共享。退出会停止共享。"
   },
+  "shareClose": {
+    "detailOne": "{name}尚未完成共享。关闭会停止共享。",
+    "detailMany": "{count} 个构建尚未完成共享。关闭会停止共享。",
+    "quits": "这将退出 Comfy。",
+    "stopsComfy": "这将停止正在运行的 ComfyUI 构建。",
+    "stopsComfyAndQuits": "这将停止 ComfyUI 并退出 Comfy。"
+  },
   "closeWindow": {
-    "stoppedShares": "将停止共享",
     "messageQuits": "要关闭此窗口吗？这将退出 Comfy。",
     "messageStopsAndQuits": "要关闭此窗口吗？这将停止 ComfyUI 并退出 Comfy。"
   },

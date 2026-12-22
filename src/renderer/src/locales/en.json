@@ -128,8 +128,14 @@
     "detailOne": "{name} hasn't finished sharing. Quitting stops it.",
     "detailMany": "{count} builds haven't finished sharing. Quitting stops them."
   },
+  "shareClose": {
+    "detailOne": "{name} hasn't finished sharing. Closing stops it.",
+    "detailMany": "{count} builds haven't finished sharing. Closing stops them.",
+    "quits": "This quits Comfy.",
+    "stopsComfy": "This stops the running ComfyUI build.",
+    "stopsComfyAndQuits": "This stops ComfyUI and quits Comfy."
+  },
   "closeWindow": {
-    "stoppedShares": "Will stop sharing",
     "messageQuits": "Close this window? This quits Comfy.",
     "messageStopsAndQuits": "Close this window? This stops ComfyUI and quits Comfy."
   },

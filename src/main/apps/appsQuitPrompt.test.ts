@@ -59,7 +59,7 @@ describe('appsQuitPrompt', () => {
 
   it.each([
     [['Studio'], "Studio hasn't finished sharing. Quitting stops it."],
-    [['Studio', 'Video'], "2 builds haven't finished sharing. Quitting stops them.\nStudio\nVideo"]
+    [['Studio', 'Video'], "2 builds haven't finished sharing. Quitting stops them."]
   ])('asks about unfinished shares while no app runs: %j', (shares, detail) => {
     expect(
       appsQuitPrompt({ running: 0, onlyTitle: null, downloading: false, shares }, t)

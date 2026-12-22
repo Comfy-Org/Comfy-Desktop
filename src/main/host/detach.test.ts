@@ -327,8 +327,9 @@ describe('closing the last Desktop window while an app uses a ComfyUI Desktop st
 
     expect(mocks.asked).toHaveLength(1)
     expect(mocks.asked[0]?.spec).toMatchObject({
-      message: 'Close this window? This quits Comfy.',
-      details: [{ label: 'Will stop sharing', items: ['Studio'] }]
+      title: 'Close anyway?',
+      message: "Studio hasn't finished sharing. Closing stops it. This quits Comfy.",
+      confirmLabel: 'Close'
     })
     expect(win.closed).toBe(false)
   })

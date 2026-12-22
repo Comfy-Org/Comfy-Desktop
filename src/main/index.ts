@@ -135,7 +135,7 @@ import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
 import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
 import { forgetAgreedShares, sharesStoppedByQuitting } from './devplatform/unfinishedShares'
-import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
+import { hasAgreedToQuit, mayQuitNow } from './host/quitQuestion'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
@@ -286,22 +286,20 @@ function updateTrayMenu(): void {
   tray.setContextMenu(contextMenu)
 }
 
-function confirmQuitStopsWork(): boolean {
+function mayStopWorkAndQuit(quit: () => void): boolean {
   const [only] = Array.from(comfyWindows.keys()).flatMap((windowKey) => runningApps(windowKey))
-  const prompt = appsQuitPrompt(
+  return mayQuitNow(
     {
       running: runningAppCount(),
       onlyTitle: only?.title ?? null,
-      downloading: hasActiveTemplateDownloads(),
-      shares: sharesStoppedByQuitting().map(({ name }) => name)
+      downloading: hasActiveTemplateDownloads()
     },
-    i18n.t
+    quit
   )
-  return prompt === null || dialog.showMessageBoxSync(prompt) === QUIT_BUTTON
 }
 
 function quitApp(): void {
-  if (!confirmQuitStopsWork()) return
+  if (!mayStopWorkAndQuit(quitApp)) return
   setQuitReason('user-quit')
   ipc.cancelAll()
   for (const [, entry] of comfyWindows) {
@@ -1871,8 +1869,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
 
   app.on('before-quit', (event) => {
     const asksAboutWork =
-      !isQuitInProgress() && (runningAppCount() > 0 || sharesStoppedByQuitting().length > 0)
-    if (asksAboutWork && !confirmQuitStopsWork()) {
+      !isQuitInProgress() &&
+      (hasAgreedToQuit() || runningAppCount() > 0 || sharesStoppedByQuitting().length > 0)
+    if (asksAboutWork && !mayStopWorkAndQuit(() => app.quit())) {
       forgetAgreedShares()
       event.preventDefault()
       return

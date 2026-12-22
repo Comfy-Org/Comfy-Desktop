@@ -218,29 +218,51 @@ export async function confirmAndCloseAllHostWindows(
   if (confirmed) performQuit()
 }
 
+function closeWindowMessage(quitsDesktop: boolean, stopsLocalComfy: boolean): string {
+  if (quitsDesktop && stopsLocalComfy) return i18n.t('closeWindow.messageStopsAndQuits')
+  if (quitsDesktop) return i18n.t('closeWindow.messageQuits')
+  return stopsLocalComfy ? i18n.t('closeWindow.messageStops') : i18n.t('closeWindow.message')
+}
+
+function closeWhileSharingMessage(
+  [name, ...others]: readonly [string, ...string[]],
+  quitsDesktop: boolean,
+  stopsLocalComfy: boolean
+): string {
+  const lines = [
+    others.length === 0
+      ? i18n.t('shareClose.detailOne', { name })
+      : i18n.t('shareClose.detailMany', { count: others.length + 1 })
+  ]
+  if (quitsDesktop && stopsLocalComfy) lines.push(i18n.t('shareClose.stopsComfyAndQuits'))
+  else if (quitsDesktop) lines.push(i18n.t('shareClose.quits'))
+  else if (stopsLocalComfy) lines.push(i18n.t('shareClose.stopsComfy'))
+  return lines.join(' ')
+}
+
 export async function confirmCloseInstanceWindow(
   window: BrowserWindow,
   quitsDesktop: boolean,
   stopsLocalComfy: boolean,
   theme: { bg: string; text: string },
-  stoppedShares: string[]
+  [share, ...otherShares]: string[]
 ): Promise<CloseWindowChoice> {
-  const message = quitsDesktop
-    ? stopsLocalComfy
-      ? i18n.t('closeWindow.messageStopsAndQuits')
-      : i18n.t('closeWindow.messageQuits')
-    : stopsLocalComfy
-      ? i18n.t('closeWindow.messageStops')
-      : i18n.t('closeWindow.message')
+  const question =
+    share === undefined
+      ? {
+          title: i18n.t('fileMenu.exitWindow'),
+          message: closeWindowMessage(quitsDesktop, stopsLocalComfy),
+          confirmLabel: i18n.t('fileMenu.exitWindow')
+        }
+      : {
+          title: i18n.t('apps.closeWhileRunning.title'),
+          message: closeWhileSharingMessage([share, ...otherShares], quitsDesktop, stopsLocalComfy),
+          confirmLabel: i18n.t('apps.closeWhileRunning.close')
+        }
   const confirmed = await openSystemModalAsync({
     parent: window,
     spec: {
-      title: i18n.t('fileMenu.exitWindow'),
-      message,
-      ...(stoppedShares.length > 0 && {
-        details: [{ label: i18n.t('closeWindow.stoppedShares'), items: stoppedShares }]
-      }),
-      confirmLabel: i18n.t('fileMenu.exitWindow'),
+      ...question,
       cancelLabel: i18n.t('common.cancel'),
       confirmStyle: 'primary',
       theme
