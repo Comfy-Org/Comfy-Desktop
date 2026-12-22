@@ -208,6 +208,25 @@ describe('embeddedSession', () => {
   })
 
   it.each([
+    ['a numeric rejected token', { rejectedToken: 42 }],
+    ['a bare token', MINTED],
+    ['an empty rejected token', { rejectedToken: '' }],
+    ['null options', null]
+  ] as const)('keeps the held workspace token for %s', async (_name, options) => {
+    const { event } = view('http://127.0.0.1:8000')
+    await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBe(MINTED)
+    await expect(workspaceTokenForSender(event, 'ws-1', options)).resolves.toBe(MINTED)
+    expect(mocks.mint).toHaveBeenCalledTimes(1)
+  })
+
+  it('mints again when the sender reports the held workspace token as rejected', async () => {
+    const { event } = view('http://127.0.0.1:8000')
+    await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBe(MINTED)
+    await workspaceTokenForSender(event, 'ws-1', { rejectedToken: MINTED })
+    expect(mocks.mint).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
     ['a remote ComfyUI', 'http://192.168.1.20:8188', {}],
     ['an https host', 'https://cloud.comfy.org', {}],
     ['a view that navigated away', 'http://127.0.0.1:8000', { frameUrl: 'https://evil.example' }],
