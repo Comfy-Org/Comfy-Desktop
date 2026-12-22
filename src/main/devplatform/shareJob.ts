@@ -93,6 +93,15 @@ export function localShareJob(
     state = { ...state, ...patch }
     changed(state)
   }
+  function progressed(id: 'build' | 'deploy', progress: number) {
+    update({
+      steps: state.steps.map((s) =>
+        s.id === id && s.state === 'running'
+          ? { ...s, progress: Math.max(s.progress, progress) }
+          : s
+      )
+    })
+  }
   function waiting(lost: boolean) {
     if (lost !== !!state.waitingForConnection) update({ waitingForConnection: lost || undefined })
   }
@@ -124,7 +133,14 @@ export function localShareJob(
     }
     const releaseId = await untilRoom('versions', () => {
       const { api, pause } = connect()
-      return publishVersion(api, publication, buildId, pause, (id) => update({ releaseId: id }))
+      return publishVersion(
+        api,
+        publication,
+        buildId,
+        pause,
+        (id) => update({ releaseId: id }),
+        (progress) => progressed('build', progress)
+      )
     })
     if (!cloud) return
     update({
@@ -137,8 +153,14 @@ export function localShareJob(
     await untilRoom('deployments', async () => {
       const { api, pause } = connect()
       try {
-        await deployVersion(api, cloud, releaseId, state.id, pause, (id) =>
-          update({ deploymentId: id })
+        await deployVersion(
+          api,
+          cloud,
+          releaseId,
+          state.id,
+          pause,
+          (id) => update({ deploymentId: id }),
+          (progress) => progressed('deploy', progress)
         )
       } catch (error) {
         await api.assertVersionExists(releaseId)

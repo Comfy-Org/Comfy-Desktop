@@ -9,6 +9,8 @@ import { connectionLost, serverBusy } from './shareConnection'
 import type { KeepTrying, ShareConnection } from './shareConnection'
 import type { DeployLimits, DeploymentDetail } from '../comfydeploy/client'
 import { ShareStageError } from './shareFailure'
+import { buildProgress, deployProgress } from './shareProgress'
+import type { BuildOs, BuildReport } from './shareProgress'
 
 type Token = (signal: AbortSignal) => Promise<string>
 type Gpu = LocalPublicationOptions['gpus'][number]
@@ -19,12 +21,11 @@ type Catalog = {
   }[]
   storage?: { storageType: string; pricePerGbMonthUsd: number }[]
 }
-type Release = {
+type Release = BuildReport & {
   id: string
   buildId: string
   status: string
   deployable: boolean
-  artifacts: { os: string; gpu: string; status: string }[]
 }
 
 const ENDED = ['failed', 'stopping', 'stopped']
@@ -199,13 +200,17 @@ export async function publishVersion(
   plan: LocalPublication,
   buildId: string,
   pause: ShareConnection['pause'],
-  published: (releaseId: string) => void
+  published: (releaseId: string) => void,
+  progressed: (progress: number) => void
 ): Promise<string> {
   checkId(buildId)
-  const targets = [...(plan.windows ? ['windows'] : []), ...(plan.cloud ? ['linux'] : [])]
+  const targets: BuildOs[] = []
+  if (plan.windows) targets.push('windows')
+  if (plan.cloud) targets.push('linux')
   const { releaseId } = await api.publish(buildId, targets)
   checkId(releaseId)
   published(releaseId)
+  const startedAt = Date.now()
   await waitForReady(async () => {
     const release = await api.release(releaseId).catch(async (error: unknown) => {
       await api.assertVersionExists(releaseId)
@@ -219,7 +224,10 @@ export async function publishVersion(
     )
     if ([release, ...artifacts].some((item) => item && ENDED.includes(item.status)))
       throw new ShareStageError('build')
-    if (release.status !== 'complete') return false
+    if (release.status !== 'complete') {
+      progressed(buildProgress(targets, release, Date.now() - startedAt))
+      return false
+    }
     if (!artifacts.every((a) => a?.status === 'ready') || (plan.cloud && !release.deployable))
       throw new ShareStageError('build')
     return true
@@ -233,7 +241,8 @@ export async function deployVersion(
   releaseId: string,
   jobId: string,
   pause: ShareConnection['pause'],
-  created: (deploymentId: string) => void
+  created: (deploymentId: string) => void,
+  progressed: (progress: number) => void
 ) {
   const { gpuClass, region, min, max, keepWarmSeconds, startupArgs } = cloud
   const { id } = await api.deploy(
@@ -249,6 +258,8 @@ export async function deployVersion(
       throw new Error('Deployment unavailable.')
     if (result.deletedAt || [...ENDED, 'stop_failed'].includes(result.status))
       throw new ShareStageError('deployment')
-    return result.status === 'ready'
+    if (result.status === 'ready') return true
+    progressed(deployProgress(result.progress))
+    return false
   }, pause)
 }
