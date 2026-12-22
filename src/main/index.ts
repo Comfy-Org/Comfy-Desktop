@@ -134,6 +134,7 @@ import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
 import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
+import { sharesStoppedByQuitting } from './devplatform/unfinishedShares'
 import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
@@ -285,13 +286,16 @@ function updateTrayMenu(): void {
   tray.setContextMenu(contextMenu)
 }
 
-function confirmQuitStopsAppRuns(): boolean {
+let answeredWhenLastWindowClosed = false
+
+function confirmQuitStopsWork(): boolean {
   const [only] = Array.from(comfyWindows.keys()).flatMap((windowKey) => runningApps(windowKey))
   const prompt = appsQuitPrompt(
     {
       running: runningAppCount(),
       onlyTitle: only?.title ?? null,
-      downloading: hasActiveTemplateDownloads()
+      downloading: hasActiveTemplateDownloads(),
+      shares: sharesStoppedByQuitting()
     },
     i18n.t
   )
@@ -299,7 +303,7 @@ function confirmQuitStopsAppRuns(): boolean {
 }
 
 function quitApp(): void {
-  if (!confirmQuitStopsAppRuns()) return
+  if (!confirmQuitStopsWork()) return
   setQuitReason('user-quit')
   ipc.cancelAll()
   for (const [, entry] of comfyWindows) {
@@ -1868,12 +1872,14 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
   })
 
   app.on('before-quit', (event) => {
-    const asksAboutRuns = !isQuitInProgress() && runningAppCount() > 0
-    if (asksAboutRuns && !confirmQuitStopsAppRuns()) {
+    const asksAboutShares = !answeredWhenLastWindowClosed && sharesStoppedByQuitting().length > 0
+    answeredWhenLastWindowClosed = false
+    const asksAboutWork = !isQuitInProgress() && (runningAppCount() > 0 || asksAboutShares)
+    if (asksAboutWork && !confirmQuitStopsWork()) {
       event.preventDefault()
       return
     }
-    if (!isQuitInProgress() && !asksAboutRuns && hasActiveTemplateDownloads()) {
+    if (!isQuitInProgress() && !asksAboutWork && hasActiveTemplateDownloads()) {
       const choice = dialog.showMessageBoxSync({
         type: 'warning',
         buttons: [i18n.t('templateQuit.quit'), i18n.t('templateQuit.cancel')],
@@ -1942,7 +1948,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
   app.on('window-all-closed', () => {
     void stopBuildsRunningForAppsOnly().finally(() => {
       if (BrowserWindow.getAllWindows().length > 0) return
-      if (quitsOnceEveryWindowClosed()) app.quit()
+      if (!quitsOnceEveryWindowClosed()) return
+      answeredWhenLastWindowClosed = true
+      app.quit()
     })
   })
 }

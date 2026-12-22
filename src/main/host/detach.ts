@@ -7,6 +7,7 @@ import { COMFY_BG } from '../lib/theme'
 import { destroyPanelView, ensurePanelView } from './panelView'
 import { openSystemModalAsync } from '../popups/systemModal'
 import type { ModalDetailGroup } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { sharesStoppedByClosing } from '../devplatform/unfinishedShares'
 import { recordDashboardSurface } from '../lib/lastSession'
 import * as settings from '../settings'
 import {
@@ -220,7 +221,8 @@ export async function confirmCloseInstanceWindow(
   window: BrowserWindow,
   quitsDesktop: boolean,
   stopsLocalComfy: boolean,
-  theme: { bg: string; text: string }
+  theme: { bg: string; text: string },
+  stoppedShares: string[]
 ): Promise<CloseWindowChoice> {
   const message = quitsDesktop
     ? stopsLocalComfy
@@ -234,6 +236,9 @@ export async function confirmCloseInstanceWindow(
     spec: {
       title: i18n.t('fileMenu.exitWindow'),
       message,
+      ...(stoppedShares.length > 0 && {
+        details: [{ label: i18n.t('closeWindow.stoppedShares'), items: stoppedShares }]
+      }),
       confirmLabel: i18n.t('fileMenu.exitWindow'),
       cancelLabel: i18n.t('common.cancel'),
       confirmStyle: 'primary',
@@ -256,7 +261,9 @@ export async function confirmAndCloseHostWindow(parentWindow: BrowserWindow): Pr
   const isLastWindow = liveWindowCount <= 1
   const quitsDesktop = closeQuitsDesktop(isLastWindow)
   const stopsLocalComfy = closeStopsLocalComfy(entry, isLastWindow)
+  const stoppedShares = sharesStoppedByClosing(entry.panelView?.webContents, quitsDesktop)
   if (
+    stoppedShares.length > 0 ||
     installCloseNeedsConfirm(
       settings.get('confirmBeforeClosingWindow') === true,
       stopsLocalComfy,
@@ -267,7 +274,8 @@ export async function confirmAndCloseHostWindow(parentWindow: BrowserWindow): Pr
       entry.window,
       quitsDesktop,
       stopsLocalComfy,
-      entry.lastTheme
+      entry.lastTheme,
+      stoppedShares
     )
     if (choice === 'cancel') return
     if (isLastWindow && !keepsComfyRunningWhenWindowCloses()) {

@@ -190,6 +190,7 @@ import type { WebContents } from 'electron'
 import { ComfyBuilderApiError } from '../../comfybuilder/client'
 import type { LocalShareStartResult } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import type { InstallModelEntry } from '../installModelList'
+import { sharesStoppedByClosing, sharesStoppedByQuitting } from '../../devplatform/unfinishedShares'
 import { localModelName } from '../../devplatform/buildContents'
 
 import { CLOUD_CONFIG } from '../../cloud/config'
@@ -924,6 +925,26 @@ describe('registerDevPlatformHandlers', () => {
       expect(mocks.captureState).not.toHaveBeenCalled()
     })
 
+    function stopsWithPanel({ sender }: ReturnType<typeof panelEvent>): string[] {
+      return sharesStoppedByClosing(sender as unknown as WebContents, false)
+    }
+
+    it('reports a share as unfinished until it is canceled, and ties early checks to their panel', async () => {
+      const first = await reviewLocalBuild()
+      const { id } = first.start()
+      expect(sharesStoppedByQuitting()).toEqual(['Local'])
+      expect(stopsWithPanel(first.event)).toEqual(['Local'])
+      expect(stopsWithPanel(panelEvent(2))).toEqual([])
+      first.cancel(id)
+      expect(sharesStoppedByQuitting()).toEqual([])
+    })
+
+    it('does not report a failed share as unfinished', async () => {
+      const failed = await failBeforeSaving(1)
+      expect(sharesStoppedByQuitting()).toEqual([])
+      failed.cancel(failed.id)
+    })
+
     async function failBeforeSaving(key: number) {
       const panel = await reviewLocalBuild(key)
       mocks.modelLookups.mockRejectedValueOnce(new Error('Lookup failed'))
@@ -991,7 +1012,9 @@ describe('registerDevPlatformHandlers', () => {
     }
 
     it('rejects cancellation while saving and keeps the saved draft visible', async () => {
-      const { id, cancel, list, saving } = await startSaving()
+      const { event, id, cancel, list, saving } = await startSaving()
+      expect(sharesStoppedByQuitting()).toEqual(['Local'])
+      expect(stopsWithPanel(event)).toEqual([])
       expect(() => cancel(id)).toThrow('can no longer be canceled')
       saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
       const completed = [{ id, phase: 'done', buildId: 'draft' }]

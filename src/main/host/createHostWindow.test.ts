@@ -77,6 +77,7 @@ import {
   _runningSessions,
   type SessionInfo
 } from '../lib/ipc/shared'
+import { trackUnfinishedShares } from '../devplatform/unfinishedShares'
 import { comfyWindows, nextWindowKey, type ComfyWindowEntry } from './registry'
 import {
   buildFirebaseAuthForwardedError,
@@ -453,11 +454,13 @@ describe('confirmHostWindowClose', () => {
 
   function closeEffects(answer: CloseWindowChoice = 'close'): {
     asked: { quitsDesktop: boolean; stopsLocalComfy: boolean }[]
+    stoppedShares: string[][]
     fx: Parameters<typeof confirmHostWindowClose>[2]
     consults: ((result: CloseConsultResult) => void)[]
   } {
     const consults: ((result: CloseConsultResult) => void)[] = []
     const asked: { quitsDesktop: boolean; stopsLocalComfy: boolean }[] = []
+    const stoppedShares: string[][] = []
     const fx = {
       preClearedClose: new WeakSet<Electron.BrowserWindow>(),
       consultPanelRendererClose: () =>
@@ -465,13 +468,16 @@ describe('confirmHostWindowClose', () => {
       confirmCloseInstanceWindow: async (
         _window: Electron.BrowserWindow,
         quitsDesktop: boolean,
-        stopsLocalComfy: boolean
+        stopsLocalComfy: boolean,
+        _theme: { bg: string; text: string },
+        shares: string[]
       ): Promise<CloseWindowChoice> => {
         asked.push({ quitsDesktop, stopsLocalComfy })
+        stoppedShares.push(shares)
         return answer
       }
     }
-    return { asked, fx, consults }
+    return { asked, stoppedShares, fx, consults }
   }
 
   async function closeBothWindows({
@@ -520,6 +526,70 @@ describe('confirmHostWindowClose', () => {
 
     expect(effects.asked).toEqual([{ quitsDesktop: true, stopsLocalComfy: true }])
     expect(mocks.stopAppsBuilds).toHaveBeenCalledTimes(1)
+  })
+
+  describe('while builds are being shared', () => {
+    function shareFrom(entry: ComfyWindowEntry): void {
+      const panel = {} as Electron.WebContents
+      entry.panelView = { webContents: panel } as Electron.WebContentsView
+      trackUnfinishedShares(() => [
+        { name: 'Checking models', stopsWithPanel: panel },
+        { name: 'Building', stopsWithPanel: null }
+      ])
+      onTestFinished(() => trackUnfinishedShares(() => []))
+    }
+
+    async function closeSharingWindow(
+      { win, entry }: ReturnType<typeof openDashboard>,
+      { fx, consults }: ReturnType<typeof closeEffects>
+    ): Promise<boolean> {
+      const closing = confirmHostWindowClose(
+        win as unknown as Electron.BrowserWindow,
+        entry.windowKey,
+        fx
+      )
+      consults[0]?.('cleared')
+      return closing
+    }
+
+    it('names every share before the last window closes, and keeps it when declined', async () => {
+      const only = openDashboard()
+      shareFrom(only.entry)
+      const effects = closeEffects('cancel')
+
+      expect(await closeSharingWindow(only, effects)).toBe(false)
+      expect(effects.stoppedShares).toEqual([['Checking models', 'Building']])
+    })
+
+    it('names only the shares that stop with this window while another stays open', async () => {
+      const sharing = openDashboard()
+      openDashboard()
+      shareFrom(sharing.entry)
+      const effects = closeEffects()
+
+      expect(await closeSharingWindow(sharing, effects)).toBe(true)
+      expect(effects.stoppedShares).toEqual([['Checking models']])
+    })
+
+    it('closes another window without asking', async () => {
+      const sharing = openDashboard()
+      const other = openDashboard()
+      shareFrom(sharing.entry)
+      const effects = closeEffects()
+
+      expect(await closeSharingWindow(other, effects)).toBe(true)
+      expect(effects.stoppedShares).toEqual([])
+    })
+
+    it('does not ask again after the person already agreed', async () => {
+      const only = openDashboard()
+      shareFrom(only.entry)
+      const effects = closeEffects()
+      effects.fx.preClearedClose.add(only.win as unknown as Electron.BrowserWindow)
+
+      expect(await closeSharingWindow(only, effects)).toBe(true)
+      expect(effects.stoppedShares).toEqual([])
+    })
   })
 
   it('with keepComfyRunningWhenWindowCloses off, asks before the last ComfyUI window on macOS closes', async () => {

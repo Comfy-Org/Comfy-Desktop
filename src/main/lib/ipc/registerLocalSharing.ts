@@ -19,6 +19,7 @@ import {
 } from '../../devplatform/sharePublication'
 import { localShareJob } from '../../devplatform/shareJob'
 import type { ShareScan } from '../../devplatform/shareJob'
+import { trackUnfinishedShares } from '../../devplatform/unfinishedShares'
 import { listOccupants, makeRoom, shareLimits } from '../../devplatform/shareRoom'
 import { cloudAuthEvents } from '../cloudAuthEvents'
 import { captureState } from '../snapshots/store'
@@ -52,6 +53,10 @@ function idOf(value: unknown): string {
   return value
 }
 
+function isFinished({ phase, limit }: LocalShareJob): boolean {
+  return phase === 'done' || (phase === 'failed' && !limit)
+}
+
 function validNames(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
@@ -81,6 +86,11 @@ export function registerLocalSharing() {
     return status
   }
   cloudAuthEvents.on('changed', syncSession)
+  trackUnfinishedShares(() =>
+    Array.from(jobs.values())
+      .filter(({ state }) => !isFinished(state))
+      .map(({ state, control }) => ({ name: state.name, stopsWithPanel: control?.sender ?? null }))
+  )
 
   function notify(job: SharingJob) {
     if (job.control) panels.get(job.control.sender)?.notify()

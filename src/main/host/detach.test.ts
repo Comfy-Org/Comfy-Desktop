@@ -70,6 +70,7 @@ vi.mock('../settings', async (importOriginal) => {
   }
 })
 
+import { trackUnfinishedShares } from '../devplatform/unfinishedShares'
 import * as ipc from '../lib/ipc'
 import { _beginLaunch, _endLaunch, _runningSessions, type SessionInfo } from '../lib/ipc/shared'
 import {
@@ -312,6 +313,24 @@ describe('closing the last Desktop window while an app uses a ComfyUI Desktop st
       confirmLabel: zh.fileMenu.exitWindow,
       cancelLabel: zh.common.cancel
     })
+  })
+
+  it('names an unfinished share in the same question, and Cancel keeps the window', async () => {
+    mocks.appsBuildRunning = false
+    mocks.confirmBeforeClosing = false
+    mocks.agrees = false
+    trackUnfinishedShares(() => [{ name: 'Studio', stopsWithPanel: null }])
+    onTestFinished(() => trackUnfinishedShares(() => []))
+    const win = openDashboard()
+
+    await confirmAndCloseHostWindow(win as unknown as Electron.BrowserWindow)
+
+    expect(mocks.asked).toHaveLength(1)
+    expect(mocks.asked[0]?.spec).toMatchObject({
+      message: 'Close this window? This quits Comfy.',
+      details: [{ label: 'Will stop sharing', items: ['Studio'] }]
+    })
+    expect(win.closed).toBe(false)
   })
 
   it('stops that ComfyUI and closes once the person agrees', async () => {

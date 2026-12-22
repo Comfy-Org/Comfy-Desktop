@@ -52,6 +52,7 @@ import * as mainTelemetry from '../lib/telemetry'
 import { getUserTier } from '../lib/userTier'
 import { trackFirebaseAuthReporter } from '../lib/firebaseAuthIdentity'
 import { forwardDatadogError } from '../lib/processErrorHandlers'
+import { sharesStoppedByClosing } from '../devplatform/unfinishedShares'
 import { recordDashboardSurface, recordInstanceSurface } from '../lib/lastSession'
 import * as settings from '../settings'
 import * as updater from '../lib/updater'
@@ -196,7 +197,8 @@ export interface HostWindowFactories {
     window: BrowserWindow,
     quitsDesktop: boolean,
     stopsLocalComfy: boolean,
-    theme: { bg: string; text: string }
+    theme: { bg: string; text: string },
+    stoppedShares: string[]
   ) => Promise<CloseWindowChoice>
   detachInstallImpl: (entry: ComfyWindowEntry) => void
   preClearedClose: WeakSet<BrowserWindow>
@@ -388,22 +390,26 @@ export async function confirmHostWindowClose(
   const isInstallHostWindow = !!entryForClose && isInstallHost(entryForClose)
   const isLastInstallWindow = quitsDesktop && isInstallHostWindow
   const stopsLocalComfy = closeStopsLocalComfy(entryForClose, isLastWindow)
+  const stoppedShares = sharesStoppedByClosing(entryForClose?.panelView?.webContents, quitsDesktop)
+  const forceClose = fx.preClearedClose.has(comfyWindow)
   let agreedToStopAppsBuilds = false
   if (
-    shouldShowInstallCloseConfirm(
+    (shouldShowInstallCloseConfirm(
       settings.get('confirmBeforeClosingWindow') === true,
       consult,
       stopsLocalComfy,
-      fx.preClearedClose.has(comfyWindow),
+      forceClose,
       isLastInstallWindow
-    ) &&
+    ) ||
+      (stoppedShares.length > 0 && !forceClose)) &&
     entryForClose
   ) {
     const closeChoice = await fx.confirmCloseInstanceWindow(
       comfyWindow,
       quitsDesktop,
       stopsLocalComfy,
-      entryForClose.lastTheme
+      entryForClose.lastTheme,
+      stoppedShares
     )
     if (shouldBailAfterCloseChoice(closeChoice, fx.preClearedClose.has(comfyWindow))) {
       return false
