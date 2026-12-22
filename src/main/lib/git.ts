@@ -837,7 +837,7 @@ export function hasUnpushedCommits(repoPath: string): Promise<boolean | null> {
         '--max-count=1',
         'HEAD',
         '--not',
-        '--remotes',
+        '--remotes=origin',
         '--tags'
       ],
       { cwd: repoPath, encoding: 'utf-8', windowsHide: true, timeout: LOCAL_GIT_TIMEOUT_MS },

@@ -4,6 +4,14 @@ const CHECK_CONCURRENCY = 8
 const CHECK_TIMEOUT_MS = 5000
 const GONE_STATUSES = [404, 410]
 
+function hidesMissingRepo(sourceUri: string, { status, headers }: Response): boolean {
+  return (
+    status === 401 &&
+    new URL(sourceUri).hostname === 'huggingface.co' &&
+    headers.get('x-error-code') !== 'GatedRepo'
+  )
+}
+
 async function isGone(sourceUri: string, signal: AbortSignal): Promise<boolean> {
   try {
     const response = await fetch(sourceUri, {
@@ -11,7 +19,7 @@ async function isGone(sourceUri: string, signal: AbortSignal): Promise<boolean> 
       credentials: 'omit',
       signal: AbortSignal.any([signal, AbortSignal.timeout(CHECK_TIMEOUT_MS)])
     })
-    return GONE_STATUSES.includes(response.status)
+    return GONE_STATUSES.includes(response.status) || hidesMissingRepo(sourceUri, response)
   } catch {
     signal.throwIfAborted()
     return false

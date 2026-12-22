@@ -51,3 +51,16 @@ it('stops when the share is canceled', async () => {
   })
   await expect(liveMatches(stop.signal)([match('ok')])).rejects.toThrow()
 })
+
+it.each([
+  ['a repository Hugging Face does not show', {}, []],
+  ['a gated repository', { 'x-error-code': 'GatedRepo' }, ['one']]
+])('tells %s from the rest by its 401 answer', async (_label, headers, kept) => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(null, { status: 401, headers }))
+  )
+  const live = liveMatches(new AbortController().signal)
+  const matches = [{ id: 'one', sourceUri: 'https://huggingface.co/a/b/resolve/main/one.pt' }]
+  expect((await live(matches)).map(({ id }) => id)).toEqual(kept)
+})

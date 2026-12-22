@@ -478,8 +478,11 @@ it('offers to upload a model whose matched link is gone', async () => {
 const invalid = (field: string, reason: string) =>
   Response.json({ error: 'INVALID_DEFINITION', invalid: [{ field, reason }] }, { status: 400 })
 
-it('names the model that the server refused and keeps the uploaded count', async () => {
-  stubPublication([invalid('models[0].sourceUri', 'its host answered 404')])
+it.each([
+  ['models[0].sourceUri', 'its host answered 404'],
+  ['blob:reuse', 'not uploaded']
+])('names the model behind %s and keeps the uploaded count', async (field, reason) => {
+  stubPublication([invalid(field, reason)])
   const { job, running, ready } = startSharing({ kind: 'run', windows: false, cloud })
   await ready
   job.approve(['loras/one.pt'])

@@ -33,7 +33,10 @@ function isRefusal(error: unknown): error is ComfyBuilderApiError {
 function refusedModels({ invalid = [] }: ComfyBuilderApiError, models: DraftModel[]): string[] {
   const names = invalid.flatMap(({ field }) => {
     const index = /^models\[(\d+)\]/.exec(field)?.[1]
-    return (index && models[Number(index)]?.filename) || []
+    const model = index
+      ? models[Number(index)]
+      : models.find((item) => 'blobId' in item && field === `blob:${item.blobId}`)
+    return model?.filename ?? []
   })
   return [...new Set(names)]
 }
