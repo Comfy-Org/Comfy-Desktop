@@ -695,7 +695,7 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
     partnerEnabled: params.partnersShown,
     signedIn: params.hostEnv.cloudSignedIn,
     shownIds: buildShownIds([...effectiveResults, ...effectiveAlsoTry]),
-    partnerSwitch: false,
+    partnerSwitch: true,
     partnersShown: params.partnersShown,
     ...(hiddenBadHwCount > 0 && { hiddenBadHwCount })
   }

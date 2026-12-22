@@ -2572,6 +2572,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     expect(res.result.searchEngine).toBe('legacy_client')
     expect(res.result.degradedReason).toBeNull()
     expect(res.result.availability).toEqual({ kind: 'off' })
+    expect(res.result.partnerSwitch).toBe(true)
     expect(res.result.hiddenBadHwCount).toBe(1)
     expect(res.result.results.map((r) => r.id)).toEqual(['app:portrait-app', 'image_portrait_fast'])
 

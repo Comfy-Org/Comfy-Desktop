@@ -38,6 +38,8 @@ const ENABLED_VARIANTS: ReadonlySet<string> = new Set([
   'semantic',
   'semantic_v1',
   'lexical',
+  'list_expand',
+  'grid_cards',
   'split_preview'
 ])
 
@@ -166,14 +168,6 @@ export function parseTemplateSearchConfig(
   const flagEnabled = parseTemplateSearchFlagValue(value, fetchedAt)
   const variantLayout = parseTemplateSearchPopoverLayout(value)
   const variantMode = typeof value === 'string' ? parseTemplateSearchMode(value) : null
-  if (
-    value !== undefined &&
-    flagEnabled === undefined &&
-    variantLayout === null &&
-    variantMode === null
-  ) {
-    return undefined
-  }
   const payloadLayout = parseTemplateSearchPopoverLayoutPayload(payload)
   const payloadMode = parseTemplateSearchModePayload(payload)
   if (
@@ -289,7 +283,8 @@ function withDevOverrides(base: TemplateSearchConfig): TemplateSearchConfig {
       popoverLayout = 'off'
     } else {
       popoverLayout = layoutOverride
-      mode = modeOverride === 'lexical' ? 'lexical' : 'semantic'
+      mode = modeOverride ?? (base.mode === 'lexical' ? 'lexical' : 'semantic')
+      if (mode === 'off') popoverLayout = 'off'
     }
   } else if (modeOverride !== null) {
     mode = modeOverride
@@ -304,7 +299,7 @@ function withDevOverrides(base: TemplateSearchConfig): TemplateSearchConfig {
     enrolled: hasEnrollmentOverride ? true : base.enrolled,
     mode,
     popoverLayout,
-    promptPrefillEnabled: prefillOverride ?? base.promptPrefillEnabled,
+    promptPrefillEnabled: mode === 'off' ? false : (prefillOverride ?? base.promptPrefillEnabled),
     badHwFitMode: badHwOverride ?? base.badHwFitMode
   }
 }
@@ -410,12 +405,12 @@ export async function isTemplateSearchEnrolled(): Promise<boolean> {
 
 export async function isTemplateSearchFlagEnabled(): Promise<boolean> {
   const layoutOverride = devPopoverLayoutOverride()
-  if (layoutOverride !== null) {
-    if (layoutOverride === 'off') return false
-    return devSearchModeOverride() !== 'lexical'
-  }
+  if (layoutOverride === 'off') return false
   const modeOverride = devSearchModeOverride()
   if (modeOverride !== null) return modeOverride === 'semantic'
+  if (layoutOverride !== null) {
+    return (await rawTemplateSearchFlag()).config.mode !== 'lexical'
+  }
   const forced = devForceOverride()
   if (forced !== null) return forced
   return (await rawTemplateSearchFlag()).config.mode === 'semantic'

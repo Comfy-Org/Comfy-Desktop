@@ -188,6 +188,8 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
   it('parses split_preview layout, lexical/semantic modes, emergency mode:off, and stale TTL (D04, D05)', () => {
     expect(parseTemplateSearchFlagValue(true)).toBe(true)
     expect(parseTemplateSearchFlagValue('split_preview')).toBe(true)
+    expect(parseTemplateSearchFlagValue('list_expand')).toBe(true)
+    expect(parseTemplateSearchFlagValue('grid_cards')).toBe(true)
     expect(parseTemplateSearchFlagValue('semantic')).toBe(true)
     expect(parseTemplateSearchFlagValue('lexical')).toBe(true)
     expect(parseTemplateSearchFlagValue(false)).toBe(false)
@@ -224,10 +226,57 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     expect(parseTemplateSearchModePayload({ mode: 'semantic' })).toBe('semantic')
 
     expect(parseTemplateSearchConfig('bogus_arm', undefined)).toBeUndefined()
-    expect(parseTemplateSearchConfig('unknown', { mode: 'semantic' })).toBeUndefined()
-    expect(
-      parseTemplateSearchConfig('unknown', { popover_layout: 'split_preview' })
-    ).toBeUndefined()
+    expect(parseTemplateSearchConfig('bogus_arm', { unrelated: true })).toBeUndefined()
+    expect(parseTemplateSearchConfig('control_lexical', { mode: 'lexical' })).toEqual({
+      enabled: true,
+      enrolled: true,
+      mode: 'lexical',
+      popoverLayout: 'split_preview',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge'
+    })
+    expect(parseTemplateSearchConfig('lexical_v1', { mode: 'lexical' })).toEqual({
+      enabled: true,
+      enrolled: true,
+      mode: 'lexical',
+      popoverLayout: 'split_preview',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge'
+    })
+    expect(parseTemplateSearchConfig('custom_semantic', { mode: 'semantic' })).toEqual({
+      enabled: true,
+      enrolled: true,
+      mode: 'semantic',
+      popoverLayout: 'split_preview',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge'
+    })
+    expect(parseTemplateSearchConfig('custom_layout', { popover_layout: 'split_preview' })).toEqual(
+      {
+        enabled: true,
+        enrolled: true,
+        mode: 'semantic',
+        popoverLayout: 'split_preview',
+        promptPrefillEnabled: false,
+        badHwFitMode: 'badge'
+      }
+    )
+    expect(parseTemplateSearchConfig('list_expand', undefined)).toEqual({
+      enabled: true,
+      enrolled: true,
+      mode: 'semantic',
+      popoverLayout: 'split_preview',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge'
+    })
+    expect(parseTemplateSearchConfig('grid_cards', undefined)).toEqual({
+      enabled: true,
+      enrolled: true,
+      mode: 'semantic',
+      popoverLayout: 'split_preview',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge'
+    })
 
     expect(parseTemplateSearchConfig('off', undefined)).toEqual({
       enabled: false,
@@ -404,7 +453,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
 
     const parsedUnknown = opsState.capturedParse?.(
       'unknown_variant',
-      { popover_layout: 'split_preview', mode: 'semantic' },
+      { unrelated: true },
       Date.now(),
       'remote'
     )
@@ -508,6 +557,43 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       promptPrefillEnabled: false,
       badHwFitMode: 'hide'
     })
+
+    delete process.env[TEMPLATE_SEARCH_MODE_ENV]
+    opsState.liveValue = {
+      config: {
+        enabled: true,
+        enrolled: true,
+        mode: 'lexical',
+        popoverLayout: 'split_preview',
+        promptPrefillEnabled: false,
+        badHwFitMode: 'badge'
+      },
+      enrolled: true,
+      source: 'remote'
+    }
+    process.env[TEMPLATE_SEARCH_POPOVER_LAYOUT_ENV] = 'split_preview'
+    expect(await isTemplateSearchFlagEnabled()).toBe(false)
+    expect(await getTemplateSearchConfig()).toEqual({
+      enabled: true,
+      enrolled: true,
+      mode: 'lexical',
+      popoverLayout: 'split_preview',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'hide'
+    })
+
+    process.env[TEMPLATE_SEARCH_POPOVER_LAYOUT_ENV] = 'off'
+    process.env[TEMPLATE_SEARCH_PROMPT_PREFILL_ENV] = '1'
+    expect(await getTemplateSearchConfig()).toEqual({
+      enabled: false,
+      enrolled: true,
+      mode: 'off',
+      popoverLayout: 'off',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'hide'
+    })
+    delete process.env[TEMPLATE_SEARCH_POPOVER_LAYOUT_ENV]
+    delete process.env[TEMPLATE_SEARCH_PROMPT_PREFILL_ENV]
 
     electronState.isPackaged = true
     opsState.liveValue = {
