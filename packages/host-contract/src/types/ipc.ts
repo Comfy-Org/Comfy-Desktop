@@ -176,6 +176,13 @@ export interface LocalBuildItem {
   sizeBytes: number
   type: string
   lastUsedDaysAgo: number | null
+  localChanges?: boolean
+}
+
+export type UnsupportedModelReason = 'folder-name' | 'file-name' | 'other'
+
+export interface LocalBuildModel extends LocalBuildItem {
+  unsupported?: UnsupportedModelReason
 }
 
 export interface LocalBuildContents {
@@ -183,7 +190,7 @@ export interface LocalBuildContents {
   comfyuiVersion: string
   baseSizeBytes: number
   nodes: LocalBuildItem[]
-  models: LocalBuildItem[]
+  models: LocalBuildModel[]
 }
 
 export interface DeployHandoff {
