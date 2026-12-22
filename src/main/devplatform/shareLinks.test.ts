@@ -39,8 +39,28 @@ it('asks each host once, without downloading the file or sending credentials', a
   expect(await live([match('missing')])).toEqual([])
   expect(calls).toHaveBeenCalledExactlyOnceWith(
     'https://models.example/missing',
-    expect.objectContaining({ method: 'HEAD', credentials: 'omit' })
+    expect.objectContaining({ method: 'HEAD', credentials: 'omit', redirect: 'manual' })
   )
+})
+
+it('follows a redirect on the same site but never to another host', async () => {
+  const calls = vi.fn(async (url: string) => {
+    const { pathname } = new URL(url)
+    if (pathname === '/gone') return new Response(null, { status: 404 })
+    const location = pathname === '/renamed' ? '/gone' : 'http://127.0.0.1/gone'
+    return new Response(null, { status: 307, headers: { location } })
+  })
+  vi.stubGlobal('fetch', calls)
+  const kept = await liveMatches(new AbortController().signal)(['renamed', 'stored'].map(match))
+  expect(kept.map(({ id }) => id)).toEqual(['stored'])
+  expect(calls.mock.calls.map(([url]) => new URL(url).hostname)).not.toContain('127.0.0.1')
+})
+
+it('does not contact a link that is not https', async () => {
+  const calls = hosts({})
+  const plain = { sourceUri: 'http://192.168.0.1/one' }
+  expect(await liveMatches(new AbortController().signal)([plain])).toEqual([plain])
+  expect(calls).not.toHaveBeenCalled()
 })
 
 it('stops when the share is canceled', async () => {
