@@ -1055,7 +1055,7 @@ describe('registerDevPlatformHandlers', () => {
       expect(() => handler('comfybuilder:shareResume')(event, id)).toThrow('Unknown sharing job.')
     })
 
-    it('drops a share from every panel when its version is deleted', async () => {
+    it('drops a share from every panel and says its version was deleted', async () => {
       const replies: Record<string, unknown> = {
         '/deploy/v1/compute-catalog': { regions: [] },
         '/builder/v1/builds/draft/releases': { releaseId: 'release' },
@@ -1075,7 +1075,7 @@ describe('registerDevPlatformHandlers', () => {
       saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
       await vi.waitFor(() => expect(list()).toEqual([]))
       for (const { sender } of [event, other])
-        expect(sender.send).toHaveBeenLastCalledWith('comfybuilder:shareChanged')
+        expect(sender.send).toHaveBeenLastCalledWith('comfybuilder:shareChanged', id)
     })
 
     it('makes room through the panel and refuses unknown limits and ids', async () => {
