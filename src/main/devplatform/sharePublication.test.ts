@@ -160,6 +160,19 @@ it.each([
   await expect(done).rejects.toBeInstanceOf(VersionGoneError)
 })
 
+it('notices a deleted version when its release can no longer be read', async () => {
+  vi.stubGlobal('fetch', async (url: string, { method }: RequestInit) => {
+    if (method === 'POST') return Response.json({ releaseId: 'release' })
+    if (url.includes('/release-labels')) return deleted()
+    return Response.json({ error: 'NOT_FOUND' }, { status: 404 })
+  })
+  const { signal } = new AbortController()
+  const api = publicationApi(async () => 'signed-in', signal)
+  await expect(publishVersion(api, windowsShare, 'build', signal, vi.fn())).rejects.toBeInstanceOf(
+    VersionGoneError
+  )
+})
+
 it.each([
   {
     answer: 'a lost connection',
@@ -169,6 +182,8 @@ it.each([
   },
   { answer: 'a server error', labels: async () => new Response(null, { status: 503 }) },
   { answer: 'a server without the check', labels: async () => new Response(null, { status: 404 }) },
+  { answer: 'an unknown label', labels: async () => Response.json({ labels: [null] }) },
+  { answer: 'a reply without labels', labels: async () => Response.json({}) },
   { answer: 'an unreadable reply', labels: async () => new Response('<html>') }
 ])('does not take $answer for a deleted version', async ({ labels }) => {
   const { done } = start(

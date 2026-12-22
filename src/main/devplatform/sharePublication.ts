@@ -27,6 +27,7 @@ type Release = {
 export class VersionGoneError extends Error {}
 
 const MAX_RETRIES = 3
+const WITHOUT_RETRY = MAX_RETRIES
 
 export function publicationApi(token: Token, signal: AbortSignal) {
   async function request<T>(route: string, body?: unknown, key?: string, retry = 0): Promise<T> {
@@ -75,13 +76,13 @@ export function publicationApi(token: Token, signal: AbortSignal) {
       }),
     release: (id: string) => request<Release>('/builder/v1/releases/' + encodeURIComponent(id)),
     async assertVersionExists(id: string) {
-      const answer = await request<{ labels?: { releaseId: string }[] }>(
+      const answer = await request<{ labels?: unknown }>(
         '/builder/v1/release-labels?id=' + encodeURIComponent(id),
         undefined,
         undefined,
-        MAX_RETRIES
+        WITHOUT_RETRY
       ).catch(() => null)
-      if (Array.isArray(answer?.labels) && !answer.labels.some(({ releaseId }) => releaseId === id))
+      if (Array.isArray(answer?.labels) && !answer.labels.length)
         throw new VersionGoneError('The version was deleted.')
     },
     deploy: (
@@ -182,7 +183,10 @@ export async function publishVersion(
   checkId(releaseId)
   published(releaseId)
   await waitForReady(async () => {
-    const release = await api.release(releaseId)
+    const release = await api.release(releaseId).catch(async (error: unknown) => {
+      await api.assertVersionExists(releaseId)
+      throw error
+    })
     await api.assertVersionExists(releaseId)
     if (
       release.id !== releaseId ||

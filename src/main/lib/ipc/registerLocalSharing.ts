@@ -259,6 +259,7 @@ export function registerLocalSharing() {
           () => {
             const { id } = task.state()
             const entry = jobs.get(id)
+            task.cancel()
             jobs.delete(id)
             if (entry) notify(entry)
           }

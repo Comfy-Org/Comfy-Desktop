@@ -120,10 +120,13 @@ export function localShareJob(
           update({ deploymentId: id })
         )
       } catch (error) {
-        const refused = refusedLimit(error) === 'deployments'
-        if (refused && deploymentsFull(await api.deployLimits().catch(() => ({})))) throw error
         await api.assertVersionExists(releaseId)
-        throw refused ? new Error('The deployment was refused.', { cause: error }) : error
+        if (
+          refusedLimit(error) === 'deployments' &&
+          !deploymentsFull(await api.deployLimits().catch(() => ({})))
+        )
+          throw new Error('The deployment was refused.', { cause: error })
+        throw error
       }
     })
   }
