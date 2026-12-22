@@ -66,6 +66,29 @@ it('detects changes during a read', async () => {
   await expect(bytes(chunks)).rejects.toThrow('Review the build')
 })
 
+it('reads only the bytes that were asked for', async () => {
+  const { read } = await scanShareModels(install, [], () => null)
+  const { signal } = new AbortController()
+  expect(await bytes(read('0', signal, { start: 1, end: 4 }))).toBe('irs')
+})
+
+it('notices a moved file while most of it is still unread', async () => {
+  const size = 8 * 1024 * 1024
+  await writeFile(target, Buffer.alloc(size))
+  const { read } = await scanShareModels(install, [], () => null)
+  const now = vi.spyOn(Date, 'now').mockReturnValue(0)
+  let received = 0
+  async function consume() {
+    for await (const chunk of read('0', new AbortController().signal)) {
+      received += chunk.byteLength
+      if (received === chunk.byteLength) await rename(target, target + '.moved')
+      now.mockReturnValue(2000)
+    }
+  }
+  await expect(consume().finally(() => now.mockRestore())).rejects.toThrow('Review the build')
+  expect(received).toBeLessThan(size / 2)
+})
+
 it('stops a stream on cancellation', async () => {
   await writeFile(target, Buffer.alloc(2 * 1024 * 1024))
   const { read } = await scanShareModels(install, [], () => null)
@@ -105,6 +128,7 @@ it.skipIf(process.platform === 'win32')(
     const bucket = 'comfy-builder-fixture-stg'
     vi.stubGlobal('__STAGING_SHARE_BUCKET__', bucket)
     const uploads: string[] = []
+    const joinPieces = vi.fn(async () => {})
     vi.stubGlobal('fetch', async (_url: URL, init: RequestInit) => {
       uploads.push(await new Response(init.body).text())
       return new Response(null)
@@ -131,14 +155,27 @@ it.skipIf(process.platform === 'win32')(
         createBlob: async () => ({
           blobId: 'blob',
           deduplicated: false,
-          uploadUrl: `https://storage.googleapis.com/${bucket}/ws/blobs/blob/two.safetensors?X-Goog-Signature=synthetic`
+          parts: [
+            {
+              partNumber: 1,
+              offsetBytes: 0,
+              sizeBytes: 6,
+              uploadUrl: `https://storage.googleapis.com/${bucket}/ws/blobs/blob/parts/1?X-Goog-Signature=synthetic`
+            }
+          ]
         }),
-        upload: stagingModelUpload('ws', read),
+        upload: stagingModelUpload(
+          'ws',
+          read,
+          { missingPieces: async () => [], joinPieces },
+          (attempt) => attempt()
+        ),
         saveDraft
       },
       new AbortController().signal
     )
     expect(uploads).toEqual(['second'])
+    expect(joinPieces).toHaveBeenCalledExactlyOnceWith('blob')
     expect(saveDraft).toHaveBeenCalledExactlyOnceWith(expect.anything(), [
       { type: 'vae', filename: 'one.safetensors', sourceUri, sha256 },
       { type: 'vae', filename: 'two.safetensors', blobId: 'blob' }

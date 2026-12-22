@@ -85,6 +85,7 @@ describe('ComfyBuilderClient', () => {
         results: [{ origin: 'table', sourceUri, sha256, sizeBytes: 3 }, {}, {}]
       },
       { searchAvailable: false, results: [{}, {}] },
+      { blobs: [] },
       { blobId: 'held', deduplicated: true },
       { ...created, build: { ...created.build, definition: { models } } }
     ]
@@ -127,7 +128,7 @@ describe('ComfyBuilderClient', () => {
         approve: async (files, budget) => {
           expect(files.map((file) => file.id)).toEqual(['1', '2'])
           expect(budget.remaining).toBe(0)
-          expect(requests).toHaveLength(3)
+          expect(requests).toHaveLength(4)
           return { action: 'continue', uploadIds: ['1'] }
         }
       },
@@ -155,9 +156,17 @@ describe('ComfyBuilderClient', () => {
           }))
         }
       },
+      { path: '/v1/blobs', body: undefined },
       {
         path: '/v1/blobs',
-        body: { kind: 'model', filename: 'two.safetensors', sha256, sizeBytes: 3, reuse: true }
+        body: {
+          kind: 'model',
+          filename: 'two.safetensors',
+          sha256,
+          sizeBytes: 3,
+          reuse: true,
+          parts: true
+        }
       },
       {
         path: '/v1/builds/from-snapshot',
@@ -169,6 +178,26 @@ describe('ComfyBuilderClient', () => {
         }
       }
     ])
+  })
+
+  it('calls a reply that is cut off midway a connection failure', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"searchAvailable":'))
+        controller.error(new TypeError('terminated'))
+      }
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(body))
+    )
+    const client = new ComfyBuilderClient({
+      baseUrl: 'https://example.invalid',
+      auth: auth(lookupToken())
+    })
+    await expect(client.modelLookups(new AbortController().signal)).rejects.toMatchObject({
+      kind: 'network'
+    })
   })
 
   it('uses renewed credentials for model lookups and saving the draft', async () => {
