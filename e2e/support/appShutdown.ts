@@ -135,7 +135,10 @@ export function processStartTime(
     { encoding: 'utf8', timeout: timeoutMs, windowsHide: true }
   )
   if (result.status !== 0) {
-    throw new ProcessLookupError(`[e2e-harness] could not read the start time of process ${pid}`)
+    const reason = result.error?.message ?? result.stderr.trim()
+    throw new ProcessLookupError(
+      `[e2e-harness] could not read the start time of process ${pid} (status ${result.status}): ${reason}`
+    )
   }
   return result.stdout.trim() || undefined
 }
@@ -260,21 +263,33 @@ export function createShutdown(
     return lastKnownAlive
   }
 
-  const forgetAppIfItsPidWasReused = (): void => {
-    if (appPid === undefined || target.appStartTime === undefined) return
-    if (!isPidAliveWithin(appPid, queryTimeoutMs())) return
-    const startTime = readStartTime(appPid, readStartTimeMs())
-    if (startTime === undefined) {
-      if (!isPidAliveWithin(appPid, queryTimeoutMs())) return
-      throw new ProcessLookupError(
-        `[e2e-harness] process ${appPid} is running but its start time could not be read`
-      )
-    }
-    if (startTime !== target.appStartTime) appPid = undefined
-  }
-
   const phaseEnd = (stopBy: number, phaseMs: number): number =>
     Math.min(Date.now() + phaseMs, stopBy)
+
+  const readRunningAppStartTime = (pid: number): string => {
+    const startTime = readStartTime(pid, readStartTimeMs())
+    if (startTime !== undefined) return startTime
+    throw new ProcessLookupError(
+      `[e2e-harness] process ${pid} is running but its start time could not be read`
+    )
+  }
+
+  const forgetAppIfItsPidWasReused = async (stopBy: number): Promise<void> => {
+    if (target.appStartTime === undefined) return
+    const retryUntil = phaseEnd(stopBy, EXIT_SETTLE_MS)
+    const pid = appPid
+    while (pid !== undefined && isPidAliveWithin(pid, queryTimeoutMs())) {
+      try {
+        if (readRunningAppStartTime(pid) !== target.appStartTime) appPid = undefined
+        return
+      } catch (error) {
+        if (!(error instanceof ProcessLookupError)) throw error
+        if (!isPidAliveWithin(pid, queryTimeoutMs())) return
+        if (Date.now() >= retryUntil) throw error
+      }
+      await wait(EXIT_POLL_MS)
+    }
+  }
 
   const pollLivePids = (lateAfter: number): number[] => {
     try {
@@ -337,9 +352,9 @@ export function createShutdown(
     }
   }
 
-  const discoverBeforeClosing = (): ProcessLookupError | undefined => {
+  const discoverBeforeClosing = async (stopBy: number): Promise<ProcessLookupError | undefined> => {
     try {
-      forgetAppIfItsPidWasReused()
+      await forgetAppIfItsPidWasReused(stopBy)
       trackHelpers()
       return undefined
     } catch (error) {
@@ -362,7 +377,7 @@ export function createShutdown(
     recoveryStopBy = stopBy + LATE_RECOVERY_MS
     lastKnownAlive = []
     lastKnownHelpers = []
-    const discoveryFailure = discoverBeforeClosing()
+    const discoveryFailure = await discoverBeforeClosing(stopBy)
     let quitOnItsOwn = true
     if (!target.connectionClosed() && (discoveryFailure !== undefined || mayStillRun())) {
       const closeMs = Math.min(gracefulCloseMs, msUntil(stopBy))
@@ -377,7 +392,7 @@ export function createShutdown(
       if (settled.length === 0) return
     }
     if (lateRecoveryPassed()) killLauncherAndFailUnverified()
-    forgetAppIfItsPidWasReused()
+    await forgetAppIfItsPidWasReused(stopBy)
     trackHelpers()
     const doomed = livePids()
     if (lateRecoveryPassed()) killLauncherAndFailUnverified()
