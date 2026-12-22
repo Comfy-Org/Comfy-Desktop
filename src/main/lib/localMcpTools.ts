@@ -131,6 +131,9 @@ async function installWhenUnheld(
   installation: InstallationRecord,
   mirrors: PipMirrorConfig
 ): Promise<LocalMcpTools | null> {
+  const pythonPath = getActivePythonPath(installation)
+  const present = pythonPath ? localMcpToolPaths(pythonPath) : null
+  if (present) return present
   for (let hold = holds.get(installation.id); hold; hold = holds.get(installation.id)) {
     await hold.released
   }
@@ -164,7 +167,22 @@ export function ensureLocalMcpTools(
   return job
 }
 
-export async function holdLocalMcpTools(installationId: string): Promise<() => void> {
+function abortedBy(signal: AbortSignal | undefined): {
+  aborted: Promise<void>
+  dispose: () => void
+} {
+  if (!signal) return { aborted: new Promise<void>(() => {}), dispose: () => {} }
+  let onAbort = (): void => {}
+  const aborted = new Promise<void>((resolve) => (onAbort = resolve))
+  signal.addEventListener('abort', onAbort, { once: true })
+  return { aborted, dispose: () => signal.removeEventListener('abort', onAbort) }
+}
+
+export async function holdLocalMcpTools(
+  installationId: string,
+  signal?: AbortSignal
+): Promise<() => void> {
+  signal?.throwIfAborted()
   let hold = holds.get(installationId)
   if (!hold) {
     let release = (): void => {}
@@ -174,9 +192,8 @@ export async function holdLocalMcpTools(installationId: string): Promise<() => v
   }
   hold.count += 1
   const active = hold
-  await installing.get(installationId)?.catch(() => {})
   let done = false
-  return () => {
+  const release = (): void => {
     if (done) return
     done = true
     active.count -= 1
@@ -184,6 +201,17 @@ export async function holdLocalMcpTools(installationId: string): Promise<() => v
     if (holds.get(installationId) === active) holds.delete(installationId)
     active.release()
   }
+  const cancel = abortedBy(signal)
+  try {
+    await Promise.race([installing.get(installationId)?.catch(() => {}), cancel.aborted])
+  } finally {
+    cancel.dispose()
+  }
+  if (signal?.aborted) {
+    release()
+    signal.throwIfAborted()
+  }
+  return release
 }
 
 export function forgetLocalMcpFailures(): void {

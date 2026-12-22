@@ -828,6 +828,21 @@ export async function performCopy(
   signal?: AbortSignal,
   copyReason: CopyReason = 'copy'
 ): Promise<{ entry: InstallationRecord; destPath: string }> {
+  const releaseLocalMcp = await holdLocalMcpTools(inst.id, signal)
+  try {
+    return await copyInstallation(inst, name, sendProgress, signal, copyReason)
+  } finally {
+    releaseLocalMcp()
+  }
+}
+
+async function copyInstallation(
+  inst: InstallationRecord,
+  name: string,
+  sendProgress: (phase: string, detail: Record<string, unknown>) => void,
+  signal: AbortSignal | undefined,
+  copyReason: CopyReason
+): Promise<{ entry: InstallationRecord; destPath: string }> {
   const parentDir = path.dirname(inst.installPath)
   const dirName = sanitizeDirName(name)
   const destPath = allocateUniqueDir(parentDir, dirName)
@@ -839,29 +854,24 @@ export async function performCopy(
 
   try {
     sendProgress('copy', { percent: 0, status: i18n.t('actions.copyingFiles') })
-    const releaseMcp = await holdLocalMcpTools(inst.id)
+    const release = await holdAgentPrefetch(inst.installPath)
     try {
-      const release = await holdAgentPrefetch(inst.installPath)
-      try {
-        await copyDirWithProgress(
-          inst.installPath,
-          destPath,
-          (copied, total, elapsedSecs, etaSecs) => {
-            const percent = Math.round((copied / total) * 100)
-            const elapsed = formatTime(elapsedSecs)
-            const eta = etaSecs >= 0 ? formatTime(etaSecs) : '—'
-            sendProgress('copy', {
-              percent,
-              status: `${i18n.t('actions.copyingFiles')}  ${copied} / ${total}  ·  ${elapsed} elapsed  ·  ${eta} remaining`
-            })
-          },
-          { signal }
-        )
-      } finally {
-        release()
-      }
+      await copyDirWithProgress(
+        inst.installPath,
+        destPath,
+        (copied, total, elapsedSecs, etaSecs) => {
+          const percent = Math.round((copied / total) * 100)
+          const elapsed = formatTime(elapsedSecs)
+          const eta = etaSecs >= 0 ? formatTime(etaSecs) : '—'
+          sendProgress('copy', {
+            percent,
+            status: `${i18n.t('actions.copyingFiles')}  ${copied} / ${total}  ·  ${elapsed} elapsed  ·  ${eta} remaining`
+          })
+        },
+        { signal }
+      )
     } finally {
-      releaseMcp()
+      release()
     }
 
     const source = sourceMap[inst.sourceId]

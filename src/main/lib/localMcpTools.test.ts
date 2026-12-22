@@ -261,7 +261,11 @@ describe('ensureLocalMcpTools', () => {
     })
 
     it('keeps installs deferred until every overlapping hold is released', async () => {
-      touchTools()
+      mocks.runUvPipDetailed.mockImplementation(async (_uv: string, args: string[]) => {
+        if (args[1] === 'list') return { code: 0, output: pipList([]) }
+        touchTools()
+        return { code: 0, output: '' }
+      })
       const first = await holdLocalMcpTools(installation.id)
       const second = await holdLocalMcpTools(installation.id)
       let settled = false
@@ -277,6 +281,49 @@ describe('ensureLocalMcpTools', () => {
 
       second()
       await expect(tools).resolves.toEqual(toolPaths())
+    })
+
+    it('returns tools that are already installed without waiting for the hold', async () => {
+      touchTools()
+      const release = await holdLocalMcpTools(installation.id)
+      await expect(ensureLocalMcpTools(installation, {})).resolves.toEqual(toolPaths())
+      expect(mocks.runUvPipDetailed).not.toHaveBeenCalled()
+      release()
+    })
+
+    it('gives up waiting for a running install when the copy is cancelled', async () => {
+      const gate = deferred()
+      mocks.runUvPipDetailed.mockImplementation(async (_uv: string, args: string[]) => {
+        if (args[1] === 'list') return { code: 0, output: pipList([]) }
+        await gate.promise
+        touchTools()
+        return { code: 0, output: '' }
+      })
+      const tools = ensureLocalMcpTools(installation, {})
+      await vi.waitFor(() => expect(mocks.runUvPipDetailed).toHaveBeenCalledTimes(2))
+
+      const cancel = new AbortController()
+      const hold = holdLocalMcpTools(installation.id, cancel.signal)
+      cancel.abort()
+      await expect(hold).rejects.toThrow()
+
+      gate.resolve()
+      await expect(tools).resolves.toEqual(toolPaths())
+      fs.rmSync(toolPaths().comfyMcp)
+      await expect(ensureLocalMcpTools(installation, {})).resolves.toEqual(toolPaths())
+      expect(mocks.runUvPipDetailed).toHaveBeenCalledTimes(4)
+    })
+
+    it('refuses a hold on an already cancelled signal', async () => {
+      const cancel = new AbortController()
+      cancel.abort()
+      await expect(holdLocalMcpTools(installation.id, cancel.signal)).rejects.toThrow()
+      mocks.runUvPipDetailed.mockImplementation(async (_uv: string, args: string[]) => {
+        if (args[1] === 'list') return { code: 0, output: pipList([]) }
+        touchTools()
+        return { code: 0, output: '' }
+      })
+      await expect(ensureLocalMcpTools(installation, {})).resolves.toEqual(toolPaths())
     })
 
     it('does not block other installations', async () => {
