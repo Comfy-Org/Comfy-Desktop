@@ -111,6 +111,7 @@ export type LocalShareStartResult =
 export interface LocalSharing {
   options(): Promise<{ searchAvailable: boolean; publication?: LocalPublicationOptions } | null>
   list(): Promise<LocalShareJob[]>
+  takenNames?(): Promise<string[]>
   start(request: LocalShareRequest): Promise<LocalShareStartResult>
   approve(id: string, names: string[]): Promise<void>
   skipSearch(id: string): Promise<void>

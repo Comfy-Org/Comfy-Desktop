@@ -245,6 +245,7 @@ function startSharing(publication?: LocalPublication) {
   const current = vi.fn(async () => {})
   const sessionCurrent = vi.fn(() => true)
   const versionGone = vi.fn()
+  const abandoned = vi.fn()
   const job = localShareJob(
     { ...request, reviewId: 'review', ...(publication && { publication }) },
     {
@@ -264,7 +265,8 @@ function startSharing(publication?: LocalPublication) {
       if (job.state().phase === 'ask') ready.resolve()
     },
     sessionCurrent,
-    versionGone
+    versionGone,
+    abandoned
   )
   const running = job.run(
     {
@@ -280,7 +282,17 @@ function startSharing(publication?: LocalPublication) {
     },
     async () => snapshot
   )
-  return { jobs, job, current, sessionCurrent, versionGone, running, waits, ready: ready.promise }
+  return {
+    jobs,
+    job,
+    current,
+    sessionCurrent,
+    versionGone,
+    abandoned,
+    running,
+    waits,
+    ready: ready.promise
+  }
 }
 
 it('saves the reviewed draft only after approval, reusing the matching workspace upload', async () => {
@@ -479,12 +491,13 @@ it('does not ask for room when it cannot tell what the refusal is about', async 
 })
 
 it('ends a share, instead of failing it, when its version is deleted', async () => {
-  const { job, versionGone, running } = await publishing(
+  const { job, versionGone, abandoned, running } = await publishing(
     [Response.json({ releaseId: 'release' }), Response.json({ ...release, deployable: false })],
     []
   )
   await running
   expect(versionGone).toHaveBeenCalledOnce()
+  expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', false)
   expect(job.state().phase).toBe('after')
 })
 
@@ -517,6 +530,58 @@ it('fails a share that cannot be deployed while its version is still there', asy
   await running
   expect(versionGone).not.toHaveBeenCalled()
   expect(job.state()).toMatchObject({ phase: 'failed', releaseId: 'release' })
+})
+
+it('hands over the build of a share canceled while it waits for a version', async () => {
+  const { job, running, abandoned } = await publishing([refused('RELEASE_LIMIT', 409)])
+  await vi.waitFor(() => expect(job.state().limit).toBe('versions'))
+  expect(abandoned).not.toHaveBeenCalled()
+  job.cancel()
+  await running
+  expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', true)
+})
+
+it('reports that the build got a version when the share is canceled after it', async () => {
+  const { job, running, abandoned } = await publishing([
+    Response.json({ releaseId: 'release' }),
+    Response.json(release),
+    refused('CONCURRENCY_LIMIT', 429),
+    Response.json({ maxActiveDeployments: 2, used: { activeDeployments: 2 } })
+  ])
+  await vi.waitFor(() => expect(job.state().limit).toBe('deployments'))
+  job.cancel()
+  await running
+  expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', false)
+})
+
+it.each([
+  { answer: 'refused', status: 400, tries: 1, versionRefused: true },
+  { answer: 'wants a new sign-in', status: 401, tries: 1, versionRefused: false },
+  { answer: 'is busy', status: 429, tries: 4, versionRefused: false },
+  { answer: 'timed out', status: 408, tries: 1, versionRefused: false },
+  { answer: 'failed', status: 500, tries: 4, versionRefused: false }
+])('reports a refused version as $versionRefused when the server $answer', async (row) => {
+  const { running, abandoned, requests } = await publishing(
+    Array.from({ length: row.tries }, () => refused('OTHER', row.status))
+  )
+  await running
+  expect(requests()).toHaveLength(row.tries)
+  expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', row.versionRefused)
+})
+
+it('leaves no build to clean up when the share ends before saving or finishes', async () => {
+  const canceled = startSharing()
+  await canceled.ready
+  canceled.job.cancel()
+  await canceled.running
+  expect(canceled.abandoned).not.toHaveBeenCalled()
+
+  const finished = startSharing()
+  await finished.ready
+  finished.job.approve([])
+  await finished.running
+  expect(finished.job.state().phase).toBe('done')
+  expect(finished.abandoned).not.toHaveBeenCalled()
 })
 
 it('offers to upload a model whose matched link is gone', async () => {
