@@ -79,26 +79,39 @@ it('lets a share try again when the versions it left cannot be read', async () =
 
 it('deletes a build without versions', async () => {
   const { builder, drafts } = setup()
-  await drafts.deleteEmpty('draft', builder)
+  await drafts.deleteEmpty('draft', builder, () => true)
   expect(builder.deleteBuild).toHaveBeenCalledExactlyOnceWith('draft')
 })
 
 it('never deletes a build that has a version, even a failed one', async () => {
   const { builder, drafts } = setup([['failed']])
-  await drafts.deleteEmpty('draft', builder)
+  await drafts.deleteEmpty('draft', builder, () => true)
   expect(builder.deleteBuild).not.toHaveBeenCalled()
 })
 
 it('keeps the build when its versions cannot be read', async () => {
   const { builder, drafts } = setup()
   builder.listVersions.mockRejectedValue(new Error('Offline'))
-  await expect(drafts.deleteEmpty('draft', builder)).rejects.toThrow('Offline')
+  await expect(drafts.deleteEmpty('draft', builder, () => true)).rejects.toThrow('Offline')
   expect(builder.deleteBuild).not.toHaveBeenCalled()
 })
 
 it('accepts that the build is already gone', async () => {
   const { builder, drafts } = setup()
   builder.listVersions.mockRejectedValue(new ComfyBuilderApiError('not-found', 'Gone', 404))
-  await drafts.deleteEmpty('draft', builder)
+  await drafts.deleteEmpty('draft', builder, () => true)
   expect(builder.deleteBuild).not.toHaveBeenCalled()
+})
+
+it('keeps the build when the workspace changes before the delete', async () => {
+  const { builder, drafts } = setup()
+  await drafts.deleteEmpty('draft', builder, () => false)
+  expect(builder.deleteBuild).not.toHaveBeenCalled()
+})
+
+it('counts every name again once the leftover builds are forgotten', async () => {
+  const { builder, deploy, drafts } = setup()
+  drafts.remember('draft')
+  drafts.forget()
+  expect(await drafts.takenNames(builder, deploy)).toContain('Portraits')
 })

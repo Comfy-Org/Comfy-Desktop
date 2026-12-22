@@ -486,6 +486,8 @@ it('reports that the build got a version when the share is canceled after it', a
 
 it.each([
   { answer: 'refused', status: 400, versionRefused: true },
+  { answer: 'wants a new sign-in', status: 401, versionRefused: false },
+  { answer: 'is busy', status: 429, versionRefused: false },
   { answer: 'timed out', status: 408, versionRefused: false },
   { answer: 'failed', status: 500, versionRefused: false }
 ])('reports a refused version as $versionRefused when the server $answer', async (row) => {

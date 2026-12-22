@@ -29,9 +29,10 @@ export function abandonedDrafts() {
 
   return {
     remember: (id: string) => void ids.add(id),
-    async deleteEmpty(id: string, builder: Builder): Promise<void> {
+    forget: () => ids.clear(),
+    async deleteEmpty(id: string, builder: Builder, allowed: () => boolean): Promise<void> {
       const versions = await unlessGone(builder.listVersions(id))
-      if (versions?.length === 0) await unlessGone(builder.deleteBuild(id))
+      if (versions?.length === 0 && allowed()) await unlessGone(builder.deleteBuild(id))
     },
     async takenNames(
       builder: Builder,

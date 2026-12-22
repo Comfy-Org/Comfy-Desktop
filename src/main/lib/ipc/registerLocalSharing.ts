@@ -77,6 +77,7 @@ export function registerLocalSharing() {
       for (const panel of panels.values()) panel.close()
       for (const { state, task } of jobs.values()) if (state.limit) task.cancel()
       jobs.clear()
+      drafts.forget()
       generation = current
       workspace = workspaceId
     }
@@ -266,11 +267,14 @@ export function registerLocalSharing() {
           },
           sessionCurrent,
           (buildId, versionRefused) => {
+            if (!sessionCurrent()) return
             drafts.remember(buildId)
-            if (versionRefused && sessionCurrent())
-              drafts.deleteEmpty(buildId, getBuilderClient()).catch((error: unknown) => {
-                console.warn('Could not delete the empty build of a canceled share', error)
-              })
+            if (versionRefused)
+              drafts
+                .deleteEmpty(buildId, getBuilderClient(), sessionCurrent)
+                .catch((error: unknown) => {
+                  console.warn('Could not delete the empty build of a canceled share', error)
+                })
           }
         )
         jobs.set(task.state().id, { state: task.state(), task, control: { sender } })

@@ -31,9 +31,11 @@ function step(id: 'build' | 'upload' | 'deploy', done: number, total: number): L
   }
 }
 
+const UNDECIDED_STATUSES: ReadonlySet<number> = new Set([401, 403, 408, 429])
+
 function wasRefused(error: unknown): boolean {
   const status = error instanceof ComfyBuilderApiError ? error.status : undefined
-  return status !== undefined && status >= 400 && status < 500 && status !== 408
+  return status !== undefined && status >= 400 && status < 500 && !UNDECIDED_STATUSES.has(status)
 }
 
 function failedSteps(steps: LocalShareStep[]): LocalShareStep[] {
