@@ -52,7 +52,7 @@ import * as mainTelemetry from '../lib/telemetry'
 import { getUserTier } from '../lib/userTier'
 import { trackFirebaseAuthReporter } from '../lib/firebaseAuthIdentity'
 import { forwardDatadogError } from '../lib/processErrorHandlers'
-import { sharesStoppedByClosing } from '../devplatform/unfinishedShares'
+import { agreeToStopShares, sharesStoppedByClosing } from '../devplatform/unfinishedShares'
 import { recordDashboardSurface, recordInstanceSurface } from '../lib/lastSession'
 import * as settings from '../settings'
 import * as updater from '../lib/updater'
@@ -401,7 +401,7 @@ export async function confirmHostWindowClose(
       forceClose,
       isLastInstallWindow
     ) ||
-      (stoppedShares.length > 0 && !forceClose)) &&
+      stoppedShares.length > 0) &&
     entryForClose
   ) {
     const closeChoice = await fx.confirmCloseInstanceWindow(
@@ -409,11 +409,14 @@ export async function confirmHostWindowClose(
       quitsDesktop,
       stopsLocalComfy,
       entryForClose.lastTheme,
-      stoppedShares
+      stoppedShares.map(({ name }) => name)
     )
-    if (shouldBailAfterCloseChoice(closeChoice, fx.preClearedClose.has(comfyWindow))) {
+    const forcedWhileAsking = !forceClose && fx.preClearedClose.has(comfyWindow)
+    if (shouldBailAfterCloseChoice(closeChoice, forcedWhileAsking)) {
+      fx.preClearedClose.delete(comfyWindow)
       return false
     }
+    if (closeChoice === 'close') agreeToStopShares(stoppedShares)
     agreedToStopAppsBuilds =
       isLastWindow && closeChoice === 'close' && !keepsComfyRunningWhenWindowCloses()
   }

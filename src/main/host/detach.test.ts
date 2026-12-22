@@ -319,7 +319,7 @@ describe('closing the last Desktop window while an app uses a ComfyUI Desktop st
     mocks.appsBuildRunning = false
     mocks.confirmBeforeClosing = false
     mocks.agrees = false
-    trackUnfinishedShares(() => [{ name: 'Studio', stopsWithPanel: null }])
+    trackUnfinishedShares(() => [{ id: 'studio', name: 'Studio', stopsWithPanel: null }])
     onTestFinished(() => trackUnfinishedShares(() => []))
     const win = openDashboard()
 

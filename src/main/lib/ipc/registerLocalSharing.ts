@@ -89,7 +89,11 @@ export function registerLocalSharing() {
   trackUnfinishedShares(() =>
     Array.from(jobs.values())
       .filter(({ state }) => !isFinished(state))
-      .map(({ state, control }) => ({ name: state.name, stopsWithPanel: control?.sender ?? null }))
+      .map(({ state, control }) => ({
+        id: state.id,
+        name: state.name,
+        stopsWithPanel: control?.sender ?? null
+      }))
   )
 
   function notify(job: SharingJob) {

@@ -77,7 +77,7 @@ import {
   _runningSessions,
   type SessionInfo
 } from '../lib/ipc/shared'
-import { trackUnfinishedShares } from '../devplatform/unfinishedShares'
+import { sharesStoppedByQuitting, trackUnfinishedShares } from '../devplatform/unfinishedShares'
 import { comfyWindows, nextWindowKey, type ComfyWindowEntry } from './registry'
 import {
   buildFirebaseAuthForwardedError,
@@ -533,8 +533,8 @@ describe('confirmHostWindowClose', () => {
       const panel = {} as Electron.WebContents
       entry.panelView = { webContents: panel } as Electron.WebContentsView
       trackUnfinishedShares(() => [
-        { name: 'Checking models', stopsWithPanel: panel },
-        { name: 'Building', stopsWithPanel: null }
+        { id: 'checking', name: 'Checking models', stopsWithPanel: panel },
+        { id: 'building', name: 'Building', stopsWithPanel: null }
       ])
       onTestFinished(() => trackUnfinishedShares(() => []))
     }
@@ -581,14 +581,39 @@ describe('confirmHostWindowClose', () => {
       expect(effects.stoppedShares).toEqual([])
     })
 
-    it('does not ask again after the person already agreed', async () => {
+    it('asks once, so neither closing again nor quitting repeats the question', async () => {
       const only = openDashboard()
       shareFrom(only.entry)
       const effects = closeEffects()
-      effects.fx.preClearedClose.add(only.win as unknown as Electron.BrowserWindow)
 
       expect(await closeSharingWindow(only, effects)).toBe(true)
-      expect(effects.stoppedShares).toEqual([])
+      effects.fx.preClearedClose.add(only.win as unknown as Electron.BrowserWindow)
+      expect(await closeSharingWindow(only, effects)).toBe(true)
+
+      expect(effects.stoppedShares).toEqual([['Checking models', 'Building']])
+      expect(sharesStoppedByQuitting()).toEqual([])
+    })
+
+    it('leaves a share that closing this window did not name for the quit question', async () => {
+      const sharing = openDashboard()
+      openDashboard()
+      shareFrom(sharing.entry)
+
+      await closeSharingWindow(sharing, closeEffects())
+
+      expect(sharesStoppedByQuitting().map(({ name }) => name)).toEqual(['Building'])
+    })
+
+    it('asks when another part of Desktop closes the window without its own question, and Cancel keeps it', async () => {
+      const only = openDashboard()
+      shareFrom(only.entry)
+      const effects = closeEffects('cancel')
+      const win = only.win as unknown as Electron.BrowserWindow
+      effects.fx.preClearedClose.add(win)
+
+      expect(await closeSharingWindow(only, effects)).toBe(false)
+      expect(effects.stoppedShares).toEqual([['Checking models', 'Building']])
+      expect(effects.fx.preClearedClose.has(win)).toBe(false)
     })
   })
 

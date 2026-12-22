@@ -7,7 +7,7 @@ import { COMFY_BG } from '../lib/theme'
 import { destroyPanelView, ensurePanelView } from './panelView'
 import { openSystemModalAsync } from '../popups/systemModal'
 import type { ModalDetailGroup } from '@comfyorg/desktop-host-contract/src/types/ipc'
-import { sharesStoppedByClosing } from '../devplatform/unfinishedShares'
+import { agreeToStopShares, sharesStoppedByClosing } from '../devplatform/unfinishedShares'
 import { recordDashboardSurface } from '../lib/lastSession'
 import * as settings from '../settings'
 import {
@@ -275,9 +275,10 @@ export async function confirmAndCloseHostWindow(parentWindow: BrowserWindow): Pr
       quitsDesktop,
       stopsLocalComfy,
       entry.lastTheme,
-      stoppedShares
+      stoppedShares.map(({ name }) => name)
     )
     if (choice === 'cancel') return
+    agreeToStopShares(stoppedShares)
     if (isLastWindow && !keepsComfyRunningWhenWindowCloses()) {
       void stopEveryBuildRunningForAppsOnly()
     }

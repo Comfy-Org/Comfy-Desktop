@@ -926,13 +926,13 @@ describe('registerDevPlatformHandlers', () => {
     })
 
     function stopsWithPanel({ sender }: ReturnType<typeof panelEvent>): string[] {
-      return sharesStoppedByClosing(sender as unknown as WebContents, false)
+      return sharesStoppedByClosing(sender as unknown as WebContents, false).map(({ name }) => name)
     }
 
     it('reports a share as unfinished until it is canceled, and ties early checks to their panel', async () => {
       const first = await reviewLocalBuild()
       const { id } = first.start()
-      expect(sharesStoppedByQuitting()).toEqual(['Local'])
+      expect(sharesStoppedByQuitting()).toMatchObject([{ name: 'Local' }])
       expect(stopsWithPanel(first.event)).toEqual(['Local'])
       expect(stopsWithPanel(panelEvent(2))).toEqual([])
       first.cancel(id)
@@ -1013,7 +1013,7 @@ describe('registerDevPlatformHandlers', () => {
 
     it('rejects cancellation while saving and keeps the saved draft visible', async () => {
       const { event, id, cancel, list, saving } = await startSaving()
-      expect(sharesStoppedByQuitting()).toEqual(['Local'])
+      expect(sharesStoppedByQuitting()).toMatchObject([{ name: 'Local' }])
       expect(stopsWithPanel(event)).toEqual([])
       expect(() => cancel(id)).toThrow('can no longer be canceled')
       saving.resolve({ workspaceId: 'w1', buildId: 'draft' })

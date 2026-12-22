@@ -286,8 +286,6 @@ function updateTrayMenu(): void {
   tray.setContextMenu(contextMenu)
 }
 
-let answeredWhenLastWindowClosed = false
-
 function confirmQuitStopsWork(): boolean {
   const [only] = Array.from(comfyWindows.keys()).flatMap((windowKey) => runningApps(windowKey))
   const prompt = appsQuitPrompt(
@@ -295,7 +293,7 @@ function confirmQuitStopsWork(): boolean {
       running: runningAppCount(),
       onlyTitle: only?.title ?? null,
       downloading: hasActiveTemplateDownloads(),
-      shares: sharesStoppedByQuitting()
+      shares: sharesStoppedByQuitting().map(({ name }) => name)
     },
     i18n.t
   )
@@ -1872,9 +1870,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
   })
 
   app.on('before-quit', (event) => {
-    const asksAboutShares = !answeredWhenLastWindowClosed && sharesStoppedByQuitting().length > 0
-    answeredWhenLastWindowClosed = false
-    const asksAboutWork = !isQuitInProgress() && (runningAppCount() > 0 || asksAboutShares)
+    const asksAboutWork =
+      !isQuitInProgress() && (runningAppCount() > 0 || sharesStoppedByQuitting().length > 0)
     if (asksAboutWork && !confirmQuitStopsWork()) {
       event.preventDefault()
       return
@@ -1948,9 +1945,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
   app.on('window-all-closed', () => {
     void stopBuildsRunningForAppsOnly().finally(() => {
       if (BrowserWindow.getAllWindows().length > 0) return
-      if (!quitsOnceEveryWindowClosed()) return
-      answeredWhenLastWindowClosed = true
-      app.quit()
+      if (quitsOnceEveryWindowClosed()) app.quit()
     })
   })
 }
