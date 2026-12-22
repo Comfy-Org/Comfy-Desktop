@@ -46,7 +46,7 @@ const ERROR_BODY_LIMIT = 16_384
 const REASON_LIMIT = 300
 const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/
 
-async function errorDetail(res: Response): Promise<ErrorDetail> {
+export async function errorDetail(res: Response): Promise<ErrorDetail> {
   try {
     const text = await res.text()
     if (!text || text.length > ERROR_BODY_LIMIT) return { reason: '' }
@@ -92,6 +92,11 @@ interface ReleaseDetailResponse {
   buildId?: string
   version?: number
   artifacts?: ReleaseArtifact[]
+}
+export interface BuilderLimits {
+  maxBuilds?: number
+  maxTotalReleases?: number
+  used?: { builds?: number; totalReleases?: number }
 }
 interface SignedDownloadResponse {
   downloadUrl?: string
@@ -314,6 +319,18 @@ export class ComfyBuilderClient {
     return versions
   }
 
+  async getLimits(): Promise<BuilderLimits> {
+    return this.get<BuilderLimits>('/v1/limits')
+  }
+
+  async deleteBuild(buildId: string): Promise<void> {
+    await this.request('DELETE', `/v1/builds/${encodeURIComponent(buildId)}`, undefined)
+  }
+
+  async deleteVersion(versionId: string): Promise<void> {
+    await this.request('DELETE', `/v1/releases/${encodeURIComponent(versionId)}`, undefined)
+  }
+
   async getBuild(buildId: string): Promise<Build> {
     const body = await this.get<Partial<Build>>(`/v1/builds/${encodeURIComponent(buildId)}`)
     if (!isOpaqueId(body.id) || typeof body.name !== 'string') {
@@ -448,7 +465,7 @@ export class ComfyBuilderClient {
   }
 
   private async request<T>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     payload: unknown,
     pinnedToken?: string,
@@ -502,6 +519,7 @@ export class ComfyBuilderClient {
       )
     }
 
+    if (method === 'DELETE') return undefined as T
     let body: unknown
     try {
       body = await res.json()

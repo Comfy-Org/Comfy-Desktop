@@ -1,17 +1,21 @@
 import { randomUUID } from 'node:crypto'
 import type {
   LocalShareJob,
+  LocalShareLimit,
   LocalShareRequest,
   LocalShareStep
 } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import type { ComfyBuilderClient } from '../comfybuilder/client'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import type { inspectShare } from './buildContents'
-import { publicationApi, publishLocalBuild } from './sharePublication'
+import { deployVersion, publicationApi, publishVersion } from './sharePublication'
+import { deploymentsFull, refusedLimit } from './shareRoom'
 import { shareChecks } from './shareChecks'
 import { prepareLocalShare } from './shareSelection'
 import { stagingModelUpload } from './shareUpload'
 import { shareUploadReview } from './shareUploadReview'
+
+const PUBLISH_TIMEOUT_MS = 60 * 60 * 1000
 
 export type ShareScan = Awaited<ReturnType<typeof inspectShare>>
 
@@ -24,6 +28,10 @@ function step(id: 'build' | 'upload' | 'deploy', done: number, total: number): L
     progress: total ? done / total : 1,
     lines: []
   }
+}
+
+function failedSteps(steps: LocalShareStep[]): LocalShareStep[] {
+  return steps.map((s) => (s.state === 'running' ? { ...s, state: 'failed' } : s))
 }
 
 export function localShareJob(
@@ -42,6 +50,7 @@ export function localShareJob(
   const stop = new AbortController()
   const skip = new AbortController()
   const { signal } = stop
+  let madeRoom: (() => void) | undefined
   let state: LocalShareJob = {
     id: randomUUID(),
     installationId,
@@ -81,24 +90,76 @@ export function localShareJob(
   async function publish(buildId: string, currentToken: (stop: AbortSignal) => Promise<string>) {
     if (!publication) return
     update({ buildId })
-    const timeout = AbortSignal.any([signal, AbortSignal.timeout(60 * 60 * 1000)])
-    const api = publicationApi(async (stop) => {
-      const token = await currentToken(stop)
-      if (!sessionCurrent()) throw new Error('The workspace changed.')
-      return token
-    }, timeout)
-    await publishLocalBuild(api, publication, buildId, state.id, timeout, (phase, id) => {
-      if (phase === 'release') update({ releaseId: id })
-      else if (phase === 'deployment') update({ deploymentId: id })
-      else
-        update({
-          steps: [
-            ...state.steps.filter((s) => s.id !== 'build'),
-            step('build', 1, 1),
-            step('deploy', 0, 1)
-          ]
-        })
+    const { cloud } = publication
+    function connect() {
+      const timeout = AbortSignal.any([signal, AbortSignal.timeout(PUBLISH_TIMEOUT_MS)])
+      const api = publicationApi(async (stop) => {
+        const token = await currentToken(stop)
+        assertSession()
+        return token
+      }, timeout)
+      return { api, timeout }
+    }
+    const releaseId = await untilRoom('versions', () => {
+      const { api, timeout } = connect()
+      return publishVersion(api, publication, buildId, timeout, (id) => update({ releaseId: id }))
     })
+    if (!cloud) return
+    update({
+      steps: [
+        ...state.steps.filter((s) => s.id !== 'build'),
+        step('build', 1, 1),
+        step('deploy', 0, 1)
+      ]
+    })
+    await untilRoom('deployments', async () => {
+      const { api, timeout } = connect()
+      try {
+        await deployVersion(api, cloud, releaseId, state.id, timeout, (id) =>
+          update({ deploymentId: id })
+        )
+      } catch (error) {
+        if (
+          refusedLimit(error) === 'deployments' &&
+          !deploymentsFull(await api.deployLimits().catch(() => ({})))
+        )
+          throw new Error('The deployment was refused.', { cause: error })
+        throw error
+      }
+    })
+  }
+  async function untilRoom<T>(limit: LocalShareLimit, attempt: () => Promise<T>): Promise<T> {
+    for (;;) {
+      try {
+        return await attempt()
+      } catch (error) {
+        if (refusedLimit(error) !== limit) throw error
+        await roomMade(limit)
+      }
+    }
+  }
+  function assertSession() {
+    if (!sessionCurrent()) throw new Error('The workspace changed.')
+  }
+  async function roomMade(limit: LocalShareLimit) {
+    signal.throwIfAborted()
+    assertSession()
+    const { phase, steps } = state
+    const room = Promise.withResolvers<void>()
+    const canceled = () => room.reject(signal.reason)
+    signal.addEventListener('abort', canceled, { once: true })
+    madeRoom = () => {
+      update({ phase, limit: undefined, steps })
+      room.resolve()
+    }
+    try {
+      update({ phase: 'failed', limit, steps: failedSteps(steps) })
+      await room.promise
+    } finally {
+      madeRoom = undefined
+      signal.removeEventListener('abort', canceled)
+    }
+    assertSession()
   }
   async function run(
     client: Pick<ComfyBuilderClient, 'modelLookups'>,
@@ -195,7 +256,7 @@ export function localShareJob(
                 step('build', 0, 1)
               ]
             })
-            return lookup.saveDraft(envelope, selected)
+            return untilRoom('builds', () => lookup.saveDraft(envelope, selected))
           }
         },
         signal
@@ -216,7 +277,7 @@ export function localShareJob(
           phase: 'failed',
           missingModels: [],
           searchingOnline: false,
-          steps: state.steps.map((s) => (s.state === 'running' ? { ...s, state: 'failed' } : s))
+          steps: failedSteps(state.steps)
         })
     }
   }
@@ -228,6 +289,10 @@ export function localShareJob(
       if (!state.searchingOnline) throw new Error('No search in progress.')
       skip.abort()
       update({ searchingOnline: false })
+    },
+    resume() {
+      if (!madeRoom) throw new Error('This share is not waiting for room.')
+      madeRoom()
     },
     cancel: () => stop.abort()
   }

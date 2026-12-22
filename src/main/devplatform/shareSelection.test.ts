@@ -1,5 +1,7 @@
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import os from 'node:os'
+import type { LocalPublication } from '@comfyorg/desktop-host-contract/src/types/localSharing'
+import { ComfyBuilderApiError } from '../comfybuilder/client'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import { nodeIdentity } from './buildContents'
 import { localShareJob } from './shareJob'
@@ -232,12 +234,15 @@ it('stops before saving when a file changes during reuse', async () => {
   expect(jobs.saveDraft).not.toHaveBeenCalled()
 })
 
-function startSharing() {
+afterEach(() => vi.unstubAllGlobals())
+
+function startSharing(publication?: LocalPublication) {
   const { request, preview, jobs, snapshot } = setup()
   const ready = Promise.withResolvers<void>()
   const current = vi.fn(async () => {})
+  const sessionCurrent = vi.fn(() => true)
   const job = localShareJob(
-    { ...request, reviewId: 'review' },
+    { ...request, reviewId: 'review', ...(publication && { publication }) },
     {
       contents: preview.contents,
       nodeIdentities: preview.nodeIdentities,
@@ -252,7 +257,7 @@ function startSharing() {
     () => {
       if (job.state().phase === 'ask') ready.resolve()
     },
-    () => true
+    sessionCurrent
   )
   const running = job.run(
     {
@@ -265,7 +270,7 @@ function startSharing() {
     },
     async () => snapshot
   )
-  return { jobs, job, current, running, ready: ready.promise }
+  return { jobs, job, current, sessionCurrent, running, ready: ready.promise }
 }
 
 it('saves the reviewed draft only after approval, reusing the matching workspace upload', async () => {
@@ -293,4 +298,164 @@ it.each(['cancel', 'workspace change'])('stops on %s during review', async (acti
   expect(jobs.createBlob).not.toHaveBeenCalled()
   expect(jobs.saveDraft).not.toHaveBeenCalled()
   expect(() => job.approve([])).toThrow()
+})
+
+const refusal = (code: string) => new ComfyBuilderApiError('server', 'Refused', 409, code)
+
+it('keeps the reviewed files after a build limit and saves the same draft once there is room', async () => {
+  const { jobs, job, running, ready } = startSharing()
+  jobs.saveDraft.mockRejectedValueOnce(refusal('BUILD_LIMIT'))
+  await ready
+  job.approve(['loras/one.pt'])
+  await vi.waitFor(() =>
+    expect(job.state()).toMatchObject({ phase: 'failed', limit: 'builds', buildId: null })
+  )
+  job.resume()
+  await running
+  expect(job.state()).toMatchObject({ phase: 'done', buildId: 'draft' })
+  expect(job.state().limit).toBeUndefined()
+  expect(jobs.saveDraft).toHaveBeenCalledTimes(2)
+  expect(jobs.saveDraft.mock.calls[1]).toEqual(jobs.saveDraft.mock.calls[0])
+  expect(jobs.createBlob).toHaveBeenCalledOnce()
+})
+
+it('ends a share that is waiting for room when it is canceled', async () => {
+  const { jobs, job, running, ready } = startSharing()
+  jobs.saveDraft.mockRejectedValueOnce(refusal('BUILD_LIMIT'))
+  await ready
+  job.approve([])
+  await vi.waitFor(() => expect(job.state().limit).toBe('builds'))
+  job.cancel()
+  await running
+  expect(() => job.resume()).toThrow('not waiting for room')
+  expect(jobs.saveDraft).toHaveBeenCalledOnce()
+})
+
+it.each(['cancel', 'workspace change'])(
+  'does not wait for room when a %s lands before the refusal',
+  async (action) => {
+    const { jobs, job, sessionCurrent, running, ready } = startSharing()
+    jobs.saveDraft.mockImplementationOnce(async () => {
+      if (action === 'cancel') job.cancel()
+      else sessionCurrent.mockReturnValue(false)
+      throw refusal('BUILD_LIMIT')
+    })
+    await ready
+    job.approve([])
+    await running
+    expect(job.state().limit).toBeUndefined()
+    expect(() => job.resume()).toThrow('not waiting for room')
+  }
+)
+
+it('fails without a limit when saving fails for another reason', async () => {
+  const { jobs, job, running, ready } = startSharing()
+  jobs.saveDraft.mockRejectedValueOnce(refusal('INVALID_DEFINITION'))
+  await ready
+  job.approve([])
+  await running
+  expect(job.state().phase).toBe('failed')
+  expect(job.state().limit).toBeUndefined()
+  expect(() => job.resume()).toThrow('not waiting for room')
+})
+
+const cloud = {
+  gpuClass: 'h100',
+  region: 'anywhere',
+  min: 0,
+  max: 1,
+  keepWarmSeconds: 180,
+  startupArgs: []
+}
+const release = {
+  id: 'release',
+  buildId: 'draft',
+  status: 'complete',
+  deployable: true,
+  artifacts: [{ os: 'linux', gpu: 'nvidia', status: 'ready' }]
+}
+const refused = (error: string, status: number) => Response.json({ error }, { status })
+
+function stubPublication(replies: Response[]) {
+  const calls = vi.fn(async (_url: string, _init: RequestInit) => replies.shift()!)
+  vi.stubGlobal('fetch', calls)
+  return () => calls.mock.calls.map(([url, init]) => `${init.method} ${new URL(url).pathname}`)
+}
+
+async function publishing(replies: Response[]) {
+  const requests = stubPublication(replies)
+  const sharing = startSharing({ kind: 'run', windows: false, cloud })
+  await sharing.ready
+  sharing.job.approve([])
+  return { ...sharing, requests }
+}
+
+it('publishes a version of the same draft once there is room for one', async () => {
+  const { job, jobs, running, requests } = await publishing([
+    refused('RELEASE_LIMIT', 409),
+    Response.json({ releaseId: 'release' }),
+    Response.json(release),
+    Response.json({ id: 'instance' }),
+    Response.json({ id: 'instance', releaseId: 'release', status: 'ready' })
+  ])
+  await vi.waitFor(() =>
+    expect(job.state()).toMatchObject({ phase: 'failed', limit: 'versions', buildId: 'draft' })
+  )
+  job.resume()
+  await running
+  expect(job.state()).toMatchObject({ phase: 'done', deploymentId: 'instance' })
+  expect(jobs.saveDraft).toHaveBeenCalledOnce()
+  expect(requests().slice(0, 2)).toEqual([
+    'POST /builder/v1/builds/draft/releases',
+    'POST /builder/v1/builds/draft/releases'
+  ])
+})
+
+it('deploys the finished version, without building it again, once there is room', async () => {
+  const { job, running, requests } = await publishing([
+    Response.json({ releaseId: 'release' }),
+    Response.json(release),
+    refused('CONCURRENCY_LIMIT', 429),
+    Response.json({ maxActiveDeployments: 2, used: { activeDeployments: 2 } }),
+    Response.json({ id: 'instance' }),
+    Response.json({ id: 'instance', releaseId: 'release', status: 'ready' })
+  ])
+  await vi.waitFor(() =>
+    expect(job.state()).toMatchObject({ limit: 'deployments', releaseId: 'release' })
+  )
+  job.resume()
+  await running
+  expect(job.state()).toMatchObject({ phase: 'done', deploymentId: 'instance' })
+  expect(requests()).toEqual([
+    'POST /builder/v1/builds/draft/releases',
+    'GET /builder/v1/releases/release',
+    'POST /deploy/v1/deployments',
+    'GET /deploy/v1/limits',
+    'POST /deploy/v1/deployments',
+    'GET /deploy/v1/deployments/instance'
+  ])
+})
+
+it('does not ask for room when the refusal is about workers, not deployments', async () => {
+  const { job, running } = await publishing([
+    Response.json({ releaseId: 'release' }),
+    Response.json(release),
+    refused('CONCURRENCY_LIMIT', 429),
+    Response.json({ maxActiveDeployments: 2, used: { activeDeployments: 1 } })
+  ])
+  await running
+  expect(job.state().phase).toBe('failed')
+  expect(job.state().limit).toBeUndefined()
+})
+
+it('does not ask for room when it cannot tell what the refusal is about', async () => {
+  const { job, running } = await publishing([
+    Response.json({ releaseId: 'release' }),
+    Response.json(release),
+    refused('CONCURRENCY_LIMIT', 429),
+    refused('NOT_FOUND', 404)
+  ])
+  await running
+  expect(job.state().phase).toBe('failed')
+  expect(job.state().limit).toBeUndefined()
 })
