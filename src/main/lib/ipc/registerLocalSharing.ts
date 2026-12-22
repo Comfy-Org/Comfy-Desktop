@@ -17,6 +17,7 @@ import {
   publicationOptions,
   validPublication
 } from '../../devplatform/sharePublication'
+import { abandonedDrafts } from '../../devplatform/shareNames'
 import { localShareJob } from '../../devplatform/shareJob'
 import type { ShareScan } from '../../devplatform/shareJob'
 import { listOccupants, makeRoom, shareLimits } from '../../devplatform/shareRoom'
@@ -64,6 +65,7 @@ export function registerLocalSharing() {
   const session = getCloudSession()
   const panels = new Map<WebContents, ReturnType<typeof createPanel>>()
   const jobs = new Map<string, SharingJob>()
+  const drafts = abandonedDrafts()
   let generation = session.currentAuthGeneration()
   let workspace = session.status().workspaceId
 
@@ -75,6 +77,7 @@ export function registerLocalSharing() {
       for (const panel of panels.values()) panel.close()
       for (const { state, task } of jobs.values()) if (state.limit) task.cancel()
       jobs.clear()
+      drafts.forget()
       generation = current
       workspace = workspaceId
     }
@@ -178,6 +181,13 @@ export function registerLocalSharing() {
         jobs.delete(id)
         if (!entry.control) notify(entry)
       },
+      async takenNames() {
+        const sharing = Array.from(jobs.values(), ({ state }) => state)
+          .filter(({ phase, limit }) => limit || (phase !== 'failed' && phase !== 'done'))
+          .map(({ name }) => name)
+        const saved = await whileActive(drafts.takenNames(getBuilderClient(), getDeployClient()))
+        return [...saved, ...sharing]
+      },
       limits: () => whileActive(shareLimits(getBuilderClient(), getDeployClient())),
       occupants: (limit: unknown) =>
         whileActive(listOccupants(limitOf(limit), getBuilderClient(), getDeployClient())),
@@ -255,7 +265,17 @@ export function registerLocalSharing() {
               delete entry.control
             notify(entry)
           },
-          sessionCurrent
+          sessionCurrent,
+          (buildId, versionRefused) => {
+            if (!sessionCurrent()) return
+            drafts.remember(buildId)
+            if (versionRefused)
+              drafts
+                .deleteEmpty(buildId, getBuilderClient(), sessionCurrent)
+                .catch((error: unknown) => {
+                  console.warn('Could not delete the empty build of a canceled share', error)
+                })
+          }
         )
         jobs.set(task.state().id, { state: task.state(), task, control: { sender } })
         void task.run(getBuilderClient(), async () => {
@@ -308,6 +328,7 @@ export function registerLocalSharing() {
     panel(event).start(request)
   )
   ipcMain.handle('comfybuilder:shareList', (event) => panel(event).list())
+  ipcMain.handle('comfybuilder:shareTakenNames', (event) => panel(event).takenNames())
   ipcMain.handle('comfybuilder:shareCancel', (event, id: string) => panel(event).cancel(id))
   ipcMain.handle('comfybuilder:shareSkipSearch', (event, id: unknown) =>
     panel(event).job(id).skipSearch()

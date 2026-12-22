@@ -1039,6 +1039,27 @@ describe('registerDevPlatformHandlers', () => {
       await vi.waitFor(() => expect(list()).toMatchObject([{ id, phase: 'failed' }]))
     })
 
+    it('counts the name of a share in progress as taken, and not of one that failed', async () => {
+      mocks.listBuilds.mockResolvedValue([{ id: 'saved', name: 'Saved' }])
+      const { event, saving, list } = await startSaving()
+      const takenNames = () => handler('comfybuilder:shareTakenNames')(event)
+      await expect(takenNames()).resolves.toEqual(['Saved', 'Local'])
+      saving.reject(new Error('Save failed'))
+      await vi.waitFor(() => expect(list()).toMatchObject([{ phase: 'failed' }]))
+      await expect(takenNames()).resolves.toEqual(['Saved'])
+    })
+
+    it('keeps the name of a share that finishes while the names are read', async () => {
+      const builds = Promise.withResolvers<{ id: string; name: string }[]>()
+      const { event, saving, list } = await startSaving()
+      mocks.listBuilds.mockReturnValue(builds.promise)
+      const names = handler('comfybuilder:shareTakenNames')(event)
+      saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
+      await vi.waitFor(() => expect(list()).toMatchObject([{ phase: 'done' }]))
+      builds.resolve([])
+      await expect(names).resolves.toEqual(['Local'])
+    })
+
     it('drops a share that is waiting for room when it is canceled', async () => {
       const { event, id, cancel, list } = await refuseSaving()
       cancel(id)
