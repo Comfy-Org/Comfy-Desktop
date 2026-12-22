@@ -18,6 +18,7 @@ import { deploymentsFull, refusedLimit } from './shareRoom'
 import { shareChecks } from './shareChecks'
 import { prepareLocalShare } from './shareSelection'
 import { stagingModelUpload } from './shareUpload'
+import { shareTimeLeft } from './shareTimeLeft'
 import { shareUploadReview } from './shareUploadReview'
 
 export type ShareScan = Awaited<ReturnType<typeof inspectShare>>
@@ -63,6 +64,7 @@ export function localShareJob(
   const skip = new AbortController()
   const { signal } = stop
   const live = liveMatches(signal)
+  const timeLeft = shareTimeLeft()
   let savedModels: DraftModel[] = []
   let madeRoom: (() => void) | undefined
   let state: LocalShareJob = {
@@ -91,6 +93,7 @@ export function localShareJob(
   function update(patch: Partial<LocalShareJob>) {
     signal.throwIfAborted()
     state = { ...state, ...patch }
+    state.minutesLeft = timeLeft(state)
     changed(state)
   }
   function progressed(id: 'build' | 'deploy', progress: number) {

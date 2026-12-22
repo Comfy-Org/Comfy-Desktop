@@ -103,6 +103,7 @@ export interface LocalShareJob {
   limit?: LocalShareLimit
   failure?: LocalShareFailure
   waitingForConnection?: boolean
+  minutesLeft?: number
 }
 
 export type LocalShareStartResult =

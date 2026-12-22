@@ -128,6 +128,17 @@
     "detailOne": "{name}尚未完成共享。退出会停止共享。",
     "detailMany": "{count} 个构建尚未完成共享。退出会停止共享。"
   },
+  "shareNotice": {
+    "shared": "{name}已共享",
+    "sharedBody": "可在工作区的“构建”中找到。",
+    "ready": "{name}已就绪",
+    "readyBody": "现在可以在 Comfy Cloud 上运行。",
+    "shareFailed": "无法共享{name}",
+    "runFailed": "无法在 Comfy Cloud 上运行{name}",
+    "seeWhy": "打开 Comfy 查看原因。",
+    "unknown": "无法确认{name}是否已共享",
+    "checkBuilds": "重试前请先查看“构建”。"
+  },
   "shareClose": {
     "detailOne": "{name}尚未完成共享。关闭会停止共享。",
     "detailMany": "{count} 个构建尚未完成共享。关闭会停止共享。",
