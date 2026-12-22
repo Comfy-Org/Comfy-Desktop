@@ -251,6 +251,9 @@ describe('hasTrackedChanges', () => {
       expect(args).toEqual([
         '-c',
         'safe.directory=*',
+        '-c',
+        'core.fsmonitor=',
+        '--no-optional-locks',
         'status',
         '--porcelain',
         '--untracked-files=no'

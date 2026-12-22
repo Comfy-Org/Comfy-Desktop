@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { InstallationRecord } from '../installations'
+import { configurePygit2, isPygit2Configured, resetPygit2State } from '../lib/git'
 import { inspectLocalBuild, inspectShare } from './buildContents'
 
 vi.mock('../lib/paths', () => ({ dataDir: () => os.tmpdir() }))
@@ -164,4 +166,31 @@ it('marks the packs whose edits or commits are not online', async () => {
     untracked: undefined,
     no_repository: undefined
   })
+})
+
+it('does not run the file watcher or index hook of a pack while checking it', async () => {
+  await fixture('main.py')
+  const pack = await clonedPack('configured')
+  const marker = path.join(install.installPath, 'ran')
+  const program = path.join(install.installPath, 'program.sh')
+  await writeFile(program, `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 })
+  await writeFile(path.join(pack, 'nodes.py'), 'edited')
+  await mkdir(path.join(pack, '.git', 'hooks'), { recursive: true })
+  await copyFile(program, path.join(pack, '.git', 'hooks', 'post-index-change'))
+  git(pack, 'config', 'core.fsmonitor', program)
+  const { nodes } = await inspectLocalBuild(install, [], null)
+  expect(nodes).toMatchObject([{ name: 'configured', localChanges: true }])
+  expect(existsSync(marker)).toBe(false)
+})
+
+it('keeps the bundled git usable for other builds when pack checks fail', async () => {
+  await fixture('main.py')
+  for (const name of ['one', 'two', 'three', 'four']) await clonedPack(name)
+  configurePygit2(path.join(install.installPath, 'missing-python'), 'git_operations.py')
+  try {
+    await inspectLocalBuild(install, [], null)
+    expect(isPygit2Configured()).toBe(true)
+  } finally {
+    resetPygit2State()
+  }
 })
