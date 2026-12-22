@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { afterEach, expect, it, vi } from 'vitest'
 import os from 'node:os'
 import type { LocalPublication } from '@comfyorg/desktop-host-contract/src/types/localSharing'
@@ -492,13 +493,17 @@ it('says it is waiting while the connection is down, then finishes the same shar
 })
 
 it('stops waiting for the connection once the workspace changes', async () => {
-  const { job, running, sessionCurrent } = await publishing([
-    Response.json({ releaseId: 'release' }),
-    dropped()
+  const held = Promise.withResolvers<void>()
+  vi.mocked(delay).mockImplementationOnce(() => held.promise)
+  const { job, running, sessionCurrent, requests } = await publishing([
+    dropped(),
+    Response.json({ releaseId: 'release' })
   ])
-  await vi.waitFor(() => expect(job.state().releaseId).toBe('release'))
+  await vi.waitFor(() => expect(job.state().waitingForConnection).toBe(true))
   sessionCurrent.mockReturnValue(false)
+  held.resolve()
   await running
+  expect(requests()).toHaveLength(1)
   expect(job.state().phase).toBe('failed')
   expect(job.state().waitingForConnection).toBeUndefined()
 })

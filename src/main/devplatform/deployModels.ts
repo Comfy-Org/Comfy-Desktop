@@ -412,9 +412,18 @@ export async function deployModels(
       uploaded.map(({ id }) => id)
     )
   )
+  for (const file of held) {
+    awaitingSearch.delete(file)
+    await jobs.onCheck?.({
+      pass: 'fingerprint',
+      name: file.folder + '/' + file.name,
+      result: 'verified',
+      settled: true
+    })
+  }
   const absent = hashMisses.filter((file) => !held.has(file))
   async function settle(targets: HashedFile[], pass: ModelCheck['pass']) {
-    const found = new Set([...matches, ...uploaded].map(({ id }) => id))
+    const found = new Set(matches.map(({ id }) => id))
     for (const file of targets) {
       signal.throwIfAborted()
       if (!awaitingSearch.delete(file)) continue
@@ -428,7 +437,7 @@ export async function deployModels(
   }
   const names = available() && !jobs.skipSearch?.aborted ? searchNames(absent) : []
   await settle(
-    hashMisses.filter((file) => held.has(file) || !names.includes(basename(file))),
+    absent.filter((file) => !names.includes(basename(file))),
     'fingerprint'
   )
   for (const file of absent) if (names.includes(basename(file))) awaitingSearch.add(file)

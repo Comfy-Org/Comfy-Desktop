@@ -229,6 +229,25 @@ describe('local model deployment', () => {
     expect(result?.resolvedModels).toHaveLength(2)
   })
 
+  it.each([true, false])(
+    'shows a file the workspace already has as found when online search is available: %s',
+    async (searchable) => {
+      const { jobs, controller } = setup()
+      const onCheck = vi.fn<NonNullable<Jobs['onCheck']>>()
+      jobs.searchAvailable = () => searchable
+      jobs.findUploaded.mockResolvedValue([{ id: '0', blobId: 'earlier' }])
+      await deployModels(inventory, { ids: ['0'] }, { ...jobs, onCheck }, controller.signal)
+      const checks = onCheck.mock.calls.map(([check]) => check)
+      expect(checks.at(-1)).toEqual({
+        pass: 'fingerprint',
+        name: 'loras/nested/model-0.safetensors',
+        result: 'verified',
+        settled: true
+      })
+      expect(checks.filter(({ result }) => result === 'verified')).toHaveLength(1)
+    }
+  )
+
   it('skips the upload question when the workspace already has every file', async () => {
     const { jobs, run } = setup()
     jobs.findUploaded.mockResolvedValue([{ id: '0', blobId: 'earlier' }])

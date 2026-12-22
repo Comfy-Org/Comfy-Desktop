@@ -86,6 +86,9 @@ export function shareConnection(
         if (!offline && (!busy(error) || refusals >= BUSY_RETRIES)) throw error
         refusals = offline ? 0 : refusals + 1
         await pause(retryDelay(retry))
+        if (signedIn()) continue
+        waiting(false)
+        throw error
       }
     }
   }

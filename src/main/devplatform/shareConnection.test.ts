@@ -79,12 +79,13 @@ it('waits when the sign-in cannot be renewed offline, but not when the server re
   await expect(untilAnswered(() => Promise.reject(refused))).rejects.toBe(refused)
 })
 
-it('stops waiting when the person signs out', async () => {
-  const { untilAnswered, signedIn } = setup()
+it('sends nothing more when the person signs out between two tries', async () => {
+  const { untilAnswered, signedIn, waiting } = setup()
   signedIn.mockReturnValueOnce(true).mockReturnValue(false)
   const attempt = vi.fn(() => Promise.reject(offline))
   await expect(untilAnswered(attempt)).rejects.toBe(offline)
-  expect(attempt).toHaveBeenCalledTimes(2)
+  expect(attempt).toHaveBeenCalledOnce()
+  expect(waiting.mock.calls).toEqual([[true], [false]])
 })
 
 it('stops waiting when the share is canceled between two tries', async () => {
