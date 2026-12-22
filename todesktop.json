@@ -9,7 +9,8 @@
     "!gha-creds-*.json",
     "!out/**/*.map",
     "!bootstrap-python/**",
-    "!todesktop-targets/**"
+    "!todesktop-targets/**",
+    "!template-search/**"
   ],
   "appId": "com.todesktop.241012ess7yxs0e",
   "appProtocolScheme": "comfy",

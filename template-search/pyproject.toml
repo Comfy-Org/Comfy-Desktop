@@ -1,0 +1,31 @@
+[project]
+name = "comfy-template-search"
+version = "0.1.0"
+description = "Pure-Python + NumPy semantic template and App search runtime, SIDECAR_PROTOCOL=2 worker, and search bundle builder for Comfy Desktop."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.25",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.11",
+]
+
+[project.scripts]
+comfy-template-search = "comfy_template_search.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.8.0,<1.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
