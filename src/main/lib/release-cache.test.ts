@@ -1,11 +1,20 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import type * as FsModule from 'fs'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 
+const isolatedDataHome = await vi.hoisted(async () => {
+  const nodeFs = await import('node:fs')
+  const nodeOs = await import('node:os')
+  const nodePath = await import('node:path')
+  const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), 'release-cache-data-'))
+  process.env.XDG_DATA_HOME = dir
+  return dir
+})
+
 vi.mock('electron', () => ({
-  app: { getPath: () => '' },
+  app: { getPath: () => isolatedDataHome },
   net: { fetch: vi.fn() }
 }))
 
@@ -27,10 +36,61 @@ vi.mock('fs', async () => {
   return { ...actual, default: { ...actual, existsSync: vi.fn(() => true) } }
 })
 
+import { dataDir } from './paths'
 import { isUpdateAvailable, set, enrichCommitsAhead, onEnriched, get } from './release-cache'
 import type { ReleaseCacheEntry } from './release-cache'
 import * as gitMock from './git'
 import * as releasesMock from './comfyui-releases'
+
+afterAll(() => {
+  fs.rmSync(isolatedDataHome, { recursive: true, force: true })
+})
+
+describe('release-cache persistence', () => {
+  const repo = 'Comfy-Org/ComfyUI'
+  const channel = 'stable'
+  const cachePath = (): string => path.join(dataDir(), 'release-cache.json')
+
+  it('writes the cache inside the isolated data directory', () => {
+    expect(cachePath().startsWith(isolatedDataHome + path.sep)).toBe(true)
+  })
+
+  it('treats a cache file deleted after a prior load as an empty cache', () => {
+    set(repo, channel, { latestTag: 'v1.2.3', installedTag: 'v1.2.2' })
+    expect(fs.existsSync(cachePath())).toBe(true)
+    expect(get(repo, channel)?.latestTag).toBe('v1.2.3')
+
+    fs.rmSync(cachePath(), { force: true })
+    expect(get(repo, channel)).toBeNull()
+  })
+
+  it('keeps entries in memory when the cache file cannot be written', () => {
+    fs.rmSync(cachePath(), { force: true })
+    get(repo, channel)
+    const renameSpy = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw Object.assign(new Error('read-only'), { code: 'EROFS' })
+    })
+    try {
+      set(repo, channel, { latestTag: 'v9.9.9' })
+      expect(get(repo, channel)?.latestTag).toBe('v9.9.9')
+      expect(get(repo, channel)?.latestTag).toBe('v9.9.9')
+    } finally {
+      renameSpy.mockRestore()
+    }
+  })
+
+  it('keeps loaded entries when the cache file becomes inaccessible', () => {
+    set(repo, channel, { latestTag: 'v1.0.0' })
+    const statSpy = vi.spyOn(fs, 'statSync').mockImplementation(() => {
+      throw Object.assign(new Error('denied'), { code: 'EACCES' })
+    })
+    try {
+      expect(get(repo, channel)?.latestTag).toBe('v1.0.0')
+    } finally {
+      statSpy.mockRestore()
+    }
+  })
+})
 
 describe('isUpdateAvailable', () => {
   it('reports no update while the first install is still running', () => {

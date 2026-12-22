@@ -27,22 +27,51 @@ const CACHE_FILE = path.join(dataDir(), 'release-cache.json')
 
 let _entries: Record<string, ReleaseCacheEntry> = {}
 let _loaded: boolean = false
+let _onDisk: boolean = false
 
-function _ensureLoaded(): void {
-  if (_loaded) return
+function _cacheFilePresence(): 'present' | 'absent' | 'unknown' {
+  try {
+    fs.statSync(CACHE_FILE)
+    return 'present'
+  } catch (err) {
+    return (err as NodeJS.ErrnoException)?.code === 'ENOENT' ? 'absent' : 'unknown'
+  }
+}
+
+function _readCacheFile(): Record<string, ReleaseCacheEntry> {
   try {
     const raw = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf-8'))
-    _entries = (raw.entries as Record<string, ReleaseCacheEntry>) || {}
+    const loadedEntries =
+      raw && typeof raw === 'object'
+        ? (raw as { entries?: Record<string, ReleaseCacheEntry> }).entries
+        : undefined
+    return loadedEntries || {}
   } catch {
-    _entries = {}
+    return {}
   }
+}
+
+function _ensureLoaded(): void {
+  const presence = _cacheFilePresence()
+  if (presence === 'absent') {
+    if (_onDisk) _entries = {}
+    _onDisk = false
+    _loaded = true
+    return
+  }
+  if (_loaded || presence === 'unknown') return
+  _entries = { ..._readCacheFile(), ..._entries }
+  _onDisk = true
   _loaded = true
 }
 
 function _persist(): void {
   try {
     writeFileSafe(CACHE_FILE, JSON.stringify({ schemaVersion: 1, entries: _entries }, null, 2))
-  } catch {}
+    _onDisk = true
+  } catch {
+    _onDisk = false
+  }
 }
 
 export function _test_ageEntries(maxCheckedAt: number): void {
