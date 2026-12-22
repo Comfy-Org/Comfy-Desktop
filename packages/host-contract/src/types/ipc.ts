@@ -178,7 +178,7 @@ export interface LocalBuildItem {
   lastUsedDaysAgo: number | null
 }
 
-export type UnsupportedModelReason = 'folder-name' | 'other'
+export type UnsupportedModelReason = 'folder-name' | 'file-name' | 'other'
 
 export interface LocalBuildModel extends LocalBuildItem {
   unsupported?: UnsupportedModelReason

@@ -342,7 +342,9 @@ export function unsupportedModelReason(
   file: InstallModelEntry
 ): UnsupportedModelReason | undefined {
   if (modelDestination(file)) return undefined
-  return modelPath(file).type.split('/').every(validFolder) ? 'other' : 'folder-name'
+  const { type, filename } = modelPath(file)
+  if (!type.split('/').every(validFolder)) return 'folder-name'
+  return validModelFilename(filename) ? 'other' : 'file-name'
 }
 
 export function modelPickerOptions(inventory: readonly InstallModelEntry[]) {

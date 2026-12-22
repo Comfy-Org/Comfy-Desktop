@@ -50,20 +50,22 @@ it('reads enabled packs and distinct model destinations without guessing usage',
   })
 })
 
-it('marks the models the workspace refuses and says when the folder name is why', async () => {
+it('marks the models the workspace refuses and says whether a name is why', async () => {
   await fixture('main.py')
   await fixture('models/loras/my best loras/détails v2.safetensors')
   await fixture('models/loras/détails/plain.safetensors')
   await fixture('models/loras/my_best-loras/détails v2.safetensors')
   await fixture('models/loras/_old/plain.safetensors')
   await fixture('models/loras/a..b.safetensors')
+  await fixture('models/loras/empty.safetensors', 0)
   const { models } = await inspectLocalBuild(install, [], null)
   expect(Object.fromEntries(models.map((model) => [model.name, model.unsupported]))).toEqual({
     'loras/my best loras/détails v2.safetensors': 'folder-name',
     'loras/détails/plain.safetensors': 'folder-name',
     'loras/my_best-loras/détails v2.safetensors': undefined,
     'loras/_old/plain.safetensors': 'folder-name',
-    'loras/a..b.safetensors': 'other'
+    'loras/a..b.safetensors': 'file-name',
+    'loras/empty.safetensors': 'other'
   })
 })
 
