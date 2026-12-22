@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises'
 import { afterEach, expect, it, vi } from 'vitest'
 import os from 'node:os'
 import type { LocalPublication } from '@comfyorg/desktop-host-contract/src/types/localSharing'
@@ -9,6 +10,7 @@ import { prepareLocalShare } from './shareSelection'
 
 vi.mock('../lib/paths', () => ({ dataDir: () => os.tmpdir() }))
 vi.mock('../settings', () => ({ get: () => undefined, defaults: {} }))
+vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn(async () => {}) }))
 
 function setup() {
   const models = ['vae', 'loras'].map((folder) => ({ folder, name: 'one.pt', size: 3 }))
@@ -237,6 +239,7 @@ it('stops before saving when a file changes during reuse', async () => {
 afterEach(() => vi.unstubAllGlobals())
 
 function startSharing(publication?: LocalPublication) {
+  const waits: boolean[] = []
   const { request, preview, jobs, snapshot } = setup()
   const ready = Promise.withResolvers<void>()
   const current = vi.fn(async () => {})
@@ -256,6 +259,8 @@ function startSharing(publication?: LocalPublication) {
     'workspace',
     current,
     () => {
+      const waiting = !!job.state().waitingForConnection
+      if (waiting !== !!waits.at(-1)) waits.push(waiting)
       if (job.state().phase === 'ask') ready.resolve()
     },
     sessionCurrent,
@@ -265,6 +270,9 @@ function startSharing(publication?: LocalPublication) {
     {
       modelLookups: async () => ({
         ...jobs,
+        findUploaded: async () => [],
+        missingPieces: async () => [],
+        joinPieces: async () => {},
         currentToken: async () => 'test',
         maxModels: 512,
         searchAvailable: () => false
@@ -272,7 +280,16 @@ function startSharing(publication?: LocalPublication) {
     },
     async () => snapshot
   )
-  return { jobs, job, current, sessionCurrent, abandoned, running, ready: ready.promise }
+  return {
+    jobs,
+    job,
+    current,
+    sessionCurrent,
+    abandoned,
+    running,
+    waits,
+    ready: ready.promise
+  }
 }
 
 it('saves the reviewed draft only after approval, reusing the matching workspace upload', async () => {
@@ -378,13 +395,17 @@ const release = {
 }
 const refused = (error: string, status: number) => Response.json({ error }, { status })
 
-function stubPublication(replies: Response[]) {
-  const calls = vi.fn(async (_url: string, _init: RequestInit) => replies.shift()!)
+function stubPublication(replies: (Response | Error)[]) {
+  const calls = vi.fn(async (_url: string, _init: RequestInit) => {
+    const reply = replies.shift()!
+    if (reply instanceof Error) throw reply
+    return reply
+  })
   vi.stubGlobal('fetch', calls)
   return () => calls.mock.calls.map(([url, init]) => `${init.method} ${new URL(url).pathname}`)
 }
 
-async function publishing(replies: Response[]) {
+async function publishing(replies: (Response | Error)[]) {
   const requests = stubPublication(replies)
   const sharing = startSharing({ kind: 'run', windows: false, cloud })
   await sharing.ready
@@ -508,4 +529,67 @@ it('leaves no build to clean up when the share ends before saving or finishes', 
   finished.job.approve([])
   await finished.running
   expect(finished.abandoned).not.toHaveBeenCalled()
+})
+
+const dropped = () => new TypeError('fetch failed')
+
+it('says it is waiting while the connection is down, then finishes the same share', async () => {
+  const { job, jobs, running, waits, requests } = await publishing([
+    dropped(),
+    Response.json({ releaseId: 'release' }),
+    ...Array.from({ length: 10 }, dropped),
+    Response.json(release),
+    dropped(),
+    Response.json({ id: 'instance' }),
+    Response.json({ id: 'instance', releaseId: 'release', status: 'ready' })
+  ])
+  await running
+  expect(job.state()).toMatchObject({ phase: 'done', deploymentId: 'instance' })
+  expect(job.state().waitingForConnection).toBeUndefined()
+  expect(waits).toEqual([true, false, true, false, true, false])
+  expect(jobs.saveDraft).toHaveBeenCalledOnce()
+  expect(new Set(requests()).size).toBe(4)
+})
+
+it('stops waiting for the connection once the workspace changes', async () => {
+  const held = Promise.withResolvers<void>()
+  vi.mocked(delay).mockImplementationOnce(() => held.promise)
+  const { job, running, sessionCurrent, requests } = await publishing([
+    dropped(),
+    Response.json({ releaseId: 'release' })
+  ])
+  await vi.waitFor(() => expect(job.state().waitingForConnection).toBe(true))
+  sessionCurrent.mockReturnValue(false)
+  held.resolve()
+  await running
+  expect(requests()).toHaveLength(1)
+  expect(job.state().phase).toBe('failed')
+  expect(job.state().waitingForConnection).toBeUndefined()
+})
+
+function unsent() {
+  const cause = Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' })
+  return new ComfyBuilderApiError('network', 'Offline', undefined, undefined, {
+    cause: new TypeError('fetch failed', { cause })
+  })
+}
+
+it('saves the draft once when the first try never left this computer', async () => {
+  const { jobs, job, running, ready, waits } = startSharing()
+  jobs.saveDraft.mockRejectedValueOnce(unsent())
+  await ready
+  job.approve([])
+  await running
+  expect(job.state().phase).toBe('done')
+  expect(waits).toEqual([true, false])
+})
+
+it('does not save a second draft when the first may have arrived', async () => {
+  const { jobs, job, running, ready } = startSharing()
+  jobs.saveDraft.mockRejectedValueOnce(new ComfyBuilderApiError('network', 'Cut off'))
+  await ready
+  job.approve([])
+  await running
+  expect(job.state().phase).toBe('failed')
+  expect(jobs.saveDraft).toHaveBeenCalledOnce()
 })

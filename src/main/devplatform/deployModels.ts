@@ -28,6 +28,11 @@ interface Match {
   sourceUri: string
 }
 
+interface Uploaded {
+  id: string
+  blobId: string
+}
+
 interface VerifiedMatch extends Match {
   sha256: string
 }
@@ -47,6 +52,18 @@ export type ModelCheck = {
   settled: boolean
 }
 
+export interface ByteRange {
+  start: number
+  end: number
+}
+
+export interface UploadPiece {
+  partNumber: number
+  offsetBytes: number
+  sizeBytes: number
+  uploadUrl: string
+}
+
 interface ModelJobs {
   onCheck?: (check: ModelCheck) => Promise<void>
   searchAvailable?: () => boolean
@@ -54,9 +71,10 @@ interface ModelJobs {
   matchNames: (files: Pick<FileChoice, 'id' | 'name'>[]) => Promise<NameCandidate[]>
   knownSha256?: (id: string) => string | undefined
   checkFile: (id: string, signal: AbortSignal) => Promise<void>
-  read: (id: string, signal: AbortSignal) => AsyncIterable<Uint8Array>
+  read: (id: string, signal: AbortSignal, range?: ByteRange) => AsyncIterable<Uint8Array>
   progress: (id: string, stage: 'hash' | 'upload', done: number, total: number) => void
   matchHashes: (files: HashedFile[]) => Promise<Match[]>
+  findUploaded?: (files: HashedFile[]) => Promise<Uploaded[]>
   approve: (files: FileChoice[], budget: SearchBudget) => Promise<Approval>
   skipSearch?: AbortSignal
   createBlob: (request: {
@@ -65,10 +83,10 @@ interface ModelJobs {
     sha256: string
     sizeBytes: number
     reuse: true
-  }) => Promise<{ blobId: string; deduplicated: boolean; uploadUrl?: string }>
+  }) => Promise<{ blobId: string; deduplicated: boolean; parts?: UploadPiece[] }>
   upload: (
     file: HashedFile,
-    destination: { blobId: string; uploadUrl: string },
+    destination: { blobId: string; parts: UploadPiece[] },
     signal: AbortSignal,
     progress: (done: number) => void
   ) => Promise<void>
@@ -214,9 +232,9 @@ async function uploadApproved(file: HashedFile, jobs: ModelJobs, signal: AbortSi
   })
   signal.throwIfAborted()
   if (!blob.blobId) throw new Error('Missing upload ID.')
-  if (blob.deduplicated === false && blob.uploadUrl) {
-    const { blobId, uploadUrl } = blob
-    await jobs.upload(lookupFile(file), { blobId, uploadUrl }, signal, progress)
+  if (blob.deduplicated === false && blob.parts) {
+    const { blobId, parts } = blob
+    await jobs.upload(lookupFile(file), { blobId, parts }, signal, progress)
   } else if (blob.deduplicated !== true) {
     throw new Error('Missing upload destination.')
   }
@@ -340,7 +358,7 @@ export function modelPickerOptions(inventory: readonly InstallModelEntry[]) {
 function draftModels(
   files: FileChoice[],
   matches: VerifiedMatch[],
-  uploaded: { id: string; blobId: string }[]
+  uploaded: Uploaded[]
 ): DraftModel[] {
   const chosen = new Map(files.map((file) => [file.id, destination(file)]))
   return [
@@ -384,8 +402,28 @@ export async function deployModels(
     }
   )
   signal.throwIfAborted()
+  const uploaded: Uploaded[] = hashMisses.length
+    ? [...((await jobs.findUploaded?.(hashMisses.map(lookupFile))) ?? [])]
+    : []
+  signal.throwIfAborted()
+  const held = new Set(
+    selected(
+      hashMisses,
+      uploaded.map(({ id }) => id)
+    )
+  )
+  for (const file of held) {
+    awaitingSearch.delete(file)
+    await jobs.onCheck?.({
+      pass: 'fingerprint',
+      name: file.folder + '/' + file.name,
+      result: 'verified',
+      settled: true
+    })
+  }
+  const absent = hashMisses.filter((file) => !held.has(file))
   async function settle(targets: HashedFile[], pass: ModelCheck['pass']) {
-    const found = new Set(matches.map((match) => match.id))
+    const found = new Set(matches.map(({ id }) => id))
     for (const file of targets) {
       signal.throwIfAborted()
       if (!awaitingSearch.delete(file)) continue
@@ -397,23 +435,23 @@ export async function deployModels(
       })
     }
   }
-  const names = available() && !jobs.skipSearch?.aborted ? searchNames(hashMisses) : []
+  const names = available() && !jobs.skipSearch?.aborted ? searchNames(absent) : []
   await settle(
-    hashMisses.filter((file) => !names.includes(basename(file))),
+    absent.filter((file) => !names.includes(basename(file))),
     'fingerprint'
   )
-  for (const file of hashMisses) if (names.includes(basename(file))) awaitingSearch.add(file)
-  const online = await runSearch(hashMisses, names, jobs, matches, signal, jobs.skipSearch)
-  await settle(hashMisses, 'web')
+  for (const file of absent) if (names.includes(basename(file))) awaitingSearch.add(file)
+  const online = await runSearch(absent, names, jobs, matches, signal, jobs.skipSearch)
+  await settle(absent, 'web')
   const unresolved = online.files
   signal.throwIfAborted()
   if (!unresolved.length) {
     return {
       matches,
-      uploaded: [],
+      uploaded,
       leftOut: [],
       search: online.state,
-      resolvedModels: draftModels(files, matches, [])
+      resolvedModels: draftModels(files, matches, uploaded)
     }
   }
   const approval = await jobs.approve(
@@ -428,7 +466,6 @@ export async function deployModels(
   if (approval.action !== 'continue') return null
 
   const accepted = new Set(selected(unresolved, approval.uploadIds))
-  const uploaded = []
   for (const file of accepted) uploaded.push(await uploadApproved(file, jobs, signal))
   const leftOut = unresolved.filter((file) => !accepted.has(file))
   signal.throwIfAborted()

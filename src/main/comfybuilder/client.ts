@@ -9,6 +9,7 @@ import type {
   ReleaseContents,
   TokenProvider
 } from './types'
+import { ComfyBuilderApiError } from './errors'
 import { identityOf } from '../cloud/claims'
 import type { DraftModel } from '../devplatform/deployModels'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
@@ -21,21 +22,7 @@ const DEFAULT_TIMEOUT_MS = 30_000
 
 export const DESKTOP_SNAPSHOT_UI_ORIGIN = 'desktop-snapshot'
 
-export type ComfyBuilderErrorKind =
-  'unauthorized' | 'forbidden' | 'not-found' | 'network' | 'server'
-
-export class ComfyBuilderApiError extends Error {
-  override name = 'ComfyBuilderApiError'
-  readonly kind: ComfyBuilderErrorKind
-  readonly status?: number
-  readonly code?: string
-  constructor(kind: ComfyBuilderErrorKind, message: string, status?: number, code?: string) {
-    super(message)
-    this.kind = kind
-    if (status !== undefined) this.status = status
-    if (code) this.code = code
-  }
-}
+export { ComfyBuilderApiError, type ComfyBuilderErrorKind } from './errors'
 
 interface ErrorDetail {
   reason: string
@@ -194,7 +181,8 @@ export class ComfyBuilderClient {
     const lookups = localModelLookups(
       async <T>(route: LocalModelRoute, payload: unknown, stop: AbortSignal) => {
         const current = await currentToken(stop)
-        return this.request<T>('POST', route, payload, current, stop)
+        const method = payload === undefined ? 'GET' : 'POST'
+        return this.request<T>(method, route, payload, current, stop)
       },
       signal,
       options
@@ -481,6 +469,13 @@ export class ComfyBuilderClient {
   ): Promise<T> {
     const token = pinnedToken ?? (await this.accessToken())
 
+    const cutOff = (err: unknown): never => {
+      const e = err as Error
+      const detail = e.name === 'TimeoutError' ? `timed out after ${this.timeoutMs}ms` : e.message
+      const message = `Request to ${path} failed: ${detail}`
+      throw new ComfyBuilderApiError('network', message, undefined, undefined, { cause: err })
+    }
+
     let res: Response
     try {
       res = await fetch(`${this.baseUrl}${path}`, {
@@ -497,9 +492,7 @@ export class ComfyBuilderClient {
           : AbortSignal.timeout(this.timeoutMs)
       })
     } catch (err) {
-      const e = err as Error
-      const detail = e.name === 'TimeoutError' ? `timed out after ${this.timeoutMs}ms` : e.message
-      throw new ComfyBuilderApiError('network', `Request to ${path} failed: ${detail}`)
+      return cutOff(err)
     }
 
     if (!res.ok) {
@@ -528,9 +521,10 @@ export class ComfyBuilderClient {
     }
 
     if (method === 'DELETE') return undefined as T
+    const text = await res.text().catch(cutOff)
     let body: unknown
     try {
-      body = await res.json()
+      body = JSON.parse(text)
     } catch {
       throw new ComfyBuilderApiError('server', `${path} returned a non-JSON body`)
     }
