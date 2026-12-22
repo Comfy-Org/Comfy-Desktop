@@ -305,6 +305,10 @@ function validFolder(name: string): boolean {
   return /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$/.test(name)
 }
 
+function validModelSize(size: number): boolean {
+  return Number.isSafeInteger(size) && size > 0
+}
+
 function modelPath(file: InstallModelEntry) {
   const parts = file.name.split(/[\\/]/)
   const filename = parts.pop() ?? ''
@@ -314,8 +318,7 @@ function modelPath(file: InstallModelEntry) {
 function modelDestination(file: InstallModelEntry) {
   const { type, filename } = modelPath(file)
   if (
-    !Number.isSafeInteger(file.size) ||
-    file.size <= 0 ||
+    !validModelSize(file.size) ||
     !validModelFilename(filename) ||
     type.length > 255 ||
     /^(configs|custom_nodes)(\/|$)/i.test(type) ||
@@ -342,6 +345,7 @@ export function unsupportedModelReason(
   file: InstallModelEntry
 ): UnsupportedModelReason | undefined {
   if (modelDestination(file)) return undefined
+  if (!validModelSize(file.size)) return 'other'
   const { type, filename } = modelPath(file)
   if (!type.split('/').every(validFolder)) return 'folder-name'
   return validModelFilename(filename) ? 'other' : 'file-name'
