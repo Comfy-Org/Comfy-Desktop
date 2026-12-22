@@ -5,6 +5,7 @@ import type {
   LocalShareRequest,
   LocalShareStep
 } from '@comfyorg/desktop-host-contract/src/types/localSharing'
+import { ComfyBuilderApiError } from '../comfybuilder/client'
 import type { ComfyBuilderClient } from '../comfybuilder/client'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import type { inspectShare } from './buildContents'
@@ -30,6 +31,11 @@ function step(id: 'build' | 'upload' | 'deploy', done: number, total: number): L
   }
 }
 
+function wasRefused(error: unknown): boolean {
+  const status = error instanceof ComfyBuilderApiError ? error.status : undefined
+  return status !== undefined && status >= 400 && status < 500 && status !== 408
+}
+
 function failedSteps(steps: LocalShareStep[]): LocalShareStep[] {
   return steps.map((s) => (s.state === 'running' ? { ...s, state: 'failed' } : s))
 }
@@ -40,7 +46,8 @@ export function localShareJob(
   workspaceId: string,
   current: () => Promise<void>,
   changed: (state: LocalShareJob) => void,
-  sessionCurrent: () => boolean
+  sessionCurrent: () => boolean,
+  abandoned: (buildId: string, versionRefused: boolean) => void
 ) {
   const { installationId, removedModels, removedNodes, publication } = request
   const { contents, read, checkFile } = scan
@@ -271,7 +278,9 @@ export function localShareJob(
           s.id === 'build' || s.id === 'deploy' ? step(s.id, 1, 1) : s
         )
       })
-    } catch {
+    } catch (error) {
+      if (state.buildId)
+        abandoned(state.buildId, !state.releaseId && (signal.aborted || wasRefused(error)))
       if (!signal.aborted)
         update({
           phase: 'failed',

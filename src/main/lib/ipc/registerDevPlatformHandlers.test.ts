@@ -1039,6 +1039,16 @@ describe('registerDevPlatformHandlers', () => {
       await vi.waitFor(() => expect(list()).toMatchObject([{ id, phase: 'failed' }]))
     })
 
+    it('counts the name of a share in progress as taken, and not of one that failed', async () => {
+      mocks.listBuilds.mockResolvedValue([{ id: 'saved', name: 'Saved' }])
+      const { event, saving, list } = await startSaving()
+      const takenNames = () => handler('comfybuilder:shareTakenNames')(event)
+      await expect(takenNames()).resolves.toEqual(['Saved', 'Local'])
+      saving.reject(new Error('Save failed'))
+      await vi.waitFor(() => expect(list()).toMatchObject([{ phase: 'failed' }]))
+      await expect(takenNames()).resolves.toEqual(['Saved'])
+    })
+
     it('drops a share that is waiting for room when it is canceled', async () => {
       const { event, id, cancel, list } = await refuseSaving()
       cancel(id)

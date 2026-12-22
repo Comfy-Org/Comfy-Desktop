@@ -241,6 +241,7 @@ function startSharing(publication?: LocalPublication) {
   const ready = Promise.withResolvers<void>()
   const current = vi.fn(async () => {})
   const sessionCurrent = vi.fn(() => true)
+  const abandoned = vi.fn()
   const job = localShareJob(
     { ...request, reviewId: 'review', ...(publication && { publication }) },
     {
@@ -257,7 +258,8 @@ function startSharing(publication?: LocalPublication) {
     () => {
       if (job.state().phase === 'ask') ready.resolve()
     },
-    sessionCurrent
+    sessionCurrent,
+    abandoned
   )
   const running = job.run(
     {
@@ -270,7 +272,7 @@ function startSharing(publication?: LocalPublication) {
     },
     async () => snapshot
   )
-  return { jobs, job, current, sessionCurrent, running, ready: ready.promise }
+  return { jobs, job, current, sessionCurrent, abandoned, running, ready: ready.promise }
 }
 
 it('saves the reviewed draft only after approval, reusing the matching workspace upload', async () => {
@@ -458,4 +460,50 @@ it('does not ask for room when it cannot tell what the refusal is about', async 
   await running
   expect(job.state().phase).toBe('failed')
   expect(job.state().limit).toBeUndefined()
+})
+
+it('hands over the build of a share canceled while it waits for a version', async () => {
+  const { job, running, abandoned } = await publishing([refused('RELEASE_LIMIT', 409)])
+  await vi.waitFor(() => expect(job.state().limit).toBe('versions'))
+  expect(abandoned).not.toHaveBeenCalled()
+  job.cancel()
+  await running
+  expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', true)
+})
+
+it('reports that the build got a version when the share is canceled after it', async () => {
+  const { job, running, abandoned } = await publishing([
+    Response.json({ releaseId: 'release' }),
+    Response.json(release),
+    refused('CONCURRENCY_LIMIT', 429),
+    Response.json({ maxActiveDeployments: 2, used: { activeDeployments: 2 } })
+  ])
+  await vi.waitFor(() => expect(job.state().limit).toBe('deployments'))
+  job.cancel()
+  await running
+  expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', false)
+})
+
+it.each([
+  { answer: 'refused', status: 400, versionRefused: true },
+  { answer: 'timed out', status: 408, versionRefused: false },
+  { answer: 'failed', status: 500, versionRefused: false }
+])('reports a refused version as $versionRefused when the server $answer', async (row) => {
+  const { running, abandoned } = await publishing([refused('OTHER', row.status)])
+  await running
+  expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', row.versionRefused)
+})
+
+it('leaves no build to clean up when the share ends before saving or finishes', async () => {
+  const canceled = startSharing()
+  await canceled.ready
+  canceled.job.cancel()
+  await canceled.running
+  expect(canceled.abandoned).not.toHaveBeenCalled()
+
+  const finished = startSharing()
+  await finished.ready
+  finished.job.approve([])
+  await finished.running
+  expect(finished.abandoned).not.toHaveBeenCalled()
 })

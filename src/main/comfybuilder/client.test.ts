@@ -236,6 +236,7 @@ describe('ComfyBuilderClient', () => {
       .fn()
       .mockResolvedValueOnce(Response.json({ searchAvailable: false, maxModels: 512 }))
       .mockResolvedValueOnce(Response.json(snapshotBuild()))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', f)
     const client = new ComfyBuilderClient({
       baseUrl: 'https://example.invalid',
@@ -247,6 +248,10 @@ describe('ComfyBuilderClient', () => {
         { type: 'loras', filename: 'mine.safetensors', blobId: 'held' }
       ])
     ).rejects.toThrow('did not retain')
+    expect(f).toHaveBeenLastCalledWith(
+      'https://example.invalid/v1/builds/build%2Fid%2B1',
+      expect.objectContaining({ method: 'DELETE' })
+    )
   })
 
   it('lists builds with a Bearer token at the right path', async () => {

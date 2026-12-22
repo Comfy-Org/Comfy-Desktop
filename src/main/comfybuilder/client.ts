@@ -283,8 +283,10 @@ export class ComfyBuilderClient {
               : row.sourceUri !== item.sourceUri || row.sha256 !== item.sha256)
           )
         })
-      )
+      ) {
+        await this.deleteBuild(created.id).catch(() => undefined)
         throw new ComfyBuilderApiError('server', 'The draft did not retain the selected models.')
+      }
     }
     const query = new URLSearchParams({
       workspace: created.workspaceId,

@@ -388,6 +388,7 @@ export function buildElectronApi(): ElectronApi {
             localSharing: {
               options: () => ipcRenderer.invoke('comfybuilder:shareOptions'),
               list: () => ipcRenderer.invoke('comfybuilder:shareList'),
+              takenNames: () => ipcRenderer.invoke('comfybuilder:shareTakenNames'),
               start: (request) => ipcRenderer.invoke('comfybuilder:shareStart', request),
               approve: (id, names) => ipcRenderer.invoke('comfybuilder:shareApprove', id, names),
               skipSearch: (id) => ipcRenderer.invoke('comfybuilder:shareSkipSearch', id),
