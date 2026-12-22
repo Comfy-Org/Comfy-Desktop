@@ -180,6 +180,10 @@ describe('stageModels', () => {
   it.each([
     ['type', { type: '../evil' }],
     ['nested type', { type: 'loras/../../evil' }],
+    ['type Windows reads as the parent folder', { type: '.. /.venv' }],
+    ['missing type', { type: undefined }],
+    ['missing filename', { filename: undefined }],
+    ['type of only dots', { type: 'loras/...' }],
     ['absolute type', { type: '/loras' }],
     ['type with an empty folder', { type: 'loras//flux' }],
     ['type with a trailing slash', { type: 'loras/' }],
@@ -221,17 +225,16 @@ describe('stageModels', () => {
     }
   })
 
-  it('creates nothing outside the install when a parent folder symlinks out of it', async () => {
+  it.each([
+    ['a model folder', ['ComfyUI', 'models', 'loras']],
+    ['the ComfyUI folder', ['ComfyUI']]
+  ])('creates nothing outside the install when %s symlinks out of it', async (_name, link) => {
     const install = freshInstall()
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-escape-'))
     tmpRoots.push(outside)
-    const modelsRoot = installModelsRoot(install)
-    fs.mkdirSync(modelsRoot, { recursive: true })
-    fs.symlinkSync(
-      outside,
-      path.join(modelsRoot, 'loras'),
-      process.platform === 'win32' ? 'junction' : 'dir'
-    )
+    const linkPath = path.join(install, ...link)
+    fs.mkdirSync(path.dirname(linkPath), { recursive: true })
+    fs.symlinkSync(outside, linkPath, process.platform === 'win32' ? 'junction' : 'dir')
     const jobs = fakeJobs()
     await expect(
       stageModels({ models: [model({ type: 'loras/flux' })], installPath: install, jobs })
