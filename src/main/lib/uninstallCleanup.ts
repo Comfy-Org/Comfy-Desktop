@@ -1586,19 +1586,20 @@ export function cleanupRelaunchOptions(
 
 export interface CleanupRelaunchHooks {
   suppressInstallOnQuit: () => void
-  quit: () => void
+  quit: (readyToExit: () => void) => void
 }
 
 export function relaunchIntoUninstallCleanup(
   options: CleanupOptions,
   hooks: CleanupRelaunchHooks
 ): void {
-  hooks.suppressInstallOnQuit()
   const relaunch = cleanupRelaunchOptions(options, {
     argv: process.argv,
     isPackaged: app.isPackaged,
     appImage: process.env.APPIMAGE || undefined
   })
-  app.relaunch(relaunch)
-  hooks.quit()
+  hooks.quit(() => {
+    hooks.suppressInstallOnQuit()
+    app.relaunch(relaunch)
+  })
 }

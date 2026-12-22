@@ -78,7 +78,10 @@ import {
 } from './lib/comfyDownloadManager'
 import { stopAgentPrefetches } from './lib/agentRequirementsLaunch'
 import { prefetchEnrolledAgents } from './lib/agentPrefetch'
-import { hasActiveTemplateDownloads } from './sources/standalone/templateDownloadTask'
+import {
+  activeTemplateDownloads,
+  hasActiveTemplateDownloads
+} from './sources/standalone/templateDownloadTask'
 import { registerAssetDownloadHandlers } from './lib/ipc/registerAssetDownloadHandlers'
 import { registerDownloadHandlers } from './lib/ipc/registerDownloadHandlers'
 import { registerLocalMcpHandlers } from './lib/ipc/registerLocalMcpHandlers'
@@ -133,8 +136,22 @@ import { initExperiments } from './lib/experiments'
 import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
-import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
-import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
+import {
+  runningAppCount,
+  runningAppRuns,
+  runningApps,
+  tellPanelsTheListChanged
+} from './apps/appPageView'
+import {
+  appsQuitQuestion,
+  nativeQuitPrompt,
+  QUIT_BUTTON,
+  templateDownloadQuitQuestion
+} from './apps/appsQuitPrompt'
+import type { QuitQuestion } from './apps/appsQuitPrompt'
+import { askBeforeQuit } from './apps/askBeforeQuit'
+import { createNativeQuitConfirm } from './apps/nativeQuitConfirm'
+import { createQuitRequest } from './apps/quitRequest'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
@@ -280,14 +297,14 @@ function updateTrayMenu(): void {
       }
     },
     { type: 'separator' },
-    { label: i18n.t('tray.quit'), click: () => quitApp() }
+    { label: i18n.t('tray.quit'), click: () => void quitApp() }
   ])
   tray.setContextMenu(contextMenu)
 }
 
-function confirmQuitStopsAppRuns(): boolean {
+function questionAboutAppRuns(): QuitQuestion | null {
   const [only] = Array.from(comfyWindows.keys()).flatMap((windowKey) => runningApps(windowKey))
-  const prompt = appsQuitPrompt(
+  return appsQuitQuestion(
     {
       running: runningAppCount(),
       onlyTitle: only?.title ?? null,
@@ -295,11 +312,29 @@ function confirmQuitStopsAppRuns(): boolean {
     },
     i18n.t
   )
-  return prompt === null || dialog.showMessageBoxSync(prompt) === QUIT_BUTTON
 }
 
-function quitApp(): void {
-  if (!confirmQuitStopsAppRuns()) return
+function confirmQuitStopsAppRuns(): boolean {
+  const question = questionAboutAppRuns()
+  return question === null || dialog.showMessageBoxSync(nativeQuitPrompt(question)) === QUIT_BUTTON
+}
+
+function workQuitStops(): unknown[] {
+  return [...runningAppRuns(), ...activeTemplateDownloads()]
+}
+
+const requestQuit = createQuitRequest({
+  question: questionAboutAppRuns,
+  running: workQuitStops,
+  ask: askBeforeQuit,
+  quit: tearDownAndQuit
+})
+
+function quitApp(readyToExit?: () => void): Promise<void> {
+  return requestQuit(readyToExit)
+}
+
+function tearDownAndQuit(): void {
   setQuitReason('user-quit')
   ipc.cancelAll()
   for (const [, entry] of comfyWindows) {
@@ -1379,12 +1414,12 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       openChooserHostWindow,
       returnToDashboard,
       confirmAndCloseAllHostWindows: (parentWindow) =>
-        confirmAndCloseAllHostWindows(parentWindow, quitApp),
+        confirmAndCloseAllHostWindows(parentWindow, () => void quitApp()),
       confirmAndCloseHostWindow,
       removeAppDataAndQuit: (options) =>
         relaunchIntoUninstallCleanup(options, {
           suppressInstallOnQuit: updater.suppressInstallOnQuit,
-          quit: quitApp
+          quit: (readyToExit) => void quitApp(readyToExit)
         }),
       setActivePanel,
       triggerOpenFeedback,
@@ -1745,7 +1780,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         })
       }
     })
-    registerPickerSettingsIpc({ quitForRelaunch: quitApp })
+    registerPickerSettingsIpc({
+      quitForRelaunch: (readyToExit) => void quitApp(readyToExit)
+    })
     initializeShellPreview()
     registerDownloadHandlers()
     registerLocalMcpHandlers()
@@ -1867,27 +1904,16 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     })
   })
 
-  app.on('before-quit', (event) => {
-    const asksAboutRuns = !isQuitInProgress() && runningAppCount() > 0
-    if (asksAboutRuns && !confirmQuitStopsAppRuns()) {
-      event.preventDefault()
-      return
-    }
-    if (!isQuitInProgress() && !asksAboutRuns && hasActiveTemplateDownloads()) {
-      const choice = dialog.showMessageBoxSync({
-        type: 'warning',
-        buttons: [i18n.t('templateQuit.quit'), i18n.t('templateQuit.cancel')],
-        defaultId: 1,
-        cancelId: 1,
-        title: i18n.t('templateQuit.title'),
-        message: i18n.t('templateQuit.message')
-      })
-      if (choice === 1) {
-        event.preventDefault()
-        return
-      }
-    }
-    if (!isQuitInProgress()) {
+  const confirmNativeQuit = createNativeQuitConfirm({
+    quitInProgress: isQuitInProgress,
+    runningAppCount,
+    confirmStopsAppRuns: confirmQuitStopsAppRuns,
+    downloadingTemplates: hasActiveTemplateDownloads,
+    confirmStopsTemplateDownloads: () =>
+      dialog.showMessageBoxSync(nativeQuitPrompt(templateDownloadQuitQuestion(i18n.t))) ===
+      QUIT_BUTTON,
+    getReadyToExit: requestQuit.runWaitingReadySteps,
+    tearDown: () => {
       setQuitReason('user-quit')
       ipc.cancelAll()
       for (const [, entry] of comfyWindows) {
@@ -1901,6 +1927,10 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         tray = null
       }
     }
+  })
+
+  app.on('before-quit', (event) => {
+    if (!confirmNativeQuit(event)) return
     if (postponeQuitWhileDestroyedWindowsHaveLiveWebContents(event)) return
     updater.recordProcessExit()
     if (_stopPeriodicReleaseChecks) {

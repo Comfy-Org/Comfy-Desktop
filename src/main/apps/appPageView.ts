@@ -988,7 +988,24 @@ export function appRuns(panel: WebContents): AppRun[] {
 }
 
 export function runningAppCount(): number {
-  return everyPage().filter((page) => page.running && page.appId !== null).length
+  return runningAppRuns().length
+}
+
+const pageNumbers = new WeakMap<HostedPage, number>()
+let lastPageNumber = 0
+
+function pageNumber(page: HostedPage): number {
+  const known = pageNumbers.get(page)
+  if (known !== undefined) return known
+  lastPageNumber += 1
+  pageNumbers.set(page, lastPageNumber)
+  return lastPageNumber
+}
+
+export function runningAppRuns(): string[] {
+  return everyPage()
+    .filter((page) => page.running && page.appId !== null)
+    .map((page) => `${pageNumber(page)}:${page.appId}`)
 }
 
 function isStillLoaded(hosted: HostedPage, page: LoadedAppPage): boolean {

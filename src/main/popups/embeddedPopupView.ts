@@ -15,6 +15,7 @@ export interface EmbeddedPopupViewOpts {
   onParentClosed?: () => void
   onDestroyed?: () => void
   onHide?: () => void
+  onLoadFailed?: () => void
 }
 
 export class EmbeddedPopupView {
@@ -23,6 +24,7 @@ export class EmbeddedPopupView {
   readonly popupWebContentsId: number
   readonly parentWindowId: number
   rendererReady = false
+  loadFailed = false
   isOpen = false
   pendingShowTimer: NodeJS.Timeout | null = null
   suppressBlurDismiss = false
@@ -72,7 +74,11 @@ export class EmbeddedPopupView {
       : htmlName === 'comfyTitlePopup' || htmlName === 'comfySystemModal'
         ? loadShellRenderer(popup.webContents, htmlName)
         : popup.webContents.loadFile(path.join(__dirname, `../renderer/${htmlName}.html`))
-    void loadPromise.catch(() => {})
+    void loadPromise.catch(() => {
+      if (this.rendererReady) return
+      this.loadFailed = true
+      opts.onLoadFailed?.()
+    })
 
     const dismiss = (): void => {
       if (this.suppressBlurDismiss) return

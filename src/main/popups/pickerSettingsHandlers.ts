@@ -19,7 +19,7 @@ function dispatchInvoke(
 }
 
 export interface PickerSettingsIpcOptions {
-  quitForRelaunch: () => void
+  quitForRelaunch: (readyToExit: () => void) => void
 }
 
 export function registerPickerSettingsIpc(options: PickerSettingsIpcOptions): void {
@@ -156,13 +156,7 @@ export function registerPickerSettingsIpc(options: PickerSettingsIpcOptions): vo
   )
 
   ipcMain.on(CH.relaunchApp, () => {
-    try {
-      app.relaunch()
-    } catch (err) {
-      console.error('Picker: relaunch failed', err)
-      return
-    }
-    options.quitForRelaunch()
+    options.quitForRelaunch(() => app.relaunch())
   })
 
   ipcMain.handle(CH.getLocaleMessages, (event) => dispatchInvoke('get-locale-messages', event))

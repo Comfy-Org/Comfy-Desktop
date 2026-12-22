@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const loadFailure = vi.hoisted(() => ({ error: null as Error | null }))
+
 type FakeListener = (...args: unknown[]) => void
 
 interface FakeWebContents {
@@ -133,6 +135,7 @@ vi.mock('electron', () => {
       },
       async loadFile(file: string): Promise<void> {
         this.loadFileCalls.push(file)
+        if (loadFailure.error) throw loadFailure.error
       },
       send(): void {},
       focus(): void {},
@@ -183,6 +186,7 @@ function makePopup(
     hideOnPopupBlur: boolean
     onParentClosed: () => void
     onDestroyed: () => void
+    onLoadFailed: () => void
   }> = {}
 ): { view: EmbeddedPopupView; parent: FakeBrowserWindow } {
   const parent = makeBrowserWindow()
@@ -232,6 +236,58 @@ describe('EmbeddedPopupView', () => {
       expect(wc.loadURLCalls).toEqual([])
       expect(wc.loadFileCalls).toHaveLength(1)
       expect(wc.loadFileCalls[0]).toMatch(/comfyTitlePopup\.html$/)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('marks the view and tells its owner when its page fails to load', async () => {
+    vi.stubEnv('ELECTRON_RENDERER_URL', '')
+    loadFailure.error = new Error('ERR_FILE_NOT_FOUND')
+    try {
+      const onLoadFailed = vi.fn()
+      const { view } = makePopup({ onLoadFailed })
+      await vi.waitFor(() => expect(view.loadFailed).toBe(true))
+
+      expect(onLoadFailed).toHaveBeenCalledOnce()
+    } finally {
+      loadFailure.error = null
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('ignores a load failure that comes after its page said it is ready', async () => {
+    vi.stubEnv('ELECTRON_RENDERER_URL', '')
+    loadFailure.error = new Error('ERR_ABORTED')
+    try {
+      const onLoadFailed = vi.fn()
+      const { view } = makePopup({ onLoadFailed })
+      view.rendererReady = true
+      await vi.waitFor(() =>
+        expect((view.popup.webContents as unknown as FakeWebContents).loadFileCalls).toHaveLength(1)
+      )
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(view.loadFailed).toBe(false)
+      expect(onLoadFailed).not.toHaveBeenCalled()
+    } finally {
+      loadFailure.error = null
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('does not mark the view when its page loads', async () => {
+    vi.stubEnv('ELECTRON_RENDERER_URL', '')
+    try {
+      const onLoadFailed = vi.fn()
+      const { view } = makePopup({ onLoadFailed })
+      await vi.waitFor(() =>
+        expect((view.popup.webContents as unknown as FakeWebContents).loadFileCalls).toHaveLength(1)
+      )
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(view.loadFailed).toBe(false)
+      expect(onLoadFailed).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllEnvs()
     }

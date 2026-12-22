@@ -8,20 +8,50 @@ export interface AppsQuitState {
   downloading: boolean
 }
 
+export interface QuitQuestion {
+  title: string
+  message: string
+  note?: string
+  confirmLabel: string
+  cancelLabel: string
+}
+
 export const QUIT_BUTTON = 0
 
-export function appsQuitPrompt(state: AppsQuitState, t: Translate): MessageBoxSyncOptions | null {
+export function appsQuitQuestion(state: AppsQuitState, t: Translate): QuitQuestion | null {
   if (state.running === 0) return null
   const runs =
-    state.running === 1 && state.onlyTitle !== null
-      ? t('appsQuit.detailOne', { app: state.onlyTitle })
-      : t('appsQuit.detailMany', { count: state.running })
+    state.running > 1
+      ? t('appsQuit.detailMany', { count: state.running })
+      : state.onlyTitle !== null
+        ? t('appsQuit.detailOne', { app: state.onlyTitle })
+        : t('quitWhileMaking.detailUnnamed')
+  return {
+    title: t('quitWhileMaking.message'),
+    message: runs,
+    ...(state.downloading ? { note: t('templateQuit.message') } : {}),
+    confirmLabel: t('quitWhileMaking.stopAndQuit'),
+    cancelLabel: t('quitWhileMaking.dontQuit')
+  }
+}
+
+export function templateDownloadQuitQuestion(t: Translate): QuitQuestion {
+  return {
+    title: t('templateQuit.title'),
+    message: t('templateQuit.message'),
+    confirmLabel: t('templateQuit.quit'),
+    cancelLabel: t('templateQuit.cancel')
+  }
+}
+
+export function nativeQuitPrompt(question: QuitQuestion): MessageBoxSyncOptions {
   return {
     type: 'warning',
-    buttons: [t('appsQuit.quit'), t('appsQuit.cancel')],
+    buttons: [question.confirmLabel, question.cancelLabel],
+    noLink: true,
     defaultId: 1,
     cancelId: 1,
-    message: t('appsQuit.message'),
-    detail: state.downloading ? `${runs}\n\n${t('templateQuit.message')}` : runs
+    message: question.title,
+    detail: question.note ? `${question.message}\n\n${question.note}` : question.message
   }
 }
