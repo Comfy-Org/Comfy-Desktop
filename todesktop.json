@@ -9,6 +9,7 @@
     "!gha-creds-*.json",
     "!out/**/*.map",
     "!bootstrap-python/**",
+    "!todesktop-build.log",
     "!todesktop-targets/**"
   ],
   "appId": "com.todesktop.241012ess7yxs0e",

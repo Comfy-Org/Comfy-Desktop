@@ -302,6 +302,13 @@ class ReleaseFixture(unittest.TestCase):
         self.assertIn("Windows Real ComfyUI", self.calls[-1][-1])
         self.assertIn("Linux AppImage", self.calls[-1][-1])
 
+    def test_failed_installer_checks_warn_on_the_proposal(self):
+        with patch.dict(stable.env, INSTALLERS_RESULT="failure", REAL_COMFY_RESULT="success", GITHUB_RUN_ID="123"):
+            self.retry([self.pr])
+        self.assertEqual(self.calls[-1][:4], ("gh", "pr", "comment", "42"))
+        self.assertIn("macOS and Windows installer checks", self.calls[-1][-1])
+        self.assertNotIn("Real ComfyUI", self.calls[-1][-1])
+
     def test_failed_comment_surfaces_in_run_summary(self):
         with patch.dict(stable.env, REAL_COMFY_RESULT="failure", GITHUB_RUN_ID="123", GITHUB_STEP_SUMMARY="summary"):
             with patch.object(stable, "run", side_effect=subprocess.CalledProcessError(1, "gh")):

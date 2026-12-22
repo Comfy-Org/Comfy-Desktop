@@ -57,6 +57,7 @@ export default defineConfig({
             'e2e/support/rendererErrorGuard.test.ts',
             'scripts/preview/**/*.test.mjs',
             'scripts/dev-app/**/*.test.mjs',
+            'scripts/release-app/**/*.test.mjs',
             'src/renderer/csp.test.ts',
             ...RENDERER_TESTS_THAT_READ_FILES
           ],

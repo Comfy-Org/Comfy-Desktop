@@ -272,6 +272,20 @@ CI=1 node scripts/packaged-app.mjs uninstall
 An installed app ignores seeded installations and flags, so a `@packaged` test has to reach its
 starting point through the UI.
 
+The [release installer checks](.github/workflows/release-installers.yml) use the signed ToDesktop
+artifacts from the release run. They verify the macOS arm64 app's signature and notarization and the
+signatures on the Windows x64 installer and executable. Both jobs run the same `@packaged` tests,
+check the paths in `app.asar` against the release tag, and uninstall Desktop. These checks are
+advisory for RC and stable publication. Failures on a prepared RC appear on the Stable PR.
+
+For an earlier release, run **Release installers** with its build run ID while the
+`todesktop-release-assets` artifact is available. Leaving the ID blank or testing a change to the
+workflow on a PR selects the latest successful tagged build. Unexpected paths outside `out/`,
+`node_modules/` and `resources/fonts/` fail the release check. On PRs they generate a warning
+because the installer predates the change. CI reports counts only. To see the paths locally,
+fetch the release tag and run `node scripts/release-app/check.mjs` with `RELEASE_TAG` and
+`DESKTOP_EXECUTABLE` set to the tag and installed executable.
+
 ## Releasing
 
 Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
@@ -299,7 +313,7 @@ ToDesktop distribution stays separate. Leave `DESKTOP_AUTO_PUBLISH` unset for ma
 
 **Recovery**
 
-Check the preparation run, current release branch, tags, package and open PRs before retrying. To recover the same release, rerun the original failed job with unchanged inputs. A fresh preparation skips occupied release branches and selects the next available version. Keep the callback verifier that reads the version from the job name until all pending bump requests finish. The callback can reuse an identical branch tip and will never replace a different one. Later merges on main stay out of the release. If the selected commit is no longer on main, investigate before retrying. On prepared RCs, failures in Windows Real ComfyUI (editor or lifecycle), Linux AppImage smoke or staging telemetry leave the workflow red but allow RC publication and the automatic Stable PR. This includes setup failures in either test job. Linux telemetry only runs after the smoke test passes. Review the linked results in the Stable PR comments before merging. A failed build, cancellation or an explicitly skipped Windows suite prevents the automatic proposal. Stable publication still requires passing tests. Only the first attempt of a fresh dispatch can propose Stable. For prepared RC tags, leave `pr_number` blank to find the unique PR merged into the release branch at the tagged commit. If lookup fails or finds multiple matches, supply the original PR number. The workflow validates the override against the same branch and commit. If the Stable branch was pushed but opening its PR failed, a fresh build dispatch on the same RC tag can recover it after all gates pass. It reuses only the exact version change and stops on closed or unexpected PRs. Investigate any failed gate or emergency skip before manual recovery.
+Check the preparation run, current release branch, tags, package and open PRs before retrying. To recover the same release, rerun the original failed job with unchanged inputs. A fresh preparation skips occupied release branches and selects the next available version. Keep the callback verifier that reads the version from the job name until all pending bump requests finish. The callback can reuse an identical branch tip and will never replace a different one. Later merges on main stay out of the release. If the selected commit is no longer on main, investigate before retrying. On prepared RCs, failures in Windows Real ComfyUI (editor or lifecycle), Linux AppImage smoke, staging telemetry or the macOS and Windows installer checks leave the workflow red but allow RC publication and the automatic Stable PR. This includes failures during test setup. Linux telemetry only runs after the smoke test passes. Review the linked results in the Stable PR comments before merging. A failed build, cancellation or an explicitly skipped Windows suite prevents the automatic proposal. Stable publication still requires the Windows Real ComfyUI and Linux AppImage checks to pass. Only the first attempt of a fresh dispatch can propose Stable. For prepared RC tags, leave `pr_number` blank to find the unique PR merged into the release branch at the tagged commit. If lookup fails or finds multiple matches, supply the original PR number. The workflow validates the override against the same branch and commit. If the Stable branch was pushed but opening its PR failed, a fresh build dispatch on the same RC tag can recover it after all gates pass. It reuses only the exact version change and stops on closed or unexpected PRs. Investigate any failed gate or emergency skip before manual recovery.
 
 **Shell UI hotfix during RC testing**
 

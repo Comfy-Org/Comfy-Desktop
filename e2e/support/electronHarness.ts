@@ -287,8 +287,8 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     )
   }
   if (options?.resetHostedWorkspaceCache) args.push('--reset-hosted-workspace-cache')
-  if (options?.userDataDir) {
-    args.push(`--user-data-dir=${options.userDataDir}`)
+  if (options?.userDataDir || executablePath) {
+    args.push(`--user-data-dir=${options?.userDataDir ?? appDataDir}`)
   }
   if (options?.extraArgs) args.push(...options.extraArgs)
   if (process.platform === 'linux') {
