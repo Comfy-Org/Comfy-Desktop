@@ -8,7 +8,7 @@ import type {
 import type { ComfyBuilderClient } from '../comfybuilder/client'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import type { inspectShare } from './buildContents'
-import { deployVersion, publicationApi, publishVersion } from './sharePublication'
+import { deployVersion, publicationApi, publishVersion, VersionGoneError } from './sharePublication'
 import { deploymentsFull, refusedLimit } from './shareRoom'
 import { shareChecks } from './shareChecks'
 import { prepareLocalShare } from './shareSelection'
@@ -40,7 +40,8 @@ export function localShareJob(
   workspaceId: string,
   current: () => Promise<void>,
   changed: (state: LocalShareJob) => void,
-  sessionCurrent: () => boolean
+  sessionCurrent: () => boolean,
+  versionGone: () => void
 ) {
   const { installationId, removedModels, removedNodes, publication } = request
   const { contents, read, checkFile } = scan
@@ -119,12 +120,10 @@ export function localShareJob(
           update({ deploymentId: id })
         )
       } catch (error) {
-        if (
-          refusedLimit(error) === 'deployments' &&
-          !deploymentsFull(await api.deployLimits().catch(() => ({})))
-        )
-          throw new Error('The deployment was refused.', { cause: error })
-        throw error
+        const refused = refusedLimit(error) === 'deployments'
+        if (refused && deploymentsFull(await api.deployLimits().catch(() => ({})))) throw error
+        await api.assertVersionExists(releaseId)
+        throw refused ? new Error('The deployment was refused.', { cause: error }) : error
       }
     })
   }
@@ -271,8 +270,10 @@ export function localShareJob(
           s.id === 'build' || s.id === 'deploy' ? step(s.id, 1, 1) : s
         )
       })
-    } catch {
-      if (!signal.aborted)
+    } catch (error) {
+      if (signal.aborted) return
+      if (error instanceof VersionGoneError) versionGone()
+      else
         update({
           phase: 'failed',
           missingModels: [],

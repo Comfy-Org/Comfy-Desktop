@@ -255,7 +255,13 @@ export function registerLocalSharing() {
               delete entry.control
             notify(entry)
           },
-          sessionCurrent
+          sessionCurrent,
+          () => {
+            const { id } = task.state()
+            const entry = jobs.get(id)
+            jobs.delete(id)
+            if (entry) notify(entry)
+          }
         )
         jobs.set(task.state().id, { state: task.state(), task, control: { sender } })
         void task.run(getBuilderClient(), async () => {

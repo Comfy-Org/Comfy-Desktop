@@ -24,6 +24,10 @@ type Release = {
   artifacts: { os: string; gpu: string; status: string }[]
 }
 
+export class VersionGoneError extends Error {}
+
+const MAX_RETRIES = 3
+
 export function publicationApi(token: Token, signal: AbortSignal) {
   async function request<T>(route: string, body?: unknown, key?: string, retry = 0): Promise<T> {
     const bearer = await token(signal)
@@ -39,10 +43,14 @@ export function publicationApi(token: Token, signal: AbortSignal) {
       },
       body: body ? JSON.stringify(body) : undefined
     }).catch((error: unknown) => {
-      if (body || retry >= 3 || signal.aborted) throw error
+      if (body || retry >= MAX_RETRIES || signal.aborted) throw error
       return null
     })
-    if (!body && retry < 3 && (!response || response.status === 429 || response.status >= 500)) {
+    if (
+      !body &&
+      retry < MAX_RETRIES &&
+      (!response || response.status === 429 || response.status >= 500)
+    ) {
       await response?.body?.cancel()
       await delay(2000 * 2 ** retry, undefined, { signal })
       return request<T>(route, undefined, undefined, retry + 1)
@@ -66,6 +74,16 @@ export function publicationApi(token: Token, signal: AbortSignal) {
         targets: os.map((target) => ({ os: target, gpu: 'nvidia' }))
       }),
     release: (id: string) => request<Release>('/builder/v1/releases/' + encodeURIComponent(id)),
+    async assertVersionExists(id: string) {
+      const answer = await request<{ labels?: { releaseId: string }[] }>(
+        '/builder/v1/release-labels?id=' + encodeURIComponent(id),
+        undefined,
+        undefined,
+        MAX_RETRIES
+      ).catch(() => null)
+      if (Array.isArray(answer?.labels) && !answer.labels.some(({ releaseId }) => releaseId === id))
+        throw new VersionGoneError('The version was deleted.')
+    },
     deploy: (
       releaseId: string,
       computeConfig: NonNullable<LocalPublication['cloud']>,
@@ -165,6 +183,7 @@ export async function publishVersion(
   published(releaseId)
   await waitForReady(async () => {
     const release = await api.release(releaseId)
+    await api.assertVersionExists(releaseId)
     if (
       release.id !== releaseId ||
       release.buildId !== buildId ||
