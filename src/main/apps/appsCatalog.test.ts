@@ -32,6 +32,7 @@ import {
   pageTestGroupForListedApp,
   pageUrlForListedApp,
   pictureForListedApp,
+  resetSearchableAppsCooldown,
   savedListBody
 } from './appsCatalog'
 
@@ -1138,5 +1139,78 @@ describe('listSearchableApps revocation, pagination, TTL, and offline exclusion 
 
     const offlineResult = await listSearchableApps()
     expect(offlineResult.map((c) => c.id)).toEqual(['offline-kept'])
+  })
+
+  it('cools down failed catalog app metadata refreshes for 30s after TTL expiry and retries immediately on reset or force', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-06-01T00:00:00.000Z'))
+
+    let failMetadata = false
+    let metadataCalls = 0
+    let currentAlias = 'cached-alias'
+    const app = websiteApp({
+      id: 'cooldown-app',
+      page: '/apps/cooldown-app/desktop.html',
+      title: 'Cooldown App'
+    })
+
+    mockedFetchJSON.mockImplementation(async (url) => {
+      if (url === LIST_URL) return [app]
+      if (url.includes('/api/v1/catalog/items')) {
+        metadataCalls += 1
+        if (failMetadata) throw new Error('catalog timeout')
+        return {
+          items: [
+            {
+              uid: 'uid-cooldown',
+              slug: '/hub/apps/cooldown-app',
+              enabled: true,
+              deleted: false,
+              data: { slug: 'cooldown-app', aliases: [currentAlias] }
+            }
+          ]
+        }
+      }
+      throw new Error(`unexpected url ${url}`)
+    })
+
+    const initial = await listSearchableApps()
+    expect(initial[0]?.aliases).toEqual(['cached-alias'])
+    expect(metadataCalls).toBe(1)
+
+    failMetadata = true
+    vi.advanceTimersByTime(6 * 60 * 1000)
+
+    const afterFailure = await listSearchableApps()
+    expect(afterFailure[0]?.aliases).toEqual(['cached-alias'])
+    expect(metadataCalls).toBe(2)
+
+    vi.advanceTimersByTime(10_000)
+    const duringCooldown = await listSearchableApps()
+    expect(duringCooldown[0]?.aliases).toEqual(['cached-alias'])
+    expect(metadataCalls).toBe(2)
+
+    vi.advanceTimersByTime(20_000)
+    const afterCooldown = await listSearchableApps()
+    expect(afterCooldown[0]?.aliases).toEqual(['cached-alias'])
+    expect(metadataCalls).toBe(3)
+
+    failMetadata = false
+    currentAlias = 'reset-alias'
+    resetSearchableAppsCooldown()
+    const afterReset = await listSearchableApps()
+    expect(afterReset[0]?.aliases).toEqual(['reset-alias'])
+    expect(metadataCalls).toBe(4)
+
+    failMetadata = true
+    vi.advanceTimersByTime(6 * 60 * 1000)
+    await listSearchableApps()
+    expect(metadataCalls).toBe(5)
+
+    failMetadata = false
+    currentAlias = 'forced-alias'
+    const afterForce = await listSearchableApps({ force: true })
+    expect(afterForce[0]?.aliases).toEqual(['forced-alias'])
+    expect(metadataCalls).toBe(6)
   })
 })

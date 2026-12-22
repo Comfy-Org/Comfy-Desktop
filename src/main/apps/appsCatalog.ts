@@ -263,9 +263,11 @@ const APP_METADATA_TTL_MS = 5 * 60 * 1000
 const SEARCHABLE_APPS_RETRY_COOLDOWN_MS = 30_000
 
 let searchableAppsFailed: { listUrl: string; at: number } | null = null
+let appMetadataFailed: { issuer: string; at: number } | null = null
 
 export function resetSearchableAppsCooldown(): void {
   searchableAppsFailed = null
+  appMetadataFailed = null
 }
 
 interface CatalogAppMetadata {
@@ -417,6 +419,7 @@ async function readCatalogAppsMetadata(options?: {
   force?: boolean
 }): Promise<CatalogAppsMetadataSnapshot> {
   const issuer = currentCatalogUrl()
+  if (options?.force) appMetadataFailed = null
   if (
     !options?.force &&
     cachedAppMetadata &&
@@ -430,6 +433,14 @@ async function readCatalogAppsMetadata(options?: {
     return emptyAppMetadataSnapshot(issuer, await readSavedAppExclusions(issuer))
   }
   if (!net.isOnline()) return fallbackSnapshot()
+  if (
+    !options?.force &&
+    appMetadataFailed &&
+    appMetadataFailed.issuer === issuer &&
+    Date.now() - appMetadataFailed.at < SEARCHABLE_APPS_RETRY_COOLDOWN_MS
+  ) {
+    return fallbackSnapshot()
+  }
   try {
     const byId = new Map<string, CatalogAppMetadata>()
     const excludedIds = new Set<string>()
@@ -491,9 +502,11 @@ async function readCatalogAppsMetadata(options?: {
       excludedUids
     }
     cachedAppMetadata = snapshot
+    appMetadataFailed = null
     saveAppExclusionsToDisk(issuer, excludedIds, excludedUids)
     return snapshot
   } catch {
+    appMetadataFailed = { issuer, at: Date.now() }
     return fallbackSnapshot()
   }
 }
@@ -628,4 +641,5 @@ export function _resetAppsCatalogForTest(): void {
   savedAppExclusions = null
   appExclusionWrites = Promise.resolve()
   searchableAppsFailed = null
+  appMetadataFailed = null
 }

@@ -12,6 +12,7 @@ function send(eventName: string, properties: telemetry.TelemetryContext): void {
 }
 
 export function reportStartAttempt(attempt: StartAttempt): void {
+  if (attempt.result !== 'ready') return
   send(TEMPLATE_SEARCH_EVENTS.processStarted, {
     result: attempt.result,
     start_ms: attempt.startMs,
@@ -22,6 +23,7 @@ export function reportStartAttempt(attempt: StartAttempt): void {
 }
 
 export function reportBundleDownload(download: BundleDownload): void {
+  if (download.result !== 'completed') return
   send(TEMPLATE_SEARCH_EVENTS.bundleDownloaded, {
     result: download.result,
     size_bytes: download.bytes,

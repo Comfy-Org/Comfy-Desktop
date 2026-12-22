@@ -288,7 +288,7 @@ export const EVENTS = {
   },
   SEARCH: {
     OFFER_ACCEPTED: 'comfy.platform.search.offer_accepted',
-    SESSION_END: 'comfy.platform.search.session_end'
+    SESSION_ENDED: 'comfy.platform.search.session_ended'
   },
   SESSION: {
     ENDED: 'comfy.platform.session.ended',

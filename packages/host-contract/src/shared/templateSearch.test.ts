@@ -99,6 +99,14 @@ describe('templateSearch shared host contract', () => {
     expect(TEMPLATE_SEARCH_EVENTS.open).toBe('comfy.platform.templates.open')
     expect(TEMPLATE_SEARCH_EVENTS.abandoned).toBe('comfy.platform.templates.search_abandoned')
     expect(TEMPLATE_SEARCH_EVENTS.appOpened).toBe('comfy.platform.apps.app_opened')
+    expect(TEMPLATE_SEARCH_EVENTS.offerAccepted).toBe('comfy.platform.search.offer_accepted')
+    expect(TEMPLATE_SEARCH_EVENTS.sessionEnded).toBe('comfy.platform.search.session_ended')
+    expect(TEMPLATE_SEARCH_EVENTS.processStarted).toBe(
+      'comfy.platform.template_search.process_started'
+    )
+    expect(TEMPLATE_SEARCH_EVENTS.bundleDownloaded).toBe(
+      'comfy.platform.template_search.bundle_downloaded'
+    )
   })
 
   it('discriminates BE-27512 workflow, app, and agent_create legal actions cleanly', () => {
