@@ -32,6 +32,7 @@ import { defaultInstallDir, sanitizeDirName, allocateUniqueDir } from '../paths'
 import { download } from '../download'
 import { createCache } from '../cache'
 import { holdAgentPrefetch } from '../agentRequirementsLaunch'
+import { holdLocalMcpTools } from '../localMcpTools'
 import { AGENT_CLIENT_ENV_VARS, type AgentClientContext } from '../agentClientContext'
 import { extractNested as extract } from '../extract'
 import { deleteDir, formatDeleteStatus } from '../delete'
@@ -826,6 +827,21 @@ export async function performCopy(
   sendProgress: (phase: string, detail: Record<string, unknown>) => void,
   signal?: AbortSignal,
   copyReason: CopyReason = 'copy'
+): Promise<{ entry: InstallationRecord; destPath: string }> {
+  const releaseLocalMcp = await holdLocalMcpTools(inst.id, signal)
+  try {
+    return await copyInstallation(inst, name, sendProgress, signal, copyReason)
+  } finally {
+    releaseLocalMcp()
+  }
+}
+
+async function copyInstallation(
+  inst: InstallationRecord,
+  name: string,
+  sendProgress: (phase: string, detail: Record<string, unknown>) => void,
+  signal: AbortSignal | undefined,
+  copyReason: CopyReason
 ): Promise<{ entry: InstallationRecord; destPath: string }> {
   const parentDir = path.dirname(inst.installPath)
   const dirName = sanitizeDirName(name)
