@@ -1,11 +1,15 @@
+import {
+  startPostHogCollector,
+  type Collector,
+  type PostHogEvent
+} from './support/postHogCollector'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { text } from 'node:stream/consumers'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { buffer } from 'node:stream/consumers'
-import { gunzipSync } from 'node:zlib'
+import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { launchApp, type AppContext } from './launchApp'
+import { launchApp, type AppContext, type SeedOptions } from './launchApp'
 import { closeTitlePopupIfOpen } from './support/cdpPages'
 import {
   clickNewInstallTile,
@@ -16,38 +20,29 @@ import {
 } from './support/chooserHelpers'
 import { getIpcInvocations } from './support/devHooks'
 import { waitForAppExit } from './support/electronHarness'
+import { RedirectServer } from './support/redirectServer'
 import { byTestId, TID } from './support/testIds'
-
-interface PostHogEvent {
-  uuid: string
-  event: string
-  distinct_id: string
-  properties: Record<string, unknown>
-}
 
 type ExpectedEvent = readonly [event: string, properties: Record<string, unknown>]
 
-const SESSION_STARTED = 'comfy.desktop.session.started'
-const SESSION_ENDED = 'comfy.desktop.session.ended'
-const INSTALLS_INVENTORY = 'comfy.desktop.session.installs_inventory'
-const SYSTEM_INFO = 'comfy.desktop.session.system_info'
-const SIDEBAR_OPENED = 'comfy.desktop.sidebar.page_opened'
-const SETTINGS_OPENED = 'comfy.desktop.sidebar.settings_opened'
-const FEEDBACK_OPENED = 'comfy.desktop.feedback.opened'
-const INSTALL_OPENED = 'comfy.desktop.install.flow.opened'
-const INSTALL_METHOD_SELECTED = 'comfy.desktop.install.method.selected'
-const INSTALL_NOT_STARTED = 'comfy.desktop.install.not_started'
-const OP_RESULT = 'comfy.desktop.op.result'
-const CONSENT_DECISION = 'comfy.desktop.first_use.consent_decision'
-const FIRST_USE_SETUP_ACTION = 'comfy.desktop.first_use.setup_action'
-const FIRST_USE_COMPLETED = 'comfy.desktop.first_use.completed'
-const FIRST_USE_STEP_VIEWED = 'comfy.desktop.first_use.step_viewed'
+const SESSION_STARTED = 'comfy.platform.session.started'
+const SESSION_ENDED = 'comfy.platform.session.ended'
+const INSTALLS_INVENTORY = 'comfy.platform.session.installs_inventory'
+const SYSTEM_INFO = 'comfy.platform.session.system_info'
+const SIDEBAR_OPENED = 'comfy.platform.sidebar.page_opened'
+const SETTINGS_OPENED = 'comfy.platform.sidebar.settings_opened'
+const INSTALL_OPENED = 'comfy.platform.install.flow.opened'
+const INSTALL_METHOD_SELECTED = 'comfy.platform.install.method.selected'
+const INSTALL_NOT_STARTED = 'comfy.platform.install.not_started'
+const OP_RESULT = 'comfy.platform.op.result'
+const CONSENT_DECISION = 'comfy.platform.first_use.consent_decision'
+const FIRST_USE_SETUP_ACTION = 'comfy.platform.first_use.setup_action'
+const FIRST_USE_COMPLETED = 'comfy.platform.first_use.completed'
+const FIRST_USE_STEP_VIEWED = 'comfy.platform.first_use.step_viewed'
 
 const BUILD_ID = 'inst-telemetry-wire'
 const BUILD_MARKER = '.comfyui-desktop-2'
 const TELEMETRY_SWITCH = '[data-field-id="telemetryEnabled"] [role="switch"]'
-const FEEDBACK_WIDGET = '[data-testid="feedback-widget"]'
-const FEEDBACK_CLOSE = '.feedback-modal-panel [data-testid="base-modal-close"]'
 const SETUP_SCREEN = '[data-testid="setup-screen"]'
 const SETUP_TELEMETRY_CONSENT = '[data-testid="setup-consent-telemetry"] [role="checkbox"]'
 const SETUP_TOS_CONSENT = '[data-testid="setup-consent-tos"] [role="checkbox"]'
@@ -55,8 +50,8 @@ const SETUP_TOS_CONSENT = '[data-testid="setup-consent-tos"] [role="checkbox"]'
 const SHELL_ACTIONS: readonly ExpectedEvent[] = [
   [SIDEBAR_OPENED, { from_page: 'home', page: 'apps' }],
   [SIDEBAR_OPENED, { from_page: 'apps', page: 'workflows' }],
-  [SIDEBAR_OPENED, { from_page: 'workflows', page: 'home' }],
-  [FEEDBACK_OPENED, { source: 'titlebar' }],
+  [SIDEBAR_OPENED, { from_page: 'workflows', page: 'assets' }],
+  [SIDEBAR_OPENED, { from_page: 'assets', page: 'home' }],
   [SIDEBAR_OPENED, { from_page: 'home', page: 'chooser' }],
   [INSTALL_OPENED, { flow: 'new_install', entrypoint: 'chooser' }],
   [INSTALL_NOT_STARTED, { entrypoint: 'chooser', reason: 'wizard_cancelled' }],
@@ -77,54 +72,19 @@ const FIRST_USE_FUNNEL: readonly ExpectedEvent[] = [
   [FIRST_USE_STEP_VIEWED, { step: 'setup' }]
 ]
 
-async function startPostHogCollector() {
-  const events: PostHogEvent[] = []
-  const payloads: unknown[] = []
-  const errors: unknown[] = []
-  const server = createServer(async (request, response) => {
-    response.setHeader('Content-Type', 'application/json')
-    try {
-      if (request.method === 'POST' && request.url === '/batch/') {
-        const body = await buffer(request)
-        const json = request.headers['content-encoding'] === 'gzip' ? gunzipSync(body) : body
-        const payload = JSON.parse(json.toString()) as {
-          api_key: string
-          batch: PostHogEvent[]
-        }
-        expect(payload.api_key).toBe('phc_desktop_e2e')
-        payloads.push(payload)
-        events.push(...payload.batch)
-      }
-      response.end('{}')
-    } catch (error) {
-      errors.push(error)
-      response.writeHead(400).end('{}')
-    }
-  })
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject).listen(0, '127.0.0.1', resolve)
-  })
-  const address = server.address()
-  if (!address || typeof address === 'string') throw new Error('PostHog collector has no TCP port')
-  return {
-    port: address.port,
-    events,
-    payloads,
-    errors,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve()))
-  }
-}
+const emptyStandaloneCatalog = new RedirectServer('{}')
 
-type Collector = Awaited<ReturnType<typeof startPostHogCollector>>
+test.beforeAll(() => emptyStandaloneCatalog.start())
+test.afterAll(() => emptyStandaloneCatalog.stop())
 
-async function launchWithCollector(settings: Parameters<typeof launchApp>[0]): Promise<AppContext> {
-  const ctx = await launchApp(settings, { stayOnHome: true })
-  await ctx.app
-    .context()
-    .route('https://form.typeform.com/**', (route) =>
-      route.fulfill({ contentType: 'text/html', body: '<html></html>' })
-    )
-  return ctx
+function launchWithCollector(options: SeedOptions): Promise<AppContext> {
+  return launchApp(
+    {
+      ...options,
+      extraEnv: { ...options.extraEnv, COMFY_STANDALONE_BASE_URL: emptyStandaloneCatalog.base() }
+    },
+    { stayOnHome: true }
+  )
 }
 
 function sidebarItem(page: string): string {
@@ -136,14 +96,10 @@ async function openPage(panel: AppContext['panel'], page: string): Promise<void>
   await panel.waitForVisible(`${sidebarItem(page)}[aria-current="page"]`)
 }
 
-async function exerciseShellActions({ panel, titleBar }: AppContext): Promise<void> {
+async function exerciseShellActions({ panel }: AppContext): Promise<void> {
   await panel.waitForVisible(`${sidebarItem('home')}[aria-current="page"]`)
-  for (const page of ['apps', 'apps', 'workflows', 'home']) await openPage(panel, page)
+  for (const page of ['apps', 'apps', 'workflows', 'assets', 'home']) await openPage(panel, page)
 
-  await titleBar.evaluate('window.__comfyTitleBar.clickFeedback()')
-  await panel.waitForVisible(FEEDBACK_WIDGET)
-  expect(await panel.click(FEEDBACK_CLOSE)).toBe(true)
-  await expect.poll(() => panel.isVisible(FEEDBACK_WIDGET)).toBe(false)
   await showBuildsPage(panel)
   await clickNewInstallTile(panel)
   await expectNewBuildModalOpen(panel)
@@ -175,12 +131,12 @@ async function sendCheckpoint(
 ): Promise<void> {
   await ctx.panel.evaluate(`(() => {
     const properties = { e2e_checkpoint: ${JSON.stringify(checkpoint)} }
-    window.api.captureTelemetry(${JSON.stringify(SIDEBAR_OPENED)}, {
+    window.api.captureTelemetry('comfy.platform.sidebar.page_opened', {
       ...properties,
       from_page: 'home',
       page: 'apps'
     })
-    window.api.captureTelemetry(${JSON.stringify(CONSENT_DECISION)}, properties)
+    window.api.captureTelemetry('comfy.platform.first_use.consent_decision', properties)
   })()`)
   await expect
     .poll(
@@ -247,6 +203,7 @@ function expectWireInvariants(collector: Collector, localPaths: string[]): void 
   expect(events[0]?.distinct_id).toMatch(/.+/)
   expect(new Set(events.map(({ uuid }) => uuid)).size).toBe(events.length)
   for (const { event, properties, uuid } of events) {
+    expect(event).not.toMatch(/^comfy\.desktop\./)
     expect(uuid, `${event} carries a valid UUID`).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
     )
@@ -257,7 +214,8 @@ function expectWireInvariants(collector: Collector, localPaths: string[]): void 
         arch: process.arch,
         is_packaged: false,
         app_version: expect.stringMatching(/.+/),
-        app_env: expect.stringMatching(/.+/)
+        app_env: 'dev',
+        env: 'test'
       })
     )
   }
@@ -300,7 +258,6 @@ test('product actions reach PostHog exactly once and stop after withdrawal acros
       collector.events,
       SIDEBAR_OPENED,
       SETTINGS_OPENED,
-      FEEDBACK_OPENED,
       INSTALL_OPENED,
       INSTALL_NOT_STARTED,
       OP_RESULT
@@ -415,7 +372,7 @@ test('first use sends nothing before consent, then the decision, the setup funne
   test.setTimeout(75_000)
   const collector = await startPostHogCollector()
   try {
-    const ctx = await launchApp({
+    const ctx = await launchWithCollector({
       posthogPort: collector.port,
       settings: { telemetryEnabled: undefined }
     })
@@ -457,5 +414,129 @@ test('first use sends nothing before consent, then the decision, the setup funne
     expectWireInvariants(collector, [ctx.homeDir])
   } finally {
     await collector.close()
+  }
+})
+
+test('Datadog reports a native crash on the next launch @macos', async () => {
+  const profileDir = await mkdtemp(join(tmpdir(), 'comfy-crash-e2e-'))
+  const posthog = await startPostHogCollector()
+  const events: {
+    session: { id: string }
+    action?: { type: string; target?: { name: string } }
+    error?: { is_crash?: boolean; message: string }
+  }[] = []
+  const errors: unknown[] = []
+  const server = createServer(async (request, response) => {
+    try {
+      expect(request.headers['dd-api-key']).toBe('desktop-e2e')
+      expect(request.headers['dd-evp-origin']).toBe('electron')
+      expect(request.headers['content-type']).toBe('application/json')
+      events.push(...JSON.parse(await text(request)))
+      response.writeHead(202).end()
+    } catch (error) {
+      errors.push(error)
+      response.writeHead(400).end()
+    }
+  })
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject).listen(0, '127.0.0.1', resolve)
+    })
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Expected a local Datadog port')
+    const launch = (telemetryEnabled: boolean) =>
+      launchWithCollector({
+        profileDir,
+        posthogPort: posthog.port,
+        requires: [resolve('e2e/support/datadogSessionTimer.cjs')],
+        settings: { firstUseCompleted: true, telemetryEnabled },
+        extraEnv: { E2E_DATADOG_PORT: String(address.port) }
+      })
+    const passInactivityLimit = (ctx: AppContext) =>
+      ctx.app.evaluate(() => {
+        const clock = globalThis as unknown as { fireDatadogInactivityTimer(): void }
+        clock.fireDatadogInactivityTimer()
+      })
+    const crashes = () => events.filter((event) => event.error?.is_crash)
+    for (const granted of [false, true]) {
+      await test.step(
+        granted
+          ? 'Crash after 15 minutes with a visible window and no shell clicks'
+          : 'Crash with telemetry off',
+        async () => {
+          const ctx = await launch(granted)
+          try {
+            if (granted) await passInactivityLimit(ctx)
+            const closed = ctx.app.waitForEvent('close')
+            await ctx.app.evaluate(() => {
+              setTimeout(() => process.crash(), 100)
+            })
+            await closed
+            expect(crashes()).toHaveLength(0)
+          } finally {
+            await ctx.cleanup()
+          }
+        }
+      )
+    }
+    const rejections = () =>
+      events.filter((event) => event.error?.message.includes('desktop-e2e-rejection'))
+    const restarted = await launch(true)
+    try {
+      await expect.poll(crashes, { timeout: 20_000 }).toHaveLength(1)
+      await passInactivityLimit(restarted)
+      await exerciseShellActions(restarted)
+      await restarted.app.evaluate(() => {
+        setTimeout(() => {
+          void Promise.reject(new Error('desktop-e2e-rejection token=redact-me'))
+        }, 0)
+      })
+      await expect.poll(rejections, { timeout: 15_000 }).toHaveLength(1)
+    } finally {
+      await restarted.cleanup()
+    }
+    expect(errors).toEqual([])
+    expect(rejections()).toHaveLength(1)
+    const sessionId = rejections()[0]!.session.id
+    expect(sessionId).toEqual(expect.any(String))
+    expect(
+      events.filter(
+        (event) => event.session?.id === sessionId && event.action?.target?.name === SESSION_STARTED
+      )
+    ).toHaveLength(1)
+    expect(
+      events.filter(
+        (event) =>
+          event.session?.id === sessionId && event.action?.target?.name === INSTALL_NOT_STARTED
+      )
+    ).toHaveLength(1)
+    expect(events.some((event) => event.action?.type === 'click')).toBe(false)
+    expect(rejections()[0]).toMatchObject({
+      error: {
+        message: 'desktop-e2e-rejection token=[REDACTED]',
+        handling: 'unhandled',
+        source_type: 'nodejs'
+      }
+    })
+    expect(JSON.stringify(events)).not.toContain('redact-me')
+    expect(crashes()).toHaveLength(1)
+    expect(crashes()[0]).toMatchObject({
+      type: 'error',
+      service: expect.stringMatching(/-main$/),
+      version: expect.any(String),
+      context: {
+        telemetry_origin: 'desktop_main',
+        product_version: expect.any(String),
+        desktop_release: expect.any(String)
+      },
+      usr: { id: expect.any(String) },
+      error: { is_crash: true, threads: expect.any(Array) }
+    })
+    expect(containsLocalPath(events, profileDir.replaceAll('\\', '/'))).toBe(false)
+  } finally {
+    await posthog.close()
+    server.closeAllConnections()
+    server.close()
+    await rm(profileDir, { recursive: true, force: true })
   }
 })

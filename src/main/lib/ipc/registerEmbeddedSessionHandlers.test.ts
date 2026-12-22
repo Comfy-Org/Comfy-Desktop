@@ -96,7 +96,7 @@ function requestSignIn(): RequestSignIn {
 
 function reported(): unknown[] {
   return mocks.emit.mock.calls.map(([name, properties]) => {
-    expect(name).toBe('comfy.desktop.auth.host_sign_in')
+    expect(name).toBe('comfy.platform.auth.host_sign_in')
     return properties
   })
 }

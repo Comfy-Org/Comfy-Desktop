@@ -6,7 +6,7 @@ import {
   PRESS_OUTCOME_EXPRESSION,
   PRESS_PATIENCE_MS
 } from './clickAim'
-import type { ClickAttempt, ClickOutcome } from './clickAim'
+import type { ClickAttempt, ClickOutcome, ClickPoint } from './clickAim'
 import { evalWithRetry } from './evalRetry'
 import { pacedForVideo } from './videoRecording'
 
@@ -112,6 +112,26 @@ export class WebContentsPage {
       const rect = el.getBoundingClientRect()
       return rect.width > 0 && rect.height > 0
     })()`)
+  }
+
+  async hover(selector: string): Promise<void> {
+    const id = await waitForWebContents(this.app, this.marker)
+    await this.app.evaluate(
+      async ({ webContents }, payload) => {
+        const wc = webContents.fromId(payload.id)
+        if (!wc || wc.isDestroyed()) throw new Error('webContents destroyed')
+        const point = (await wc.executeJavaScript(`(() => {
+          const el = document.querySelector(${JSON.stringify(payload.selector)})
+          if (!el) return null
+          el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+          const rect = el.getBoundingClientRect()
+          return { x: Math.floor(rect.left + rect.width / 2), y: Math.floor(rect.top + rect.height / 2) }
+        })()`)) as ClickPoint | null
+        if (!point) throw new Error(`hover target not found: ${payload.selector}`)
+        wc.sendInputEvent({ type: 'mouseMove', ...point })
+      },
+      { id, selector }
+    )
   }
 
   private async clickOnce(elementExpression: string, patienceMs: number): Promise<ClickAttempt> {

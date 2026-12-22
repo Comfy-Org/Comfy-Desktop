@@ -27,7 +27,7 @@ jobs:
           - name: Typecheck
             command: pnpm run typecheck && pnpm run bridge-types:check
           - name: Test
-            command: pnpm run test
+            command: pnpm run test --reporter=default --reporter=github-actions --reporter=junit --outputFile.junit=.vitest/junit/junit.xml
             needs_browser: true
 
     steps:
@@ -66,7 +66,10 @@ jobs:
 
       - name: Exercise release branch shell-ui pin against a fixture registry
         if: matrix.name == 'Test'
-        run: python3 scripts/test-desktop-shell-cut.py
+        run: |
+          python3 scripts/test-desktop-shell-cut.py
+          python3 scripts/test-prepare-release.py
+          python3 scripts/test-merge-release-pr.py
 
       - name: Install Chromium for browser tests
         if: matrix.needs_browser
@@ -74,6 +77,102 @@ jobs:
 
       - name: Run ${{ matrix.name }}
         run: ${{ matrix.command }}
+
+      - name: Check Datadog upload is configured
+        id: datadog
+        if: ${{ matrix.name == 'Test' && !cancelled() }}
+        env:
+          DATADOG_API_KEY: ${{ secrets.DATADOG_API_KEY }}
+        shell: bash
+        run: echo "enabled=$([ -n "$DATADOG_API_KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload test results to Datadog
+        if: ${{ matrix.name == 'Test' && !cancelled() && steps.datadog.outputs.enabled == 'true' && hashFiles('.vitest/junit/junit.xml') != '' }}
+        continue-on-error: true
+        uses: DataDog/junit-upload-github-action@d7f44d0bc4cf89ec72b30a424d7cf710fecacc1f # v4.2.0
+        with:
+          api_key: ${{ secrets.DATADOG_API_KEY }}
+          site: us5.datadoghq.com
+          files: .vitest/junit/junit.xml
+          auto-discovery: 'false'
+          service: comfy-desktop-vitest
+          tags: os:linux
+          datadog-ci-version: v5.29.0
+          env: ci
+
+  repeat-changed-specs:
+    name: Repeat changed specs
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VITEST_REPEATS: 5
+      PLAYWRIGHT_REPEATS: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Find changed specs and shell-ui bumps
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/changed-specs.mjs "$BASE_SHA" "$HEAD_SHA"
+
+      - name: Install pnpm
+        if: steps.changes.outputs.vitest != '' || steps.changes.outputs.playwright != '' || steps.changes.outputs.shell_ui == 'true'
+        uses: pnpm/action-setup@v6
+
+      - name: Install dependencies
+        if: steps.changes.outputs.vitest != '' || steps.changes.outputs.playwright != '' || steps.changes.outputs.shell_ui == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium for browser tests
+        if: steps.changes.outputs.vitest != '' || steps.changes.outputs.shell_ui == 'true'
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
+      - name: Repeat changed Vitest specs
+        if: steps.changes.outputs.vitest != ''
+        timeout-minutes: 15
+        env:
+          SPECS: ${{ steps.changes.outputs.vitest }}
+        run: |
+          for i in $(seq 1 "$VITEST_REPEATS"); do
+            echo "::group::Vitest iteration $i/$VITEST_REPEATS: $SPECS"
+            pnpm exec vitest run $SPECS
+            echo "::endgroup::"
+          done
+
+      - name: Repeat shell-ui renderer tests
+        if: steps.changes.outputs.shell_ui == 'true'
+        timeout-minutes: 15
+        run: |
+          for i in $(seq 1 "$VITEST_REPEATS"); do
+            echo "::group::shell-ui iteration $i/$VITEST_REPEATS"
+            pnpm exec vitest run --project browser node_modules/@comfyorg/shell-ui/renderer
+            echo "::endgroup::"
+          done
+
+      - name: Bundle app for E2E
+        if: steps.changes.outputs.playwright != ''
+        run: pnpm exec electron-vite build
+
+      - name: Repeat changed Playwright specs
+        if: steps.changes.outputs.playwright != ''
+        timeout-minutes: 20
+        env:
+          SPECS: ${{ steps.changes.outputs.playwright }}
+        run: |
+          echo "Playwright --repeat-each=$PLAYWRIGHT_REPEATS: $SPECS"
+          xvfb-run --auto-servernum pnpm exec playwright test --project=linux --project=dev-server --pass-with-no-tests --repeat-each="$PLAYWRIGHT_REPEATS" $SPECS
 
   python-git-helpers:
     name: Test (Python git helpers)
@@ -106,6 +205,26 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+
+      - name: Verify queued Desktop release bases
+        if: github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$BASE_SHA" HEAD
+          git rev-list --first-parent "$BASE_SHA..HEAD" | while read -r commit; do
+            parent=$(git rev-parse "$commit^1")
+            git diff --no-renames --diff-filter=A --name-only -z "$parent" "$commit" -- .github/desktop-releases/ |
+              while IFS= read -r -d '' record; do
+                [[ "$record" == *.json ]] || continue
+                expected=$(git show "$commit:$record" | jq -er '.reviewed_base // .base')
+                if [[ "$expected" != "$parent" ]]; then
+                  echo "::error::Review changes through $parent and set reviewed_base in $record to that SHA before requeuing."
+                  exit 1
+                fi
+              done
+          done
 
       - name: Require a version bump when the contract changes
         env:
@@ -183,6 +302,8 @@ jobs:
             os: windows-latest
           - platform: linux
             os: ubuntu-latest
+    env:
+      PLAYWRIGHT_JUNIT_OUTPUT_FILE: playwright-junit/${{ matrix.platform }}-shard-${{ matrix.shard }}.xml
 
     steps:
       - name: Checkout
@@ -214,6 +335,28 @@ jobs:
       - name: Run E2E (${{ matrix.platform }} ${{ matrix.shard }}/3)
         run: ${{ format('{0}pnpm run test:e2e:{1} --shard={2}/3', matrix.platform == 'linux' && 'xvfb-run --auto-servernum ' || '', matrix.platform, matrix.shard) }}
 
+      - name: Check Datadog upload is configured
+        id: datadog
+        if: ${{ !cancelled() }}
+        env:
+          DATADOG_API_KEY: ${{ secrets.DATADOG_API_KEY }}
+        shell: bash
+        run: echo "enabled=$([ -n "$DATADOG_API_KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload test results to Datadog
+        if: ${{ !cancelled() && steps.datadog.outputs.enabled == 'true' && hashFiles(env.PLAYWRIGHT_JUNIT_OUTPUT_FILE) != '' }}
+        continue-on-error: true
+        uses: DataDog/junit-upload-github-action@d7f44d0bc4cf89ec72b30a424d7cf710fecacc1f # v4.2.0
+        with:
+          api_key: ${{ secrets.DATADOG_API_KEY }}
+          site: us5.datadoghq.com
+          files: ${{ env.PLAYWRIGHT_JUNIT_OUTPUT_FILE }}
+          auto-discovery: 'false'
+          service: comfy-desktop-playwright-${{ matrix.platform }}
+          tags: os:${{ matrix.platform }},shard:${{ matrix.shard }}
+          datadog-ci-version: v5.29.0
+          env: ci
+
       - name: Upload Playwright failure artifacts
         if: failure()
         uses: actions/upload-artifact@v7
@@ -238,6 +381,8 @@ jobs:
             os: windows-latest
           - platform: linux
             os: ubuntu-latest
+    env:
+      PLAYWRIGHT_JUNIT_OUTPUT_FILE: playwright-junit/dev-server-${{ matrix.platform }}.xml
 
     steps:
       - name: Checkout
@@ -261,6 +406,28 @@ jobs:
       - name: Run E2E against the renderer dev server
         run: ${{ matrix.platform == 'linux' && 'xvfb-run --auto-servernum ' || '' }}pnpm run test:e2e:dev-server
 
+      - name: Check Datadog upload is configured
+        id: datadog
+        if: ${{ !cancelled() }}
+        env:
+          DATADOG_API_KEY: ${{ secrets.DATADOG_API_KEY }}
+        shell: bash
+        run: echo "enabled=$([ -n "$DATADOG_API_KEY" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload test results to Datadog
+        if: ${{ !cancelled() && steps.datadog.outputs.enabled == 'true' && hashFiles(env.PLAYWRIGHT_JUNIT_OUTPUT_FILE) != '' }}
+        continue-on-error: true
+        uses: DataDog/junit-upload-github-action@d7f44d0bc4cf89ec72b30a424d7cf710fecacc1f # v4.2.0
+        with:
+          api_key: ${{ secrets.DATADOG_API_KEY }}
+          site: us5.datadoghq.com
+          files: ${{ env.PLAYWRIGHT_JUNIT_OUTPUT_FILE }}
+          auto-discovery: 'false'
+          service: comfy-desktop-playwright-dev-server
+          tags: os:${{ matrix.platform }}
+          datadog-ci-version: v5.29.0
+          env: ci
+
       - name: Upload Playwright failure artifacts
         if: failure()
         uses: actions/upload-artifact@v7
@@ -272,18 +439,26 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  e2e-editor:
+    uses: ./.github/workflows/real-comfy.yml
+    with:
+      editor_only: true
+
   e2e-result:
     name: E2E
-    needs: [e2e, e2e-dev-server]
+    needs: [e2e, e2e-dev-server, e2e-editor]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - name: Require every E2E shard to pass
+      - name: Require every E2E job to pass
         env:
           RESULT: ${{ needs.e2e.result }}
           DEV_SERVER_RESULT: ${{ needs.e2e-dev-server.result }}
+          EDITOR_RESULT: ${{ needs.e2e-editor.result }}
         run: |
           echo "E2E shards: $RESULT"
           echo "E2E dev server: $DEV_SERVER_RESULT"
+          echo "Real ComfyUI editor: $EDITOR_RESULT"
           test "$RESULT" = success
           test "$DEV_SERVER_RESULT" = success
+          test "$EDITOR_RESULT" = success

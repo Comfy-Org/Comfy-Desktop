@@ -1,15 +1,6 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import './lib/uninstallCleanupEntry'
-import {
-  app,
-  Menu,
-  ipcMain,
-  net,
-  dialog,
-  crashReporter,
-  nativeTheme,
-  powerMonitor,
-  BrowserWindow
-} from 'electron'
+import { app, Menu, ipcMain, net, dialog, nativeTheme, powerMonitor, BrowserWindow } from 'electron'
 import type { MessageBoxOptions, Tray, WebContentsView } from 'electron'
 import path from 'path'
 import fs from 'fs'
@@ -18,6 +9,7 @@ import { isShownDashboardPage } from '@comfyorg/desktop-host-contract/src/shared
 import { execFile } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import todesktop from '@todesktop/runtime'
+import { CLOUD_ISSUER, cloudEnvironment } from './cloud/config'
 import * as ipc from './lib/ipc'
 import { getAppVersion } from './lib/ipc'
 import { recordHomeTourAudience } from './lib/homeTourAudience'
@@ -46,8 +38,7 @@ import { flushLastSessionSync, recordDashboardSurface } from './lib/lastSession'
 import { registerProcessErrorHandlers } from './lib/processErrorHandlers'
 import { registerOutputFilesScheme, registerOutputFolderHandlers } from './lib/outputFolders'
 import { initAppLog, flushOperationOutput } from './lib/appLog'
-import { pruneCrashDumps } from './lib/crashDumps'
-import { beginRun, endRunCleanly, previousRunEvents, resumeRun } from './lib/runMarker'
+import { initDatadog } from './lib/datadog'
 import { createStartupReentryGate } from './lib/startupReentryGate'
 import { registerTitleTooltipIpc } from './popups/titleTooltip'
 import { registerTitleCoachmarkIpc } from './popups/titleCoachmark'
@@ -90,6 +81,7 @@ import { prefetchEnrolledAgents } from './lib/agentPrefetch'
 import { hasActiveTemplateDownloads } from './sources/standalone/templateDownloadTask'
 import { registerAssetDownloadHandlers } from './lib/ipc/registerAssetDownloadHandlers'
 import { registerDownloadHandlers } from './lib/ipc/registerDownloadHandlers'
+import { registerLocalMcpHandlers } from './lib/ipc/registerLocalMcpHandlers'
 import { registerTemplateInputAssetHandlers } from './lib/ipc/registerTemplateInputAssetHandlers'
 import { emitInstanceStartedTelemetry } from './lib/ipc/sessionStartTelemetry'
 import { emitStorageTelemetry } from './lib/ipc/storageTelemetry'
@@ -139,11 +131,12 @@ import { getInitialAnonymousDistinctId } from './lib/websiteAnonymousIdentity'
 import { recoverPendingIdentityRotation } from './lib/pendingIdentityMerge'
 import { initExperiments } from './lib/experiments'
 import { initCloudFreeRuns } from './lib/cloudFreeRuns'
+import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
-import { runningAppCount, runningApps } from './apps/appPageView'
+import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
 import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
-import { DRAFT_LINK_SCHEME, findDraftLink } from './apps/draftApps'
+import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
 import {
   DEV_SERVER_START_DATA,
@@ -158,7 +151,7 @@ import { runningPortOf } from './apps/localBuild'
 import { startWithDesktopAndOpen } from './apps/autoStartOpen'
 import { opensInDesktopWindow, stopBuildsRunningForAppsOnly } from './apps/localComfy'
 import { initWorkspaceMintSwitchFlag } from './lib/workspaceMintSwitchFlag'
-import { initManagedBuildsFlag } from './lib/managedBuildsFlag'
+import { flushVault } from './cloud/tokenStore'
 import { getCloudSession } from './devplatform/session'
 import { initStaffFlagTargeting } from './lib/staffFlagTargeting'
 import { initUserTier } from './lib/userTier'
@@ -219,6 +212,7 @@ import {
 } from './host/detach'
 import { closeBuildWindow } from './host/closeBuildWindow'
 import {
+  refreshModelListsIn,
   setCloudDeploymentWindowOpener,
   type CloudDeploymentWindowRequest
 } from './apps/openInComfy'
@@ -232,12 +226,9 @@ import {
   sendToPanelDeferred,
   setActivePanel
 } from './host/panelView'
+import { registerHostedWorkspaceIpc, resetHostedWorkspaceCache } from './host/hostedWorkspace'
 
 export type { ComfyPanelKey } from './host/registry'
-
-try {
-  crashReporter.start({ uploadToServer: false })
-} catch {}
 
 if (settings.get('hardwareAcceleration') === false) {
   app.disableHardwareAcceleration()
@@ -324,6 +315,7 @@ function quitApp(): void {
 
 const STARTUP_INSTALL_QUIT_BACKSTOP_MS = 4_000
 const STOP_STAMP_QUIT_WAIT_MS = 2_000
+const CLOUD_REFRESH_QUIT_WAIT_MS = 8_000
 
 async function openStartupSurface(): Promise<void> {
   const autoStartBuild = await pinAutoStartToALocalBuild().catch((err: unknown) => {
@@ -608,7 +600,7 @@ function createInstallWindow({
   const initialSourceCategory = sourceMap[installation.sourceId]?.category ?? null
 
   const { entry } = createHostWindow({
-    windowTitle: `${installation.name} · Comfy Desktop v${APP_VERSION}`,
+    windowTitle: `${installation.name} · Comfy v${APP_VERSION}`,
     boundsKey: cloudDeploymentId === undefined ? installationId : CLOUD_DEPLOYMENT_BOUNDS_KEY,
     initialTheme: { bg: COMFY_BG, text: '#dddddd' },
     titleBarOverlay:
@@ -1112,6 +1104,13 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
 } else {
   if (process.platform === 'win32') startMachineIdLookup()
   const sacStateRead = readSmartAppControlState()
+  const telemetrySetting = settings.telemetryConsent()
+  const datadogReady = initDatadog({
+    isPackaged: app.isPackaged,
+    production: cloudEnvironment(CLOUD_ISSUER) === 'prod',
+    appVersion: APP_VERSION,
+    telemetryEnabled: telemetrySetting === true
+  })
 
   registerDraftLinkScheme(draftLinkStartup)
   takeDevCopyLockWhenReady(draftLinkStartup)
@@ -1140,22 +1139,16 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     })
     window.on('session-end', () => {
       setSessionEnding()
-      endRunCleanly()
       updater.suppressInstallOnQuit()
     })
-  })
-
-  app.on('quit', () => {
-    endRunCleanly()
   })
 
   app.whenReady().then(async () => {
     initAppLog()
     registerProcessErrorHandlers()
+    await datadogReady
     nativeTheme.themeSource = 'dark'
-    console.info(
-      `App started v${APP_VERSION} pid=${process.pid} platform=${process.platform} crashDumps=${app.getPath('crashDumps')}`
-    )
+    console.info(`App started v${APP_VERSION} pid=${process.pid} platform=${process.platform}`)
 
     if (process.env['E2E'] === '1') {
       const { registerE2EHooks } = await import('./lib/e2eHooks')
@@ -1183,12 +1176,11 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       createChooser: (dashboardPage) => openChooserHostWindow('comfy', { dashboardPage })
     })
     registerPanelViewIpc()
+    if (app.commandLine.hasSwitch('reset-hosted-workspace-cache')) await resetHostedWorkspaceCache()
     registerOutputFolderHandlers()
 
     migrateXdgPaths()
     persistWinDataRootChoice()
-    const previousRun = beginRun({ appVersion: APP_VERSION })
-    pruneCrashDumps()
 
     const locale = (settings.get('language') as string | undefined) || app.getLocale().split('-')[0]
     i18n.init(locale)
@@ -1202,7 +1194,6 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       })
     }
 
-    const telemetrySetting = settings.telemetryConsent()
     const initialConsent: mainTelemetry.ConsentState =
       telemetrySetting === true ? 'granted' : telemetrySetting === false ? 'denied' : 'undecided'
     let priorSessionUnclean = false
@@ -1214,6 +1205,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     mainTelemetry.initTelemetry({
       appVersion: APP_VERSION,
       appEnv: app.isPackaged ? 'prod-v2' : 'dev',
+      deploymentEnv: app.isPackaged ? cloudEnvironment(CLOUD_ISSUER) : 'test',
       isPackaged: app.isPackaged,
       sessionStartProps: {
         prior_session_unclean: priorSessionUnclean
@@ -1221,9 +1213,6 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     })
     mainTelemetry.setConsentState(initialConsent)
     mainTelemetry.installAppHooks()
-    for (const { event, properties } of previousRunEvents(previousRun, priorSessionUnclean)) {
-      mainTelemetry.stageStartupEvent(event, properties)
-    }
 
     const existingInstallation = hasCompletedFirstLaunch() || hasPersistedDeviceId()
     recordHomeTourAudience(existingInstallation)
@@ -1273,13 +1262,13 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       betaEnabled: settings.peekBetaFeaturesEnabled()
     }).then(prefetchEnrolledAgents)
 
-    void initWorkspaceMintSwitchFlag({ distinctId: installationId })
+    void initAgentAutoOpen({ distinctId: installationId })
 
-    void initManagedBuildsFlag({ distinctId: installationId })
+    void initWorkspaceMintSwitchFlag({ distinctId: installationId })
 
     getCloudSession().resumeRevocations()
 
-    mainTelemetry.capture('comfy.desktop.app.language_resolved', {
+    mainTelemetry.capture(EVENTS.APP.LANGUAGE_RESOLVED, {
       os_locale: app.getLocale(),
       selected_language: (settings.get('language') as string | undefined) || null,
       effective_language: i18n.getLocale()
@@ -1320,7 +1309,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     const recordBuildOpen = (installationId: string, route: BuildOpenRoute): void => {
       recordIpcInvocation('open-build', { installationId, route: route.kind })
       if (route.kind === 'start-from' || route.kind === 'start-from-home') {
-        mainTelemetry.emit('comfy.desktop.instance.opened_new_window', {
+        mainTelemetry.emit(EVENTS.INSTANCE.OPENED_NEW_WINDOW, {
           to_installation_id: installationId,
           method: 'picker'
         })
@@ -1367,6 +1356,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         }
       }
     }
+
+    registerHostedWorkspaceIpc(openBuild)
 
     ipcMain.handle('open-install-window', async (event, installationId: unknown) => {
       if (typeof installationId !== 'string' || installationId === '') return false
@@ -1441,7 +1432,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
           }
 
           const opStartMs = Date.now()
-          mainTelemetry.capture('comfy.desktop.action.invoked', {
+          mainTelemetry.capture(EVENTS.ACTION.INVOKED, {
             action_id: actionId,
             installation_id: installationId,
             source: 'picker'
@@ -1450,7 +1441,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
             opResult: 'success' | 'failed' | 'cancelled_user',
             errorMessage?: string | null
           ): void => {
-            mainTelemetry.emit('comfy.desktop.op.result', {
+            mainTelemetry.emit(EVENTS.OP.RESULT, {
               installation_id: installationId,
               action_id: actionId,
               source: 'picker',
@@ -1757,6 +1748,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     registerPickerSettingsIpc({ quitForRelaunch: quitApp })
     initializeShellPreview()
     registerDownloadHandlers()
+    registerLocalMcpHandlers()
     registerAssetDownloadHandlers({ findInstallationIdForWindow })
     registerTemplateInputAssetHandlers({
       findInstallationIdForWindow,
@@ -1780,8 +1772,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       onComfyRestarted,
       onModelFolderRelaunch,
       onLocaleChanged: () => {
+        if (hasDrafts()) tellPanelsTheListChanged()
         updateTrayMenu()
-        if (process.platform === 'darwin') installTranslatedAppMenu()
+        installTranslatedAppMenu()
       },
       onThemeChanged: applyChooserHostThemeToAll
     })
@@ -1791,6 +1784,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     updater.register()
     updater.onUpdateStateChanged(_broadcastAppUpdateStateToTitleBars)
     downloadEvents.on('tray-state-changed', _broadcastDownloadsToTitleBars)
+    downloadEvents.on('app-model-retry-completed', (installationId: string) => {
+      void refreshModelListsIn(installationId).catch(() => false)
+    })
     const updateSplash = updater.hasPendingStartupUpdate() ? showUpdateInstallSplash() : undefined
     let updateInstallQuitStarted = false
     const onUpdateInstallQuit = (): void => {
@@ -1824,7 +1820,6 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         if (updateInstallQuitStarted) return
         app.removeListener('before-quit', onUpdateInstallQuit)
         clearQuitReason()
-        resumeRun()
         updater.recordStartupInstallBackstopRecovered()
         void openSurfaceAndDismissSplash().then(() => {
           hostReentryGate.open()
@@ -1914,6 +1909,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     }
     flushLastSessionSync()
     flushWindowStateSync()
+    flushVault()
     flushOperationOutput()
     cleanupTempDownloads()
     stopAgentPrefetches()
@@ -1928,7 +1924,10 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       hasPendingStopStamps: ipc.hasPendingStopStamps,
       settleStopStamps: ipc.settleStopStamps,
       stopStampWaitMs: STOP_STAMP_QUIT_WAIT_MS,
-      isUpdateInstallQuit
+      isUpdateInstallQuit,
+      hasCloudRefreshInFlight: () => getCloudSession().hasRefreshInFlight(),
+      settleCloudRefresh: (timeoutMs) => getCloudSession().settleInFlight(timeoutMs),
+      cloudRefreshWaitMs: CLOUD_REFRESH_QUIT_WAIT_MS
     })
   )
 
@@ -1937,6 +1936,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
   })
   powerMonitor.on('resume', () => {
     void resumeModelDownloadsAfterWake()
+    getCloudSession().refreshAfterResume()
   })
 
   app.on('window-all-closed', () => {

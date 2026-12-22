@@ -8,7 +8,7 @@ vi.mock('./ipc/shared', () => ({
 const { noteCanvasRendered, resetCanvasRendered, _resetForTest } = await import('./canvasEntry')
 const telemetry = await import('./telemetry')
 
-const CANVAS_RENDERED = 'comfy.desktop.comfyui.canvas_rendered'
+const CANVAS_RENDERED = 'comfy.platform.comfyui.canvas_rendered'
 
 describe('canvasEntry', () => {
   let captured: Array<{ event: string; ctx: Record<string, unknown> }>

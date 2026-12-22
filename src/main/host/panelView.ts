@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron'
 import type { WebContentsView } from 'electron'
 import path from 'node:path'
-import { loadShellRenderer } from '../shellPreview/renderer'
+import { isPreviewRenderer, loadShellRenderer } from '../shellPreview/renderer'
 import { createWebContentsView } from '../lib/webContentsViewLifetime'
 import { attachContextMenu } from '../lib/contextMenu'
 import { resolveTheme } from '../lib/ipc/shared'
@@ -23,6 +23,13 @@ import {
 } from './registry'
 import type { BodyMode, ComfyPanelKey, ComfyWindowEntry } from './registry'
 import type { NewWindowDashboardPage } from '@comfyorg/desktop-host-contract/src/shared/dashboardPages'
+import {
+  attachHostedWorkspace,
+  destroyHostedWorkspace,
+  selectHostedWorkspaceHome,
+  setHostedWorkspaceNativeDialog,
+  visibleHostedWorkspace
+} from './hostedWorkspace'
 
 const DASHBOARD_PAGE_PANELS: ReadonlyMap<unknown, ComfyPanelKey> = new Map([
   ['home', 'comfy'],
@@ -107,10 +114,26 @@ export function ensurePanelView(
 
   _registerExtraBroadcastTarget(panelView.webContents)
   entry.panelView = panelView
+  panelView.webContents.once('destroyed', () => {
+    if (!isPreviewRenderer(panelView.webContents)) return
+    setImmediate(() => {
+      if (entry.panelView !== panelView || entry.window.isDestroyed()) return
+      retirePanelView(entry)
+      setHostedWorkspaceNativeDialog(entry, false)
+    })
+  })
+  if (initialPanel === 'chooser' && dashboardPage === 'home' && firstUseCompleted) {
+    attachHostedWorkspace(entry)
+  }
   return panelView
 }
 
 export function destroyPanelView(entry: ComfyWindowEntry): void {
+  destroyHostedWorkspace(entry)
+  retirePanelView(entry)
+}
+
+function retirePanelView(entry: ComfyWindowEntry): void {
   if (!entry.panelView) return
   const oldPanel = entry.panelView
   entry.panelView = null
@@ -136,12 +159,11 @@ export function focusActiveBody(entry: ComfyWindowEntry): void {
   const mode = computeBodyMode(entry)
   if (mode === 'comfy') {
     if (!entry.comfyView.webContents.isDestroyed()) entry.comfyView.webContents.focus()
-  } else if (
-    entry.panelView &&
-    !entry.panelView.webContents.isDestroyed() &&
-    !entry.panelView.webContents.isLoadingMainFrame()
-  ) {
-    entry.panelView.webContents.focus()
+  } else {
+    const panel = visibleHostedWorkspace(entry) ?? entry.panelView
+    if (panel && !panel.webContents.isDestroyed() && !panel.webContents.isLoadingMainFrame()) {
+      panel.webContents.focus()
+    }
   }
 }
 
@@ -250,7 +272,20 @@ export function registerPanelViewIpc(): void {
     if (!panel) return
     for (const [id, entry] of comfyWindows) {
       if (entry.panelView?.webContents !== event.sender) continue
-      if (entry.installationId === null) setActivePanel(id, panel)
+      if (entry.installationId === null) {
+        const visibilityChanged = selectHostedWorkspaceHome(entry, page === 'home')
+        setActivePanel(id, panel)
+        if (visibilityChanged) focusActiveBody(entry)
+      }
+      return
+    }
+  })
+
+  ipcMain.on('comfy-window:native-dialog', (event, open: unknown) => {
+    if (typeof open !== 'boolean') return
+    for (const entry of comfyWindows.values()) {
+      if (entry.panelView?.webContents !== event.sender) continue
+      if (setHostedWorkspaceNativeDialog(entry, open)) focusActiveBody(entry)
       return
     }
   })

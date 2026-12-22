@@ -148,11 +148,88 @@ pnpm run preview:shots           # writes one PNG per screen to preview-shots/
 pnpm run preview:shots --scenario first-use --platform win32 --size 800x563
 ```
 
+With the preview running, open the Cloud sign-in confirmation in [English](http://127.0.0.1:5199/authorization-complete) or [Simplified Chinese](http://127.0.0.1:5199/authorization-complete?locale=zh). Reload after edits to see the same static HTML that Desktop serves after authorization. No account is needed.
+
 The preview mounts the real `PanelApp` in a browser against a fake of the preload bridge, so a screen can be opened by URL (`?scenario=home&platform=win32`) and edits hot-reload. `--platform` takes `darwin`, `win32` or `linux` and can be repeated, as can `--scenario`.
 
 The preview uses the shared panel and locales from the exact `@comfyorg/shell-ui` version in `package.json`. Desktop owns the title bar, popup and tooltip entries in `src/renderer` and supplies the host contract from `packages/host-contract`. For shared UI development, install each sibling checkout with its own pnpm, run `pnpm link ../platform/packages/shell-ui` from Desktop, and start the native dev app. Keep the published pin and lockfile in the adoption PR.
 
 `pnpm test` loads every scenario on all three platforms and fails on a screen that does not draw or logs an error.
+
+### Testing principles
+
+Start with the behavior a user or caller depends on. Choose the lowest test level that can prove it.
+For example, test IPC payload validation at the handler. Use Electron E2E to prove that a sidebar
+click reaches the destination and emits the expected event.
+
+- **Exercise the supported entry point.** Use the visible control, menu item, or keyboard shortcut.
+  Choose a role, label, text, or test ID. Check that helpers in `e2e/support/` also drive the UI.
+- **Keep setup separate from the action.** You can seed a profile with telemetry enabled or use
+  `evaluate` to observe state the UI cannot show. To test consent withdrawal, click the switch
+  in Settings. Calling the preload API directly only exercises the bridge and what comes after it.
+- **Check the outcome.** Wait for the destination to appear, the setting to survive a restart, or
+  the event to arrive at the test collector. A successful internal call alone cannot prove delivery.
+
+When reviewing a UI test, ask yourself this question. **Would this test fail if we removed the control or disconnected its handler?**
+In [Desktop #2786](https://github.com/Comfy-Org/Comfy-Desktop/pull/2786), the old test called
+`window.__comfyTitleBar.clickFeedback()` directly. It kept passing after Desktop removed Send Feedback.
+The replacement clicks Assets in the sidebar and checks the navigation events.
+
+These rules follow the frontend's [testing principles](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/guidance/testing-principles.md)
+and [Playwright guidance](https://github.com/Comfy-Org/ComfyUI_frontend/blob/main/docs/guidance/playwright.md#when-to-use-pageevaluate).
+
+### Check packaged telemetry in staging
+
+Run this opt-in smoke test on Linux with a trusted Desktop build. It sends real
+events from disposable, opted-in profiles. It needs a staging PostHog project
+in the US region with “staging” in its name. Provide `POSTHOG_STAGING_PROJECT_ID`
+and `POSTHOG_PERSONAL_API_KEY` through your secret manager. The runner needs
+permission to read that project and query events. It passes the project's
+ingestion token to Desktop and removes the personal key from the app environment.
+Before launching, the runner checks the SHA-256 fingerprint of the staging
+project ID and ingestion token. When that token rotates, verify the project
+independently and update `stagingProjectFingerprint` in
+[`isolatedElectron.ts`](e2e/support/isolatedElectron.ts) using the UTF-8 string
+`<project ID>:<ingestion token>` without a trailing newline. Never commit the token.
+The smoke profile uses staging service URLs and blocks external Chromium
+hostnames, including Datadog RUM. The main process sends events to staging
+PostHog through the Node SDK.
+
+```bash
+pnpm run build:unpack
+export DESKTOP_EXECUTABLE="$PWD/dist/linux-unpacked/comfyui-desktop-2"
+export COMFYUI_SMOKE_DIR=/absolute/path/to/disposable/ComfyUI
+xvfb-run -a pnpm run test:telemetry:live
+```
+
+Adjust the executable path for your architecture. Use a separate ComfyUI Git
+checkout with its dependencies and frontend installed in `.venv`. The test
+launches it on CPU and runs EmptyImage → PreviewImage without model weights.
+It can write to that checkout. To run only setup and navigation, pass
+`--grep-invert "local CPU"` to the test command.
+
+The suite checks first use and installer cancellation, sidebar and Settings
+navigation, and local startup through a completed prompt and shutdown. Each
+test looks up its own anonymous ID in staging, waits for two matching reads,
+and prints the event names and UUIDs. Allow several minutes for ingestion.
+When adding a critical event, exercise its control and add the exact wire name,
+expected count and distinguishing properties in [the live tests](e2e/telemetry.live.ts).
+
+The [nightly workflow](.github/workflows/telemetry-nightly.yml) packages `main`
+at 09:47 UTC and retries each failed journey once. A failed scheduled run alerts
+`#epd-desktop`. A manual run on `main` uses the same tests without posting to Slack.
+Pull requests that change the telemetry harness or workflows check packaging,
+CPU startup, test discovery and rejection of missing credentials without querying
+PostHog.
+
+The [release workflow](.github/workflows/build-release.yml) runs the same tests
+on the verified ToDesktop Linux x64 AppImage for `vX.Y.Z-rc.N` tags. For prepared RCs,
+telemetry failures are advisory. Legacy RCs still require these tests to pass.
+
+Before enabling these checks, set the Actions variable `POSTHOG_STAGING_PROJECT_ID`
+and secret `POSTHOG_PERSONAL_API_KEY` using a dedicated account restricted to
+the staging project. The existing `SLACK_BOT_TOKEN` is used only in the alert job.
+Missing staging configuration fails the live test.
 
 ### Run tests
 
@@ -175,12 +252,53 @@ The videos land in `test-results/videos/` at 1280x800. Playwright writes one `.w
 
 Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 
-**Cut a release branch**
+**Prepare a new release**
+
+[Desktop 1.4.0 flow](docs/desktop-direct.png)
+
+1. From `main`, run [Prepare Desktop release](../../actions/workflows/prepare-release.yml) and choose `patch`, `minor` or `major`. The workflow bumps the higher of main and GitHub Latest and skips occupied branches, tags and Shell UI reservations. From `1.3.3`, a patch tries `1.3.4`, then `1.3.5` and so on. A minor starts at `1.4.0` and a major at `2.0.0`. The examples below use a minor bump.
+2. Compatibility checks and package verification run automatically. Desktop creates `release/1.4.0` with the exact Shell UI version, lockfile integrity and original run ID in `.github/desktop-releases/1.4.0.json`. The bot opens the RC version PR and merges it after CI. No reviewer app or engineering approval PR is required.
+3. After GitHub publishes the packaged RC, the bot opens a Stable version PR against `release/1.4.0`. QA tests the linked `1.4.0-rc.1` and can share feedback in Slack or review the PR on GitHub. Formal QA approval is optional.
+4. Check the release notes and wait for green CI. Check the older-branch exception below before merging. Anyone GitHub allows to squash-merge the generated Stable PR can start promotion. GitHub branch rules determine which reviews are required. On an unprotected release branch, promotion can proceed without a review.
+
+**[Shell UI on main](docs/shell-sync.png)**
+
+After requesting the first RC or a hotfix RC, Desktop queues [Update shell-ui dependency](../../actions/workflows/update-shell-ui.yml) with the exact release pin. The bot opens a separate PR against `main` and requests auto-merge after checks. Release preparation does not wait for this PR. The updater skips equal or older versions and leaves open dependency and preparation PRs alone.
+
+At 08:23 UTC daily, the updater retries with the highest stable Shell UI pin across `release/X.Y.Z` branches. This also covers older branches whose hotfix workflow only requests an RC. To run the same check now, dispatch the updater from `main` with the version blank. Enter an exact published version to override the lookup.
+
+**Older release branches** may still call `verify_admin` in their own `.github/scripts/stable.py`. On those branches a repository admin must squash-merge the Stable PR, including after a Shell UI hotfix. If someone else already merged it, rerunning cannot change the recorded merger. Inspect the branch and tags, prepare a fresh tagged RC and have an admin merge its new Stable PR. Do not create the tag by hand.
+
+Before tagging, the workflow verifies the merged bot PR, tagged RC parent, version-only change, tested commit and release branch tip. Stable builds and runs the smoke and real-ComfyUI tests. The workflow checks the merge again before publishing GitHub Latest. No QA list or separate promotion dispatch is needed.
+
+ToDesktop distribution stays separate. Leave `DESKTOP_AUTO_PUBLISH` unset for manual distribution. Set it to `true` only with [ToDesktop CLI release authorization](https://www.todesktop.com/electron/docs/libraries/cli). The workflow verifies the exact build ID, merged Stable PR and GitHub Latest before distribution.
+
+**Recovery**
+
+Check the preparation run, current release branch, tags, package and open PRs before retrying. To recover the same release, rerun the original failed job with unchanged inputs. A fresh preparation skips occupied release branches and selects the next available version. Keep the callback verifier that reads the version from the job name until all pending bump requests finish. The callback can reuse an identical branch tip and will never replace a different one. Later merges on main stay out of the release. If the selected commit is no longer on main, investigate before retrying. On prepared RCs, failures in Windows Real ComfyUI (editor or lifecycle), Linux AppImage smoke or staging telemetry leave the workflow red but allow RC publication and the automatic Stable PR. This includes setup failures in either test job. Linux telemetry only runs after the smoke test passes. Review the linked results in the Stable PR comments before merging. A failed build, cancellation or an explicitly skipped Windows suite prevents the automatic proposal. Stable publication still requires passing tests. Only the first attempt of a fresh dispatch can propose Stable. For prepared RC tags, leave `pr_number` blank to find the unique PR merged into the release branch at the tagged commit. If lookup fails or finds multiple matches, supply the original PR number. The workflow validates the override against the same branch and commit. If the Stable branch was pushed but opening its PR failed, a fresh build dispatch on the same RC tag can recover it after all gates pass. It reuses only the exact version change and stops on closed or unexpected PRs. Investigate any failed gate or emergency skip before manual recovery.
+
+**Shell UI hotfix during RC testing**
+
+The bot merges its verified shell-ui patch PR into the active release branch after CI. For example, updating shell-ui from `0.2.0` to `0.2.1` on `release/1.4.0` at `1.4.0-rc.1` requests a `1.4.0-rc.2` version PR. The bot merges that version PR only if the generated public notes and commit remain unchanged. Close the superseded Stable PR. QA tests the new RC. Follow step 4 and the older-branch exception for the new Stable PR.
+
+If a pin branch already exists, check its PR. If the PR was closed without merging, confirm no one needs the branch before deleting it and retrying. The bot never overwrites an existing branch.
+
+For a legacy queued main pin, review any intervening commits. Add `reviewed_base` with the full reviewed main SHA to the release JSON in the pin PR, get the updated PR approved and queue it manually. The queue checks the actual parent of the pin.
+
+Automated RCs publish the verified notes saved in the squash commit. Older release branches without snapshot support require a manual RC merge and a check of the PR notes through publication.
+
+The bot waits up to 40 minutes for checks and reviews. Rerun the failed merge job if only the wait expired. If the branch advanced or the version PR already exists, inspect the current pin, tags and open PRs before using Manual version bumps. Leave both SHA inputs empty for manual bumps.
+
+Replaying a merged RC version PR skips dispatch if the RC tag already exists. Check the original build first. If dispatch failed after tagging, run `build-release.yml` on the exact RC tag. Older tags that predate automatic lookup still require the version PR number.
+
+**Legacy branch-first releases**
 
 1. Run [Cut Desktop release branch](../../actions/workflows/cut-release-branch.yml) from `main`. Enter the target version, for example `1.3.0`. The workflow creates `release/1.3.0` at the commit selected when the run started. It cannot overwrite an existing branch.
 2. Follow [Desktop release branch shell-ui](../../actions/workflows/desktop-shell-cut.yml). Review and merge the renderer approval PR, then merge the generated shell-ui dependency PR on the Desktop release branch.
 
-**Build a release**
+**Manual version bumps**
+
+Use manual Stable bumps only for legacy releases. Directly prepared releases require the generated Stable PR.
 
 Version Bump reads `package.json` on the target branch. Cutting a branch copies the version from `main`. Releasing from that branch leaves `main` unchanged.
 
@@ -220,6 +338,20 @@ pnpm exec electron .
 
 The Platform API must accept the preview's OAuth issuer and serve that workspace through `/builder` and `/deploy`. The staging gateway pairs with the staging Platform website for drafts and Builds links. If the pinned preview serves both API routes and the Platform website, set `COMFY_PLATFORM_WEB_BASE_URL` to that same preview origin at build time. Desktop rejects missing API configuration or a mismatched website.
 
+To use a persistent staging workspace, set `COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN=https://stagingcloud.comfy.org` instead. Keep the staging Platform API above. The preview uses its own profile. Link the local Shell UI checkout before building to try unpublished panel changes. Cloud PR previews leave local build sharing off.
+
+To test local build sharing, set `PRIVATE_BLOB_BUCKET` to the bucket name from the staging Comfy Builder deployment. Build Desktop with the staging Cloud sign-in and staging Platform API.
+
+```sh
+COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN=https://stagingcloud.comfy.org \
+COMFY_DESKTOP_STAGING_PREVIEW_PLATFORM_API_ORIGIN=https://stagingplatformapi.comfy.org \
+COMFY_DESKTOP_STAGING_SHARE_BUCKET="${PRIVATE_BLOB_BUCKET:?Set the staging Builder bucket}" \
+pnpm exec electron-vite build --mode staging-preview
+pnpm exec electron .
+```
+
+Omitting `COMFY_DESKTOP_STAGING_SHARE_BUCKET` leaves sharing off. Panels that only request a draft still stop there. In a panel with publishing support, choose Windows to publish an installable release. Choosing Cloud also creates a deployment on the selected GPU after the requested targets build successfully. Check Builds before retrying an interrupted job.
+
 ## Data &amp; Troubleshooting
 
 <details>
@@ -238,6 +370,8 @@ On Linux the app follows the [XDG Base Directory Specification](https://specific
 
 <details>
 <summary><b>Reset / clean install</b></summary>
+
+To reset only hosted Home, quit Desktop and launch it once with `--reset-hosted-workspace-cache`. Desktop removes the hosted service worker, Cache Storage, and HTTP cache before opening a window. The next online visit can install a fresh worker.
 
 If a manual update leaves the app broken (no styling, dead dropdowns — usually a stale Chromium profile), the [`scripts/reset-*`](scripts/) helpers clear the regular Desktop profile. They **prompt before deleting** and **do not touch** your `~/ComfyUI-Installs`.
 

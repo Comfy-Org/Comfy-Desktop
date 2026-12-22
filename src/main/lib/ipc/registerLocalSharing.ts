@@ -1,0 +1,271 @@
+import { randomUUID } from 'node:crypto'
+import { ipcMain } from 'electron'
+import type { IpcMainInvokeEvent, WebContents } from 'electron'
+import type {
+  LocalPublicationOptions,
+  LocalShareJob,
+  LocalShareRequest,
+  LocalShareStartResult
+} from '@comfyorg/desktop-host-contract/src/types/localSharing'
+import { isPanelSender } from '../../host/registry'
+import { getBuilderClient, getCloudSession } from '../../devplatform/session'
+import { localModelName } from '../../devplatform/buildContents'
+import { modelPickerOptions } from '../../devplatform/deployModels'
+import {
+  publicationApi,
+  publicationOptions,
+  validPublication
+} from '../../devplatform/sharePublication'
+import { localShareJob } from '../../devplatform/shareJob'
+import type { ShareScan } from '../../devplatform/shareJob'
+import { cloudAuthEvents } from '../cloudAuthEvents'
+import { captureState } from '../snapshots/store'
+import { buildUploadEnvelope } from './shared'
+import type { InstallationRecord } from '../../installations'
+
+type Reviewed = {
+  id: string
+  installation: InstallationRecord
+  scan: ShareScan
+  current: () => Promise<void>
+}
+
+type SharingJob = {
+  state: LocalShareJob
+  control?: { sender: WebContents; task: ReturnType<typeof localShareJob> }
+}
+
+function validNames(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.every((name) => typeof name === 'string') &&
+    new Set(value).size === value.length
+  )
+}
+
+export function registerLocalSharing() {
+  const session = getCloudSession()
+  const panels = new Map<WebContents, ReturnType<typeof createPanel>>()
+  const jobs = new Map<string, SharingJob>()
+  let generation = session.currentAuthGeneration()
+  let workspace = session.status().workspaceId
+
+  function syncSession() {
+    const status = session.status()
+    const { signedIn, workspaceId } = status
+    const current = session.currentAuthGeneration()
+    if (!signedIn || current !== generation || workspaceId !== workspace) {
+      for (const panel of panels.values()) panel.close()
+      jobs.clear()
+      generation = current
+      workspace = workspaceId
+    }
+    return status
+  }
+  cloudAuthEvents.on('changed', syncSession)
+
+  function notify(job: SharingJob) {
+    if (job.control) panels.get(job.control.sender)?.notify()
+    else {
+      for (const panel of panels.values()) panel.notify()
+    }
+  }
+
+  function createPanel(event: IpcMainInvokeEvent, workspaceId: string) {
+    const { sender, senderFrame } = event
+    let closed = false
+    let reviewed: Reviewed | undefined
+    let publication: LocalPublicationOptions | undefined
+    function active() {
+      const status = session.status()
+      return (
+        !closed &&
+        !sender.isDestroyed() &&
+        sender.mainFrame === senderFrame &&
+        isPanelSender(sender) &&
+        session.currentAuthGeneration() === generation &&
+        status.signedIn &&
+        status.workspaceId === workspaceId
+      )
+    }
+    function close() {
+      closed = true
+      reviewed = undefined
+      for (const [id, job] of jobs) {
+        if (job.control?.sender !== sender) continue
+        job.control.task.cancel()
+        jobs.delete(id)
+      }
+      panels.delete(sender)
+      sender.removeListener('destroyed', close)
+      sender.removeListener('did-start-loading', close)
+    }
+    sender.once('destroyed', close)
+    sender.once('did-start-loading', close)
+    function visible({ control }: SharingJob) {
+      return !control || control.sender === sender
+    }
+    function job(id: unknown) {
+      const found = typeof id === 'string' ? jobs.get(id)?.control : undefined
+      if (found?.sender !== sender) throw new Error('Unknown sharing job.')
+      return found.task
+    }
+    return {
+      active,
+      close,
+      job,
+      notify() {
+        if (active()) sender.send('comfybuilder:shareChanged')
+      },
+      remember(installation: InstallationRecord, scan: ShareScan, current: () => Promise<void>) {
+        reviewed = { id: randomUUID(), installation, scan, current }
+        return reviewed.id
+      },
+      async options() {
+        try {
+          const signal = AbortSignal.timeout(15000)
+          const lookup = await getBuilderClient().modelLookups(signal)
+          if (!active()) return null
+          const api = publicationApi(lookup.currentToken, signal)
+          publication = await api
+            .catalog()
+            .then(publicationOptions)
+            .catch(() => ({ gpus: [] }))
+          return active()
+            ? { searchAvailable: lookup.searchAvailable?.() === true, publication }
+            : null
+        } catch {
+          return null
+        }
+      },
+      list: () =>
+        Array.from(jobs.values())
+          .filter(visible)
+          .map(({ state }) => state),
+      cancel(id: string) {
+        const entry = jobs.get(id)
+        if (!entry) throw new Error('Unknown sharing job.')
+        if (entry.control) job(id).cancel()
+        else if (entry.state.phase !== 'failed')
+          throw new Error('The draft can no longer be canceled.')
+        jobs.delete(id)
+        if (!entry.control) notify(entry)
+      },
+      start(request: LocalShareRequest): LocalShareStartResult {
+        const selection = reviewed
+        if (
+          !selection ||
+          !request ||
+          selection.id !== request.reviewId ||
+          request.installationId !== selection.installation.id ||
+          typeof request.name !== 'string' ||
+          !request.name.trim() ||
+          request.name.trim().length > 200 ||
+          (request.publication !== undefined &&
+            !validPublication(request.publication, publication)) ||
+          !validNames(request.removedNodes) ||
+          !validNames(request.removedModels)
+        )
+          throw new Error('Review the local build again.')
+        const { installation, scan } = selection
+        const removed = new Set(request.removedModels)
+        const unsupported = modelPickerOptions(scan.inventory.models).find(
+          (model) => model.unsupported && !removed.has(localModelName(model))
+        )
+        if (unsupported) return { error: 'unsupported-model', name: localModelName(unsupported) }
+        for (const [key, entry] of jobs) {
+          const { state } = entry
+          const finished = state.phase === 'done' || state.phase === 'failed'
+          if (finished && !visible(entry)) continue
+          if (finished && (jobs.size >= 12 || state.installationId === request.installationId)) {
+            jobs.delete(key)
+            notify(entry)
+          } else if (!finished && state.installationId === request.installationId)
+            throw new Error('Already sharing this build.')
+        }
+        if (jobs.size >= 12) return { error: 'queue-full' }
+        reviewed = undefined
+        const current = async () => {
+          await selection.current()
+          if (!active()) throw new Error('The workspace changed.')
+        }
+        const auth = session.currentAuthGeneration()
+        const sessionCurrent = () =>
+          session.currentAuthGeneration() === auth &&
+          session.status().signedIn &&
+          session.status().workspaceId === workspaceId
+        const task = localShareJob(
+          request,
+          scan,
+          workspaceId,
+          current,
+          (state) => {
+            const entry = jobs.get(state.id)
+            if (!entry) return
+            entry.state = state
+            if (state.steps.some((step) => step.id === 'build' && step.state === 'running'))
+              delete entry.control
+            notify(entry)
+          },
+          sessionCurrent
+        )
+        jobs.set(task.state().id, { state: task.state(), control: { sender, task } })
+        void task.run(getBuilderClient(), async () => {
+          const snapshot = await captureState(installation.installPath, installation, {
+            coreDir: scan.coreDir,
+            customNodeRoot: scan.customNodeRoot
+          })
+          return buildUploadEnvelope(
+            installation.name,
+            [
+              {
+                filename: 'snapshot.json',
+                snapshot: {
+                  ...snapshot,
+                  version: 2,
+                  createdAt: new Date().toISOString(),
+                  trigger: 'manual',
+                  label: null
+                }
+              }
+            ],
+            scan.inventory
+          )
+        })
+        return task.state()
+      }
+    }
+  }
+  function panel(event: IpcMainInvokeEvent) {
+    const { sender, senderFrame } = event
+    const { signedIn, workspaceId } = syncSession()
+    if (
+      !senderFrame ||
+      sender.mainFrame !== senderFrame ||
+      !isPanelSender(sender) ||
+      !signedIn ||
+      !workspaceId
+    )
+      throw new Error('Invalid sharing request.')
+    const existing = panels.get(sender)
+    if (existing?.active()) return existing
+    existing?.close()
+    const created = createPanel(event, workspaceId)
+    panels.set(sender, created)
+    return created
+  }
+
+  ipcMain.handle('comfybuilder:shareOptions', (event) => panel(event).options())
+  ipcMain.handle('comfybuilder:shareStart', (event, request: LocalShareRequest) =>
+    panel(event).start(request)
+  )
+  ipcMain.handle('comfybuilder:shareList', (event) => panel(event).list())
+  ipcMain.handle('comfybuilder:shareCancel', (event, id: string) => panel(event).cancel(id))
+  ipcMain.handle('comfybuilder:shareSkipSearch', (event, id: unknown) =>
+    panel(event).job(id).skipSearch()
+  )
+  ipcMain.handle('comfybuilder:shareApprove', (event, id: unknown, names: unknown) =>
+    panel(event).job(id).approve(names)
+  )
+  return panel
+}

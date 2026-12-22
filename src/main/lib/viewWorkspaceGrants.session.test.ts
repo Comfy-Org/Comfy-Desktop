@@ -30,7 +30,7 @@ vi.mock('./workspaceMintSwitchFlag', () => ({
 
 import { CLOUD_CONFIG } from '../cloud/config'
 import { openAuthorizePage, refresh, signIn } from '../cloud/oauth'
-import { CloudSession } from '../cloud/session'
+import { _resetForTest as resetSessionForTest, CloudSession } from '../cloud/session'
 import { _resetForTest, clearTokens, saveGrant } from '../cloud/tokenStore'
 import type { AuthTokens } from '../cloud/types'
 import { ViewWorkspaceGrants } from './viewWorkspaceGrants'
@@ -91,6 +91,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  resetSessionForTest()
   vi.useRealTimers()
   clearTokens()
   _resetForTest()

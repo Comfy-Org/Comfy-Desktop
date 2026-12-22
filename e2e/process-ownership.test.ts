@@ -13,7 +13,7 @@ import { reserveFreePort, writeFakeComfyInstall } from './support/fakeComfyInsta
 
 const INSTALL_ID = 'inst-process-ownership'
 const INSTALL_NAME = 'Process Ownership Install'
-const PRIOR_EVENT = 'telemetry:comfy.desktop.comfyui.prior_process_found'
+const PRIOR_EVENT = 'telemetry:comfy.platform.comfyui.prior_process_found'
 
 let profileDir = ''
 let installPath = ''

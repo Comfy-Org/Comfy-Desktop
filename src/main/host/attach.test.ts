@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as IpcModule from '../lib/ipc'
 import type * as ProcessErrorHandlersModule from '../lib/processErrorHandlers'
 import type * as SettingsModule from '../settings'
+import type * as RegistryModule from './registry'
 
 const mocks = vi.hoisted(() => ({
   forwardDatadogError: vi.fn((_payload: { source: string; level?: string }) => {}),
   stopRunning: vi.fn(async (_id?: string) => {}),
-  keepComfyRunning: undefined as boolean | undefined
+  keepComfyRunning: undefined as boolean | undefined,
+  openOrFocusHome: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -36,6 +38,10 @@ vi.mock('../settings', async (importOriginal) => {
       key === 'keepComfyRunningWhenWindowCloses' ? mocks.keepComfyRunning : actual.get(key)
   }
 })
+vi.mock('./registry', async (importOriginal) => ({
+  ...(await importOriginal<typeof RegistryModule>()),
+  openOrFocusHomeHostWindow: (page?: string) => mocks.openOrFocusHome(page)
+}))
 vi.mock('../lib/firebaseAuthIdentity', () => ({
   activateFirebaseAuthReporter: () => {},
   deactivateFirebaseAuthReporter: () => {}
@@ -282,35 +288,35 @@ describe('closing the window of a build while its ComfyUI starts again', () => {
   })
 })
 
-describe('a build page waiting on the user', () => {
-  function openWindowWithIpc(): {
-    entry: ComfyWindowEntry
-    sendFromPage: (channel: string, ...args: unknown[]) => void
-    emitContents: (event: string, ...args: unknown[]) => void
-    flashFrame: ReturnType<typeof vi.fn>
-  } {
-    const entry = openWindow()
-    const mainFrame = { processId: 3, routingId: 1, url: 'http://127.0.0.1:8188/' }
-    const contentsListeners: Array<[string, (...args: unknown[]) => void]> = []
-    const contents = entry.comfyView.webContents as unknown as Record<string, unknown>
-    contents.mainFrame = mainFrame
-    contents.on = (event: string, listener: (...args: unknown[]) => void) => {
-      contentsListeners.push([event, listener])
-    }
-    const emitContents = (event: string, ...args: unknown[]): void => {
-      for (const [name, listener] of contentsListeners) if (name === event) listener(...args)
-    }
-    const flashFrame = vi.fn()
-    Object.assign(entry.window, { flashFrame, on: () => {}, removeListener: () => {} })
-    return {
-      entry,
-      flashFrame,
-      emitContents,
-      sendFromPage: (channel, ...args) =>
-        emitContents('ipc-message', { sender: contents, senderFrame: mainFrame }, channel, ...args)
-    }
+function openWindowWithIpc(): {
+  entry: ComfyWindowEntry
+  sendFromPage: (channel: string, ...args: unknown[]) => void
+  emitContents: (event: string, ...args: unknown[]) => void
+  flashFrame: ReturnType<typeof vi.fn>
+} {
+  const entry = openWindow()
+  const mainFrame = { processId: 3, routingId: 1, url: 'http://127.0.0.1:8188/' }
+  const contentsListeners: Array<[string, (...args: unknown[]) => void]> = []
+  const contents = entry.comfyView.webContents as unknown as Record<string, unknown>
+  contents.mainFrame = mainFrame
+  contents.on = (event: string, listener: (...args: unknown[]) => void) => {
+    contentsListeners.push([event, listener])
   }
+  const emitContents = (event: string, ...args: unknown[]): void => {
+    for (const [name, listener] of contentsListeners) if (name === event) listener(...args)
+  }
+  const flashFrame = vi.fn()
+  Object.assign(entry.window, { flashFrame, on: () => {}, removeListener: () => {} })
+  return {
+    entry,
+    flashFrame,
+    emitContents,
+    sendFromPage: (channel, ...args) =>
+      emitContents('ipc-message', { sender: contents, senderFrame: mainFrame }, channel, ...args)
+  }
+}
 
+describe('a build page waiting on the user', () => {
   it('flashes the unfocused window when the page reports it needs the user, and stops on detach', () => {
     const { entry, sendFromPage, flashFrame } = openWindowWithIpc()
     showBuild(entry, true)
@@ -360,6 +366,40 @@ describe('a build page waiting on the user', () => {
   })
 })
 
+describe('a build page asking for Home', () => {
+  function openBuildPage(firstUseMode: ComfyWindowEntry['firstUseMode']): {
+    sendFromPage: (channel: string) => void
+  } {
+    mocks.openOrFocusHome.mockClear()
+    const { entry, sendFromPage } = openWindowWithIpc()
+    entry.firstUseMode = firstUseMode
+    showBuild(entry, true)
+    return { sendFromPage }
+  }
+
+  it.each(['none', 'loading-lockdown'] as const)(
+    'opens or focuses the Home window, as the title bar Home button does, in first-use mode %s',
+    (mode) => {
+      const { sendFromPage } = openBuildPage(mode)
+
+      sendFromPage('desktop2-show-home')
+
+      expect(mocks.openOrFocusHome.mock.calls).toEqual([['home']])
+    }
+  )
+
+  it.each(['consent-lockdown', 'post-consent'] as const)(
+    'does nothing during first-use %s, while the title bar hides Home',
+    (mode) => {
+      const { sendFromPage } = openBuildPage(mode)
+
+      sendFromPage('desktop2-show-home')
+
+      expect(mocks.openOrFocusHome).not.toHaveBeenCalled()
+    }
+  )
+})
+
 describe('a window opened while its build is still starting', () => {
   it('loads no page, even on a refresh, until the build runs and gives it an address', () => {
     const entry = openWindow()
@@ -380,7 +420,7 @@ describe('a window opened while its build is still starting', () => {
 })
 
 describe('a build window whose page keeps crashing', () => {
-  function openCrashingWindow(): {
+  function openCrashingWindow(reason = 'launch-failed'): {
     entry: ComfyWindowEntry
     crash: () => void
     loadURL: ReturnType<typeof vi.fn>
@@ -398,7 +438,7 @@ describe('a build window whose page keeps crashing', () => {
     })
     const crash = (): void => {
       for (const [name, listener] of listeners) {
-        if (name === 'render-process-gone') listener({}, { reason: 'launch-failed', exitCode: 18 })
+        if (name === 'render-process-gone') listener({}, { reason, exitCode: 18 })
       }
     }
     return { entry, crash, loadURL }
@@ -406,7 +446,18 @@ describe('a build window whose page keeps crashing', () => {
 
   const sources = (): string[] => mocks.forwardDatadogError.mock.calls.map(([p]) => p.source)
 
-  it('reports each crash and reloads the page right away the first time', () => {
+  it('recovers a native crash without forwarding a second Datadog error', () => {
+    const { entry, crash, loadURL } = openCrashingWindow('crashed')
+    showBuild(entry, false)
+    loadURL.mockClear()
+
+    crash()
+
+    expect(sources()).toEqual([])
+    expect(loadURL).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a launch failure and reloads the page right away the first time', () => {
     const { entry, crash, loadURL } = openCrashingWindow()
     showBuild(entry, false)
     loadURL.mockClear()

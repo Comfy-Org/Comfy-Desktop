@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { renderAuthorizationPages } from '../authorizationPages.mts'
 import { desktopFont } from '../desktop-font.mjs'
 import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
@@ -16,13 +17,30 @@ const localesRoot = path.dirname(
 
 export const PREVIEW_PAGE = '/preview.html'
 
+const authorizationPreview = {
+  name: 'authorization-preview',
+  configureServer(server) {
+    server.middlewares.use('/authorization-complete', async (request, response, next) => {
+      try {
+        const { searchParams } = new URL(request.url, 'http://localhost')
+        const pages = await renderAuthorizationPages()
+        const locale = searchParams.get('locale') ?? 'en'
+        response.setHeader('Content-Type', 'text/html; charset=utf-8')
+        response.end(Object.hasOwn(pages, locale) ? pages[locale] : pages.en)
+      } catch (error) {
+        next(error)
+      }
+    })
+  }
+}
+
 export async function startPreviewServer({ port = 0, open = false, watch = false } = {}) {
   const server = await createServer({
     configFile: false,
     root: rendererRoot,
     logLevel: 'warn',
     clearScreen: false,
-    plugins: [vue(), tailwindcss(), desktopFont()],
+    plugins: [vue(), tailwindcss(), desktopFont(), authorizationPreview],
     optimizeDeps: { include: ['@typeform/embed', 'semver'] },
     resolve: {
       alias: {

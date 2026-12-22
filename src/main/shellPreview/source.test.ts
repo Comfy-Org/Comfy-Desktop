@@ -57,7 +57,6 @@ function failWrite(): never {
 beforeEach(() => {
   vi.resetModules()
   vi.clearAllMocks()
-  vi.stubGlobal('__DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY__', 'fixture-key')
   vi.stubGlobal('fetch', fixtures.fetch)
   fixtures.fetch.mockReset()
   fixtures.state.subject = 'staff'
@@ -67,6 +66,32 @@ beforeEach(() => {
 })
 
 describe('installed shell UI source selection', () => {
+  it('offers the bundled source to staff without downloading until opt-in', async () => {
+    const { shellPreviewStatus } = await module()
+    expect(await shellPreviewStatus()).toEqual({ source: 'bundled' })
+    expect(fixtures.fetch).not.toHaveBeenCalled()
+  })
+
+  it('does not reuse consent from the signed preview feed', async () => {
+    fixtures.getSetting.mockImplementation((key) =>
+      key === 'desktopShellUiPreviewOwner' ? 'staff' : undefined
+    )
+    onTestFinished(() => {
+      fixtures.getSetting.mockReset()
+    })
+    const { initializeShellPreview } = await module()
+    initializeShellPreview()
+    expect(fixtures.grant).not.toHaveBeenCalled()
+  })
+
+  it('hides source selection in unpackaged builds', async () => {
+    fixtures.state.packaged = false
+    const { shellPreviewStatus, selectShellPreview } = await module()
+    expect(await shellPreviewStatus()).toBeNull()
+    expect(await selectShellPreview('main')).toBe('unavailable')
+    expect(fixtures.fetch).not.toHaveBeenCalled()
+  })
+
   it.each(['guest', null])('blocks changing source for account %s', async (account) => {
     fixtures.state.subject = account
     const { selectShellPreview, shellPreviewStatus } = await module()
@@ -76,10 +101,10 @@ describe('installed shell UI source selection', () => {
   })
 
   it('downloads the exact version via the Platform API and switches back to bundled', async () => {
-    const asset = 'https://release-assets.githubusercontent.com/preview.bundle'
+    const asset = 'https://release-assets.githubusercontent.com/preview.tar.gz'
     fixtures.fetch
       .mockResolvedValueOnce(Response.redirect(asset))
-      .mockResolvedValueOnce(new Response('signed-bundle'))
+      .mockResolvedValueOnce(new Response('preview-archive'))
     const { selectShellPreview, shellPreviewStatus } = await module()
 
     expect(await selectShellPreview('main')).toBe('ready')
@@ -91,10 +116,10 @@ describe('installed shell UI source selection', () => {
     expect(fixtures.fetch.mock.calls[1]?.[0].toString()).toBe(asset)
     expect(fixtures.fetch.mock.calls[1]?.[1]?.headers).toBeUndefined()
     expect(fixtures.unpack).toHaveBeenCalledWith(
-      Buffer.from('signed-bundle'),
-      'fixture-key',
+      Buffer.from('preview-archive'),
       '1.2.6',
-      '/fixture/cache/shell-ui-preview'
+      '/fixture/cache/shell-ui-preview',
+      expect.any(AbortSignal)
     )
     expect(await selectShellPreview('bundled')).toBe('ready')
     expect(await shellPreviewStatus()).toEqual({ source: 'bundled' })
@@ -102,7 +127,7 @@ describe('installed shell UI source selection', () => {
   })
 
   it('keeps the preview across workspace changes but drops it on a new grant', async () => {
-    fixtures.fetch.mockResolvedValueOnce(new Response('signed-bundle'))
+    fixtures.fetch.mockResolvedValueOnce(new Response('preview-archive'))
     const { initializeShellPreview, selectShellPreview, shellPreviewStatus } = await module()
     initializeShellPreview()
     expect(await selectShellPreview('main')).toBe('ready')
@@ -151,7 +176,10 @@ describe('installed shell UI source selection', () => {
       return new Response('old-bundle')
     })
     expect(await selectShellPreview('main')).toBe('unavailable')
-    expect(fixtures.setSetting).toHaveBeenCalledWith('desktopShellUiPreviewOwner', undefined)
+    expect(fixtures.setSetting).toHaveBeenCalledWith(
+      'desktopShellUiUnsignedPreviewOwner',
+      undefined
+    )
     expect(fixtures.refreshViews).not.toHaveBeenCalled()
   })
 
@@ -162,7 +190,7 @@ describe('installed shell UI source selection', () => {
     fixtures.fetch.mockImplementationOnce(async () => {
       fixtures.state.generation += 1
       cloudAuthEvents.emit('changed')
-      return new Response('signed-bundle')
+      return new Response('preview-archive')
     })
     expect(await selectShellPreview('main')).toBe('ready')
   })
@@ -188,12 +216,15 @@ describe('installed shell UI source selection', () => {
       cloudAuthEvents.once('changed', signedOut)
       cloudAuthEvents.emit('changed')
       expect(signedOut).toHaveBeenCalledOnce()
-      expect(fixtures.setSetting).toHaveBeenCalledWith('desktopShellUiPreviewOwner', undefined)
+      expect(fixtures.setSetting).toHaveBeenCalledWith(
+        'desktopShellUiUnsignedPreviewOwner',
+        undefined
+      )
     }
   )
 
   it('switches to main and back to bundled even when both preference writes fail', async () => {
-    fixtures.fetch.mockResolvedValueOnce(new Response('signed-bundle'))
+    fixtures.fetch.mockResolvedValueOnce(new Response('preview-archive'))
     const { selectShellPreview, shellPreviewStatus } = await module()
     fixtures.setSetting.mockImplementationOnce(failWrite).mockImplementationOnce(failWrite)
     expect(await selectShellPreview('main')).toBe('ready')
@@ -209,7 +240,7 @@ describe('installed shell UI source selection', () => {
   })
 
   it('returns to bundled when the employee signs out', async () => {
-    fixtures.fetch.mockResolvedValueOnce(new Response('signed-bundle'))
+    fixtures.fetch.mockResolvedValueOnce(new Response('preview-archive'))
     const { initializeShellPreview, selectShellPreview, shellPreviewStatus } = await module()
     initializeShellPreview()
     expect(await selectShellPreview('main')).toBe('ready')

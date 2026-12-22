@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { net, session } from 'electron'
 import type { Event, Session, WebContents, WebContentsView } from 'electron'
 import path from 'path'
@@ -51,8 +52,8 @@ export const APP_OUTPUT_ACTION_CHANNEL = 'apps-outputs:action'
 export const APP_RUNS_CHANNEL = 'apps:runs-changed'
 export const TITLE_BAR_APPS_CHANNEL = 'comfy-titlebar:apps-running-changed'
 export const MAX_BACKGROUND_RUNS = 3
-export const APP_OPENED_EVENT = 'comfy.desktop.apps.app_opened'
-export const APP_PAGE_FAILED_EVENT = 'comfy.desktop.apps.app_page_failed'
+export const APP_OPENED_EVENT = EVENTS.APPS.APP_OPENED
+export const APP_PAGE_FAILED_EVENT = EVENTS.APPS.APP_PAGE_FAILED
 
 const NAVIGATION_ABORTED = -3
 const FIRST_HTTP_ERROR_STATUS = 400

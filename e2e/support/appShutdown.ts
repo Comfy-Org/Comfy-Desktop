@@ -7,6 +7,7 @@ const EXIT_POLL_MS = 100
 export const EXIT_SETTLE_MS = 2_000
 export const MIN_PROCESS_QUERY_MS = 500
 export const LATE_RECOVERY_MS = 2_000
+const WINDOWS_POWERSHELL_QUERY_MS = 5_000
 
 export interface ShutdownTarget {
   launcher: ChildProcess | undefined
@@ -41,6 +42,19 @@ export class ProcessLookupError extends Error {}
 const isZombieState = (state: string): boolean => state.startsWith('Z')
 
 const msUntil = (stopBy: number): number => Math.max(1, stopBy - Date.now())
+
+export function startTimeQueryMs(
+  platform: NodeJS.Platform,
+  shutdownStopBy: number,
+  recoveryStopBy: number,
+  now: number
+): number {
+  const floorMs = platform === 'win32' ? WINDOWS_POWERSHELL_QUERY_MS : MIN_PROCESS_QUERY_MS
+  return Math.min(
+    Math.max(floorMs, Math.max(1, shutdownStopBy - now)),
+    Math.max(1, recoveryStopBy - now)
+  )
+}
 
 function isUnreapedZombie(pid: number, timeoutMs: number): boolean {
   const result = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], {
@@ -192,6 +206,11 @@ export function createShutdown(
       ? FORCED_EXIT_DEADLINE_MS
       : Math.min(Math.max(MIN_PROCESS_QUERY_MS, msUntil(shutdownStopBy)), msUntil(recoveryStopBy))
 
+  const readStartTimeMs = (): number =>
+    shutdownStopBy === undefined || recoveryStopBy === undefined
+      ? FORCED_EXIT_DEADLINE_MS
+      : startTimeQueryMs(process.platform, shutdownStopBy, recoveryStopBy, Date.now())
+
   const helpersListedIn = (processes: Map<number, ListedProcess>): number[] =>
     [...helpers]
       .filter(([pid, startTime]) => processes.get(pid)?.startTime === startTime)
@@ -244,7 +263,7 @@ export function createShutdown(
   const forgetAppIfItsPidWasReused = (): void => {
     if (appPid === undefined || target.appStartTime === undefined) return
     if (!isPidAliveWithin(appPid, queryTimeoutMs())) return
-    const startTime = readStartTime(appPid, queryTimeoutMs())
+    const startTime = readStartTime(appPid, readStartTimeMs())
     if (startTime === undefined) {
       if (!isPidAliveWithin(appPid, queryTimeoutMs())) return
       throw new ProcessLookupError(

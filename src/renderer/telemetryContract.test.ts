@@ -1,3 +1,8 @@
+import {
+  EVENTS,
+  isPlatformEvent,
+  shellUiEventName
+} from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { describe, expect, it } from 'vitest'
 import fs from 'fs'
 import path from 'path'
@@ -21,11 +26,13 @@ function isRendererSource(file: string): boolean {
 }
 
 function withoutStorageKeys(source: string): string {
-  const storageKeys = matches(source, /\buseLocalStorage(?:<[^>\n]*>)?\(\s*(\w+)\s*,/g)
+  const storageKeys = matches(source, /\buseLocalStorage(?:<[^(\n]*>)?\(\s*(\w+)\s*,/g)
   return source
-    .replace(/\buseLocalStorage(?:<[^>\n]*>)?\(\s*(['"`]).*?\1/g, '')
+    .replace(/\buseLocalStorage(?:<[^(\n]*>)?\(\s*(['"`]).*?\1/g, '')
     .replace(/\bconst\s+(\w+)\s*=\s*(['"`]).*?\2/g, (declaration, name) =>
-      storageKeys.includes(name) ? '' : declaration
+      storageKeys.includes(name) || name.endsWith('_KEY') || name === 'APP_PAGE_EVENT_PREFIX'
+        ? ''
+        : declaration
     )
 }
 
@@ -48,6 +55,11 @@ function matches(source: string, pattern: RegExp): string[] {
   return [...new Set([...source.matchAll(pattern)].map((match) => match[1]))].sort()
 }
 
+function rendererEventNames(source: string): Set<string> {
+  const eventLiterals = source.matchAll(/(['"`])(comfy\.(?:platform|desktop)\.[^'"`\r\n]*)\1/g)
+  return new Set(Array.from(eventLiterals, (match) => shellUiEventName(match[2])))
+}
+
 const source = rendererSource()
 const preloadApi = readRepoFile('src/preload/api.ts')
 
@@ -56,9 +68,21 @@ describe('renderer telemetry contract', () => {
     expect(rendererRoots.includes(shellUiRendererDir)).toBe(dependsOnShellUi)
   })
 
+  it('keeps malformed names visible to the registry check', () => {
+    const input = "emitTelemetryAction('comfy.desktop.sidebar.typo-name', {})"
+    expect([...rendererEventNames(input)]).toEqual(['comfy.platform.sidebar.typo-name'])
+  })
+
   it('keeps every PostHog event name the renderer sends', async () => {
-    const eventLiterals = source.matchAll(/(['"`])(comfy\.desktop\.[a-z0-9_]+(?:\.[a-z0-9_]+)*)\1/g)
-    const eventNames = [...new Set(Array.from(eventLiterals, (match) => match[2]))].sort()
+    const names = rendererEventNames(source)
+    const references = new Set(matches(source, /\bEVENTS\.([A-Z0-9_]+\.[A-Z0-9_]+)\b/g))
+    for (const [domain, actions] of Object.entries(EVENTS)) {
+      for (const [key, name] of Object.entries(actions)) {
+        if (references.has(`${domain}.${key}`)) names.add(name)
+      }
+    }
+    const eventNames = [...names].sort()
+    expect(eventNames.filter((name) => !isPlatformEvent(name))).toEqual([])
 
     await expect(`${JSON.stringify(eventNames, null, 2)}\n`).toMatchFileSnapshot(
       './telemetryEvents.snapshot.json'

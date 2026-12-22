@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import fs from 'fs'
 import path from 'path'
 import { readGitHead } from '../git'
@@ -82,12 +83,13 @@ export function formatTimestamp(date: Date): string {
 
 export async function captureState(
   installPath: string,
-  installation: InstallationRecord
+  installation: InstallationRecord,
+  reviewed?: { coreDir: string; customNodeRoot: string }
 ): Promise<Omit<Snapshot, 'createdAt' | 'trigger' | 'label' | 'version'>> {
-  const comfyuiDir = path.join(installPath, 'ComfyUI')
+  const comfyuiDir = reviewed?.coreDir ?? path.join(installPath, 'ComfyUI')
   const manifest = readManifest(installPath)
   const commit = readGitHead(comfyuiDir)
-  const customNodes = await scanCustomNodes(comfyuiDir)
+  const customNodes = await scanCustomNodes(reviewed?.customNodeRoot ?? comfyuiDir, !!reviewed)
 
   let pipPackages: Record<string, string> = {}
   const uvPath = getActiveUvPath(installation)
@@ -292,7 +294,7 @@ function emitSnapshotCreated(opts: {
   deduplicatedPrevious: boolean
 }): void {
   if (opts.trigger === 'boot') return
-  telemetry.emit('comfy.desktop.snapshot.created', {
+  telemetry.emit(EVENTS.SNAPSHOT.CREATED, {
     installation_id: opts.installation.id,
     trigger: opts.trigger,
     custom_nodes_count: opts.customNodesCount,

@@ -85,9 +85,6 @@ vi.mock('./startup-attempt-marker', () => ({
   })
 }))
 
-const runMarker = vi.hoisted(() => ({ endRunCleanly: vi.fn(), resumeRun: vi.fn() }))
-vi.mock('./runMarker', () => runMarker)
-
 let installAttempt: InstallAttemptRecord | null = null
 let installAttemptClears = true
 let installAttemptWrites = true
@@ -263,7 +260,7 @@ describe('app-update telemetry dedup (volume regression)', () => {
     for (const cb of listeners[eventName] || []) cb(payload)
   }
 
-  it('emits comfy.desktop.app_update.available at most once per version (auto-on)', async () => {
+  it('emits comfy.platform.app_update.available at most once per version (auto-on)', async () => {
     await bootUpdater()
 
     fire('update-available', { version: '9.9.9' })
@@ -271,7 +268,7 @@ describe('app-update telemetry dedup (volume regression)', () => {
     fire('update-available', { version: '9.9.9' })
 
     const availableEmits = emitTelemetryMock.mock.calls.filter(
-      (c) => c[0] === 'comfy.desktop.app_update.available'
+      (c) => c[0] === 'comfy.platform.app_update.available'
     )
     expect(availableEmits).toHaveLength(1)
     expect(availableEmits[0]?.[1]).toMatchObject({ version: '9.9.9', auto_update_setting: 'on' })
@@ -286,7 +283,7 @@ describe('app-update telemetry dedup (volume regression)', () => {
     fire('update-available', { version: '9.9.9' })
 
     const downloadStartedEmits = emitTelemetryMock.mock.calls.filter(
-      (c) => c[0] === 'comfy.desktop.app_update.download_started'
+      (c) => c[0] === 'comfy.platform.app_update.download_started'
     )
     expect(downloadStartedEmits).toHaveLength(1)
   })
@@ -299,7 +296,7 @@ describe('app-update telemetry dedup (volume regression)', () => {
     fire('update-downloaded', { version: '9.9.9' })
 
     const completeEmits = emitTelemetryMock.mock.calls.filter(
-      (c) => c[0] === 'comfy.desktop.app_update.download_complete'
+      (c) => c[0] === 'comfy.platform.app_update.download_complete'
     )
     expect(completeEmits).toHaveLength(1)
   })
@@ -322,10 +319,10 @@ describe('app-update telemetry dedup (volume regression)', () => {
     fire('update-downloaded', { version: '9.9.10' })
 
     const availableEmits = emitTelemetryMock.mock.calls.filter(
-      (c) => c[0] === 'comfy.desktop.app_update.available'
+      (c) => c[0] === 'comfy.platform.app_update.available'
     )
     const completeEmits = emitTelemetryMock.mock.calls.filter(
-      (c) => c[0] === 'comfy.desktop.app_update.download_complete'
+      (c) => c[0] === 'comfy.platform.app_update.download_complete'
     )
     expect(availableEmits).toHaveLength(2)
     expect(completeEmits).toHaveLength(2)
@@ -338,7 +335,7 @@ describe('app-update telemetry dedup (volume regression)', () => {
     await updater.runCheck('auto-check')
 
     const checkedEmits = emitTelemetryMock.mock.calls.filter(
-      (c) => c[0] === 'comfy.desktop.app_update.checked'
+      (c) => c[0] === 'comfy.platform.app_update.checked'
     )
     expect(checkedEmits).toHaveLength(0)
   })
@@ -350,7 +347,7 @@ describe('app-update telemetry dedup (volume regression)', () => {
     await updater.runCheck('manual-check')
 
     const checkedEmits = emitTelemetryMock.mock.calls.filter(
-      (c) => c[0] === 'comfy.desktop.app_update.checked'
+      (c) => c[0] === 'comfy.platform.app_update.checked'
     )
     expect(checkedEmits).toHaveLength(1)
     expect(checkedEmits[0]?.[1]).toMatchObject({ trigger: 'manual-check', result: 'available' })
@@ -598,7 +595,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     expect(updater.hasPendingStartupUpdate()).toBe(false)
     expect(await updater.applyPendingUpdateOnStartup()).toBe(false)
     expect(fakeUpdater.restartAndInstall).not.toHaveBeenCalled()
-    expect(findEmitCalls('comfy.desktop.app_update.startup_install_skipped')).toHaveLength(0)
+    expect(findEmitCalls('comfy.platform.app_update.startup_install_skipped')).toHaveLength(0)
   })
 
   it('installUpdate() (pill-confirm path) still installs when auto-install is off', async () => {
@@ -633,7 +630,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
         source: 'install_call',
         triggeredAt: expect.any(String)
       })
-      expect(findEmitCalls('comfy.desktop.app_update.install_triggered')[0]?.[1]).toMatchObject({
+      expect(findEmitCalls('comfy.platform.app_update.install_triggered')[0]?.[1]).toMatchObject({
         target_version: '1.0.1',
         update_attempt_id: installAttempt?.attemptId,
         app_location: null,
@@ -682,7 +679,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
 
       await updater.applyPendingUpdateOnStartup()
 
-      const outcomes = findEmitCalls('comfy.desktop.app_update.install_outcome')
+      const outcomes = findEmitCalls('comfy.platform.app_update.install_outcome')
       expect(outcomes).toHaveLength(1)
       expect(outcomes[0]?.[1]).toMatchObject({
         update_attempt_id: 'attempt-mac',
@@ -716,7 +713,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
 
       await updater.applyPendingUpdateOnStartup()
 
-      expect(findEmitCalls('comfy.desktop.app_update.install_outcome')[0]?.[1]).toMatchObject({
+      expect(findEmitCalls('comfy.platform.app_update.install_outcome')[0]?.[1]).toMatchObject({
         outcome: 'not_installed',
         exited_after_trigger: false,
         seconds_trigger_to_exit: null,
@@ -741,7 +738,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
 
       await updater.applyPendingUpdateOnStartup()
 
-      expect(findEmitCalls('comfy.desktop.app_update.install_outcome')[0]?.[1]).toMatchObject({
+      expect(findEmitCalls('comfy.platform.app_update.install_outcome')[0]?.[1]).toMatchObject({
         update_attempt_id: 'attempt-done',
         outcome: 'installed',
         shipit_log_found: null,
@@ -763,7 +760,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
 
       await updater.applyPendingUpdateOnStartup()
 
-      expect(findEmitCalls('comfy.desktop.app_update.install_outcome')[0]?.[1]).toMatchObject({
+      expect(findEmitCalls('comfy.platform.app_update.install_outcome')[0]?.[1]).toMatchObject({
         outcome: 'other_version',
         install_source: 'startup_install'
       })
@@ -782,13 +779,13 @@ describe('startup update install + session-end guard (issue #1065)', () => {
       await updater.applyPendingUpdateOnStartup()
       await updater.applyPendingUpdateOnStartup()
 
-      expect(findEmitCalls('comfy.desktop.app_update.install_outcome')).toHaveLength(1)
+      expect(findEmitCalls('comfy.platform.app_update.install_outcome')).toHaveLength(1)
     })
 
     it('reports nothing when no install was requested', async () => {
       const updater = await bootUpdater()
       await updater.applyPendingUpdateOnStartup()
-      expect(findEmitCalls('comfy.desktop.app_update.install_outcome')).toHaveLength(0)
+      expect(findEmitCalls('comfy.platform.app_update.install_outcome')).toHaveLength(0)
     })
 
     it('marks a record it cannot delete as reported and reports it only once', async () => {
@@ -809,14 +806,14 @@ describe('startup update install + session-end guard (issue #1065)', () => {
         attemptId: 'attempt-stuck-file',
         reportedOutcome: 'not_installed'
       })
-      expect(findEmitCalls('comfy.desktop.app_update.install_outcome')).toHaveLength(1)
+      expect(findEmitCalls('comfy.platform.app_update.install_outcome')).toHaveLength(1)
 
       vi.resetModules()
       const relaunched = await bootUpdater()
       await relaunched.applyPendingUpdateOnStartup()
       relaunched.recordProcessExit()
 
-      expect(findEmitCalls('comfy.desktop.app_update.install_outcome')).toHaveLength(1)
+      expect(findEmitCalls('comfy.platform.app_update.install_outcome')).toHaveLength(1)
       expect(installAttempt).not.toHaveProperty('exitedAt')
     })
 
@@ -834,7 +831,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
 
       await updater.applyPendingUpdateOnStartup()
 
-      expect(findEmitCalls('comfy.desktop.app_update.install_outcome')).toHaveLength(0)
+      expect(findEmitCalls('comfy.platform.app_update.install_outcome')).toHaveLength(0)
       expect(console.warn).toHaveBeenCalledWith(
         expect.stringContaining(
           '[app-update] could not clear or mark the install attempt for 1.0.1'
@@ -874,7 +871,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     for (const cb of listeners['update-downloaded'] || []) cb({ version: '1.0.1' })
     for (const cb of listeners.error || []) cb(new Error('release feed unavailable'))
 
-    const errors = findEmitCalls('comfy.desktop.app_update.error')
+    const errors = findEmitCalls('comfy.platform.app_update.error')
     expect(errors).toHaveLength(1)
     expect(errors[0]?.[1]).toMatchObject({
       component: 'desktop_application',
@@ -896,7 +893,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     updater.installUpdate()
     for (const cb of listeners.error || []) cb(new TypeError('installer apply failed'))
 
-    const errors = findEmitCalls('comfy.desktop.app_update.error')
+    const errors = findEmitCalls('comfy.platform.app_update.error')
     expect(errors).toHaveLength(1)
     expect(errors[0]?.[1]).toMatchObject({
       operation: 'apply_restart',
@@ -909,37 +906,13 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     })
   })
 
-  it('re-arms the run marker when the install fails after the run was marked clean', async () => {
-    const updater = await bootUpdater()
-    for (const cb of listeners['update-downloaded'] || []) cb({ version: '1.0.1' })
-    runMarker.endRunCleanly.mockClear()
-    runMarker.resumeRun.mockClear()
-    updater.installUpdate()
-    expect(runMarker.endRunCleanly).toHaveBeenCalledTimes(1)
-    expect(runMarker.resumeRun).not.toHaveBeenCalled()
-
-    for (const cb of listeners.error || []) cb(new Error('installer apply failed'))
-
-    expect(runMarker.resumeRun).toHaveBeenCalledTimes(1)
-    expect(runMarker.resumeRun.mock.invocationCallOrder[0]!).toBeGreaterThan(
-      runMarker.endRunCleanly.mock.invocationCallOrder[0]!
-    )
-  })
-
-  it('leaves the run marker alone for check and download errors', async () => {
-    await bootUpdater()
-    runMarker.resumeRun.mockClear()
-    for (const cb of listeners.error || []) cb(new Error('release feed unavailable'))
-    expect(runMarker.resumeRun).not.toHaveBeenCalled()
-  })
-
   it('reports rejected periodic checks even without an updater error event', async () => {
     const updater = await bootUpdater()
     fakeUpdater.checkForUpdates.mockRejectedValueOnce(new Error('request timed out'))
 
     await expect(updater.runCheck('periodic')).rejects.toThrow('request timed out')
 
-    const errors = findEmitCalls('comfy.desktop.app_update.error')
+    const errors = findEmitCalls('comfy.platform.app_update.error')
     expect(errors).toHaveLength(1)
     expect(errors[0]?.[1]).toMatchObject({
       operation: 'check',
@@ -967,13 +940,13 @@ describe('startup update install + session-end guard (issue #1065)', () => {
       await failPeriodicCheckAt(start + 20 * 60 * 1000, 'net::ERR_INTERNET_DISCONNECTED')
       await failPeriodicCheckAt(start + 30 * 60 * 1000, 'read-only volume')
       expect(
-        findEmitCalls('comfy.desktop.app_update.error').map(
+        findEmitCalls('comfy.platform.app_update.error').map(
           (call) => (call[1] as { error_message?: string } | undefined)?.error_message
         )
       ).toEqual(['read-only volume', 'net::ERR_INTERNET_DISCONNECTED'])
 
       await failPeriodicCheckAt(start + 6 * 60 * 60 * 1000, 'read-only volume')
-      expect(findEmitCalls('comfy.desktop.app_update.error')).toHaveLength(3)
+      expect(findEmitCalls('comfy.platform.app_update.error')).toHaveLength(3)
     } finally {
       clock.mockRestore()
     }
@@ -990,7 +963,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
 
     await expect(updater.runCheck('auto-check')).rejects.toThrow('download connection reset')
 
-    const errors = findEmitCalls('comfy.desktop.app_update.error')
+    const errors = findEmitCalls('comfy.platform.app_update.error')
     expect(errors).toHaveLength(1)
     expect(errors[0]?.[1]).toMatchObject({
       operation: 'download',
@@ -1010,7 +983,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
 
     await expect(updater.runCheck('auto-check')).rejects.toThrow('download timed out')
 
-    const errors = findEmitCalls('comfy.desktop.app_update.error')
+    const errors = findEmitCalls('comfy.platform.app_update.error')
     expect(errors).toHaveLength(1)
     expect(errors[0]?.[1]).toMatchObject({
       operation: 'download',
@@ -1184,7 +1157,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     expect(installing).toBe(true)
     expect(fakeUpdater.restartAndInstall).toHaveBeenCalledTimes(1)
     expect(settingsStore['lastStartupUpdateAttemptVersion']).toBe('1.0.1')
-    const installs = findEmitCalls('comfy.desktop.app_update.startup_install')
+    const installs = findEmitCalls('comfy.platform.app_update.startup_install')
     expect(installs).toHaveLength(1)
     expect(installs[0]?.[1]).toMatchObject({
       version: '1.0.1',
@@ -1201,11 +1174,11 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     for (const cb of listeners['update-available'] || []) cb({ version: '1.0.1' })
     for (const cb of listeners['update-downloaded'] || []) cb({ version: '1.0.1' })
 
-    const available = findEmitCalls('comfy.desktop.app_update.available')[0]?.[1] as Record<
+    const available = findEmitCalls('comfy.platform.app_update.available')[0]?.[1] as Record<
       string,
       unknown
     >
-    const complete = findEmitCalls('comfy.desktop.app_update.download_complete')[0]?.[1]
+    const complete = findEmitCalls('comfy.platform.app_update.download_complete')[0]?.[1]
     expect(available).toMatchObject({
       running_version: '1.0.0',
       target_version: '1.0.1',
@@ -1225,11 +1198,11 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     for (const cb of listeners['update-available'] || []) cb({ version: '1.0.1' })
     for (const cb of listeners['update-downloaded'] || []) cb({ version: '1.0.1' })
 
-    const available = findEmitCalls('comfy.desktop.app_update.available')[0]?.[1] as Record<
+    const available = findEmitCalls('comfy.platform.app_update.available')[0]?.[1] as Record<
       string,
       unknown
     >
-    expect(findEmitCalls('comfy.desktop.app_update.download_complete')[0]?.[1]).toMatchObject({
+    expect(findEmitCalls('comfy.platform.app_update.download_complete')[0]?.[1]).toMatchObject({
       update_attempt_id: available.update_attempt_id
     })
   })
@@ -1268,7 +1241,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     updater.recordProcessExit()
     updater.recordProcessExit()
 
-    const exits = findEmitCalls('comfy.desktop.app_update.process_exit')
+    const exits = findEmitCalls('comfy.platform.app_update.process_exit')
     expect(exits).toHaveLength(1)
     expect(exits[0]?.[1]).toMatchObject({
       target_version: '1.0.1',
@@ -1290,7 +1263,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     } finally {
       vi.useRealTimers()
     }
-    expect(findEmitCalls('comfy.desktop.app_update.startup_decision')[0]?.[1]).toMatchObject({
+    expect(findEmitCalls('comfy.platform.app_update.startup_decision')[0]?.[1]).toMatchObject({
       decision: 'install',
       reason: 'ready_check',
       pending_version: '1.0.1',
@@ -1313,7 +1286,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     await updater.applyPendingUpdateOnStartup()
     await updater.applyPendingUpdateOnStartup()
 
-    const outcomes = findEmitCalls('comfy.desktop.app_update.previous_attempt_outcome')
+    const outcomes = findEmitCalls('comfy.platform.app_update.previous_attempt_outcome')
     expect(outcomes).toHaveLength(1)
     expect(outcomes[0]?.[1]).toMatchObject({
       update_attempt_id: 'attempt-1',
@@ -1323,8 +1296,8 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     })
     const correlatedEvents = [
       ...outcomes,
-      ...findEmitCalls('comfy.desktop.app_update.startup_decision'),
-      ...findEmitCalls('comfy.desktop.app_update.startup_install_skipped')
+      ...findEmitCalls('comfy.platform.app_update.startup_decision'),
+      ...findEmitCalls('comfy.platform.app_update.startup_install_skipped')
     ]
     expect(
       new Set(
@@ -1344,7 +1317,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     await updater.applyPendingUpdateOnStartup()
 
     expect(
-      findEmitCalls('comfy.desktop.app_update.previous_attempt_outcome')[0]?.[1]
+      findEmitCalls('comfy.platform.app_update.previous_attempt_outcome')[0]?.[1]
     ).toMatchObject({
       update_attempt_id: 'attempt-rollback',
       outcome: 'staged_marker_missing'
@@ -1366,7 +1339,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     mockAppVersion = '1.0.1'
     await updater.applyPendingUpdateOnStartup()
 
-    const outcomes = findEmitCalls('comfy.desktop.app_update.previous_attempt_outcome')
+    const outcomes = findEmitCalls('comfy.platform.app_update.previous_attempt_outcome')
     expect(outcomes.map((call) => (call[1] as Record<string, unknown>).outcome)).toEqual([
       'still_pending',
       'installed'
@@ -1389,7 +1362,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     await updater.applyPendingUpdateOnStartup()
     await updater.applyPendingUpdateOnStartup()
 
-    const outcomes = findEmitCalls('comfy.desktop.app_update.previous_attempt_outcome')
+    const outcomes = findEmitCalls('comfy.platform.app_update.previous_attempt_outcome')
     expect(outcomes).toHaveLength(1)
     expect(outcomes[0]?.[1]).toMatchObject({
       update_attempt_id: 'attempt-installed',
@@ -1438,7 +1411,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
       await vi.advanceTimersByTimeAsync(5100)
       expect(await pending).toBe(false)
       expect(fakeUpdater.restartAndInstall).not.toHaveBeenCalled()
-      const skipped = findEmitCalls('comfy.desktop.app_update.startup_install_skipped')
+      const skipped = findEmitCalls('comfy.platform.app_update.startup_install_skipped')
       expect(skipped[0]?.[1]).toMatchObject({ reason: 'not_ready', wait_outcome: 'timeout' })
     } finally {
       vi.useRealTimers()
@@ -1460,7 +1433,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     readyVersion = '1.0.1'
     const updater = await bootUpdater()
     await updater.applyPendingUpdateOnStartup()
-    const skipped = findEmitCalls('comfy.desktop.app_update.startup_install_skipped')
+    const skipped = findEmitCalls('comfy.platform.app_update.startup_install_skipped')
     expect(skipped).toHaveLength(1)
     expect(skipped[0]?.[1]).toMatchObject({
       reason: 'loop_breaker',
@@ -1475,7 +1448,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     readyVersion = null
     const updater = await bootUpdater()
     expect(await updater.applyPendingUpdateOnStartup()).toBe(false)
-    const skipped = findEmitCalls('comfy.desktop.app_update.startup_install_skipped')
+    const skipped = findEmitCalls('comfy.platform.app_update.startup_install_skipped')
     expect(skipped).toHaveLength(1)
     expect(skipped[0]?.[1]).toMatchObject({
       reason: 'not_ready',
@@ -1499,7 +1472,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     expect(fakeUpdater.restartAndInstall).not.toHaveBeenCalled()
     expect(settingsStore['lastStartupUpdateAttemptVersion']).toBeUndefined()
     expect(settingsStore['pendingDownloadedUpdateVersion']).toBe('1.0.1')
-    const skipped = findEmitCalls('comfy.desktop.app_update.startup_install_skipped')
+    const skipped = findEmitCalls('comfy.platform.app_update.startup_install_skipped')
     expect(skipped).toHaveLength(1)
     expect(skipped[0]?.[1]).toMatchObject({
       reason: 'not_ready',
@@ -1528,7 +1501,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     expect(settingsStore['startupInstallNotReadyVersion']).toBeUndefined()
     expect(settingsStore['startupInstallNotReadyCount']).toBeUndefined()
 
-    const skipped = findEmitCalls('comfy.desktop.app_update.startup_install_skipped')
+    const skipped = findEmitCalls('comfy.platform.app_update.startup_install_skipped')
     expect(skipped).toHaveLength(3)
     expect(skipped[2]?.[1]).toMatchObject({
       reason: 'not_ready',
@@ -1552,7 +1525,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     expect(settingsStore['pendingDownloadedUpdateVersion']).toBe('1.0.2')
     expect(settingsStore['startupInstallNotReadyVersion']).toBeUndefined()
     expect(settingsStore['startupInstallNotReadyCount']).toBeUndefined()
-    const skipped = findEmitCalls('comfy.desktop.app_update.startup_install_skipped')
+    const skipped = findEmitCalls('comfy.platform.app_update.startup_install_skipped')
     expect(skipped[0]?.[1]).toMatchObject({
       reason: 'not_ready',
       version: '1.0.1',
@@ -1574,7 +1547,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     expect(onInstallCommitted).not.toHaveBeenCalled()
     expect(fakeUpdater.restartAndInstall).not.toHaveBeenCalled()
     expect(settingsStore['lastStartupUpdateAttemptVersion']).toBeUndefined()
-    const skipped = findEmitCalls('comfy.desktop.app_update.startup_install_skipped')
+    const skipped = findEmitCalls('comfy.platform.app_update.startup_install_skipped')
     expect(skipped[0]?.[1]).toMatchObject({ reason: 'session_ending', version: '1.0.1' })
   })
 
@@ -1628,7 +1601,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     const updater = await bootUpdater()
     expect(await updater.applyPendingUpdateOnStartup()).toBe(false)
     expect(fakeUpdater.restartAndInstall).not.toHaveBeenCalled()
-    const skipped = findEmitCalls('comfy.desktop.app_update.startup_install_skipped')
+    const skipped = findEmitCalls('comfy.platform.app_update.startup_install_skipped')
     expect(skipped).toHaveLength(1)
     expect(skipped[0]?.[1]).toMatchObject({
       reason: 'loop_breaker',
@@ -1646,7 +1619,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     expect(await updater.applyPendingUpdateOnStartup()).toBe(false)
     expect(fakeUpdater.restartAndInstall).not.toHaveBeenCalled()
     expect(settingsStore['lastStartupUpdateAttemptVersion']).toBeUndefined()
-    const skipped = findEmitCalls('comfy.desktop.app_update.startup_install_skipped')
+    const skipped = findEmitCalls('comfy.platform.app_update.startup_install_skipped')
     expect(skipped).toHaveLength(1)
     expect(skipped[0]?.[1]).toMatchObject({
       reason: 'marker_not_durable',
@@ -1663,7 +1636,7 @@ describe('startup update install + session-end guard (issue #1065)', () => {
     expect(updater.hasPendingStartupUpdate()).toBe(false)
     expect(await updater.applyPendingUpdateOnStartup()).toBe(false)
     expect(fakeUpdater.restartAndInstall).not.toHaveBeenCalled()
-    const skipped = findEmitCalls('comfy.desktop.app_update.startup_install_skipped')
+    const skipped = findEmitCalls('comfy.platform.app_update.startup_install_skipped')
     expect(skipped).toHaveLength(1)
     expect(skipped[0]?.[1]).toMatchObject({ reason: 'marker_unavailable', version: '1.0.1' })
   })
@@ -1755,7 +1728,7 @@ describe('version guard: reject non-newer offers (issue #1161)', () => {
   }
 
   const ignoredEmits = (): unknown[][] =>
-    emitMock.mock.calls.filter((c) => c[0] === 'comfy.desktop.app_update.ignored_not_newer')
+    emitMock.mock.calls.filter((c) => c[0] === 'comfy.platform.app_update.ignored_not_newer')
 
   it('update-downloaded for the SAME version does not stage a pending update', async () => {
     const updater = await bootUpdater()
@@ -1853,7 +1826,7 @@ describe('version guard: reject non-newer offers (issue #1161)', () => {
 
     expect(updater.getCurrentUpdateState().kind).toBeNull()
     expect(
-      emitMock.mock.calls.filter((c) => c[0] === 'comfy.desktop.app_update.available')
+      emitMock.mock.calls.filter((c) => c[0] === 'comfy.platform.app_update.available')
     ).toHaveLength(0)
     expect(ignoredEmits()).toHaveLength(1)
   })
@@ -1866,7 +1839,7 @@ describe('version guard: reject non-newer offers (issue #1161)', () => {
 
     expect(result).toEqual({ available: false })
     expect(
-      emitMock.mock.calls.filter((c) => c[0] === 'comfy.desktop.app_update.checked')
+      emitMock.mock.calls.filter((c) => c[0] === 'comfy.platform.app_update.checked')
     ).toHaveLength(0)
   })
 

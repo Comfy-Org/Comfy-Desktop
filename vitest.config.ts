@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config'
 import { playwright } from '@vitest/browser-playwright'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
+import { authorizationPages } from './scripts/authorizationPages.mjs'
 
 const RENDERER_TESTS_THAT_READ_FILES = [
   'src/renderer/telemetryContract.test.ts',
@@ -14,6 +15,7 @@ const INJECTED_PAGE_SCRIPT_TESTS = [
   'src/main/lib/comfyTerminalContentScript.test.ts',
   'src/main/lib/comfyRunGateScript.test.ts',
   'src/main/auth/cloudViewSession/pageScripts.test.ts',
+  'src/main/auth/signInPages.test.ts',
   'src/preload/appRunWatcher.test.ts',
   'e2e/support/clickAim.test.ts'
 ]
@@ -38,6 +40,7 @@ export default defineConfig({
     projects: [
       {
         extends: true,
+        plugins: [authorizationPages()],
         test: {
           name: 'node',
           sequence: { groupOrder: 0 },
@@ -47,6 +50,8 @@ export default defineConfig({
             'src/preload/**/*.test.ts',
             'packages/host-contract/src/shared/**/*.test.ts',
             'scripts/eslint/**/*.test.ts',
+            'e2e/support/electronHarness.test.ts',
+            'e2e/support/isolatedElectron.test.ts',
             'e2e/support/videoRecording.test.ts',
             'e2e/support/appShutdown.test.ts',
             'e2e/support/rendererErrorGuard.test.ts',

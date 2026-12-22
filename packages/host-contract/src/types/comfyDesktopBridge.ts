@@ -552,7 +552,7 @@ export interface ComfyDesktopHostedRunsBridge {
 /**
  * Usage events from a Comfy page hosted in Desktop's Apps view. Desktop
  * exposes it to that page as `window.comfyDesktopTelemetry` and sends an event
- * as `comfy.desktop.apps.<name>` only when the person allows telemetry.
+ * as `comfy.platform.apps.<name>` only when the person allows telemetry.
  * `name` matches `^[a-z][a-z0-9_]{0,47}$`. Desktop sends these app events
  * itself and refuses them from a page: `app_opened`, `app_page_failed`,
  * `run_finished` (how a run on this computer ended, as `outcome`: `success`,
@@ -781,6 +781,12 @@ export interface ComfyDesktopHostedAssetsBridge {
   ): Promise<ComfyDesktopAssetValue | ComfyDesktopAssetFailure>
 }
 
+/** Absolute paths to the local Comfy MCP tools in an install's Python environment. */
+export interface ComfyDesktopLocalMcpTools {
+  comfyMcp: string
+  comfy: string
+}
+
 export interface ComfyDesktop2TerminalBridge {
   subscribe(installationId?: string): Promise<TerminalRestore>
   unsubscribe(installationId?: string): Promise<void>
@@ -799,7 +805,20 @@ export interface ComfyDesktop2LogsBridge {
   onOutput(callback: (msg: LogsOutputMsg) => void): () => void
 }
 
+export type ComfyDesktop2ProactiveGreetingAdmission = 'allowed' | 'denied' | 'verify-firebase'
+
 export interface ComfyDesktop2TelemetryBridge {
+  /** Supports validated user/workspace attribution for the proactive greeting experiment. */
+  readonly proactiveGreetingExperimentVersion?: 1 | 2
+  /** Current analytics eligibility. Pass Firebase proof only in response to verify-firebase. */
+  getProactiveGreetingAdmission?(
+    userId: string,
+    firebaseIdToken?: string
+  ): Promise<ComfyDesktop2ProactiveGreetingAdmission>
+  /** Acknowledges local handoff to analytics, including a previously admitted pair and arm. */
+  enrollProactiveGreeting?(properties: ComfyDesktop2TelemetryProperties): Promise<boolean>
+  /** Signals that the hosted view should recheck its current actor's eligibility. */
+  onProactiveGreetingAdmissionChanged?(callback: () => void): () => void
   isLocalRunImageOutputEnabled?(): Promise<boolean>
   captureRunImageOutput?(
     ...args:
@@ -842,6 +861,12 @@ export interface ComfyDesktop2Bridge {
    *  Undefined outside cloud-hosted pages or when the id is not
    *  machine-derived. Absent on Desktop builds predating it. */
   getInstallId?(): string | undefined
+  /** Whether the hosted frontend may open the agent panel or its consent card by
+   *  itself on this page. Desktop answers `true` at most once per device, to one local
+   *  install page on a launch after the first, while the latest `agent_auto_open` flag
+   *  value Desktop has fetched is on. Cloud and remote install pages always get `false`.
+   *  Absent on Desktop builds predating it, which the frontend treats as `false`. */
+  shouldAutoOpenAgent?(): boolean
   openTerminal?: () => Promise<boolean>
   /** Opens a model provider access page in the hosted frontend's browser session.
    *  Resolves `true` when the host has taken ownership of the request.
@@ -878,6 +903,15 @@ export interface ComfyDesktop2Bridge {
    *  taskbar entry (Windows, Linux) or bounces the dock icon once (macOS); focusing the
    *  window or sending `false` stops it. Absent on Desktop builds predating it. */
   setAttentionNeeded?: (needed: boolean) => void
+  /** Does what the title bar Home button does: focuses the window showing Home, or opens one.
+   *  Ignored while first-use setup hides that button. Absent on Desktop builds predating it. */
+  showHome?: () => void
+  /** Installs comfy-mcp, plus comfy-cli-slim unless a comfy-cli is already there, into this
+   *  local install's Python environment on first call, and resolves their absolute paths.
+   *  Resolves `null` for cloud or remote installs and when the install fails; a failed install
+   *  is not retried until Desktop restarts.
+   *  Absent on Desktop builds predating it. */
+  getLocalMcpTools?: () => Promise<ComfyDesktopLocalMcpTools | null>
   Terminal?: ComfyDesktop2TerminalBridge
   Logs?: ComfyDesktop2LogsBridge
   Telemetry?: ComfyDesktop2TelemetryBridge

@@ -1,3 +1,7 @@
+import {
+  isPlatformEvent,
+  shellUiEventName
+} from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { handleBridge, onBridge } from './comfyBridge'
 import {
   app,
@@ -7,7 +11,14 @@ import {
   type WebContents,
   type WebFrameMain
 } from 'electron'
-import { findEntryByComfySender } from '../../host/registry'
+import { withTelemetryOrigin } from '@comfyorg/desktop-host-contract/src/shared/telemetryOrigin'
+import {
+  comfyWindows,
+  findEntryByComfySender,
+  findEntryByTitleBarSender,
+  isPanelSender,
+  type ComfyWindowEntry
+} from '../../host/registry'
 import * as mainTelemetry from '../telemetry'
 import {
   getFlagAsync as getExperimentFlagAsync,
@@ -15,9 +26,24 @@ import {
   type ExperimentExposureSource
 } from '../experiments'
 import { normalizeExceptionContext } from '@comfyorg/desktop-host-contract/src/shared/piiScrub'
-import { reportFirebaseAuthState } from '../firebaseAuthIdentity'
-import type { ComfyDesktop2FirebaseAuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import { isBenignBrowserErrorMessage } from '@comfyorg/desktop-host-contract/src/shared/benignBrowserErrors'
+import {
+  getFirebaseIdentityConsensus,
+  getUnverifiedLocalFirebaseSignInReport,
+  observeFirebaseIdentityConsensus,
+  reportFirebaseAuthState,
+  viewsReportingFirebaseUser
+} from '../firebaseAuthIdentity'
+import { parseProactiveGreetingAttribution } from '../proactiveGreetingTelemetry'
+import type {
+  ComfyDesktop2FirebaseAuthState,
+  ComfyDesktop2ProactiveGreetingAdmission
+} from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { normalizePostHogUserId } from '../opaqueIdentifier'
+import { isTrustedCloudUrl } from '../trustedCloudUrl'
+import { isLoopbackOrigin } from '../verifiedLocalFirebaseAuth'
+import { lookupAccount } from '../../auth/desktopLoginCode/customTokenSignIn'
+import { getFirebaseConfig } from '../../auth/firebaseBridge/config'
 
 interface CapturePayload {
   event?: unknown
@@ -34,7 +60,9 @@ function asString(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 
-function senderMainFrame(event: Pick<IpcMainEvent, 'sender' | 'senderFrame'>): WebFrameMain | null {
+type HostedSenderEvent = Pick<IpcMainEvent, 'sender' | 'senderFrame'>
+
+function senderMainFrame(event: HostedSenderEvent): WebFrameMain | null {
   const frame = event.senderFrame
   const mainFrame = event.sender.mainFrame
   if (!frame || frame.processId !== mainFrame.processId || frame.routingId !== mainFrame.routingId)
@@ -146,22 +174,22 @@ function asPersonProps(value: unknown): Record<string, mainTelemetry.TelemetryVa
   return asTelemetryObject(value, false, false)
 }
 
-function deploymentForSender(sender: WebContents | undefined): mainTelemetry.Deployment | null {
-  if (!sender) return null
-  return mainTelemetry.asDeployment(findEntryByComfySender(sender)?.sourceCategory)
-}
-
 function withPlatformAxes(
   properties: mainTelemetry.TelemetryContext,
-  sender: WebContents | undefined
+  sender: WebContents
 ): mainTelemetry.TelemetryContext {
   delete properties['client']
-  const deployment = deploymentForSender(sender)
-  if (deployment !== null) return { ...properties, deployment }
-  if (mainTelemetry.asDeployment(properties['deployment']) === null) {
+  const comfyEntry = findEntryByComfySender(sender)
+  const deployment = mainTelemetry.asDeployment(comfyEntry?.sourceCategory)
+  if (deployment !== null) properties['deployment'] = deployment
+  else if (mainTelemetry.asDeployment(properties['deployment']) === null)
     delete properties['deployment']
-  }
-  return properties
+
+  if (comfyEntry) return withTelemetryOrigin(properties, 'hosted_frontend')
+  if (isPanelSender(sender)) return withTelemetryOrigin(properties, 'desktop_renderer', 'panel')
+  if (findEntryByTitleBarSender(sender))
+    return withTelemetryOrigin(properties, 'desktop_renderer', 'title-bar')
+  return withTelemetryOrigin(properties, 'unknown')
 }
 
 const RUN_IMAGE_OUTCOMES = new Set([
@@ -234,6 +262,7 @@ function forwardRunImageOutput(event: IpcMainEvent, payload: unknown): void {
   )
     return
   mainTelemetry.relayRunImageOutput(entry.titleBarView.webContents, name, {
+    telemetry_origin: 'hosted_frontend',
     surface: 'vue_graph',
     output_kind: 'persisted_image',
     workspace_target: 'desktop',
@@ -245,21 +274,194 @@ function forwardRunImageOutput(event: IpcMainEvent, payload: unknown): void {
   })
 }
 
+function isProactiveGreetingHost(entry: ComfyWindowEntry, url: string): boolean {
+  if (!entry.installationId) return false
+  if (entry.sourceCategory === 'cloud') return isTrustedCloudUrl(url)
+  if (entry.sourceCategory !== 'local' || entry.sourceId !== 'standalone') return false
+  const origin = URL.parse(url)?.origin
+  return !!origin && isLoopbackOrigin(origin) && URL.parse(entry.comfyUrl)?.origin === origin
+}
+
+function isProactiveGreetingSender(event: HostedSenderEvent, userId: string): boolean {
+  const frame = event && senderMainFrame(event)
+  if (!frame) return false
+  const entry = findEntryByComfySender(event.sender)
+  return (
+    !!entry &&
+    isProactiveGreetingHost(entry, frame.url) &&
+    viewsReportingFirebaseUser(userId).includes(event.sender)
+  )
+}
+
+const verifyingLocalViews = new WeakSet<WebContents>()
+const verifiedLocalReports = new WeakSet<object>()
+
+function canUseLocalGreetingProof(userId: string): boolean {
+  const consensus = getFirebaseIdentityConsensus()
+  return (
+    consensus.status !== 'pending' &&
+    consensus.status !== 'conflicted' &&
+    (consensus.status !== 'signed_in' || consensus.userId === userId) &&
+    mainTelemetry.canCaptureVerifiedProactiveGreeting(userId)
+  )
+}
+
+function hasLocalGreetingProof(event: HostedSenderEvent, userId: string): boolean {
+  const frame = event && senderMainFrame(event)
+  if (!frame) return false
+  const entry = findEntryByComfySender(event.sender)
+  if (!entry || entry.sourceId !== 'standalone' || !isProactiveGreetingHost(entry, frame.url))
+    return false
+  const report = getUnverifiedLocalFirebaseSignInReport(event.sender)
+  return (
+    report?.userId === userId &&
+    verifiedLocalReports.has(report) &&
+    canUseLocalGreetingProof(userId)
+  )
+}
+
+async function getProactiveGreetingAdmission(
+  event: HostedSenderEvent,
+  value: unknown,
+  token: unknown
+): Promise<ComfyDesktop2ProactiveGreetingAdmission> {
+  const userId = normalizePostHogUserId(value)
+  if (!userId || userId !== value) return 'denied'
+  const frame = senderMainFrame(event)
+  const entry = findEntryByComfySender(event.sender)
+  if (!frame || !entry || !isProactiveGreetingHost(entry, frame.url)) return 'denied'
+  if (
+    mainTelemetry.canEnrollProactiveGreeting(userId) &&
+    viewsReportingFirebaseUser(userId).includes(event.sender)
+  )
+    return 'allowed'
+  if (entry.sourceId !== 'standalone' || entry.sourceCategory !== 'local') return 'denied'
+
+  const revision = mainTelemetry.getProactiveGreetingConsentRevision()
+  const report = getUnverifiedLocalFirebaseSignInReport(event.sender)
+  if (revision === null || report?.userId !== userId || !canUseLocalGreetingProof(userId))
+    return 'denied'
+  if (verifiedLocalReports.has(report)) return 'allowed'
+  if (token === undefined) return 'verify-firebase'
+  if (typeof token !== 'string' || !token.length || token.length > 16_384) return 'denied'
+  if (verifyingLocalViews.has(event.sender)) return 'denied'
+
+  const { processId, routingId } = frame
+  const { installationId } = entry
+  verifyingLocalViews.add(event.sender)
+  try {
+    const account = await lookupAccount(getFirebaseConfig('prod').apiKey, token)
+    if (
+      account.localId !== userId ||
+      event.sender.isDestroyed() ||
+      mainTelemetry.getProactiveGreetingConsentRevision() !== revision ||
+      getUnverifiedLocalFirebaseSignInReport(event.sender) !== report ||
+      !canUseLocalGreetingProof(userId)
+    )
+      return 'denied'
+    const currentFrame = event.sender.mainFrame
+    if (
+      currentFrame.processId !== processId ||
+      currentFrame.routingId !== routingId ||
+      URL.parse(currentFrame.url)?.origin !== report.origin ||
+      findEntryByComfySender(event.sender) !== entry ||
+      entry.installationId !== installationId ||
+      entry.sourceId !== 'standalone' ||
+      !isProactiveGreetingHost(entry, currentFrame.url)
+    )
+      return 'denied'
+    verifiedLocalReports.add(report)
+    notifyProactiveGreetingAdmissionChanged(event.sender)
+    return 'allowed'
+  } catch {
+    return 'denied'
+  } finally {
+    verifyingLocalViews.delete(event.sender)
+    const currentReport = getUnverifiedLocalFirebaseSignInReport(event.sender)
+    const currentEntry = findEntryByComfySender(event.sender)
+    if (
+      currentReport &&
+      currentEntry &&
+      isProactiveGreetingHost(currentEntry, currentReport.origin) &&
+      (currentReport !== report || mainTelemetry.getProactiveGreetingConsentRevision() !== revision)
+    )
+      notifyProactiveGreetingAdmissionChanged(event.sender)
+  }
+}
+
+function notifyProactiveGreetingAdmissionChanged(contents: WebContents): void {
+  if (contents.isDestroyed()) return
+  try {
+    contents.send('telemetry:proactive-greeting-admission-changed')
+  } catch {}
+}
+
 export function registerTelemetryHandlers(): void {
+  let admissionChangeScheduled = false
+  function scheduleAdmissionChange(): void {
+    if (admissionChangeScheduled) return
+    admissionChangeScheduled = true
+    queueMicrotask(() => {
+      admissionChangeScheduled = false
+      for (const entry of comfyWindows.values()) {
+        const contents = entry.comfyView.webContents
+        if (contents.isDestroyed() || !isProactiveGreetingHost(entry, contents.getURL())) continue
+        notifyProactiveGreetingAdmissionChanged(contents)
+      }
+    })
+  }
+  mainTelemetry.observeProactiveGreetingAdmissionChanged(scheduleAdmissionChange)
+  observeFirebaseIdentityConsensus(scheduleAdmissionChange)
+
+  handleBridge(
+    'telemetry:get-proactive-greeting-admission',
+    'denied',
+    getProactiveGreetingAdmission
+  )
+
+  handleBridge('telemetry:enroll-proactive-greeting', false, (event, payload: unknown) => {
+    const properties = asProps(payload)
+    const attribution = parseProactiveGreetingAttribution('$experiment_exposure', properties)
+    if (!attribution) return false
+    const eventProperties = withPlatformAxes(properties, event.sender)
+    if (isProactiveGreetingSender(event, attribution.userId))
+      return mainTelemetry.enrollProactiveGreeting(eventProperties)
+    return (
+      hasLocalGreetingProof(event, attribution.userId) &&
+      mainTelemetry.enrollProactiveGreeting(eventProperties, attribution.userId)
+    )
+  })
+
   onBridge('telemetry:runImageOutput', forwardRunImageOutput)
   handleBridge('telemetry:localRunImageOutputEnabled', false, isLocalRunImageOutputEnabled)
   onBridge('telemetry:capture', (event, payload: CapturePayload) => {
-    const eventName = asString(payload?.event)
-    if (!eventName) return
-    mainTelemetry.emit(eventName, withPlatformAxes(asProps(payload.properties), event?.sender))
+    const name = asString(payload?.event)
+    if (!name) return
+    const eventName = shellUiEventName(name)
+    if (eventName.startsWith('comfy.platform.') && !isPlatformEvent(eventName)) return
+    const properties = asProps(payload.properties)
+    const attribution = parseProactiveGreetingAttribution(eventName, properties)
+    if (attribution === null) return
+    const eventProperties = withPlatformAxes(properties, event?.sender)
+    if (attribution && !isProactiveGreetingSender(event, attribution.userId)) {
+      if (hasLocalGreetingProof(event, attribution.userId))
+        mainTelemetry.captureVerifiedProactiveGreeting(
+          eventName,
+          eventProperties,
+          attribution.userId
+        )
+      return
+    }
+    mainTelemetry.emit(eventName, eventProperties)
   })
 
   onBridge('telemetry:captureException', (event, payload: CaptureExceptionPayload) => {
     const message = asString(payload?.message) ?? 'Unknown renderer error'
+    if (isBenignBrowserErrorMessage(message)) return
     const stackStr = asString(payload?.stack)
     const err = new Error(message)
     if (stackStr) err.stack = stackStr
-    const properties = withPlatformAxes(asExceptionProps(payload?.properties), event?.sender)
+    const properties = withPlatformAxes(asExceptionProps(payload?.properties), event.sender)
     mainTelemetry.captureExceptionAndForward(err, properties)
   })
 
@@ -278,11 +480,23 @@ export function registerTelemetryHandlers(): void {
     if (!frame) return
     const state = asFirebaseAuthState(payload)
     if (!state) return
+    const actor = mainTelemetry.getProactiveGreetingActor()
+    const wasAdmitted = actor !== null && isProactiveGreetingSender(event, actor)
+    const entry = findEntryByComfySender(event.sender)
+    const canVerify =
+      !!entry && entry.sourceId === 'standalone' && isProactiveGreetingHost(entry, frame.url)
+    const previousReport = canVerify ? getUnverifiedLocalFirebaseSignInReport(event.sender) : null
     reportFirebaseAuthState(
       event.sender,
       { processId: frame.processId, routingId: frame.routingId },
       state
     )
+    const canVerifyChanged =
+      canVerify && getUnverifiedLocalFirebaseSignInReport(event.sender) !== previousReport
+    const actorChanged = actor !== null && isProactiveGreetingSender(event, actor) !== wasAdmitted
+    if (!admissionChangeScheduled && (canVerifyChanged || actorChanged)) {
+      notifyProactiveGreetingAdmissionChanged(event.sender)
+    }
   })
 
   ipcMain.handle('telemetry:getExperimentFlag', async (_event, key: unknown) => {

@@ -14,8 +14,22 @@ Most Desktop screens are not in this repo. They come from the npm package `@comf
 - If a screen's files are not under `src/renderer`, the screen lives in shell-ui. Change it in platform, and never add a copy here.
 - When a screen needs new data from Electron, land the host-contract change here first. Platform reads the host contract from a pinned commit of this repo (the `@comfyorg/desktop-host-contract` line in its `pnpm-workspace.yaml`), so the platform PR moves that pin to the merged commit. Platform CI then builds this repo's `main` against the new shell-ui.
 - To see a platform change in Desktop, run `pnpm link <platform checkout>/packages/shell-ui` and then `pnpm run dev`. Use `pnpm run preview` to see it in a browser. Never commit the link.
-- A merged shell-ui change reaches Desktop only after two more PRs merge. First, platform's release PR (`chore: release shell-ui X.Y.Z`) publishes the version. Then, within half an hour, this repo's `update-shell-ui.yml` bot opens `chore(deps): bump @comfyorg/shell-ui to X.Y.Z`, which moves `package.json` and `pnpm-lock.yaml`. Review and merge that PR instead of opening one.
-- A release branch gets shell-ui by a separate route. Platform's `desktop-shell-approval.yml` opens a PR there that adds `.github/desktop-cuts/<desktop version>.json`. Merging it publishes the version, and this repo's `desktop-shell-cut.yml` then opens a PR that pins it on that release branch. Merge that PR before building the release.
+- Run Prepare Desktop release on main to publish Shell UI and pin it on the new release branch. QA can review the packaged RC. Anyone with merge permission can squash-merge the generated Stable PR after CI to start promotion. See [Releasing](README.md#releasing) for retries and existing branches.
+- Release cuts and merged Shell UI hotfixes queue a separate main dependency PR. Daily reconciliation retries missed updates. Run Update shell-ui dependency manually with an exact version to retry sooner or leave it blank for the highest stable Shell UI pin across Desktop release branches.
+
+## Testing principles
+
+Follow the [Desktop testing principles](README.md#testing-principles) when writing or reviewing tests.
+For a user journey, exercise the actual control, including inside helpers. If removing the control
+or disconnecting its handler would leave the test green, the test misses that interaction.
+Reserve direct bridge and IPC calls for fixture setup, observation, or tests of those contracts.
+
+## Isolated Desktop tests
+
+For packaged smoke tests and one-off probes, use both `args` and `env` from
+`isolatedElectronLaunch(homeDir, args)` in `e2e/support/isolatedElectron.ts`.
+On macOS a temporary home without `--use-mock-keychain` can trigger a system
+keychain reset prompt. Cancel it. Never reset the user's keychain for a test.
 
 ## No code comments
 
@@ -36,3 +50,12 @@ This repository does not allow code comments.
 ## Design review
 
 - When reviewing a change a user can see, also run the [design-os](https://github.com/Comfy-Org/design-os) design review (`/comfydesign-design-review <PR link>`).
+
+## Shared telemetry
+
+Follow [the telemetry recipe](docs/guidance/telemetry.md). Reuse `EVENTS` from
+`@comfyorg/desktop-host-contract/src/shared/telemetryEvents`. Register new
+`comfy.platform.<domain>.<past_tense_action>` names there and review the baseline
+diff. Never construct names inline, rewrite on send or set `client` at the call
+site. Use the validated factory for app-page events. Test the action and exact
+wire name. Run `pnpm exec eslint --fix <file>`.

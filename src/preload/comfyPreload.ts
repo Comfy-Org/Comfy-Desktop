@@ -7,6 +7,7 @@ import type {
   ComfyDesktop2LogsBridge,
   ComfyDesktop2TelemetryBridge,
   ComfyDesktop2TerminalBridge,
+  ComfyDesktopLocalMcpTools,
   ComfyDownloadProgress,
   ComfyTemplateInputAssetDownload,
   ComfyTemplateInputAssetDownloadResult,
@@ -88,6 +89,17 @@ const captureException: NonNullable<ComfyDesktop2TelemetryBridge['captureExcepti
   })
 
 const Telemetry: ComfyDesktop2TelemetryBridge = {
+  proactiveGreetingExperimentVersion: 2,
+  getProactiveGreetingAdmission: (userId, firebaseIdToken) =>
+    ipcRenderer.invoke('telemetry:get-proactive-greeting-admission', userId, firebaseIdToken),
+  enrollProactiveGreeting: (properties): Promise<boolean> =>
+    ipcRenderer.invoke('telemetry:enroll-proactive-greeting', properties),
+  onProactiveGreetingAdmissionChanged: (callback) => {
+    const channel = 'telemetry:proactive-greeting-admission-changed'
+    const handler = (): void => callback()
+    ipcRenderer.on(channel, handler)
+    return () => ipcRenderer.removeListener(channel, handler)
+  },
   isLocalRunImageOutputEnabled: async () =>
     (await ipcRenderer.invoke('telemetry:localRunImageOutputEnabled')) === true,
   capture: (event, properties): void => sendTelemetry('telemetry:capture', { event, properties }),
@@ -305,6 +317,8 @@ const bridge = {
   isRemote: (): boolean => ipcRenderer.sendSync('desktop2-is-remote') as boolean,
   getInstallId: (): string | undefined =>
     (installId ??= ipcRenderer.sendSync('desktop2-get-install-id') as string | undefined),
+  shouldAutoOpenAgent: (): boolean =>
+    ipcRenderer.sendSync('desktop2-should-auto-open-agent') === true,
   openModelAccessPage: (url: string): Promise<boolean> => {
     return ipcRenderer.invoke('desktop2-open-model-access-page', { url })
   },
@@ -345,6 +359,11 @@ const bridge = {
   setAttentionNeeded: (needed: boolean): void => {
     ipcRenderer.send('desktop2-attention-needed', needed === true)
   },
+  showHome: (): void => {
+    ipcRenderer.send('desktop2-show-home')
+  },
+  getLocalMcpTools: (): Promise<ComfyDesktopLocalMcpTools | null> =>
+    ipcRenderer.invoke('desktop2-get-local-mcp-tools'),
   openTerminal,
   Terminal,
   Logs,

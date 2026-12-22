@@ -15,7 +15,7 @@ const SIDEBAR_HOME = '[data-testid="app-sidebar-home"]'
 const HOME_VIEW = '[data-testid="home-view"]'
 const HOME_WORKFLOWS_ROW = '[data-testid="home-workflows"]'
 const HOME_APPS_ROW = '[data-testid="home-apps"]'
-const HOME_ROW_HEADINGS = `${HOME_WORKFLOWS_ROW} h2, ${HOME_APPS_ROW} h2`
+const HOME_ROW_HEADINGS = '#home-workflows-title, #home-apps-title'
 const HOME_WORKFLOW_TITLES = `${HOME_WORKFLOWS_ROW} [data-testid="home-row-title"]`
 const HOME_APP_TITLES = `${HOME_APPS_ROW} [data-testid="home-row-title"]`
 const HOME_FIRST_APP_CARD = `${HOME_APPS_ROW} [data-testid="home-row-card"]`
@@ -184,7 +184,6 @@ let ctx: AppContext
 let userDataDir: string
 let promptBearers: BearerClaims[]
 let stopBrowser: () => Promise<void> = async () => {}
-let inheritedEnv: Record<string, string | undefined>
 
 function cutoutPage(): WebContentsPage {
   return new WebContentsPage(ctx.app, CUTOUT_PAGE)
@@ -224,11 +223,6 @@ test.describe.configure({ mode: 'serial' })
 test.setTimeout(120_000)
 
 test.beforeAll(async () => {
-  inheritedEnv = {
-    COMFY_APPS_URL: process.env['COMFY_APPS_URL'],
-    COMFY_CLOUD_ISSUER: process.env['COMFY_CLOUD_ISSUER'],
-    COMFY_BUILDER_BASE_URL: process.env['COMFY_BUILDER_BASE_URL']
-  }
   promptBearers = []
   cloud = new FakeCloud((req, res, url) => {
     if (url.pathname === CLOUD_EDITOR_PATH) {
@@ -251,6 +245,7 @@ test.beforeAll(async () => {
         slug: '/hub/workflows/catalog-only',
         data: {
           title: EXPLORE_WORKFLOW_TITLE,
+          works_on_cloud: true,
           compatibility: { website: { type: 'CLOUD' } },
           website_media: { [CATALOG_WORKFLOW_FILE]: '/catalog-media/catalog-only/v1' },
           website_media_types: { [CATALOG_WORKFLOW_FILE]: 'application/json' }
@@ -279,13 +274,11 @@ test.beforeAll(async () => {
   await cloud.start()
   site = new FakeAppsSite(() => cloud.url)
   await site.start()
-  process.env['COMFY_APPS_URL'] = `${site.url}/apps/`
-  process.env['COMFY_CLOUD_ISSUER'] = cloud.url
-  process.env['COMFY_BUILDER_BASE_URL'] = cloud.url
   userDataDir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'comfy-apps-e2e-')))
   ctx = await launchApp(
     {
       userDataDir,
+      extraEnv: { ...cloud.electronEnv(), COMFY_APPS_URL: `${site.url}/apps/` },
       settings: { firstUseCompleted: true, telemetryEnabled: false },
       installations: [
         {
@@ -308,10 +301,6 @@ test.afterAll(async () => {
   await site?.stop()
   await cloud?.stop()
   if (userDataDir) await rm(userDataDir, { recursive: true, force: true })
-  for (const [key, value] of Object.entries(inheritedEnv ?? {})) {
-    if (value === undefined) delete process.env[key]
-    else process.env[key] = value
-  }
 })
 
 test("Apps lists the website's apps as cards, without the one that opens another site @macos @windows @linux", async () => {
@@ -474,9 +463,12 @@ test('Signed out, See all workflows on Home opens the full catalog, and a workfl
     .poll(() => ctx.panel.allText(HOME_WORKFLOW_TITLES), LONG_WAIT)
     .toEqual([FEATURED_WORKFLOW_TITLE])
 
-  expect(await ctx.panel.click('[data-testid="home-all-workflows"]')).toBe(true)
+  const allWorkflows = '[data-testid="home-all-workflows"]'
   const catalogCard = '[data-testid="workflow-card-catalog-only"]'
-  await ctx.panel.waitForVisible(catalogCard)
+  await expect(async () => {
+    if (!(await ctx.panel.exists(catalogCard))) await ctx.panel.click(allWorkflows)
+    await ctx.panel.waitForVisible(catalogCard, { timeout: 3_000 })
+  }).toPass(LONG_WAIT)
   expect(await ctx.panel.click(catalogCard)).toBe(true)
   const dialogTitle = '[role="dialog"] h2'
   await ctx.panel.waitForVisible(dialogTitle)

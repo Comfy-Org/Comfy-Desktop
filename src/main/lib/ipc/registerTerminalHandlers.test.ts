@@ -80,6 +80,30 @@ describe('registerTerminalHandlers', () => {
     expect(mocks.subscribeTerminal).toHaveBeenCalledWith('inst-a', event.sender)
   })
 
+  it.each(['panel', 'comfyTitlePopup'] as const)(
+    'denies terminal access to preview %s',
+    async (entry) => {
+      const { changeShellRenderer, loadShellRenderer } = await import('../../shellPreview/renderer')
+      const sender = {
+        isDestroyed: () => false,
+        once: vi.fn(),
+        on: vi.fn(),
+        loadFile: vi.fn().mockResolvedValue(undefined)
+      }
+      mocks.isPanelSender.mockReturnValue(entry === 'panel')
+      mocks.isTitlePopupSender.mockReturnValue(entry === 'comfyTitlePopup')
+      await changeShellRenderer('/preview', async () => {})
+      await loadShellRenderer(sender as unknown as Parameters<typeof loadShellRenderer>[0], entry)
+      await getHandler('terminal-write')({ sender }, 'inst-a', 'pwd')
+      await getHandler('terminal-subscribe')({ sender }, 'inst-a')
+      expect(mocks.writeTerminal).not.toHaveBeenCalled()
+      expect(mocks.subscribeTerminal).not.toHaveBeenCalled()
+      await changeShellRenderer(undefined)
+      await getHandler('terminal-write')({ sender }, 'inst-a', 'pwd')
+      expect(mocks.writeTerminal).toHaveBeenCalledOnce()
+    }
+  )
+
   it('rejects PTY access from an untrusted sender with an explicit installation', async () => {
     const event = { sender: {} }
 

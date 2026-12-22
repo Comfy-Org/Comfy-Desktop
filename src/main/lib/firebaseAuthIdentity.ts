@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import type { WebContents } from 'electron'
 import type { ComfyDesktop2FirebaseAuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import * as mainTelemetry from './telemetry'
@@ -10,12 +11,18 @@ import {
   readVerifiedLocalFirebaseUser
 } from './verifiedLocalFirebaseAuth'
 
+interface LocalFirebaseSignInReport {
+  readonly userId: string
+  readonly origin: string
+}
+
 interface Reporter {
   eligible: boolean
   active: boolean
   pendingExpired: boolean
   localReportingAuthorized: boolean
   localExpectedUserId: string | null
+  localSignInReport: LocalFirebaseSignInReport | null
   signedInOrigin: string | null
   awaitingCommittedFrame: boolean
   mainFrameNavigationsInFlight: number
@@ -195,6 +202,23 @@ function currentMainFrame(webContents: WebContents): FirebaseAuthFrameIdentity {
   }
 }
 
+export function getUnverifiedLocalFirebaseSignInReport(
+  webContents: WebContents
+): LocalFirebaseSignInReport | null {
+  const reporter = reporters.get(webContents)
+  if (!reporter?.eligible || reporter.localReportingAuthorized || webContents.isDestroyed()) {
+    return null
+  }
+  const report = reporter.localSignInReport
+  return report &&
+    report.origin === originOf(webContents.getURL()) &&
+    !reporter.awaitingCommittedFrame &&
+    reporter.mainFrameNavigationsInFlight === 0 &&
+    isSameFrame(reporter.committedFrame, currentMainFrame(webContents))
+    ? report
+    : null
+}
+
 function failureTerminalKey(
   errorCode: number,
   validatedURL: string,
@@ -243,7 +267,7 @@ function requestPendingIdentity(): void {
       reconcile()
       if (pendingConsensusDeadline === null && mainTelemetry.isFirebaseConsensusPending()) {
         mainTelemetry.releaseFirebasePendingConsensus()
-        mainTelemetry.capture('comfy.desktop.identity.pending_consensus_expired')
+        mainTelemetry.capture(EVENTS.IDENTITY.PENDING_CONSENSUS_EXPIRED)
       }
     }, PENDING_CONSENSUS_DEADLINE_MS)
     pendingConsensusDeadline.unref()
@@ -507,6 +531,7 @@ export function trackFirebaseAuthReporter(webContents: WebContents): void {
     pendingExpired: false,
     localReportingAuthorized: false,
     localExpectedUserId: null,
+    localSignInReport: null,
     signedInOrigin: null,
     awaitingCommittedFrame: true,
     mainFrameNavigationsInFlight: 0,
@@ -517,6 +542,7 @@ export function trackFirebaseAuthReporter(webContents: WebContents): void {
     state: { status: 'pending' },
     onDidStartNavigation: (details) => {
       if (!details.isMainFrame || details.isSameDocument) return
+      reporter.localSignInReport = null
       if (
         reporter.mainFrameNavigationsInFlight === 0 &&
         !reporter.awaitingCommittedFrame &&
@@ -633,6 +659,7 @@ export function activateFirebaseAuthReporter(webContents: WebContents): void {
   reporter.pendingExpired = false
   reporter.awaitingCommittedFrame = true
   reporter.committedFrame = null
+  reporter.localSignInReport = null
   reporter.recoverableState = null
   reporter.committedCandidate = null
   reporter.active = refreshReporterAuthScope(reporter, webContents.getURL())
@@ -645,6 +672,7 @@ export function deactivateFirebaseAuthReporter(webContents: WebContents): void {
   if (!reporter) return
   reporter.eligible = false
   reporter.active = false
+  reporter.localSignInReport = null
   reporter.state = { status: 'pending' }
   mainVerifiedStates.delete(webContents)
   reconcile()
@@ -659,6 +687,18 @@ export function reportFirebaseAuthState(
   const reporter = reporters.get(webContents)
   if (!reporter?.eligible) return
   const currentOrigin = originOf(webContents.getURL())
+  if (
+    currentOrigin !== null &&
+    isLoopbackOrigin(currentOrigin) &&
+    !reporter.awaitingCommittedFrame &&
+    reporter.mainFrameNavigationsInFlight === 0 &&
+    isSameFrame(reporter.committedFrame, frame)
+  ) {
+    if (state.status !== 'signed_in') reporter.localSignInReport = null
+    else if (reporter.localSignInReport?.userId !== state.userId) {
+      reporter.localSignInReport = { userId: state.userId, origin: currentOrigin }
+    }
+  }
   const trustedCloud = isTrustedCloudUrl(webContents.getURL())
   const trustedLocal =
     currentOrigin !== null && isLoopbackOrigin(currentOrigin) && reporter.localReportingAuthorized

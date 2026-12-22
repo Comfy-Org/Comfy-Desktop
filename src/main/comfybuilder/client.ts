@@ -9,7 +9,10 @@ import type {
   ReleaseContents,
   TokenProvider
 } from './types'
+import { identityOf } from '../cloud/claims'
+import type { DraftModel } from '../devplatform/deployModels'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
+import { localModelLookups, type LocalModelRoute, type LookupJobs } from './localModels'
 import { isSecureDownloadUrl, isValidSha256 } from './integrity'
 
 export const DEFAULT_BASE_URL = 'https://platformapi.comfy.org/builder'
@@ -143,6 +146,64 @@ export class ComfyBuilderClient {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   }
 
+  async modelLookups(signal: AbortSignal): Promise<
+    LookupJobs & {
+      currentToken(stop: AbortSignal): Promise<string>
+      saveDraft(snapshot: SnapshotUploadEnvelope, models: DraftModel[]): Promise<BuildDraft>
+    }
+  > {
+    signal.throwIfAborted()
+    const token = await this.accessToken()
+    const identity = identityOf(token)
+    if (
+      typeof identity?.userId !== 'string' ||
+      !identity.userId.trim() ||
+      typeof identity.workspaceId !== 'string' ||
+      !identity.workspaceId.trim()
+    )
+      throw new Error('Missing model lookup identity.')
+    const options = await this.request<{ searchAvailable: boolean; maxModels: number }>(
+      'GET',
+      '/v1/models/local',
+      undefined,
+      token,
+      signal
+    )
+    if (
+      !Number.isSafeInteger(options.maxModels) ||
+      options.maxModels < 1 ||
+      typeof options.searchAvailable !== 'boolean'
+    ) {
+      throw new Error('This builder cannot save selected models.')
+    }
+    const currentToken = async (stop: AbortSignal) => {
+      stop.throwIfAborted()
+      const current = await this.accessToken()
+      stop.throwIfAborted()
+      const next = identityOf(current)
+      if (next?.userId !== identity.userId || next.workspaceId !== identity.workspaceId)
+        throw new Error('The model lookup session changed.')
+      return current
+    }
+    await currentToken(signal)
+    const lookups = localModelLookups(
+      async <T>(route: LocalModelRoute, payload: unknown, stop: AbortSignal) => {
+        const current = await currentToken(stop)
+        return this.request<T>('POST', route, payload, current, stop)
+      },
+      signal,
+      options
+    )
+    return {
+      ...lookups,
+      currentToken,
+      saveDraft: async (snapshot, models) => {
+        const current = await currentToken(signal)
+        return this.saveSnapshot(snapshot, { models, token: current, signal })
+      }
+    }
+  }
+
   async listBuilds(): Promise<Build[]> {
     const token = await this.accessToken()
     const builds: Build[] = []
@@ -165,19 +226,60 @@ export class ComfyBuilderClient {
   }
 
   async createBuildDraft(snapshot: SnapshotUploadEnvelope): Promise<BuildDraft> {
+    return this.saveSnapshot(snapshot)
+  }
+
+  private async saveSnapshot(
+    snapshot: SnapshotUploadEnvelope,
+    resolved?: { models: DraftModel[]; token: string; signal: AbortSignal }
+  ): Promise<BuildDraft> {
     const name = snapshot.installationName.trim()
     if (!name || name.length > 200 || snapshot.snapshots.length !== 1) {
       throw new ComfyBuilderApiError('server', 'Desktop snapshot cannot be promoted')
     }
-    const envelope = { ...snapshot, installationName: name }
-    const body = await this.post<SnapshotBuildResponse>('/v1/builds/from-snapshot', {
-      name,
-      snapshot: envelope,
-      uiOrigin: DESKTOP_SNAPSHOT_UI_ORIGIN
-    })
+    const envelope = resolved
+      ? {
+          type: snapshot.type,
+          version: snapshot.version,
+          installationName: name,
+          exportedAt: snapshot.exportedAt,
+          snapshots: snapshot.snapshots
+        }
+      : { ...snapshot, installationName: name }
+    const body = await this.request<SnapshotBuildResponse>(
+      'POST',
+      '/v1/builds/from-snapshot',
+      {
+        name,
+        snapshot: envelope,
+        uiOrigin: DESKTOP_SNAPSHOT_UI_ORIGIN,
+        ...(resolved ? { resolvedModels: resolved.models } : {})
+      },
+      resolved?.token,
+      resolved?.signal
+    )
     const created: Record<string, unknown> = isRecord(body.build) ? body.build : {}
     if (!isOpaqueId(created.id) || !isOpaqueId(created.workspaceId)) {
       throw new ComfyBuilderApiError('server', 'Builder returned an invalid draft Build')
+    }
+    if (resolved) {
+      const saved = isRecord(created.definition) ? (created.definition.models ?? []) : undefined
+      if (
+        !Array.isArray(saved) ||
+        saved.length !== resolved.models.length ||
+        resolved.models.some((item, i) => {
+          const row: unknown = saved[i]
+          return (
+            !isRecord(row) ||
+            row.type !== item.type ||
+            row.filename !== item.filename ||
+            ('blobId' in item
+              ? row.blobId !== item.blobId
+              : row.sourceUri !== item.sourceUri || row.sha256 !== item.sha256)
+          )
+        })
+      )
+        throw new ComfyBuilderApiError('server', 'The draft did not retain the selected models.')
     }
     const query = new URLSearchParams({
       workspace: created.workspaceId,
@@ -339,10 +441,6 @@ export class ComfyBuilderClient {
     return this.request<T>('GET', path, undefined, token)
   }
 
-  private async post<T>(path: string, payload: unknown, token?: string): Promise<T> {
-    return this.request<T>('POST', path, payload, token)
-  }
-
   private async accessToken(): Promise<string> {
     const token = await this.auth.getAccessToken()
     if (!token) throw new ComfyBuilderApiError('unauthorized', 'Not signed in to ComfyBuilder')
@@ -353,7 +451,8 @@ export class ComfyBuilderClient {
     method: 'GET' | 'POST',
     path: string,
     payload: unknown,
-    pinnedToken?: string
+    pinnedToken?: string,
+    signal?: AbortSignal
   ): Promise<T> {
     const token = pinnedToken ?? (await this.accessToken())
 
@@ -367,7 +466,10 @@ export class ComfyBuilderClient {
           ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {})
         },
         ...(method === 'POST' ? { body: JSON.stringify(payload) } : {}),
-        signal: AbortSignal.timeout(this.timeoutMs)
+        ...(signal ? { redirect: 'error' as const } : {}),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)])
+          : AbortSignal.timeout(this.timeoutMs)
       })
     } catch (err) {
       const e = err as Error

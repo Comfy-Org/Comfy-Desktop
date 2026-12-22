@@ -10,7 +10,10 @@ let deployClient: ComfyDeployClient | null = null
 let unauthorizedHandler: (() => void) | null = null
 
 export function getCloudSession(): CloudSession {
-  if (!session) session = new CloudSession()
+  if (!session) {
+    session = new CloudSession()
+    session.setSignedOutHandler(() => unauthorizedHandler?.())
+  }
   return session
 }
 

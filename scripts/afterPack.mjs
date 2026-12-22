@@ -94,10 +94,25 @@ function unpackedNodeModulesDir(context) {
 export default async function afterPack(context) {
   if (context.electronPlatformName === 'darwin') {
     const { packager } = context
+    const resources = packager.getResourcesDir(context.appOutDir)
+    for (const locale of fs.readdirSync(resources).filter((name) => name.endsWith('.lproj'))) {
+      fs.writeFileSync(
+        path.join(resources, locale, 'InfoPlist.strings'),
+        '"CFBundleDisplayName" = "Comfy";\n"CFBundleName" = "Comfy";\n'
+      )
+    }
     packager.platformSpecificBuildOptions.releaseInfo = {
       ...packager.config.releaseInfo,
       ...packager.platformSpecificBuildOptions.releaseInfo,
       minimumSystemVersion: '22.0.0'
+    }
+  }
+
+  if (context.electronPlatformName === 'linux') {
+    for (const target of context.targets) {
+      if (target.name !== 'appImage' && target.name !== 'deb') continue
+      const desktop = (target.options.desktop ??= {})
+      desktop.entry = { ...desktop.entry, Name: 'Comfy' }
     }
   }
 

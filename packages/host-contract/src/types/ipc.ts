@@ -1,4 +1,6 @@
 /// <reference types="node" />
+import type { DesktopHomeAction } from './comfyDesktopHost'
+import type { LocalSharing } from './localSharing'
 import type { FirstUseMode } from '../shared/firstUseMode'
 import type { CustomNodeSearchResult } from '../shared/customNodeSearch'
 import type { GpuTier } from '../shared/gpuTier'
@@ -169,6 +171,21 @@ export interface InstallBuildRequest {
 
 export type AgentApp = 'claude' | 'codex'
 
+export interface LocalBuildItem {
+  name: string
+  sizeBytes: number
+  type: string
+  lastUsedDaysAgo: number | null
+}
+
+export interface LocalBuildContents {
+  reviewId?: string
+  comfyuiVersion: string
+  baseSizeBytes: number
+  nodes: LocalBuildItem[]
+  models: LocalBuildItem[]
+}
+
 export interface DeployHandoff {
   workspace: { id: string; name: string }
   snapshotPath: string
@@ -207,10 +224,31 @@ export interface VersionStatsValue {
 
 export type CloudUserTier = 'free' | 'paid' | 'unknown'
 
+export interface PlanCredits {
+  tier: string
+  cents: number
+  poolCredits: number | null
+  refillsAt: string | null
+  inactive?: boolean
+}
+
+export interface FreeRuns {
+  left: number
+  total: number
+}
+
+export interface CreditBreakdown {
+  plan: PlanCredits | null
+  topUpCents: number
+  freeRuns?: FreeRuns
+  planTier?: string
+}
+
 export type CreditBalanceState =
   | { status: 'signed_out' }
   | { status: 'loading' }
-  | { status: 'ready'; cents: number }
+  | { status: 'ready'; cents: number; breakdown?: CreditBreakdown }
+  | { status: 'restricted' }
   | { status: 'error' }
 
 export interface Installation {
@@ -1588,6 +1626,7 @@ export interface ElectronApi {
   closeHostWindow(): Promise<boolean>
   returnToDashboard(): Promise<boolean>
   closeCurrentPanel(): void
+  setNativeDialogOpen(open: boolean): void
   signalOverlayReady(): void
   navigatePanel(page: DashboardPage): void
   openPageInNewWindow(page: NewWindowDashboardPage): void
@@ -1795,6 +1834,8 @@ export interface ElectronApi {
     installBuild(request: InstallBuildRequest): Promise<InstallBuildResult>
     promoteLocalInstance(installationId: string): Promise<PromoteLocalInstanceResult>
     openAgentApp(app: AgentApp, prompt: string): Promise<boolean>
+    localSharing?: LocalSharing
+    getBuildContents?(installationId: string | null): Promise<LocalBuildContents>
     prepareDeployHandoff(installationId: string): Promise<DeployHandoffResult>
     listCloudBuilds?(): Promise<DevPlatformCloudBuild[]>
     runCloudBuildAction?(
@@ -1905,6 +1946,7 @@ export interface ElectronApi {
   onSuggestChineseMirrors(callback: () => void): Unsubscribe
   onSettingsChanged(callback: (data: { key: string }) => void): Unsubscribe
   onHomeTourReplayChanged(callback: (state: HomeTourReplayState) => void): Unsubscribe
+  onDesktopHomeAction?(callback: (action: DesktopHomeAction) => void | Promise<void>): Unsubscribe
   onShowHomePage(callback: () => void): Unsubscribe
   onPanelSwitch(callback: (data: { panel: string; installationId?: string }) => void): Unsubscribe
   onPanelTriggerOverlay(

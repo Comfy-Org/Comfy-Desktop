@@ -1,31 +1,31 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import * as telemetry from './telemetry'
 import type { TelemetryValue } from './telemetry'
 import { createStreamLineBuffer, stripAnsi } from './stderrTail'
 
 export const AGENT_EVENT_LINE = /^\[agent-event\] ([a-z][a-z0-9_]*)((?: [a-z_]+=[^ =]+)*)$/
 
-const EVENT_PREFIX = 'comfy.desktop.comfyui.agent.'
-
-export const ALLOWED_EVENTS: ReadonlySet<string> = new Set([
-  'flag_enabled',
-  'package_missing',
-  'install_hint',
-  'agent_starting',
-  'agent_waiting',
-  'agent_started',
-  'node_found',
-  'node_fetch_started',
-  'node_fetched',
-  'node_fetch_failed',
-  'health_check_failed',
-  'agent_exited',
-  'agent_error',
-  'startup_step',
-  'startup_stalled',
-  'startup_failed',
-  'document_host_degraded',
-  'agent_orphans_stopped'
+const eventNames: ReadonlyMap<string, string> = new Map([
+  ['flag_enabled', EVENTS.COMFYUI.AGENT_FLAG_ENABLED],
+  ['package_missing', EVENTS.COMFYUI.AGENT_PACKAGE_MISSING],
+  ['install_hint', EVENTS.COMFYUI.AGENT_INSTALL_HINT],
+  ['agent_starting', EVENTS.COMFYUI.AGENT_AGENT_STARTING],
+  ['agent_waiting', EVENTS.COMFYUI.AGENT_AGENT_WAITING],
+  ['agent_started', EVENTS.COMFYUI.AGENT_AGENT_STARTED],
+  ['node_found', EVENTS.COMFYUI.AGENT_NODE_FOUND],
+  ['node_fetch_started', EVENTS.COMFYUI.AGENT_NODE_FETCH_STARTED],
+  ['node_fetched', EVENTS.COMFYUI.AGENT_NODE_FETCHED],
+  ['node_fetch_failed', EVENTS.COMFYUI.AGENT_NODE_FETCH_FAILED],
+  ['health_check_failed', EVENTS.COMFYUI.AGENT_HEALTH_CHECK_FAILED],
+  ['agent_exited', EVENTS.COMFYUI.AGENT_AGENT_EXITED],
+  ['agent_error', EVENTS.COMFYUI.AGENT_AGENT_ERROR],
+  ['startup_step', EVENTS.COMFYUI.AGENT_STARTUP_STEP],
+  ['startup_stalled', EVENTS.COMFYUI.AGENT_STARTUP_STALLED],
+  ['startup_failed', EVENTS.COMFYUI.AGENT_STARTUP_FAILED],
+  ['document_host_degraded', EVENTS.COMFYUI.AGENT_DOCUMENT_HOST_DEGRADED],
+  ['agent_orphans_stopped', EVENTS.COMFYUI.AGENT_AGENT_ORPHANS_STOPPED]
 ])
+export const ALLOWED_EVENTS: ReadonlySet<string> = new Set(eventNames.keys())
 
 const UNKNOWN_EVENTS_DROPPED = 'unknown_events_dropped'
 
@@ -261,7 +261,7 @@ export const PRODUCT_FIELDS: ReadonlyMap<string, FieldValue> = new Map([
     )
   ],
   ...fieldsOfType(
-    'time_to_first_response_ms op_count base_version result_version apply_duration_ms duration_ms mutation_count tool_call_count input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units priced_rounds unpriced_rounds canvas_node_count_before canvas_node_count_after api_node_count api_node_class_count tool_idle_stop_count auth_credential_age_s',
+    'time_to_first_response_ms op_count base_version result_version apply_duration_ms duration_ms mutation_count tool_call_count input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units priced_rounds unpriced_rounds canvas_node_count_before canvas_node_count_after api_node_count api_node_class_count tool_idle_stop_count auth_credential_age_s web_search_count web_import_count node_code_search_count node_list_extensions_count node_pack_install_count authoring_offer_count authoring_install_count',
     count
   )
 ])
@@ -318,7 +318,7 @@ export const PRODUCT_EVENTS: ReadonlyMap<string, ProductEvent> = new Map([
     'agent_turn_completed',
     productEvent(
       'session_id thread_id turn_id workflow_id',
-      'event_schema_version timestamp duration_ms mutation_count tool_call_count input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units canvas_node_count_before canvas_node_count_after is_blank_canvas_start tool_idle_stop_count tool_idle_stop_tools repeat_guard_stopped repeat_guard_stop_tool'
+      'event_schema_version timestamp duration_ms mutation_count tool_call_count input_tokens output_tokens cache_creation_input_tokens cache_read_input_tokens billed_units canvas_node_count_before canvas_node_count_after is_blank_canvas_start tool_idle_stop_count tool_idle_stop_tools repeat_guard_stopped repeat_guard_stop_tool web_search_count web_import_count node_code_search_count node_list_extensions_count node_pack_install_count authoring_offer_count authoring_install_count'
     )
   ],
   [
@@ -596,11 +596,14 @@ export function createAgentTap(opts: AgentTapOptions): {
     }
     const { event, fields } =
       parsed === UNKNOWN_EVENT ? { event: UNKNOWN_EVENTS_DROPPED, fields: { count: 1 } } : parsed
+    const eventName =
+      parsed === UNKNOWN_EVENT ? EVENTS.COMFYUI.AGENT_UNKNOWN_EVENTS_DROPPED : eventNames.get(event)
+    if (!eventName) return
     const bucket = rateBucket(event)
     if (bucket.count >= (LIFECYCLE_HOURLY_CAPS[event] ?? PER_EVENT_HOURLY_CAP)) return
     bucket.count++
     try {
-      telemetry.emit(`${EVENT_PREFIX}${event}`, { ...fields, ...baseContext })
+      telemetry.emit(eventName, { ...fields, ...baseContext })
     } catch {}
   }
 

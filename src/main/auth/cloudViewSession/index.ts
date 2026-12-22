@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
 
@@ -44,7 +45,7 @@ import {
   serializeMarker
 } from './pageState'
 
-export const CLOUD_VIEW_SESSION_EVENT = 'comfy.desktop.auth.cloud_view_session'
+export const CLOUD_VIEW_SESSION_EVENT = EVENTS.AUTH.CLOUD_VIEW_SESSION
 
 const PROD_CLOUD_ORIGIN = 'https://cloud.comfy.org'
 const MAX_SUPERSEDED_RETRIES = 3

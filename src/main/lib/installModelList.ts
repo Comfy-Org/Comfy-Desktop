@@ -19,6 +19,12 @@ export interface InstallModelEntry {
   size: number
 }
 
+export type ModelFileVisitor = (
+  entry: InstallModelEntry,
+  target: string,
+  stats: fs.Stats
+) => Promise<void>
+
 export interface InstallModelList {
   models: InstallModelEntry[]
   truncated: boolean
@@ -176,7 +182,8 @@ class ModelCollector {
 
   constructor(
     private readonly deadline: number,
-    readonly state: ScanState
+    readonly state: ScanState,
+    private readonly onFile?: ModelFileVisitor
   ) {}
 
   get full(): boolean {
@@ -265,15 +272,20 @@ class ModelCollector {
       if (!isModelFile(entry.name)) continue
       const fileStats = stats ?? (await statOrNull(target, this.state))
       if (!fileStats?.isFile()) continue
-      this.add({ folder, name: childSegments.join('/'), size: fileStats.size })
+      await this.add(
+        { folder, name: childSegments.join('/'), size: fileStats.size },
+        target,
+        fileStats
+      )
     }
   }
 
-  private add(entry: InstallModelEntry): void {
+  private async add(entry: InstallModelEntry, target: string, stats: fs.Stats): Promise<void> {
     if (!isSendableName(entry.name)) return
     const key = `${entry.folder}\u0000${entry.name}`
     if (this.byKey.has(key)) return
     this.byKey.set(key, entry)
+    await this.onFile?.(entry, target, stats)
   }
 }
 
@@ -373,10 +385,11 @@ const UNKNOWN_MODEL_LIST: InstallModelList = { models: [], truncated: true }
 
 export async function listModelsInSearch(
   search: ModelListSearch,
-  timeBudgetMs = MODEL_LIST_TIME_BUDGET_MS
+  timeBudgetMs = MODEL_LIST_TIME_BUDGET_MS,
+  onFile?: ModelFileVisitor
 ): Promise<InstallModelList> {
   const state: ScanState = { unreadable: false }
-  const collector = new ModelCollector(Date.now() + timeBudgetMs, state)
+  const collector = new ModelCollector(Date.now() + timeBudgetMs, state, onFile)
   const extraPaths = [...search.extraPaths]
   for (const config of search.configFiles ?? []) {
     if (collector.stopIfOutOfBudget()) break
@@ -402,7 +415,8 @@ export async function listInstallModels(
   inst: InstallationRecord,
   sharedModelsDirs: string[],
   launchCommand: () => LaunchPaths | null = () => null,
-  timeBudgetMs = MODEL_LIST_TIME_BUDGET_MS
+  timeBudgetMs = MODEL_LIST_TIME_BUDGET_MS,
+  onFile?: ModelFileVisitor
 ): Promise<InstallModelList> {
   let timer: NodeJS.Timeout | undefined
   const timedOut = new Promise<InstallModelList>((resolve) => {
@@ -413,7 +427,11 @@ export async function listInstallModels(
   })
   try {
     const listing = Promise.resolve().then(() =>
-      listModelsInSearch(installModelSearch(inst, sharedModelsDirs, launchCommand()), timeBudgetMs)
+      listModelsInSearch(
+        installModelSearch(inst, sharedModelsDirs, launchCommand()),
+        timeBudgetMs,
+        onFile
+      )
     )
     return await Promise.race([listing, timedOut])
   } catch (err) {

@@ -1,7 +1,7 @@
 {
   "name": "comfyui-desktop-2",
   "version": "1.2.5",
-  "description": "Comfy Desktop",
+  "description": "Comfy",
   "author": {
     "name": "Comfy Org",
     "email": "support@comfy.org",
@@ -53,6 +53,7 @@
     "test": "vitest run",
     "test:browser:install": "playwright install --only-shell chromium",
     "test:e2e": "playwright test",
+    "test:telemetry:live": "playwright test --config e2e/playwright.telemetry.config.ts",
     "test:e2e:macos": "playwright test --project=macos",
     "test:e2e:macos:focus": "playwright test --project=macos-focus --pass-with-no-tests",
     "test:e2e:windows": "playwright test --project=windows",
@@ -79,13 +80,14 @@
     "7zip-bin": "^5.2.0",
     "@comfyorg/desktop-host-contract": "workspace:*",
     "@datadog/browser-rum": "7.17.1",
+    "@datadog/electron-sdk": "1.1.0",
     "@todesktop/runtime": "^2.1.4",
     "@typeform/embed": "^6.1.2",
     "@xterm/addon-fit": "^0.10.0",
     "@xterm/xterm": "^5.5.0",
     "electron-updater": "^6.8.11",
     "image-size": "^2.1.0",
-    "music-metadata": "^12.5.0",
+    "music-metadata": "^13.6.0",
     "node-pty": "^1.1.0",
     "posthog-node": "^5.73.1",
     "semver": "^7.8.6",
@@ -96,7 +98,7 @@
   },
   "devDependencies": {
     "@comfyorg/design-system": "1.3.0-alpha.1",
-    "@comfyorg/shell-ui": "0.1.31",
+    "@comfyorg/shell-ui": "0.6.0",
     "@datadog/datadog-ci": "^5.27.0",
     "@electron/rebuild": "^4.2.1",
     "@eslint/js": "^10.0.1",
@@ -148,6 +150,9 @@
     ],
     "overrides": {
       "extract-zip>yauzl": "3.4.0"
+    },
+    "patchedDependencies": {
+      "@datadog/electron-sdk@1.1.0": "patches/@datadog__electron-sdk@1.1.0.patch"
     }
   }
 }

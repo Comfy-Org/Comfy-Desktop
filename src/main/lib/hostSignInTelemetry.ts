@@ -1,9 +1,10 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import type { ComfyDesktop2AuthState } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
 import { SignInFailure } from '../cloud/signInFailure'
 import type { SignInFailureReason } from '../cloud/signInFailure'
 import * as mainTelemetry from './telemetry'
 
-export const HOST_SIGN_IN_EVENT = 'comfy.desktop.auth.host_sign_in'
+export const HOST_SIGN_IN_EVENT = EVENTS.AUTH.HOST_SIGN_IN
 
 export type HostSignInFailureReason =
   SignInFailureReason | 'superseded' | 'mint_scope_missing' | 'unknown'

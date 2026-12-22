@@ -70,7 +70,8 @@ function readBuildsLayout(width?: '700px' | '1000px'): Promise<BuildsLayout> {
 }
 
 test('A narrow Home shows two builds and keeps Cloud accessible @windows @macos @linux', async () => {
-  const layout = await readBuildsLayout('700px')
+  await expect.poll(async () => (await readBuildsLayout('700px')).visibleBuilds).toHaveLength(2)
+  const layout = await readBuildsLayout()
 
   expect(layout.visibleBuilds).toHaveLength(2)
   expect(layout.visibleBuilds).toContain(layout.firstBuild)
@@ -84,12 +85,16 @@ function includesCloud(layout: BuildsLayout): boolean {
 async function expectCloudReachable(layout: BuildsLayout): Promise<void> {
   if (includesCloud(layout)) return
 
-  expect(await ctx.panel.click('[data-testid="home-builds-next"]:not(:disabled)')).toBe(true)
+  const next = '[data-testid="home-builds-next"]:not(:disabled)'
+  await ctx.panel.hover('[data-testid="home-builds-row"]')
+  await ctx.panel.waitForVisible(next)
+  expect(await ctx.panel.click(next)).toBe(true)
   await expect.poll(async () => includesCloud(await readBuildsLayout())).toBe(true)
 }
 
 test('A wide Home shows three builds, including Cloud @windows @macos @linux', async () => {
-  const layout = await readBuildsLayout('1000px')
+  await expect.poll(async () => (await readBuildsLayout('1000px')).visibleBuilds).toHaveLength(3)
+  const layout = await readBuildsLayout()
 
   expect(layout.visibleBuilds).toHaveLength(3)
   expect(layout.visibleBuilds).toEqual(

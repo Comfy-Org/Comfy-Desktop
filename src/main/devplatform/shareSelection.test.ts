@@ -1,0 +1,296 @@
+import { expect, it, vi } from 'vitest'
+import os from 'node:os'
+import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
+import { nodeIdentity } from './buildContents'
+import { localShareJob } from './shareJob'
+import { prepareLocalShare } from './shareSelection'
+
+vi.mock('../lib/paths', () => ({ dataDir: () => os.tmpdir() }))
+vi.mock('../settings', () => ({ get: () => undefined, defaults: {} }))
+
+function setup() {
+  const models = ['vae', 'loras'].map((folder) => ({ folder, name: 'one.pt', size: 3 }))
+  const snapshot: SnapshotUploadEnvelope = {
+    type: 'comfyui-desktop-2-snapshot',
+    version: 3,
+    installationName: 'Original',
+    exportedAt: '',
+    models,
+    modelsTruncated: false,
+    snapshots: [
+      {
+        version: 2,
+        createdAt: '',
+        trigger: 'manual',
+        label: null,
+        comfyui: { ref: 'v1', commit: null, releaseTag: 'v1', variant: '' },
+        pythonVersion: '3.12',
+        pipPackages: { wheel: '0.44' },
+        customNodes: ['kept', 'removed', 'disabled'].map((dirName) => ({
+          id: dirName,
+          type: 'git',
+          dirName,
+          enabled: dirName !== 'disabled'
+        }))
+      }
+    ]
+  }
+  const item = (name: string, type: string) => ({ name, type, sizeBytes: 3, lastUsedDaysAgo: null })
+  const preview = {
+    installationId: 'install',
+    nodeIdentities: new Map(
+      snapshot.snapshots[0]!.customNodes.map((node) => [node.dirName, nodeIdentity(node)])
+    ),
+    contents: {
+      comfyuiVersion: 'v1',
+      baseSizeBytes: 10,
+      nodes: ['kept', 'removed'].map((name) => item(name, 'git')),
+      models: [item('loras/one.pt', 'loras'), item('vae/one.pt', 'vae')]
+    }
+  }
+  const request = {
+    kind: 'share' as const,
+    installationId: 'install',
+    name: 'Edited',
+    runsOnCloud: false,
+    targetOs: ['windows'],
+    removedModels: ['vae/one.pt'],
+    removedNodes: ['removed']
+  }
+  const jobs = {
+    matchNames: vi.fn(async () => []),
+    matchHashes: vi.fn(async (): Promise<{ id: string; sourceUri: string }[]> => []),
+    progress: vi.fn(),
+    onNode: vi.fn(),
+    onCheck: vi.fn(),
+    checkFile: vi.fn(async () => {}),
+    read: vi.fn(async function* () {
+      yield Uint8Array.of(0, 1, 2)
+    }),
+    approve: vi.fn(async () => ({
+      action: 'continue' as const,
+      uploadIds: ['1']
+    })),
+    createBlob: vi.fn(async () => ({ blobId: 'reuse', deduplicated: true })),
+    upload: vi.fn(),
+    search: vi.fn(),
+    saveDraft: vi.fn(async (_snapshot: SnapshotUploadEnvelope, _models: unknown[]) => ({
+      workspaceId: 'workspace',
+      buildId: 'draft',
+      editUrl: ''
+    }))
+  }
+  const run = () =>
+    prepareLocalShare(preview, snapshot, request, jobs, new AbortController().signal)
+  return { request, snapshot, jobs, run, preview }
+}
+
+it('honors folder-qualified exclusions, saved packages and a share without a Cloud deployment', async () => {
+  const { run, jobs } = setup()
+  await run()
+  expect(jobs.read).toHaveBeenCalledExactlyOnceWith('1', expect.any(AbortSignal))
+  expect(jobs.upload).not.toHaveBeenCalled()
+  const [saved, models] = jobs.saveDraft.mock.calls[0]!
+  expect(saved.installationName).toBe('Edited')
+  expect(saved.snapshots[0]).toMatchObject({
+    pythonVersion: '3.12',
+    pipPackages: { wheel: '0.44' },
+    customNodes: [{ dirName: 'kept' }]
+  })
+  expect(models).toEqual([{ type: 'loras', filename: 'one.pt', blobId: 'reuse' }])
+})
+
+it('stops before lookup when the installation, reviewed list or size changes', async () => {
+  const { run, jobs, snapshot, request } = setup()
+  request.installationId = 'different'
+  await expect(run()).rejects.toThrow()
+  request.installationId = 'install'
+  snapshot.models[0]!.size++
+  await expect(run()).rejects.toThrow()
+  snapshot.models.push({ folder: 'vae', name: 'new.pt', size: 3 })
+  await expect(run()).rejects.toThrow()
+  expect(jobs.matchNames).not.toHaveBeenCalled()
+  expect(jobs.saveDraft).not.toHaveBeenCalled()
+})
+
+it.each([
+  { type: 'cnr' },
+  { id: 'other' },
+  { version: '2.0' },
+  { commit: 'abcd' },
+  { url: 'https://example.org/other' }
+])('rejects a node changed under the reviewed directory name (%j)', async (change) => {
+  const { run, jobs, snapshot } = setup()
+  Object.assign(snapshot.snapshots[0]!.customNodes[0]!, change)
+  await expect(run()).rejects.toThrow('The build changed. Review it again.')
+  expect(jobs.matchNames).not.toHaveBeenCalled()
+  expect(jobs.saveDraft).not.toHaveBeenCalled()
+})
+
+it('saves the selected nodes when an excluded node changes commit', async () => {
+  const { run, jobs, snapshot } = setup()
+  snapshot.snapshots[0]!.customNodes[1]!.commit = 'abcd'
+  await run()
+  const [saved] = jobs.saveDraft.mock.calls[0]!
+  expect(saved.snapshots[0]!.customNodes.map((node) => node.dirName)).toEqual(['kept'])
+})
+
+it('shows only enabled, selected packs and verified model outcomes', async () => {
+  const { jobs, run } = setup()
+  await run()
+  expect(jobs.onNode.mock.calls).toEqual([['kept', 'git']])
+  expect(jobs.onCheck.mock.calls).toEqual([
+    [{ pass: 'catalog', name: 'loras/one.pt', result: 'unknown', settled: false }],
+    [{ pass: 'fingerprint', name: 'loras/one.pt', result: 'unknown', settled: true }]
+  ])
+})
+
+function searchingRun(
+  search: (signal: AbortSignal) => Promise<void>,
+  skip = new AbortController()
+) {
+  const { jobs, request, snapshot, preview } = setup()
+  jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: [] })
+  jobs.search.mockImplementation(async (_names: string[], signal: AbortSignal) => search(signal))
+  const running = prepareLocalShare(
+    preview,
+    snapshot,
+    request,
+    { ...jobs, searchAvailable: () => true, skipSearch: skip.signal },
+    new AbortController().signal
+  )
+  return { jobs, running, skip }
+}
+
+it('settles a miss only after the online search has checked it', async () => {
+  const { jobs, running } = searchingRun(async () => {})
+  jobs.matchHashes
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([{ id: '1', sourceUri: 'hf://found' }])
+  await running
+  expect(jobs.onCheck.mock.calls).toEqual([
+    [{ pass: 'catalog', name: 'loras/one.pt', result: 'unknown', settled: false }],
+    [{ pass: 'fingerprint', name: 'loras/one.pt', result: 'unknown', settled: false }],
+    [{ pass: 'web', name: 'loras/one.pt', result: 'verified', settled: true }]
+  ])
+})
+
+it('settles the misses as unmatched when the person skips the online search', async () => {
+  const skip = new AbortController()
+  const { jobs, running } = searchingRun(
+    (signal) =>
+      new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason))
+        skip.abort()
+      }),
+    skip
+  )
+  await running
+  expect(jobs.onCheck.mock.calls.at(-1)).toEqual([
+    { pass: 'web', name: 'loras/one.pt', result: 'unknown', settled: true }
+  ])
+  expect(jobs.approve).toHaveBeenCalledOnce()
+})
+
+it('settles a miss at the fingerprint pass when its name cannot be searched online', async () => {
+  const { jobs, request, snapshot, preview } = setup()
+  snapshot.models[1]!.name = 'one (copy).pt'
+  preview.contents.models[0]!.name = 'loras/one (copy).pt'
+  await prepareLocalShare(
+    preview,
+    snapshot,
+    request,
+    { ...jobs, searchAvailable: () => true },
+    new AbortController().signal
+  )
+  expect(jobs.search).not.toHaveBeenCalled()
+  expect(jobs.onCheck.mock.calls.at(-1)).toEqual([
+    { pass: 'fingerprint', name: 'loras/one (copy).pt', result: 'unknown', settled: true }
+  ])
+})
+
+it('automatically checks only the selected filenames before the upload decision', async () => {
+  const { jobs, request, snapshot, preview } = setup()
+  jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: [] })
+  await prepareLocalShare(
+    preview,
+    snapshot,
+    request,
+    { ...jobs, searchAvailable: () => true },
+    new AbortController().signal
+  )
+  expect(jobs.search).toHaveBeenCalledExactlyOnceWith(['one.pt'], expect.any(AbortSignal))
+  expect(jobs.search).toHaveBeenCalledBefore(jobs.approve)
+  expect(jobs.createBlob).not.toHaveBeenCalled()
+})
+
+it('stops before saving when a file changes during reuse', async () => {
+  const { run, jobs } = setup()
+  jobs.checkFile.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('file changed'))
+  await expect(run()).rejects.toThrow('file changed')
+  expect(jobs.createBlob).toHaveBeenCalledOnce()
+  expect(jobs.saveDraft).not.toHaveBeenCalled()
+})
+
+function startSharing() {
+  const { request, preview, jobs, snapshot } = setup()
+  const ready = Promise.withResolvers<void>()
+  const current = vi.fn(async () => {})
+  const job = localShareJob(
+    { ...request, reviewId: 'review' },
+    {
+      contents: preview.contents,
+      nodeIdentities: preview.nodeIdentities,
+      coreDir: '/install/ComfyUI',
+      customNodeRoot: '/install/ComfyUI',
+      inventory: { models: snapshot.models, truncated: false },
+      read: jobs.read,
+      checkFile: jobs.checkFile
+    },
+    'workspace',
+    current,
+    () => {
+      if (job.state().phase === 'ask') ready.resolve()
+    },
+    () => true
+  )
+  const running = job.run(
+    {
+      modelLookups: async () => ({
+        ...jobs,
+        currentToken: async () => 'test',
+        maxModels: 512,
+        searchAvailable: () => false
+      })
+    },
+    async () => snapshot
+  )
+  return { jobs, job, current, running, ready: ready.promise }
+}
+
+it('saves the reviewed draft only after approval, reusing the matching workspace upload', async () => {
+  const { jobs, job, running, ready } = startSharing()
+  await ready
+  expect(job.state().missingModels.map((m) => m.name)).toEqual(['loras/one.pt'])
+  expect(jobs.createBlob).not.toHaveBeenCalled()
+  expect(() => job.approve(['vae/one.pt'])).toThrow()
+  job.approve(['loras/one.pt'])
+  await running
+  expect(job.state()).toMatchObject({ phase: 'done', buildId: 'draft' })
+  expect(jobs.createBlob).toHaveBeenCalledOnce()
+  expect(jobs.saveDraft).toHaveBeenCalledOnce()
+})
+
+it.each(['cancel', 'workspace change'])('stops on %s during review', async (action) => {
+  const { jobs, job, running, ready, current } = startSharing()
+  await ready
+  if (action === 'cancel') job.cancel()
+  else {
+    current.mockRejectedValueOnce(new Error('Workspace changed'))
+    job.approve(['loras/one.pt'])
+  }
+  await running
+  expect(jobs.createBlob).not.toHaveBeenCalled()
+  expect(jobs.saveDraft).not.toHaveBeenCalled()
+  expect(() => job.approve([])).toThrow()
+})

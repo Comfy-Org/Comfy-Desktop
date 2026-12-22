@@ -869,10 +869,10 @@ describe('reportAgentCoreFailure', () => {
       reportAgentCoreFailure('i', report, 'custom')
 
       expect(
-        emit.mock.calls.filter(([event]) => event === 'comfy.desktop.agent_requirements_core')
+        emit.mock.calls.filter(([event]) => event === 'comfy.platform.agent_requirements_core')
       ).toEqual([
         [
-          'comfy.desktop.agent_requirements_core',
+          'comfy.platform.agent_requirements_core',
           {
             installation_id: 'i',
             install_outcome: 'exited',
@@ -1405,7 +1405,7 @@ describe('reportCacheRescued', () => {
 
       expect(emit.mock.calls).toEqual([
         [
-          'comfy.desktop.agent_requirements_cache_rescued',
+          'comfy.platform.agent_requirements_cache_rescued',
           { installation_id: 'i', step: 'core', index: 'cn_mirror' }
         ]
       ])
@@ -1463,7 +1463,7 @@ describe('reportOverrideDecision: a kept agent', () => {
         emit.mock.calls.map(([, props]) => (props as Record<string, unknown>).exit_code)
       ).toEqual([2, null, null])
       expect(new Set(emit.mock.calls.map(([name]) => name))).toEqual(
-        new Set(['comfy.desktop.agent_requirements_override'])
+        new Set(['comfy.platform.agent_requirements_override'])
       )
     } finally {
       emit.mockRestore()

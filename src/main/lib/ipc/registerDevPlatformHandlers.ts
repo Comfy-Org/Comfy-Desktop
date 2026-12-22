@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import path from 'node:path'
 import { BrowserWindow, ipcMain } from 'electron'
 
@@ -55,6 +56,8 @@ import {
 } from './shared'
 import { allocateInstallIdentity } from './installIdentity'
 import * as settings from '../../settings'
+import { registerLocalSharing } from './registerLocalSharing'
+import { inspectShare } from '../../devplatform/buildContents'
 import { listInstallModels } from '../installModelList'
 import { COMFYBUILDER_INSTALL_DEFAULTS } from '../../sources/comfybuilder/constants'
 import type { InstallationRecord } from '../../installations'
@@ -83,10 +86,20 @@ export const DEVPLATFORM_CHANNELS = {
   installBuild: 'comfybuilder:installBuild',
   promoteLocalInstance: 'comfybuilder:promoteLocalInstance',
   openAgentApp: 'comfybuilder:openAgentApp',
+  getBuildContents: 'comfybuilder:getBuildContents',
   prepareDeployHandoff: 'comfybuilder:prepareDeployHandoff'
 } as const
 
 const SIGNED_OUT: AuthStatus = { signedIn: false }
+
+const SETTINGS_PAGE_CAMPAIGNS: Partial<Record<PlatformSettingsPage, string>> = {
+  console: 'sidebar_comfy_console',
+  apiKeys: 'sidebar_api_keys'
+}
+
+function settingsPageCampaign(page: PlatformSettingsPage): string {
+  return SETTINGS_PAGE_CAMPAIGNS[page] ?? 'sidebar_workspace_settings'
+}
 
 const COMFYBUILDER_SOURCE_ID = 'comfybuilder'
 const COMFYBUILDER_SOURCE_LABEL = 'ComfyBuilder'
@@ -284,7 +297,9 @@ export function registerDevPlatformHandlers(): void {
         PLATFORM_WEB_BASE_URL
       )
       url.searchParams.set('workspace', workspaceId)
-      await openExternalUrl(productLink(url.toString(), 'sidebar_workspace_settings'))
+      await openExternalUrl(
+        productLink(url.toString(), settingsPageCampaign(page as PlatformSettingsPage))
+      )
     }
   )
 
@@ -315,6 +330,66 @@ export function registerDevPlatformHandlers(): void {
       }
     }
   )
+
+  if (typeof __DESKTOP_BUILD_SHARING__ !== 'undefined' && __DESKTOP_BUILD_SHARING__) {
+    const sharing = registerLocalSharing()
+    ipcMain.handle(
+      DEVPLATFORM_CHANNELS.getBuildContents,
+      async (event, installationId: unknown) => {
+        if (
+          !isPanelSender(event.sender) ||
+          event.senderFrame !== event.sender.mainFrame ||
+          typeof installationId !== 'string' ||
+          !installationId
+        )
+          throw new Error('Invalid build request.')
+
+        const generation = session.currentAuthGeneration()
+        const workspaceId = session.status().workspaceId
+        const load = async () => {
+          const inst = await installations.get(installationId)
+          if (
+            !inst ||
+            !isPromotableLocalInstallation(inst) ||
+            inst.sourceId === COMFYBUILDER_SOURCE_ID ||
+            promoting.has(installationId) ||
+            _operationAborts.has(installationId) ||
+            generation !== session.currentAuthGeneration() ||
+            workspaceId !== session.status().workspaceId
+          )
+            throw new Error('Local build unavailable.')
+          return inst
+        }
+        const inst = await load()
+        const dirs =
+          (settings.get('modelsDirs') as string[] | undefined) ?? settings.defaults.modelsDirs
+        const panel = sharing(event)
+        if ((await destinationWorkspaceId(inst, session.status())) !== workspaceId)
+          throw new Error('Switch to the installation workspace.')
+        let scan
+        try {
+          scan = await inspectShare(inst, dirs, sourceMap[inst.sourceId]!.getLaunchCommand(inst))
+        } catch {
+          throw new Error('Could not read the local build.')
+        }
+        const currentInstall = async () => {
+          const current = await load()
+          if (
+            current.installPath !== inst.installPath ||
+            current.sourceId !== inst.sourceId ||
+            current.workspaceId !== inst.workspaceId ||
+            current.launchArgs !== inst.launchArgs ||
+            !isPanelSender(event.sender) ||
+            event.senderFrame !== event.sender.mainFrame
+          )
+            throw new Error('Local build changed.')
+        }
+        await currentInstall()
+        if (!panel.active()) throw new Error('Local build changed.')
+        return { ...scan.contents, reviewId: panel.remember(inst, scan, currentInstall) }
+      }
+    )
+  }
 
   ipcMain.handle(
     DEVPLATFORM_CHANNELS.prepareDeployHandoff,
@@ -480,7 +555,7 @@ export function registerDevPlatformHandlers(): void {
         )
         url.searchParams.set('workspace', workspaceId)
         await openExternalUrl(productLink(url.toString(), 'promote_to_workspace'))
-        mainTelemetry.emit('comfy.desktop.deploy_to_cloud.draft_created', {
+        mainTelemetry.emit(EVENTS.DEPLOY_TO_CLOUD.DRAFT_CREATED, {
           distribution_id: draft.buildId,
           custom_node_count: customNodeCount(snapshot),
           model_count: modelList.models.length,

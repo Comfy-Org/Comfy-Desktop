@@ -1,0 +1,67 @@
+name: Prepare packaged Desktop telemetry
+description: Install the CPU workflow and select the Linux build to test
+inputs:
+  appimage:
+    description: Validated ToDesktop AppImage for an RC. Leave empty to build from source.
+    required: false
+    default: ''
+
+outputs:
+  executable:
+    description: Absolute path of the packaged Linux executable
+    value: ${{ steps.desktop.outputs.path }}
+  comfyui:
+    description: Disposable ComfyUI checkout with CPU dependencies
+    value: ${{ steps.cpu.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+      with:
+        python-version: '3.12'
+
+    - name: Prepare the packaged executable
+      id: desktop
+      shell: bash
+      env:
+        APPIMAGE_PATH: ${{ inputs.appimage }}
+      run: |
+        set -euo pipefail
+        pnpm install --frozen-lockfile
+        if [[ -n "$APPIMAGE_PATH" ]]; then
+          image="$(realpath "$APPIMAGE_PATH")"
+          cd "$RUNNER_TEMP"
+          "$image" --appimage-extract > /dev/null
+          executable="$RUNNER_TEMP/squashfs-root/comfyui-desktop-2"
+        else
+          pnpm exec electron-vite build
+          pnpm exec electron-builder --linux --dir --publish never
+          executable="$GITHUB_WORKSPACE/dist/linux-unpacked/comfyui-desktop-2"
+        fi
+        test -x "$executable"
+        echo "path=$executable" >> "$GITHUB_OUTPUT"
+
+    - name: Install ComfyUI with CPU PyTorch
+      id: cpu
+      shell: bash
+      run: |
+        set -euo pipefail
+        checkout="$RUNNER_TEMP/ComfyUI"
+        git init -q "$checkout"
+        cd "$checkout"
+        git remote add origin https://github.com/Comfy-Org/ComfyUI.git
+        git fetch --depth=1 origin c28918c5e630b55eaf73539f6c81fee49320fdaa
+        git checkout --detach FETCH_HEAD
+        python -m venv .venv
+        .venv/bin/python -m pip install --no-deps --index-url https://download.pytorch.org/whl/cpu torch torchvision
+        .venv/bin/python -m pip install -r requirements.txt
+        .venv/bin/python -m pip check
+        mkdir -p user/default
+        printf '%s\n' '{"Comfy.TutorialCompleted":true}' > user/default/comfy.settings.json
+        echo "path=$checkout" >> "$GITHUB_OUTPUT"

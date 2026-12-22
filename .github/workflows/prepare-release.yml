@@ -1,0 +1,175 @@
+name: Prepare Desktop release
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Prepare Desktop {0}', inputs.bump) || github.workflow }}
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/prepare-release.yml
+      - scripts/test-prepare-release.py
+      - .github/scripts/next-desktop-version.py
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Advance to the first available Desktop version
+        required: true
+        type: choice
+        default: patch
+        options: [patch, minor, major]
+  pull_request_target:
+    types: [closed]
+    branches: ['release/*']
+  push:
+    branches: [main]
+    paths: ['.github/desktop-releases/*.json']
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-prepare-release.py
+
+  select:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.target.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: app
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+          owner: Comfy-Org
+          repositories: platform
+          permission-contents: read
+      - name: Select release target
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORM_TOKEN: ${{ steps.app.outputs.token }}
+          BUMP: ${{ inputs.bump }}
+        run: python3 .github/scripts/next-desktop-version.py
+
+  prepare:
+    needs: select
+    name: Prepare Desktop ${{ needs.select.outputs.version }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: app
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+          owner: Comfy-Org
+          repositories: platform
+          permission-actions: write
+      - name: Request renderer preparation
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          gh workflow run shell-ui-release.yml --repo Comfy-Org/platform --ref main -f desktop_run="$GITHUB_RUN_ID"
+
+  cut:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify merged release pin
+        id: pin
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          record=$(git diff --no-renames --diff-filter=A --name-only "$BEFORE" HEAD -- .github/desktop-releases/)
+          if [[ -z "$record" ]]; then exit 0; fi
+          [[ "$record" =~ ^\.github/desktop-releases/([0-9]+\.[0-9]+\.[0-9]+)\.json$ ]]
+          version=${BASH_REMATCH[1]}
+          pin=$(git log --first-parent --no-renames --diff-filter=A --format=%H "$BEFORE..HEAD" -- "$record")
+          [[ "$pin" =~ ^[0-9a-f]{40}$ ]]
+          git checkout --detach "$pin"
+          base=$(jq -er .base "$record")
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$base" HEAD
+          ruby -ryaml -rjson -e '
+            record = JSON.parse(File.read(ARGV.fetch(0)))
+            name = "@comfyorg/shell-ui"
+            version = record.fetch("shell")
+            manifest = JSON.parse(File.read("package.json"))
+            group = manifest.dig("devDependencies", name) ? "devDependencies" : "dependencies"
+            abort "renderer changed" unless manifest.dig(group, name) == version
+            lock = YAML.safe_load_file("pnpm-lock.yaml")
+            entry = lock.fetch("importers").fetch(".").fetch(group).fetch(name)
+            abort "importer changed" unless entry.fetch("specifier") == version && entry.fetch("version").split("(").first == version
+            abort "integrity changed" unless lock.dig("packages", "#{name}@#{version}", "resolution", "integrity") == record.fetch("integrity")
+          ' "$record"
+          echo "sha=$pin" >> "$GITHUB_OUTPUT"
+          echo "branch=release/$version" >> "$GITHUB_OUTPUT"
+      - name: Create branch and request first RC
+        if: steps.pin.outputs.branch != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.pin.outputs.branch }}
+          PIN_SHA: ${{ steps.pin.outputs.sha }}
+        run: |
+          ref="refs/heads/$BRANCH"
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$BRANCH" |
+            jq -r --arg ref "$ref" '.[] | select(.ref == $ref) | .object.sha')
+          if [[ -z "$existing" ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="$ref" -f sha="$PIN_SHA"
+          elif [[ "$existing" != "$PIN_SHA" ]]; then
+            echo "::error::$BRANCH points to another commit."
+            exit 1
+          fi
+          gh workflow run version-bump.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f target_branch="$BRANCH" -f prepared_sha="$PIN_SHA" -f channel=rc
+
+  hotfix:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'cloud-code-bot[bot]' &&
+      github.event.pull_request.head.ref == format('bot/shell-ui/{0}', github.event.pull_request.base.ref)
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Request next RC
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_BRANCH: ${{ github.event.pull_request.base.ref }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          [[ "$TARGET_BRANCH" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ && "$MERGE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          manifest=$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$MERGE_SHA" -H 'Accept: application/vnd.github.raw+json')
+          version=$(jq -er .version <<< "$manifest")
+          shell=$(jq -er '.devDependencies["@comfyorg/shell-ui"] // .dependencies["@comfyorg/shell-ui"]' <<< "$manifest")
+          [[ "$version" == "${TARGET_BRANCH#release/}-rc."* && "$shell" =~ ^[0-9]+\.[0-9]+\.[1-9][0-9]*$ ]] || exit 0
+          gh workflow run version-bump.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f target_branch="$TARGET_BRANCH" -f hotfix_sha="$MERGE_SHA" -f channel=rc
+          gh workflow run update-shell-ui.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="$shell" ||
+            echo "::warning::Could not queue the main shell-ui update. Daily reconciliation will retry."

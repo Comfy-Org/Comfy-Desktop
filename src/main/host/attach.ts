@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { app } from 'electron'
 import { COMFY_BRIDGE_CALLERS } from '../lib/ipc/comfyBridge'
 import { showsInstallSite } from './installSite'
@@ -36,11 +37,13 @@ import {
   dropInstallationIndex,
   indexInstallationId,
   isInstallHost,
+  openOrFocusHomeHostWindow,
   setLastFocusedInstallationId
 } from './registry'
 import type { ComfyWindowEntry, ZoomResetSource } from './registry'
 import { navigatorFor } from './buildNavigator'
 import { createUserAttention } from './userAttention'
+import { isFirstUseLockdownMode } from '@comfyorg/desktop-host-contract/src/shared/firstUseMode'
 import { reconcileCloudViewSession } from '../auth/cloudViewSession'
 
 const APP_VERSION = getAppVersion()
@@ -107,6 +110,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   activateFirebaseAuthReporter(comfyContents)
 
   entry.installationId = installationId
+  entry.sourceId = installation.sourceId
   entry.comfyUrl = comfyUrl
   entry.titleBarText = installation.name
   entry.titleBarOverride = null
@@ -126,7 +130,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   const refreshOsWindowTitle = (): void => {
     if (comfyWindow.isDestroyed()) return
     const suffix = currentPageTitle ? ` · ${currentPageTitle}` : ''
-    comfyWindow.setTitle(`${currentInstallName}${suffix} · Comfy Desktop v${APP_VERSION}`)
+    comfyWindow.setTitle(`${currentInstallName}${suffix} · Comfy v${APP_VERSION}`)
   }
   refreshOsWindowTitle()
 
@@ -143,6 +147,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
 
   const onInstallationUpdated = (updated: InstallationRecord): void => {
     if (updated.id !== entry.installationId) return
+    entry.sourceId = updated.sourceId
     const nextTabText = entry.titleBarOverride ?? updated.name
     if (nextTabText !== entry.titleBarText) {
       entry.titleBarText = nextTabText
@@ -193,13 +198,20 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
     channel: string,
     ...args: unknown[]
   ): void => {
-    if (channel !== 'desktop2-theme-report' && channel !== 'desktop2-attention-needed') return
+    if (
+      channel !== 'desktop2-theme-report' &&
+      channel !== 'desktop2-attention-needed' &&
+      channel !== 'desktop2-show-home'
+    )
+      return
     if (!COMFY_BRIDGE_CALLERS[channel](event)) return
     if (channel === 'desktop2-theme-report') {
       const { bg } = (args[0] || {}) as { bg?: string; text?: string }
       if (bg) applyComfyTheme(bg)
-    } else {
+    } else if (channel === 'desktop2-attention-needed') {
       userAttention.setNeeded(args[0] === true)
+    } else {
+      if (!isFirstUseLockdownMode(entry.firstUseMode)) openOrFocusHomeHostWindow('home')
     }
   }
   comfyContents.on('ipc-message', onIpcMessage)
@@ -377,7 +389,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   comfyContents.on('zoom-changed', onZoomChanged)
 
   const emitZoomReset = (source: ZoomResetSource, previousLevel: number): void => {
-    mainTelemetry.emit('comfy.desktop.zoom.reset', {
+    mainTelemetry.emit(EVENTS.ZOOM.RESET, {
       source,
       parent_entry_id: entry.windowKey,
       installation_id: entry.installationId,
@@ -417,17 +429,19 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
     _event: Electron.Event,
     details: Electron.RenderProcessGoneDetails
   ): void => {
-    forwardDatadogError({
-      source: 'comfy-window-render-process-gone',
-      message: `Comfy window renderer process exited (${details.reason})`,
-      level: 'error',
-      context: {
-        origin: 'main-process',
-        installationId: entry.installationId ?? '(detached)',
-        reason: details.reason,
-        exitCode: details.exitCode
-      }
-    })
+    if (details.reason !== 'crashed' && details.reason !== 'clean-exit') {
+      forwardDatadogError({
+        source: 'comfy-window-render-process-gone',
+        message: `Comfy window renderer process exited (${details.reason})`,
+        level: 'error',
+        context: {
+          origin: 'main-process',
+          installationId: entry.installationId ?? '(detached)',
+          reason: details.reason,
+          exitCode: details.exitCode
+        }
+      })
+    }
     userAttention.setNeeded(false)
     if (navigator.reloadAfterCrash() === 'gave-up') reportCrashReloadsStopped(details)
   }
@@ -496,6 +510,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
       entry.installationId = null
     }
     entry.comfyUrl = ''
+    delete entry.sourceId
   }
   return true
 }

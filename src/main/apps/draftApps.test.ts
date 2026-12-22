@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => {
   const comfyApps = {
@@ -23,6 +23,7 @@ vi.mock('electron', () => ({
   }
 }))
 
+import { init } from '../lib/i18n'
 import {
   _resetForTest,
   cloudHeaders,
@@ -85,6 +86,8 @@ function pageThatNeverEnds(chunks: string[], cancel: () => void = () => {}): Res
     })
   )
 }
+
+beforeEach(() => init('en'))
 
 afterEach(() => {
   mocks.fetch.mockReset()
@@ -510,6 +513,30 @@ describe('draft helpers', () => {
 })
 
 describe('registerDraft', () => {
+  it('uses the current language when accepting and relisting a draft with bilingual badges', async () => {
+    mocks.fetch.mockResolvedValue(new Response('<title>Depth Swap</title>'))
+    const draft = await register(DEPTH_SWAP)
+    init('zh')
+    expect(confirmDraft(draft.token)).toMatchObject({
+      title: 'Depth Swap',
+      description: '来自 pr-683.drafts.comfy.org 的草稿应用',
+      badges: [
+        {
+          id: 'draft',
+          text: { en: 'Draft', 'zh-CN': '草稿' },
+          description: {
+            en: 'Not published. From pr-683.drafts.comfy.org.',
+            'zh-CN': '尚未发布。来自 pr-683.drafts.comfy.org。'
+          }
+        }
+      ]
+    })
+    init('en')
+    expect(draftCards()[0]?.description).toBe('Draft from pr-683.drafts.comfy.org')
+    init('zh')
+    expect(draftCards()[0]?.description).toBe('来自 pr-683.drafts.comfy.org 的草稿应用')
+  })
+
   it('lists the draft and opens it at comfy.org only once it is accepted, serving comfy.org from the preview', async () => {
     mocks.fetch.mockResolvedValue(new Response('<title>Depth Swap</title>'))
     const draft = await register({

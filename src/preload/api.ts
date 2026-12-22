@@ -1,3 +1,4 @@
+import type { DesktopHomeAction } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 import { ipcRenderer, webUtils } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import type {
@@ -13,6 +14,7 @@ import type {
   ResolvedTheme,
   AdoptPromptRequest
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { afterEventsSentDuring } from './afterEventsSentSoFar'
 
 export function buildElectronApi(): ElectronApi {
   return {
@@ -110,6 +112,7 @@ export function buildElectronApi(): ElectronApi {
     closeHostWindow: () => ipcRenderer.invoke('close-host-window'),
     returnToDashboard: () => ipcRenderer.invoke('return-to-dashboard'),
     closeCurrentPanel: () => ipcRenderer.send('comfy-window:close-current-panel'),
+    setNativeDialogOpen: (open) => ipcRenderer.send('comfy-window:native-dialog', open),
     signalOverlayReady: () => ipcRenderer.send('comfy-window:overlay-ready'),
     navigatePanel: (page) => ipcRenderer.send('comfy-window:navigate-panel', page),
     openPageInNewWindow: (page) => ipcRenderer.send('comfy-window:open-page-in-new-window', page),
@@ -289,7 +292,10 @@ export function buildElectronApi(): ElectronApi {
     getCoreBetaArgs: (installationId, launchArgs) =>
       ipcRenderer.invoke('get-core-beta-args', installationId, launchArgs),
     runAction: (installationId, actionId, actionData?) =>
-      ipcRenderer.invoke('run-action', installationId, actionId, actionData),
+      afterEventsSentDuring(
+        ipcRenderer,
+        ipcRenderer.invoke('run-action', installationId, actionId, actionData)
+      ),
 
     getSnapshots: (installationId) => ipcRenderer.invoke('get-snapshots', installationId),
     getSnapshotDetail: (installationId, filename) =>
@@ -377,6 +383,25 @@ export function buildElectronApi(): ElectronApi {
       promoteLocalInstance: (installationId) =>
         ipcRenderer.invoke('comfybuilder:promoteLocalInstance', installationId),
       openAgentApp: (app, prompt) => ipcRenderer.invoke('comfybuilder:openAgentApp', app, prompt),
+      ...(typeof __DESKTOP_BUILD_SHARING__ !== 'undefined' && __DESKTOP_BUILD_SHARING__
+        ? {
+            localSharing: {
+              options: () => ipcRenderer.invoke('comfybuilder:shareOptions'),
+              list: () => ipcRenderer.invoke('comfybuilder:shareList'),
+              start: (request) => ipcRenderer.invoke('comfybuilder:shareStart', request),
+              approve: (id, names) => ipcRenderer.invoke('comfybuilder:shareApprove', id, names),
+              skipSearch: (id) => ipcRenderer.invoke('comfybuilder:shareSkipSearch', id),
+              cancel: (id) => ipcRenderer.invoke('comfybuilder:shareCancel', id),
+              onChange: (callback) => {
+                const handler = () => callback()
+                ipcRenderer.on('comfybuilder:shareChanged', handler)
+                return () => ipcRenderer.removeListener('comfybuilder:shareChanged', handler)
+              }
+            },
+            getBuildContents: (installationId: string | null) =>
+              ipcRenderer.invoke('comfybuilder:getBuildContents', installationId)
+          }
+        : {}),
       prepareDeployHandoff: (installationId) =>
         ipcRenderer.invoke('comfybuilder:prepareDeployHandoff', installationId),
       listCloudBuilds: () => ipcRenderer.invoke('comfybuilder:listCloudBuilds'),
@@ -656,6 +681,28 @@ export function buildElectronApi(): ElectronApi {
       const handler = (_event: IpcRendererEvent, data: unknown) => callback(data as { key: string })
       ipcRenderer.on('settings-changed', handler)
       return () => ipcRenderer.removeListener('settings-changed', handler)
+    },
+    onDesktopHomeAction: (callback) => {
+      const handler = async (
+        _event: IpcRendererEvent,
+        action: DesktopHomeAction,
+        reply: string
+      ) => {
+        try {
+          await callback(action)
+          ipcRenderer.send(reply, true)
+        } catch {
+          ipcRenderer.send(reply, false)
+        }
+      }
+      ipcRenderer.on('comfy-panel:desktop-home-action', handler)
+      ipcRenderer.send('comfy-panel:desktop-home-listening', true)
+      return () => {
+        ipcRenderer.removeListener('comfy-panel:desktop-home-action', handler)
+        if (ipcRenderer.listenerCount('comfy-panel:desktop-home-action') === 0) {
+          ipcRenderer.send('comfy-panel:desktop-home-listening', false)
+        }
+      }
     },
     onShowHomePage: (callback) => {
       const handler = () => callback()

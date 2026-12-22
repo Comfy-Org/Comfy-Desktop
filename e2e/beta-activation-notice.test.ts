@@ -34,13 +34,7 @@ async function captureWindow(app: ElectronApplication, name: string): Promise<st
   return captureHostWindow(app, ctx.panel, file)
 }
 
-const UNREACHABLE_POSTHOG_HOST = 'http://127.0.0.1:1'
-let previousPosthogHost: string | undefined
-
 test.beforeAll(async () => {
-  previousPosthogHost = process.env['POSTHOG_HOST']
-  process.env['POSTHOG_HOST'] = UNREACHABLE_POSTHOG_HOST
-
   installPath = await mkdtemp(path.join(os.tmpdir(), 'comfyui-beta-notice-'))
   port = await reserveFreePort()
   await writeFakeComfyInstall({ installPath, port })
@@ -80,12 +74,26 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await ctx?.cleanup()
   if (installPath) await rm(installPath, { recursive: true, force: true })
-  if (previousPosthogHost === undefined) delete process.env['POSTHOG_HOST']
-  else process.env['POSTHOG_HOST'] = previousPosthogHost
 })
 
 test('a first beta activation raises a nonblocking notice over live ComfyUI @linux @macos', async () => {
-  await clickInstallTile(ctx.panel, INSTALL_NAME)
+  const startedTile = `[data-testid="chooser-tile-progress-${INSTALL_ID}"]`
+  const launchStarted = async (): Promise<boolean> =>
+    (await ctx.panel.exists(startedTile)) || (await comfyWindowShowsPort(ctx.app, port))
+  await expect
+    .poll(
+      async () => {
+        if (await launchStarted()) return true
+        await clickInstallTile(ctx.panel, INSTALL_NAME)
+        return false
+      },
+      {
+        timeout: 30_000,
+        intervals: [3_000],
+        message: 'the install tile click never started a launch'
+      }
+    )
+    .toBe(true)
 
   await ctx.panel.waitFor(() => comfyWindowShowsPort(ctx.app, port), {
     timeout: 90_000,

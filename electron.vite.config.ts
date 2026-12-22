@@ -1,16 +1,19 @@
 import { createRequire } from 'module'
 import { dirname, resolve } from 'path'
 import { readFileSync } from 'node:fs'
-import { normalizePath } from 'vite'
+import { loadEnv, normalizePath } from 'vite'
+import { datadogVitePlugin } from '@datadog/electron-sdk/vite-plugin'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import { desktopFont } from './scripts/desktop-font.mjs'
 import tailwindcss from '@tailwindcss/vite'
+import { authorizationPages } from './scripts/authorizationPages.mjs'
 import {
   stagingCloudPreviewOrigin,
   stagingPreviewPlatformApiOrigin,
-  stagingPreviewPlatformWebOrigin
+  stagingPreviewPlatformWebOrigin,
+  stagingShareBucket
 } from './src/main/cloud/previewOrigin'
 
 const require = createRequire(import.meta.url)
@@ -74,7 +77,7 @@ process.env.VITE_DATADOG_RUM_SERVICE = resolveDatadogService(process.env)
 
 const config = defineConfig({
   main: {
-    plugins: [tailwindcss()],
+    plugins: [tailwindcss(), authorizationPages()],
     build: {
       externalizeDeps: { exclude: [HOST_CONTRACT] },
       sourcemap: 'hidden',
@@ -90,6 +93,7 @@ const config = defineConfig({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/preload/index.ts'),
+          hostedWorkspacePreload: resolve(__dirname, 'src/preload/hostedWorkspacePreload.ts'),
           comfyPreload: resolve(__dirname, 'src/preload/comfyPreload.ts'),
           appsPreload: resolve(__dirname, 'src/preload/appsPreload.ts'),
           terminalPreload: resolve(__dirname, 'src/preload/terminalPreload.ts'),
@@ -134,6 +138,10 @@ const config = defineConfig({
 })
 
 export default defineConfig(({ command, mode }) => {
+  const rum = loadEnv(mode, process.cwd(), 'VITE_DATADOG_RUM_')
+  const datadogEnabled = !['0', 'false', 'off'].includes(
+    (rum.VITE_DATADOG_RUM_ENABLED ?? '').trim().toLowerCase()
+  )
   const previewOrigin =
     command === 'build'
       ? stagingCloudPreviewOrigin(mode, process.env.COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN)
@@ -146,14 +154,37 @@ export default defineConfig(({ command, mode }) => {
     platformApiOrigin,
     process.env.COMFY_PLATFORM_WEB_BASE_URL
   )
+  const shareBucket = stagingShareBucket(
+    previewOrigin,
+    platformApiOrigin,
+    process.env.COMFY_DESKTOP_STAGING_SHARE_BUCKET
+  )
+  const sharing = { __DESKTOP_BUILD_SHARING__: JSON.stringify(shareBucket !== null) }
   return {
     ...config,
+    preload: { ...config.preload, define: sharing },
     main: {
       ...config.main,
+      plugins: [...(config.main?.plugins ?? []), datadogEnabled && datadogVitePlugin()],
       define: {
-        __DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY__: JSON.stringify(
-          process.env.COMFY_DESKTOP_SHELL_UI_PREVIEW_PUBLIC_KEY || ''
+        __DESKTOP_DATADOG__: JSON.stringify(
+          datadogEnabled
+            ? {
+                clientToken: (
+                  rum.VITE_DATADOG_RUM_CLIENT_TOKEN || 'pub5b0afc7fe0411fcebad80bb87274d711'
+                ).trim(),
+                applicationId: (
+                  rum.VITE_DATADOG_RUM_APPLICATION_ID || '74a97924-20d7-4890-8e55-0c2b87193373'
+                ).trim(),
+                site: (rum.VITE_DATADOG_RUM_SITE || 'us5.datadoghq.com').trim(),
+                env: (rum.VITE_DATADOG_RUM_ENV || 'prod-v2').trim(),
+                service: process.env.VITE_DATADOG_RUM_SERVICE + '-main',
+                version: process.env.VITE_DATADOG_RUM_VERSION
+              }
+            : null
         ),
+        ...sharing,
+        __STAGING_SHARE_BUCKET__: JSON.stringify(shareBucket),
         __STAGING_CLOUD_PREVIEW_ORIGIN__: JSON.stringify(previewOrigin),
         __STAGING_PREVIEW_PLATFORM_API_ORIGIN__: JSON.stringify(platformApiOrigin),
         __STAGING_PREVIEW_PLATFORM_WEB_ORIGIN__: JSON.stringify(platformWebOrigin)

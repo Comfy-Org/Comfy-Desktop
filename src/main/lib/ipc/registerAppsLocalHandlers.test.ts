@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   openInComfy: vi.fn(),
   localBuilds: vi.fn(),
   localBuildsForEach: vi.fn(),
+  refreshModelListsIn: vi.fn(),
+  pageBuildId: vi.fn(),
   loadedApp: 'product-ads' as string | null,
   document: 1,
   pageTest: null as { key: string; variant: string; pageUrl: string | null } | null,
@@ -62,12 +64,14 @@ vi.mock('../../apps/localComfy', () => ({
   startLocal: mocks.startLocal,
   localFetch: mocks.localFetch,
   localDownload: mocks.localDownload,
-  cancelLocalDownload: mocks.cancelLocalDownload
+  cancelLocalDownload: mocks.cancelLocalDownload,
+  pageBuildId: mocks.pageBuildId
 }))
 vi.mock('../../apps/openInComfy', () => ({
   openInComfy: mocks.openInComfy,
   localBuilds: mocks.localBuilds,
-  localBuildsForEach: mocks.localBuildsForEach
+  localBuildsForEach: mocks.localBuildsForEach,
+  refreshModelListsIn: mocks.refreshModelListsIn
 }))
 vi.mock('../globalSettingsEvents', () => ({
   globalSettingsEvents: {
@@ -118,6 +122,8 @@ beforeEach(() => {
   mocks.localBuilds.mockResolvedValue(BUILDS)
   mocks.localBuildsForEach.mockImplementation(async (askers: unknown[]) => askers.map(() => BUILDS))
   mocks.machine.mockResolvedValue(MACHINE)
+  mocks.refreshModelListsIn.mockResolvedValue(true)
+  mocks.pageBuildId.mockReturnValue('inst-1')
   registerAppsLocalHandlers()
 })
 
@@ -137,6 +143,21 @@ describe('the ComfyUI on this computer, for the hosted Apps page', () => {
     expect(mocks.startLocal).toHaveBeenCalledWith(EVENT.sender, WANT, 'product-ads', null)
     expect(mocks.localFetch).toHaveBeenCalledWith(EVENT.sender, request, 'product-ads', null)
     expect(mocks.localDownload).toHaveBeenCalledWith(EVENT.sender, model, 'product-ads', null, 1)
+  })
+
+  it("refreshes the model lists in the build's open ComfyUI once a model download finishes", async () => {
+    const model = { url: 'https://huggingface.co/a/b/resolve/main/vae/x.safetensors' }
+    mocks.pageBuildId.mockReturnValue('inst-2')
+
+    await call(APPS_LOCAL_CHANNELS.download, model)
+    expect(mocks.refreshModelListsIn).toHaveBeenCalledWith('inst-2')
+
+    mocks.refreshModelListsIn.mockClear()
+    mocks.localDownload.mockResolvedValue({ state: 'failed', error: 'Disk is full.' })
+    await call(APPS_LOCAL_CHANNELS.download, model)
+    mocks.localDownload.mockResolvedValue({ state: 'cancelled' })
+    await call(APPS_LOCAL_CHANNELS.download, model)
+    expect(mocks.refreshModelListsIn).not.toHaveBeenCalled()
   })
 
   it('updates only for the same admitted document, including after native confirmation', async () => {

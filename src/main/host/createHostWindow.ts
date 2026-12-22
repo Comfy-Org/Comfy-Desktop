@@ -1,3 +1,4 @@
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import type { WebContentsView } from 'electron'
 import path from 'path'
@@ -8,8 +9,10 @@ import type { NewWindowDashboardPage } from '@comfyorg/desktop-host-contract/src
 import type { InstallationRecord } from '../installations'
 import { getAppVersion } from '../lib/ipc'
 import { hasBuildsRunningForAppsOnly, stopEveryBuildRunningForAppsOnly } from '../apps/localComfy'
+import { removeAppMenu } from '../menu'
 import { attachContextMenu } from '../lib/contextMenu'
 import * as i18n from '../lib/i18n'
+import { passkeyBannerScript } from '../auth/passkeyBanner'
 import { LEAVE_PAGE_BUTTON, leavePagePrompt } from './leavePagePrompt'
 import { tryOpenExternalUrl } from '../lib/openExternal'
 import { guardPermissionRequests } from '../lib/sessionPermissions'
@@ -74,6 +77,7 @@ import {
 } from '../popups/titlePopup'
 import { showsInstallSite } from './installSite'
 import { destroyPanelView, ensurePanelView } from './panelView'
+import { layoutHostedWorkspace } from './hostedWorkspace'
 import { expectedPartitionFor } from './partition'
 import {
   comfyWindows,
@@ -178,7 +182,7 @@ export function shouldBailAfterCloseChoice(
 const APP_ICON = path.join(__dirname, '..', '..', 'assets', 'Comfy_Logo_x256.png')
 const APP_VERSION = getAppVersion()
 
-export const CHOOSER_HOST_TITLE_TEXT = 'Comfy Desktop'
+export const CHOOSER_HOST_TITLE_TEXT = 'Comfy'
 export const CHOOSER_HOST_WINDOW_TITLE = `${CHOOSER_HOST_TITLE_TEXT} · v${APP_VERSION}`
 
 const CHOOSER_HOST_BOUNDS_KEY = 'chooser'
@@ -221,20 +225,6 @@ const PASSKEY_BANNER_CSS =
   `background:#eff6ff;color:#1e40af;font:13px/1.4 system-ui,sans-serif;` +
   `padding:8px 12px;text-align:center;border-bottom:1px solid #93c5fd;box-sizing:border-box;}`
 
-const PASSKEY_BANNER_JS =
-  `(function(){` +
-  `if(document.getElementById('comfy-passkey-banner'))return;` +
-  `const b=document.createElement('div');b.id='comfy-passkey-banner';` +
-  `b.textContent='\\u24d8 Passkeys are not supported in Comfy Desktop on macOS. Please use your password or verification code to sign in.';` +
-  `document.body.prepend(b);` +
-  `document.body.style.paddingTop=(b.offsetHeight)+'px';` +
-  `new MutationObserver(function(){` +
-  `if(!document.getElementById('comfy-passkey-banner')){` +
-  `document.body.prepend(b);document.body.style.paddingTop=(b.offsetHeight)+'px'` +
-  `}` +
-  `}).observe(document.body,{childList:true});` +
-  `})()`
-
 function injectMacPasskeyWarning(childWindow: BrowserWindow): void {
   if (process.platform !== 'darwin') return
 
@@ -243,7 +233,7 @@ function injectMacPasskeyWarning(childWindow: BrowserWindow): void {
     if (!PASSKEY_BANNER_PREFIXES.some((prefix) => url.startsWith(prefix))) return
     childWindow.webContents
       .insertCSS(PASSKEY_BANNER_CSS)
-      .then(() => childWindow.webContents.executeJavaScript(PASSKEY_BANNER_JS))
+      .then(() => childWindow.webContents.executeJavaScript(passkeyBannerScript()))
       .catch(() => {})
   }
 
@@ -488,9 +478,15 @@ export function createHostWindow(opts: CreateHostWindowOpts): CreateHostWindowRe
     const mode = entry ? computeBodyMode(entry) : 'comfy'
     const isOverlayMode = mode === 'feedback'
     const showPanel = mode !== 'comfy' && !(isOverlayMode && entry?.pendingOverlayReveal)
+    const showHosted = entry
+      ? layoutHostedWorkspace(
+          entry,
+          mode === 'chooser' && entry.installationId === null ? bodyRect : null
+        )
+      : false
     if (showPanel && entry?.panelView) {
       entry.panelView.setBounds(bodyRect)
-      entry.panelView.setVisible(true)
+      entry.panelView.setVisible(!showHosted)
       if (isOverlayMode) {
         activeComfyView.setBounds(bodyRect)
         activeComfyView.setVisible(true)
@@ -733,7 +729,7 @@ export function buildComfyView(
 
   comfyContents.on('did-create-window', (childWindow) => {
     childWindow.setIcon(APP_ICON)
-    if (process.platform !== 'darwin') childWindow.removeMenu()
+    if (process.platform !== 'darwin') removeAppMenu(childWindow)
     injectMacPasskeyWarning(childWindow)
   })
   comfyContents.setWindowOpenHandler(({ url: childUrl }) => {
@@ -749,7 +745,7 @@ export function buildComfyView(
       return { action: 'deny' }
     }
     if (isCheckoutUrl(childUrl)) {
-      mainTelemetry.capture('comfy.desktop.billing.checkout_opened', {
+      mainTelemetry.capture(EVENTS.BILLING.CHECKOUT_OPENED, {
         source: 'system_browser',
         user_tier: getUserTier()
       })
