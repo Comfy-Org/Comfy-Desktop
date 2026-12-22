@@ -22,6 +22,7 @@ function withDetail(detail?: string): { detail?: string } {
 
 function plainReason({ field, reason }: InvalidField): string | undefined {
   const text = reason.trim().replace(/^is required:\s*/, '')
+  if (!text) return undefined
   const needsSubject = /^(is|must) /.test(text)
   if (field.startsWith('blob:') || (needsSubject && field !== 'baseComfyVersion')) return undefined
   const sentence = needsSubject

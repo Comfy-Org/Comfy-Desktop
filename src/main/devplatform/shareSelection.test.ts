@@ -516,6 +516,11 @@ it.each([
     { kind: 'refused' }
   ],
   [
+    'a refusal with an empty reason',
+    [invalid('baseComfyVersion', 'is required: ')],
+    { kind: 'refused' }
+  ],
+  [
     'a refusal in words',
     [Response.json({ error: 'FORBIDDEN', message: 'Ask an owner.' }, { status: 403 })],
     { kind: 'refused', detail: 'Ask an owner.' }
