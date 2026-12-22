@@ -534,6 +534,14 @@ describe('desktopFeatureFlags', () => {
     expect(flags.supports_terminal).toBe('false')
   })
 
+  it.each(['standalone', 'desktop'])(
+    'turns on the local MCP connect tab for %s installs',
+    (sourceId) => {
+      withConsent(false)
+      expect(desktopFeatureFlags(installOf(sourceId)).local_mcp_connect).toBe('true')
+    }
+  )
+
   it('injects enable_telemetry only for standalone installs that opted in', () => {
     withConsent(true)
     expect(desktopFeatureFlags(installOf('standalone')).enable_telemetry).toBe('true')

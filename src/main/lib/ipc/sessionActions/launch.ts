@@ -218,7 +218,8 @@ function withCloudDeployment(url: string | undefined, deploymentId: unknown): st
 export function desktopFeatureFlags(inst: InstallationRecord): Record<string, string> {
   const flags: Record<string, string> = {
     show_signin_button: 'true',
-    supports_terminal: 'false'
+    supports_terminal: 'false',
+    local_mcp_connect: 'true'
   }
   if (inst.sourceId === 'standalone' && settings.telemetryConsent() === true) {
     flags.enable_telemetry = 'true'
