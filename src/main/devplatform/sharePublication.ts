@@ -44,6 +44,14 @@ function cutOff(cause: unknown): never {
   throw new ComfyBuilderApiError('network', 'Staging unavailable.', undefined, undefined, { cause })
 }
 
+function parsed<T>(body: string): T {
+  try {
+    return JSON.parse(body) as T
+  } catch (cause) {
+    throw new ComfyBuilderApiError('server', 'Unreadable reply.', undefined, undefined, { cause })
+  }
+}
+
 export function publicationApi(
   token: Token,
   signal: AbortSignal,
@@ -72,7 +80,7 @@ export function publicationApi(
         code
       )
     }
-    return (await response.json().catch(cutOff)) as T
+    return parsed<T>(await response.text().catch(cutOff))
   }
   function request<T>(route: string, body?: unknown, key?: string): Promise<T> {
     return keepTrying(() => send<T>(route, body, key))

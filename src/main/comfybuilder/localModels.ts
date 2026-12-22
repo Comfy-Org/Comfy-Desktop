@@ -119,7 +119,10 @@ export function localModelLookups(
     searchAvailable: () => available,
     async createBlob({ filename, sizeBytes, sha256 }) {
       const started = unfinished.get(sha256)
-      if (started) return { ...started, deduplicated: false }
+      if (started) {
+        unfinished.delete(sha256)
+        return { ...started, deduplicated: false }
+      }
       return requestUpload(filename, sizeBytes, sha256)
     },
     async findUploaded(files) {

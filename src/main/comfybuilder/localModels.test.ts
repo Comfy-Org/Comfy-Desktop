@@ -315,6 +315,19 @@ describe('files the workspace already has', () => {
     expect(routes).not.toContain('/v1/blobs')
   })
 
+  it('hands an unfinished upload to only one of two files with the same content', async () => {
+    const parts = [{ partNumber: 2, offsetBytes: 2, sizeBytes: 1, uploadUrl: '' }]
+    const stored = { blobId: 'earlier', deduplicated: true }
+    const { jobs } = lookups({
+      '/v1/blobs?kind=model&limit=100': { blobs: [blob] },
+      '/v1/blobs/earlier/parts': { parts },
+      '/v1/blobs': stored
+    })
+    await jobs.findUploaded([model])
+    expect(await jobs.createBlob({ ...asked, reuse: true })).toMatchObject({ parts })
+    expect(await jobs.createBlob({ ...asked, reuse: true })).toEqual(stored)
+  })
+
   it.each(['UPLOAD_NOT_IN_PARTS', 'NOT_FOUND'])(
     'starts a new upload when the earlier one answers %s',
     async (code) => {

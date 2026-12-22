@@ -177,3 +177,20 @@ it('keeps checking a build while the server is busy', async () => {
   const windows: LocalPublication = { kind: 'share', windows: true }
   await expect(publishVersion(api, windows, 'build', pause, vi.fn())).resolves.toBe('release')
 })
+
+it('asks again when a reply is cut off but not when it is unreadable', async () => {
+  const signal = new AbortController().signal
+  const cut = new ReadableStream({
+    pull: (controller) => controller.error(new TypeError('terminated'))
+  })
+  const calls = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(cut))
+    .mockImplementation(async () => new Response('<html>'))
+  vi.stubGlobal('fetch', calls)
+
+  await expect(publicationApi(async () => 'signed-in', signal).release('release')).rejects.toThrow(
+    'Unreadable reply.'
+  )
+  expect(calls).toHaveBeenCalledTimes(2)
+})
