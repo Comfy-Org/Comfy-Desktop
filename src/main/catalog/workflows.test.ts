@@ -9,6 +9,9 @@ vi.mock('../lib/i18n', () => ({
   ]
 }))
 vi.mock('../lib/safe-file', () => ({ readFileSafeAsync: vi.fn(), writeFileSafeAsync: vi.fn() }))
+vi.mock('node:timers/promises', () => ({
+  setTimeout: (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+}))
 
 import path from 'path'
 import { CLOUD_CONFIG } from '../cloud/config'
@@ -1183,23 +1186,30 @@ describe('loading the workflow catalog sooner', () => {
   }
 
   it('waits for Retry-After and retries the refused page without restarting the catalog', async () => {
-    let refusedAt = 0
-    mockedFetchJSON.mockImplementation(async (url) => {
-      if (isTemplateIndexRequest(url)) return templateIndex()
-      if (!new URL(url).searchParams.has('cursor')) {
-        return { items: [catalogItem({ uid: 'first' })], has_more: true, next_cursor: 'p2' }
-      }
-      if (refusedAt === 0) {
-        refusedAt = Date.now()
-        throw Object.assign(new Error('HTTP 503'), { status: 503, retryAfter: '1' })
-      }
-      expect(Date.now() - refusedAt).toBeGreaterThanOrEqual(1000)
-      return { items: [catalogItem({ uid: 'second' })] }
-    })
+    vi.useFakeTimers()
+    try {
+      mockedFetchJSON.mockImplementation(async (url) => {
+        if (isTemplateIndexRequest(url)) return templateIndex()
+        if (!new URL(url).searchParams.has('cursor')) {
+          return { items: [catalogItem({ uid: 'first' })], has_more: true, next_cursor: 'p2' }
+        }
+        if (pageRequestsBy('p2') === 1) {
+          throw Object.assign(new Error('HTTP 503'), { status: 503, retryAfter: '1' })
+        }
+        return { items: [catalogItem({ uid: 'second' })] }
+      })
 
-    expect((await listCatalogWorkflows('en')).map(({ id }) => id)).toEqual(['first', 'second'])
-    expect(pageRequestsBy(null)).toBe(1)
-    expect(pageRequestsBy('p2')).toBe(2)
+      const loading = listCatalogWorkflows('en')
+      await vi.advanceTimersByTimeAsync(999)
+      expect(pageRequestsBy('p2')).toBe(1)
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(pageRequestsBy('p2')).toBe(2)
+      expect((await loading).map(({ id }) => id)).toEqual(['first', 'second'])
+      expect(pageRequestsBy(null)).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('tries a busy page only once more before returning an error', async () => {

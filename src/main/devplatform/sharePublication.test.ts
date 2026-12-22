@@ -32,10 +32,13 @@ const release = {
 }
 const deployment = { id: 'instance', releaseId: 'release', status: 'ready' }
 
+vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn(async () => {}) }))
+
 afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const pause = async () => {}
 const known = async () => Response.json({ labels: [{ releaseId: 'release' }] })
 const deleted = async () => Response.json({ labels: [] })
 
@@ -54,9 +57,8 @@ function start(
   const created = vi.fn()
   const api = publicationApi(token, signal)
   async function publish() {
-    const releaseId = await publishVersion(api, selection, 'build', signal, published)
-    if (selection.cloud)
-      await deployVersion(api, selection.cloud, releaseId, 'job', signal, created)
+    const releaseId = await publishVersion(api, selection, 'build', pause, published)
+    if (selection.cloud) await deployVersion(api, selection.cloud, releaseId, 'job', pause, created)
   }
   return { calls, published, created, done: publish() }
 }
@@ -168,7 +170,7 @@ it('notices a deleted version when its release can no longer be read', async () 
   })
   const { signal } = new AbortController()
   const api = publicationApi(async () => 'signed-in', signal)
-  await expect(publishVersion(api, windowsShare, 'build', signal, vi.fn())).rejects.toBeInstanceOf(
+  await expect(publishVersion(api, windowsShare, 'build', pause, vi.fn())).rejects.toBeInstanceOf(
     VersionGoneError
   )
 })
@@ -215,8 +217,41 @@ it('keeps the reason a version was refused', async () => {
   )
   const { signal } = new AbortController()
   const api = publicationApi(async () => 'signed-in', signal)
-  await expect(publishVersion(api, plan, 'build', signal, vi.fn())).rejects.toMatchObject({
+  await expect(publishVersion(api, plan, 'build', pause, vi.fn())).rejects.toMatchObject({
     status: 409,
     code: 'RELEASE_LIMIT'
   })
+})
+
+it('keeps checking a build while the server is busy', async () => {
+  const replies = [
+    Response.json({ releaseId: 'release' }),
+    ...Array.from({ length: 10 }, () => Response.json({}, { status: 503 })),
+    Response.json({ ...release, artifacts: [{ ...linux, os: 'windows' }] })
+  ]
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => replies.shift()!)
+  )
+  const { signal } = new AbortController()
+  const api = publicationApi(async () => 'signed-in', signal)
+  const windows: LocalPublication = { kind: 'share', windows: true }
+  await expect(publishVersion(api, windows, 'build', pause, vi.fn())).resolves.toBe('release')
+})
+
+it('asks again when a reply is cut off but not when it is unreadable', async () => {
+  const signal = new AbortController().signal
+  const cut = new ReadableStream({
+    pull: (controller) => controller.error(new TypeError('terminated'))
+  })
+  const calls = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(cut))
+    .mockImplementation(async () => new Response('<html>'))
+  vi.stubGlobal('fetch', calls)
+
+  await expect(publicationApi(async () => 'signed-in', signal).release('release')).rejects.toThrow(
+    'Unreadable reply.'
+  )
+  expect(calls).toHaveBeenCalledTimes(2)
 })

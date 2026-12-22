@@ -5,6 +5,8 @@ import type {
 } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import { STAGING_PLATFORM_API_ORIGIN } from '../cloud/previewOrigin'
 import { ComfyBuilderApiError, errorDetail } from '../comfybuilder/client'
+import { connectionLost, serverBusy } from './shareConnection'
+import type { KeepTrying, ShareConnection } from './shareConnection'
 import type { DeployLimits, DeploymentDetail } from '../comfydeploy/client'
 
 type Token = (signal: AbortSignal) => Promise<string>
@@ -26,11 +28,38 @@ type Release = {
 
 export class VersionGoneError extends Error {}
 
-const MAX_RETRIES = 3
-const WITHOUT_RETRY = MAX_RETRIES
+function briefly(signal: AbortSignal): KeepTrying {
+  return async (attempt) => {
+    for (let retry = 0; ; retry += 1) {
+      try {
+        return await attempt()
+      } catch (error) {
+        if (retry >= 3 || signal.aborted || !(connectionLost(error) || serverBusy(error)))
+          throw error
+        await delay(2000 * 2 ** retry, undefined, { signal })
+      }
+    }
+  }
+}
 
-export function publicationApi(token: Token, signal: AbortSignal) {
-  async function request<T>(route: string, body?: unknown, key?: string, retry = 0): Promise<T> {
+function cutOff(cause: unknown): never {
+  throw new ComfyBuilderApiError('network', 'Staging unavailable.', undefined, undefined, { cause })
+}
+
+function parsed<T>(body: string): T {
+  try {
+    return JSON.parse(body) as T
+  } catch (cause) {
+    throw new ComfyBuilderApiError('server', 'Unreadable reply.', undefined, undefined, { cause })
+  }
+}
+
+export function publicationApi(
+  token: Token,
+  signal: AbortSignal,
+  keepTrying: KeepTrying = briefly(signal)
+) {
+  async function send<T>(route: string, body?: unknown, key?: string): Promise<T> {
     const bearer = await token(signal)
     signal.throwIfAborted()
     const response = await fetch(STAGING_PLATFORM_API_ORIGIN + route, {
@@ -43,20 +72,7 @@ export function publicationApi(token: Token, signal: AbortSignal) {
         ...(key ? { 'Idempotency-Key': key } : {})
       },
       body: body ? JSON.stringify(body) : undefined
-    }).catch((error: unknown) => {
-      if (body || retry >= MAX_RETRIES || signal.aborted) throw error
-      return null
-    })
-    if (
-      !body &&
-      retry < MAX_RETRIES &&
-      (!response || response.status === 429 || response.status >= 500)
-    ) {
-      await response?.body?.cancel()
-      await delay(2000 * 2 ** retry, undefined, { signal })
-      return request<T>(route, undefined, undefined, retry + 1)
-    }
-    if (!response) throw new Error('Staging unavailable.')
+    }).catch(cutOff)
     if (!response.ok) {
       const { reason, code } = await errorDetail(response)
       throw new ComfyBuilderApiError(
@@ -66,7 +82,10 @@ export function publicationApi(token: Token, signal: AbortSignal) {
         code
       )
     }
-    return (await response.json()) as T
+    return parsed<T>(await response.text().catch(cutOff))
+  }
+  function request<T>(route: string, body?: unknown, key?: string): Promise<T> {
+    return keepTrying(() => send<T>(route, body, key))
   }
   return {
     catalog: () => request<Catalog>('/deploy/v1/compute-catalog?levels=all'),
@@ -76,11 +95,8 @@ export function publicationApi(token: Token, signal: AbortSignal) {
       }),
     release: (id: string) => request<Release>('/builder/v1/releases/' + encodeURIComponent(id)),
     async assertVersionExists(id: string) {
-      const answer = await request<{ labels?: unknown }>(
-        '/builder/v1/release-labels?id=' + encodeURIComponent(id),
-        undefined,
-        undefined,
-        WITHOUT_RETRY
+      const answer = await send<{ labels?: unknown }>(
+        '/builder/v1/release-labels?id=' + encodeURIComponent(id)
       ).catch(() => null)
       if (Array.isArray(answer?.labels) && !answer.labels.length)
         throw new VersionGoneError('The version was deleted.')
@@ -158,11 +174,14 @@ export function validPublication(
   )
 }
 
-async function waitForReady(read: () => Promise<boolean>, signal: AbortSignal) {
+async function waitForReady(read: () => Promise<boolean>, pause: ShareConnection['pause']) {
   for (;;) {
-    signal.throwIfAborted()
-    if (await read()) return
-    await delay(4000, undefined, { signal })
+    const ready = await read().catch((error: unknown) => {
+      if (serverBusy(error)) return false
+      throw error
+    })
+    if (ready) return
+    await pause(4000)
   }
 }
 
@@ -174,7 +193,7 @@ export async function publishVersion(
   api: Api,
   plan: LocalPublication,
   buildId: string,
-  signal: AbortSignal,
+  pause: ShareConnection['pause'],
   published: (releaseId: string) => void
 ): Promise<string> {
   checkId(buildId)
@@ -203,7 +222,7 @@ export async function publishVersion(
     if (!artifacts.every((a) => a?.status === 'ready') || (plan.cloud && !release.deployable))
       throw new Error('Incomplete build.')
     return true
-  }, signal)
+  }, pause)
   return releaseId
 }
 
@@ -212,7 +231,7 @@ export async function deployVersion(
   cloud: NonNullable<LocalPublication['cloud']>,
   releaseId: string,
   jobId: string,
-  signal: AbortSignal,
+  pause: ShareConnection['pause'],
   created: (deploymentId: string) => void
 ) {
   const { gpuClass, region, min, max, keepWarmSeconds, startupArgs } = cloud
@@ -233,5 +252,5 @@ export async function deployVersion(
     )
       throw new Error('Deployment unavailable.')
     return result.status === 'ready'
-  }, signal)
+  }, pause)
 }
