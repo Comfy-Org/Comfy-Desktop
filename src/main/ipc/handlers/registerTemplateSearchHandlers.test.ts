@@ -121,7 +121,7 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
           filterMode: 'all' as const,
           searchArm: 'control' as const,
           searchEngine: 'legacy_client' as const,
-          degradedReason: 'flag_off' as const,
+          degradedReason: null,
           availability: { kind: 'off' as const },
           matchedRegion: null,
           shownIds: [],
@@ -142,7 +142,7 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
         enabled: true,
         enrolled: true,
         mode: 'semantic',
-        popoverLayout: 'grid_cards',
+        popoverLayout: 'split_preview',
         promptPrefillEnabled: false,
         badHwFitMode: 'hide'
       }),
@@ -175,7 +175,7 @@ describe('registerTemplateSearchHandlers IPC, off-launch settle, and both-arm te
       enabled: true,
       enrolled: true,
       mode: 'semantic',
-      popoverLayout: 'grid_cards',
+      popoverLayout: 'split_preview',
       promptPrefillEnabled: false,
       badHwFitMode: 'hide'
     })

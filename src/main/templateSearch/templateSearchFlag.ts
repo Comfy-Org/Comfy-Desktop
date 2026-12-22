@@ -37,8 +37,7 @@ const ENABLED_VARIANTS: ReadonlySet<string> = new Set([
   'treatment',
   'semantic',
   'semantic_v1',
-  'list_expand',
-  'grid_cards',
+  'lexical',
   'split_preview'
 ])
 
@@ -187,36 +186,36 @@ export function parseTemplateSearchConfig(
     return undefined
   }
 
+  const isControlVariant = typeof value === 'string' && value.trim().toLowerCase() === 'control'
+
   let mode: TemplateSearchMode
   let popoverLayout: TemplateSearchPopoverLayout
-  if (flagEnabled === false || payloadMode === 'off') {
+  if (payloadMode === 'off' || payloadLayout === 'off' || variantLayout === 'off') {
     mode = 'off'
     popoverLayout = 'off'
-  } else if (payloadLayout !== null) {
-    if (payloadLayout === 'off') {
+  } else if (flagEnabled === false) {
+    if (isControlVariant && payloadMode === 'lexical') {
+      mode = 'lexical'
+      popoverLayout = 'split_preview'
+    } else {
       mode = 'off'
       popoverLayout = 'off'
-    } else {
-      popoverLayout = payloadLayout
-      mode = payloadMode === 'lexical' ? 'lexical' : 'semantic'
-    }
-  } else if (variantLayout !== null) {
-    if (variantLayout === 'off') {
-      mode = 'off'
-      popoverLayout = 'off'
-    } else {
-      popoverLayout = variantLayout
-      mode = payloadMode === 'lexical' ? 'lexical' : 'semantic'
     }
   } else if (payloadMode !== null) {
     mode = payloadMode
-    popoverLayout = 'list_expand'
+    popoverLayout = 'split_preview'
   } else if (variantMode !== null) {
     mode = variantMode
-    popoverLayout = mode === 'off' ? 'off' : 'list_expand'
+    popoverLayout = mode === 'off' ? 'off' : 'split_preview'
+  } else if (payloadLayout !== null) {
+    mode = 'semantic'
+    popoverLayout = payloadLayout
+  } else if (variantLayout !== null) {
+    mode = 'semantic'
+    popoverLayout = variantLayout
   } else if (flagEnabled) {
     mode = 'semantic'
-    popoverLayout = 'list_expand'
+    popoverLayout = 'split_preview'
   } else {
     mode = 'off'
     popoverLayout = 'off'
@@ -294,12 +293,10 @@ function withDevOverrides(base: TemplateSearchConfig): TemplateSearchConfig {
     }
   } else if (modeOverride !== null) {
     mode = modeOverride
-    popoverLayout =
-      mode === 'off' ? 'off' : base.popoverLayout === 'off' ? 'list_expand' : base.popoverLayout
+    popoverLayout = mode === 'off' ? 'off' : 'split_preview'
   } else if (forced !== null) {
     mode = forced ? 'semantic' : 'off'
-    popoverLayout =
-      mode === 'off' ? 'off' : base.popoverLayout === 'off' ? 'list_expand' : base.popoverLayout
+    popoverLayout = mode === 'off' ? 'off' : 'split_preview'
   }
 
   return {

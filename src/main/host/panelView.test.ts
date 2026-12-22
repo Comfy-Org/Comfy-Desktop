@@ -568,10 +568,8 @@ describe('packaged Home startup', () => {
   })
 
   it.each([
-    ['semantic', 'list_expand'],
-    ['semantic', 'grid_cards'],
     ['semantic', 'split_preview'],
-    ['lexical', 'list_expand']
+    ['lexical', 'split_preview']
   ] as const)(
     'skips hosted Home when template search mode is %s (%s) and records exposure',
     async (mode, popoverLayout) => {

@@ -293,7 +293,7 @@ export function createDesktopSearch({
         partnersShown: opts.partnersShown,
         searchArm: 'control',
         searchEngine: 'legacy_client',
-        degradedReason: 'flag_off',
+        degradedReason: null,
         availability: { kind: 'off' },
         hideBadHwFit
       })

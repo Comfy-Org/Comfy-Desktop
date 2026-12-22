@@ -2646,7 +2646,7 @@ describe('an app with a page_test', () => {
             searchArm: 'treatment',
             searchEngine: 'semantic_v1',
             openSource: 'launcher_search',
-            popoverLayout: 'grid_cards',
+            popoverLayout: 'split_preview',
             position: 0,
             rank: 0,
             resourceUid: 'bc34aa12-781e-41d1-8c21-5505e78f046e',
@@ -2684,7 +2684,7 @@ describe('an app with a page_test', () => {
           search_arm: 'treatment',
           search_engine: 'semantic_v1',
           open_source: 'launcher_search',
-          popover_layout: 'grid_cards',
+          popover_layout: 'split_preview',
           position: 0,
           rank: 0,
           resource_uid: 'bc34aa12-781e-41d1-8c21-5505e78f046e',
@@ -2708,7 +2708,7 @@ describe('an app with a page_test', () => {
         {
           searchAttribution: {
             searchId: 'srch_bad_layout',
-            popoverLayout: 'bogus_layout' as unknown as 'grid_cards'
+            popoverLayout: 'bogus_layout' as unknown as 'split_preview'
           }
         }
       )

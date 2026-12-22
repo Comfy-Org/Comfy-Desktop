@@ -190,10 +190,8 @@ describe('templateSearch shared host contract', () => {
   it('validates PostHog popoverLayout and badHwFitMode variants and defaults (D04)', () => {
     expect(DEFAULT_TEMPLATE_SEARCH_POPOVER_LAYOUT).toBe('off')
     expect(parseTemplateSearchPopoverLayout('off')).toBe('off')
-    expect(parseTemplateSearchPopoverLayout('list_expand')).toBe('list_expand')
-    expect(parseTemplateSearchPopoverLayout('grid_cards')).toBe('grid_cards')
     expect(parseTemplateSearchPopoverLayout('split_preview')).toBe('split_preview')
-    expect(parseTemplateSearchPopoverLayout('  GRID_CARDS ')).toBe('grid_cards')
+    expect(parseTemplateSearchPopoverLayout('  SPLIT_PREVIEW ')).toBe('split_preview')
     expect(parseTemplateSearchPopoverLayout('unknown_layout')).toBeNull()
     expect(parseTemplateSearchPopoverLayout(123)).toBeNull()
 

@@ -49,7 +49,7 @@ export type TemplateSearchMode = 'off' | 'lexical' | 'semantic'
 
 export const DEFAULT_TEMPLATE_SEARCH_MODE: TemplateSearchMode = 'off'
 
-export type TemplateSearchPopoverLayout = 'off' | 'list_expand' | 'grid_cards' | 'split_preview'
+export type TemplateSearchPopoverLayout = 'off' | 'split_preview'
 
 export const DEFAULT_TEMPLATE_SEARCH_POPOVER_LAYOUT: TemplateSearchPopoverLayout = 'off'
 
@@ -285,12 +285,7 @@ export function parseTemplateSearchMode(raw: unknown): TemplateSearchMode | null
 export function parseTemplateSearchPopoverLayout(raw: unknown): TemplateSearchPopoverLayout | null {
   if (typeof raw !== 'string') return null
   const normalized = raw.trim().toLowerCase()
-  if (
-    normalized === 'off' ||
-    normalized === 'list_expand' ||
-    normalized === 'grid_cards' ||
-    normalized === 'split_preview'
-  ) {
+  if (normalized === 'off' || normalized === 'split_preview') {
     return normalized
   }
   return null

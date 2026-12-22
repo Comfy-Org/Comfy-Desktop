@@ -185,12 +185,11 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     expect(experimentMocks.recordExposure).not.toHaveBeenCalled()
   })
 
-  it('parses popoverLayout variants, exclusive 3-knob JSON payload, emergency mode:off, and stale TTL (D04, D05)', () => {
+  it('parses split_preview layout, lexical/semantic modes, emergency mode:off, and stale TTL (D04, D05)', () => {
     expect(parseTemplateSearchFlagValue(true)).toBe(true)
-    expect(parseTemplateSearchFlagValue('list_expand')).toBe(true)
-    expect(parseTemplateSearchFlagValue('grid_cards')).toBe(true)
     expect(parseTemplateSearchFlagValue('split_preview')).toBe(true)
     expect(parseTemplateSearchFlagValue('semantic')).toBe(true)
+    expect(parseTemplateSearchFlagValue('lexical')).toBe(true)
     expect(parseTemplateSearchFlagValue(false)).toBe(false)
     expect(parseTemplateSearchFlagValue('off')).toBe(false)
     expect(parseTemplateSearchFlagValue('control')).toBe(false)
@@ -199,11 +198,11 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     const expiredAt = Date.now() - TEMPLATE_SEARCH_SAVED_MAX_AGE_MS - 1000
     expect(parseTemplateSearchFlagValue(true, expiredAt)).toBeUndefined()
     expect(
-      parseTemplateSearchConfig(true, { popover_layout: 'grid_cards' }, expiredAt)
+      parseTemplateSearchConfig(true, { popover_layout: 'split_preview' }, expiredAt)
     ).toBeUndefined()
 
-    expect(parseTemplateSearchPopoverLayoutPayload({ popover_layout: 'grid_cards' })).toBe(
-      'grid_cards'
+    expect(parseTemplateSearchPopoverLayoutPayload({ popover_layout: 'split_preview' })).toBe(
+      'split_preview'
     )
     expect(
       parseTemplateSearchPopoverLayoutPayload(JSON.stringify({ popover_layout: 'split_preview' }))
@@ -226,13 +225,31 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
 
     expect(parseTemplateSearchConfig('bogus_arm', undefined)).toBeUndefined()
     expect(parseTemplateSearchConfig('unknown', { mode: 'semantic' })).toBeUndefined()
-    expect(parseTemplateSearchConfig('unknown', { popover_layout: 'list_expand' })).toBeUndefined()
+    expect(
+      parseTemplateSearchConfig('unknown', { popover_layout: 'split_preview' })
+    ).toBeUndefined()
 
     expect(parseTemplateSearchConfig('off', undefined)).toEqual({
       enabled: false,
       enrolled: true,
       mode: 'off',
       popoverLayout: 'off',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge'
+    })
+    expect(parseTemplateSearchConfig('control', undefined)).toEqual({
+      enabled: false,
+      enrolled: true,
+      mode: 'off',
+      popoverLayout: 'off',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge'
+    })
+    expect(parseTemplateSearchConfig('control', { mode: 'lexical' })).toEqual({
+      enabled: true,
+      enrolled: true,
+      mode: 'lexical',
+      popoverLayout: 'split_preview',
       promptPrefillEnabled: false,
       badHwFitMode: 'badge'
     })
@@ -244,7 +261,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       promptPrefillEnabled: false,
       badHwFitMode: 'badge'
     })
-    expect(parseTemplateSearchConfig(false, { popover_layout: 'grid_cards' })).toEqual({
+    expect(parseTemplateSearchConfig(false, { popover_layout: 'split_preview' })).toEqual({
       enabled: false,
       enrolled: true,
       mode: 'off',
@@ -255,7 +272,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     expect(
       parseTemplateSearchConfig(true, {
         mode: 'off',
-        popover_layout: 'grid_cards',
+        popover_layout: 'split_preview',
         prompt_prefill: true
       })
     ).toEqual({
@@ -280,19 +297,11 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       promptPrefillEnabled: false,
       badHwFitMode: 'hide'
     })
-    expect(parseTemplateSearchConfig('list_expand', undefined)).toEqual({
-      enabled: true,
-      enrolled: true,
-      mode: 'semantic',
-      popoverLayout: 'list_expand',
-      promptPrefillEnabled: false,
-      badHwFitMode: 'badge'
-    })
     expect(parseTemplateSearchConfig('semantic', undefined)).toEqual({
       enabled: true,
       enrolled: true,
       mode: 'semantic',
-      popoverLayout: 'list_expand',
+      popoverLayout: 'split_preview',
       promptPrefillEnabled: false,
       badHwFitMode: 'badge'
     })
@@ -300,15 +309,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       enabled: true,
       enrolled: true,
       mode: 'semantic',
-      popoverLayout: 'list_expand',
-      promptPrefillEnabled: false,
-      badHwFitMode: 'badge'
-    })
-    expect(parseTemplateSearchConfig('grid_cards', undefined)).toEqual({
-      enabled: true,
-      enrolled: true,
-      mode: 'semantic',
-      popoverLayout: 'grid_cards',
+      popoverLayout: 'split_preview',
       promptPrefillEnabled: false,
       badHwFitMode: 'badge'
     })
@@ -324,7 +325,31 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       enabled: true,
       enrolled: true,
       mode: 'lexical',
-      popoverLayout: 'list_expand',
+      popoverLayout: 'split_preview',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge'
+    })
+    expect(parseTemplateSearchConfig(undefined, { mode: 'lexical' })).toEqual({
+      enabled: true,
+      enrolled: true,
+      mode: 'lexical',
+      popoverLayout: 'split_preview',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge'
+    })
+    expect(parseTemplateSearchConfig(undefined, { mode: 'semantic' })).toEqual({
+      enabled: true,
+      enrolled: true,
+      mode: 'semantic',
+      popoverLayout: 'split_preview',
+      promptPrefillEnabled: false,
+      badHwFitMode: 'badge'
+    })
+    expect(parseTemplateSearchConfig(undefined, { mode: 'off' })).toEqual({
+      enabled: false,
+      enrolled: true,
+      mode: 'off',
+      popoverLayout: 'off',
       promptPrefillEnabled: false,
       badHwFitMode: 'badge'
     })
@@ -350,11 +375,11 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       promptPrefillEnabled: false,
       badHwFitMode: 'badge'
     })
-    expect(parseTemplateSearchConfig('grid_cards', { prompt_prefill: 'on' })).toEqual({
+    expect(parseTemplateSearchConfig('split_preview', { prompt_prefill: 'on' })).toEqual({
       enabled: true,
       enrolled: true,
       mode: 'semantic',
-      popoverLayout: 'grid_cards',
+      popoverLayout: 'split_preview',
       promptPrefillEnabled: false,
       badHwFitMode: 'badge'
     })
@@ -379,7 +404,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
 
     const parsedUnknown = opsState.capturedParse?.(
       'unknown_variant',
-      { popover_layout: 'list_expand', mode: 'semantic' },
+      { popover_layout: 'split_preview', mode: 'semantic' },
       Date.now(),
       'remote'
     )
@@ -401,7 +426,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
         enabled: true,
         enrolled: true,
         mode: 'semantic',
-        popoverLayout: 'list_expand',
+        popoverLayout: 'split_preview',
         promptPrefillEnabled: false,
         badHwFitMode: 'badge'
       },
@@ -412,10 +437,10 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     expect(hasTemplateSearchDecisionPending()).toBe(true)
     const first = await getTemplateSearchConfig()
     expect(hasTemplateSearchDecisionPending()).toBe(false)
-    expect(first.popoverLayout).toBe('list_expand')
+    expect(first.popoverLayout).toBe('split_preview')
     expect(experimentMocks.recordExposure).toHaveBeenCalledWith(
       TEMPLATE_SEARCH_FLAG_KEY,
-      'list_expand',
+      'split_preview',
       'cache'
     )
 
@@ -455,7 +480,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
   })
 
   it('honors env overrides in unpackaged dev builds only', async () => {
-    process.env[TEMPLATE_SEARCH_POPOVER_LAYOUT_ENV] = 'grid_cards'
+    process.env[TEMPLATE_SEARCH_POPOVER_LAYOUT_ENV] = 'split_preview'
     process.env[TEMPLATE_SEARCH_PROMPT_PREFILL_ENV] = 'true'
     process.env[TEMPLATE_SEARCH_BAD_HW_FIT_MODE_ENV] = 'hide'
 
@@ -466,7 +491,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       enabled: true,
       enrolled: true,
       mode: 'semantic',
-      popoverLayout: 'grid_cards',
+      popoverLayout: 'split_preview',
       promptPrefillEnabled: true,
       badHwFitMode: 'hide'
     })
@@ -479,7 +504,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       enabled: true,
       enrolled: true,
       mode: 'lexical',
-      popoverLayout: 'list_expand',
+      popoverLayout: 'split_preview',
       promptPrefillEnabled: false,
       badHwFitMode: 'hide'
     })
@@ -538,7 +563,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
         enabled: true,
         enrolled: true,
         mode: 'lexical',
-        popoverLayout: 'list_expand',
+        popoverLayout: 'split_preview',
         promptPrefillEnabled: false,
         badHwFitMode: 'badge'
       },
@@ -559,18 +584,18 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
         enabled: true,
         enrolled: true,
         mode: 'semantic',
-        popoverLayout: 'grid_cards',
+        popoverLayout: 'split_preview',
         promptPrefillEnabled: false,
         badHwFitMode: 'hide'
       },
       enrolled: true,
       source: 'remote'
     }
-    await initTemplateSearchFlag({ distinctId: 'user-grid' })
-    expect((await getTemplateSearchConfig()).popoverLayout).toBe('grid_cards')
+    await initTemplateSearchFlag({ distinctId: 'user-split' })
+    expect((await getTemplateSearchConfig()).popoverLayout).toBe('split_preview')
     expect(experimentMocks.recordExposure).toHaveBeenCalledWith(
       TEMPLATE_SEARCH_FLAG_KEY,
-      'grid_cards',
+      'split_preview',
       'remote'
     )
   })

@@ -305,6 +305,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     if (controlResp.kind === 'result') {
       expect(controlResp.result.searchArm).toBe('control')
       expect(controlResp.result.searchEngine).toBe('legacy_client')
+      expect(controlResp.result.degradedReason).toBeNull()
       expect(controlResp.result.results[0]?.id).toBe('video_wan2_2_14b_i2v')
     }
   })
@@ -733,7 +734,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     if (lexRes.kind === 'result') {
       expect(lexRes.result.searchArm).toBe('control')
       expect(lexRes.result.searchEngine).toBe('legacy_client')
-      expect(lexRes.result.degradedReason).toBe('flag_off')
+      expect(lexRes.result.degradedReason).toBeNull()
       expect(lexRes.result.availability).toEqual({ kind: 'off' })
     }
     expect(sidecarSearch).not.toHaveBeenCalled()
@@ -2513,5 +2514,73 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     if (res.kind === 'result') {
       expect(res.result.results.map((r) => r.id)).toEqual(['app:allowed-app'])
     }
+  })
+
+  it('maintains 1:1 result parity between lexical control and semantic treatment including badHwFitMode hide and null degradedReason', async () => {
+    const fastWf = makeWorkflow({
+      id: 'wf-parity-fast',
+      templateName: 'image_portrait_fast',
+      title: 'Portrait Fast Studio',
+      description: 'Fast local portrait generator.',
+      thumbnailUrl: 'https://comfy.org/catalog-media/portrait-fast.webp',
+      downloadBytes: 6_400_000_000,
+      hardware: { residentGb: 6, provenance: 'measured' }
+    })
+    const heavyWf = makeWorkflow({
+      id: 'wf-parity-heavy',
+      templateName: 'image_portrait_heavy',
+      title: 'Portrait Ultra Heavy',
+      description: 'Heavy local portrait generator.',
+      thumbnailUrl: 'https://comfy.org/catalog-media/portrait-heavy.webp',
+      downloadBytes: 24_000_000_000,
+      hardware: { residentGb: 48, vramBound: true, provenance: 'measured' }
+    })
+    const portraitApp = makeApp({
+      id: 'portrait-app',
+      title: 'Portrait App',
+      description: 'One-click portrait app.',
+      aliases: ['portrait']
+    })
+
+    const search = createDesktopSearch({
+      process: {
+        search: vi.fn(async () => ({
+          kind: 'unavailable' as const,
+          availability: { kind: 'off' as const }
+        })),
+        availability: async () => ({ kind: 'off' })
+      },
+      isLocalInstallation: () => true,
+      terminalEnvOf: () => null,
+      isFlagEnabled: async () => false,
+      getSearchMode: async () => 'lexical',
+      getBadHwFitMode: async () => 'hide',
+      partnersOn: () => true,
+      catalog: {
+        getLocale: () => 'en',
+        loadWorkflows: async () => ({ workflows: [fastWf, heavyWf], snapshotId: 'snap-parity' }),
+        loadApps: async () => [portraitApp],
+        loadHostEnv: async () => SIGNED_OUT_8GB_ENV
+      }
+    })
+
+    const res = await search.search('portrait')
+    expect(res.kind).toBe('result')
+    if (res.kind !== 'result') return
+
+    expect(res.result.searchArm).toBe('control')
+    expect(res.result.searchEngine).toBe('legacy_client')
+    expect(res.result.degradedReason).toBeNull()
+    expect(res.result.availability).toEqual({ kind: 'off' })
+    expect(res.result.hiddenBadHwCount).toBe(1)
+    expect(res.result.results.map((r) => r.id)).toEqual(['app:portrait-app', 'image_portrait_fast'])
+
+    const wfHit = res.result.results[1]
+    expect(wfHit?.thumbnailUrl).toBe('https://comfy.org/catalog-media/portrait-fast.webp')
+    expect(wfHit?.description).toBe('Fast local portrait generator.')
+    expect(wfHit?.downloadBytes).toBe(6_400_000_000)
+    expect(wfHit?.hardwareBadge).toBe('ok')
+    expect(wfHit?.speedTier).toBe('fast')
+    expect(wfHit?.badges).toEqual([])
   })
 })

@@ -247,10 +247,10 @@ describe('experiments', () => {
     })
 
     it('fetches, caches, and restores PostHog flag payloads alongside flags with flat-file backwards compatibility', async () => {
-      mockFlags = { desktop_template_search_v1: 'grid_cards' }
+      mockFlags = { desktop_template_search_v1: 'split_preview' }
       mockPayloads = {
         desktop_template_search_v1: {
-          popover_layout: 'grid_cards',
+          popover_layout: 'split_preview',
           prompt_prefill: true,
           bad_hw_fit_mode: 'hide'
         }
@@ -260,14 +260,14 @@ describe('experiments', () => {
         personProperties: {}
       })
 
-      expect(experiments.getFlag('desktop_template_search_v1')).toBe('grid_cards')
+      expect(experiments.getFlag('desktop_template_search_v1')).toBe('split_preview')
       expect(experiments.getFlagPayload('desktop_template_search_v1')).toEqual({
-        popover_layout: 'grid_cards',
+        popover_layout: 'split_preview',
         prompt_prefill: true,
         bad_hw_fit_mode: 'hide'
       })
       await expect(experiments.getFlagPayloadAsync('desktop_template_search_v1')).resolves.toEqual({
-        popover_layout: 'grid_cards',
+        popover_layout: 'split_preview',
         prompt_prefill: true,
         bad_hw_fit_mode: 'hide'
       })
@@ -279,9 +279,9 @@ describe('experiments', () => {
         distinctId: 'test-distinct-id',
         personProperties: {}
       })
-      expect(experiments.getFlag('desktop_template_search_v1')).toBe('grid_cards')
+      expect(experiments.getFlag('desktop_template_search_v1')).toBe('split_preview')
       expect(experiments.getFlagPayload('desktop_template_search_v1')).toEqual({
-        popover_layout: 'grid_cards',
+        popover_layout: 'split_preview',
         prompt_prefill: true,
         bad_hw_fit_mode: 'hide'
       })

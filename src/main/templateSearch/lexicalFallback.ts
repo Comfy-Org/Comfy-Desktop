@@ -355,7 +355,7 @@ export interface LexicalFallbackParams {
   partnersShown: boolean
   searchArm: TemplateSearchArm
   searchEngine: TemplateSearchEngine
-  degradedReason: TemplateSearchFallbackReason
+  degradedReason: TemplateSearchFallbackReason | null
   availability: TemplateSearchAvailability
   hideBadHwFit?: boolean
 }

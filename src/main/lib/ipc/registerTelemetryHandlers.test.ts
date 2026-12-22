@@ -1026,7 +1026,7 @@ describe('registerTelemetryHandlers', () => {
       event: 'comfy.platform.templates.search',
       properties: {
         search_id: 'srch-n01',
-        popover_layout: 'grid_cards',
+        popover_layout: 'split_preview',
         bad_hw_fit_mode: 'hide',
         hidden_bad_hw_count: 3,
         shown_items: shownItems
@@ -1037,7 +1037,7 @@ describe('registerTelemetryHandlers', () => {
     const [eventName, sent] = mocks.capture.mock.calls[0]! as [string, Record<string, unknown>]
     expect(eventName).toBe('comfy.platform.templates.search')
     expect(sent.search_id).toBe('srch-n01')
-    expect(sent.popover_layout).toBe('grid_cards')
+    expect(sent.popover_layout).toBe('split_preview')
     expect(sent.bad_hw_fit_mode).toBe('hide')
     expect(sent.hidden_bad_hw_count).toBe(3)
     expect(sent.shown_items).toEqual(shownItems)
