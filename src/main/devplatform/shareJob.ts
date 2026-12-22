@@ -10,6 +10,7 @@ import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import type { inspectShare } from './buildContents'
 import type { DraftModel } from './deployModels'
 import { deployVersion, publicationApi, publishVersion } from './sharePublication'
+import { neverSent, shareConnection } from './shareConnection'
 import { shareFailure } from './shareFailure'
 import { liveMatches } from './shareLinks'
 import { deploymentsFull, refusedLimit } from './shareRoom'
@@ -17,8 +18,6 @@ import { shareChecks } from './shareChecks'
 import { prepareLocalShare } from './shareSelection'
 import { stagingModelUpload } from './shareUpload'
 import { shareUploadReview } from './shareUploadReview'
-
-const PUBLISH_TIMEOUT_MS = 60 * 60 * 1000
 
 export type ShareScan = Awaited<ReturnType<typeof inspectShare>>
 
@@ -84,6 +83,10 @@ export function localShareJob(
     state = { ...state, ...patch }
     changed(state)
   }
+  function waiting(lost: boolean) {
+    if (lost !== !!state.waitingForConnection) update({ waitingForConnection: lost || undefined })
+  }
+  const connection = () => shareConnection(signal, sessionCurrent, waiting)
   const review = shareUploadReview(signal, (missingModels) => {
     update({ phase: 'ask', steps: checks.steps(true), missingModels, searchingOnline: false })
   })
@@ -97,17 +100,21 @@ export function localShareJob(
     update({ buildId })
     const { cloud } = publication
     function connect() {
-      const timeout = AbortSignal.any([signal, AbortSignal.timeout(PUBLISH_TIMEOUT_MS)])
-      const api = publicationApi(async (stop) => {
-        const token = await currentToken(stop)
-        assertSession()
-        return token
-      }, timeout)
-      return { api, timeout }
+      const { pause, untilAnswered } = connection()
+      const api = publicationApi(
+        async (stop) => {
+          const token = await currentToken(stop)
+          assertSession()
+          return token
+        },
+        signal,
+        untilAnswered
+      )
+      return { api, pause }
     }
     const releaseId = await untilRoom('versions', () => {
-      const { api, timeout } = connect()
-      return publishVersion(api, publication, buildId, timeout, (id) => update({ releaseId: id }))
+      const { api, pause } = connect()
+      return publishVersion(api, publication, buildId, pause, (id) => update({ releaseId: id }))
     })
     if (!cloud) return
     update({
@@ -118,9 +125,9 @@ export function localShareJob(
       ]
     })
     await untilRoom('deployments', async () => {
-      const { api, timeout } = connect()
+      const { api, pause } = connect()
       try {
-        await deployVersion(api, cloud, releaseId, state.id, timeout, (id) =>
+        await deployVersion(api, cloud, releaseId, state.id, pause, (id) =>
           update({ deploymentId: id })
         )
       } catch (error) {
@@ -172,7 +179,7 @@ export function localShareJob(
   ) {
     try {
       await guard()
-      const lookup = await client.modelLookups(signal)
+      const lookup = await connection().untilAnswered(() => client.modelLookups(signal))
       await guard()
       const snapshot = await capture()
       await guard()
@@ -198,12 +205,22 @@ export function localShareJob(
           matchNames: async (files) => {
             await guard()
             update({ steps: checks.begin('catalog') })
-            return live(await lookup.matchNames(files))
+            return live(await connection().untilAnswered(() => lookup.matchNames(files)))
           },
           matchHashes: async (files) => {
             await guard()
-            if (!state.searchingOnline) update({ steps: checks.begin('fingerprint') })
-            return live(await lookup.matchHashes(files))
+            if (state.searchingOnline) return live(await lookup.matchHashes(files))
+            update({ steps: checks.begin('fingerprint') })
+            return live(await connection().untilAnswered(() => lookup.matchHashes(files)))
+          },
+          findUploaded: async (files) => {
+            await guard()
+            return connection()
+              .untilAnswered(() => lookup.findUploaded(files))
+              .catch(() => {
+                signal.throwIfAborted()
+                return []
+              })
           },
           search: async (names, searchSignal) => {
             await guard()
@@ -238,17 +255,22 @@ export function localShareJob(
             if (stage !== 'upload') return
             if (done === size || Date.now() - lastProgress >= 150) {
               lastProgress = Date.now()
-              update({ steps: [...checks.steps(true), step('upload', completed + done, total)] })
+              update({
+                steps: [...checks.steps(true), step('upload', completed + done, total)],
+                waitingForConnection: undefined
+              })
             }
             if (done === size) completed += size
           },
           createBlob: async (input) => {
             await guard()
-            return lookup.createBlob(input)
+            return connection().untilAnswered(() => lookup.createBlob(input))
           },
           upload: async (...args) => {
             await guard()
-            return stagingModelUpload(workspaceId, read)(...args)
+            return stagingModelUpload(workspaceId, read, lookup, (attempt, lost, busy) =>
+              connection().untilAnswered(attempt, lost, busy)
+            )(...args)
           },
           saveDraft: async (envelope, selected) => {
             await guard()
@@ -262,7 +284,13 @@ export function localShareJob(
               ]
             })
             savedModels = selected
-            return untilRoom('builds', () => lookup.saveDraft(envelope, selected))
+            return untilRoom('builds', () =>
+              connection().untilAnswered(
+                () => lookup.saveDraft(envelope, selected),
+                neverSent,
+                () => false
+              )
+            )
           }
         },
         signal
@@ -283,6 +311,7 @@ export function localShareJob(
           phase: 'failed',
           missingModels: state.phase === 'after' ? state.missingModels : [],
           searchingOnline: false,
+          waitingForConnection: undefined,
           steps: failedSteps(state.steps),
           failure: shareFailure(error, state, savedModels)
         })
