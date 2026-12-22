@@ -32,6 +32,7 @@ import { defaultInstallDir, sanitizeDirName, allocateUniqueDir } from '../paths'
 import { download } from '../download'
 import { createCache } from '../cache'
 import { holdAgentPrefetch } from '../agentRequirementsLaunch'
+import { holdLocalMcpTools } from '../localMcpTools'
 import { AGENT_CLIENT_ENV_VARS, type AgentClientContext } from '../agentClientContext'
 import { extractNested as extract } from '../extract'
 import { deleteDir, formatDeleteStatus } from '../delete'
@@ -838,24 +839,29 @@ export async function performCopy(
 
   try {
     sendProgress('copy', { percent: 0, status: i18n.t('actions.copyingFiles') })
-    const release = await holdAgentPrefetch(inst.installPath)
+    const releaseMcp = await holdLocalMcpTools(inst.id)
     try {
-      await copyDirWithProgress(
-        inst.installPath,
-        destPath,
-        (copied, total, elapsedSecs, etaSecs) => {
-          const percent = Math.round((copied / total) * 100)
-          const elapsed = formatTime(elapsedSecs)
-          const eta = etaSecs >= 0 ? formatTime(etaSecs) : '—'
-          sendProgress('copy', {
-            percent,
-            status: `${i18n.t('actions.copyingFiles')}  ${copied} / ${total}  ·  ${elapsed} elapsed  ·  ${eta} remaining`
-          })
-        },
-        { signal }
-      )
+      const release = await holdAgentPrefetch(inst.installPath)
+      try {
+        await copyDirWithProgress(
+          inst.installPath,
+          destPath,
+          (copied, total, elapsedSecs, etaSecs) => {
+            const percent = Math.round((copied / total) * 100)
+            const elapsed = formatTime(elapsedSecs)
+            const eta = etaSecs >= 0 ? formatTime(etaSecs) : '—'
+            sendProgress('copy', {
+              percent,
+              status: `${i18n.t('actions.copyingFiles')}  ${copied} / ${total}  ·  ${elapsed} elapsed  ·  ${eta} remaining`
+            })
+          },
+          { signal }
+        )
+      } finally {
+        release()
+      }
     } finally {
-      release()
+      releaseMcp()
     }
 
     const source = sourceMap[inst.sourceId]

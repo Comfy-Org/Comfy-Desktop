@@ -117,7 +117,31 @@ async function installLocalMcpTools(
 }
 
 const running = new Map<string, Promise<LocalMcpTools | null>>()
+const installing = new Map<string, Promise<unknown>>()
 const failed = new Set<string>()
+
+interface Hold {
+  count: number
+  released: Promise<void>
+  release: () => void
+}
+const holds = new Map<string, Hold>()
+
+async function installWhenUnheld(
+  installation: InstallationRecord,
+  mirrors: PipMirrorConfig
+): Promise<LocalMcpTools | null> {
+  for (let hold = holds.get(installation.id); hold; hold = holds.get(installation.id)) {
+    await hold.released
+  }
+  const install = installLocalMcpTools(installation, mirrors)
+  installing.set(installation.id, install)
+  try {
+    return await install
+  } finally {
+    installing.delete(installation.id)
+  }
+}
 
 export function ensureLocalMcpTools(
   installation: InstallationRecord,
@@ -126,7 +150,7 @@ export function ensureLocalMcpTools(
   if (failed.has(installation.id)) return Promise.resolve(null)
   const existing = running.get(installation.id)
   if (existing) return existing
-  const job = installLocalMcpTools(installation, mirrors)
+  const job = installWhenUnheld(installation, mirrors)
     .catch((err: unknown) => {
       console.warn('local MCP tools: install threw:', err)
       return null
@@ -138,6 +162,28 @@ export function ensureLocalMcpTools(
     .finally(() => running.delete(installation.id))
   running.set(installation.id, job)
   return job
+}
+
+export async function holdLocalMcpTools(installationId: string): Promise<() => void> {
+  let hold = holds.get(installationId)
+  if (!hold) {
+    let release = (): void => {}
+    const released = new Promise<void>((resolve) => (release = resolve))
+    hold = { count: 0, released, release }
+    holds.set(installationId, hold)
+  }
+  hold.count += 1
+  const active = hold
+  await installing.get(installationId)?.catch(() => {})
+  let done = false
+  return () => {
+    if (done) return
+    done = true
+    active.count -= 1
+    if (active.count > 0) return
+    if (holds.get(installationId) === active) holds.delete(installationId)
+    active.release()
+  }
 }
 
 export function forgetLocalMcpFailures(): void {
