@@ -51,6 +51,25 @@ it('reads enabled packs and distinct model destinations without guessing usage',
   })
 })
 
+it('marks the models the workspace refuses and says whether a name is why', async () => {
+  await fixture('main.py')
+  await fixture('models/loras/my best loras/détails v2.safetensors')
+  await fixture('models/loras/détails/plain.safetensors')
+  await fixture('models/loras/my_best-loras/détails v2.safetensors')
+  await fixture('models/loras/_old/plain.safetensors')
+  await fixture('models/loras/a..b.safetensors')
+  await fixture('models/loras/_old/empty.safetensors', 0)
+  const { models } = await inspectLocalBuild(install, [], null)
+  expect(Object.fromEntries(models.map((model) => [model.name, model.unsupported]))).toStrictEqual({
+    'loras/my best loras/détails v2.safetensors': 'folder-name',
+    'loras/détails/plain.safetensors': 'folder-name',
+    'loras/my_best-loras/détails v2.safetensors': undefined,
+    'loras/_old/plain.safetensors': 'folder-name',
+    'loras/a..b.safetensors': 'file-name',
+    'loras/_old/empty.safetensors': 'other'
+  })
+})
+
 it('keeps the flat checkout separate from the configured node directory', async () => {
   await fixture('main.py')
   await fixture('active/custom_nodes/test.py')
