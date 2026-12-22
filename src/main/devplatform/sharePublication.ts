@@ -6,6 +6,7 @@ import type {
 import { STAGING_PLATFORM_API_ORIGIN } from '../cloud/previewOrigin'
 import { ComfyBuilderApiError, errorDetail } from '../comfybuilder/client'
 import type { DeployLimits, DeploymentDetail } from '../comfydeploy/client'
+import { ShareStageError } from './shareFailure'
 
 type Token = (signal: AbortSignal) => Promise<string>
 type Gpu = LocalPublicationOptions['gpus'][number]
@@ -23,6 +24,8 @@ type Release = {
   deployable: boolean
   artifacts: { os: string; gpu: string; status: string }[]
 }
+
+const ENDED = ['failed', 'stopping', 'stopped']
 
 export function publicationApi(token: Token, signal: AbortSignal) {
   async function request<T>(route: string, body?: unknown, key?: string, retry = 0): Promise<T> {
@@ -49,12 +52,14 @@ export function publicationApi(token: Token, signal: AbortSignal) {
     }
     if (!response) throw new Error('Staging unavailable.')
     if (!response.ok) {
-      const { reason, code } = await errorDetail(response)
+      const refusal = await errorDetail(response)
+      const { reason, code } = refusal
       throw new ComfyBuilderApiError(
         'server',
         'Staging request failed (' + response.status + ')' + reason,
         response.status,
-        code
+        code,
+        refusal
       )
     }
     return (await response.json()) as T
@@ -165,20 +170,16 @@ export async function publishVersion(
   published(releaseId)
   await waitForReady(async () => {
     const release = await api.release(releaseId)
-    if (
-      release.id !== releaseId ||
-      release.buildId !== buildId ||
-      ['stopping', 'stopped', 'failed'].includes(release.status)
-    )
+    if (release.id !== releaseId || release.buildId !== buildId)
       throw new Error('Release unavailable.')
     const artifacts = targets.map((os) =>
       release.artifacts?.find((a) => a.os === os && a.gpu === 'nvidia')
     )
-    if (artifacts.some((a) => a && ['failed', 'stopped', 'stopping'].includes(a.status)))
-      throw new Error('Build failed.')
+    if ([release, ...artifacts].some((item) => item && ENDED.includes(item.status)))
+      throw new ShareStageError('build')
     if (release.status !== 'complete') return false
     if (!artifacts.every((a) => a?.status === 'ready') || (plan.cloud && !release.deployable))
-      throw new Error('Incomplete build.')
+      throw new ShareStageError('build')
     return true
   }, signal)
   return releaseId
@@ -202,13 +203,10 @@ export async function deployVersion(
   created(id)
   await waitForReady(async () => {
     const result = await api.deployment(id)
-    if (
-      result.id !== id ||
-      result.releaseId !== releaseId ||
-      result.deletedAt ||
-      ['failed', 'stopping', 'stopped', 'stop_failed'].includes(result.status)
-    )
+    if (result.id !== id || result.releaseId !== releaseId)
       throw new Error('Deployment unavailable.')
+    if (result.deletedAt || [...ENDED, 'stop_failed'].includes(result.status))
+      throw new ShareStageError('deployment')
     return result.status === 'ready'
   }, signal)
 }
