@@ -7,6 +7,7 @@ import { COMFY_BG } from '../lib/theme'
 import { destroyPanelView, ensurePanelView } from './panelView'
 import { openSystemModalAsync } from '../popups/systemModal'
 import type { ModalDetailGroup } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import { agreeToStopShares, sharesStoppedByClosing } from '../devplatform/unfinishedShares'
 import { recordDashboardSurface } from '../lib/lastSession'
 import * as settings from '../settings'
 import {
@@ -23,6 +24,7 @@ import {
   CHOOSER_HOST_TITLE_TEXT,
   CHOOSER_HOST_WINDOW_TITLE,
   closeQuitsDesktop,
+  isLastHostWindow,
   closeStopsLocalComfy,
   installCloseNeedsConfirm
 } from './createHostWindow'
@@ -216,25 +218,51 @@ export async function confirmAndCloseAllHostWindows(
   if (confirmed) performQuit()
 }
 
+function closeWindowMessage(quitsDesktop: boolean, stopsLocalComfy: boolean): string {
+  if (quitsDesktop && stopsLocalComfy) return i18n.t('closeWindow.messageStopsAndQuits')
+  if (quitsDesktop) return i18n.t('closeWindow.messageQuits')
+  return stopsLocalComfy ? i18n.t('closeWindow.messageStops') : i18n.t('closeWindow.message')
+}
+
+function closeWhileSharingMessage(
+  [name, ...others]: readonly [string, ...string[]],
+  quitsDesktop: boolean,
+  stopsLocalComfy: boolean
+): string {
+  const lines = [
+    others.length === 0
+      ? i18n.t('shareClose.detailOne', { name })
+      : i18n.t('shareClose.detailMany', { count: others.length + 1 })
+  ]
+  if (quitsDesktop && stopsLocalComfy) lines.push(i18n.t('shareClose.stopsComfyAndQuits'))
+  else if (quitsDesktop) lines.push(i18n.t('shareClose.quits'))
+  else if (stopsLocalComfy) lines.push(i18n.t('shareClose.stopsComfy'))
+  return lines.join(' ')
+}
+
 export async function confirmCloseInstanceWindow(
   window: BrowserWindow,
   quitsDesktop: boolean,
   stopsLocalComfy: boolean,
-  theme: { bg: string; text: string }
+  theme: { bg: string; text: string },
+  [share, ...otherShares]: string[]
 ): Promise<CloseWindowChoice> {
-  const message = quitsDesktop
-    ? stopsLocalComfy
-      ? i18n.t('closeWindow.messageStopsAndQuits')
-      : i18n.t('closeWindow.messageQuits')
-    : stopsLocalComfy
-      ? i18n.t('closeWindow.messageStops')
-      : i18n.t('closeWindow.message')
+  const question =
+    share === undefined
+      ? {
+          title: i18n.t('fileMenu.exitWindow'),
+          message: closeWindowMessage(quitsDesktop, stopsLocalComfy),
+          confirmLabel: i18n.t('fileMenu.exitWindow')
+        }
+      : {
+          title: i18n.t('apps.closeWhileRunning.title'),
+          message: closeWhileSharingMessage([share, ...otherShares], quitsDesktop, stopsLocalComfy),
+          confirmLabel: i18n.t('apps.closeWhileRunning.close')
+        }
   const confirmed = await openSystemModalAsync({
     parent: window,
     spec: {
-      title: i18n.t('fileMenu.exitWindow'),
-      message,
-      confirmLabel: i18n.t('fileMenu.exitWindow'),
+      ...question,
       cancelLabel: i18n.t('common.cancel'),
       confirmStyle: 'primary',
       theme
@@ -250,13 +278,13 @@ export async function confirmAndCloseHostWindow(parentWindow: BrowserWindow): Pr
     parentWindow.close()
     return
   }
-  const liveWindowCount = Array.from(comfyWindows.values()).filter(
-    (e) => !e.window.isDestroyed()
-  ).length
-  const isLastWindow = liveWindowCount <= 1
+  const isLastWindow = isLastHostWindow()
   const quitsDesktop = closeQuitsDesktop(isLastWindow)
   const stopsLocalComfy = closeStopsLocalComfy(entry, isLastWindow)
+  const panel = entry.panelView?.webContents
+  const stoppedShares = sharesStoppedByClosing(panel, quitsDesktop)
   if (
+    stoppedShares.length > 0 ||
     installCloseNeedsConfirm(
       settings.get('confirmBeforeClosingWindow') === true,
       stopsLocalComfy,
@@ -267,9 +295,11 @@ export async function confirmAndCloseHostWindow(parentWindow: BrowserWindow): Pr
       entry.window,
       quitsDesktop,
       stopsLocalComfy,
-      entry.lastTheme
+      entry.lastTheme,
+      stoppedShares.map(({ name }) => name)
     )
     if (choice === 'cancel') return
+    agreeToStopShares(stoppedShares, panel, closeQuitsDesktop(isLastHostWindow()))
     if (isLastWindow && !keepsComfyRunningWhenWindowCloses()) {
       void stopEveryBuildRunningForAppsOnly()
     }
