@@ -215,5 +215,18 @@
     "description": "来自 {source} 的草稿应用",
     "badge": "草稿",
     "badgeDescription": "尚未发布。来自 {source}。"
+  },
+  "quitWhileMaking": {
+    "message": "退出 Comfy？",
+    "detailUnnamed": "一个应用仍在生成。退出会停止它。",
+    "stopAndQuit": "停止并退出",
+    "dontQuit": "不退出"
+  },
+  "signOutWhileInstalling": {
+    "title": "停止并退出登录？",
+    "messageOne": "一个构建仍在安装或更新。退出登录会停止它。",
+    "messageMany": "{count} 个构建仍在安装或更新。退出登录会停止它们。",
+    "confirm": "停止并退出登录",
+    "stay": "保持登录"
   }
 }
