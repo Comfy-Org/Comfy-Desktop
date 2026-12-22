@@ -496,9 +496,24 @@ it.each([
 
 it.each([
   [
-    'a refused field',
-    [invalid('baseComfyVersion', 'is required')],
-    { kind: 'refused', detail: 'baseComfyVersion: is required' }
+    'a refused field with an instruction',
+    [invalid('baseComfyVersion', 'is required: pin the ComfyUI version to build')],
+    { kind: 'refused', detail: 'Pin the ComfyUI version to build.' }
+  ],
+  [
+    'a refused ComfyUI version',
+    [invalid('baseComfyVersion', 'must be v0.3.0 or newer')],
+    { kind: 'refused', detail: 'The ComfyUI version must be v0.3.0 or newer.' }
+  ],
+  [
+    'a refusal that is already a sentence',
+    [invalid('pipDependencies', 'package "x" does not exist on PyPI')],
+    { kind: 'refused', detail: 'Package "x" does not exist on PyPI.' }
+  ],
+  [
+    'a refusal that only makes sense with its field name',
+    [invalid('targets[0].os', 'must be linux, windows, or mac')],
+    { kind: 'refused' }
   ],
   [
     'a refusal in words',

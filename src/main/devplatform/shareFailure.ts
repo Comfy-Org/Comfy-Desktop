@@ -2,7 +2,7 @@ import type {
   LocalShareFailure,
   LocalShareJob
 } from '@comfyorg/desktop-host-contract/src/types/localSharing'
-import { ComfyBuilderApiError } from '../comfybuilder/client'
+import { ComfyBuilderApiError, type InvalidField } from '../comfybuilder/client'
 import type { DraftModel } from './deployModels'
 
 const DETAIL_LIMIT = 300
@@ -18,6 +18,16 @@ export class ShareStageError extends Error {
 function withDetail(detail?: string): { detail?: string } {
   const text = detail?.trim().slice(0, DETAIL_LIMIT)
   return text ? { detail: text } : {}
+}
+
+function plainReason({ field, reason }: InvalidField): string | undefined {
+  const text = reason.trim().replace(/^is required:\s*/, '')
+  const needsSubject = /^(is|must) /.test(text)
+  if (field.startsWith('blob:') || (needsSubject && field !== 'baseComfyVersion')) return undefined
+  const sentence = needsSubject
+    ? `The ComfyUI version ${text}`
+    : text.replace(/^[a-z]+ /, (word) => word.charAt(0).toUpperCase() + word.slice(1))
+  return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`
 }
 
 function isRefusal(error: unknown): error is ComfyBuilderApiError {
@@ -56,8 +66,5 @@ export function shareFailure(
   const names = refusedModels(refusal, models)
   if (names.length) return { kind: 'refused', models: names }
   const [first] = refusal.invalid ?? []
-  return {
-    kind: 'refused',
-    ...withDetail(first ? `${first.field}: ${first.reason}` : refusal.detail)
-  }
+  return { kind: 'refused', ...withDetail((first && plainReason(first)) ?? refusal.detail) }
 }

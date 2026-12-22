@@ -47,7 +47,7 @@ export class ComfyBuilderApiError extends Error {
   }
 }
 
-interface InvalidField {
+export interface InvalidField {
   field: string
   reason: string
 }
