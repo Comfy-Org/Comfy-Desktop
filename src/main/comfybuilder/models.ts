@@ -35,10 +35,10 @@ const MODEL_DOWNLOAD_RETRIES = 2
 
 const PROGRESS_REPORT_MS = 500
 
-function isSafeSegment(seg: string): boolean {
-  if (!seg || /^[. ]+$/.test(seg)) return false
+function isSafeFilename(seg: unknown): seg is string {
+  if (typeof seg !== 'string' || !seg || /^[. ]+$/.test(seg)) return false
   if (seg.includes('/') || seg.includes('\\') || seg.includes('\0')) return false
-  if (path.isAbsolute(seg) || /^[a-zA-Z]:/.test(seg)) return false
+  if (path.isAbsolute(seg) || /[:*?"<>|]| $/.test(seg)) return false
   return true
 }
 
@@ -121,7 +121,7 @@ export async function stageModels(opts: StageModelsOptions): Promise<void> {
     const index = i + 1
 
     const folders = modelFolders(model.type)
-    if (!folders || !isSafeSegment(model.filename)) {
+    if (!folders || !isSafeFilename(model.filename)) {
       throw new StageModelsError(
         'invalid-model',
         `Model ${model.type}/${model.filename} has an unsafe path.`
