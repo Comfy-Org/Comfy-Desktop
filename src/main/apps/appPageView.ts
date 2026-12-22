@@ -49,6 +49,7 @@ export const APP_BACK_TO_LIST_ASKED_CHANNEL = 'apps:back-to-list-asked'
 export const APPS_LIST_CHANGED_CHANNEL = 'apps:list-changed'
 export const APP_OUTPUTS_CHANNEL = 'apps:outputs'
 export const APP_OUTPUT_ACTION_CHANNEL = 'apps-outputs:action'
+export const APP_FEEDBACK_ASKED_CHANNEL = 'apps:feedback-asked'
 export const APP_RUNS_CHANNEL = 'apps:runs-changed'
 export const TITLE_BAR_APPS_CHANNEL = 'comfy-titlebar:apps-running-changed'
 export const MAX_BACKGROUND_RUNS = 3
@@ -91,6 +92,7 @@ interface HostedPage {
   wanted: boolean
   focusWhenReady: boolean
   outputs: ShownOutputs | null
+  feedback: LoadedAppPage | null
   running: boolean
   finished: boolean
   runs: ComfyDesktopRun[] | null
@@ -621,6 +623,7 @@ function createHostedPage(
     wanted: false,
     focusWhenReady: false,
     outputs: null,
+    feedback: null,
     running: false,
     finished: false,
     runs: null,
@@ -1029,6 +1032,38 @@ export function sendAppOutputAction(panel: WebContents, action: AppOutputAction)
   const found = shownOutputsOf(panel)
   if (!found || action.index >= found.shown.count) return
   found.hosted.view.webContents.send(APP_OUTPUT_ACTION_CHANNEL, action)
+}
+
+export function askAppFeedback(contents: WebContents, sentFrom: LoadedAppPage): boolean {
+  for (const hosted of everyPage()) {
+    if (hosted.view.webContents !== contents) continue
+    const windowKey = hosted.windowKey
+    const panel = panelOf(windowKey)
+    if (!panel || !isOnScreen(hosted) || !isStillLoaded(hosted, sentFrom)) return false
+    hosted.feedback = sentFrom
+    if (comfyWindows.get(windowKey)?.window.isFocused()) panel.focus()
+    panel.send(APP_FEEDBACK_ASKED_CHANNEL, sentFrom.appId)
+    return true
+  }
+  return false
+}
+
+function feedbackHostOf(panel: WebContents): HostedPage | null {
+  const host = hostOf(panel)
+  return host && hostedFor(host)
+}
+
+export function takeFeedbackAsked(panel: WebContents, appId: string): LoadedAppPage | null {
+  const hosted = feedbackHostOf(panel)
+  const asked = hosted?.feedback
+  if (!hosted || !asked || !isStillLoaded(hosted, asked) || asked.appId !== appId) return null
+  hosted.feedback = null
+  return asked
+}
+
+export function restoreFeedbackAsked(panel: WebContents, page: LoadedAppPage): void {
+  const hosted = feedbackHostOf(panel)
+  if (hosted && hosted.feedback === null && isStillLoaded(hosted, page)) hosted.feedback = page
 }
 
 export function _resetForTest(): void {

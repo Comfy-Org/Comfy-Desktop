@@ -3,6 +3,7 @@ import type { IpcRendererEvent } from 'electron'
 import type {
   ComfyDesktop2AuthState,
   ComfyDesktopAssetFailure,
+  ComfyDesktopHostedFeedbackBridge,
   ComfyDesktopHostedAssetsBridge,
   ComfyDesktopHostedAuthBridge,
   ComfyDesktopHostedLocalBridge,
@@ -13,6 +14,7 @@ import type {
   ComfyDesktopLocalEvent,
   ComfyDesktopOutputAction
 } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopBridge'
+import { isAppFeedbackSurveyReady } from '@comfyorg/desktop-host-contract/src/shared/appFeedbackSurvey'
 import { createRunReporter } from './appRunWatcher'
 
 const auth: Required<ComfyDesktopHostedAuthBridge> = {
@@ -94,6 +96,12 @@ contextBridge.exposeInMainWorld('comfyDesktopLocal', local)
 contextBridge.exposeInMainWorld('comfyDesktopTelemetry', telemetry)
 contextBridge.exposeInMainWorld('comfyDesktopOutputs', outputs)
 contextBridge.exposeInMainWorld('comfyDesktopAssets', assets)
+
+const feedback: ComfyDesktopHostedFeedbackBridge = {
+  open: () => ipcRenderer.invoke('apps-feedback:open')
+}
+
+if (isAppFeedbackSurveyReady()) contextBridge.exposeInMainWorld('comfyDesktopFeedback', feedback)
 
 const runReporter = createRunReporter(
   document,

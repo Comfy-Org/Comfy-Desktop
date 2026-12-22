@@ -53,6 +53,7 @@ import { registerAppsHandlers } from './registerAppsHandlers'
 import { registerAppsLocalHandlers } from './registerAppsLocalHandlers'
 import { registerAppsAssetsHandlers } from './registerAppsAssetsHandlers'
 import { registerAppsOutputsHandlers } from './registerAppsOutputsHandlers'
+import { registerAppsFeedbackHandlers } from './registerAppsFeedbackHandlers'
 import { registerAppsTelemetryHandlers } from './registerAppsTelemetryHandlers'
 import { reconcileAdoptedSettings } from '../desktopAdopt'
 import {
@@ -353,6 +354,7 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
   registerAppsHandlers()
   registerAppsLocalHandlers()
   registerAppsOutputsHandlers()
+  registerAppsFeedbackHandlers()
   registerAppsAssetsHandlers()
   registerAppsTelemetryHandlers()
   return startupRecovery.then(() => undefined)

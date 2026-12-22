@@ -664,6 +664,18 @@ export interface ComfyDesktopHostedOutputsBridge {
   onOutputAction(callback: (action: ComfyDesktopOutputAction) => void): () => void
 }
 
+/**
+ * Desktop's feedback form, for a Comfy page hosted in Desktop's Apps view.
+ * Desktop exposes it to that page as `window.comfyDesktopFeedback`. Desktop
+ * shows the form over the Apps view and sends the answers itself, tagged with
+ * the app the page belongs to. The page never sees the answers. Absent on
+ * Desktop builds before it, so show a feedback button only when it is there.
+ */
+export interface ComfyDesktopHostedFeedbackBridge {
+  /** Resolves true once Desktop shows its feedback form for this app, and false when the app is not on screen. */
+  open(): Promise<boolean>
+}
+
 /** A kind of picture an app input takes. Desktop tells it by the file's extension. */
 export type ComfyDesktopAssetKind = 'image' | 'video'
 

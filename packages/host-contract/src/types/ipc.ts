@@ -355,6 +355,13 @@ export interface AppRequest {
   app: string
 }
 
+export type AppFeedbackTopic = 'broken' | 'results' | 'idea' | 'praise'
+
+export interface AppFeedback {
+  topic: AppFeedbackTopic
+  text: string
+}
+
 export interface AppRun {
   appId: string
   running: boolean
@@ -1698,6 +1705,8 @@ export interface ElectronApi {
   onAppOutputs(callback: (appId: string, outputs: AppOutputs | null) => void): () => void
   sendAppOutputAction(action: AppOutputAction): void
   sendAppRequest(request: AppRequest | string): Promise<boolean>
+  onAppFeedbackAsked?(callback: (appId: string) => void): () => void
+  sendAppFeedback?(appId: string, feedback: AppFeedback): Promise<boolean>
   getBuildStorageSnapshot(): Promise<BuildStorageSnapshot>
   openGlobalSettings(
     tab?: 'general' | 'updates' | 'storage' | 'advanced' | 'logs',

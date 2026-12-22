@@ -124,6 +124,7 @@ import {
 } from './appsPages'
 import {
   APP_OPENED_EVENT,
+  APP_FEEDBACK_ASKED_CHANNEL,
   APP_OUTPUT_ACTION_CHANNEL,
   APP_OUTPUTS_CHANNEL,
   APP_BACK_TO_LIST_ASKED_CHANNEL,
@@ -141,6 +142,9 @@ import {
   closeAppPage,
   closeDraftPages,
   closeStaffPagesOfOtherAccounts,
+  askAppFeedback,
+  restoreFeedbackAsked,
+  takeFeedbackAsked,
   hideAppPage,
   loadedAppPage,
   noteAppPageRunning,
@@ -2230,6 +2234,116 @@ describe('outputs an app page shows', () => {
     await openCutout({ ...PLACEMENT, focus: true })
 
     expect(hostedPage().webContents.focus).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('feedback an app page asks for', () => {
+  function pageContents(): WebContents {
+    return hostedPage().webContents as unknown as WebContents
+  }
+
+  function askedFromPage(): boolean {
+    return askAppFeedback(pageContents(), loadedAppPage(pageContents())!)
+  }
+
+  beforeEach(async () => {
+    await openCutout()
+    finishLoading()
+  })
+
+  it('tells the panel which app to take feedback for, and gives the panel the keyboard', () => {
+    expect(askedFromPage()).toBe(true)
+
+    expect(sentToPanel(APP_FEEDBACK_ASKED_CHANNEL)).toEqual([[APP_FEEDBACK_ASKED_CHANNEL, CUTOUT]])
+    expect(panel.webContents.focus).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the keyboard alone while the window is in the background', () => {
+    hostWindow.focused = false
+
+    expect(askedFromPage()).toBe(true)
+    expect(panel.webContents.focus).not.toHaveBeenCalled()
+  })
+
+  it('asks nothing while the app is not on screen', () => {
+    hideAppPage(panelContents())
+
+    expect(askedFromPage()).toBe(false)
+    expect(sentToPanel(APP_FEEDBACK_ASKED_CHANNEL)).toEqual([])
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)).toBeNull()
+  })
+
+  it('asks nothing from a page that was replaced while Desktop checked it', () => {
+    const sentFrom = loadedAppPage(pageContents())!
+    finishLoading()
+
+    expect(askAppFeedback(pageContents(), sentFrom)).toBe(false)
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)).toBeNull()
+  })
+
+  it('asks nothing for contents Desktop does not host', () => {
+    const other = new FakeContents() as unknown as WebContents
+
+    expect(askAppFeedback(other, { appId: CUTOUT, document: 1 })).toBe(false)
+  })
+
+  it('hands the ask over once, while the form covers the page', () => {
+    askedFromPage()
+    hideAppPage(panelContents())
+
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)?.appId).toBe(CUTOUT)
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)).toBeNull()
+  })
+
+  it('hands nothing over for an app other than the one that asked', () => {
+    askedFromPage()
+
+    expect(takeFeedbackAsked(panelContents(), UPSCALE)).toBeNull()
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)?.appId).toBe(CUTOUT)
+  })
+
+  it('hands nothing over to the panel of another window', () => {
+    askedFromPage()
+
+    expect(takeFeedbackAsked(new FakeContents() as unknown as WebContents, CUTOUT)).toBeNull()
+  })
+
+  it('forgets the ask once the page that asked is replaced', () => {
+    askedFromPage()
+
+    finishLoading()
+
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)).toBeNull()
+  })
+
+  it('puts a taken ask back when sending it failed, so the person can try again', () => {
+    askedFromPage()
+    const taken = takeFeedbackAsked(panelContents(), CUTOUT)!
+
+    restoreFeedbackAsked(panelContents(), taken)
+
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)).toBe(taken)
+  })
+
+  it('keeps a newer ask in place of a failed older one', () => {
+    askedFromPage()
+    const older = takeFeedbackAsked(panelContents(), CUTOUT)!
+    finishLoading()
+    askedFromPage()
+
+    restoreFeedbackAsked(panelContents(), older)
+
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)).not.toBe(older)
+  })
+
+  it('puts nothing back for a page that was replaced while sending', () => {
+    askedFromPage()
+    const taken = takeFeedbackAsked(panelContents(), CUTOUT)!
+    finishLoading()
+
+    restoreFeedbackAsked(panelContents(), taken)
+
+    expect(takeFeedbackAsked(panelContents(), CUTOUT)).toBeNull()
   })
 })
 
