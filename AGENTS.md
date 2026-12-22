@@ -24,6 +24,9 @@ For a user journey, exercise the actual control, including inside helpers. If re
 or disconnecting its handler would leave the test green, the test misses that interaction.
 Reserve direct bridge and IPC calls for fixture setup, observation, or tests of those contracts.
 
+Before merging a staging-only feature, [check both builds](README.md#check-a-staging-only-feature).
+Verify that the feature works on staging and stays off in a standard build from the same commits.
+
 ## Isolated Desktop tests
 
 For packaged smoke tests and one-off probes, use both `args` and `env` from

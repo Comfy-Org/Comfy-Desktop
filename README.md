@@ -364,6 +364,19 @@ The Platform API must accept the preview's OAuth issuer and serve that workspace
 
 To use a persistent staging workspace, set `COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN=https://stagingcloud.comfy.org` instead. Keep the staging Platform API above. The preview uses its own profile. Link the local Shell UI checkout before building to try unpublished panel changes. Cloud PR previews leave local build sharing off.
 
+### Check a staging-only feature
+
+The preview settings select the backend. Keep the feature off by default, including when its flag is missing. Use the same flag for the UI, shortcuts, direct links and API calls.
+
+Use the same Desktop and Shell UI commits for both builds. If you link an unpublished Shell UI package, link it in both checkouts.
+
+1. **Staging build.** Run the preview commands above with `COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN=https://stagingcloud.comfy.org`. Check the sign-in address before you enter credentials. Use a staging account. Verify that the feature works after a restart.
+2. **Standard build.** Quit Desktop. In a second checkout without staging settings, run `pnpm run build && pnpm exec electron .`. Verify that the original workflow still works after a restart. Check that shortcuts and direct links cannot open the new feature. Confirm that the app sends no requests for it.
+
+Record both commits and results in the PR. If either check fails, do not merge. Before release, repeat the standard build checks on the packaged release candidate without local links.
+
+### Test local build sharing
+
 To test local build sharing, set `PRIVATE_BLOB_BUCKET` to the bucket name from the staging Comfy Builder deployment. Build Desktop with the staging Cloud sign-in and staging Platform API.
 
 ```sh
