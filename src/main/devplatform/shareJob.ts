@@ -263,8 +263,9 @@ export function localShareJob(
           },
           upload: async (...args) => {
             await guard()
-            const { untilAnswered } = connection()
-            return stagingModelUpload(workspaceId, read, lookup, untilAnswered)(...args)
+            return stagingModelUpload(workspaceId, read, lookup, (attempt, lost, busy) =>
+              connection().untilAnswered(attempt, lost, busy)
+            )(...args)
           },
           saveDraft: async (envelope, selected) => {
             await guard()

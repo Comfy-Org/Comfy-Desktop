@@ -180,6 +180,26 @@ describe('ComfyBuilderClient', () => {
     ])
   })
 
+  it('calls a reply that is cut off midway a connection failure', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"searchAvailable":'))
+        controller.error(new TypeError('terminated'))
+      }
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(body))
+    )
+    const client = new ComfyBuilderClient({
+      baseUrl: 'https://example.invalid',
+      auth: auth(lookupToken())
+    })
+    await expect(client.modelLookups(new AbortController().signal)).rejects.toMatchObject({
+      kind: 'network'
+    })
+  })
+
   it('uses renewed credentials for model lookups and saving the draft', async () => {
     const first = lookupToken()
     const renewed = lookupToken('user', 'workspace', 2)

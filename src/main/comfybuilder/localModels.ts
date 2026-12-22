@@ -59,6 +59,10 @@ function refusedWith(error: unknown, code: string): boolean {
   return error instanceof ComfyBuilderApiError && error.code === code
 }
 
+function uploadUnusable(error: unknown): boolean {
+  return error instanceof ComfyBuilderApiError && (error.status === 404 || error.status === 409)
+}
+
 function plainName(name: string): string {
   if (!name || /[\\/]/.test(name)) throw new Error('Expected a model filename.')
   return name
@@ -133,8 +137,8 @@ export function localModelLookups(
             if (blob.filename === name) unfinished.set(sha256, { blobId: blob.blobId, parts })
           } catch (error) {
             if (!refusedWith(error, 'UPLOAD_COMPLETE')) {
-              if (error instanceof ComfyBuilderApiError && (error.status ?? 500) < 500) continue
-              throw error
+              if (!uploadUnusable(error)) throw error
+              continue
             }
             const held = await requestUpload(name, size, sha256)
             if (held.deduplicated && held.blobId) uploaded.push({ id, blobId: held.blobId })

@@ -47,7 +47,9 @@ it('outlasts a long outage and reports when it starts and ends', async () => {
 })
 
 it('gives up after an hour without a connection', async () => {
-  await expect(setup().untilAnswered(backAfter(70))).rejects.toThrow('too long')
+  const { untilAnswered, waiting } = setup()
+  await expect(untilAnswered(backAfter(70))).rejects.toThrow('too long')
+  expect(waiting.mock.calls.at(-1)).toEqual([false])
 })
 
 it('does not count a night asleep against the hour', async () => {
@@ -73,12 +75,13 @@ it('stops waiting when the person signs out', async () => {
   expect(attempt).toHaveBeenCalledTimes(2)
 })
 
-it('stops waiting when the share is canceled', async () => {
+it('stops waiting when the share is canceled between two tries', async () => {
   const { untilAnswered, stop } = setup()
-  const attempt = vi.fn(async () => {
+  vi.mocked(delay).mockImplementation(async (_ms, _value, options) => {
     stop.abort(new Error('Cancelled share'))
-    throw offline
+    options?.signal?.throwIfAborted()
   })
+  const attempt = vi.fn(() => Promise.reject(offline))
   await expect(untilAnswered(attempt)).rejects.toThrow('Cancelled share')
   expect(attempt).toHaveBeenCalledOnce()
 })

@@ -63,7 +63,9 @@ export function shareConnection(
     const now = Date.now()
     left -= Math.min(now - roundStart, LONGEST_AWAKE_ROUND_MS)
     roundStart = now
-    if (left <= 0) throw new Error('The share took too long.')
+    if (left > 0) return
+    waiting(false)
+    throw new Error('The share took too long.')
   }
 
   async function untilAnswered<T>(

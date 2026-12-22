@@ -461,6 +461,13 @@ export class ComfyBuilderClient {
   ): Promise<T> {
     const token = pinnedToken ?? (await this.accessToken())
 
+    const cutOff = (err: unknown): never => {
+      const e = err as Error
+      const detail = e.name === 'TimeoutError' ? `timed out after ${this.timeoutMs}ms` : e.message
+      const message = `Request to ${path} failed: ${detail}`
+      throw new ComfyBuilderApiError('network', message, undefined, undefined, { cause: err })
+    }
+
     let res: Response
     try {
       res = await fetch(`${this.baseUrl}${path}`, {
@@ -477,10 +484,7 @@ export class ComfyBuilderClient {
           : AbortSignal.timeout(this.timeoutMs)
       })
     } catch (err) {
-      const e = err as Error
-      const detail = e.name === 'TimeoutError' ? `timed out after ${this.timeoutMs}ms` : e.message
-      const message = `Request to ${path} failed: ${detail}`
-      throw new ComfyBuilderApiError('network', message, undefined, undefined, { cause: err })
+      return cutOff(err)
     }
 
     if (!res.ok) {
@@ -509,9 +513,10 @@ export class ComfyBuilderClient {
     }
 
     if (method === 'DELETE') return undefined as T
+    const text = await res.text().catch(cutOff)
     let body: unknown
     try {
-      body = await res.json()
+      body = JSON.parse(text)
     } catch {
       throw new ComfyBuilderApiError('server', `${path} returned a non-JSON body`)
     }

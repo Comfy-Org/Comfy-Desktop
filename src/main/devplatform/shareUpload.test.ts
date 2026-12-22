@@ -105,9 +105,11 @@ it('sends only what an earlier share left unfinished', async () => {
 })
 
 it('gets a fresh link when one has expired', async () => {
-  const { run, missingPieces, waiting, joinPieces } = setup([400])
+  const { run, send, missingPieces, waiting, joinPieces } = setup([400])
+  const uploadUrl = pieces[0]!.uploadUrl.replace('synthetic', 'fresh')
+  missingPieces.mockResolvedValueOnce([{ ...pieces[0]!, uploadUrl }, pieces[1]!])
   await run()
-  expect(missingPieces).toHaveBeenCalledOnce()
+  expect(send.mock.calls[1]?.[0]).toEqual(new URL(uploadUrl))
   expect(waiting).not.toHaveBeenCalledWith(true)
   expect(joinPieces).toHaveBeenCalledOnce()
 })
