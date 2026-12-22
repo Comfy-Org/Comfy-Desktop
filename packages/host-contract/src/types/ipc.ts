@@ -176,6 +176,7 @@ export interface LocalBuildItem {
   sizeBytes: number
   type: string
   lastUsedDaysAgo: number | null
+  localChanges?: boolean
 }
 
 export interface LocalBuildContents {
