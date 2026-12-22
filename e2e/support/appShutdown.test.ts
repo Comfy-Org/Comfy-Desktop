@@ -390,6 +390,98 @@ describe('app shutdown', () => {
     expect(isPidAlive(appPid)).toBe(false)
   })
 
+  it('finishes cleanly when the app exits while its start time is being read', async () => {
+    const { launcher, appPid } = await launchShellAndApp()
+    const killed: number[] = []
+    let lookups = 0
+
+    await createShutdown(
+      {
+        launcher,
+        appPid,
+        appStartTime: 'the start time recorded at launch',
+        closeGracefully: never,
+        connectionClosed: () => false
+      },
+      {
+        gracefulCloseMs: 50,
+        log: () => {},
+        readStartTime: (pid) => {
+          lookups += 1
+          if (lookups === 1) return 'the start time recorded at launch'
+          killProcessTrees([pid])
+          while (isPidAlive(pid)) blockFor(10)
+          throw new ProcessLookupError('the process exited during the lookup')
+        },
+        forceKill: (pids, timeoutMs) => {
+          killed.push(...pids)
+          killProcessTrees(pids, timeoutMs)
+        }
+      }
+    ).shutdown()
+
+    expect(lookups, 'the app exited during the lookup before the forced kill').toBe(2)
+    expect(killed, 'the app that already exited is not signalled').not.toContain(appPid)
+  })
+
+  it('reads the start time again when a lookup fails while the app still runs', async () => {
+    const { launcher, appPid } = await launchShellAndApp()
+    let lookups = 0
+
+    await createShutdown(
+      {
+        launcher,
+        appPid,
+        appStartTime: 'the start time recorded at launch',
+        closeGracefully: never,
+        connectionClosed: () => false
+      },
+      {
+        gracefulCloseMs: 50,
+        log: () => {},
+        readStartTime: () => {
+          lookups += 1
+          if (lookups === 2) throw new ProcessLookupError('the lookup failed once')
+          return 'the start time recorded at launch'
+        }
+      }
+    ).shutdown()
+
+    expect(lookups).toBe(3)
+    expect(isPidAlive(appPid)).toBe(false)
+  })
+
+  it('never signals a running app whose start time stays unreadable', async () => {
+    const { launcher, appPid } = await launchShellAndApp()
+    const killed: number[] = []
+
+    await expect(
+      createShutdown(
+        {
+          launcher,
+          appPid,
+          appStartTime: 'the start time recorded at launch',
+          closeGracefully: never,
+          connectionClosed: () => false
+        },
+        {
+          gracefulCloseMs: 50,
+          log: () => {},
+          readStartTime: () => {
+            throw new ProcessLookupError('the lookup always fails')
+          },
+          forceKill: (pids) => {
+            killed.push(...pids)
+            for (const pid of pids) process.kill(pid, 'SIGKILL')
+          }
+        }
+      ).shutdown()
+    ).rejects.toBeInstanceOf(ProcessLookupError)
+
+    expect(killed).toEqual([launcher.pid])
+    expect(isPidAlive(appPid), 'the unverified app is left alone').toBe(true)
+  })
+
   it('runs one shutdown when cleanup is called twice at once', async () => {
     const { launcher, appPid } = await launchShellAndApp()
     const closeGracefully = vi.fn(never)
