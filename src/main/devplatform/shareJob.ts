@@ -8,8 +8,11 @@ import type {
 import type { ComfyBuilderClient } from '../comfybuilder/client'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import type { inspectShare } from './buildContents'
+import type { DraftModel } from './deployModels'
 import { deployVersion, publicationApi, publishVersion } from './sharePublication'
 import { neverSent, shareConnection } from './shareConnection'
+import { shareFailure } from './shareFailure'
+import { liveMatches } from './shareLinks'
 import { deploymentsFull, refusedLimit } from './shareRoom'
 import { shareChecks } from './shareChecks'
 import { prepareLocalShare } from './shareSelection'
@@ -49,6 +52,8 @@ export function localShareJob(
   const stop = new AbortController()
   const skip = new AbortController()
   const { signal } = stop
+  const live = liveMatches(signal)
+  let savedModels: DraftModel[] = []
   let madeRoom: (() => void) | undefined
   let state: LocalShareJob = {
     id: randomUUID(),
@@ -200,13 +205,13 @@ export function localShareJob(
           matchNames: async (files) => {
             await guard()
             update({ steps: checks.begin('catalog') })
-            return connection().untilAnswered(() => lookup.matchNames(files))
+            return live(await connection().untilAnswered(() => lookup.matchNames(files)))
           },
           matchHashes: async (files) => {
             await guard()
-            if (state.searchingOnline) return lookup.matchHashes(files)
+            if (state.searchingOnline) return live(await lookup.matchHashes(files))
             update({ steps: checks.begin('fingerprint') })
-            return connection().untilAnswered(() => lookup.matchHashes(files))
+            return live(await connection().untilAnswered(() => lookup.matchHashes(files)))
           },
           findUploaded: async (files) => {
             await guard()
@@ -278,6 +283,7 @@ export function localShareJob(
                 step('build', 0, 1)
               ]
             })
+            savedModels = selected
             return untilRoom('builds', () =>
               connection().untilAnswered(
                 () => lookup.saveDraft(envelope, selected),
@@ -299,14 +305,15 @@ export function localShareJob(
           s.id === 'build' || s.id === 'deploy' ? step(s.id, 1, 1) : s
         )
       })
-    } catch {
+    } catch (error) {
       if (!signal.aborted)
         update({
           phase: 'failed',
-          missingModels: [],
+          missingModels: state.phase === 'after' ? state.missingModels : [],
           searchingOnline: false,
           waitingForConnection: undefined,
-          steps: failedSteps(state.steps)
+          steps: failedSteps(state.steps),
+          failure: shareFailure(error, state, savedModels)
         })
     }
   }

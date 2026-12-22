@@ -80,6 +80,11 @@ export interface LocalShareRoom {
   resume(jobId: string): Promise<void>
 }
 
+export type LocalShareFailure =
+  | { kind: 'refused'; models?: string[]; detail?: string }
+  | { kind: 'build' }
+  | { kind: 'deployment'; detail?: string }
+
 export interface LocalShareJob {
   id: string
   name: string
@@ -96,6 +101,7 @@ export interface LocalShareJob {
   releaseId?: string
   deploymentId?: string
   limit?: LocalShareLimit
+  failure?: LocalShareFailure
   waitingForConnection?: boolean
 }
 

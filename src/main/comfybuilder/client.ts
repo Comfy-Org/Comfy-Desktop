@@ -9,7 +9,7 @@ import type {
   ReleaseContents,
   TokenProvider
 } from './types'
-import { ComfyBuilderApiError } from './errors'
+import { ComfyBuilderApiError, type InvalidField } from './errors'
 import { identityOf } from '../cloud/claims'
 import type { DraftModel } from '../devplatform/deployModels'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
@@ -22,22 +22,39 @@ const DEFAULT_TIMEOUT_MS = 30_000
 
 export const DESKTOP_SNAPSHOT_UI_ORIGIN = 'desktop-snapshot'
 
-export { ComfyBuilderApiError, type ComfyBuilderErrorKind } from './errors'
+export { ComfyBuilderApiError, type ComfyBuilderErrorKind, type InvalidField } from './errors'
 
 interface ErrorDetail {
   reason: string
   code?: string
+  detail?: string
+  invalid?: InvalidField[]
 }
 
 const ERROR_BODY_LIMIT = 16_384
 const REASON_LIMIT = 300
 const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/
 
+function invalidFields(value: unknown): InvalidField[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter(
+      (item): item is InvalidField =>
+        isRecord(item) && typeof item.field === 'string' && typeof item.reason === 'string'
+    )
+    .map(({ field, reason }) => ({ field, reason }))
+}
+
 export async function errorDetail(res: Response): Promise<ErrorDetail> {
   try {
     const text = await res.text()
     if (!text || text.length > ERROR_BODY_LIMIT) return { reason: '' }
-    const body = JSON.parse(text) as { message?: unknown; error?: unknown; code?: unknown }
+    const body = JSON.parse(text) as {
+      message?: unknown
+      error?: unknown
+      code?: unknown
+      invalid?: unknown
+    }
     const msg =
       typeof body.message === 'string'
         ? body.message
@@ -47,9 +64,12 @@ export async function errorDetail(res: Response): Promise<ErrorDetail> {
     const code = [body.code, body.error].find(
       (value): value is string => typeof value === 'string' && ERROR_CODE.test(value)
     )
+    const invalid = invalidFields(body.invalid)
     return {
       reason: msg ? `: ${msg.slice(0, REASON_LIMIT)}` : '',
-      ...(code ? { code } : {})
+      ...(code ? { code } : {}),
+      ...(msg && !ERROR_CODE.test(msg) ? { detail: msg.slice(0, REASON_LIMIT) } : {}),
+      ...(invalid.length ? { invalid } : {})
     }
   } catch {
     return { reason: '' }
@@ -488,7 +508,8 @@ export class ComfyBuilderClient {
     }
 
     if (!res.ok) {
-      const { reason, code } = await errorDetail(res)
+      const refusal = await errorDetail(res)
+      const { reason, code } = refusal
       if (res.status === 401) {
         try {
           this.auth.onUnauthorized?.(token)
@@ -497,18 +518,32 @@ export class ComfyBuilderClient {
           'unauthorized',
           `Not authorized for ${path}${reason}`,
           401,
-          code
+          code,
+          refusal
         )
       }
       if (res.status === 403)
-        throw new ComfyBuilderApiError('forbidden', `Forbidden: ${path}${reason}`, 403, code)
+        throw new ComfyBuilderApiError(
+          'forbidden',
+          `Forbidden: ${path}${reason}`,
+          403,
+          code,
+          refusal
+        )
       if (res.status === 404)
-        throw new ComfyBuilderApiError('not-found', `${path} not found${reason}`, 404, code)
+        throw new ComfyBuilderApiError(
+          'not-found',
+          `${path} not found${reason}`,
+          404,
+          code,
+          refusal
+        )
       throw new ComfyBuilderApiError(
         'server',
         `${path} failed: HTTP ${res.status}${reason}`,
         res.status,
-        code
+        code,
+        refusal
       )
     }
 

@@ -472,6 +472,114 @@ it('does not ask for room when it cannot tell what the refusal is about', async 
   expect(job.state().limit).toBeUndefined()
 })
 
+it('offers to upload a model whose matched link is gone', async () => {
+  const requests = vi.fn(async () => new Response(null, { status: 404 }))
+  vi.stubGlobal('fetch', requests)
+  const { jobs, job, ready, running } = startSharing()
+  jobs.matchHashes.mockResolvedValue([{ id: '1', sourceUri: 'https://models.example/one.pt' }])
+  await ready
+  expect(requests).toHaveBeenCalledOnce()
+  expect(job.state().missingModels.map((m) => m.name)).toEqual(['loras/one.pt'])
+  job.approve(['loras/one.pt'])
+  await running
+  expect(jobs.saveDraft.mock.calls[0]![1]).toEqual([
+    { type: 'loras', filename: 'one.pt', blobId: 'reuse' }
+  ])
+})
+
+const invalid = (field: string, reason: string) =>
+  Response.json({ error: 'INVALID_DEFINITION', invalid: [{ field, reason }] }, { status: 400 })
+
+it.each([
+  ['models[0].sourceUri', 'its host answered 404'],
+  ['blob:reuse', 'not uploaded']
+])('names the model behind %s and keeps the uploaded count', async (field, reason) => {
+  stubPublication([invalid(field, reason)])
+  const { job, running, ready } = startSharing({ kind: 'run', windows: false, cloud })
+  await ready
+  job.approve(['loras/one.pt'])
+  await running
+  expect(job.state()).toMatchObject({
+    phase: 'failed',
+    failure: { kind: 'refused', models: ['one.pt'] }
+  })
+  expect(job.state().missingModels).toHaveLength(1)
+})
+
+it.each([
+  [
+    'a refused field with an instruction',
+    [invalid('baseComfyVersion', 'is required: pin the ComfyUI version to build')],
+    { kind: 'refused', detail: 'Pin the ComfyUI version to build.' }
+  ],
+  [
+    'a refused ComfyUI version',
+    [invalid('baseComfyVersion', 'must be v0.3.0 or newer')],
+    { kind: 'refused', detail: 'The ComfyUI version must be v0.3.0 or newer.' }
+  ],
+  [
+    'a refusal that is already a sentence',
+    [invalid('pipDependencies', 'package "x" does not exist on PyPI')],
+    { kind: 'refused', detail: 'Package "x" does not exist on PyPI.' }
+  ],
+  [
+    'a refusal that only makes sense with its field name',
+    [invalid('targets[0].os', 'must be linux, windows, or mac')],
+    { kind: 'refused' }
+  ],
+  [
+    'a refusal with an empty reason',
+    [invalid('baseComfyVersion', 'is required: ')],
+    { kind: 'refused' }
+  ],
+  [
+    'a refusal in words',
+    [Response.json({ error: 'FORBIDDEN', message: 'Ask an owner.' }, { status: 403 })],
+    { kind: 'refused', detail: 'Ask an owner.' }
+  ],
+  ['a refusal with only a code', [refused('NOT_FOUND', 404)], { kind: 'refused' }],
+  [
+    'a failed build',
+    [
+      Response.json({ releaseId: 'release' }),
+      Response.json({
+        ...release,
+        status: 'failed',
+        artifacts: [{ ...release.artifacts[0], status: 'failed' }]
+      })
+    ],
+    { kind: 'build' }
+  ],
+  [
+    'a refused deployment of a finished version',
+    [
+      Response.json({ releaseId: 'release' }),
+      Response.json(release),
+      Response.json({ error: 'INVALID_REQUEST', message: 'That GPU is gone.' }, { status: 400 })
+    ],
+    { kind: 'deployment', detail: 'That GPU is gone.' }
+  ]
+])('says what went wrong after %s', async (_label, replies, failure) => {
+  const { job, running } = await publishing(replies)
+  await running
+  expect(job.state().phase).toBe('failed')
+  expect(job.state().failure).toEqual(failure)
+})
+
+it.each([
+  ['the server breaks while publishing', [refused('INTERNAL', 500)]],
+  ['the publish request times out', [refused('TIMEOUT', 408)]],
+  [
+    'the build can no longer be read',
+    [Response.json({ releaseId: 'release' }), refused('UNAUTHORIZED', 401)]
+  ]
+])('does not claim to know what happened when %s', async (_label, replies) => {
+  const { job, running } = await publishing(replies)
+  await running
+  expect(job.state().phase).toBe('failed')
+  expect(job.state().failure).toBeUndefined()
+})
+
 const dropped = () => new TypeError('fetch failed')
 
 it('says it is waiting while the connection is down, then finishes the same share', async () => {
@@ -532,5 +640,6 @@ it('does not save a second draft when the first may have arrived', async () => {
   job.approve([])
   await running
   expect(job.state().phase).toBe('failed')
+  expect(job.state().failure).toBeUndefined()
   expect(jobs.saveDraft).toHaveBeenCalledOnce()
 })
