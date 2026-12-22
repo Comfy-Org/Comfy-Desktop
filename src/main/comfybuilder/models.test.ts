@@ -179,7 +179,12 @@ describe('stageModels', () => {
 
   it.each([
     ['type', { type: '../evil' }],
-    ['type sep', { type: 'a/b' }],
+    ['nested type', { type: 'loras/../../evil' }],
+    ['absolute type', { type: '/loras' }],
+    ['type with an empty folder', { type: 'loras//flux' }],
+    ['type with a trailing slash', { type: 'loras/' }],
+    ['type with a backslash', { type: 'loras\\flux' }],
+    ['type with a drive letter', { type: 'loras/C:evil' }],
     ['filename', { filename: '../../etc/passwd' }],
     ['filename sep', { filename: 'a/b.pt' }]
   ])('rejects an unsafe %s before any download', async (_name, bad) => {
@@ -202,6 +207,37 @@ describe('stageModels', () => {
       })
     ).rejects.toMatchObject({ kind: 'invalid-model' })
     expect(jobs.start).not.toHaveBeenCalled()
+  })
+
+  it('downloads models in subfolders into those subfolders, and the models after them', async () => {
+    const install = freshInstall()
+    const jobs = fakeJobs()
+    const types = ['loras/flux', 'loras/my best loras/SDXL 1.0', 'checkpoints']
+    await stageModels({ models: types.map((type) => model({ type })), installPath: install, jobs })
+    expect(jobs.start.mock.calls.map(([opts]) => opts.directory)).toEqual(types)
+    for (const type of types) {
+      const dest = path.join(installModelsRoot(install), ...type.split('/'), 'm.safetensors')
+      expect(fs.existsSync(dest)).toBe(true)
+    }
+  })
+
+  it('creates nothing outside the install when a parent folder symlinks out of it', async () => {
+    const install = freshInstall()
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-escape-'))
+    tmpRoots.push(outside)
+    const modelsRoot = installModelsRoot(install)
+    fs.mkdirSync(modelsRoot, { recursive: true })
+    fs.symlinkSync(
+      outside,
+      path.join(modelsRoot, 'loras'),
+      process.platform === 'win32' ? 'junction' : 'dir'
+    )
+    const jobs = fakeJobs()
+    await expect(
+      stageModels({ models: [model({ type: 'loras/flux' })], installPath: install, jobs })
+    ).rejects.toMatchObject({ kind: 'invalid-model' })
+    expect(jobs.start).not.toHaveBeenCalled()
+    expect(fs.readdirSync(outside)).toEqual([])
   })
 
   it('refuses to write through a model dir that symlinks outside the install', async () => {

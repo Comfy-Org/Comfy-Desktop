@@ -52,6 +52,18 @@ function isContained(root: string, dir: string): boolean {
   }
 }
 
+function makeContainedDir(root: string, base: string, segments: readonly string[]): boolean {
+  let dir = base
+  fs.mkdirSync(dir, { recursive: true })
+  if (!isContained(root, dir)) return false
+  for (const segment of segments) {
+    dir = path.join(dir, segment)
+    fs.mkdirSync(dir, { recursive: true })
+    if (!isContained(root, dir)) return false
+  }
+  return true
+}
+
 export function installModelsRoot(installPath: string): string {
   return path.join(installPath, 'ComfyUI', 'models')
 }
@@ -101,7 +113,8 @@ export async function stageModels(opts: StageModelsOptions): Promise<void> {
     const model = models[i]!
     const index = i + 1
 
-    if (!isSafeSegment(model.type) || !isSafeSegment(model.filename)) {
+    const folders = model.type.split('/')
+    if (!folders.every(isSafeSegment) || !isSafeSegment(model.filename)) {
       throw new StageModelsError(
         'invalid-model',
         `Model ${model.type}/${model.filename} has an unsafe path.`
@@ -122,16 +135,14 @@ export async function stageModels(opts: StageModelsOptions): Promise<void> {
     }
     const sha256 = normalizeSha256(rawSha256)
 
-    const destDir = path.join(modelsRoot, model.type)
-    fs.mkdirSync(destDir, { recursive: true })
-    if (!isContained(installPath, destDir)) {
+    if (!makeContainedDir(installPath, modelsRoot, folders)) {
       throw new StageModelsError(
         'invalid-model',
         `Model directory ${model.type} escapes the install.`
       )
     }
 
-    const dest = path.join(destDir, model.filename)
+    const dest = path.join(modelsRoot, model.type, model.filename)
     await fs.promises.rm(`${dest}.partial`, { force: true }).catch(() => {})
 
     onProgress?.({ index, total, filename: model.filename, percent: 0 })
