@@ -284,7 +284,13 @@ export class ComfyBuilderClient {
           )
         })
       ) {
-        await this.deleteBuild(created.id).catch(() => undefined)
+        await this.request(
+          'DELETE',
+          `/v1/builds/${encodeURIComponent(created.id)}`,
+          undefined,
+          resolved.token,
+          resolved.signal
+        ).catch(() => undefined)
         throw new ComfyBuilderApiError('server', 'The draft did not retain the selected models.')
       }
     }

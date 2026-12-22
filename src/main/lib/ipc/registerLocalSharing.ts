@@ -182,11 +182,11 @@ export function registerLocalSharing() {
         if (!entry.control) notify(entry)
       },
       async takenNames() {
+        const sharing = Array.from(jobs.values(), ({ state }) => state)
+          .filter(({ phase, limit }) => limit || (phase !== 'failed' && phase !== 'done'))
+          .map(({ name }) => name)
         const saved = await whileActive(drafts.takenNames(getBuilderClient(), getDeployClient()))
-        const sharing = Array.from(jobs.values(), ({ state }) => state).filter(
-          ({ phase, limit }) => limit || (phase !== 'failed' && phase !== 'done')
-        )
-        return [...saved, ...sharing.map(({ name }) => name)]
+        return [...saved, ...sharing]
       },
       limits: () => whileActive(shareLimits(getBuilderClient(), getDeployClient())),
       occupants: (limit: unknown) =>

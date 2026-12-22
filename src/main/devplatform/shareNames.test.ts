@@ -109,6 +109,21 @@ it('keeps the build when the workspace changes before the delete', async () => {
   expect(builder.deleteBuild).not.toHaveBeenCalled()
 })
 
+it('stops checking a leftover build once it is deleted', async () => {
+  const { builder, deploy, drafts } = setup()
+  drafts.remember('draft')
+  await drafts.deleteEmpty('draft', builder, () => true)
+  builder.listVersions.mockClear()
+  await drafts.takenNames(builder, deploy)
+  expect(builder.listVersions).not.toHaveBeenCalledWith('draft')
+})
+
+it('skips a build that has no name', async () => {
+  const { builder, deploy, drafts } = setup()
+  builder.listBuilds.mockResolvedValue([{ id: 'flux', name: 'Flux' }, { id: 'unnamed' } as never])
+  expect(await drafts.takenNames(builder, deploy)).toEqual(['Flux', 'By a teammate'])
+})
+
 it('counts every name again once the leftover builds are forgotten', async () => {
   const { builder, deploy, drafts } = setup()
   drafts.remember('draft')

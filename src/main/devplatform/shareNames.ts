@@ -17,11 +17,11 @@ export function abandonedDrafts() {
     try {
       const versions = (await unlessGone(builder.listVersions(id))) ?? []
       if (versions.some(({ status }) => !ENDED_VERSIONS.has(status))) return false
-      const details = await Promise.all(versions.map((version) => builder.getVersion(version.id)))
-      return !details.some(
-        ({ artifacts, hasCloudImage }) =>
-          hasCloudImage || artifacts.some(({ status }) => status === 'ready')
-      )
+      for (const { id: versionId } of versions) {
+        const { artifacts, hasCloudImage } = await builder.getVersion(versionId)
+        if (hasCloudImage || artifacts.some(({ status }) => status === 'ready')) return false
+      }
+      return true
     } catch {
       return true
     }
@@ -32,7 +32,9 @@ export function abandonedDrafts() {
     forget: () => ids.clear(),
     async deleteEmpty(id: string, builder: Builder, allowed: () => boolean): Promise<void> {
       const versions = await unlessGone(builder.listVersions(id))
-      if (versions?.length === 0 && allowed()) await unlessGone(builder.deleteBuild(id))
+      if (!allowed() || versions?.length) return
+      if (versions) await unlessGone(builder.deleteBuild(id))
+      ids.delete(id)
     },
     async takenNames(
       builder: Builder,
@@ -44,7 +46,7 @@ export function abandonedDrafts() {
         builds.map(({ id }) => ids.has(id) && isUnfinished(id, builder))
       )
       const names = [...builds.filter((_, index) => !unfinished[index]), ...deployed]
-      return [...new Set(names.map(({ name }) => name.trim()))]
+      return [...new Set(names.flatMap(({ name }) => name?.trim() || []))]
     }
   }
 }
