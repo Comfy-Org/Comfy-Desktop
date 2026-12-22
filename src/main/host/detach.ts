@@ -261,7 +261,8 @@ export async function confirmAndCloseHostWindow(parentWindow: BrowserWindow): Pr
   const isLastWindow = liveWindowCount <= 1
   const quitsDesktop = closeQuitsDesktop(isLastWindow)
   const stopsLocalComfy = closeStopsLocalComfy(entry, isLastWindow)
-  const stoppedShares = sharesStoppedByClosing(entry.panelView?.webContents, quitsDesktop)
+  const panel = entry.panelView?.webContents
+  const stoppedShares = sharesStoppedByClosing(panel, quitsDesktop)
   if (
     stoppedShares.length > 0 ||
     installCloseNeedsConfirm(
@@ -278,7 +279,7 @@ export async function confirmAndCloseHostWindow(parentWindow: BrowserWindow): Pr
       stoppedShares.map(({ name }) => name)
     )
     if (choice === 'cancel') return
-    agreeToStopShares(stoppedShares)
+    agreeToStopShares(stoppedShares, panel, quitsDesktop)
     if (isLastWindow && !keepsComfyRunningWhenWindowCloses()) {
       void stopEveryBuildRunningForAppsOnly()
     }

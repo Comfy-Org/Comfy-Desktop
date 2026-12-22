@@ -77,7 +77,11 @@ import {
   _runningSessions,
   type SessionInfo
 } from '../lib/ipc/shared'
-import { sharesStoppedByQuitting, trackUnfinishedShares } from '../devplatform/unfinishedShares'
+import {
+  forgetAgreedShares,
+  sharesStoppedByQuitting,
+  trackUnfinishedShares
+} from '../devplatform/unfinishedShares'
 import { comfyWindows, nextWindowKey, type ComfyWindowEntry } from './registry'
 import {
   buildFirebaseAuthForwardedError,
@@ -592,6 +596,33 @@ describe('confirmHostWindowClose', () => {
 
       expect(effects.stoppedShares).toEqual([['Checking models', 'Building']])
       expect(sharesStoppedByQuitting()).toEqual([])
+    })
+
+    it('asks again on the next quit when Desktop stayed open after all', async () => {
+      const only = openDashboard()
+      shareFrom(only.entry)
+      await closeSharingWindow(only, closeEffects())
+
+      forgetAgreedShares()
+
+      expect(sharesStoppedByQuitting()).toHaveLength(2)
+    })
+
+    it('still asks on quit about a share that moved off this window while the question was open', async () => {
+      const sharing = openDashboard()
+      openDashboard()
+      shareFrom(sharing.entry)
+      const effects = closeEffects()
+      const ask = effects.fx.confirmCloseInstanceWindow
+      effects.fx.confirmCloseInstanceWindow = async (...question) => {
+        trackUnfinishedShares(() => [
+          { id: 'checking', name: 'Checking models', stopsWithPanel: null }
+        ])
+        return ask(...question)
+      }
+
+      expect(await closeSharingWindow(sharing, effects)).toBe(true)
+      expect(sharesStoppedByQuitting().map(({ name }) => name)).toEqual(['Checking models'])
     })
 
     it('leaves a share that closing this window did not name for the quit question', async () => {

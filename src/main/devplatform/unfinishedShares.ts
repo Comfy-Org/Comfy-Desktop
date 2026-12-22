@@ -14,10 +14,6 @@ export function trackUnfinishedShares(read: () => UnfinishedShare[]): void {
   agreedToStop.clear()
 }
 
-export function agreeToStopShares(shares: readonly UnfinishedShare[]): void {
-  for (const { id } of shares) agreedToStop.add(id)
-}
-
 export function sharesStoppedByQuitting(): UnfinishedShare[] {
   return readShares().filter(({ id }) => !agreedToStop.has(id))
 }
@@ -29,4 +25,19 @@ export function sharesStoppedByClosing(
   const shares = sharesStoppedByQuitting()
   if (quitsDesktop) return shares
   return shares.filter(({ stopsWithPanel }) => stopsWithPanel !== null && stopsWithPanel === panel)
+}
+
+export function agreeToStopShares(
+  named: readonly UnfinishedShare[],
+  panel: WebContents | undefined,
+  quitsDesktop: boolean
+): void {
+  const namedIds = new Set(named.map(({ id }) => id))
+  for (const { id } of sharesStoppedByClosing(panel, quitsDesktop)) {
+    if (namedIds.has(id)) agreedToStop.add(id)
+  }
+}
+
+export function forgetAgreedShares(): void {
+  agreedToStop.clear()
 }

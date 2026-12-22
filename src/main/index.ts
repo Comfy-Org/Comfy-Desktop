@@ -134,7 +134,7 @@ import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
 import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
-import { sharesStoppedByQuitting } from './devplatform/unfinishedShares'
+import { forgetAgreedShares, sharesStoppedByQuitting } from './devplatform/unfinishedShares'
 import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
@@ -1873,6 +1873,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     const asksAboutWork =
       !isQuitInProgress() && (runningAppCount() > 0 || sharesStoppedByQuitting().length > 0)
     if (asksAboutWork && !confirmQuitStopsWork()) {
+      forgetAgreedShares()
       event.preventDefault()
       return
     }
@@ -1886,6 +1887,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         message: i18n.t('templateQuit.message')
       })
       if (choice === 1) {
+        forgetAgreedShares()
         event.preventDefault()
         return
       }
@@ -1946,6 +1948,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     void stopBuildsRunningForAppsOnly().finally(() => {
       if (BrowserWindow.getAllWindows().length > 0) return
       if (quitsOnceEveryWindowClosed()) app.quit()
+      else forgetAgreedShares()
     })
   })
 }
