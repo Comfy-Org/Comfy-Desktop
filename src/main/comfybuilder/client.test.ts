@@ -85,6 +85,7 @@ describe('ComfyBuilderClient', () => {
         results: [{ origin: 'table', sourceUri, sha256, sizeBytes: 3 }, {}, {}]
       },
       { searchAvailable: false, results: [{}, {}] },
+      { blobs: [] },
       { blobId: 'held', deduplicated: true },
       { ...created, build: { ...created.build, definition: { models } } }
     ]
@@ -127,7 +128,7 @@ describe('ComfyBuilderClient', () => {
         approve: async (files, budget) => {
           expect(files.map((file) => file.id)).toEqual(['1', '2'])
           expect(budget.remaining).toBe(0)
-          expect(requests).toHaveLength(3)
+          expect(requests).toHaveLength(4)
           return { action: 'continue', uploadIds: ['1'] }
         }
       },
@@ -155,9 +156,17 @@ describe('ComfyBuilderClient', () => {
           }))
         }
       },
+      { path: '/v1/blobs', body: undefined },
       {
         path: '/v1/blobs',
-        body: { kind: 'model', filename: 'two.safetensors', sha256, sizeBytes: 3, reuse: true }
+        body: {
+          kind: 'model',
+          filename: 'two.safetensors',
+          sha256,
+          sizeBytes: 3,
+          reuse: true,
+          parts: true
+        }
       },
       {
         path: '/v1/builds/from-snapshot',

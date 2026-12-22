@@ -31,9 +31,13 @@ const release = {
 }
 const deployment = { id: 'instance', releaseId: 'release', status: 'ready' }
 
+vi.mock('node:timers/promises', () => ({ setTimeout: vi.fn(async () => {}) }))
+
 afterEach(() => {
   vi.unstubAllGlobals()
 })
+
+const pause = async () => {}
 
 function start(replies: unknown[], selection = plan, token = vi.fn(async () => 'signed-in')) {
   const calls = vi.fn(async (_url: string, _init: RequestInit) => Response.json(replies.shift()))
@@ -43,9 +47,8 @@ function start(replies: unknown[], selection = plan, token = vi.fn(async () => '
   const created = vi.fn()
   const api = publicationApi(token, signal)
   async function publish() {
-    const releaseId = await publishVersion(api, selection, 'build', signal, published)
-    if (selection.cloud)
-      await deployVersion(api, selection.cloud, releaseId, 'job', signal, created)
+    const releaseId = await publishVersion(api, selection, 'build', pause, published)
+    if (selection.cloud) await deployVersion(api, selection.cloud, releaseId, 'job', pause, created)
   }
   return { calls, published, created, done: publish() }
 }
@@ -153,8 +156,24 @@ it('keeps the reason a version was refused', async () => {
   )
   const { signal } = new AbortController()
   const api = publicationApi(async () => 'signed-in', signal)
-  await expect(publishVersion(api, plan, 'build', signal, vi.fn())).rejects.toMatchObject({
+  await expect(publishVersion(api, plan, 'build', pause, vi.fn())).rejects.toMatchObject({
     status: 409,
     code: 'RELEASE_LIMIT'
   })
+})
+
+it('keeps checking a build while the server is busy', async () => {
+  const replies = [
+    Response.json({ releaseId: 'release' }),
+    ...Array.from({ length: 10 }, () => Response.json({}, { status: 503 })),
+    Response.json({ ...release, artifacts: [{ ...linux, os: 'windows' }] })
+  ]
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => replies.shift()!)
+  )
+  const { signal } = new AbortController()
+  const api = publicationApi(async () => 'signed-in', signal)
+  const windows: LocalPublication = { kind: 'share', windows: true }
+  await expect(publishVersion(api, windows, 'build', pause, vi.fn())).resolves.toBe('release')
 })

@@ -96,6 +96,7 @@ export interface LocalShareJob {
   releaseId?: string
   deploymentId?: string
   limit?: LocalShareLimit
+  waitingForConnection?: boolean
 }
 
 export type LocalShareStartResult =

@@ -1,12 +1,22 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import type { deployModels } from '../devplatform/deployModels'
+import type { deployModels, UploadPiece } from '../devplatform/deployModels'
+import { ComfyBuilderApiError } from './errors'
 
 export type LookupJobs = Pick<
   Parameters<typeof deployModels>[2],
   'matchNames' | 'matchHashes' | 'search' | 'createBlob'
-> & { searchAvailable: () => boolean; maxModels: number }
+> & {
+  searchAvailable: () => boolean
+  maxModels: number
+  findUploaded: NonNullable<Parameters<typeof deployModels>[2]['findUploaded']>
+  missingPieces: (blobId: string) => Promise<UploadPiece[]>
+  joinPieces: (blobId: string) => Promise<void>
+}
 export type LocalModelRoute =
   | '/v1/blobs'
+  | '/v1/blobs?kind=model&limit=100'
+  | `/v1/blobs/${string}/parts`
+  | `/v1/blobs/${string}/complete`
   | '/v1/models/local'
   | '/v1/models/by-hash'
   | '/v1/workflows/searches'
@@ -32,6 +42,21 @@ interface LookupResponse {
   searchesEnded?: { state: string }[]
   searchId?: string
   trackFollowers?: boolean
+}
+
+interface StoredBlob {
+  blobId: string
+  filename: string
+  sizeBytes: number
+  sha256: string
+}
+
+function blobRoute<T extends 'parts' | 'complete'>(blobId: string, action: T) {
+  return `/v1/blobs/${encodeURIComponent(blobId)}/${action}` as const
+}
+
+function refusedWith(error: unknown, code: string): boolean {
+  return error instanceof ComfyBuilderApiError && error.code === code
 }
 
 function plainName(name: string): string {
@@ -69,15 +94,66 @@ export function localModelLookups(
   options: { searchAvailable: boolean; maxModels: number }
 ): LookupJobs {
   let available = options.searchAvailable === true
+  const unfinished = new Map<string, { blobId: string; parts: UploadPiece[] }>()
+
+  async function openPieces(blobId: string): Promise<UploadPiece[]> {
+    const { parts } = await send<{ parts?: UploadPiece[] }>(blobRoute(blobId, 'parts'), {}, signal)
+    if (!Array.isArray(parts)) throw new Error('Missing upload destination.')
+    return parts
+  }
+
+  function requestUpload(filename: string, sizeBytes: number, sha256: string) {
+    return send<Awaited<ReturnType<LookupJobs['createBlob']>>>(
+      '/v1/blobs',
+      { kind: 'model', filename: plainName(filename), sizeBytes, sha256, reuse: true, parts: true },
+      signal
+    )
+  }
+
   return {
     maxModels: options.maxModels,
     searchAvailable: () => available,
     async createBlob({ filename, sizeBytes, sha256 }) {
-      return send<Awaited<ReturnType<LookupJobs['createBlob']>>>(
-        '/v1/blobs',
-        { kind: 'model', filename: plainName(filename), sizeBytes, sha256, reuse: true },
+      const started = unfinished.get(sha256)
+      if (started) return { ...started, deduplicated: false }
+      return requestUpload(filename, sizeBytes, sha256)
+    },
+    async findUploaded(files) {
+      const { blobs } = await send<{ blobs?: StoredBlob[] }>(
+        '/v1/blobs?kind=model&limit=100',
+        undefined,
         signal
       )
+      const uploaded = []
+      for (const { id, name, size, sha256 } of files) {
+        for (const blob of blobs ?? []) {
+          if (blob.sha256 !== sha256 || blob.sizeBytes !== size) continue
+          try {
+            const parts = await openPieces(blob.blobId)
+            if (blob.filename === name) unfinished.set(sha256, { blobId: blob.blobId, parts })
+          } catch (error) {
+            if (!refusedWith(error, 'UPLOAD_COMPLETE')) {
+              if (error instanceof ComfyBuilderApiError && (error.status ?? 500) < 500) continue
+              throw error
+            }
+            const held = await requestUpload(name, size, sha256)
+            if (held.deduplicated && held.blobId) uploaded.push({ id, blobId: held.blobId })
+            break
+          }
+        }
+      }
+      return uploaded
+    },
+    async missingPieces(blobId) {
+      try {
+        return await openPieces(blobId)
+      } catch (error) {
+        if (refusedWith(error, 'UPLOAD_COMPLETE')) return []
+        throw error
+      }
+    },
+    async joinPieces(blobId) {
+      await send(blobRoute(blobId, 'complete'), {}, signal)
     },
     async matchNames(files) {
       const filenames = files.map((file) => plainName(file.name))

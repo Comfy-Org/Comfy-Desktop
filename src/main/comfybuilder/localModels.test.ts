@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { deployModels } from '../devplatform/deployModels'
 import { ComfyBuilderClient } from './client'
+import { ComfyBuilderApiError } from './errors'
+import { localModelLookups } from './localModels'
+
+type Send = Parameters<typeof localModelLookups>[0]
 
 const filename = 'one.safetensors'
 const file = { id: 'first', folder: 'loras', name: filename, size: 3 }
@@ -262,4 +266,66 @@ it('drops a stale search choice if Cloud disables search during matching', async
     '/v1/models/local',
     '/v1/models/by-hash'
   ])
+})
+
+describe('files the workspace already has', () => {
+  const sha256 = 'a'.repeat(64)
+  const model = { id: '0', folder: 'loras', name: 'one.safetensors', size: 3, sha256 }
+  const blob = { blobId: 'earlier', filename: model.name, sizeBytes: 3, sha256 }
+  const asked = { kind: 'model' as const, filename: model.name, sha256, sizeBytes: 3 }
+  const refusal = (code: string) => new ComfyBuilderApiError('server', '', 409, code)
+
+  function lookups(replies: Record<string, unknown>) {
+    const routes: string[] = []
+    const send = async (route: string) => {
+      routes.push(route)
+      const reply = replies[route]
+      if (reply instanceof Error) throw reply
+      return reply
+    }
+    const jobs = localModelLookups(send as Send, new AbortController().signal, {
+      searchAvailable: false,
+      maxModels: 512
+    })
+    return { jobs, routes }
+  }
+
+  it('finds a finished upload by its content', async () => {
+    const { jobs, routes } = lookups({
+      '/v1/blobs?kind=model&limit=100': { blobs: [{ ...blob, sizeBytes: 4 }, blob] },
+      '/v1/blobs/earlier/parts': refusal('UPLOAD_COMPLETE'),
+      '/v1/blobs': { blobId: 'held', deduplicated: true }
+    })
+    expect(await jobs.findUploaded([model])).toEqual([{ id: '0', blobId: 'held' }])
+    expect(routes).toHaveLength(3)
+  })
+
+  it('carries on with an unfinished upload instead of starting another', async () => {
+    const parts = [{ partNumber: 2, offsetBytes: 2, sizeBytes: 1, uploadUrl: '' }]
+    const { jobs, routes } = lookups({
+      '/v1/blobs?kind=model&limit=100': { blobs: [blob] },
+      '/v1/blobs/earlier/parts': { parts }
+    })
+    expect(await jobs.findUploaded([model])).toEqual([])
+    expect(await jobs.createBlob({ ...asked, reuse: true })).toEqual({
+      blobId: 'earlier',
+      deduplicated: false,
+      parts
+    })
+    expect(routes).not.toContain('/v1/blobs')
+  })
+
+  it.each(['UPLOAD_NOT_IN_PARTS', 'NOT_FOUND'])(
+    'starts a new upload when the earlier one answers %s',
+    async (code) => {
+      const fresh = { blobId: 'fresh', deduplicated: false, parts: [] }
+      const { jobs } = lookups({
+        '/v1/blobs?kind=model&limit=100': { blobs: [blob] },
+        '/v1/blobs/earlier/parts': refusal(code),
+        '/v1/blobs': fresh
+      })
+      expect(await jobs.findUploaded([model])).toEqual([])
+      expect(await jobs.createBlob({ ...asked, reuse: true })).toEqual(fresh)
+    }
+  )
 })

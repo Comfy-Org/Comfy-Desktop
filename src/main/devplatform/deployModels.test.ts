@@ -26,7 +26,8 @@ function setup() {
     approve: vi.fn<Parameters<typeof deployModels>[2]['approve']>(async () => ({
       action: 'cancel'
     })),
-    createBlob: vi.fn(async () => ({ blobId: 'saved', deduplicated: true, uploadUrl: '' })),
+    findUploaded: vi.fn<NonNullable<Jobs['findUploaded']>>(async () => []),
+    createBlob: vi.fn<Jobs['createBlob']>(async () => ({ blobId: 'saved', deduplicated: true })),
     upload: vi.fn(async () => {}),
     search: vi.fn<Jobs['search']>(async () => {})
   }
@@ -161,11 +162,11 @@ describe('local model deployment', () => {
       uploadIds: ['0', '1']
     })
     jobs.createBlob
-      .mockResolvedValueOnce({ blobId: 'saved', deduplicated: true, uploadUrl: '' })
+      .mockResolvedValueOnce({ blobId: 'saved', deduplicated: true })
       .mockResolvedValueOnce({
         blobId: 'new',
         deduplicated: false,
-        uploadUrl: 'https://example.invalid/upload'
+        parts: []
       })
 
     const result = await run(inventory.map((file) => file.id))
@@ -210,6 +211,32 @@ describe('local model deployment', () => {
     expect(result?.leftOut).toEqual(['0'])
     expect(jobs.createBlob).not.toHaveBeenCalled()
     expect(jobs.search).not.toHaveBeenCalled()
+  })
+
+  it('neither asks for nor uploads a file the workspace already has', async () => {
+    const { jobs, run } = setup()
+    jobs.searchAvailable = () => true
+    jobs.findUploaded.mockResolvedValue([{ id: '0', blobId: 'earlier' }])
+    jobs.approve.mockResolvedValue({ action: 'continue', uploadIds: ['1'] })
+    const result = await run(['0', '1'])
+    expect(jobs.approve).toHaveBeenCalledWith([inventory[1]], expect.anything())
+    expect(jobs.search).toHaveBeenCalledWith(['model-1.safetensors'], expect.anything())
+    expect(jobs.createBlob).toHaveBeenCalledOnce()
+    expect(result?.uploaded).toEqual([
+      { id: '0', blobId: 'earlier' },
+      { id: '1', blobId: 'saved' }
+    ])
+    expect(result?.resolvedModels).toHaveLength(2)
+  })
+
+  it('skips the upload question when the workspace already has every file', async () => {
+    const { jobs, run } = setup()
+    jobs.findUploaded.mockResolvedValue([{ id: '0', blobId: 'earlier' }])
+    const result = await run(['0'])
+    expect(jobs.approve).not.toHaveBeenCalled()
+    expect(result?.resolvedModels).toEqual([
+      { type: 'loras/nested', filename: 'model-0.safetensors', blobId: 'earlier' }
+    ])
   })
 
   it('does not turn a failed upload into consent for an online search', async () => {
