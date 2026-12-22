@@ -3310,6 +3310,11 @@ def test_g1_workflow_concurrency_freshness_provenance_mirror_parity_and_ci_wirin
     # G1: Concurrency serializes scheduled, repository_dispatch, and manual prod on the same group
     assert "group: release-search-data-${{ inputs.target || 'prod' }}" in wf_text
     assert "release-search-data-${{ inputs.target || 'scheduled' }}" not in wf_text
+    # Contract: fallback CCC base URLs point to cloud.comfy.org / stagingcloud.comfy.org (where catalog-api lives)
+    assert 'CCC_URL="${STAGING_CCC_URL:-https://stagingcloud.comfy.org}"' in wf_text
+    assert 'CCC_URL="${PROD_CCC_URL:-https://cloud.comfy.org}"' in wf_text
+    assert "stagingapi.comfy.org" not in wf_text
+    assert "https://api.comfy.org" not in wf_text
     # G1: Freshness/generation guard + pre-promotion head-object verification + immutable provenance first
     assert "refusing to regress live ccc_live_rev" in wf_text
     assert "aws s3api head-object" in wf_text

@@ -1647,7 +1647,7 @@ def build_search_data(  # noqa: PLR0913
 def build_arg_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="build_search_data", description=__doc__)
     src_grp = ap.add_mutually_exclusive_group(required=True)
-    src_grp.add_argument("--ccc-url", type=str, default=None, help="Live CCC base URL (e.g. https://api.comfy.org)")
+    src_grp.add_argument("--ccc-url", type=str, default=None, help="Live CCC base URL (e.g. https://cloud.comfy.org)")
     src_grp.add_argument("--fixture", type=Path, default=None, help="Offline deterministic CCC catalog JSON fixture")
 
     ap.add_argument("--taxonomy", type=Path, required=True, help="Path to public workflow_templates taxonomy.toml")

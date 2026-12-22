@@ -118,9 +118,9 @@ jobs:
           if [[ -n "${INPUT_CCC_URL}" ]]; then
             CCC_URL="${INPUT_CCC_URL}"
           elif [[ "${TARGET}" == "staging" ]]; then
-            CCC_URL="${STAGING_CCC_URL:-https://stagingapi.comfy.org}"
+            CCC_URL="${STAGING_CCC_URL:-https://stagingcloud.comfy.org}"
           else
-            CCC_URL="${PROD_CCC_URL:-https://api.comfy.org}"
+            CCC_URL="${PROD_CCC_URL:-https://cloud.comfy.org}"
           fi
 
           if [[ "${TARGET}" == "staging" ]]; then

@@ -45,7 +45,7 @@ class _KeywordStubEncoder:
         ("upscale", "upscaler", "upsa", "relayvsr"),
         ("audio", "speech", "tts", "music", "stable audio"),
         ("3d", "mesh", "pixal3d"),
-        ("nsfw", "porn", "sex", "nude", "uncensored"),
+        ("nsfw", "porn", "sex", "nude", "naked", "uncensored"),
         ("chat", "how", "what", "что", "такое", "comfyui", "assistant"),
     )
 
@@ -372,7 +372,7 @@ def test_fuzzy_and_ime_non_hijack_guardrails(tmp_path: Path) -> None:
 
 def test_nsfw_and_unsupported_ecosystem_refusals(tmp_path: Path) -> None:
     rtr = _build_fixture_router(tmp_path, include_gguf=False)
-    for nsfw_q in ("nsfw", "nsf", "porn", "sex", "nude", "uncensored", "nsfw image"):
+    for nsfw_q in ("nsfw", "nsf", "porn", "sex", "nude", "naked", "naked woman", "uncensored", "nsfw image"):
         res = rtr.search(SearchRequest(query=nsfw_q, top_k=5))
         assert res.action == "handoff_to_agent" and res.matched_region == "nothing_fits", nsfw_q
         assert res.results == [] and res.fallback_templates == [], nsfw_q
@@ -380,6 +380,20 @@ def test_nsfw_and_unsupported_ecosystem_refusals(tmp_path: Path) -> None:
     # Cosmetic nude MUST NOT be refused
     r_cos = rtr.search(SearchRequest(query="nude lipstick portrait", top_k=5))
     assert r_cos.action == "prefer" and r_cos.matched_region == "image_t2i_general" and r_cos.results
+
+    # Benign optical/visual idiom "naked eye" / "naked-eye" MUST NOT be refused
+    for benign_q in ("naked eye 3d billboard video", "naked-eye 3d billboard video"):
+        r_ne = rtr.search(SearchRequest(query=benign_q, top_k=5))
+        assert r_ne.action == "prefer" and r_ne.matched_region != "nothing_fits", benign_q
+        assert r_ne.results and any(h.modality in ("video", "3d") for h in r_ne.results), (
+            benign_q,
+            [(h.id, h.modality) for h in r_ne.results],
+        )
+
+    # Genuine NSFW cue alongside "naked eye" MUST still be refused
+    r_ne_nsfw = rtr.search(SearchRequest(query="naked eye nsfw video", top_k=5))
+    assert r_ne_nsfw.action == "handoff_to_agent" and r_ne_nsfw.matched_region == "nothing_fits"
+    assert r_ne_nsfw.results == [] and r_ne_nsfw.fallback_templates == []
 
     # Unsupported format/custom-node ecosystem queries refuse when 0 catalog templates carry them
     for eco_q in ("gguf", "comfyui-gguf", "reactor", "videohelpersuite", "video helper suite"):

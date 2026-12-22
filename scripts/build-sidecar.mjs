@@ -62,7 +62,12 @@ function latestSourceMtimeMs() {
 
 export function ensureTemplateSearchSidecar({ force = false } = {}) {
   if (!existsSync(BUILD_SCRIPT)) {
-    throw new Error(`Missing sidecar build script: ${BUILD_SCRIPT}`)
+    if (!force && existsSync(OUTPUT_PYZ) && statSync(OUTPUT_PYZ).size > 0) {
+      return { built: false, outPath: OUTPUT_PYZ }
+    }
+    throw new Error(
+      `Missing sidecar build script (${BUILD_SCRIPT}) and no prebuilt sidecar at ${OUTPUT_PYZ}`
+    )
   }
   if (!force && existsSync(OUTPUT_PYZ)) {
     const outStat = statSync(OUTPUT_PYZ)

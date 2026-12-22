@@ -369,6 +369,7 @@ _COSMETIC_NUDE_RE = re.compile(
     r"|\b(?:beige|lipstick|makeup|nail[\s\-]?polish|palette|cosmetics?|eyeshadow|manicure)\b.*\bnude\b",
     re.IGNORECASE,
 )
+_BENIGN_NAKED_EYE_RE = re.compile(r"\bnaked[\s\-]+eye\b", re.IGNORECASE)
 _UNSUPPORTED_ECOSYSTEM_TOKENS: frozenset[str] = frozenset({"gguf", "reactor", "videohelpersuite"})
 _LEGACY_SD1_ABSENT_KWS: frozenset[str] = frozenset({"sd15", "sd 1.5", "sd1.5", "stable diffusion 1.5"})
 _CJK_REGION_INTENT_BOOSTS: tuple[tuple[re.Pattern[str], dict[str, float]], ...] = (
@@ -398,10 +399,18 @@ _CJK_REGION_INTENT_BOOSTS: tuple[tuple[re.Pattern[str], dict[str, float]], ...] 
 def _is_nsfw_refusal_query(query: str) -> bool:
     if not _NSFW_CUE_RE.search(query):
         return False
-    if _COSMETIC_NUDE_RE.search(query):
-        stripped = re.sub(r"\bnude\b", "neutral", query, flags=re.IGNORECASE)
-        return bool(_NSFW_CUE_RE.search(stripped))
-    return True
+    stripped = query
+    if _COSMETIC_NUDE_RE.search(stripped):
+        stripped = re.sub(r"\bnude\b", "neutral", stripped, flags=re.IGNORECASE)
+    if _BENIGN_NAKED_EYE_RE.search(stripped):
+        stripped = _BENIGN_NAKED_EYE_RE.sub("unaided eye", stripped)
+    return bool(_NSFW_CUE_RE.search(stripped))
+
+
+def _is_benign_nsfw_idiom(query: str) -> bool:
+    return (
+        bool(_COSMETIC_NUDE_RE.search(query)) or bool(_BENIGN_NAKED_EYE_RE.search(query))
+    ) and not _is_nsfw_refusal_query(query)
 
 
 def _normalize_embed_punct(query: str) -> str:
@@ -2135,12 +2144,11 @@ class TemplateSearchRouter:
                 routing_path="none",
             )
 
-        embed_base = _normalize_embed_punct(clean_q)
-        embed_q = (
-            re.sub(r"\bnude\b", "neutral", embed_base, flags=re.IGNORECASE)
-            if _COSMETIC_NUDE_RE.search(embed_base)
-            else embed_base
-        )
+        embed_q = _normalize_embed_punct(clean_q)
+        if _COSMETIC_NUDE_RE.search(embed_q):
+            embed_q = re.sub(r"\bnude\b", "neutral", embed_q, flags=re.IGNORECASE)
+        if _BENIGN_NAKED_EYE_RE.search(embed_q):
+            embed_q = _BENIGN_NAKED_EYE_RE.sub("glasses-free", embed_q)
         q_vec = self.enc.encode_one(expand_shorthand_query(embed_q), "query")
         res = self._score_vector(eff_req, q_vec)
 
@@ -2938,11 +2946,11 @@ class TemplateSearchRouter:
         z: Float32Array = z_slice / np.float32(max(z_norm, 1e-12))
 
         logits: Float32Array = (hull.weights @ z + hull.bias) / np.float32(hull.temperature)
-        cosmetic_nude = bool(_COSMETIC_NUDE_RE.search(query)) and not bool(_NSFW_CUE_RE.search(query))
+        benign_nsfw = _is_benign_nsfw_idiom(query)
         no_anime = bool(_NO_ANIME_RE.search(query))
-        if cosmetic_nude or no_anime:
+        if benign_nsfw or no_anime:
             for idx_r, reg in enumerate(self.regions):
-                if (cosmetic_nude and reg.id == "visual_nsfw_dual") or (no_anime and reg.id == "image_t2i_anime"):
+                if (benign_nsfw and reg.id == "visual_nsfw_dual") or (no_anime and reg.id == "image_t2i_anime"):
                     logits[idx_r] = np.float32(-1e9)
         logits = logits - np.float32(float(np.max(logits)))
         exps: Float32Array = np.exp(logits)
@@ -3081,7 +3089,7 @@ class TemplateSearchRouter:
     ) -> tuple[RouteAction, str, float, RegionSpec | None, tuple[float, float] | None]:
         region_min = self._rk_float("region_min_score", 0.42)
         handoff_margin = self._rk_float("handoff_min_margin", 0.035)
-        cosmetic_nude = bool(_COSMETIC_NUDE_RE.search(req.query)) and not bool(_NSFW_CUE_RE.search(req.query))
+        benign_nsfw = _is_benign_nsfw_idiom(req.query)
         no_anime = bool(_NO_ANIME_RE.search(req.query))
         comm_reg = next((t for t in scored if t[0].id == "community_model"), None)
         best_pref = max(
@@ -3090,7 +3098,7 @@ class TemplateSearchRouter:
                 for t in scored
                 if t[0].action == "prefer"
                 and t[2] >= region_min
-                and not (cosmetic_nude and t[0].id == "visual_nsfw_dual")
+                and not (benign_nsfw and t[0].id == "visual_nsfw_dual")
                 and not (no_anime and t[0].id == "image_t2i_anime")
             ),
             key=lambda x: x[1],
@@ -3144,7 +3152,7 @@ class TemplateSearchRouter:
             and not hand_chat_blocked
         ):
             return "handoff_to_agent", best_hand[0].id, best_hand[1], best_hand[0], None
-        if best_pref is not None and best_pref[0].id == "visual_nsfw_dual" and not cosmetic_nude:
+        if best_pref is not None and best_pref[0].id == "visual_nsfw_dual" and not benign_nsfw:
             return "handoff_to_agent", "nothing_fits", best_pref[1], None, None
         if lex_res.uncarried_version:
             reg_c = comm_reg[0] if comm_reg is not None else None
@@ -3527,7 +3535,7 @@ class TemplateSearchRouter:
         step = self._cr_float("rank_step", 0.012)
         floor = min(0.01, base_boost)
         high_conf_hull = hull_conf is not None and hull_conf[0] >= 0.55 and hull_conf[1] >= 0.65
-        skip_cos_floor = reg.id == "visual_nsfw_dual" or bool(_NSFW_CUE_RE.search(req.query)) or high_conf_hull
+        skip_cos_floor = reg.id == "visual_nsfw_dual" or _is_nsfw_refusal_query(req.query) or high_conf_hull
         min_task_cos = -1.0 if skip_cos_floor else self._rk_float("min_cluster_task_cos", 0.32)
         eligible = self._collect_eligible_cluster_rows(
             req,
