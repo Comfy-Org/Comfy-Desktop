@@ -506,14 +506,17 @@ it('reports that the build got a version when the share is canceled after it', a
 })
 
 it.each([
-  { answer: 'refused', status: 400, versionRefused: true },
-  { answer: 'wants a new sign-in', status: 401, versionRefused: false },
-  { answer: 'is busy', status: 429, versionRefused: false },
-  { answer: 'timed out', status: 408, versionRefused: false },
-  { answer: 'failed', status: 500, versionRefused: false }
+  { answer: 'refused', status: 400, tries: 1, versionRefused: true },
+  { answer: 'wants a new sign-in', status: 401, tries: 1, versionRefused: false },
+  { answer: 'is busy', status: 429, tries: 4, versionRefused: false },
+  { answer: 'timed out', status: 408, tries: 1, versionRefused: false },
+  { answer: 'failed', status: 500, tries: 4, versionRefused: false }
 ])('reports a refused version as $versionRefused when the server $answer', async (row) => {
-  const { running, abandoned } = await publishing([refused('OTHER', row.status)])
+  const { running, abandoned, requests } = await publishing(
+    Array.from({ length: row.tries }, () => refused('OTHER', row.status))
+  )
   await running
+  expect(requests()).toHaveLength(row.tries)
   expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', row.versionRefused)
 })
 
@@ -528,6 +531,7 @@ it('leaves no build to clean up when the share ends before saving or finishes', 
   await finished.ready
   finished.job.approve([])
   await finished.running
+  expect(finished.job.state().phase).toBe('done')
   expect(finished.abandoned).not.toHaveBeenCalled()
 })
 
