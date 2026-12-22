@@ -4,7 +4,8 @@ import {
   publicationApi,
   publicationOptions,
   publishVersion,
-  validPublication
+  validPublication,
+  VersionGoneError
 } from './sharePublication'
 import type { LocalPublication } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 
@@ -38,10 +39,19 @@ afterEach(() => {
 })
 
 const pause = async () => {}
+const known = async () => Response.json({ labels: [{ releaseId: 'release' }] })
+const deleted = async () => Response.json({ labels: [] })
 
-function start(replies: unknown[], selection = plan, token = vi.fn(async () => 'signed-in')) {
+function start(
+  replies: unknown[],
+  selection = plan,
+  token = vi.fn(async () => 'signed-in'),
+  labels: () => Promise<Response> = known
+) {
   const calls = vi.fn(async (_url: string, _init: RequestInit) => Response.json(replies.shift()))
-  vi.stubGlobal('fetch', calls)
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+    url.endsWith('/builder/v1/release-labels?id=release') ? labels() : calls(url, init)
+  )
   const signal = new AbortController().signal
   const published = vi.fn()
   const created = vi.fn()
@@ -134,6 +144,57 @@ it.each([
   const { calls, done } = start([{ releaseId: 'release' }, result])
   await expect(done).rejects.toThrow()
   expect(calls).toHaveBeenCalledTimes(2)
+})
+
+const windowsShare: LocalPublication = { kind: 'share', windows: true }
+const windowsRelease = {
+  ...release,
+  deployable: false,
+  artifacts: [{ ...linux, os: 'windows' }]
+}
+
+it.each([
+  { still: 'building', result: { ...windowsRelease, status: 'building' } },
+  { still: 'finished', result: windowsRelease },
+  { still: 'failed', result: { ...windowsRelease, status: 'failed' } }
+])('tells a deleted version apart when its release still reads as $still', async ({ result }) => {
+  const { done } = start([{ releaseId: 'release' }, result], windowsShare, undefined, deleted)
+  await expect(done).rejects.toBeInstanceOf(VersionGoneError)
+})
+
+it('notices a deleted version when its release can no longer be read', async () => {
+  vi.stubGlobal('fetch', async (url: string, { method }: RequestInit) => {
+    if (method === 'POST') return Response.json({ releaseId: 'release' })
+    if (url.includes('/release-labels')) return deleted()
+    return Response.json({ error: 'NOT_FOUND' }, { status: 404 })
+  })
+  const { signal } = new AbortController()
+  const api = publicationApi(async () => 'signed-in', signal)
+  await expect(publishVersion(api, windowsShare, 'build', pause, vi.fn())).rejects.toBeInstanceOf(
+    VersionGoneError
+  )
+})
+
+it.each([
+  {
+    answer: 'a lost connection',
+    labels: async () => {
+      throw new TypeError('fetch failed')
+    }
+  },
+  { answer: 'a server error', labels: async () => new Response(null, { status: 503 }) },
+  { answer: 'a server without the check', labels: async () => new Response(null, { status: 404 }) },
+  { answer: 'an unknown label', labels: async () => Response.json({ labels: [null] }) },
+  { answer: 'a reply without labels', labels: async () => Response.json({}) },
+  { answer: 'an unreadable reply', labels: async () => new Response('<html>') }
+])('does not take $answer for a deleted version', async ({ labels }) => {
+  const { done } = start(
+    [{ releaseId: 'release' }, windowsRelease],
+    windowsShare,
+    undefined,
+    labels
+  )
+  await expect(done).resolves.toBeUndefined()
 })
 
 it('rechecks the session between a ready release and a deployment', async () => {

@@ -401,7 +401,8 @@ export function buildElectronApi(): ElectronApi {
                 resume: (jobId) => ipcRenderer.invoke('comfybuilder:shareResume', jobId)
               },
               onChange: (callback) => {
-                const handler = () => callback()
+                const handler = (_event: IpcRendererEvent, versionDeletedJobId?: string) =>
+                  callback(versionDeletedJobId)
                 ipcRenderer.on('comfybuilder:shareChanged', handler)
                 return () => ipcRenderer.removeListener('comfybuilder:shareChanged', handler)
               }

@@ -116,6 +116,6 @@ export interface LocalSharing {
   approve(id: string, names: string[]): Promise<void>
   skipSearch(id: string): Promise<void>
   cancel(id: string): Promise<void>
-  onChange(callback: () => void): () => void
+  onChange(callback: (versionDeletedJobId?: string) => void): () => void
   room?: LocalShareRoom
 }

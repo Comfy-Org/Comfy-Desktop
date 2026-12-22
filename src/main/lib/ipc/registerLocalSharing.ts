@@ -99,10 +99,10 @@ export function registerLocalSharing() {
       }))
   )
 
-  function notify(job: SharingJob) {
-    if (job.control) panels.get(job.control.sender)?.notify()
+  function notify(job: SharingJob, ...versionDeletedJobId: [string?]) {
+    if (job.control) panels.get(job.control.sender)?.notify(...versionDeletedJobId)
     else {
-      for (const panel of panels.values()) panel.notify()
+      for (const panel of panels.values()) panel.notify(...versionDeletedJobId)
     }
   }
 
@@ -157,8 +157,8 @@ export function registerLocalSharing() {
       active,
       close,
       job,
-      notify() {
-        if (active()) sender.send('comfybuilder:shareChanged')
+      notify(...versionDeletedJobId: [string?]) {
+        if (active()) sender.send('comfybuilder:shareChanged', ...versionDeletedJobId)
       },
       remember(installation: InstallationRecord, scan: ShareScan, current: () => Promise<void>) {
         reviewed = { id: randomUUID(), installation, scan, current }
@@ -280,6 +280,13 @@ export function registerLocalSharing() {
             notify(entry)
           },
           sessionCurrent,
+          () => {
+            const { id } = task.state()
+            const entry = jobs.get(id)
+            task.cancel()
+            jobs.delete(id)
+            if (entry) notify(entry, id)
+          },
           (buildId, versionRefused) => {
             if (!sessionCurrent()) return
             drafts.remember(buildId)

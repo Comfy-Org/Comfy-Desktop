@@ -10,7 +10,7 @@ import type { ComfyBuilderClient } from '../comfybuilder/client'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import type { inspectShare } from './buildContents'
 import type { DraftModel } from './deployModels'
-import { deployVersion, publicationApi, publishVersion } from './sharePublication'
+import { deployVersion, publicationApi, publishVersion, VersionGoneError } from './sharePublication'
 import { neverSent, shareConnection } from './shareConnection'
 import { shareFailure } from './shareFailure'
 import { liveMatches } from './shareLinks'
@@ -51,6 +51,7 @@ export function localShareJob(
   current: () => Promise<void>,
   changed: (state: LocalShareJob) => void,
   sessionCurrent: () => boolean,
+  versionGone: () => void,
   abandoned: (buildId: string, versionRefused: boolean) => void
 ) {
   const { installationId, removedModels, removedNodes, publication } = request
@@ -140,6 +141,7 @@ export function localShareJob(
           update({ deploymentId: id })
         )
       } catch (error) {
+        await api.assertVersionExists(releaseId)
         if (
           refusedLimit(error) === 'deployments' &&
           !deploymentsFull(await api.deployLimits().catch(() => ({})))
@@ -317,7 +319,9 @@ export function localShareJob(
     } catch (error) {
       if (state.buildId)
         abandoned(state.buildId, !state.releaseId && (signal.aborted || wasRefused(error)))
-      if (!signal.aborted)
+      if (signal.aborted) return
+      if (error instanceof VersionGoneError) versionGone()
+      else
         update({
           phase: 'failed',
           missingModels: state.phase === 'after' ? state.missingModels : [],

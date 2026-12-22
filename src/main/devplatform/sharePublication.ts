@@ -29,6 +29,8 @@ type Release = {
 
 const ENDED = ['failed', 'stopping', 'stopped']
 
+export class VersionGoneError extends Error {}
+
 function briefly(signal: AbortSignal): KeepTrying {
   return async (attempt) => {
     for (let retry = 0; ; retry += 1) {
@@ -97,6 +99,13 @@ export function publicationApi(
         targets: os.map((target) => ({ os: target, gpu: 'nvidia' }))
       }),
     release: (id: string) => request<Release>('/builder/v1/releases/' + encodeURIComponent(id)),
+    async assertVersionExists(id: string) {
+      const answer = await send<{ labels?: unknown }>(
+        '/builder/v1/release-labels?id=' + encodeURIComponent(id)
+      ).catch(() => null)
+      if (Array.isArray(answer?.labels) && !answer.labels.length)
+        throw new VersionGoneError('The version was deleted.')
+    },
     deploy: (
       releaseId: string,
       computeConfig: NonNullable<LocalPublication['cloud']>,
@@ -198,7 +207,11 @@ export async function publishVersion(
   checkId(releaseId)
   published(releaseId)
   await waitForReady(async () => {
-    const release = await api.release(releaseId)
+    const release = await api.release(releaseId).catch(async (error: unknown) => {
+      await api.assertVersionExists(releaseId)
+      throw error
+    })
+    await api.assertVersionExists(releaseId)
     if (release.id !== releaseId || release.buildId !== buildId)
       throw new Error('Release unavailable.')
     const artifacts = targets.map((os) =>

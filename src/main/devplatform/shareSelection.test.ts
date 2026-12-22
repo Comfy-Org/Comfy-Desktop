@@ -244,6 +244,7 @@ function startSharing(publication?: LocalPublication) {
   const ready = Promise.withResolvers<void>()
   const current = vi.fn(async () => {})
   const sessionCurrent = vi.fn(() => true)
+  const versionGone = vi.fn()
   const abandoned = vi.fn()
   const job = localShareJob(
     { ...request, reviewId: 'review', ...(publication && { publication }) },
@@ -264,6 +265,7 @@ function startSharing(publication?: LocalPublication) {
       if (job.state().phase === 'ask') ready.resolve()
     },
     sessionCurrent,
+    versionGone,
     abandoned
   )
   const running = job.run(
@@ -285,6 +287,7 @@ function startSharing(publication?: LocalPublication) {
     job,
     current,
     sessionCurrent,
+    versionGone,
     abandoned,
     running,
     waits,
@@ -395,18 +398,22 @@ const release = {
 }
 const refused = (error: string, status: number) => Response.json({ error }, { status })
 
-function stubPublication(replies: (Response | Error)[]) {
+function stubPublication(replies: (Response | Error)[], labels = [{ releaseId: 'release' }]) {
   const calls = vi.fn(async (_url: string, _init: RequestInit) => {
     const reply = replies.shift()!
     if (reply instanceof Error) throw reply
     return reply
   })
-  vi.stubGlobal('fetch', calls)
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) =>
+    url.endsWith('/builder/v1/release-labels?id=release')
+      ? Response.json({ labels })
+      : calls(url, init)
+  )
   return () => calls.mock.calls.map(([url, init]) => `${init.method} ${new URL(url).pathname}`)
 }
 
-async function publishing(replies: (Response | Error)[]) {
-  const requests = stubPublication(replies)
+async function publishing(replies: (Response | Error)[], labels?: { releaseId: string }[]) {
+  const requests = stubPublication(replies, labels)
   const sharing = startSharing({ kind: 'run', windows: false, cloud })
   await sharing.ready
   sharing.job.approve([])
@@ -481,6 +488,48 @@ it('does not ask for room when it cannot tell what the refusal is about', async 
   await running
   expect(job.state().phase).toBe('failed')
   expect(job.state().limit).toBeUndefined()
+})
+
+it('ends a share, instead of failing it, when its version is deleted', async () => {
+  const { job, versionGone, abandoned, running } = await publishing(
+    [Response.json({ releaseId: 'release' }), Response.json({ ...release, deployable: false })],
+    []
+  )
+  await running
+  expect(versionGone).toHaveBeenCalledOnce()
+  expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', false)
+  expect(job.state().phase).toBe('after')
+})
+
+it('ends a share whose version is deleted while it waits for a deployment', async () => {
+  const labels = [{ releaseId: 'release' }]
+  const { job, versionGone, running } = await publishing(
+    [
+      Response.json({ releaseId: 'release' }),
+      Response.json(release),
+      refused('CONCURRENCY_LIMIT', 429),
+      Response.json({ maxActiveDeployments: 2, used: { activeDeployments: 2 } }),
+      refused('NOT_FOUND', 404)
+    ],
+    labels
+  )
+  await vi.waitFor(() => expect(job.state().limit).toBe('deployments'))
+  labels.pop()
+  job.resume()
+  await running
+  expect(versionGone).toHaveBeenCalledOnce()
+  expect(job.state().phase).toBe('after')
+})
+
+it('fails a share that cannot be deployed while its version is still there', async () => {
+  const { job, versionGone, running } = await publishing([
+    Response.json({ releaseId: 'release' }),
+    Response.json(release),
+    refused('NOT_FOUND', 404)
+  ])
+  await running
+  expect(versionGone).not.toHaveBeenCalled()
+  expect(job.state()).toMatchObject({ phase: 'failed', releaseId: 'release' })
 })
 
 it('hands over the build of a share canceled while it waits for a version', async () => {
