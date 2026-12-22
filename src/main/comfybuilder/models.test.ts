@@ -183,6 +183,11 @@ describe('stageModels', () => {
     ['type Windows reads as the parent folder', { type: '.. /.venv' }],
     ['missing type', { type: undefined }],
     ['missing filename', { filename: undefined }],
+    ['type that is not text', { type: 0 as unknown as string }],
+    ['type longer than the builder allows', { type: 'a/'.repeat(127) + 'ab' }],
+    ['type ending in a dot', { type: 'loras/flux.' }],
+    ['type ending in a space', { type: 'loras/flux ' }],
+    ['type with a colon', { type: 'loras/a:b' }],
     ['type of only dots', { type: 'loras/...' }],
     ['absolute type', { type: '/loras' }],
     ['type with an empty folder', { type: 'loras//flux' }],
@@ -215,14 +220,15 @@ describe('stageModels', () => {
 
   it('downloads models in subfolders into those subfolders, and the models after them', async () => {
     const install = freshInstall()
-    const jobs = fakeJobs()
+    const missingFolders: string[] = []
+    const jobs = fakeJobs((_opts, dest) => {
+      if (!fs.existsSync(path.dirname(dest))) missingFolders.push(dest)
+      return { status: 'completed', savePath: dest }
+    })
     const types = ['loras/flux', 'loras/my best loras/SDXL 1.0', 'checkpoints']
     await stageModels({ models: types.map((type) => model({ type })), installPath: install, jobs })
     expect(jobs.start.mock.calls.map(([opts]) => opts.directory)).toEqual(types)
-    for (const type of types) {
-      const dest = path.join(installModelsRoot(install), ...type.split('/'), 'm.safetensors')
-      expect(fs.existsSync(dest)).toBe(true)
-    }
+    expect(missingFolders).toEqual([])
   })
 
   it.each([
@@ -241,6 +247,25 @@ describe('stageModels', () => {
     ).rejects.toMatchObject({ kind: 'invalid-model' })
     expect(jobs.start).not.toHaveBeenCalled()
     expect(fs.readdirSync(outside)).toEqual([])
+  })
+
+  it('refuses a model folder that symlinks to another folder in the install', async () => {
+    const install = freshInstall()
+    const modelsRoot = installModelsRoot(install)
+    const customNodes = path.join(install, 'ComfyUI', 'custom_nodes')
+    fs.mkdirSync(modelsRoot, { recursive: true })
+    fs.mkdirSync(customNodes)
+    fs.symlinkSync(
+      customNodes,
+      path.join(modelsRoot, 'loras'),
+      process.platform === 'win32' ? 'junction' : 'dir'
+    )
+    const jobs = fakeJobs()
+    await expect(
+      stageModels({ models: [model({ type: 'loras/flux' })], installPath: install, jobs })
+    ).rejects.toMatchObject({ kind: 'invalid-model' })
+    expect(jobs.start).not.toHaveBeenCalled()
+    expect(fs.readdirSync(customNodes)).toEqual([])
   })
 
   it('refuses to write through a model dir that symlinks outside the install', async () => {

@@ -36,10 +36,19 @@ const MODEL_DOWNLOAD_RETRIES = 2
 const PROGRESS_REPORT_MS = 500
 
 function isSafeSegment(seg: string): boolean {
-  if (!seg || /^[. ]+$/.test(seg)) return false
+  if (!seg || seg === '.' || seg === '..') return false
   if (seg.includes('/') || seg.includes('\\') || seg.includes('\0')) return false
   if (path.isAbsolute(seg) || /^[a-zA-Z]:/.test(seg)) return false
   return true
+}
+
+const MAX_MODEL_TYPE_LENGTH = 255
+
+function modelFolders(type: unknown): string[] | null {
+  if (typeof type !== 'string' || type.length > MAX_MODEL_TYPE_LENGTH) return null
+  const folders = type.split('/')
+  const valid = folders.every((name) => /^[a-zA-Z0-9]([a-zA-Z0-9_. -]*[a-zA-Z0-9_-])?$/.test(name))
+  return valid ? folders : null
 }
 
 function isContained(root: string, dir: string): boolean {
@@ -111,8 +120,8 @@ export async function stageModels(opts: StageModelsOptions): Promise<void> {
     const model = models[i]!
     const index = i + 1
 
-    const folders = (model.type ?? '').split('/')
-    if (!folders.every(isSafeSegment) || !isSafeSegment(model.filename)) {
+    const folders = modelFolders(model.type)
+    if (!folders || !isSafeSegment(model.filename)) {
       throw new StageModelsError(
         'invalid-model',
         `Model ${model.type}/${model.filename} has an unsafe path.`
@@ -134,10 +143,10 @@ export async function stageModels(opts: StageModelsOptions): Promise<void> {
     const sha256 = normalizeSha256(rawSha256)
 
     const destDir = path.join(modelsRoot, ...folders)
-    if (!makeContainedDir(installPath, destDir)) {
+    if (!makeContainedDir(installPath, modelsRoot) || !makeContainedDir(modelsRoot, destDir)) {
       throw new StageModelsError(
         'invalid-model',
-        `Model directory ${model.type} escapes the install.`
+        `Model directory ${model.type} escapes the models folder.`
       )
     }
 
