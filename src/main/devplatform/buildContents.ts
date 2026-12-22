@@ -6,7 +6,7 @@ import type { InstallationRecord } from '../installations'
 import type { LaunchCommand } from '../types/sources'
 import { MAX_SCANNED_ENTRIES, MODEL_FILE_EXTENSIONS } from '../lib/installModelList'
 import { scanShareModels } from './shareFiles'
-import { hasTrackedChanges, hasUnpushedCommits } from '../lib/git'
+import { hasTrackedChanges, hasUnpushedCommits, withoutPygit2Breaker } from '../lib/git'
 import { scanCustomNodes, type ScannedNode } from '../lib/nodes'
 import { comfyStartDir, lastArgValue, resolveFolderArg } from '../lib/startupArgFolders'
 import { parseArgs } from '../lib/util'
@@ -59,7 +59,9 @@ export function localModelName(model: { folder: string; name: string }): string 
 
 async function hasLocalChanges({ type, url }: ScannedNode, target: string): Promise<boolean> {
   if (type !== 'git' || !url) return false
-  return !!((await hasTrackedChanges(target)) || (await hasUnpushedCommits(target)))
+  return withoutPygit2Breaker(
+    async () => !!((await hasTrackedChanges(target)) || (await hasUnpushedCommits(target)))
+  )
 }
 
 export async function inspectLocalBuild(
