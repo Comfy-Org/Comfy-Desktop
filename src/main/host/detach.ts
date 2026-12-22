@@ -24,6 +24,7 @@ import {
   CHOOSER_HOST_TITLE_TEXT,
   CHOOSER_HOST_WINDOW_TITLE,
   closeQuitsDesktop,
+  isLastHostWindow,
   closeStopsLocalComfy,
   installCloseNeedsConfirm
 } from './createHostWindow'
@@ -255,10 +256,7 @@ export async function confirmAndCloseHostWindow(parentWindow: BrowserWindow): Pr
     parentWindow.close()
     return
   }
-  const liveWindowCount = Array.from(comfyWindows.values()).filter(
-    (e) => !e.window.isDestroyed()
-  ).length
-  const isLastWindow = liveWindowCount <= 1
+  const isLastWindow = isLastHostWindow()
   const quitsDesktop = closeQuitsDesktop(isLastWindow)
   const stopsLocalComfy = closeStopsLocalComfy(entry, isLastWindow)
   const panel = entry.panelView?.webContents
@@ -279,7 +277,7 @@ export async function confirmAndCloseHostWindow(parentWindow: BrowserWindow): Pr
       stoppedShares.map(({ name }) => name)
     )
     if (choice === 'cancel') return
-    agreeToStopShares(stoppedShares, panel, quitsDesktop)
+    agreeToStopShares(stoppedShares, panel, closeQuitsDesktop(isLastHostWindow()))
     if (isLastWindow && !keepsComfyRunningWhenWindowCloses()) {
       void stopEveryBuildRunningForAppsOnly()
     }

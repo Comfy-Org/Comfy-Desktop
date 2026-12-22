@@ -625,6 +625,20 @@ describe('confirmHostWindowClose', () => {
       expect(sharesStoppedByQuitting().map(({ name }) => name)).toEqual(['Checking models'])
     })
 
+    it('still asks on quit about other shares when a window opened while the question was open', async () => {
+      const only = openDashboard()
+      shareFrom(only.entry)
+      const effects = closeEffects()
+      const ask = effects.fx.confirmCloseInstanceWindow
+      effects.fx.confirmCloseInstanceWindow = async (...question) => {
+        openDashboard()
+        return ask(...question)
+      }
+
+      expect(await closeSharingWindow(only, effects)).toBe(true)
+      expect(sharesStoppedByQuitting().map(({ name }) => name)).toEqual(['Building'])
+    })
+
     it('leaves a share that closing this window did not name for the quit question', async () => {
       const sharing = openDashboard()
       openDashboard()
