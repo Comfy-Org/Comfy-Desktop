@@ -4,11 +4,12 @@ import type { IpcMainInvokeEvent, WebContents } from 'electron'
 import type {
   LocalPublicationOptions,
   LocalShareJob,
+  LocalShareLimit,
   LocalShareRequest,
   LocalShareStartResult
 } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import { isPanelSender } from '../../host/registry'
-import { getBuilderClient, getCloudSession } from '../../devplatform/session'
+import { getBuilderClient, getCloudSession, getDeployClient } from '../../devplatform/session'
 import { localModelName } from '../../devplatform/buildContents'
 import { modelPickerOptions } from '../../devplatform/deployModels'
 import {
@@ -18,6 +19,7 @@ import {
 } from '../../devplatform/sharePublication'
 import { localShareJob } from '../../devplatform/shareJob'
 import type { ShareScan } from '../../devplatform/shareJob'
+import { listOccupants, makeRoom, shareLimits } from '../../devplatform/shareRoom'
 import { cloudAuthEvents } from '../cloudAuthEvents'
 import { captureState } from '../snapshots/store'
 import { buildUploadEnvelope } from './shared'
@@ -32,7 +34,22 @@ type Reviewed = {
 
 type SharingJob = {
   state: LocalShareJob
-  control?: { sender: WebContents; task: ReturnType<typeof localShareJob> }
+  task: ReturnType<typeof localShareJob>
+  control?: { sender: WebContents }
+}
+
+const MAX_REMOVALS = 1000
+const LIMITS: ReadonlySet<unknown> = new Set<LocalShareLimit>(['builds', 'versions', 'deployments'])
+
+function limitOf(value: unknown): LocalShareLimit {
+  if (!LIMITS.has(value)) throw new Error('Unknown sharing limit.')
+  return value as LocalShareLimit
+}
+
+function idOf(value: unknown): string {
+  if (typeof value !== 'string' || !/^[\w-]{1,128}$/.test(value))
+    throw new Error('Unknown sharing item.')
+  return value
 }
 
 function validNames(value: unknown): value is string[] {
@@ -56,6 +73,7 @@ export function registerLocalSharing() {
     const current = session.currentAuthGeneration()
     if (!signedIn || current !== generation || workspaceId !== workspace) {
       for (const panel of panels.values()) panel.close()
+      for (const { state, task } of jobs.values()) if (state.limit) task.cancel()
       jobs.clear()
       generation = current
       workspace = workspaceId
@@ -88,12 +106,20 @@ export function registerLocalSharing() {
         status.workspaceId === workspaceId
       )
     }
+    function assertActive() {
+      if (!active()) throw new Error('The workspace changed.')
+    }
+    async function whileActive<T>(answer: Promise<T>): Promise<T> {
+      const value = await answer
+      assertActive()
+      return value
+    }
     function close() {
       closed = true
       reviewed = undefined
       for (const [id, job] of jobs) {
         if (job.control?.sender !== sender) continue
-        job.control.task.cancel()
+        job.task.cancel()
         jobs.delete(id)
       }
       panels.delete(sender)
@@ -106,8 +132,8 @@ export function registerLocalSharing() {
       return !control || control.sender === sender
     }
     function job(id: unknown) {
-      const found = typeof id === 'string' ? jobs.get(id)?.control : undefined
-      if (found?.sender !== sender) throw new Error('Unknown sharing job.')
+      const found = typeof id === 'string' ? jobs.get(id) : undefined
+      if (found?.control?.sender !== sender) throw new Error('Unknown sharing job.')
       return found.task
     }
     return {
@@ -148,8 +174,29 @@ export function registerLocalSharing() {
         if (entry.control) job(id).cancel()
         else if (entry.state.phase !== 'failed')
           throw new Error('The draft can no longer be canceled.')
+        else entry.task.cancel()
         jobs.delete(id)
         if (!entry.control) notify(entry)
+      },
+      limits: () => whileActive(shareLimits(getBuilderClient(), getDeployClient())),
+      occupants: (limit: unknown) =>
+        whileActive(listOccupants(limitOf(limit), getBuilderClient(), getDeployClient())),
+      remove(limit: unknown, id: unknown, deploymentIds: unknown) {
+        if (!Array.isArray(deploymentIds) || deploymentIds.length > MAX_REMOVALS)
+          throw new Error('Unknown sharing item.')
+        return makeRoom(
+          limitOf(limit),
+          idOf(id),
+          deploymentIds.map(idOf),
+          getBuilderClient(),
+          getDeployClient(),
+          assertActive
+        )
+      },
+      resume(id: unknown) {
+        const entry = typeof id === 'string' ? jobs.get(id) : undefined
+        if (!entry || !visible(entry)) throw new Error('Unknown sharing job.')
+        entry.task.resume()
       },
       start(request: LocalShareRequest): LocalShareStartResult {
         const selection = reviewed
@@ -177,17 +224,18 @@ export function registerLocalSharing() {
           const { state } = entry
           const finished = state.phase === 'done' || state.phase === 'failed'
           if (finished && !visible(entry)) continue
-          if (finished && (jobs.size >= 12 || state.installationId === request.installationId)) {
+          const sameBuild = state.installationId === request.installationId
+          if (finished && (sameBuild || (jobs.size >= 12 && !state.limit))) {
+            entry.task.cancel()
             jobs.delete(key)
             notify(entry)
-          } else if (!finished && state.installationId === request.installationId)
-            throw new Error('Already sharing this build.')
+          } else if (!finished && sameBuild) throw new Error('Already sharing this build.')
         }
         if (jobs.size >= 12) return { error: 'queue-full' }
         reviewed = undefined
         const current = async () => {
           await selection.current()
-          if (!active()) throw new Error('The workspace changed.')
+          assertActive()
         }
         const auth = session.currentAuthGeneration()
         const sessionCurrent = () =>
@@ -209,7 +257,7 @@ export function registerLocalSharing() {
           },
           sessionCurrent
         )
-        jobs.set(task.state().id, { state: task.state(), control: { sender, task } })
+        jobs.set(task.state().id, { state: task.state(), task, control: { sender } })
         void task.run(getBuilderClient(), async () => {
           const snapshot = await captureState(installation.installPath, installation, {
             coreDir: scan.coreDir,
@@ -267,5 +315,15 @@ export function registerLocalSharing() {
   ipcMain.handle('comfybuilder:shareApprove', (event, id: unknown, names: unknown) =>
     panel(event).job(id).approve(names)
   )
+  ipcMain.handle('comfybuilder:shareLimits', (event) => panel(event).limits())
+  ipcMain.handle('comfybuilder:shareOccupants', (event, limit: unknown) =>
+    panel(event).occupants(limit)
+  )
+  ipcMain.handle(
+    'comfybuilder:shareRemove',
+    (event, limit: unknown, id: unknown, deploymentIds: unknown) =>
+      panel(event).remove(limit, id, deploymentIds)
+  )
+  ipcMain.handle('comfybuilder:shareResume', (event, id: unknown) => panel(event).resume(id))
   return panel
 }

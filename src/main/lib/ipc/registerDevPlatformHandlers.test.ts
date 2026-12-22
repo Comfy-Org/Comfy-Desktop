@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   currentSubject: vi.fn(() => 'user-1' as string | null),
   clearVersionCache: vi.fn(),
   getVersionCacheGeneration: vi.fn(() => 3),
+  getDeployClient: vi.fn(),
   getBuilderClient: vi.fn(() => ({
     listBuilds: mocks.listBuilds,
     createBuildDraft: mocks.createBuildDraft,
@@ -118,6 +119,7 @@ vi.mock('../../devplatform/session', () => ({
     switchWorkspace: mocks.switchWorkspace
   }),
   getBuilderClient: mocks.getBuilderClient,
+  getDeployClient: mocks.getDeployClient,
   setUnauthorizedHandler: mocks.setUnauthorizedHandler
 }))
 
@@ -185,6 +187,7 @@ vi.mock('../../settings', () => ({
 }))
 
 import type { WebContents } from 'electron'
+import { ComfyBuilderApiError } from '../../comfybuilder/client'
 import type { LocalShareStartResult } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import type { InstallModelEntry } from '../installModelList'
 import { localModelName } from '../../devplatform/buildContents'
@@ -1018,6 +1021,45 @@ describe('registerDevPlatformHandlers', () => {
       await setImmediate()
       const list = handler('comfybuilder:shareList')
       expect(list(panelEvent())).toMatchObject([{ id, phase: 'failed' }])
+    })
+
+    async function refuseSaving() {
+      const { saving, ...panel } = await startSaving()
+      saving.reject(new ComfyBuilderApiError('server', 'Refused', 409, 'BUILD_LIMIT'))
+      const waiting = [{ id: panel.id, phase: 'failed', limit: 'builds' }]
+      await vi.waitFor(() => expect(panel.list()).toMatchObject(waiting))
+      return panel
+    }
+
+    it('lets another panel finish a share that waited for room', async () => {
+      const { event, id, list } = await refuseSaving()
+      event.sender.emit('destroyed')
+      handler('comfybuilder:shareResume')(panelEvent(2), id)
+      expect(list()).toMatchObject([{ id, phase: 'after' }])
+      await vi.waitFor(() => expect(list()).toMatchObject([{ id, phase: 'failed' }]))
+    })
+
+    it('drops a share that is waiting for room when it is canceled', async () => {
+      const { event, id, cancel, list } = await refuseSaving()
+      cancel(id)
+      expect(list()).toEqual([])
+      expect(() => handler('comfybuilder:shareResume')(event, id)).toThrow('Unknown sharing job.')
+    })
+
+    it('makes room through the panel and refuses unknown limits and ids', async () => {
+      const deleteVersion = vi.fn(async () => {})
+      mocks.getBuilderClient.mockReturnValueOnce({ deleteVersion } as never)
+      const event = panelEvent()
+      const remove = handler('comfybuilder:shareRemove')
+      await remove(event, 'versions', 'version-1', [])
+      expect(deleteVersion).toHaveBeenCalledExactlyOnceWith('version-1')
+      expect(() => remove(event, 'models', 'version-1', [])).toThrow('Unknown sharing limit.')
+      expect(() => remove(event, 'versions', '../builds', [])).toThrow('Unknown sharing item.')
+      expect(() => remove(event, 'versions', 'version-1', 'all')).toThrow('Unknown sharing item.')
+      expect(() => remove({ ...event, senderFrame: {} }, 'versions', 'version-1', [])).toThrow(
+        'Invalid sharing request.'
+      )
+      expect(deleteVersion).toHaveBeenCalledOnce()
     })
 
     it.each(['cancel', 'retry'])(

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -84,16 +84,37 @@ function formatSeedTimestamp(date: Date): string {
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}_${pad(date.getMilliseconds(), 3)}`
 }
 
+export function installedDesktopExecutable(): string | undefined {
+  return process.env['DESKTOP_EXECUTABLE'] || undefined
+}
+
+const SEEDS_ONLY_SOURCE_BUILDS_READ = [
+  'installations',
+  'opsFlags',
+  'posthogPort',
+  'requires',
+  'rendererUrl'
+] as const satisfies readonly (keyof SeedOptions)[]
+
+export function assertInstalledAppSupports(options: SeedOptions = {}): void {
+  const unsupported = SEEDS_ONLY_SOURCE_BUILDS_READ.filter((name) => options[name] !== undefined)
+  if (unsupported.length > 0) {
+    throw new Error(`An installed Desktop ignores these launch options: ${unsupported.join(', ')}`)
+  }
+}
+
 export function buildTestLaunch(
   homeDir: string,
   args: string[],
   projectName: string,
-  options: Pick<SeedOptions, 'settings' | 'opsFlags' | 'posthogPort' | 'extraEnv'> = {}
+  options: Pick<SeedOptions, 'settings' | 'opsFlags' | 'posthogPort' | 'extraEnv'> = {},
+  installed = false
 ) {
-  const blockExternalTelemetry = projectName !== 'real-comfy' || options.posthogPort !== undefined
+  const blockExternalTelemetry =
+    installed || projectName !== 'real-comfy' || options.posthogPort !== undefined
   const launch = isolatedElectronLaunch(
     homeDir,
-    blockExternalTelemetry
+    blockExternalTelemetry && !installed
       ? ['-r', path.resolve('e2e/support/blockExternalTelemetry.cjs'), ...args]
       : args
   )
@@ -175,6 +196,8 @@ async function showWindowAndLogAppEvents(application: ElectronApplication): Prom
 }
 
 export async function launchLauncherApp(options?: SeedOptions): Promise<LauncherAppHandle> {
+  const executablePath = installedDesktopExecutable()
+  if (executablePath) assertInstalledAppSupports(options)
   const reuseDir = options?.profileDir ?? process.env['REAL_COMFY_REUSE_DIR']
   const homeDir = reuseDir
     ? path.resolve(reuseDir)
@@ -224,7 +247,6 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
 
   if (options?.installations) {
-    const { writeFile: writeFileFs } = await import('node:fs/promises')
     for (let i = 0; i < options.installations.length; i++) {
       const snaps = options.installations[i]!.snapshots
       if (!snaps || snaps.length === 0) continue
@@ -248,12 +270,12 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
           ...(s.skipPipSync ? { skipPipSync: true } : {})
         }
         const filename = `${formatSeedTimestamp(new Date(createdAt))}-${s.trigger}-${(j + 1).toString(16).padStart(6, '0')}.json`
-        await writeFileFs(path.join(snapshotsDir, filename), JSON.stringify(full, null, 2))
+        await writeFile(path.join(snapshotsDir, filename), JSON.stringify(full, null, 2))
       }
     }
   }
 
-  const args = ['.']
+  const args = executablePath ? [] : ['.']
   for (const required of options?.requires ?? []) args.unshift('-r', required)
   const projectName = test.info().project.name
   if (isBackgroundRun() && !FOREGROUND_PROJECTS.includes(projectName)) {
@@ -270,7 +292,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   }
   if (options?.extraArgs) args.push(...options.extraArgs)
   if (process.platform === 'linux') {
-    args.push('--no-sandbox')
+    if (!executablePath) args.push('--no-sandbox')
     const ozone = process.env['E2E_OZONE_PLATFORM']
     if (ozone) args.push(`--ozone-platform=${ozone}`)
   }
@@ -287,11 +309,17 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
     } catch {}
     delete persistedSettings['telemetryEnabled']
   }
-  const { env, args: launchArgs } = buildTestLaunch(homeDir, args, projectName, {
-    ...options,
-    settings: { ...persistedSettings, ...options?.settings }
-  })
+  const { env, args: launchArgs } = buildTestLaunch(
+    homeDir,
+    args,
+    projectName,
+    { ...options, settings: { ...persistedSettings, ...options?.settings } },
+    executablePath !== undefined
+  )
   if (options?.usePersistedSettings) delete env['E2E_SETTINGS_SEED']
+  if (executablePath && env['E2E_SETTINGS_SEED']) {
+    await writeFile(path.join(appDataDir, 'settings.json'), env['E2E_SETTINGS_SEED'])
+  }
   if (seedRecords.length > 0) {
     env['E2E_INSTALLATIONS_SEED'] = JSON.stringify(seedRecords)
   }
@@ -302,6 +330,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   const application = await electron.launch({
     args: launchArgs,
     env,
+    ...(executablePath ? { executablePath, chromiumSandbox: true } : {}),
     ...(recordVideo ? { recordVideo } : {})
   })
   const rendererGuard = guardRendererErrors(application.context(), {

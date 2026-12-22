@@ -392,6 +392,13 @@ export function buildElectronApi(): ElectronApi {
               approve: (id, names) => ipcRenderer.invoke('comfybuilder:shareApprove', id, names),
               skipSearch: (id) => ipcRenderer.invoke('comfybuilder:shareSkipSearch', id),
               cancel: (id) => ipcRenderer.invoke('comfybuilder:shareCancel', id),
+              room: {
+                limits: () => ipcRenderer.invoke('comfybuilder:shareLimits'),
+                list: (limit) => ipcRenderer.invoke('comfybuilder:shareOccupants', limit),
+                remove: (limit, id, deploymentIds) =>
+                  ipcRenderer.invoke('comfybuilder:shareRemove', limit, id, deploymentIds),
+                resume: (jobId) => ipcRenderer.invoke('comfybuilder:shareResume', jobId)
+              },
               onChange: (callback) => {
                 const handler = () => callback()
                 ipcRenderer.on('comfybuilder:shareChanged', handler)

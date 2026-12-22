@@ -1,8 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import {
+  deployVersion,
   publicationApi,
   publicationOptions,
-  publishLocalBuild,
+  publishVersion,
   validPublication
 } from './sharePublication'
 import type { LocalPublication } from '@comfyorg/desktop-host-contract/src/types/localSharing'
@@ -38,16 +39,15 @@ function start(replies: unknown[], selection = plan, token = vi.fn(async () => '
   const calls = vi.fn(async (_url: string, _init: RequestInit) => Response.json(replies.shift()))
   vi.stubGlobal('fetch', calls)
   const signal = new AbortController().signal
-  const progress = vi.fn()
-  const done = publishLocalBuild(
-    publicationApi(token, signal),
-    selection,
-    'build',
-    'job',
-    signal,
-    progress
-  )
-  return { calls, progress, done }
+  const published = vi.fn()
+  const created = vi.fn()
+  const api = publicationApi(token, signal)
+  async function publish() {
+    const releaseId = await publishVersion(api, selection, 'build', signal, published)
+    if (selection.cloud)
+      await deployVersion(api, selection.cloud, releaseId, 'job', signal, created)
+  }
+  return { calls, published, created, done: publish() }
 }
 
 it('offers priced cards for the workspace and rejects unavailable locations and invalid worker limits', () => {
@@ -81,7 +81,7 @@ it('offers a GPU only in the regions where the catalog has capacity for it', () 
 })
 
 it('starts a deployment for the ready Linux release and returns its id', async () => {
-  const { calls, progress, done } = start([
+  const { calls, published, created, done } = start([
     { releaseId: 'release' },
     release,
     { id: 'instance' },
@@ -104,7 +104,8 @@ it('starts a deployment for the ready Linux release and returns its id', async (
     computeConfig: plan.cloud,
     editor: true
   })
-  expect(progress).toHaveBeenLastCalledWith('deployment', 'instance')
+  expect(published).toHaveBeenCalledExactlyOnceWith('release')
+  expect(created).toHaveBeenCalledExactlyOnceWith('instance')
 })
 
 it('publishes Windows on its own without provisioning compute', async () => {
@@ -142,4 +143,18 @@ it('rechecks the session between a ready release and a deployment', async () => 
   const { calls, done } = start([{ releaseId: 'release' }, release], plan, token)
   await expect(done).rejects.toThrow('Switched workspace')
   expect(calls).toHaveBeenCalledTimes(2)
+})
+
+it('keeps the reason a version was refused', async () => {
+  const refusal = { error: 'RELEASE_LIMIT', message: 'You are at the limit.' }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json(refusal, { status: 409 }))
+  )
+  const { signal } = new AbortController()
+  const api = publicationApi(async () => 'signed-in', signal)
+  await expect(publishVersion(api, plan, 'build', signal, vi.fn())).rejects.toMatchObject({
+    status: 409,
+    code: 'RELEASE_LIMIT'
+  })
 })

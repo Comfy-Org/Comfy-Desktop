@@ -4,7 +4,8 @@ import type {
   LocalPublicationOptions
 } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import { STAGING_PLATFORM_API_ORIGIN } from '../cloud/previewOrigin'
-import type { DeploymentDetail } from '../comfydeploy/client'
+import { ComfyBuilderApiError, errorDetail } from '../comfybuilder/client'
+import type { DeployLimits, DeploymentDetail } from '../comfydeploy/client'
 
 type Token = (signal: AbortSignal) => Promise<string>
 type Gpu = LocalPublicationOptions['gpus'][number]
@@ -47,7 +48,15 @@ export function publicationApi(token: Token, signal: AbortSignal) {
       return request<T>(route, undefined, undefined, retry + 1)
     }
     if (!response) throw new Error('Staging unavailable.')
-    if (!response.ok) throw new Error('Staging request failed (' + response.status + ').')
+    if (!response.ok) {
+      const { reason, code } = await errorDetail(response)
+      throw new ComfyBuilderApiError(
+        'server',
+        'Staging request failed (' + response.status + ')' + reason,
+        response.status,
+        code
+      )
+    }
     return (await response.json()) as T
   }
   return {
@@ -67,6 +76,7 @@ export function publicationApi(token: Token, signal: AbortSignal) {
         { releaseId, computeConfig, editor: true },
         key
       ),
+    deployLimits: () => request<DeployLimits>('/deploy/v1/limits'),
     deployment: (id: string) =>
       request<DeploymentDetail>('/deploy/v1/deployments/' + encodeURIComponent(id))
   }
@@ -141,19 +151,18 @@ function checkId(id: string) {
   if (typeof id !== 'string' || !/^[\w-]+$/.test(id)) throw new Error('Missing result ID.')
 }
 
-export async function publishLocalBuild(
+export async function publishVersion(
   api: Api,
   plan: LocalPublication,
   buildId: string,
-  jobId: string,
   signal: AbortSignal,
-  progress: (key: 'release' | 'deploying' | 'deployment', id: string) => void
-) {
+  published: (releaseId: string) => void
+): Promise<string> {
   checkId(buildId)
   const targets = [...(plan.windows ? ['windows'] : []), ...(plan.cloud ? ['linux'] : [])]
   const { releaseId } = await api.publish(buildId, targets)
   checkId(releaseId)
-  progress('release', releaseId)
+  published(releaseId)
   await waitForReady(async () => {
     const release = await api.release(releaseId)
     if (
@@ -172,16 +181,25 @@ export async function publishLocalBuild(
       throw new Error('Incomplete build.')
     return true
   }, signal)
-  if (!plan.cloud) return
-  progress('deploying', releaseId)
-  const { gpuClass, region, min, max, keepWarmSeconds, startupArgs } = plan.cloud
+  return releaseId
+}
+
+export async function deployVersion(
+  api: Api,
+  cloud: NonNullable<LocalPublication['cloud']>,
+  releaseId: string,
+  jobId: string,
+  signal: AbortSignal,
+  created: (deploymentId: string) => void
+) {
+  const { gpuClass, region, min, max, keepWarmSeconds, startupArgs } = cloud
   const { id } = await api.deploy(
     releaseId,
     { gpuClass, region, min, max, keepWarmSeconds, startupArgs },
     jobId
   )
   checkId(id)
-  progress('deployment', id)
+  created(id)
   await waitForReady(async () => {
     const result = await api.deployment(id)
     if (
