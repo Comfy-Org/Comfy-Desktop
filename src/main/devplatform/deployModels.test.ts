@@ -58,7 +58,10 @@ describe('local model deployment', () => {
   })
 
   it.each([
-    'folder name/file.safetensors',
+    ' leading/file.safetensors',
+    'trailing /file.safetensors',
+    'con .old/file.safetensors',
+    'a\u00a0b/file.safetensors',
     '.hidden',
     '-option',
     ' leading',
@@ -70,6 +73,22 @@ describe('local model deployment', () => {
     '模'.repeat(67)
   ])('keeps %s out of the model picker selection', (name) => {
     expect(modelPickerOptions([{ ...inventory[0]!, name }])[0]?.unsupported).toBe(true)
+  })
+
+  it('takes spaces in a subfolder and refuses them in the top folder', () => {
+    const file = { ...inventory[0]!, name: 'my best loras/SDXL 1.0/file.safetensors' }
+    const options = modelPickerOptions([file, { ...file, folder: 'my loras' }])
+    expect(options.map(({ unsupported }) => unsupported)).toEqual([false, true])
+  })
+
+  it('saves a model under its folder with spaces unchanged', async () => {
+    const { jobs, controller } = setup()
+    const file = { ...inventory[0]!, name: 'my best loras/file.safetensors' }
+    jobs.findUploaded.mockResolvedValue([{ id: '0', blobId: 'saved' }])
+    const result = await deployModels([file], { ids: ['0'] }, jobs, controller.signal)
+    expect(result?.resolvedModels).toEqual([
+      { type: `${file.folder}/my best loras`, filename: 'file.safetensors', blobId: 'saved' }
+    ])
   })
 
   it('rejects excess choices and duplicate destinations before sending a filename', async () => {
