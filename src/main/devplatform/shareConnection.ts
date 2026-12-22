@@ -61,7 +61,7 @@ export function shareConnection(
   async function pause(ms: number) {
     await delay(ms, undefined, { signal })
     const now = Date.now()
-    left -= Math.min(now - roundStart, LONGEST_AWAKE_ROUND_MS)
+    left -= Math.min(Math.max(now - roundStart, 0), LONGEST_AWAKE_ROUND_MS)
     roundStart = now
     if (left > 0) return
     waiting(false)

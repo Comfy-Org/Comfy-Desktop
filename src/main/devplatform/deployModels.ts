@@ -403,7 +403,7 @@ export async function deployModels(
   )
   signal.throwIfAborted()
   const uploaded: Uploaded[] = hashMisses.length
-    ? ((await jobs.findUploaded?.(hashMisses.map(lookupFile))) ?? [])
+    ? [...((await jobs.findUploaded?.(hashMisses.map(lookupFile))) ?? [])]
     : []
   signal.throwIfAborted()
   const held = new Set(

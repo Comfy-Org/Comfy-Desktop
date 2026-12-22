@@ -55,6 +55,10 @@ function blobRoute<T extends 'parts' | 'complete'>(blobId: string, action: T) {
   return `/v1/blobs/${encodeURIComponent(blobId)}/${action}` as const
 }
 
+function uploadKey(filename: string, sha256: string): string {
+  return sha256 + '/' + filename
+}
+
 function refusedWith(error: unknown, code: string): boolean {
   return error instanceof ComfyBuilderApiError && error.code === code
 }
@@ -118,9 +122,10 @@ export function localModelLookups(
     maxModels: options.maxModels,
     searchAvailable: () => available,
     async createBlob({ filename, sizeBytes, sha256 }) {
-      const started = unfinished.get(sha256)
+      const key = uploadKey(filename, sha256)
+      const started = unfinished.get(key)
       if (started) {
-        unfinished.delete(sha256)
+        unfinished.delete(key)
         return { ...started, deduplicated: false }
       }
       return requestUpload(filename, sizeBytes, sha256)
@@ -137,7 +142,8 @@ export function localModelLookups(
           if (blob.sha256 !== sha256 || blob.sizeBytes !== size) continue
           try {
             const parts = await openPieces(blob.blobId)
-            if (blob.filename === name) unfinished.set(sha256, { blobId: blob.blobId, parts })
+            if (blob.filename === name)
+              unfinished.set(uploadKey(name, sha256), { blobId: blob.blobId, parts })
           } catch (error) {
             if (!refusedWith(error, 'UPLOAD_COMPLETE')) {
               if (!uploadUnusable(error)) throw error

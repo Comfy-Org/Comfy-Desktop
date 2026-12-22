@@ -57,6 +57,18 @@ it('does not count a night asleep against the hour', async () => {
   await expect(setup().untilAnswered(backAfter(9 * 60 + 5))).resolves.toBe('answer')
 })
 
+it('gives up on time when the computer clock is set back', async () => {
+  const { untilAnswered } = setup()
+  let tries = 0
+  const attempt = async () => {
+    tries += 1
+    if (tries === 10) asleepFor = -24 * 60 * MINUTE
+    if (tries > 1000) return 'never gave up'
+    throw offline
+  }
+  await expect(untilAnswered(attempt)).rejects.toThrow('The share took too long.')
+})
+
 it('waits when the sign-in cannot be renewed offline, but not when the server refuses it', async () => {
   const { untilAnswered } = setup()
   const attempt = vi
