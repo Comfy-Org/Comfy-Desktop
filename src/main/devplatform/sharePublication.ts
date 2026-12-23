@@ -306,10 +306,8 @@ async function readVersion(api: Api, buildId: string, releaseId: string) {
 function targetState(release: Release, os: 'linux' | 'windows') {
   const target = release.artifacts?.find((a) => a.os === os && a.gpu === 'nvidia')
   if (os === 'windows') {
-    if (target?.status === 'ready') {
-      if (isTerminalRelease(release.status)) return 'ready'
-      return release.status === 'failed' ? 'failed' : 'building'
-    }
+    if (release.status === 'failed') return 'failed'
+    if (target?.status === 'ready') return isTerminalRelease(release.status) ? 'ready' : 'building'
     if (target?.status === 'queued' || target?.status === 'building') return 'building'
   } else if (target?.status === 'ready' && release.deployable === true) return 'ready'
   if (

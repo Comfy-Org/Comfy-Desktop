@@ -980,13 +980,65 @@ it('keeps Windows failed when Builder refuses the retry with a different conflic
   expect(job.state().destinations).toEqual({ windows: 'failed', cloud: 'ready' })
 })
 
-it('remembers the draft for name reuse when both targets fail', async () => {
-  const { job, ready, running, abandoned } = combinedShare(['failed'], 'failed')
+it('keeps the draft and retries only Windows when both builds fail', async () => {
+  const { job, ready, running, abandoned, keys } = combinedShare(['failed'], 'failed')
   await ready
   job.approve([])
   await running
   expect(job.state().destinations).toEqual({ windows: 'failed', cloud: 'failed' })
   expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', false)
+  await job.retryWindows()
+  expect(job.state()).toMatchObject({
+    phase: 'failed',
+    failure: { kind: 'build' },
+    destinations: { windows: 'ready', cloud: 'failed' }
+  })
+  expect(keys).toEqual([])
+})
+
+it('retries Windows on the same version and keeps the Cloud deployment failure', async () => {
+  const { job, ready, running, keys, requests } = combinedShare(['failed'], 'ready', true)
+  await ready
+  job.approve([])
+  await running
+  expect(job.state()).toMatchObject({
+    phase: 'failed',
+    failure: { kind: 'deployment' },
+    destinations: { windows: 'failed', cloud: 'failed' }
+  })
+  await job.retryWindows()
+  expect(job.state()).toMatchObject({
+    phase: 'failed',
+    failure: { kind: 'deployment' },
+    releaseId: 'release',
+    deploymentId: 'instance',
+    destinations: { windows: 'ready', cloud: 'failed' }
+  })
+  expect(requests).toContain('/builder/v1/releases/release/artifacts')
+  expect(requests.filter((path) => path.endsWith('/releases'))).toHaveLength(1)
+  expect(keys).toEqual([job.state().id])
+  expect(() => job.retryWindows()).toThrow('Windows cannot be retried.')
+})
+
+it('stops polling a failed version even if Windows still says queued', async () => {
+  const { job, ready, running } = combinedShare(['failed'])
+  await ready
+  job.approve([])
+  await running
+  const requests = stubPublication([
+    Response.json({ artifactId: 'artifact' }),
+    Response.json({
+      ...release,
+      status: 'failed',
+      artifacts: [...release.artifacts, { os: 'windows', gpu: 'nvidia', status: 'queued' }]
+    })
+  ])
+  await expect(job.retryWindows()).rejects.toThrow('The build failed.')
+  expect(requests()).toEqual([
+    'POST /builder/v1/releases/release/artifacts',
+    'GET /builder/v1/releases/release'
+  ])
+  expect(job.state().destinations).toEqual({ windows: 'failed', cloud: 'ready' })
 })
 
 it('keeps the draft if cancellation races with the release reply', async () => {

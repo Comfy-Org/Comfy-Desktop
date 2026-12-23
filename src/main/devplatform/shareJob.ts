@@ -199,8 +199,11 @@ export function localShareJob(
       const [deployment, windows] = await Promise.allSettled([finishCloud(cloud), finishWindows()])
       if (windows.status === 'rejected' && windows.reason instanceof VersionGoneError)
         throw windows.reason
-      if (deployment.status === 'rejected') throw deployment.reason
       if (windows.status === 'rejected') {
+        const afterRetry: Partial<LocalShareJob> =
+          deployment.status === 'rejected'
+            ? { phase: 'failed', failure: shareFailure(deployment.reason, state, savedModels) }
+            : { phase: 'done' }
         retryWindows = async () => {
           assertSession()
           const retry = connect()
@@ -210,7 +213,7 @@ export function localShareJob(
             await retry.api.retryWindows(releaseId)
             await waitForWindows(retry.api, buildId, releaseId, retry.pause)
             destination({ windows: 'ready' })
-            update({ phase: 'done' })
+            update(afterRetry)
           } catch (error) {
             if (signal.aborted) return
             if (error instanceof VersionGoneError) return versionGone()
@@ -219,8 +222,9 @@ export function localShareJob(
             throw error
           }
         }
-        throw windows.reason
       }
+      if (deployment.status === 'rejected') throw deployment.reason
+      if (windows.status === 'rejected') throw windows.reason
       return
     }
     const releaseId = await untilRoom('versions', () => {
