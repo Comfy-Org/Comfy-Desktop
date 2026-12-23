@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockState = vi.hoisted(() => ({
   cookies: [] as { name: string; value: string; expirationDate?: number }[],
-  signedIn: false
+  signedIn: false,
+  probedHardware: null as Record<string, unknown> | null | undefined
 }))
 
 vi.mock('../lib/huggingFaceSession', () => ({
@@ -18,7 +19,7 @@ vi.mock('../cloud/tokenStore', () => ({
 }))
 
 vi.mock('../lib/agentClientContext', () => ({
-  hardwareWithin: vi.fn(async () => null)
+  hardwareWithin: vi.fn(async () => mockState.probedHardware)
 }))
 
 import {
@@ -31,12 +32,14 @@ import {
   effectiveMemoryBudgets,
   evaluateHardwareFit,
   isCloudSignedIn,
-  isHuggingFaceAuthenticated
+  isHuggingFaceAuthenticated,
+  readSearchHostEnvironment
 } from './hostEnvironment'
 
 beforeEach(() => {
   mockState.cookies = []
   mockState.signedIn = false
+  mockState.probedHardware = null
 })
 
 describe('hostEnvironment hardware & auth context', () => {
@@ -370,5 +373,60 @@ describe('hostEnvironment hardware & auth context', () => {
     expect(bucketRamGb(discrete(8, 48))).toBe('32')
     expect(bucketRamGb(discrete(8, 64))).toBe('64+')
     expect(bucketRamGb(mps(24))).toBe('32')
+  })
+
+  it('preserves unknown VRAM when hardware probe times out instead of marking GPU workflows below_min_vram or slow', async () => {
+    const timedOutWin = buildHardwareProfile(undefined, {
+      platform: 'win32',
+      arch: 'x64',
+      systemRamGb: 32
+    })
+    expect(timedOutWin).toEqual({
+      backend: null,
+      vram_gb: null,
+      ram_gb: 32,
+      unified_ram_gb: null,
+      unified_memory: false
+    })
+    expect(effectiveMemoryBudgets(timedOutWin)).toEqual({
+      effectiveVramGb: null,
+      effectiveRamGb: 32
+    })
+    expect(bucketVramGb(timedOutWin)).toBe('unknown')
+
+    const gpuWorkflow = { residentGb: 12, vramBound: true, provenance: 'measured' as const }
+    const badge = evaluateHardwareFit(gpuWorkflow, timedOutWin)
+    expect(badge).toBe('ok')
+    expect(
+      computeSpeedTier({
+        spec: gpuWorkflow,
+        hardware: timedOutWin,
+        badge,
+        openSource: true,
+        outputModality: 'image',
+        itemId: 'image_flux_dev',
+        title: 'Flux Dev'
+      })
+    ).not.toBe('slow')
+
+    const cpuOnly = buildHardwareProfile(
+      { gpu_vendor: null, gpus: [{ model: 'VMware SVGA 3D' }] },
+      { platform: 'win32', arch: 'x64', systemRamGb: 32 }
+    )
+    expect(cpuOnly.backend).toBe('cpu')
+    expect(effectiveMemoryBudgets(cpuOnly)).toEqual({
+      effectiveVramGb: 0,
+      effectiveRamGb: 32
+    })
+    expect(bucketVramGb(cpuOnly)).toBe('0')
+    expect(evaluateHardwareFit(gpuWorkflow, cpuOnly)).toBe('below_min_vram')
+
+    mockState.probedHardware = undefined
+    const hostEnv = await readSearchHostEnvironment()
+    if (!(process.platform === 'darwin' && process.arch === 'arm64')) {
+      expect(hostEnv.hardware.backend).toBeNull()
+      expect(hostEnv.hardware.vram_gb).toBeNull()
+      expect(evaluateHardwareFit(gpuWorkflow, hostEnv.hardware)).toBe('ok')
+    }
   })
 })

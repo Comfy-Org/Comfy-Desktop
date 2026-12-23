@@ -558,4 +558,132 @@ describe('streamTransferToTemp via Electron net.request', () => {
       await proc.stopAll()
     }
   })
+
+  it('boots cold search immediately on an existing usable runtime without blocking on hanging ensureVenv provisioning', async () => {
+    const { createSearchProcess } = await import('./searchProcess')
+    const fakePyz = path.join(tempRoot, 'nonblocking-sidecar.pyz')
+    await fs.promises.writeFile(fakePyz, 'sidecar')
+
+    const storeRoot = path.join(tempRoot, 'nonblocking-store')
+    const bundleDir = path.join(storeRoot, 'bundles', 'v1-snap-cached-12345678')
+    await fs.promises.mkdir(bundleDir, { recursive: true })
+    const bankBytes = Buffer.from('cached-search-bank')
+    const bankSha = crypto.createHash('sha256').update(bankBytes).digest('hex')
+    await fs.promises.writeFile(path.join(bundleDir, 'search_bank.npz'), bankBytes)
+    await fs.promises.writeFile(
+      path.join(bundleDir, 'manifest.json'),
+      JSON.stringify({
+        snapshot_id: 'snap-cached',
+        model_version: 'v1',
+        files: [{ path: 'search_bank.npz', sha256: bankSha, bytes: bankBytes.byteLength }]
+      })
+    )
+
+    let resolveHangingVenv = (_value: string | null): void => {}
+    const ensureVenv = vi.fn(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolveHangingVenv = resolve
+        })
+    )
+    const startedWith: string[] = []
+    const proc = createSearchProcess({
+      isLocalInstallation: () => false,
+      terminalEnvOf: () => null,
+      broadcast: () => {},
+      isFlagEnabled: async () => true,
+      resolvePyz: () => fakePyz,
+      extraPythons: () => [{ installationId: 'local-build-1', python: '/existing/build/python' }],
+      ensureVenv,
+      start: async (launch) => {
+        startedWith.push(launch.python)
+        return {
+          ok: true,
+          sidecar: {
+            ready: {
+              port: 43210,
+              token: 'tok',
+              partner: true,
+              catalogSnapshotId: 'snap-cached',
+              bundleVersion: 'v1-snap-cached-12345678'
+            },
+            exited: new Promise<void>(() => {}),
+            stop: async () => {}
+          }
+        }
+      },
+      post: async () => ({ answer: 'templates', results: [] }),
+      storeRoot,
+      cacheRoot: path.join(tempRoot, 'nonblocking-cache'),
+      venvRoot: path.join(tempRoot, 'nonblocking-venv'),
+      isOnline: () => true
+    })
+
+    try {
+      const outcome = await Promise.race([
+        proc.search(() => ({ query: 'portrait' })),
+        new Promise<'timed_out'>((resolve) => setTimeout(() => resolve('timed_out'), 500))
+      ])
+      expect(outcome).not.toBe('timed_out')
+      if (outcome === 'timed_out') return
+      expect(outcome.kind).toBe('answer')
+      expect(startedWith).toEqual(['/existing/build/python'])
+      expect(ensureVenv).toHaveBeenCalledOnce()
+    } finally {
+      resolveHangingVenv(null)
+      await proc.stopAll()
+    }
+  })
+
+  it('returns unavailable immediately without blocking on ensureVenv when offline with no local runtimes or cached search venv', async () => {
+    const { createSearchProcess } = await import('./searchProcess')
+    const fakePyz = path.join(tempRoot, 'offline-sidecar.pyz')
+    await fs.promises.writeFile(fakePyz, 'sidecar')
+
+    const storeRoot = path.join(tempRoot, 'offline-store')
+    const bundleDir = path.join(storeRoot, 'bundles', 'v1-snap-offline-12345678')
+    await fs.promises.mkdir(bundleDir, { recursive: true })
+    const bankBytes = Buffer.from('offline-search-bank')
+    const bankSha = crypto.createHash('sha256').update(bankBytes).digest('hex')
+    await fs.promises.writeFile(path.join(bundleDir, 'search_bank.npz'), bankBytes)
+    await fs.promises.writeFile(
+      path.join(bundleDir, 'manifest.json'),
+      JSON.stringify({
+        snapshot_id: 'snap-offline',
+        model_version: 'v1',
+        files: [{ path: 'search_bank.npz', sha256: bankSha, bytes: bankBytes.byteLength }]
+      })
+    )
+
+    const ensureVenv = vi.fn(() => new Promise<string | null>(() => {}))
+    const proc = createSearchProcess({
+      isLocalInstallation: () => false,
+      terminalEnvOf: () => null,
+      broadcast: () => {},
+      isFlagEnabled: async () => true,
+      resolvePyz: () => fakePyz,
+      extraPythons: () => [],
+      ensureVenv,
+      storeRoot,
+      cacheRoot: path.join(tempRoot, 'offline-cache'),
+      venvRoot: path.join(tempRoot, 'offline-missing-venv'),
+      isOnline: () => false
+    })
+
+    try {
+      const outcome = await Promise.race([
+        proc.search(() => ({ query: 'portrait' })),
+        new Promise<'timed_out'>((resolve) => setTimeout(() => resolve('timed_out'), 500))
+      ])
+      expect(outcome).not.toBe('timed_out')
+      if (outcome === 'timed_out') return
+      expect(outcome).toEqual({
+        kind: 'unavailable',
+        availability: { kind: 'no_local_build' }
+      })
+      expect(ensureVenv).not.toHaveBeenCalled()
+    } finally {
+      await proc.stopAll()
+    }
+  })
 })

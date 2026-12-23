@@ -30,7 +30,9 @@ import {
   bootstrapPythonExecutable,
   buildRuntime,
   devOverridePythonExecutable,
-  ensureSearchVenv
+  ensureSearchVenv,
+  searchVenvPythonExecutable,
+  verifiedSearchVenvPython
 } from './buildRuntime'
 import {
   Unreachable,
@@ -45,6 +47,7 @@ import { asRecord } from './json'
 import { reportBundleDownload, reportStartAttempt } from './searchTelemetry'
 import {
   createSearchService,
+  type SearchServiceDeps,
   type SidecarAnswer,
   type SidecarPython,
   type SidecarRequest
@@ -641,6 +644,8 @@ export interface SearchProcessOptions {
   fetchManifest?: (url: string, ifNoneMatch: string | null) => Promise<ManifestFetchOutcome>
   transferFile?: typeof streamTransferToTemp
   spawnHelper?: SpawnHelper
+  start?: SearchServiceDeps['start']
+  post?: SearchServiceDeps['post']
   extraPythons?: () => SidecarPython[]
   ensureVenv?: () => Promise<string | null>
   storeRoot?: string
@@ -662,6 +667,8 @@ export function createSearchProcess({
   fetchManifest = fetchManifestFromCatalog,
   transferFile = streamTransferToTemp,
   spawnHelper = spawnHelperProcess,
+  start = (launch, signal) => startSidecar(launch, { signal }),
+  post = (sidecar, body) => postToSidecar(sidecar.ready, '/api/search', body, SEARCH_TIMEOUT_MS),
   extraPythons,
   ensureVenv,
   storeRoot = path.join(cacheDir(), 'template-search'),
@@ -686,7 +693,9 @@ export function createSearchProcess({
       ])
     })
 
-  const resolveSearchVenv: () => Promise<string | null> =
+  let resolvedSearchVenv: string | null = null
+
+  const baseResolveSearchVenv: () => Promise<string | null> =
     ensureVenv ??
     (extraPythons
       ? async () => null
@@ -694,11 +703,26 @@ export function createSearchProcess({
           ensureSearchVenv({
             isFlagEnabled,
             venvDir: venvRoot,
+            isOnline,
             getMirrorConfig: () => ({
               ...settings.getMirrorConfig(),
               useChineseMirrors: useChineseMirrors()
             })
           }))
+
+  async function resolveSearchVenv(): Promise<string | null> {
+    const py = await baseResolveSearchVenv()
+    if (py) resolvedSearchVenv = py
+    return py
+  }
+
+  function readySearchVenvPython(): string | null {
+    if (resolvedSearchVenv) return resolvedSearchVenv
+    if (!ensureVenv && !extraPythons) {
+      return verifiedSearchVenvPython(venvRoot)
+    }
+    return null
+  }
 
   function defaultExtraPythons(searchVenvPython: string | null): SidecarPython[] {
     const out: SidecarPython[] = []
@@ -712,20 +736,43 @@ export function createSearchProcess({
     return out
   }
 
+  function assemblePythons(
+    installations: InstallationRecord[],
+    searchVenvPython: string | null
+  ): SidecarPython[] {
+    const extra = extraPythons ? extraPythons() : defaultExtraPythons(searchVenvPython)
+    const injectedVenv: SidecarPython[] =
+      extraPythons && searchVenvPython
+        ? [{ installationId: SEARCH_VENV_INSTALLATION_ID, python: searchVenvPython }, ...extra]
+        : extra
+    return sidecarPythons(installations, isLocalInstallation, terminalEnvOf, injectedVenv)
+  }
+
+  function hasUsableRuntime(candidates: SidecarPython[]): boolean {
+    return candidates.some(
+      (candidate) =>
+        candidate.installationId !== BOOTSTRAP_INSTALLATION_ID &&
+        !serviceRef?.isUnsupported(candidate.python)
+    )
+  }
+
   async function pythons(): Promise<SidecarPython[]> {
     const flagOn = await isFlagEnabled()
-    const venvPy = flagOn ? await resolveSearchVenv() : null
-    const extra = extraPythons ? extraPythons() : defaultExtraPythons(venvPy)
-    const injectedVenv: SidecarPython[] =
-      extraPythons && venvPy
-        ? [{ installationId: SEARCH_VENV_INSTALLATION_ID, python: venvPy }, ...extra]
-        : extra
-    return sidecarPythons(
-      await listInstallations(),
-      isLocalInstallation,
-      terminalEnvOf,
-      injectedVenv
-    )
+    const installations = await listInstallations()
+    const readyVenv = flagOn ? readySearchVenvPython() : null
+    const immediate = assemblePythons(installations, readyVenv)
+    if (!flagOn) return immediate
+    if (hasUsableRuntime(immediate)) {
+      if (!readyVenv && isOnline()) {
+        void resolveSearchVenv().catch(() => null)
+      }
+      return immediate
+    }
+    if (!isOnline() && searchVenvPythonExecutable(venvRoot) === null) {
+      return immediate
+    }
+    const venvPy = await resolveSearchVenv()
+    return assemblePythons(installations, venvPy)
   }
 
   function runHelper(candidate: SidecarPython, args: string[]): Promise<HelperResult | null> {
@@ -788,8 +835,8 @@ export function createSearchProcess({
     pythons,
     isBusy: isBuildBusy,
     bundles: store,
-    start: (launch, signal) => startSidecar(launch, { signal }),
-    post: (sidecar, body) => postToSidecar(sidecar.ready, '/api/search', body, SEARCH_TIMEOUT_MS),
+    start,
+    post,
     trim: (sidecar) =>
       postToSidecar(sidecar.ready, '/api/trim', {}, TRIM_TIMEOUT_MS).then(() => undefined),
     onAvailability: broadcast,

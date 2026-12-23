@@ -203,6 +203,10 @@ export function createSearchService(deps: SearchServiceDeps) {
     unsupportedPythons.add(python)
   }
 
+  function isUnsupported(python: string): boolean {
+    return unsupportedPythons.has(python)
+  }
+
   async function startOn(
     pyz: string,
     bundle: LocalBundle,
@@ -504,6 +508,7 @@ export function createSearchService(deps: SearchServiceDeps) {
     stop,
     freePythons,
     markUnsupported,
+    isUnsupported,
     activeBundleVersion,
     onBundleAvailability,
     onBundlePromoted,

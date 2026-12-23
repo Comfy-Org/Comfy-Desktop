@@ -190,7 +190,7 @@ export function effectiveMemoryBudgets(
   }
   const effRam = hardware.ram_gb ?? hardware.unified_ram_gb
   const backend = hardware.backend?.trim().toLowerCase() ?? ''
-  if (hardware.vram_gb === null && (backend === '' || backend === 'cpu')) {
+  if (hardware.vram_gb === null && backend === 'cpu') {
     return {
       effectiveVramGb: 0,
       effectiveRamGb: effRam

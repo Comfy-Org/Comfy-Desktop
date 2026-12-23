@@ -59,6 +59,7 @@ export interface EnsureSearchVenvOptions {
   resolveBootstrapUv?: () => string | null
   getMirrorConfig?: () => { pypiMirror?: string; useChineseMirrors?: boolean }
   runCommand?: RunSearchVenvCommand
+  isOnline?: () => boolean
   now?: () => number
 }
 
@@ -141,6 +142,20 @@ export function searchVenvPythonExecutable(
   exists: (candidate: string) => boolean = fs.existsSync
 ): string | null {
   return venvPython(venvDir, platform, exists)
+}
+
+export function verifiedSearchVenvPython(
+  venvDir = path.join(cacheDir(), SEARCH_VENV_DIRNAME),
+  platform: NodeJS.Platform = process.platform,
+  exists: (candidate: string) => boolean = fs.existsSync
+): string | null {
+  if (!verifiedVenvs.has(venvDir)) return null
+  const python = venvPython(venvDir, platform, exists)
+  if (!python) {
+    verifiedVenvs.delete(venvDir)
+    return null
+  }
+  return python
 }
 
 export function devOverridePythonExecutable(): string | null {
@@ -254,6 +269,10 @@ export async function ensureSearchVenv(options?: EnsureSearchVenvOptions): Promi
         return existingPy
       }
       await fs.promises.rm(venvDir, { recursive: true, force: true }).catch(() => {})
+    }
+
+    if (options?.isOnline && !options.isOnline()) {
+      return null
     }
 
     const lastFailure = failedVenvAt.get(venvDir)

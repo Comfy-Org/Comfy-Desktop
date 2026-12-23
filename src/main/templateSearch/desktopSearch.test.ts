@@ -2584,4 +2584,69 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     expect(wfHit?.speedTier).toBe('fast')
     expect(wfHit?.badges).toEqual([])
   })
+
+  it('keeps GPU workflows visible under badHwFitMode=hide and omits RAM-only hardware constraints when GPU probe is unresolved', async () => {
+    const unresolvedHostEnv: SearchHostEnvironment = {
+      hfAuthenticated: false,
+      cloudSignedIn: false,
+      hardware: {
+        backend: null,
+        vram_gb: null,
+        ram_gb: 32,
+        unified_ram_gb: null,
+        unified_memory: false
+      }
+    }
+    const gpuWf = makeWorkflow({
+      id: 'wf-gpu-unresolved',
+      templateName: 'image_flux_portrait',
+      title: 'Flux Portrait Generator',
+      description: 'Generate portraits locally on GPU.',
+      hardware: { residentGb: 16, vramBound: true, provenance: 'measured' }
+    })
+
+    const wireReq = searchRequest({
+      query: 'flux portrait',
+      hostEnv: unresolvedHostEnv,
+      comfyuiVersion: '0.3.20'
+    }) as { hardware: Record<string, unknown> }
+    expect(wireReq.hardware).toEqual({
+      backend: null,
+      vram_gb: null,
+      ram_gb: null,
+      unified_ram_gb: null,
+      unified_memory: false,
+      comfyui_version: '0.3.20'
+    })
+
+    const search = createDesktopSearch({
+      process: {
+        search: vi.fn(async () => ({
+          kind: 'unavailable' as const,
+          availability: { kind: 'off' as const }
+        })),
+        availability: async () => ({ kind: 'off' })
+      },
+      isLocalInstallation: () => true,
+      terminalEnvOf: () => null,
+      isFlagEnabled: async () => false,
+      getSearchMode: async () => 'lexical',
+      getBadHwFitMode: async () => 'hide',
+      partnersOn: () => true,
+      catalog: {
+        getLocale: () => 'en',
+        loadWorkflows: async () => ({ workflows: [gpuWf], snapshotId: 'snap-unresolved' }),
+        loadApps: async () => [],
+        loadHostEnv: async () => unresolvedHostEnv
+      }
+    })
+
+    const res = await search.search('flux portrait')
+    expect(res.kind).toBe('result')
+    if (res.kind !== 'result') return
+    expect(res.result.hiddenBadHwCount ?? 0).toBe(0)
+    expect(res.result.results.map((r) => r.id)).toEqual(['image_flux_portrait'])
+    expect(res.result.results[0]?.hardwareBadge).toBe('ok')
+    expect(res.result.results[0]?.speedTier).not.toBe('slow')
+  })
 })

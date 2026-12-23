@@ -124,9 +124,22 @@ export function searchRequest({
 }: SearchRequestParams): object {
   const readyIdsList = collectReadyIds(readyIds, buildTemplates)
   const trimmedVersion = typeof comfyuiVersion === 'string' ? comfyuiVersion.trim() : ''
-  const hardware = trimmedVersion
-    ? { ...hostEnv.hardware, comfyui_version: trimmedVersion }
+  const unresolvedGpuProbe =
+    !hostEnv.hardware.unified_memory &&
+    !hostEnv.hardware.backend?.trim() &&
+    hostEnv.hardware.vram_gb === null
+  const baseHardware = unresolvedGpuProbe
+    ? {
+        backend: null,
+        vram_gb: null,
+        ram_gb: null,
+        unified_ram_gb: null,
+        unified_memory: false
+      }
     : hostEnv.hardware
+  const hardware = trimmedVersion
+    ? { ...baseHardware, comfyui_version: trimmedVersion }
+    : baseHardware
   const effectiveLimit = Math.max(RESULT_LIMIT, Math.trunc(limit))
   return {
     query,
