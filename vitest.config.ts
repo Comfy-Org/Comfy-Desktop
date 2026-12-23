@@ -1,4 +1,3 @@
-import { availableParallelism } from 'os'
 import { resolve } from 'path'
 import { defineConfig } from 'vitest/config'
 import { playwright } from '@vitest/browser-playwright'
@@ -37,7 +36,7 @@ export default defineConfig({
     sequence: { hooks: 'list', setupFiles: 'list' },
     globals: true,
     clearMocks: false,
-    maxWorkers: Math.min(8, availableParallelism()),
+    maxWorkers: 8,
     onConsoleLog: (log) => !log.includes(VUE_TEST_UTILS_STRING_SLOT_WARNING),
     projects: [
       {
