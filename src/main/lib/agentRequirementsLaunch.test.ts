@@ -14,6 +14,7 @@ vi.mock('../settings', () => ({
 import type * as pip from './pip'
 
 vi.mock('./pip', async (importOriginal) => ({
+  PYTORCH_RE: (await importOriginal<typeof pip>()).PYTORCH_RE,
   VALID_PIP_NAME: (await importOriginal<typeof pip>()).VALID_PIP_NAME,
   PYPI_INDEX_URL: (await importOriginal<typeof pip>()).PYPI_INDEX_URL,
   getPipIndexArgs: (await importOriginal<typeof pip>()).getPipIndexArgs,
@@ -536,6 +537,20 @@ describe('installAgentRequirements', () => {
     emit.mockRestore()
   })
 
+  it('reinstalls a package at most once even when the repair reports success', async () => {
+    mockInstall.mockImplementation(async (_reqPath, ...rest) =>
+      (rest[7] as string[]).includes('--reinstall-package')
+        ? { code: 0, output: '' }
+        : { code: 2, output: BROKEN_PYYAML_OUTPUT }
+    )
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(repairs().map((r) => r.args)).toEqual([
+      ['--offline', '--no-deps', '--reinstall-package', 'pyyaml']
+    ])
+  })
+
   it('reinstalls nothing when an install fails for any other reason', async () => {
     mockInstall.mockResolvedValue({ code: 2, output: 'error: Failed to download comfy-agent\n' })
 
@@ -815,6 +830,16 @@ describe('brokenInstalledPackage', () => {
           '  cause: failed to open file `/inst/ComfyUI/.venv/lib/python3.12/site-packages/pyyaml-6.0.3.dist-info/METADATA`: No such file or directory (os error 2)\n'
       )
     ).toEqual({ name: 'pyyaml', version: '6.0.3' })
+  })
+
+  it('names nothing for a PyTorch package, which the requirement filter would drop', () => {
+    expect(
+      brokenInstalledPackage(
+        'error: Failed to read `torch==2.9.1`\n' +
+          '  cause: Failed to read metadata from installed package `torch==2.9.1`\n' +
+          '  cause: failed to open file `<install>\\ComfyUI\\.venv\\Lib\\site-packages\\torch-2.9.1.dist-info\\METADATA`: (os error 2)\n'
+      )
+    ).toBeNull()
   })
 
   it('names nothing when the metadata error is not about an installed package', () => {
