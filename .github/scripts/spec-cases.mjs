@@ -138,11 +138,29 @@ function eachLeaf(node, sourceFile, skipped, visit) {
   }
 }
 
+function isStatementTerminator(leaf) {
+  return (
+    leaf.kind === ts.SyntaxKind.SemicolonToken &&
+    ts.isStatement(leaf.parent) &&
+    !ts.isForStatement(leaf.parent)
+  )
+}
+
 function textOf(node, sourceFile, skipped = new Set()) {
   const tokens = []
+  let statement
+  const enclosingStatement = (leaf) => {
+    let current = leaf
+    while (current !== node && !ts.isStatement(current)) current = current.parent
+    return current
+  }
   eachLeaf(node, sourceFile, skipped, (leaf) => {
     const text = leaf.getText(sourceFile)
-    if (text && text !== ';') tokens.push(text)
+    if (!text || isStatementTerminator(leaf)) return
+    const enclosing = enclosingStatement(leaf)
+    if (statement && enclosing !== statement) tokens.push('\u0002')
+    statement = enclosing
+    tokens.push(text)
   })
   return tokens.join('\u0000')
 }
@@ -171,8 +189,20 @@ function bindingNames(name) {
   )
 }
 
+function patchesGlobals(node) {
+  if (ts.isFunctionLike(node)) return false
+  if (ts.isCallExpression(node)) {
+    const { root, properties } = calleeOf(node)
+    if (root === 'vi' && properties.some((name) => /^(spyOn|stub|useFake|setSystem)/.test(name))) {
+      return true
+    }
+  }
+  return ts.forEachChild(node, patchesGlobals) ?? false
+}
+
 function declaredNames(statement) {
   if (ts.isVariableStatement(statement)) {
+    if (patchesGlobals(statement)) return []
     return statement.declarationList.declarations.flatMap(({ name }) => bindingNames(name))
   }
   const declares =
@@ -246,7 +276,7 @@ function makesSerial(statement) {
     options.properties.some(
       (property) =>
         ts.isPropertyAssignment(property) &&
-        property.name.getText() === 'mode' &&
+        property.name.text === 'mode' &&
         ts.isStringLiteralLike(property.initializer) &&
         property.initializer.text === 'serial'
     )
@@ -264,7 +294,7 @@ function joinTitles(parent, title) {
     text:
       parent.text === undefined || title.text === undefined
         ? undefined
-        : `${parent.text} ${title.text}`,
+        : `${parent.text} > ${title.text}`,
     pattern: `${parent.pattern}${vitestOrPlaywrightSeparator}${title.pattern}`,
     label: `${parent.label} > ${title.label}`
   }

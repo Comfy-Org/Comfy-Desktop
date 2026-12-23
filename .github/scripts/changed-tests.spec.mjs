@@ -155,6 +155,26 @@ describe('group', () => {
     assert.deepEqual(selectedIn(discover(repo)), { 'src/main/b.test.ts': ['case 4'] })
   })
 
+  it('selects every case of a file renamed into a spec path', () => {
+    commit({ 'src/main/a.ts': two })
+    git('checkout', '-q', '-b', 'pr')
+    renameSync(join(repo, 'src/main/a.ts'), join(repo, spec))
+    commit({})
+    mergePullRequest()
+    assert.equal(discover(repo).vitest[0].wholeFile, 'new spec file')
+  })
+
+  it('sees a moved statement boundary, but not a dropped optional semicolon', () => {
+    const body = (text) => `it('x', () => { ${text} })\nit('y', () => {})\n`
+    commit({ [spec]: body('return; check()') })
+    const found = pullRequest({}, { [spec]: body('return check()') })
+    assert.deepEqual(selectedIn(found), { [spec]: ['x'] })
+    git('checkout', '-q', '-B', 'main')
+    git('branch', '-D', 'pr')
+    const styled = pullRequest({}, { [spec]: body('return check();') })
+    assert.deepEqual(styled.vitest, [])
+  })
+
   it('selects nothing when no spec changed', () => {
     const found = pullRequest({ [spec]: two, 'src/a.ts': '1' }, { 'src/a.ts': '2' })
     assert.deepEqual([found.vitest, found.playwright, found.shellUi.bumped], [[], [], false])
@@ -177,6 +197,13 @@ describe('hooked', () => {
 
   it('selects the cases that reach a changed helper', () => {
     assert.deepEqual(selectedIn(select('=> 1', '=> 11')), { [spec]: ['uses one'] })
+  })
+
+  it('selects the whole file when a declared spy on a global changes', () => {
+    const spy = (value) =>
+      `const clock = vi.spyOn(Date, 'now').mockReturnValue(${value})\nit('reads', () => { Date.now() })\n`
+    const found = pullRequest({ [spec]: spy(1) }, { [spec]: spy(2) })
+    assert.match(found.vitest[0].wholeFile, /setup shared/)
   })
 
   it('selects the describe whose hook changed', () => {
@@ -268,6 +295,16 @@ describe('name filters', () => {
     )
   })
 
+  it('keeps files apart when a title spells out a nested name', () => {
+    const other = 'src/main/b.test.ts'
+    const nested = "describe('group', () => { it('case', () => {}) })\n"
+    const found = pullRequest(
+      { [spec]: 'x()\n', [other]: nested },
+      { [spec]: "x()\nit('group > case', () => {})\n", [other]: `${nested}it('new', () => {})\n` }
+    )
+    assert.equal(vitestBatches(found.vitest).length, 2)
+  })
+
   it('does not take conditions, hooks or steps for cases', () => {
     const { root } = parseSpec(
       'e2e/a.test.ts',
@@ -310,7 +347,7 @@ test('closes @linux', async () => { close() })
   })
 
   it('keeps the earlier cases a serial case runs after, and not the later ones', () => {
-    const serial = flow("test.describe.configure({ mode: 'serial' })\n")
+    const serial = flow("test.describe.configure({ 'mode': 'serial' })\n")
     const found = pullRequest(
       { [e2e]: serial },
       { [e2e]: serial.replace('confirm(1)', 'confirm(2)') }
@@ -320,6 +357,15 @@ test('closes @linux', async () => { close() })
     assert.ok(grepOf(found).test('linux flow.test.ts opens @linux'))
     assert.ok(!grepOf(found).test('linux flow.test.ts closes @linux'))
     assert.match(report(found), /opens @linux` \(runs first/)
+  })
+
+  it('says when a changed case has no tag that runs here', () => {
+    const found = pullRequest(
+      {},
+      { [e2e]: "test('a @macos', () => {})\ntest('b @linux', () => {})\n" }
+    )
+    assert.match(report(found), /a @macos` \(not repeated here/)
+    assert.doesNotMatch(report(found), /b @linux` \(/)
   })
 
   it('runs e2e/support tests with Vitest', () => {

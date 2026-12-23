@@ -57,7 +57,8 @@ function changedSpecs(cwd, { base, head }) {
     const oldPath = fields.shift()
     const path = status.startsWith('R') ? fields.shift() : oldPath
     const runner = runnerFor(path)
-    if (runner) specs.push({ path, runner, oldPath: status === 'A' ? undefined : oldPath })
+    const wasSpec = status !== 'A' && runnerFor(oldPath) === runner
+    if (runner) specs.push({ path, runner, oldPath: wasSpec ? oldPath : undefined })
   }
   return specs
 }
@@ -169,7 +170,11 @@ export function report(found) {
       lines.push(
         `- ${title} \`${path}\`: ${wholeFile ? `whole file (${oneLine(wholeFile)})` : count}`
       )
-      for (const { name } of selected) lines.push(`  - \`${oneLine(name.label)}\``)
+      for (const { name } of selected) {
+        const elsewhere = title === 'Playwright' && !/@(linux|dev-server)\b/.test(name.label)
+        const note = elsewhere ? ' (not repeated here: no @linux or @dev-server tag)' : ''
+        lines.push(`  - \`${oneLine(name.label)}\`${note}`)
+      }
       for (const { name } of prerequisites) {
         lines.push(`  - \`${oneLine(name.label)}\` (runs first: earlier case of a serial group)`)
       }
