@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import os from 'node:os'
 import type { LocalPublication } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import { ComfyBuilderApiError, type ComfyBuilderClient } from '../comfybuilder/client'
@@ -1193,31 +1193,49 @@ it('keeps tracking Windows after a refused Linux status read without starting Cl
   ])
 })
 
-it('allows a Windows retry on the original version after Linux polling times out', async () => {
+it('gives Windows a fresh polling budget on the same version after Linux times out', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+    vi.mocked(delay).mockReset()
+  })
+  const linuxPolls = 60
+  vi.mocked(delay)
+    .mockClear()
+    .mockImplementation(async () => {
+      vi.setSystemTime(Date.now() + 60_000)
+    })
   const requests = stubPublication([
     Response.json({ releaseId: 'release' }),
-    combinedVersion('building', 'building'),
+    ...Array.from({ length: linuxPolls }, () => combinedVersion('building', 'building')),
     combinedVersion('failed'),
     Response.json({ artifactId: 'artifact' }),
+    combinedVersion('building'),
     combinedVersion('ready')
   ])
   const { job, ready, running } = startSharing(combined)
   await ready
-  vi.mocked(delay).mockRejectedValueOnce(new Error('The share took too long.'))
   job.approve([])
   await running
+  expect(delay).toHaveBeenCalledTimes(linuxPolls)
   expect(job.state()).toMatchObject({
     phase: 'failed',
     destinations: { windows: 'failed', cloud: 'failed' }
   })
+  vi.mocked(delay).mockClear()
   await job.retryWindows()
+  expect(delay).toHaveBeenCalledOnce()
   expect(job.state()).toMatchObject({
     phase: 'failed',
+    releaseId: 'release',
     destinations: { windows: 'ready', cloud: 'failed' }
   })
-  expect(requests().filter((path) => path.startsWith('POST'))).toEqual([
+  expect(requests()).toEqual([
     'POST /builder/v1/builds/draft/releases',
-    'POST /builder/v1/releases/release/artifacts'
+    ...Array<string>(linuxPolls + 1).fill('GET /builder/v1/releases/release'),
+    'POST /builder/v1/releases/release/artifacts',
+    'GET /builder/v1/releases/release',
+    'GET /builder/v1/releases/release'
   ])
 })
 
