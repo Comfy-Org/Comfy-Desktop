@@ -1137,7 +1137,7 @@ describe('comfybuilder update-comfyui', () => {
     expect(tools.update).not.toHaveBeenCalled()
   })
 
-  it('refuses a version with no build for this machine, without touching the record', async () => {
+  it('keeps staging and the record intact when the version is incompatible', async () => {
     vi.mocked(resolveHostArtifactForVersion).mockResolvedValue(null)
     const tools = actionTools()
 
@@ -1149,11 +1149,12 @@ describe('comfybuilder update-comfyui', () => {
     )
 
     expect(result.ok).toBe(false)
+    expect(abortModelStaging).not.toHaveBeenCalled()
     expect(installArtifact).not.toHaveBeenCalled()
     expect(tools.update).not.toHaveBeenCalled()
   })
 
-  it('refuses a build with no integrity value before touching the record', async () => {
+  it('keeps staging and the record intact when the build has no integrity value', async () => {
     vi.mocked(resolveHostArtifactForVersion).mockResolvedValue({
       artifact: { ...artifact, archiveSha256: undefined },
       version: 9
@@ -1168,6 +1169,7 @@ describe('comfybuilder update-comfyui', () => {
     )
 
     expect(result.ok).toBe(false)
+    expect(abortModelStaging).not.toHaveBeenCalled()
     expect(installArtifact).not.toHaveBeenCalled()
     expect(tools.update).not.toHaveBeenCalled()
   })

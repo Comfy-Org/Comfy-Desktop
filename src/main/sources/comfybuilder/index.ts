@@ -560,8 +560,6 @@ async function updateBuildVersion(
   const previousStatus = installation.status as string | undefined
   if (previousStatus !== 'installed') return { ok: false, message: t('errors.installNotReady') }
 
-  abortModelStaging(installation.id)
-
   const previous = {
     version: installation.version as string | undefined,
     artifactId: installation.artifactId as string | undefined,
@@ -597,6 +595,7 @@ async function updateBuildVersion(
     }
 
     const updated = { ...installation, ...next } as InstallationRecord
+    abortModelStaging(installation.id)
     const manifest = await installEnvironment(updated, tools, () =>
       tools.update({ ...next, status: 'updating', [ROLLBACK_FIELD]: previous })
     )

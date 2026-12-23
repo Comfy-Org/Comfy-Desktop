@@ -48,13 +48,10 @@ export async function resolveHost(): Promise<Host> {
   return { os: hostOs(), gpu: mapped }
 }
 
-function latestTerminalVersion<T extends { version: number; status: string }>(
-  versions: T[]
-): T | null {
-  const terminal = versions
+function terminalVersions(versions: BuildVersion[]): BuildVersion[] {
+  return versions
     .filter((v) => isTerminalRelease(v.status))
     .sort((a, b) => b.version - a.version)
-  return terminal[0] ?? null
 }
 
 async function buildRow(
@@ -80,9 +77,11 @@ async function buildRow(
   }
 
   const allVersions = await client.listVersions(build.id)
-  const latest = latestTerminalVersion(allVersions)
+  const releases = terminalVersions(allVersions)
+  const latest = releases[0]
+  const installedVersion = installed?.get(build.id)
   if (!latest) {
-    setCachedVersions(build.id, [], cacheGeneration)
+    if (installedVersion !== undefined) setCachedVersions(build.id, [], cacheGeneration)
     const pending = allVersions.some(
       (v) => v.status === 'queued' || v.status === 'building' || v.status === 'stopping'
     )
@@ -93,7 +92,6 @@ async function buildRow(
     }
   }
 
-  const installedVersion = installed?.get(build.id)
   const withVersion: BuildRow = {
     ...base,
     version: String(latest.version),
@@ -102,16 +100,15 @@ async function buildRow(
   }
 
   const { artifacts, hasCloudImage } = await client.getVersion(latest.id)
-  try {
-    setCachedVersions(
-      build.id,
-      await updateVersions(allVersions, host, async (id) =>
+  if (installedVersion !== undefined) {
+    try {
+      const versions = await updateVersions(releases, host, 'latest', async (id) =>
         id === latest.id ? artifacts : (await client.getVersion(id)).artifacts
-      ),
-      cacheGeneration
-    )
-  } catch (err) {
-    console.error('[devplatform] failed to warm version cache:', err)
+      )
+      setCachedVersions(build.id, versions, cacheGeneration)
+    } catch (err) {
+      console.error('[devplatform] failed to warm version cache:', err)
+    }
   }
   const targetOs = [
     ...new Set(
@@ -177,7 +174,7 @@ export async function resolveHostArtifact(
   host: Host,
   buildId: string
 ): Promise<ResolvedHostArtifact | null> {
-  const latest = latestTerminalVersion(await client.listVersions(buildId))
+  const [latest] = terminalVersions(await client.listVersions(buildId))
   if (!latest) return null
   const { artifacts } = await client.getVersion(latest.id)
   const artifact = selectArtifactForHost(artifacts, host)
@@ -220,18 +217,16 @@ export async function resolveHostArtifactForVersion(
 async function updateVersions(
   versions: BuildVersion[],
   host: Host,
+  scope: 'latest' | 'all',
   loadArtifacts: (id: string) => Promise<Artifact[]>
 ): Promise<number[]> {
   const eligible: number[] = []
   for (const version of versions) {
-    if (version.status === 'complete') {
-      eligible.push(version.version)
-    } else if (version.status === 'stopped') {
-      const artifact = selectArtifactForHost(await loadArtifacts(version.id), host)
-      if (artifact) eligible.push(version.version)
-    }
+    if (!selectArtifactForHost(await loadArtifacts(version.id), host)) continue
+    eligible.push(version.version)
+    if (scope === 'latest') break
   }
-  return eligible.sort((a, b) => b - a)
+  return eligible
 }
 
 export async function listUpdateVersions(
@@ -240,8 +235,9 @@ export async function listUpdateVersions(
   host: Host
 ): Promise<number[]> {
   return updateVersions(
-    await client.listVersions(buildId),
+    terminalVersions(await client.listVersions(buildId)),
     host,
+    'all',
     async (id) => (await client.getVersion(id)).artifacts
   )
 }
