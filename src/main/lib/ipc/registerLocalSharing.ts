@@ -11,7 +11,7 @@ import type {
   LocalShareStartResult
 } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import { isPanelSender } from '../../host/registry'
-import { notifyShareEnded } from '../../host/shareNotice'
+import { notifyShareCloudReady, notifyShareEnded } from '../../host/shareNotice'
 import { getBuilderClient, getCloudSession, getDeployClient } from '../../devplatform/session'
 import { localModelName } from '../../devplatform/buildContents'
 import { modelPickerOptions } from '../../devplatform/deployModels'
@@ -62,11 +62,17 @@ function isFinished({ phase, limit }: LocalShareJob): boolean {
   return phase === 'done' || (phase === 'failed' && !limit)
 }
 
-function announceEnd(state: LocalShareJob): void {
+function cloudReadyFirst({ destinations }: LocalShareJob): boolean {
+  return destinations?.cloud === 'ready' && destinations.windows === 'building'
+}
+
+function announce(state: LocalShareJob, before: LocalShareJob): void {
   try {
-    notifyShareEnded(state)
+    if (isFinished(state) && !isFinished(before)) notifyShareEnded(state)
+    else if (cloudReadyFirst(state) && before.destinations?.cloud !== 'ready')
+      notifyShareCloudReady(state)
   } catch (error) {
-    console.warn('Could not show the notification for a finished share', error)
+    console.warn('Could not show the notification for a share', error)
   }
 }
 
@@ -329,12 +335,12 @@ export function registerLocalSharing() {
           (state) => {
             const entry = jobs.get(state.id)
             if (!entry) return
-            const endsNow = isFinished(state) && !isFinished(entry.state)
+            const before = entry.state
             entry.state = state
             if (state.steps.some((step) => step.id === 'build' && step.state === 'running'))
               delete entry.control
             notify(entry)
-            if (endsNow) announceEnd(state)
+            announce(state, before)
           },
           sessionCurrent,
           () => {

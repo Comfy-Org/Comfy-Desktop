@@ -138,7 +138,12 @@
     "seeWhy": "打开 Comfy 查看原因。",
     "unknown": "无法确认{name}是否已共享",
     "unknownRun": "无法确认{name}是否已就绪",
-    "checkBuilds": "重试前请先查看“构建”。"
+    "checkBuilds": "重试前请先查看“构建”。",
+    "cloudReady": "{name}已在 Comfy Cloud 上就绪",
+    "cloudReadyBody": "仍在为 Windows 构建。",
+    "windowsFailed": "{name}的 Windows 构建失败",
+    "windowsFailedBody": "它仍在 Comfy Cloud 上运行。",
+    "windowsReadyBody": "Windows 构建已就绪。"
   },
   "shareClose": {
     "detailOne": "{name}尚未完成共享。关闭会停止共享。",

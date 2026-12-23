@@ -138,7 +138,12 @@
     "seeWhy": "Open Comfy to see why.",
     "unknown": "Couldn't confirm {name} was shared",
     "unknownRun": "Couldn't confirm {name} is ready",
-    "checkBuilds": "Check Builds before you try again."
+    "checkBuilds": "Check Builds before you try again.",
+    "cloudReady": "{name} is ready on Comfy Cloud",
+    "cloudReadyBody": "Still building for Windows.",
+    "windowsFailed": "The Windows build of {name} failed",
+    "windowsFailedBody": "It's still running on Comfy Cloud.",
+    "windowsReadyBody": "The Windows build is ready."
   },
   "shareClose": {
     "detailOne": "{name} hasn't finished sharing. Closing stops it.",

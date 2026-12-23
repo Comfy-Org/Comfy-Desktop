@@ -30,7 +30,7 @@ vi.mock('./registry', () => ({
 }))
 
 import * as i18n from '../lib/i18n'
-import { notifyShareEnded } from './shareNotice'
+import { notifyShareCloudReady, notifyShareEnded } from './shareNotice'
 
 const building = {
   id: 'build',
@@ -105,6 +105,42 @@ it.each([
 ] as [string, Partial<LocalShareJob>, string][])('names %s', (_, job, title) => {
   notifyShareEnded(ended(job))
   expect(mocks.shown.map((notice) => notice.title)).toEqual([title])
+})
+
+it.each([
+  [
+    'only the Windows build failed',
+    { windows: 'failed', cloud: 'ready' },
+    { kind: 'build' },
+    ['The Windows build of Portrait studio failed', "It's still running on Comfy Cloud."]
+  ],
+  [
+    'only Comfy Cloud failed',
+    { windows: 'ready', cloud: 'failed' },
+    { kind: 'deployment' },
+    ["Couldn't run Portrait studio on Comfy Cloud", 'The Windows build is ready.']
+  ],
+  [
+    'both failed',
+    { windows: 'failed', cloud: 'failed' },
+    { kind: 'deployment' },
+    ["Couldn't share Portrait studio", 'Open Comfy to see why.']
+  ]
+] as [string, LocalShareJob['destinations'], LocalShareJob['failure'], string[]][])(
+  'says what still works when %s',
+  (_, destinations, failure, words) => {
+    notifyShareEnded(
+      ended({ phase: 'failed', destinations, failure, steps: [{ ...building, lines: [] }] })
+    )
+    expect(mocks.shown.map(({ title, body }) => [title, body])).toEqual([words])
+  }
+)
+
+it('says Cloud is ready while Windows is still building', () => {
+  notifyShareCloudReady(ended({ phase: 'after' }))
+  expect(mocks.shown).toMatchObject([
+    { title: 'Portrait studio is ready on Comfy Cloud', body: 'Still building for Windows.' }
+  ])
 })
 
 it('opens Home when it is clicked', () => {
