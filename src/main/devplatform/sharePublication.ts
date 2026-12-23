@@ -5,6 +5,7 @@ import type {
 } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import { STAGING_PLATFORM_API_ORIGIN } from '../cloud/previewOrigin'
 import { ComfyBuilderApiError, errorDetail } from '../comfybuilder/client'
+import { isTerminalRelease } from '../comfybuilder/releases'
 import { connectionLost, serverBusy } from './shareConnection'
 import type { KeepTrying, ShareConnection } from './shareConnection'
 import type { DeployLimits, DeploymentDetail } from '../comfydeploy/client'
@@ -304,8 +305,13 @@ async function readVersion(api: Api, buildId: string, releaseId: string) {
 
 function targetState(release: Release, os: 'linux' | 'windows') {
   const target = release.artifacts?.find((a) => a.os === os && a.gpu === 'nvidia')
-  if (target?.status === 'ready' && (os === 'windows' || release.deployable === true))
-    return 'ready'
+  if (os === 'windows') {
+    if (target?.status === 'ready') {
+      if (isTerminalRelease(release.status)) return 'ready'
+      return release.status === 'failed' ? 'failed' : 'building'
+    }
+    if (target?.status === 'queued' || target?.status === 'building') return 'building'
+  } else if (target?.status === 'ready' && release.deployable === true) return 'ready'
   if (
     (target && ENDED.includes(target.status)) ||
     release.status === 'complete' ||

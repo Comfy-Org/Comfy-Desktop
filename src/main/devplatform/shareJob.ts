@@ -104,10 +104,17 @@ export function localShareJob(
     state = { ...state, ...patch }
     changed(state)
   }
-  function waiting(lost: boolean) {
-    if (lost !== !!state.waitingForConnection) update({ waitingForConnection: lost || undefined })
+  const waiting = new Set<symbol>()
+  function connection() {
+    const id = Symbol()
+    return shareConnection(signal, sessionCurrent, (lost) => {
+      if (lost) waiting.add(id)
+      else waiting.delete(id)
+      const offline = waiting.size > 0
+      if (offline !== !!state.waitingForConnection)
+        update({ waitingForConnection: offline || undefined })
+    })
   }
-  const connection = () => shareConnection(signal, sessionCurrent, waiting)
   const review = shareUploadReview(signal, (missingModels) => {
     update({ phase: 'ask', steps: checks.steps(true), missingModels, searchingOnline: false })
   })
@@ -152,10 +159,11 @@ export function localShareJob(
       })
     }
     if (publication.startCloudWhenLinuxReady === true && cloud && publication.windows) {
+      update({ destinations: { windows: 'building', cloud: 'building' } })
       const { releaseId } = await untilRoom('versions', () =>
         cutVersion(connect().api, publication, buildId)
       )
-      update({ releaseId, destinations: { windows: 'building', cloud: 'building' } })
+      update({ releaseId })
       const { api, pause } = connect()
       const linuxReady = await waitForLinux(api, buildId, releaseId, pause, (windows) => {
         if (windows !== state.destinations?.windows) destination({ windows })
@@ -443,13 +451,16 @@ export function localShareJob(
         )
       })
     } catch (error) {
-      if (!request.existingBuild && state.buildId)
-        abandoned(state.buildId, !state.releaseId && (signal.aborted || wasRefused(error)))
+      if (!request.existingBuild && state.buildId) {
+        const canceledBeforePublish = signal.aborted && (!state.destinations || !!state.limit)
+        abandoned(state.buildId, !state.releaseId && (canceledBeforePublish || wasRefused(error)))
+      }
       if (signal.aborted) return
       if (error instanceof VersionGoneError) versionGone()
       else
         update({
           phase: 'failed',
+          destinations: state.releaseId ? state.destinations : undefined,
           missingModels: state.phase === 'after' ? state.missingModels : [],
           searchingOnline: false,
           waitingForConnection: undefined,

@@ -837,7 +837,7 @@ const combined: LocalPublication = {
   startCloudWhenLinuxReady: true
 }
 
-function combinedShare(windows: string[], linux = 'ready', failCloud = false) {
+function combinedShare(windows: (string | Error)[], linux = 'ready', failCloud = false) {
   const requests: string[] = []
   const keys: string[] = []
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
@@ -852,6 +852,7 @@ function combinedShare(windows: string[], linux = 'ready', failCloud = false) {
     }
     if (path.endsWith('/release')) {
       const status = windows.shift() ?? 'ready'
+      if (status instanceof Error) throw status
       return Response.json({
         ...release,
         status: status === 'building' ? 'building' : 'complete',
@@ -900,6 +901,47 @@ it('starts Cloud while Windows builds and retries only Windows on the same relea
   expect(keys).toEqual([job.state().id])
 })
 
+it('keeps the connection wait visible when Cloud finishes while Windows is offline', async () => {
+  const held = Promise.withResolvers<void>()
+  const { job, ready, running, waits } = combinedShare(['building', dropped(), 'ready'])
+  await ready
+  vi.mocked(delay).mockImplementationOnce(() => held.promise)
+  job.approve([])
+  await vi.waitFor(() => expect(job.state().destinations?.cloud).toBe('ready'))
+  expect(job.state().waitingForConnection).toBe(true)
+  held.resolve()
+  await running
+  expect(waits).toEqual([true, false])
+  expect(job.state().phase).toBe('done')
+})
+
+it('waits for the Windows retry and an installable version before reporting success', async () => {
+  const { job, ready, running, keys } = combinedShare(['failed'])
+  await ready
+  job.approve([])
+  await running
+  const version = (status: string, windows: string) =>
+    Response.json({
+      ...release,
+      status,
+      artifacts: [...release.artifacts, { os: 'windows', gpu: 'nvidia', status: windows }]
+    })
+  const requests = stubPublication([
+    Response.json({ artifactId: 'artifact' }),
+    version('complete', 'queued'),
+    version('building', 'building'),
+    version('building', 'ready'),
+    version('complete', 'ready')
+  ])
+  await job.retryWindows()
+  expect(requests()).toEqual([
+    'POST /builder/v1/releases/release/artifacts',
+    ...Array<string>(4).fill('GET /builder/v1/releases/release')
+  ])
+  expect(job.state().destinations).toEqual({ windows: 'ready', cloud: 'ready' })
+  expect(keys).toEqual([job.state().id])
+})
+
 it('resumes polling Windows when Builder accepted the retry but the reply was lost', async () => {
   const { job, ready, running, waits } = combinedShare(['failed'])
   await ready
@@ -945,6 +987,29 @@ it('remembers the draft for name reuse when both targets fail', async () => {
   await running
   expect(job.state().destinations).toEqual({ windows: 'failed', cloud: 'failed' })
   expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', false)
+})
+
+it('keeps the draft if cancellation races with the release reply', async () => {
+  const { job, ready, running, abandoned } = startSharing(combined)
+  await ready
+  vi.stubGlobal('fetch', async () => {
+    job.cancel()
+    return Response.json({ releaseId: 'release' })
+  })
+  job.approve([])
+  await running
+  expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', false)
+})
+
+it('clears both pending destinations if publishing is refused', async () => {
+  stubPublication([refused('INVALID_REQUEST', 400)])
+  const { job, ready, running, abandoned } = startSharing(combined)
+  await ready
+  job.approve([])
+  await running
+  expect(job.state().phase).toBe('failed')
+  expect(job.state().destinations).toBeUndefined()
+  expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', true)
 })
 
 it('remembers the draft when a combined share is canceled while waiting for Linux', async () => {

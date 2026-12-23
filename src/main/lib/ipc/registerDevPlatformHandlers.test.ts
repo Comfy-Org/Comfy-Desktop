@@ -1103,18 +1103,30 @@ describe('registerDevPlatformHandlers', () => {
       return { event, id, cancel, list, saving }
     }
 
-    it('lets a combined share cancel before Linux is ready', async () => {
-      const pending = Promise.withResolvers<Response>()
+    it.each(['/releases', '/release'])('allows cancellation while waiting for %s', async (path) => {
+      const pending = Promise.withResolvers<void>()
+      const requested = vi.fn()
       const deploy = vi.fn()
       vi.stubGlobal('fetch', async (url: string) => {
         if (url.includes('compute-catalog'))
           return Response.json({
             regions: [{ region: 'us', gpus: [{ gpuClass: 'h100', pricePerHourUsd: 3 }] }]
           })
+        if (url.endsWith(path)) {
+          requested()
+          await pending.promise
+        }
         if (url.endsWith('/releases')) return Response.json({ releaseId: 'release' })
         if (url.includes('/release-labels'))
           return Response.json({ labels: [{ releaseId: 'release' }] })
-        if (url.endsWith('/release')) return pending.promise
+        if (url.endsWith('/release'))
+          return Response.json({
+            id: 'release',
+            buildId: 'draft',
+            deployable: true,
+            status: 'building',
+            artifacts: [{ os: 'linux', gpu: 'nvidia', status: 'ready' }]
+          })
         deploy()
         return Response.json({})
       })
@@ -1132,21 +1144,10 @@ describe('registerDevPlatformHandlers', () => {
         }
       })
       saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
-      await vi.waitFor(() =>
-        expect(list()).toMatchObject([
-          { releaseId: 'release', destinations: { cloud: 'building' } }
-        ])
-      )
+      await vi.waitFor(() => expect(requested).toHaveBeenCalledOnce())
+      expect(list()).toMatchObject([{ destinations: { cloud: 'building' } }])
       cancel(id)
-      pending.resolve(
-        Response.json({
-          id: 'release',
-          buildId: 'draft',
-          deployable: true,
-          status: 'building',
-          artifacts: [{ os: 'linux', gpu: 'nvidia', status: 'ready' }]
-        })
-      )
+      pending.resolve()
       await setImmediate()
       expect(list()).toEqual([])
       expect(deploy).not.toHaveBeenCalled()
