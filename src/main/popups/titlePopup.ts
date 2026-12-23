@@ -1184,7 +1184,6 @@ export interface TitlePopupHostBindings {
   ) => void
   returnToDashboard: (parentEntryId: number) => Promise<void> | void
   confirmAndCloseAllHostWindows: (parentWindow: BrowserWindow | null) => Promise<void> | void
-  confirmAndCloseHostWindow: (parentWindow: BrowserWindow) => Promise<void> | void
   setActivePanel: (windowKey: number, panel: ComfyPanelKey) => void
   triggerOpenFeedback: (entryId: number, source: 'titlebar' | 'menu') => void
   startHomeTour: (fromWindowKey: number) => void
@@ -1420,7 +1419,7 @@ export function activateTitlePopupMenuItem(
     void bindings.returnToDashboard(entry.parentEntryId)
   } else if (id === 'exit-window') {
     if (parentEntry && !parentEntry.window.isDestroyed()) {
-      void bindings.confirmAndCloseHostWindow(parentEntry.window)
+      parentEntry.window.close()
     }
   } else if (id === 'close-all-windows') {
     const parentWindow =

@@ -249,6 +249,13 @@ describe('empty app downloads', () => {
     await vi.waitFor(() => expect(requests).toHaveLength(3))
     expect(mod.pauseModelDownload(manual.id)).toBe(true)
     manual.release('pause')
+    expect(
+      mod.interruptedDownloads({ quitsDesktop: true }),
+      'active and paused models can resume'
+    ).toEqual([])
+    expect(
+      mod.interruptedDownloads({ quitsDesktop: false, cancelledDownloadId: sibling.id })
+    ).toEqual([{ id: sibling.id, name: 'sibling.safetensors' }])
     const request = requests.find((req) => req.__url === failed.url)!
     request.emit('response', { statusCode: 401, headers: {} })
     await expect(failed.completion).resolves.toMatchObject({ status: 'error' })

@@ -28,6 +28,7 @@ vi.mock('../../installations', () => ({ update: updateInstallation }))
 
 import {
   abortModelStaging,
+  stagingDownloadId,
   restageBuildModelsIfNeeded,
   startModelStaging
 } from './modelStagingTask'
@@ -92,7 +93,7 @@ describe('startModelStaging', () => {
         models: [model],
         installPath: '/installs/dist',
         installationId: 'i1',
-        jobs: { start: startManagedModelJob, cancel: cancelModelDownload }
+        jobs: { start: expect.any(Function), cancel: cancelModelDownload }
       })
     )
     expect(releaseLock).toHaveBeenCalledOnce()
@@ -119,6 +120,25 @@ describe('startModelStaging', () => {
     await new Promise((r) => setTimeout(r, 10))
 
     expect(updateInstallation).not.toHaveBeenCalled()
+  })
+
+  it('identifies the job that closing this build would cancel until staging ends', async () => {
+    const finish = Promise.withResolvers<void>()
+    startManagedModelJob.mockResolvedValueOnce({ id: 'transfer' })
+    stageModels.mockImplementationOnce(async (options) => {
+      const { jobs } = options as { jobs: { start: typeof startManagedModelJob } }
+      await jobs.start({ filename: model.filename })
+      await finish.promise
+    })
+    startModelStaging(record(), [model])
+    try {
+      await settle(() => expect(startManagedModelJob).toHaveBeenCalledOnce())
+      expect(stagingDownloadId('i1')).toBe('transfer')
+      expect(stagingDownloadId('i2')).toBeUndefined()
+    } finally {
+      finish.resolve()
+    }
+    await settle(() => expect(stagingDownloadId('i1')).toBeUndefined())
   })
 
   it('does not record completion for an aborted staging', async () => {

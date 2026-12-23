@@ -41,11 +41,12 @@ const _templateDownloads = new Map<string, TemplateDownloadState>()
 const _templateAborts = new Map<string, AbortController>()
 const _templateJobLeases = new Map<string, Set<(intent?: ModelJobReleaseIntent) => void>>()
 
+export function activeTemplateDownloadIds(): string[] {
+  return [..._templateDownloads].flatMap(([id, state]) => (isTerminal(state.status) ? [] : [id]))
+}
+
 export function hasActiveTemplateDownloads(): boolean {
-  for (const state of _templateDownloads.values()) {
-    if (!isTerminal(state.status)) return true
-  }
-  return false
+  return activeTemplateDownloadIds().length > 0
 }
 
 function releaseIntentOf(signal: AbortSignal): ModelJobReleaseIntent {

@@ -77,12 +77,8 @@ import {
   _runningSessions,
   type SessionInfo
 } from '../lib/ipc/shared'
-import {
-  forgetAgreedShares,
-  sharesStoppedByQuitting,
-  trackUnfinishedShares
-} from '../devplatform/unfinishedShares'
-import type { NamedShare } from '../devplatform/unfinishedShares'
+import { trackUnfinishedShares } from '../devplatform/unfinishedShares'
+import { forgetAgreedWork, workStoppedBy, type InterruptedWork } from './interruptedWork'
 import { comfyWindows, nextWindowKey, type ComfyWindowEntry } from './registry'
 import {
   buildFirebaseAuthForwardedError,
@@ -459,13 +455,13 @@ describe('confirmHostWindowClose', () => {
 
   function closeEffects(answer: CloseWindowChoice = 'close'): {
     asked: { quitsDesktop: boolean; stopsLocalComfy: boolean }[]
-    stoppedShares: string[][]
+    stoppedWork: string[][]
     fx: Parameters<typeof confirmHostWindowClose>[2]
     consults: ((result: CloseConsultResult) => void)[]
   } {
     const consults: ((result: CloseConsultResult) => void)[] = []
     const asked: { quitsDesktop: boolean; stopsLocalComfy: boolean }[] = []
-    const stoppedShares: string[][] = []
+    const stoppedWork: string[][] = []
     const fx = {
       preClearedClose: new WeakSet<Electron.BrowserWindow>(),
       consultPanelRendererClose: () =>
@@ -475,14 +471,14 @@ describe('confirmHostWindowClose', () => {
         quitsDesktop: boolean,
         stopsLocalComfy: boolean,
         _theme: { bg: string; text: string },
-        shares: readonly NamedShare[]
+        work: readonly InterruptedWork[]
       ): Promise<CloseWindowChoice> => {
         asked.push({ quitsDesktop, stopsLocalComfy })
-        stoppedShares.push(shares.map(({ name }) => name))
+        stoppedWork.push(work.map((item) => (item.kind === 'template' ? item.id : item.name)))
         return answer
       }
     }
-    return { asked, stoppedShares, fx, consults }
+    return { asked, stoppedWork, fx, consults }
   }
 
   async function closeBothWindows({
@@ -511,6 +507,7 @@ describe('confirmHostWindowClose', () => {
   }
 
   afterEach(() => {
+    forgetAgreedWork()
     comfyWindows.clear()
     _runningSessions.clear()
     onPlatform(realPlatform)
@@ -568,7 +565,7 @@ describe('confirmHostWindowClose', () => {
       const effects = closeEffects('cancel')
 
       expect(await closeSharingWindow(only, effects)).toBe(false)
-      expect(effects.stoppedShares).toEqual([['Checking models', 'Building']])
+      expect(effects.stoppedWork).toEqual([['Checking models', 'Building']])
     })
 
     it('names only the shares that stop with this window while another stays open', async () => {
@@ -578,7 +575,7 @@ describe('confirmHostWindowClose', () => {
       const effects = closeEffects()
 
       expect(await closeSharingWindow(sharing, effects)).toBe(true)
-      expect(effects.stoppedShares).toEqual([['Checking models']])
+      expect(effects.stoppedWork).toEqual([['Checking models']])
     })
 
     it('closes another window without asking', async () => {
@@ -588,7 +585,7 @@ describe('confirmHostWindowClose', () => {
       const effects = closeEffects()
 
       expect(await closeSharingWindow(other, effects)).toBe(true)
-      expect(effects.stoppedShares).toEqual([])
+      expect(effects.stoppedWork).toEqual([])
     })
 
     it('asks once, so neither closing again nor quitting repeats the question', async () => {
@@ -600,8 +597,8 @@ describe('confirmHostWindowClose', () => {
       effects.fx.preClearedClose.add(only.win as unknown as Electron.BrowserWindow)
       expect(await closeSharingWindow(only, effects)).toBe(true)
 
-      expect(effects.stoppedShares).toEqual([['Checking models', 'Building']])
-      expect(sharesStoppedByQuitting()).toEqual([])
+      expect(effects.stoppedWork).toEqual([['Checking models', 'Building']])
+      expect(workStoppedBy('quit')).toEqual([])
     })
 
     it('asks again on the next quit when Desktop stayed open after all', async () => {
@@ -609,9 +606,9 @@ describe('confirmHostWindowClose', () => {
       shareFrom(only.entry)
       await closeSharingWindow(only, closeEffects())
 
-      forgetAgreedShares()
+      forgetAgreedWork()
 
-      expect(sharesStoppedByQuitting()).toHaveLength(2)
+      expect(workStoppedBy('quit')).toHaveLength(2)
     })
 
     it('still asks on quit about a share that moved off this window while the question was open', async () => {
@@ -633,7 +630,7 @@ describe('confirmHostWindowClose', () => {
       }
 
       expect(await closeSharingWindow(sharing, effects)).toBe(true)
-      expect(sharesStoppedByQuitting().map(({ name }) => name)).toEqual(['Checking models'])
+      expect(workStoppedBy('quit')).toMatchObject([{ kind: 'share', name: 'Checking models' }])
     })
 
     it('still asks on quit about other shares when a window opened while the question was open', async () => {
@@ -647,7 +644,7 @@ describe('confirmHostWindowClose', () => {
       }
 
       expect(await closeSharingWindow(only, effects)).toBe(true)
-      expect(sharesStoppedByQuitting().map(({ name }) => name)).toEqual(['Building'])
+      expect(workStoppedBy('quit')).toMatchObject([{ kind: 'share', name: 'Building' }])
     })
 
     it('leaves a share that closing this window did not name for the quit question', async () => {
@@ -657,7 +654,7 @@ describe('confirmHostWindowClose', () => {
 
       await closeSharingWindow(sharing, closeEffects())
 
-      expect(sharesStoppedByQuitting().map(({ name }) => name)).toEqual(['Building'])
+      expect(workStoppedBy('quit')).toMatchObject([{ kind: 'share', name: 'Building' }])
     })
 
     it('asks when another part of Desktop closes the window without its own question, and Cancel keeps it', async () => {
@@ -668,7 +665,7 @@ describe('confirmHostWindowClose', () => {
       effects.fx.preClearedClose.add(win)
 
       expect(await closeSharingWindow(only, effects)).toBe(false)
-      expect(effects.stoppedShares).toEqual([['Checking models', 'Building']])
+      expect(effects.stoppedWork).toEqual([['Checking models', 'Building']])
       expect(effects.fx.preClearedClose.has(win)).toBe(false)
     })
   })

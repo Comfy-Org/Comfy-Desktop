@@ -2320,6 +2320,29 @@ export function subscribeToInstallationModelJobs(
   }))
 }
 
+export interface DownloadInterruption {
+  quitsDesktop: boolean
+  stoppingServer?: string
+  cancelledDownloadId?: string
+}
+
+export function interruptedDownloads({
+  quitsDesktop,
+  stoppingServer,
+  cancelledDownloadId
+}: DownloadInterruption): { id: string; name: string }[] {
+  const interrupted = []
+  for (const job of pendingDownloads.values()) {
+    if (!isLiveStatus(job.lastProgress.status) || isCancellationUnderWay(job)) continue
+    const cancelled =
+      job.kind === 'model'
+        ? job.id === cancelledDownloadId
+        : quitsDesktop || (stoppingServer && isSameOrigin(job.fetchUrl ?? job.url, stoppingServer))
+    if (cancelled) interrupted.push({ id: job.id, name: job.filename })
+  }
+  return interrupted
+}
+
 export function getActiveDownloads(): DownloadProgress[] {
   const result: DownloadProgress[] = []
   for (const pending of pendingDownloads.values()) {

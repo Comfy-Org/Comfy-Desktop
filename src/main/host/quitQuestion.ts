@@ -1,14 +1,12 @@
 import { BrowserWindow, dialog } from 'electron'
-import type { MessageBoxSyncOptions } from 'electron'
 
-import { appsQuitPrompt, QUIT_BUTTON } from '../apps/appsQuitPrompt'
-import type { AppsQuitState } from '../apps/appsQuitPrompt'
+import { interruptedWorkPrompt, quitPrompt, QUIT_BUTTON } from './interruptedWorkPrompt'
 import {
-  agreeToStopShares,
-  forgetAgreedShares,
-  sharesStoppedByQuitting
-} from '../devplatform/unfinishedShares'
-import type { UnfinishedShare } from '../devplatform/unfinishedShares'
+  agreeToStopWork,
+  forgetAgreedWork,
+  workStoppedBy,
+  type InterruptedWork
+} from './interruptedWork'
 import * as i18n from '../lib/i18n'
 import { openSystemModalAsync } from '../popups/systemModal'
 import {
@@ -19,11 +17,7 @@ import {
 } from './registry'
 import type { ComfyWindowEntry } from './registry'
 
-let agreedToQuit = false
-
-export function hasAgreedToQuit(): boolean {
-  return agreedToQuit
-}
+let asking = false
 
 function windowToAskIn(): ComfyWindowEntry | null {
   const focused = BrowserWindow.getFocusedWindow()
@@ -37,38 +31,43 @@ function windowToAskIn(): ComfyWindowEntry | null {
 
 async function askInWindow(
   { window, lastTheme }: ComfyWindowEntry,
-  { message, detail = '' }: MessageBoxSyncOptions,
-  shares: readonly UnfinishedShare[],
+  work: readonly InterruptedWork[],
   quit: () => void
 ): Promise<void> {
   bringToFront(window)
   const confirmed = await openSystemModalAsync({
     parent: window,
     spec: {
-      title: message,
-      message: detail,
+      title: i18n.t('appsQuit.message'),
+      ...interruptedWorkPrompt(work, 'quit', i18n.t),
       confirmLabel: i18n.t('appsQuit.quit'),
-      cancelLabel: i18n.t('appsQuit.cancel'),
       confirmStyle: 'primary',
       theme: lastTheme
     }
   })
+  asking = false
   if (!confirmed) {
-    forgetAgreedShares()
+    forgetAgreedWork()
     return
   }
-  agreeToStopShares(shares, undefined, true)
-  agreedToQuit = sharesStoppedByQuitting().length === 0
+  agreeToStopWork(work, workStoppedBy('quit'))
   quit()
 }
 
-export function mayQuitNow(work: Omit<AppsQuitState, 'shares'>, quit: () => void): boolean {
-  if (agreedToQuit) return true
-  const shares = sharesStoppedByQuitting()
-  const prompt = appsQuitPrompt({ ...work, shares }, i18n.t)
-  if (prompt === null) return true
-  const entry = shares.length > 0 ? windowToAskIn() : null
-  if (!entry) return dialog.showMessageBoxSync(prompt) === QUIT_BUTTON
-  void askInWindow(entry, prompt, shares, quit)
+export function mayQuitNow(quit: () => void): boolean {
+  if (asking) return false
+  const work = workStoppedBy('quit')
+  if (work.length === 0) return true
+  const entry = work.some(({ kind }) => kind === 'share' || kind === 'download')
+    ? windowToAskIn()
+    : null
+  if (!entry) {
+    const confirmed = dialog.showMessageBoxSync(quitPrompt(work, i18n.t)) === QUIT_BUTTON
+    if (confirmed) agreeToStopWork(work, workStoppedBy('quit'))
+    else forgetAgreedWork()
+    return confirmed
+  }
+  asking = true
+  void askInWindow(entry, work, quit)
   return false
 }

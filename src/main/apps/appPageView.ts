@@ -1109,8 +1109,16 @@ export function appRuns(panel: WebContents): AppRun[] {
   return host ? runsOf(host.windowKey) : []
 }
 
+export function runningAppsOnQuit(): RunningApp[] {
+  return everyPage().flatMap((page) =>
+    page.running && page.appId !== null
+      ? [{ id: `${page.windowKey}:${page.appId}`, title: titleOf(page, page.appId) }]
+      : []
+  )
+}
+
 export function runningAppCount(): number {
-  return everyPage().filter((page) => page.running && page.appId !== null).length
+  return runningAppsOnQuit().length
 }
 
 function isStillLoaded(hosted: HostedPage, page: LoadedAppPage): boolean {
