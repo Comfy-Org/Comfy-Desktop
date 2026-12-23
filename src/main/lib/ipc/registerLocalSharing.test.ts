@@ -257,6 +257,12 @@ it.each([
     { releaseId: 'release', computeConfig: cloud, editor: true }
   ])
   expect([...server.deployments.keys()]).toEqual([id])
+  expect(reopened.jobs()[0]!.steps).toMatchObject([
+    { id: 'nodes', state: 'done' },
+    { id: 'models', state: 'done' },
+    { id: 'build', state: 'done' },
+    { id: 'deploy', state: 'done' }
+  ])
   expect(savedFile()).toBe('[]')
 })
 
@@ -423,6 +429,52 @@ it('does not bring back a canceled share', async () => {
   const { id, desktop } = await shareUntilBuilding(cloudFirst)
   desktop.cancel(id)
   desktop.quit()
+  expect(launchDesktop().jobs()).toEqual([])
+})
+
+it('does not bring back a canceled share when the file can no longer be written', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const { id, desktop } = await shareUntilBuilding(cloudFirst)
+  const rename = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+    throw Object.assign(new Error('The disk is full.'), { code: 'ENOSPC' })
+  })
+  desktop.cancel(id)
+  desktop.quit()
+  expect(launchDesktop().jobs()).toEqual([])
+  expect(warn).toHaveBeenCalled()
+  rename.mockRestore()
+  warn.mockRestore()
+})
+
+it('leaves saved shares alone when they could not be read at start', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const { desktop } = await shareUntilBuilding(toCloud)
+  desktop.quit()
+  const before = savedFile()
+  const read = vi.spyOn(fs, 'readFileSync').mockImplementation(() => {
+    throw Object.assign(new Error('Not permitted.'), { code: 'EACCES' })
+  })
+  const reopened = launchDesktop()
+  read.mockRestore()
+  const id = await reopened.share(toCloud)
+  await vi.waitFor(() => expect(reopened.jobs()).toMatchObject([{ id, releaseId: 'release' }]))
+  expect(savedFile()).toBe(before)
+  expect(sharesStoppedByQuitting()).toMatchObject([{ continuesNextStart: false }])
+  warn.mockRestore()
+})
+
+it.each([
+  ['a broken step', { steps: [null] }],
+  ['an id that is not an id', { id: 'a\r\nb' }],
+  ['a name that is too long', { name: 'x'.repeat(201) }]
+])('skips a saved share with %s', async (_, damage) => {
+  const { desktop } = await shareUntilBuilding(toCloud)
+  desktop.quit()
+  const [share] = JSON.parse(savedFile())
+  fs.writeFileSync(
+    path.join(mocks.stateDir, 'unfinished-shares.json'),
+    JSON.stringify([{ ...share, job: { ...share.job, ...damage } }])
+  )
   expect(launchDesktop().jobs()).toEqual([])
 })
 

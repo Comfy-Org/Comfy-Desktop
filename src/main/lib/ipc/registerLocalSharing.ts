@@ -92,8 +92,7 @@ export function registerLocalSharing() {
       currentSubject !== subject
     ) {
       for (const panel of panels.values()) panel.close()
-      for (const { state, task } of jobs.values())
-        if (state.limit || saved.has(state.id)) task.cancel()
+      for (const { task } of jobs.values()) task.cancel()
       jobs.clear()
       drafts.forget()
       generation = current

@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import path from 'node:path'
 import { stateDir } from '../lib/paths'
 import { readFileWithRetrySync, writeFileSafe } from '../lib/safe-file'
@@ -8,7 +9,12 @@ export interface SavedShare extends ShareProgress {
   subject: string
 }
 
-const TEXT_FIELDS = ['id', 'name', 'installationId', 'createdAt', 'buildId', 'releaseId'] as const
+const ID = /^[\w-]{1,128}$/
+const MAX_NAME = 200
+
+function isId(value: unknown): value is string {
+  return typeof value === 'string' && ID.test(value)
+}
 
 function isSavedShare(value: unknown): value is SavedShare {
   const share = value as Partial<SavedShare> | null
@@ -17,19 +23,25 @@ function isSavedShare(value: unknown): value is SavedShare {
     typeof share?.workspaceId === 'string' &&
     typeof share.subject === 'string' &&
     !!job &&
-    TEXT_FIELDS.every((field) => typeof job[field] === 'string') &&
+    [job.id, job.buildId, job.releaseId].every(isId) &&
+    (job.deploymentId === undefined || isId(job.deploymentId)) &&
+    typeof job.name === 'string' &&
+    job.name.length <= MAX_NAME &&
+    typeof job.installationId === 'string' &&
+    typeof job.createdAt === 'string' &&
     Array.isArray(job.steps) &&
+    job.steps.every((step) => typeof step?.id === 'string') &&
     Array.isArray(job.missingModels) &&
+    job.missingModels.every((model) => typeof model?.name === 'string') &&
     (typeof share.publication?.windows === 'boolean' || Array.isArray(share.existingTargets))
   )
 }
 
-function read(file: string): SavedShare[] {
-  const stored = readFileWithRetrySync(file)
-  if (stored.kind !== 'data') return []
+function parse(text: string): SavedShare[] {
   try {
-    const shares: unknown = JSON.parse(stored.data)
-    return Array.isArray(shares) ? shares.filter(isSavedShare) : []
+    const shares: unknown = JSON.parse(text)
+    if (!Array.isArray(shares)) return []
+    return [...new Map(shares.filter(isSavedShare).map((share) => [share.job.id, share])).values()]
   } catch {
     return []
   }
@@ -37,15 +49,26 @@ function read(file: string): SavedShare[] {
 
 export function savedShares() {
   const file = path.join(stateDir(), 'unfinished-shares.json')
-  let shares = read(file)
+  const stored = readFileWithRetrySync(file)
+  let shares = stored.kind === 'data' ? parse(stored.data) : []
 
   function write(next: SavedShare[]): boolean {
     try {
+      if (stored.kind === 'unreadable') throw new Error('The saved shares could not be read.')
       writeFileSafe(file, JSON.stringify(next, null, 2), { durable: true })
       return true
     } catch (error) {
       console.warn('Could not save the unfinished shares', error)
       return false
+    }
+  }
+
+  function forgetAll() {
+    shares = []
+    try {
+      fs.rmSync(file, { force: true })
+    } catch (error) {
+      console.warn('Could not remove the unfinished shares', error)
     }
   }
 
@@ -63,7 +86,7 @@ export function savedShares() {
     remove(id: string) {
       if (!shares.some(({ job }) => job.id === id)) return
       shares = shares.filter(({ job }) => job.id !== id)
-      write(shares)
+      if (!write(shares)) forgetAll()
     }
   }
 }
