@@ -555,7 +555,6 @@ export function createAgentTap(opts: AgentTapOptions): {
   beginBoot: () => void
 } {
   const baseContext = {
-    installation_id: opts.installationId,
     variant: opts.variant ?? null,
     release: opts.release ?? null,
     core_beta_flags: [...(opts.coreBetaFlags ?? [])]
@@ -603,7 +602,7 @@ export function createAgentTap(opts: AgentTapOptions): {
     if (bucket.count >= (LIFECYCLE_HOURLY_CAPS[event] ?? PER_EVENT_HOURLY_CAP)) return
     bucket.count++
     try {
-      telemetry.emit(eventName, { ...fields, ...baseContext })
+      telemetry.emit(eventName, { ...fields, ...baseContext, installation_id: opts.installationId })
     } catch {}
   }
 
