@@ -7,7 +7,12 @@ import { COMFY_BG } from '../lib/theme'
 import { destroyPanelView, ensurePanelView } from './panelView'
 import { openSystemModalAsync } from '../popups/systemModal'
 import type { ModalDetailGroup } from '@comfyorg/desktop-host-contract/src/types/ipc'
-import { agreeToStopShares, sharesStoppedByClosing } from '../devplatform/unfinishedShares'
+import {
+  agreeToStopShares,
+  sharesStoppedByClosing,
+  unfinishedShareLines
+} from '../devplatform/unfinishedShares'
+import type { NamedShare } from '../devplatform/unfinishedShares'
 import { recordDashboardSurface } from '../lib/lastSession'
 import * as settings from '../settings'
 import {
@@ -225,15 +230,11 @@ function closeWindowMessage(quitsDesktop: boolean, stopsLocalComfy: boolean): st
 }
 
 function closeWhileSharingMessage(
-  [name, ...others]: readonly [string, ...string[]],
+  shares: readonly NamedShare[],
   quitsDesktop: boolean,
   stopsLocalComfy: boolean
 ): string {
-  const lines = [
-    others.length === 0
-      ? i18n.t('shareClose.detailOne', { name })
-      : i18n.t('shareClose.detailMany', { count: others.length + 1 })
-  ]
+  const lines = unfinishedShareLines(shares, 'shareClose', i18n.t)
   if (quitsDesktop && stopsLocalComfy) lines.push(i18n.t('shareClose.stopsComfyAndQuits'))
   else if (quitsDesktop) lines.push(i18n.t('shareClose.quits'))
   else if (stopsLocalComfy) lines.push(i18n.t('shareClose.stopsComfy'))
@@ -245,10 +246,10 @@ export async function confirmCloseInstanceWindow(
   quitsDesktop: boolean,
   stopsLocalComfy: boolean,
   theme: { bg: string; text: string },
-  [share, ...otherShares]: string[]
+  shares: readonly NamedShare[]
 ): Promise<CloseWindowChoice> {
   const question =
-    share === undefined
+    shares.length === 0
       ? {
           title: i18n.t('fileMenu.exitWindow'),
           message: closeWindowMessage(quitsDesktop, stopsLocalComfy),
@@ -256,7 +257,7 @@ export async function confirmCloseInstanceWindow(
         }
       : {
           title: i18n.t('apps.closeWhileRunning.title'),
-          message: closeWhileSharingMessage([share, ...otherShares], quitsDesktop, stopsLocalComfy),
+          message: closeWhileSharingMessage(shares, quitsDesktop, stopsLocalComfy),
           confirmLabel: i18n.t('apps.closeWhileRunning.close')
         }
   const confirmed = await openSystemModalAsync({
@@ -296,7 +297,7 @@ export async function confirmAndCloseHostWindow(parentWindow: BrowserWindow): Pr
       quitsDesktop,
       stopsLocalComfy,
       entry.lastTheme,
-      stoppedShares.map(({ name }) => name)
+      stoppedShares
     )
     if (choice === 'cancel') return
     agreeToStopShares(stoppedShares, panel, closeQuitsDesktop(isLastHostWindow()))
