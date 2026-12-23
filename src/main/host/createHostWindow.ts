@@ -440,8 +440,9 @@ export async function confirmHostWindowClose(
       forgetAgreedWork()
       return false
     }
-    if (choice !== 'close') break
-    agreedToStopBuilds = quitsDesktop && stopsLocalComfy
+    if (askAboutWindow) {
+      agreedToStopBuilds = choice === 'close' && quitsDesktop && stopsLocalComfy
+    }
     askAboutWindow = false
     consequences = closeConsequences(entryForClose)
     consequences.work = agreeToStopWork(work, consequences.work)

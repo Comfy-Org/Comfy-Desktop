@@ -5,6 +5,7 @@ import type * as SettingsModule from '../settings'
 const mocks = vi.hoisted(() => ({
   appsBuildRunning: false,
   stopAppsBuilds: vi.fn(async () => {}),
+  confirmBeforeClosingWindow: true,
   keepComfyRunning: undefined as boolean | undefined,
   cursor: { x: 0, y: 0 },
   displays: [] as Electron.Rectangle[],
@@ -61,7 +62,7 @@ vi.mock('../settings', async (importOriginal) => {
     ...actual,
     get: (key: string) =>
       key === 'confirmBeforeClosingWindow'
-        ? true
+        ? mocks.confirmBeforeClosingWindow
         : key === 'keepComfyRunningWhenWindowCloses'
           ? mocks.keepComfyRunning
           : actual.get(key)
@@ -69,6 +70,7 @@ vi.mock('../settings', async (importOriginal) => {
 })
 
 import type { InstallationRecord } from '../installations'
+import * as downloadManager from '../lib/comfyDownloadManager'
 import {
   _beginLaunch,
   _clearLaunchingFailed,
@@ -512,6 +514,7 @@ describe('confirmHostWindowClose', () => {
     _runningSessions.clear()
     onPlatform(realPlatform)
     mocks.appsBuildRunning = false
+    mocks.confirmBeforeClosingWindow = true
     mocks.keepComfyRunning = undefined
     mocks.stopAppsBuilds.mockClear()
   })
@@ -547,6 +550,46 @@ describe('confirmHostWindowClose', () => {
 
     expect(await closing).toBe(true)
     expect(asked).toEqual([{ quitsDesktop: false, stopsLocalComfy: true }])
+    expect(mocks.stopAppsBuilds).not.toHaveBeenCalled()
+  })
+
+  it('does not force-stop background builds when the user only confirmed a download warning', async () => {
+    mocks.appsBuildRunning = true
+    mocks.confirmBeforeClosingWindow = false
+    const { entry } = openDashboard()
+    const { fx, consults, stoppedWork } = closeEffects()
+    const downloads = vi
+      .spyOn(downloadManager, 'interruptedDownloads')
+      .mockReturnValue([{ id: 'export', name: 'preview.zip' }])
+    onTestFinished(() => downloads.mockRestore())
+
+    const closing = confirmHostWindowClose(entry.window, entry.windowKey, fx)
+    consults[0]?.('defer')
+
+    expect(await closing).toBe(true)
+    expect(stoppedWork).toEqual([['preview.zip']])
+    expect(mocks.stopAppsBuilds).not.toHaveBeenCalled()
+  })
+
+  it('rechecks for new downloads when a forced close overrides a routine question', async () => {
+    comfyRunning()
+    const { entry } = openDashboard('studio')
+    const { fx, consults, stoppedWork } = closeEffects('cancel')
+    const downloads = vi.spyOn(downloadManager, 'interruptedDownloads').mockReturnValue([])
+    onTestFinished(() => downloads.mockRestore())
+    const ask = fx.confirmCloseInstanceWindow
+    fx.confirmCloseInstanceWindow = async (...question) => {
+      downloads.mockReturnValue([{ id: 'export', name: 'preview.zip' }])
+      fx.preClearedClose.add(entry.window)
+      return ask(...question)
+    }
+
+    const closing = confirmHostWindowClose(entry.window, entry.windowKey, fx)
+    consults[0]?.('defer')
+
+    expect(await closing).toBe(false)
+    expect(stoppedWork).toEqual([[], ['preview.zip']])
+    expect(fx.preClearedClose.has(entry.window)).toBe(false)
     expect(mocks.stopAppsBuilds).not.toHaveBeenCalled()
   })
 
