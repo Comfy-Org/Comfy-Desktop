@@ -121,6 +121,12 @@ it.each([
     ["Couldn't run Portrait studio on Comfy Cloud", 'The Windows build is ready.']
   ],
   [
+    'it is not known if Comfy Cloud failed',
+    { windows: 'ready', cloud: 'failed' },
+    undefined,
+    ["Couldn't confirm Portrait studio was shared", 'Check Builds before you try again.']
+  ],
+  [
     'both failed',
     { windows: 'failed', cloud: 'failed' },
     { kind: 'deployment' },

@@ -18,7 +18,8 @@ function cloudReadyWords({ name }: LocalShareJob) {
   }
 }
 
-function halfFailedWords({ name, destinations }: LocalShareJob) {
+function halfFailedWords({ name, destinations, failure }: LocalShareJob) {
+  if (!failure) return null
   if (destinations?.windows === 'failed' && destinations.cloud === 'ready')
     return {
       title: i18n.t('shareNotice.windowsFailed', { name }),
