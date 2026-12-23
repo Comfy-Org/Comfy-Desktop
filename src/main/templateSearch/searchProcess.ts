@@ -64,7 +64,7 @@ const TRIM_TIMEOUT_MS = 2000
 const TOOL_TIMEOUT_MS = 120_000
 const MANIFEST_LIMIT_BYTES = 256 * 1024
 const TRANSFER_TIMEOUT_MS = 180_000
-const ACTIONS_THAT_LEAVE_THE_ENV = new Set(['rename', 'open-folder'])
+const ACTIONS_THAT_LEAVE_THE_ENV = new Set(['rename', 'open-folder', 'launch'])
 
 export function changesBuildEnv(actionId: string): boolean {
   return occupiesInstall(actionId) && !ACTIONS_THAT_LEAVE_THE_ENV.has(actionId)

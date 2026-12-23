@@ -54,10 +54,7 @@ import { registerAppsLocalHandlers } from './registerAppsLocalHandlers'
 import { registerAppsAssetsHandlers } from './registerAppsAssetsHandlers'
 import { registerAppsOutputsHandlers } from './registerAppsOutputsHandlers'
 import { registerAppsTelemetryHandlers } from './registerAppsTelemetryHandlers'
-import {
-  registerTemplateSearchHandlers,
-  stopRegisteredTemplateSearch
-} from '../../ipc/handlers/registerTemplateSearchHandlers'
+import { registerTemplateSearchHandlers } from '../../ipc/handlers/registerTemplateSearchHandlers'
 import { reconcileAdoptedSettings } from '../desktopAdopt'
 import {
   finalizeComfyBuilderRecovery,
@@ -366,8 +363,4 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
     settled: startupRecovery
   })
   return startupRecovery.then(() => undefined)
-}
-
-export function stopAllSearchWorkers(): Promise<void> {
-  return stopRegisteredTemplateSearch()
 }

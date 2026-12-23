@@ -22,7 +22,7 @@ vi.mock('electron', () => ({
   }
 }))
 
-import { streamTransferToTemp } from './searchProcess'
+import { changesBuildEnv, streamTransferToTemp } from './searchProcess'
 
 type FakeResponse = EventEmitter & {
   statusCode: number
@@ -685,5 +685,14 @@ describe('streamTransferToTemp via Electron net.request', () => {
     } finally {
       await proc.stopAll()
     }
+  })
+
+  it('treats launch, rename, and open-folder as non-mutating while flagging env-mutating build actions', () => {
+    expect(changesBuildEnv('launch')).toBe(false)
+    expect(changesBuildEnv('rename')).toBe(false)
+    expect(changesBuildEnv('open-folder')).toBe(false)
+    expect(changesBuildEnv('update-comfyui')).toBe(true)
+    expect(changesBuildEnv('reinstall')).toBe(true)
+    expect(changesBuildEnv('delete')).toBe(true)
   })
 })
