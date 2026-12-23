@@ -21,8 +21,9 @@ import {
   validPublication
 } from '../../devplatform/sharePublication'
 import { abandonedDrafts } from '../../devplatform/shareNames'
-import { localShareJob } from '../../devplatform/shareJob'
+import { localShareJob, resumedShareJob } from '../../devplatform/shareJob'
 import type { ShareScan } from '../../devplatform/shareJob'
+import { savedShares } from '../../devplatform/savedShares'
 import { trackUnfinishedShares } from '../../devplatform/unfinishedShares'
 import { listOccupants, makeRoom, shareLimits } from '../../devplatform/shareRoom'
 import { cloudAuthEvents } from '../cloudAuthEvents'
@@ -40,8 +41,8 @@ type Reviewed = {
 
 type SharingJob = {
   state: LocalShareJob
-  task: ReturnType<typeof localShareJob>
-  control?: { sender: WebContents }
+  task: Omit<ReturnType<typeof resumedShareJob>, 'run'>
+  control?: { sender: WebContents; task: ReturnType<typeof localShareJob> }
 }
 
 const MAX_REMOVALS = 1000
@@ -83,23 +84,98 @@ export function registerLocalSharing() {
   const panels = new Map<WebContents, ReturnType<typeof createPanel>>()
   const jobs = new Map<string, SharingJob>()
   const drafts = abandonedDrafts()
+  const saved = savedShares()
   let generation = session.currentAuthGeneration()
   let workspace = session.status().workspaceId
+  let subject = session.currentSubject()
 
   function syncSession() {
     const status = session.status()
     const { signedIn, workspaceId } = status
     const current = session.currentAuthGeneration()
-    if (!signedIn || current !== generation || workspaceId !== workspace) {
+    const currentSubject = session.currentSubject()
+    if (
+      !signedIn ||
+      current !== generation ||
+      workspaceId !== workspace ||
+      currentSubject !== subject
+    ) {
       for (const panel of panels.values()) panel.close()
-      for (const { state, task } of jobs.values()) if (state.limit) task.cancel()
+      for (const { task } of jobs.values()) task.cancel()
       jobs.clear()
       drafts.forget()
       generation = current
       workspace = workspaceId
+      subject = currentSubject
+      resumeSaved()
     }
     return status
   }
+
+  function drop(id: string) {
+    jobs.delete(id)
+    saved.remove(id)
+  }
+
+  function save({ state, task }: SharingJob) {
+    if (isFinished(state)) saved.remove(state.id)
+    else if (state.releaseId && workspace && subject)
+      saved.save({ ...task.progress(), workspaceId: workspace, subject })
+  }
+
+  function followJobs(workspaceId: string) {
+    const auth = session.currentAuthGeneration()
+    const owner = session.currentSubject()
+    const sessionCurrent = () =>
+      session.currentAuthGeneration() === auth &&
+      session.currentSubject() === owner &&
+      session.status().signedIn &&
+      session.status().workspaceId === workspaceId
+    return {
+      sessionCurrent,
+      changed(state: LocalShareJob) {
+        const entry = jobs.get(state.id)
+        if (!entry) return
+        const endsNow = isFinished(state) && !isFinished(entry.state)
+        entry.state = state
+        if (state.steps.some((step) => step.id === 'build' && step.state === 'running'))
+          delete entry.control
+        if (sessionCurrent()) save(entry)
+        notify(entry)
+        if (endsNow && sessionCurrent()) announceEnd(state)
+      },
+      versionGone(id: string) {
+        const entry = jobs.get(id)
+        if (!entry) return
+        entry.task.cancel()
+        drop(id)
+        notify(entry, id)
+      },
+      abandoned(buildId: string, versionRefused: boolean) {
+        if (!sessionCurrent()) return
+        drafts.remember(buildId)
+        if (versionRefused)
+          drafts
+            .deleteEmpty(buildId, getBuilderClient(), sessionCurrent)
+            .catch((error: unknown) => {
+              console.warn('Could not delete the empty build of a canceled share', error)
+            })
+      }
+    }
+  }
+
+  function resumeSaved() {
+    const { signedIn, workspaceId } = session.status()
+    if (!signedIn || !workspaceId || !subject) return
+    const { changed, sessionCurrent, versionGone, abandoned } = followJobs(workspaceId)
+    for (const share of saved.list(workspaceId, subject)) {
+      const task = resumedShareJob(share, changed, sessionCurrent, versionGone, abandoned)
+      jobs.set(share.job.id, { state: task.state(), task })
+      void task.run(getBuilderClient())
+    }
+  }
+
+  resumeSaved()
   cloudAuthEvents.on('changed', syncSession)
   trackUnfinishedShares(() =>
     Array.from(jobs.values())
@@ -107,6 +183,7 @@ export function registerLocalSharing() {
       .map(({ state, control }) => ({
         id: state.id,
         name: state.name,
+        continuesNextStart: saved.has(state.id),
         stopsWithPanel: control?.sender ?? null
       }))
   )
@@ -184,7 +261,7 @@ export function registerLocalSharing() {
     function job(id: unknown) {
       const found = typeof id === 'string' ? jobs.get(id) : undefined
       if (found?.control?.sender !== sender) throw new Error('Unknown sharing job.')
-      return found.task
+      return found.control.task
     }
     return {
       active,
@@ -226,7 +303,7 @@ export function registerLocalSharing() {
         else if (entry.state.phase !== 'failed' && entry.state.destinations?.cloud !== 'building')
           throw new Error('The draft can no longer be canceled.')
         else entry.task.cancel()
-        jobs.delete(id)
+        drop(id)
         if (!entry.control) notify(entry)
       },
       async existingBuilds(): Promise<LocalBuildRevision[]> {
@@ -306,7 +383,7 @@ export function registerLocalSharing() {
           const sameBuild = state.installationId === request.installationId
           if (finished && (sameBuild || (jobs.size >= 12 && !state.limit))) {
             entry.task.cancel()
-            jobs.delete(key)
+            drop(key)
             notify(entry)
           } else if (!finished && sameBuild) throw new Error('Already sharing this build.')
         }
@@ -316,46 +393,18 @@ export function registerLocalSharing() {
           await selection.current()
           assertActive()
         }
-        const auth = session.currentAuthGeneration()
-        const sessionCurrent = () =>
-          session.currentAuthGeneration() === auth &&
-          session.status().signedIn &&
-          session.status().workspaceId === workspaceId
+        const { changed, sessionCurrent, versionGone, abandoned } = followJobs(workspaceId)
         const task = localShareJob(
           request,
           scan,
           workspaceId,
           current,
-          (state) => {
-            const entry = jobs.get(state.id)
-            if (!entry) return
-            const endsNow = isFinished(state) && !isFinished(entry.state)
-            entry.state = state
-            if (state.steps.some((step) => step.id === 'build' && step.state === 'running'))
-              delete entry.control
-            notify(entry)
-            if (endsNow) announceEnd(state)
-          },
+          changed,
           sessionCurrent,
-          () => {
-            const { id } = task.state()
-            const entry = jobs.get(id)
-            task.cancel()
-            jobs.delete(id)
-            if (entry) notify(entry, id)
-          },
-          (buildId, versionRefused) => {
-            if (!sessionCurrent()) return
-            drafts.remember(buildId)
-            if (versionRefused)
-              drafts
-                .deleteEmpty(buildId, getBuilderClient(), sessionCurrent)
-                .catch((error: unknown) => {
-                  console.warn('Could not delete the empty build of a canceled share', error)
-                })
-          }
+          versionGone,
+          abandoned
         )
-        jobs.set(task.state().id, { state: task.state(), task, control: { sender } })
+        jobs.set(task.state().id, { state: task.state(), task, control: { sender, task } })
         void task.run(getBuilderClient(), async () => {
           const snapshot = await captureState(installation.installPath, installation, {
             coreDir: scan.coreDir,

@@ -315,24 +315,35 @@ describe('closing the last Desktop window while an app uses a ComfyUI Desktop st
     })
   })
 
-  it('names an unfinished share in the same question, and Cancel keeps the window', async () => {
-    mocks.appsBuildRunning = false
-    mocks.confirmBeforeClosing = false
-    mocks.agrees = false
-    trackUnfinishedShares(() => [{ id: 'studio', name: 'Studio', stopsWithPanel: null }])
-    onTestFinished(() => trackUnfinishedShares(() => []))
-    const win = openDashboard()
+  it.each([
+    [false, "Studio hasn't finished sharing. Closing stops it. This quits Comfy."],
+    [
+      true,
+      "Studio hasn't finished sharing. It continues when you open Comfy again. This quits Comfy."
+    ]
+  ])(
+    'names an unfinished share (continues: %s), and Cancel keeps the window',
+    async (continuesNextStart, message) => {
+      mocks.appsBuildRunning = false
+      mocks.confirmBeforeClosing = false
+      mocks.agrees = false
+      trackUnfinishedShares(() => [
+        { id: 'studio', name: 'Studio', continuesNextStart, stopsWithPanel: null }
+      ])
+      onTestFinished(() => trackUnfinishedShares(() => []))
+      const win = openDashboard()
 
-    await confirmAndCloseHostWindow(win as unknown as Electron.BrowserWindow)
+      await confirmAndCloseHostWindow(win as unknown as Electron.BrowserWindow)
 
-    expect(mocks.asked).toHaveLength(1)
-    expect(mocks.asked[0]?.spec).toMatchObject({
-      title: 'Close anyway?',
-      message: "Studio hasn't finished sharing. Closing stops it. This quits Comfy.",
-      confirmLabel: 'Close'
-    })
-    expect(win.closed).toBe(false)
-  })
+      expect(mocks.asked).toHaveLength(1)
+      expect(mocks.asked[0]?.spec).toMatchObject({
+        title: 'Close anyway?',
+        message,
+        confirmLabel: 'Close'
+      })
+      expect(win.closed).toBe(false)
+    }
+  )
 
   it('stops that ComfyUI and closes once the person agrees', async () => {
     const win = openDashboard()
