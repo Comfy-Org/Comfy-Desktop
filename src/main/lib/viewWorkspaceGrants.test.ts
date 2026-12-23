@@ -269,6 +269,27 @@ describe('ViewWorkspaceGrants', () => {
     expect(mint).toHaveBeenCalledOnce()
   })
 
+  it('mints a new token when the view reports the held one was refused', async () => {
+    const held = await grants.tokenFor(viewA, 'ws-1')
+    const renewed = jwt({ sub: user, workspace_id: 'ws-1', renewed: true })
+    mint.mockResolvedValueOnce({ kind: 'minted', token: renewed, expiresAt: Date.now() + 900_000 })
+
+    await expect(grants.tokenFor(viewA, 'ws-1', undefined, { rejectedToken: held! })).resolves.toBe(
+      renewed
+    )
+    await expect(grants.tokenFor(viewB, 'ws-1')).resolves.toBe(renewed)
+    expect(mint).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the held token when the refused one is not the token it holds', async () => {
+    const held = await grants.tokenFor(viewA, 'ws-1')
+
+    await expect(
+      grants.tokenFor(viewA, 'ws-1', undefined, { rejectedToken: staleToken('ws-1') })
+    ).resolves.toBe(held)
+    expect(mint).toHaveBeenCalledOnce()
+  })
+
   it('mints once for concurrent requests', async () => {
     const tokens = await Promise.all([
       grants.tokenFor(viewA, 'ws-1'),

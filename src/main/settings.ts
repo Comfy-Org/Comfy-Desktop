@@ -189,6 +189,13 @@ const SETTINGS_SCHEMA = {
       policy: 'value',
       toTelemetry: (raw, ctx) => (ctx.platform === 'win32' ? raw !== false : null)
     }
+  },
+  templateSearchPartners: {
+    nullable: false,
+    telemetry: {
+      policy: 'value',
+      toTelemetry: (raw) => raw !== false
+    }
   }
 } as const satisfies { [K in keyof KnownSettings]: SettingSchemaEntry<K> }
 

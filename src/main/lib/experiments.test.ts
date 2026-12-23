@@ -25,6 +25,7 @@ interface CapturedCall {
 const captured: CapturedCall[] = []
 
 let mockFlags: Record<string, string | boolean> = {}
+let mockPayloads: Record<string, unknown> = {}
 let mockFlagsDelayMs = 0
 
 vi.mock('posthog-node', () => ({
@@ -54,6 +55,22 @@ vi.mock('posthog-node', () => ({
       }
       return Promise.resolve({ ...mockFlags })
     }
+    getAllFlagsAndPayloads(
+      _distinctId: string,
+      _opts: unknown
+    ): Promise<{
+      featureFlags: Record<string, string | boolean>
+      featureFlagPayloads: Record<string, unknown>
+    }> {
+      const payload = {
+        featureFlags: { ...mockFlags },
+        featureFlagPayloads: { ...mockPayloads }
+      }
+      if (mockFlagsDelayMs > 0) {
+        return new Promise((resolve) => setTimeout(() => resolve(payload), mockFlagsDelayMs))
+      }
+      return Promise.resolve(payload)
+    }
   }
 }))
 
@@ -77,6 +94,7 @@ describe('experiments', () => {
     testUserData = fs.mkdtempSync(path.join(os.tmpdir(), 'experiments-test-'))
     captured.length = 0
     mockFlags = {}
+    mockPayloads = {}
     mockFlagsDelayMs = 0
     previousPostHogEnv = Object.fromEntries(
       postHogEnvNames.flatMap((name) =>
@@ -227,6 +245,88 @@ describe('experiments', () => {
       experiments.initExperiments({ distinctId: 'test-distinct-id', personProperties: {} })
       await expect(experiments.getFlagAsync('flag.a')).resolves.toBe('control')
     })
+
+    it('fetches, caches, and restores PostHog flag payloads alongside flags with flat-file backwards compatibility', async () => {
+      mockFlags = { desktop_template_search_v1: 'split_preview' }
+      mockPayloads = {
+        desktop_template_search_v1: {
+          popover_layout: 'split_preview',
+          prompt_prefill: true,
+          bad_hw_fit_mode: 'hide'
+        }
+      }
+      await experiments.initExperiments({
+        distinctId: 'test-distinct-id',
+        personProperties: {}
+      })
+
+      expect(experiments.getFlag('desktop_template_search_v1')).toBe('split_preview')
+      expect(experiments.getFlagPayload('desktop_template_search_v1')).toEqual({
+        popover_layout: 'split_preview',
+        prompt_prefill: true,
+        bad_hw_fit_mode: 'hide'
+      })
+      await expect(experiments.getFlagPayloadAsync('desktop_template_search_v1')).resolves.toEqual({
+        popover_layout: 'split_preview',
+        prompt_prefill: true,
+        bad_hw_fit_mode: 'hide'
+      })
+
+      experiments._resetForTest()
+      mockFlags = {}
+      mockPayloads = {}
+      await experiments.initExperiments({
+        distinctId: 'test-distinct-id',
+        personProperties: {}
+      })
+      expect(experiments.getFlag('desktop_template_search_v1')).toBe('split_preview')
+      expect(experiments.getFlagPayload('desktop_template_search_v1')).toEqual({
+        popover_layout: 'split_preview',
+        prompt_prefill: true,
+        bad_hw_fit_mode: 'hide'
+      })
+
+      experiments._resetForTest()
+      fs.writeFileSync(
+        path.join(testUserData, 'experiment-flags.json'),
+        JSON.stringify({ legacy_flag: 'treatment' })
+      )
+      await experiments.initExperiments({
+        distinctId: 'test-distinct-id',
+        personProperties: {}
+      })
+      expect(experiments.getFlag('legacy_flag')).toBe('treatment')
+      expect(experiments.getFlagPayload('legacy_flag')).toBeUndefined()
+    })
+
+    it('writes cache atomically and preserves prior valid cache on rename failure (P2-1)', async () => {
+      const cachePath = path.join(testUserData, 'experiment-flags.json')
+      fs.writeFileSync(cachePath, JSON.stringify({ 'flag.existing': 'control' }))
+      mockFlags = { 'flag.existing': 'treatment', 'flag.new': true }
+      const renameSpy = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+        throw new Error('ENOSPC')
+      })
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      try {
+        await experiments.initExperiments({
+          distinctId: 'test-distinct-id',
+          personProperties: {}
+        })
+        expect(warnSpy).toHaveBeenCalledWith(
+          '[experiments] Failed to persist flag cache:',
+          'ENOSPC'
+        )
+      } finally {
+        renameSpy.mockRestore()
+        warnSpy.mockRestore()
+      }
+
+      expect(JSON.parse(fs.readFileSync(cachePath, 'utf-8'))).toEqual({
+        'flag.existing': 'control'
+      })
+      expect(fs.readdirSync(testUserData).filter((name) => name.endsWith('.tmp'))).toEqual([])
+    })
   })
 
   describe('recordExposure', () => {
@@ -264,6 +364,26 @@ describe('experiments', () => {
           source: 'shard'
         })
       ])
+    })
+
+    it('does not burn session dedup when capture declines pre-consent and fires once consent is granted (N04)', () => {
+      telemetry.setConsentState('undecided')
+      experiments.recordExposure('desktop_template_search_v1', 'off', 'remote')
+      expect(captured.filter((c) => c.event === 'comfy.platform.experiment.exposed')).toHaveLength(
+        0
+      )
+
+      telemetry.setConsentState('granted')
+      experiments.recordExposure('desktop_template_search_v1', 'off', 'remote')
+      experiments.recordExposure('desktop_template_search_v1', 'off', 'remote')
+
+      const events = captured.filter((c) => c.event === 'comfy.platform.experiment.exposed')
+      expect(events).toHaveLength(1)
+      expect(events[0]?.properties).toMatchObject({
+        experiment_key: 'desktop_template_search_v1',
+        variant: 'off',
+        source: 'remote'
+      })
     })
   })
 })

@@ -2,6 +2,7 @@ import type { AppCard, AppCover } from '../types/ipc'
 import { APP_ID_PATTERN, isAppsListUrl, isInAppsScope } from './appsLocation'
 import type { AppsLocation } from './appsLocation'
 import { badgesFrom } from './catalogBadges'
+import { parseCatalogHardware } from './templateSearch'
 
 const MAX_APPS = 200
 const MAX_TEXT_LENGTH = 4096
@@ -64,6 +65,19 @@ export function appPageUrl(id: string, page: unknown, location: AppsLocation): s
   return url.href
 }
 
+function textList(value: unknown, maxItems = 24, maxLength = 120): string[] | null {
+  if (!Array.isArray(value)) return null
+  const out = [
+    ...new Set(
+      value.flatMap((entry) => {
+        const item = text(entry)
+        return item && item.length <= maxLength ? [item] : []
+      })
+    )
+  ].slice(0, maxItems)
+  return out.length > 0 ? out : null
+}
+
 export function appCardEntry(entry: unknown, location: AppsLocation): AppCardEntry | null {
   const record = asRecord(entry)
   const id = text(record?.id)
@@ -73,15 +87,36 @@ export function appCardEntry(entry: unknown, location: AppsLocation): AppCardEnt
   if (!pageUrl) return null
   const badges = badgesFrom(record.badges)
   const coverPlayback = record.cover_playback === 'always' ? 'always' : null
+  const resourceUid = text(record.uid)
+  const workflowUid = text(record.workflow_uid)
+  const openSource = typeof record.open_source === 'boolean' ? record.open_source : undefined
+  const outputType = text(record.output_type)
+  const inputModalities = textList(record.input_modalities, 12, 32)
+  const taskCategory = text(record.task_category)
+  const aliases = textList(record.aliases, 20, 80)
+  const sampleSearches = textList(record.sample_searches, 5, 120)
+  const requiresHfAuth =
+    typeof record.requires_hf_auth === 'boolean' ? record.requires_hf_auth : undefined
+  const hardware = parseCatalogHardware(record.hardware)
   return {
     pageUrl,
     card: {
       id,
       title,
-      description: text(record.blurb) ?? '',
+      description: text(record.blurb) ?? text(record.description) ?? '',
       covers: coversFor(record, location),
       ...(badges && { badges }),
-      ...(coverPlayback && { coverPlayback })
+      ...(coverPlayback && { coverPlayback }),
+      ...(resourceUid && { resourceUid }),
+      ...(workflowUid && { workflowUid }),
+      ...(openSource !== undefined && { openSource }),
+      ...(outputType && { outputType }),
+      ...(inputModalities && { inputModalities }),
+      ...(taskCategory && { taskCategory }),
+      ...(aliases && { aliases }),
+      ...(sampleSearches && { sampleSearches }),
+      ...(requiresHfAuth !== undefined && { requiresHfAuth }),
+      ...(hardware && { hardware })
     }
   }
 }

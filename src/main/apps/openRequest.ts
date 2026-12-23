@@ -1,3 +1,4 @@
+import type { TemplateSearchPromptPrefill } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 import { readPromptId, readWorkflowLayout, SHOW_RUN_FUNCTION } from './workflowLayout'
 import type { WorkflowLayout } from './workflowLayout'
 
@@ -7,7 +8,24 @@ const BUILD_ID = /^[A-Za-z0-9_-]{1,64}$/
 const MAX_WORKFLOW_NAME_LENGTH = 80
 const WORKFLOW_NAME = new RegExp(`^[\\p{L}\\p{N} .,()'&_-]{1,${MAX_WORKFLOW_NAME_LENGTH}}$`, 'u')
 const CREDENTIAL_INPUT = /^(api_key_comfy_org|auth_token_comfy_org)$/i
+const SEARCH_ATTRIBUTION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/
+const OPEN_SOURCE_TOKEN = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}$/
+const MAX_TEMPLATE_NAME_LENGTH = 200
+const TEMPLATE_NAME_TOKEN = new RegExp(
+  `^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,${MAX_TEMPLATE_NAME_LENGTH - 1}}$`
+)
+const MAX_PROMPT_PREFILL_TEXT_LENGTH = 4096
+const MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH = 256
+const MAX_PROMPT_PREFILL_WIDGET_INDEX = 256
 export const DEFAULT_WORKFLOW_NAME = 'Comfy app'
+
+export interface WorkflowLoadAttribution {
+  searchId?: string
+  searchSessionId?: string
+  openSource?: string
+  templateName?: string
+  promptPrefill?: TemplateSearchPromptPrefill
+}
 
 export interface OpenRequest {
   prompt: Record<string, unknown>
@@ -16,6 +34,7 @@ export interface OpenRequest {
   build?: string
   layout?: WorkflowLayout
   promptId?: string
+  attribution?: WorkflowLoadAttribution
 }
 
 export interface EditorWorkflowRequest {
@@ -23,6 +42,7 @@ export interface EditorWorkflowRequest {
   where: 'local' | 'cloud'
   name: string
   build?: string
+  attribution?: WorkflowLoadAttribution
 }
 
 export type WorkflowRequest = OpenRequest | EditorWorkflowRequest
@@ -148,42 +168,200 @@ const NAME_NO_WORKFLOW_USES =
   `&&!!workflows.getWorkflowByPath('workflows/'+candidate+'.json')};` +
   `var base=name;for(var copy=2;copy<1000&&inUse(name);copy++)name=base+' ('+copy+')';`
 
+function nonEmptyBoundedString(value: unknown, maxLength: number): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (trimmed.length === 0 || trimmed.length > maxLength) return null
+  return trimmed
+}
+
+function nonNegativeSafeInt(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
+}
+
+function nonNegativeBoundedInt(value: unknown, max: number): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max
+    ? value
+    : null
+}
+
+function sanitizeSubgraphPromptTarget(
+  raw: unknown
+): NonNullable<TemplateSearchPromptPrefill['target']['subgraphTarget']> | undefined {
+  if (!isRecord(raw)) return undefined
+  const subNodeId = nonNegativeSafeInt(raw.nodeId)
+  const subWidgetName = nonEmptyBoundedString(raw.widgetName, MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH)
+  const subWidgetIndex = nonNegativeBoundedInt(raw.widgetIndex, MAX_PROMPT_PREFILL_WIDGET_INDEX)
+  if (subNodeId === null || !subWidgetName || subWidgetIndex === null) return undefined
+  let subgraphId: string | undefined
+  if (raw.subgraphId !== undefined && raw.subgraphId !== null) {
+    const parsed = nonEmptyBoundedString(raw.subgraphId, MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH)
+    if (!parsed) return undefined
+    subgraphId = parsed
+  }
+  let nodeType: string | undefined
+  if (raw.nodeType !== undefined && raw.nodeType !== null) {
+    const parsed = nonEmptyBoundedString(raw.nodeType, MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH)
+    if (!parsed) return undefined
+    nodeType = parsed
+  }
+  return {
+    ...(subgraphId ? { subgraphId } : {}),
+    nodeId: subNodeId,
+    ...(nodeType ? { nodeType } : {}),
+    widgetName: subWidgetName,
+    widgetIndex: subWidgetIndex
+  }
+}
+
+export function sanitizePromptPrefill(raw: unknown): TemplateSearchPromptPrefill | undefined {
+  if (!isRecord(raw)) return undefined
+  const text = nonEmptyBoundedString(raw.text, MAX_PROMPT_PREFILL_TEXT_LENGTH)
+  if (!text) return undefined
+  if (!isRecord(raw.target)) return undefined
+  const nodeId = nonNegativeSafeInt(raw.target.nodeId)
+  const nodeType = nonEmptyBoundedString(raw.target.nodeType, MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH)
+  const widgetName = nonEmptyBoundedString(
+    raw.target.widgetName,
+    MAX_PROMPT_PREFILL_IDENTIFIER_LENGTH
+  )
+  const widgetIndex = nonNegativeBoundedInt(raw.target.widgetIndex, MAX_PROMPT_PREFILL_WIDGET_INDEX)
+  if (nodeId === null || !nodeType || !widgetName || widgetIndex === null) return undefined
+
+  let subgraphTarget:
+    NonNullable<TemplateSearchPromptPrefill['target']['subgraphTarget']> | undefined
+  if (raw.target.subgraphTarget !== undefined && raw.target.subgraphTarget !== null) {
+    subgraphTarget = sanitizeSubgraphPromptTarget(raw.target.subgraphTarget)
+    if (!subgraphTarget) return undefined
+  }
+
+  return {
+    text,
+    target: {
+      nodeId,
+      nodeType,
+      widgetName,
+      widgetIndex,
+      ...(subgraphTarget ? { subgraphTarget } : {})
+    }
+  }
+}
+
+export function sanitizeWorkflowLoadAttribution(
+  raw: WorkflowLoadAttribution | null | undefined
+): WorkflowLoadAttribution | null {
+  if (!raw || typeof raw !== 'object') return null
+  const searchId =
+    typeof raw.searchId === 'string' && SEARCH_ATTRIBUTION_ID.test(raw.searchId)
+      ? raw.searchId
+      : undefined
+  const searchSessionId =
+    searchId &&
+    typeof raw.searchSessionId === 'string' &&
+    SEARCH_ATTRIBUTION_ID.test(raw.searchSessionId)
+      ? raw.searchSessionId
+      : undefined
+  const openSource =
+    typeof raw.openSource === 'string' && OPEN_SOURCE_TOKEN.test(raw.openSource)
+      ? raw.openSource
+      : undefined
+  const templateName =
+    typeof raw.templateName === 'string' && TEMPLATE_NAME_TOKEN.test(raw.templateName)
+      ? raw.templateName
+      : undefined
+  const promptPrefill = sanitizePromptPrefill(raw.promptPrefill)
+  if (!searchId && !openSource && !templateName && !promptPrefill) return null
+  return {
+    ...(searchId && { searchId }),
+    ...(searchSessionId && { searchSessionId }),
+    ...(openSource && { openSource }),
+    ...(templateName && { templateName }),
+    ...(promptPrefill && { promptPrefill })
+  }
+}
+
+const STAMP_LAUNCHED_WORKFLOW =
+  `try{var wfStore=app.extensionManager&&app.extensionManager.workflow;` +
+  `var expectedPath='workflows/'+name+'.json';` +
+  `var matchesTarget=function(wf){return !!wf&&typeof wf==='object'&&(wf.path===expectedPath||wf.key===expectedPath||wf.filename===name)};` +
+  `var target=r&&typeof r==='object'&&!Array.isArray(r)&&(matchesTarget(r)||'path' in r||'filename' in r||'key' in r||'changeTracker' in r)?r:null;` +
+  `if(!target&&wfStore&&typeof wfStore.getWorkflowByPath==='function'){var byPath=wfStore.getWorkflowByPath(expectedPath);if(byPath&&typeof byPath==='object')target=byPath;}` +
+  `if(!target&&wfStore&&matchesTarget(wfStore.activeWorkflow))target=wfStore.activeWorkflow;` +
+  `if(target&&meta){` +
+  `if(meta.searchId){target.searchId=meta.searchId;if(meta.searchSessionId)target.searchSessionId=meta.searchSessionId;else delete target.searchSessionId;}` +
+  `else{delete target.searchId;delete target.searchSessionId;}` +
+  `if(meta.templateName&&!target.templateName)target.templateName=meta.templateName;` +
+  `}}catch(e){}`
+
 function loadScript(
   call: string,
   data: Record<string, unknown>,
   name: string,
-  view: Record<string, unknown> = {}
+  view: Record<string, unknown> = {},
+  attribution?: WorkflowLoadAttribution | null
 ): string {
+  const meta = sanitizeWorkflowLoadAttribution(attribution)
+  if (!meta) {
+    return (
+      `(function(dataText,name,viewText){` +
+      FIND_COMFY_APP +
+      `if(!usable)return false;` +
+      NAME_NO_WORKFLOW_USES +
+      `var data=JSON.parse(dataText);var view=JSON.parse(viewText);` +
+      `return Promise.resolve(${call})` +
+      `.then(function(r){return r!==false},function(){return false});` +
+      `})(${JSON.stringify(JSON.stringify(data))},${JSON.stringify(name)},${JSON.stringify(JSON.stringify(view))})`
+    )
+  }
   return (
-    `(function(dataText,name,viewText){` +
+    `(function(dataText,name,viewText,metaText){` +
     FIND_COMFY_APP +
     `if(!usable)return false;` +
     NAME_NO_WORKFLOW_USES +
-    `var data=JSON.parse(dataText);var view=JSON.parse(viewText);` +
+    `var data=JSON.parse(dataText);var view=JSON.parse(viewText);var meta=JSON.parse(metaText);` +
     `return Promise.resolve(${call})` +
-    `.then(function(r){return r!==false},function(){return false});` +
-    `})(${JSON.stringify(JSON.stringify(data))},${JSON.stringify(name)},${JSON.stringify(JSON.stringify(view))})`
+    `.then(function(r){if(r===false)return false;${STAMP_LAUNCHED_WORKFLOW}return true},function(){return false});` +
+    `})(${JSON.stringify(JSON.stringify(data))},${JSON.stringify(name)},${JSON.stringify(JSON.stringify(view))},${JSON.stringify(JSON.stringify(meta))})`
   )
 }
 
 const LOAD_PROMPT = 'app.loadApiJson(data,name)'
+const LOAD_PROMPT_WITH_META = '(meta?app.loadApiJson(data,name,meta):app.loadApiJson(data,name))'
 
 const LOAD_PROMPT_THEN_SHOW_RUN =
   `Promise.resolve(${LOAD_PROMPT}).then(function(r){if(r===false)return false;` +
   `try{${SHOW_RUN_FUNCTION}(app,data,view)}catch(e){}return r})`
 
+const LOAD_PROMPT_WITH_META_THEN_SHOW_RUN =
+  `Promise.resolve(${LOAD_PROMPT_WITH_META}).then(function(r){if(r===false)return false;` +
+  `try{${SHOW_RUN_FUNCTION}(app,data,view)}catch(e){}return r})`
+
 export function openWorkflowScript(request: OpenRequest): string {
-  const { layout, promptId } = request
+  const { layout, promptId, attribution } = request
+  const meta = sanitizeWorkflowLoadAttribution(attribution)
   if (layout === undefined && promptId === undefined) {
-    return loadScript(LOAD_PROMPT, request.prompt, request.name)
+    return loadScript(
+      meta ? LOAD_PROMPT_WITH_META : LOAD_PROMPT,
+      request.prompt,
+      request.name,
+      {},
+      meta
+    )
   }
-  return loadScript(LOAD_PROMPT_THEN_SHOW_RUN, request.prompt, request.name, {
-    layout: layout ?? null,
-    promptId: promptId ?? null
-  })
+  return loadScript(
+    meta ? LOAD_PROMPT_WITH_META_THEN_SHOW_RUN : LOAD_PROMPT_THEN_SHOW_RUN,
+    request.prompt,
+    request.name,
+    {
+      layout: layout ?? null,
+      promptId: promptId ?? null
+    },
+    meta
+  )
 }
 
 const LOAD_GRAPH = `typeof app.loadGraphData==='function'?app.loadGraphData(data,true,true,name):false`
+const LOAD_GRAPH_WITH_META = `typeof app.loadGraphData==='function'?app.loadGraphData(data,true,true,name,meta):false`
 
 export const REFRESH_MODEL_LISTS_SCRIPT =
   `(function(){${FIND_COMFY_APP}` +
@@ -193,8 +371,13 @@ export const REFRESH_MODEL_LISTS_SCRIPT =
   `return app.refreshMissingModels({silent:true,reloadDefs:false})})` +
   `.then(function(){return true},function(){return false})})()`
 
-export function openGraphScript(graph: Record<string, unknown>, name: string): string {
-  return loadScript(LOAD_GRAPH, graph, name)
+export function openGraphScript(
+  graph: Record<string, unknown>,
+  name: string,
+  attribution?: WorkflowLoadAttribution | null
+): string {
+  const meta = sanitizeWorkflowLoadAttribution(attribution)
+  return loadScript(meta ? LOAD_GRAPH_WITH_META : LOAD_GRAPH, graph, name, {}, meta)
 }
 
 const OPEN_PERSISTED_WORKFLOW =

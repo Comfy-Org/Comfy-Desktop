@@ -5,6 +5,7 @@ import type {
 } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import { STAGING_PLATFORM_API_ORIGIN } from '../cloud/previewOrigin'
 import { ComfyBuilderApiError, errorDetail } from '../comfybuilder/client'
+import { isTerminalRelease } from '../comfybuilder/releases'
 import { connectionLost, serverBusy } from './shareConnection'
 import type { KeepTrying, ShareConnection } from './shareConnection'
 import type { DeployLimits, DeploymentDetail } from '../comfydeploy/client'
@@ -99,6 +100,21 @@ export function publicationApi(
       request<{ releaseId: string }>('/builder/v1/builds/' + encodeURIComponent(id) + '/releases', {
         targets: os.map((target) => ({ os: target, gpu: 'nvidia' }))
       }),
+    async retryWindows(id: string) {
+      try {
+        await request('/builder/v1/releases/' + encodeURIComponent(id) + '/artifacts', {
+          target: { os: 'windows', gpu: 'nvidia' }
+        })
+      } catch (error) {
+        if (
+          error instanceof ComfyBuilderApiError &&
+          error.status === 409 &&
+          error.code === 'EXISTS'
+        )
+          return
+        throw error
+      }
+    },
     release: (id: string) => request<Release>('/builder/v1/releases/' + encodeURIComponent(id)),
     async assertVersionExists(id: string) {
       const answer = await send<{ labels?: unknown }>(
@@ -143,6 +159,7 @@ export function publicationOptions(catalog: Catalog): LocalPublicationOptions {
   }
   const storage = catalog.storage?.find((rate) => rate.storageType === 'network_standard')
   return {
+    supportsIndependentTargets: true,
     gpus: [...cards.values()],
     storagePricePerGbMonth: storage?.pricePerGbMonthUsd
   }
@@ -155,6 +172,14 @@ export function validPublication(
   if (!plan || typeof plan.windows !== 'boolean' || !options) return false
   if (plan.kind !== 'share' && plan.kind !== 'run') return false
   if (plan.kind === 'run' && plan.windows) return false
+  if (
+    plan.startCloudWhenLinuxReady !== undefined &&
+    (plan.startCloudWhenLinuxReady !== true ||
+      !plan.windows ||
+      !plan.cloud ||
+      !options.supportsIndependentTargets)
+  )
+    return false
   const c = plan.cloud
   if (c === undefined) return plan.windows
   return (
@@ -203,22 +228,25 @@ export async function publishVersion(
   published: (releaseId: string) => void,
   progressed: (progress: number) => void
 ): Promise<string> {
-  checkId(buildId)
-  const targets: BuildOs[] = []
-  if (plan.windows) targets.push('windows')
-  if (plan.cloud) targets.push('linux')
-  const { releaseId } = await api.publish(buildId, targets)
-  checkId(releaseId)
+  const { releaseId, targets } = await cutVersion(api, plan, buildId)
   published(releaseId)
+  await waitForVersion(api, buildId, releaseId, targets, pause, progressed)
+  return releaseId
+}
+
+export async function waitForVersion(
+  api: Api,
+  buildId: string,
+  releaseId: string,
+  targets: BuildOs[],
+  pause: ShareConnection['pause'],
+  progressed: (progress: number) => void
+) {
+  checkId(buildId)
+  checkId(releaseId)
   const startedAt = Date.now()
   await waitForReady(async () => {
-    const release = await api.release(releaseId).catch(async (error: unknown) => {
-      await api.assertVersionExists(releaseId)
-      throw error
-    })
-    await api.assertVersionExists(releaseId)
-    if (release.id !== releaseId || release.buildId !== buildId)
-      throw new Error('Release unavailable.')
+    const release = await readVersion(api, buildId, releaseId)
     const artifacts = targets.map((os) =>
       release.artifacts?.find((a) => a.os === os && a.gpu === 'nvidia')
     )
@@ -228,11 +256,13 @@ export async function publishVersion(
       progressed(buildProgress(targets, release, Date.now() - startedAt))
       return false
     }
-    if (!artifacts.every((a) => a?.status === 'ready') || (plan.cloud && !release.deployable))
+    if (
+      !artifacts.every((a) => a?.status === 'ready') ||
+      (targets.includes('linux') && !release.deployable)
+    )
       throw new ShareStageError('build')
     return true
   }, pause)
-  return releaseId
 }
 
 export async function deployVersion(
@@ -262,4 +292,72 @@ export async function deployVersion(
     progressed(deployProgress(result.progress))
     return false
   }, pause)
+}
+
+export async function cutVersion(api: Api, plan: LocalPublication, buildId: string) {
+  checkId(buildId)
+  const targets: BuildOs[] = []
+  if (plan.windows) targets.push('windows')
+  if (plan.cloud) targets.push('linux')
+  const { releaseId } = await api.publish(buildId, targets)
+  checkId(releaseId)
+  return { releaseId, targets }
+}
+
+async function readVersion(api: Api, buildId: string, releaseId: string) {
+  const release = await api.release(releaseId).catch(async (error: unknown) => {
+    await api.assertVersionExists(releaseId)
+    throw error
+  })
+  await api.assertVersionExists(releaseId)
+  if (release.id !== releaseId || release.buildId !== buildId)
+    throw new Error('Release unavailable.')
+  return release
+}
+
+function targetState(release: Release, os: 'linux' | 'windows') {
+  const target = release.artifacts?.find((a) => a.os === os && a.gpu === 'nvidia')
+  if (os === 'windows') {
+    if (release.status === 'failed') return 'failed'
+    if (target?.status === 'ready') return isTerminalRelease(release.status) ? 'ready' : 'building'
+    if (target?.status === 'queued' || target?.status === 'building') return 'building'
+  } else if (target?.status === 'ready' && release.deployable === true) return 'ready'
+  if (
+    (target && ENDED.includes(target.status)) ||
+    release.status === 'complete' ||
+    ENDED.includes(release.status)
+  )
+    return 'failed'
+  return 'building'
+}
+
+export async function waitForWindows(
+  api: Api,
+  buildId: string,
+  releaseId: string,
+  pause: ShareConnection['pause']
+) {
+  await waitForReady(async () => {
+    const state = targetState(await readVersion(api, buildId, releaseId), 'windows')
+    if (state === 'failed') throw new ShareStageError('build')
+    return state === 'ready'
+  }, pause)
+}
+
+export async function waitForLinux(
+  api: Api,
+  buildId: string,
+  releaseId: string,
+  pause: ShareConnection['pause'],
+  windows: (status: 'building' | 'ready' | 'failed') => void
+) {
+  let deployable = false
+  await waitForReady(async () => {
+    const release = await readVersion(api, buildId, releaseId)
+    windows(targetState(release, 'windows'))
+    const linux = targetState(release, 'linux')
+    deployable = linux === 'ready' && !['stopped', 'stopping'].includes(release.status)
+    return linux !== 'building'
+  }, pause)
+  return deployable
 }

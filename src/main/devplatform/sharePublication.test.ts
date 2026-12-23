@@ -290,3 +290,25 @@ it('reports how far the build and the deployment have come', async () => {
   ])
   expect(deployed.mock.calls.map(([progress]) => progress)).toEqual([0, 0.35, 0.85])
 })
+
+it('waits for both targets unless the caller opts into starting Cloud early', async () => {
+  const windows = { ...linux, os: 'windows' }
+  const { calls, done } = start(
+    [
+      { releaseId: 'release' },
+      { ...release, status: 'building', artifacts: [linux, { ...windows, status: 'building' }] },
+      { ...release, artifacts: [linux, windows] },
+      { id: 'instance' },
+      deployment
+    ],
+    { ...plan, kind: 'share', windows: true }
+  )
+  await done
+  expect(calls.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+    '/builder/v1/builds/build/releases',
+    '/builder/v1/releases/release',
+    '/builder/v1/releases/release',
+    '/deploy/v1/deployments',
+    '/deploy/v1/deployments/instance'
+  ])
+})
