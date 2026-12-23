@@ -26,7 +26,8 @@ export function shareTimeLeft() {
 
   return (job: LocalShareJob, now = Date.now()): number | undefined => {
     const { phase, publication, steps } = job
-    if (phase !== 'after' || !publication) {
+    const offlineBeforeBuild = job.waitingForConnection && !job.releaseId
+    if (phase !== 'after' || !publication || offlineBeforeBuild) {
       starts.clear()
       return undefined
     }

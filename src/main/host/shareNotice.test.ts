@@ -92,6 +92,15 @@ it.each([
     'a share whose result is unknown',
     { phase: 'failed', steps: [building] },
     "Couldn't confirm Portrait studio was shared"
+  ],
+  [
+    'a run whose result is unknown',
+    {
+      phase: 'failed',
+      steps: [building],
+      publication: { kind: 'run', windows: false, gpuClass: 'h100' }
+    },
+    "Couldn't confirm Portrait studio is ready"
   ]
 ] as [string, Partial<LocalShareJob>, string][])('names %s', (_, job, title) => {
   notifyShareEnded(ended(job))

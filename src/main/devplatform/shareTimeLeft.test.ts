@@ -47,6 +47,24 @@ it('measures a resumed upload from the bytes it started with', () => {
   expect(timeLeft(sharing('upload', { done: 900, total: 1000 }), 10 * MINUTE)).toBe(10 + 5 + 3)
 })
 
+it('measures the upload again after the connection comes back', () => {
+  const timeLeft = shareTimeLeft()
+  const upload = (done: number, job: Partial<LocalShareJob> = {}) =>
+    sharing('upload', { done, total: 1000, ...job })
+  timeLeft(upload(0), 0)
+  expect(timeLeft(upload(100, { waitingForConnection: true }), 30 * MINUTE)).toBeUndefined()
+  expect(timeLeft(upload(100), 30 * MINUTE)).toBeUndefined()
+  expect(timeLeft(upload(200), 31 * MINUTE)).toBe(8 + 5 + 3)
+})
+
+it('starts the build clock once the build can be sent, and keeps it through a later drop', () => {
+  const timeLeft = shareTimeLeft()
+  timeLeft(sharing('build', { waitingForConnection: true }), 0)
+  expect(timeLeft(sharing('build'), 10 * MINUTE)).toBe(8)
+  const built = { releaseId: 'release', waitingForConnection: true } as const
+  expect(timeLeft(sharing('build', built), 12 * MINUTE)).toBe(6)
+})
+
 it('counts a build and then its deployment down', () => {
   const timeLeft = shareTimeLeft()
   expect(timeLeft(sharing('build'), 0)).toBe(8)

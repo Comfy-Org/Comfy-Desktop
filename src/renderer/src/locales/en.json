@@ -137,6 +137,7 @@
     "runFailed": "Couldn't run {name} on Comfy Cloud",
     "seeWhy": "Open Comfy to see why.",
     "unknown": "Couldn't confirm {name} was shared",
+    "unknownRun": "Couldn't confirm {name} is ready",
     "checkBuilds": "Check Builds before you try again."
   },
   "shareClose": {

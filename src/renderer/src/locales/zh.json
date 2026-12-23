@@ -137,6 +137,7 @@
     "runFailed": "无法在 Comfy Cloud 上运行{name}",
     "seeWhy": "打开 Comfy 查看原因。",
     "unknown": "无法确认{name}是否已共享",
+    "unknownRun": "无法确认{name}是否已就绪",
     "checkBuilds": "重试前请先查看“构建”。"
   },
   "shareClose": {

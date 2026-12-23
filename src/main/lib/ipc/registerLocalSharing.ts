@@ -59,6 +59,14 @@ function isFinished({ phase, limit }: LocalShareJob): boolean {
   return phase === 'done' || (phase === 'failed' && !limit)
 }
 
+function announceEnd(state: LocalShareJob): void {
+  try {
+    notifyShareEnded(state)
+  } catch (error) {
+    console.warn('Could not show the notification for a finished share', error)
+  }
+}
+
 function validNames(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
@@ -280,7 +288,7 @@ export function registerLocalSharing() {
             if (state.steps.some((step) => step.id === 'build' && step.state === 'running'))
               delete entry.control
             notify(entry)
-            if (endsNow) notifyShareEnded(state)
+            if (endsNow) announceEnd(state)
           },
           sessionCurrent,
           () => {

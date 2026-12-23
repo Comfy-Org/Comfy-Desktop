@@ -1107,6 +1107,18 @@ describe('registerDevPlatformHandlers', () => {
       expect(mocks.notifyShareEnded.mock.calls[1]).toMatchObject([{ phase: 'failed' }])
     })
 
+    it('keeps a share finished when its notification cannot be shown', async () => {
+      vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
+      mocks.notifyShareEnded.mockImplementationOnce(() => {
+        throw new Error('No notifications.')
+      })
+      const { saving, list } = await startSaving()
+      saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
+      await vi.waitFor(() => expect(mocks.notifyShareEnded).toHaveBeenCalled())
+      await setImmediate()
+      expect(list()).toMatchObject([{ phase: 'done' }])
+    })
+
     it('says nothing when a share stops to wait for room or is canceled', async () => {
       mocks.notifyShareEnded.mockClear()
       const { id, cancel } = await refuseSaving()

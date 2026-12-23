@@ -20,7 +20,7 @@ function wordsFor({ phase, name, publication, failure, steps }: LocalShareJob) {
     }
   if (!failure && steps.some(({ id }) => id === 'build'))
     return {
-      title: i18n.t('shareNotice.unknown', { name }),
+      title: i18n.t(runs ? 'shareNotice.unknownRun' : 'shareNotice.unknown', { name }),
       body: i18n.t('shareNotice.checkBuilds')
     }
   return {
