@@ -33,7 +33,11 @@ import { download } from '../download'
 import { createCache } from '../cache'
 import { holdAgentPrefetch } from '../agentRequirementsLaunch'
 import { holdLocalMcpTools } from '../localMcpTools'
-import { AGENT_CLIENT_ENV_VARS, type AgentClientContext } from '../agentClientContext'
+import {
+  AGENT_CLIENT_ENV_VARS,
+  AGENT_TELEMETRY_ENV_VARS,
+  type AgentClientContext
+} from '../agentClientContext'
 import { extractNested as extract } from '../extract'
 import { deleteDir, formatDeleteStatus } from '../delete'
 import { deleteAction, untrackAction } from '../actions'
@@ -986,7 +990,8 @@ export function sanitizeEnvVars(raw: unknown): Record<string, string> {
 export function buildLaunchEnv(
   inst: InstallationRecord,
   sessionPath?: string,
-  clientContext?: AgentClientContext
+  clientContext?: AgentClientContext,
+  agentTelemetryAllowed = false
 ): Record<string, string | undefined> {
   const userEnvVars = sanitizeEnvVars(inst.envVars)
   const desktopManaged = DESKTOP_MANAGED_SOURCES.has(inst.sourceId)
@@ -1004,6 +1009,13 @@ export function buildLaunchEnv(
   if (!desktopManaged) delete env.__COMFYUI_DESKTOP_VERSION__
   for (const key of Object.keys(env)) {
     if ((AGENT_CLIENT_ENV_VARS as readonly string[]).includes(key.toUpperCase())) delete env[key]
+  }
+  if (!agentTelemetryAllowed) {
+    for (const key of Object.keys(env)) {
+      if ((AGENT_TELEMETRY_ENV_VARS as readonly string[]).includes(key.toUpperCase()))
+        delete env[key]
+    }
+    env.AGENT_TELEMETRY = 'off'
   }
   if (clientContext) {
     env.AGENT_CLIENT_CONTEXT = 'desktop'

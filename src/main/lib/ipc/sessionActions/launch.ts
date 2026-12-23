@@ -227,6 +227,14 @@ export function desktopFeatureFlags(inst: InstallationRecord): Record<string, st
   return flags
 }
 
+function agentTelemetryAllowed(): boolean {
+  try {
+    return settings.telemetryConsent() === true
+  } catch {
+    return false
+  }
+}
+
 async function launchClientContext(): ReturnType<typeof launchContext> {
   try {
     return await launchContext(settings.telemetryConsent() === true, getAppVersion())
@@ -1699,10 +1707,11 @@ async function runLaunch(
   }
 
   const { agent, systemGpuModel } = (await launchClientContext()) ?? {}
+  const agentTelemetry = agentTelemetryAllowed()
 
   if (launchCmd.skipPortWait) {
     const sendOutput = makeSendOutput(sender, sessionId)
-    const launchEnv = buildLaunchEnv(inst, undefined, agent)
+    const launchEnv = buildLaunchEnv(inst, undefined, agent, agentTelemetry)
 
     const { logStream, execTap, hwTap, assetsTap, agentTap, tracker, flushTelemetry } =
       await guardLaunchSetup(() => {
@@ -1989,7 +1998,7 @@ async function runLaunch(
   if (abort.signal.aborted) return { ok: false, cancelled: true }
 
   const sessionPath = createSessionPath()
-  const launchEnv = buildLaunchEnv(inst, sessionPath, agent)
+  const launchEnv = buildLaunchEnv(inst, sessionPath, agent, agentTelemetry)
   const sendOutput = makeSendOutput(sender, sessionId)
 
   const { logStream, execTap, hwTap, assetsTap, agentTap, tracker, flushTelemetry } =

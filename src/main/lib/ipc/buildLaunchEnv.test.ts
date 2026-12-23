@@ -149,3 +149,50 @@ describe('buildLaunchEnv agent client context', () => {
     expect(env).not.toHaveProperty('AGENT_CLIENT_GPU_TIER')
   })
 })
+
+describe('buildLaunchEnv agent trace export', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('turns agent trace export off without telemetry consent', () => {
+    const env = buildLaunchEnv(inst('standalone'))
+    expect(env.AGENT_TELEMETRY).toBe('off')
+  })
+
+  it('lets no inherited or per-install value turn it back on without consent', () => {
+    vi.stubEnv('agent_telemetry', 'on')
+    vi.stubEnv('AGENT_TELEMETRY_CONTENT', 'on')
+    vi.stubEnv('Agent_Telemetry_Endpoint', 'http://127.0.0.1:4318/v1/traces')
+    const env = buildLaunchEnv(
+      inst('portable', { AGENT_TELEMETRY: 'on', agent_telemetry_failure_text: 'on' }),
+      undefined,
+      undefined,
+      false
+    )
+    expect(env.AGENT_TELEMETRY).toBe('off')
+    for (const name of [
+      'agent_telemetry',
+      'AGENT_TELEMETRY_CONTENT',
+      'Agent_Telemetry_Endpoint',
+      'agent_telemetry_failure_text'
+    ]) {
+      expect(env).not.toHaveProperty(name)
+    }
+  })
+
+  it('leaves export to the agent with telemetry consent', () => {
+    const env = buildLaunchEnv(inst('standalone'), undefined, { channel: 'stable' }, true)
+    expect(env).not.toHaveProperty('AGENT_TELEMETRY')
+  })
+
+  it("keeps a person's own opt-out with telemetry consent", () => {
+    const env = buildLaunchEnv(
+      inst('standalone', { AGENT_TELEMETRY: 'off' }),
+      undefined,
+      undefined,
+      true
+    )
+    expect(env.AGENT_TELEMETRY).toBe('off')
+  })
+})
