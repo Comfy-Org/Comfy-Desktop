@@ -200,6 +200,56 @@ describe('ComfyBuilderClient', () => {
     })
   })
 
+  it('sends only the reviewed model selection with the original build revision', async () => {
+    const f = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ searchAvailable: false, maxModels: 512, publishSnapshot: true })
+      )
+      .mockResolvedValueOnce(Response.json({ releaseId: 'published' }))
+    vi.stubGlobal('fetch', f)
+    const client = new ComfyBuilderClient({ auth: auth(lookupToken()) })
+    const session = await client.modelLookups(new AbortController().signal)
+    const destination = {
+      buildId: 'selected',
+      name: 'Local One',
+      workspaceId: 'workspace',
+      updatedAt: '2026-12-10T10:00:00.123456Z',
+      targets: ['windows' as const]
+    }
+    const models = [
+      {
+        type: 'loras',
+        filename: 'sub/file.safetensors',
+        sourceUri: 'https://example.com/file',
+        sha256: 'a'.repeat(64)
+      },
+      { type: 'vae', filename: 'v.pt', blobId: 'upload' }
+    ]
+    await expect(
+      session.publishSnapshot!(
+        { ...destination, workspaceId: 'other' },
+        'attempt',
+        snapshotExport(),
+        models
+      )
+    ).rejects.toThrow('Review')
+    await expect(
+      session.publishSnapshot!(destination, 'attempt', snapshotExport(), models)
+    ).resolves.toBe('published')
+    expect(f).toHaveBeenCalledTimes(2)
+    const [url, init] = f.mock.calls[1]!
+    expect(String(url)).toMatch(/builds\/selected\/snapshot-releases$/)
+    const body = JSON.parse(String(init?.body))
+    expect(body).toMatchObject({
+      attemptId: 'attempt',
+      expectedUpdatedAt: destination.updatedAt,
+      resolvedModels: models,
+      targets: [{ os: 'windows', gpu: 'nvidia' }]
+    })
+    expect(body.snapshot).not.toHaveProperty('models')
+  })
+
   it('uses renewed credentials for model lookups and saving the draft', async () => {
     const first = lookupToken()
     const renewed = lookupToken('user', 'workspace', 2)
@@ -219,6 +269,7 @@ describe('ComfyBuilderClient', () => {
     getAccessToken.mockResolvedValue(renewed)
     await session.matchNames([{ id: 'file', name: 'one.pt' }])
     getAccessToken.mockResolvedValue(latest)
+    expect(session.publishSnapshot).toBeUndefined()
     const saved = await session.saveDraft(snapshotExport(), [])
     expect(saved.buildId).toBe('draft')
     const headers = f.mock.calls.map(([, init]) => new Headers(init?.headers).get('authorization'))

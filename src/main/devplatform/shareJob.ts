@@ -10,7 +10,13 @@ import type { ComfyBuilderClient } from '../comfybuilder/client'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import type { inspectShare } from './buildContents'
 import type { DraftModel } from './deployModels'
-import { deployVersion, publicationApi, publishVersion, VersionGoneError } from './sharePublication'
+import {
+  deployVersion,
+  publicationApi,
+  publishVersion,
+  waitForVersion,
+  VersionGoneError
+} from './sharePublication'
 import { neverSent, shareConnection } from './shareConnection'
 import { shareFailure } from './shareFailure'
 import { liveMatches } from './shareLinks'
@@ -192,6 +198,13 @@ export function localShareJob(
       await guard()
       const lookup = await connection().untilAnswered(() => client.modelLookups(signal))
       await guard()
+      const { existingBuild } = request
+      const publishSnapshot = lookup.publishSnapshot
+      if (
+        existingBuild &&
+        (!publishSnapshot || existingBuild.workspaceId !== workspaceId || publication)
+      )
+        throw new Error('Review the selected build again.')
       const snapshot = await capture()
       await guard()
       let total = 0
@@ -203,8 +216,9 @@ export function localShareJob(
         {
           ...request,
           kind: publication?.kind ?? 'share',
-          targetOs: publication && !publication.windows ? [] : ['windows'],
-          runsOnCloud: !!publication?.cloud
+          targetOs:
+            existingBuild?.targets ?? (publication && !publication.windows ? [] : ['windows']),
+          runsOnCloud: existingBuild?.targets.includes('linux') ?? !!publication?.cloud
         },
         {
           ...lookup,
@@ -295,6 +309,29 @@ export function localShareJob(
               ]
             })
             savedModels = selected
+            if (existingBuild && publishSnapshot) {
+              const { buildId, targets } = existingBuild
+              const releaseId = await untilRoom('versions', () =>
+                connection().untilAnswered(() => {
+                  assertSession()
+                  return publishSnapshot(existingBuild, state.id, envelope, selected)
+                })
+              )
+              update({ buildId, releaseId })
+              const { pause, untilAnswered } = connection()
+              const api = publicationApi(
+                async (stop) => {
+                  const token = await lookup.currentToken(stop)
+                  assertSession()
+                  return token
+                },
+                signal,
+                untilAnswered
+              )
+              await waitForVersion(api, buildId, releaseId, targets, pause)
+              const query = new URLSearchParams({ workspace: workspaceId, edit: buildId })
+              return { buildId, workspaceId, editUrl: '/profile/builds/new?' + query.toString() }
+            }
             return untilRoom('builds', () =>
               connection().untilAnswered(
                 () => lookup.saveDraft(envelope, selected),
@@ -308,7 +345,7 @@ export function localShareJob(
       )
       if (!result || result.draft.workspaceId !== workspaceId || !result.draft.buildId)
         throw new Error('No draft.')
-      await publish(result.draft.buildId, lookup.currentToken)
+      if (!existingBuild) await publish(result.draft.buildId, lookup.currentToken)
       update({
         phase: 'done',
         buildId: result.draft.buildId,
@@ -317,7 +354,7 @@ export function localShareJob(
         )
       })
     } catch (error) {
-      if (state.buildId)
+      if (!request.existingBuild && state.buildId)
         abandoned(state.buildId, !state.releaseId && (signal.aborted || wasRefused(error)))
       if (signal.aborted) return
       if (error instanceof VersionGoneError) versionGone()
@@ -328,6 +365,16 @@ export function localShareJob(
           searchingOnline: false,
           waitingForConnection: undefined,
           steps: failedSteps(state.steps),
+          ...(request.existingBuild &&
+            error instanceof ComfyBuilderApiError &&
+            error.status === 409 && {
+              versionConflict:
+                error.code === 'STALE'
+                  ? 'stale'
+                  : error.code === 'SNAPSHOT_EXISTS'
+                    ? 'already-published'
+                    : undefined
+            }),
           failure: shareFailure(error, state, savedModels)
         })
     }

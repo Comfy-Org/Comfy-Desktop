@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { ipcMain } from 'electron'
 import type { IpcMainInvokeEvent, WebContents } from 'electron'
 import type {
+  LocalBuildRevision,
   LocalPublicationOptions,
   LocalShareJob,
   LocalShareLimit,
@@ -23,7 +25,7 @@ import type { ShareScan } from '../../devplatform/shareJob'
 import { trackUnfinishedShares } from '../../devplatform/unfinishedShares'
 import { listOccupants, makeRoom, shareLimits } from '../../devplatform/shareRoom'
 import { cloudAuthEvents } from '../cloudAuthEvents'
-import { captureState } from '../snapshots/store'
+import { captureState, readSnapshotCore } from '../snapshots/store'
 import { buildUploadEnvelope } from './shared'
 import type { InstallationRecord } from '../../installations'
 
@@ -31,6 +33,7 @@ type Reviewed = {
   id: string
   installation: InstallationRecord
   scan: ShareScan
+  core: ReturnType<typeof readSnapshotCore>
   current: () => Promise<void>
 }
 
@@ -110,6 +113,27 @@ export function registerLocalSharing() {
     const { sender, senderFrame } = event
     let closed = false
     let reviewed: Reviewed | undefined
+    let destinations: LocalBuildRevision[] = []
+    function validDestination({ existingBuild, publication, name }: LocalShareRequest) {
+      if (existingBuild === undefined) return true
+      if (!existingBuild || publication !== undefined) return false
+      const { targets } = existingBuild
+      return (
+        Array.isArray(targets) &&
+        targets.length > 0 &&
+        targets.length <= 2 &&
+        new Set(targets).size === targets.length &&
+        targets.every((os) => os === 'windows' || os === 'linux') &&
+        destinations.some(
+          (row) =>
+            row.buildId === existingBuild.buildId &&
+            row.updatedAt === existingBuild.updatedAt &&
+            row.workspaceId === existingBuild.workspaceId &&
+            row.name === existingBuild.name &&
+            row.name.trim() === name.trim()
+        )
+      )
+    }
     let publication: LocalPublicationOptions | undefined
     function active() {
       const status = session.status()
@@ -161,7 +185,8 @@ export function registerLocalSharing() {
         if (active()) sender.send('comfybuilder:shareChanged', ...versionDeletedJobId)
       },
       remember(installation: InstallationRecord, scan: ShareScan, current: () => Promise<void>) {
-        reviewed = { id: randomUUID(), installation, scan, current }
+        const core = readSnapshotCore(installation.installPath, installation, scan.coreDir)
+        reviewed = { id: randomUUID(), installation, scan, core, current }
         return reviewed.id
       },
       async options() {
@@ -194,6 +219,21 @@ export function registerLocalSharing() {
         else entry.task.cancel()
         jobs.delete(id)
         if (!entry.control) notify(entry)
+      },
+      async existingBuilds(): Promise<LocalBuildRevision[]> {
+        const client = getBuilderClient()
+        const lookup = await whileActive(client.modelLookups(AbortSignal.timeout(15000)))
+        if (!lookup.publishSnapshot) return []
+        const builds = await whileActive(client.listBuilds())
+        destinations = builds.flatMap(({ id, name, updatedAt }) =>
+          typeof name === 'string' &&
+          name.trim() &&
+          typeof updatedAt === 'string' &&
+          Number.isFinite(Date.parse(updatedAt))
+            ? [{ buildId: idOf(id), workspaceId, name, updatedAt }]
+            : []
+        )
+        return destinations
       },
       async takenNames() {
         const sharing = Array.from(jobs.values(), ({ state }) => state)
@@ -232,6 +272,7 @@ export function registerLocalSharing() {
           typeof request.name !== 'string' ||
           !request.name.trim() ||
           request.name.trim().length > 200 ||
+          !validDestination(request) ||
           (request.publication !== undefined &&
             !validPublication(request.publication, publication)) ||
           !validNames(request.removedNodes) ||
@@ -304,6 +345,14 @@ export function registerLocalSharing() {
             coreDir: scan.coreDir,
             customNodeRoot: scan.customNodeRoot
           })
+          if (request.existingBuild) {
+            const core = readSnapshotCore(installation.installPath, installation, scan.coreDir)
+            if (
+              !isDeepStrictEqual(snapshot.comfyui, selection.core) ||
+              !isDeepStrictEqual(core, selection.core)
+            )
+              throw new Error('The build changed. Review it again.')
+          }
           return buildUploadEnvelope(
             installation.name,
             [
@@ -349,6 +398,7 @@ export function registerLocalSharing() {
     panel(event).start(request)
   )
   ipcMain.handle('comfybuilder:shareList', (event) => panel(event).list())
+  ipcMain.handle('comfybuilder:shareExistingBuilds', (event) => panel(event).existingBuilds())
   ipcMain.handle('comfybuilder:shareTakenNames', (event) => panel(event).takenNames())
   ipcMain.handle('comfybuilder:shareCancel', (event, id: string) => panel(event).cancel(id))
   ipcMain.handle('comfybuilder:shareSkipSearch', (event, id: unknown) =>
