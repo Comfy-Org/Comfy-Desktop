@@ -871,14 +871,16 @@ function savedCatalogPath(): string {
   return path.join(cacheDir(), SAVED_CATALOG_FILE)
 }
 
+const READABLE_SAVED_CATALOG_VERSIONS: ReadonlySet<unknown> = new Set([3, SAVED_CATALOG_VERSION])
+
 async function readSavedCatalogFile(): Promise<SavedCatalog | null> {
   try {
     const outcome = await readFileSafeAsync(savedCatalogPath())
     if (outcome.kind !== 'data') return null
     const saved = asRecord(JSON.parse(outcome.data))
     if (
-      saved?.version !== SAVED_CATALOG_VERSION ||
-      typeof saved.issuer !== 'string' ||
+      !READABLE_SAVED_CATALOG_VERSIONS.has(saved?.version) ||
+      typeof saved?.issuer !== 'string' ||
       !Array.isArray(saved.items)
     ) {
       return null
@@ -1462,25 +1464,26 @@ export async function readLocalTemplatesOverlay(options?: {
   if (!options?.force && inFlightOverlay?.issuer === issuer) {
     return inFlightOverlay.request
   }
-  const fallbackFromDisk = async (): Promise<LocalTemplatesOverlay | null> => {
+  const fallbackFromDisk = async (
+    recordFailure: boolean
+  ): Promise<LocalTemplatesOverlay | null> => {
+    if (recordFailure) {
+      localOverlayFailed = { issuer, at: now }
+    }
     if (previous) return previous
     const restored = await readSavedOverlayFromDisk(SAVED_LOCAL_OVERLAY_FILE, issuer, now)
     if (restored) {
       cachedOverlay = restored
       rememberOverlayWorkflows(restored)
-    } else {
-      localOverlayFailed = { issuer, at: now }
     }
     return restored
   }
   if (
-    !options?.fetchOverlay &&
     !options?.force &&
-    !previous &&
     localOverlayFailed?.issuer === issuer &&
     now - localOverlayFailed.at < OVERLAY_RETRY_COOLDOWN_MS
   ) {
-    return null
+    return fallbackFromDisk(false)
   }
   if (
     !options?.fetchOverlay &&
@@ -1489,7 +1492,7 @@ export async function readLocalTemplatesOverlay(options?: {
     typeof net?.isOnline === 'function' &&
     !net.isOnline()
   ) {
-    return fallbackFromDisk()
+    return fallbackFromDisk(false)
   }
   const fetchOverlay = options?.fetchOverlay ?? defaultOverlayFetch
   const url = localTemplatesOverlayUrl()
@@ -1508,7 +1511,7 @@ export async function readLocalTemplatesOverlay(options?: {
       cachedOverlay = refreshed
       return refreshed
     }
-    if (response.status !== 200) return fallbackFromDisk()
+    if (response.status !== 200) return fallbackFromDisk(true)
     const parsed = parseLocalTemplatesOverlay(JSON.parse(response.body), {
       issuer,
       snapshotId: response.snapshotId,
@@ -1527,9 +1530,9 @@ export async function readLocalTemplatesOverlay(options?: {
         body: response.body
       })
     }
-    return parsed ?? fallbackFromDisk()
+    return parsed ?? fallbackFromDisk(true)
   }, 'Catalog templates overlay')
-    .catch(() => fallbackFromDisk())
+    .catch(() => fallbackFromDisk(true))
     .finally(() => {
       if (inFlightOverlay?.request === request) inFlightOverlay = null
     })
@@ -1551,25 +1554,26 @@ export async function readCloudTemplatesOverlay(options?: {
   if (!options?.force && inFlightCloudOverlay?.issuer === issuer) {
     return inFlightCloudOverlay.request
   }
-  const fallbackFromDisk = async (): Promise<LocalTemplatesOverlay | null> => {
+  const fallbackFromDisk = async (
+    recordFailure: boolean
+  ): Promise<LocalTemplatesOverlay | null> => {
+    if (recordFailure) {
+      cloudOverlayFailed = { issuer, at: now }
+    }
     if (previous) return previous
     const restored = await readSavedOverlayFromDisk(SAVED_CLOUD_OVERLAY_FILE, issuer, now)
     if (restored) {
       cachedCloudOverlay = restored
       rememberCloudOverlayWorkflows(restored)
-    } else {
-      cloudOverlayFailed = { issuer, at: now }
     }
     return restored
   }
   if (
-    !options?.fetchOverlay &&
     !options?.force &&
-    !previous &&
     cloudOverlayFailed?.issuer === issuer &&
     now - cloudOverlayFailed.at < OVERLAY_RETRY_COOLDOWN_MS
   ) {
-    return null
+    return fallbackFromDisk(false)
   }
   if (
     !options?.fetchOverlay &&
@@ -1578,7 +1582,7 @@ export async function readCloudTemplatesOverlay(options?: {
     typeof net?.isOnline === 'function' &&
     !net.isOnline()
   ) {
-    return fallbackFromDisk()
+    return fallbackFromDisk(false)
   }
   const fetchOverlay = options?.fetchOverlay ?? defaultOverlayFetch
   const url = cloudTemplatesOverlayUrl()
@@ -1597,7 +1601,7 @@ export async function readCloudTemplatesOverlay(options?: {
       cachedCloudOverlay = refreshed
       return refreshed
     }
-    if (response.status !== 200) return fallbackFromDisk()
+    if (response.status !== 200) return fallbackFromDisk(true)
     const parsed = parseLocalTemplatesOverlay(JSON.parse(response.body), {
       issuer,
       snapshotId: response.snapshotId,
@@ -1616,9 +1620,9 @@ export async function readCloudTemplatesOverlay(options?: {
         body: response.body
       })
     }
-    return parsed ?? fallbackFromDisk()
+    return parsed ?? fallbackFromDisk(true)
   }, 'Catalog cloud templates overlay')
-    .catch(() => fallbackFromDisk())
+    .catch(() => fallbackFromDisk(true))
     .finally(() => {
       if (inFlightCloudOverlay?.request === request) inFlightCloudOverlay = null
     })

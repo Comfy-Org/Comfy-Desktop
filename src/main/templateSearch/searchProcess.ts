@@ -335,6 +335,30 @@ function downloadViaElectronNet(
       return
     }
 
+    let currentUrl = parsedUrl
+    let remainingRedirects = redirectsLeft
+
+    const validateRedirectUrl = (
+      rawLocation: string
+    ): { ok: true; nextUrl: URL } | { ok: false; error: string } => {
+      if (remainingRedirects <= 0) {
+        return { ok: false, error: 'too many redirects' }
+      }
+      let nextUrl: URL
+      try {
+        nextUrl = new URL(rawLocation, currentUrl)
+      } catch {
+        return { ok: false, error: 'invalid redirect URL' }
+      }
+      if (nextUrl.protocol !== 'https:' && nextUrl.protocol !== 'http:') {
+        return { ok: false, error: 'invalid redirect URL' }
+      }
+      if (currentUrl.protocol === 'https:' && nextUrl.protocol !== 'https:') {
+        return { ok: false, error: 'refused downgrade redirect' }
+      }
+      return { ok: true, nextUrl }
+    }
+
     const request = net.request({ url: parsedUrl.toString(), method: 'GET', redirect: 'manual' })
     timer = setTimeout(() => {
       request.abort()
@@ -344,6 +368,19 @@ function downloadViaElectronNet(
         .finally(() => finish({ ok: false, error: 'transfer timed out' }))
     }, TRANSFER_TIMEOUT_MS)
 
+    request.on('redirect', (_statusCode, _method, redirectUrl) => {
+      if (settled) return
+      const check = validateRedirectUrl(redirectUrl)
+      if (!check.ok) {
+        request.abort()
+        finish(check)
+        return
+      }
+      remainingRedirects -= 1
+      currentUrl = check.nextUrl
+      request.followRedirect()
+    })
+
     request.on('response', (response) => {
       const status = response.statusCode
       const rawLocation = (response as { headers?: Record<string, string | string[] | undefined> })
@@ -351,35 +388,21 @@ function downloadViaElectronNet(
       const location = Array.isArray(rawLocation) ? rawLocation[0] : rawLocation
       if (status >= 300 && status < 400 && location) {
         request.abort()
-        if (redirectsLeft <= 0) {
-          finish({ ok: false, error: 'too many redirects' })
-          return
-        }
-        let nextUrl: URL
-        try {
-          nextUrl = new URL(location, parsedUrl)
-        } catch {
-          finish({ ok: false, error: 'invalid redirect URL' })
-          return
-        }
-        if (nextUrl.protocol !== 'https:' && nextUrl.protocol !== 'http:') {
-          finish({ ok: false, error: 'invalid redirect URL' })
-          return
-        }
-        if (parsedUrl.protocol === 'https:' && nextUrl.protocol !== 'https:') {
-          finish({ ok: false, error: 'refused downgrade redirect' })
+        const check = validateRedirectUrl(location)
+        if (!check.ok) {
+          finish(check)
           return
         }
         if (timer) clearTimeout(timer)
         settled = true
         resolve(
           downloadViaElectronNet(
-            nextUrl.toString(),
+            check.nextUrl.toString(),
             tempPath,
             expectedBytes,
             expectedSha256,
             onProgress,
-            redirectsLeft - 1
+            remainingRedirects - 1
           )
         )
         return

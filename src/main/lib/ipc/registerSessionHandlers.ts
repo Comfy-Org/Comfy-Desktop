@@ -16,7 +16,12 @@ import {
   stopRunning,
   stopRunningOnPort
 } from './shared'
-import { dispatchSessionAction, _getActiveOperations } from './sessionActions'
+import {
+  dispatchSessionAction,
+  _cancelPendingSessionAction,
+  _getActiveOperations,
+  _hasOccupyingOperation
+} from './sessionActions'
 import { recordIpcInvocation } from '../e2eOverrides'
 import { performanceTestSessionKey } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 
@@ -50,6 +55,7 @@ export function registerSessionHandlers(): void {
 
   ipcMain.handle('cancel-operation', (_event, installationId: string) => {
     recordIpcInvocation('cancel-operation', installationId)
+    _cancelPendingSessionAction(installationId)
     _operationAborts.get(installationId)?.abort()
   })
 
@@ -96,7 +102,10 @@ export function registerSessionHandlers(): void {
       if (REQUIRES_STOPPED.has(actionId) && hasRunningSessionForInstallation(installationId)) {
         return { ok: false, message: i18n.t('errors.stopRequired'), running: true }
       }
-      if (waitsForOperations(actionId) && _operationAborts.has(installationId)) {
+      if (
+        waitsForOperations(actionId) &&
+        (_operationAborts.has(installationId) || _hasOccupyingOperation(installationId))
+      ) {
         const labelKey = `actions.${actionId}`
         const label = i18n.t(labelKey)
         const operation = label === labelKey ? actionId : label

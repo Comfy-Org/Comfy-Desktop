@@ -1738,7 +1738,6 @@ describe('the workflow catalog saved on disk', () => {
     ['another cloud', savedFile({ issuer: 'https://staging.example.com' })],
     ['an older format', savedFile({ version: 1 })],
     ['the format from before categories', savedFile({ version: 2 })],
-    ['the format from before template search metadata', savedFile({ version: 3 })],
     ['no items list', savedFile({ items: 'nope' })],
     ['a damaged file', '{"version":2,'],
     ['no usable workflows', savedFile({ items: [{ uid: 'broken' }] })]
@@ -2633,5 +2632,152 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
     expect(recoveredLocal?.byName.has('upscale_photo_esrgan')).toBe(true)
     expect(recoveredCloud?.byName.has('upscale_photo_esrgan')).toBe(true)
     expect(listedWorkflow('wf-upscale-photo-1')?.templateName).toBe('upscale_photo_esrgan')
+  })
+
+  it('reads version 3 saved catalog files offline after upgrading to SAVED_CATALOG_VERSION 4', async () => {
+    expect(SAVED_CATALOG_VERSION).toBe(4)
+    const v3Saved = JSON.stringify({
+      version: 3,
+      issuer: CLOUD_CONFIG.issuer,
+      loadedAt: Date.now() - 60_000,
+      items: [
+        catalogItem({
+          uid: 'wf-v3-legacy',
+          data: {
+            template_name: 'image_v3_legacy_offline',
+            title: 'Legacy V3 Offline Workflow',
+            description: 'Persisted before v4 upgrade.'
+          }
+        })
+      ]
+    })
+    mockedReadSaved.mockResolvedValue({ kind: 'data', data: v3Saved })
+    mockedFetchJSON.mockRejectedValue(new Error('net::ERR_INTERNET_DISCONNECTED'))
+
+    const savedOffline = await savedCatalogWorkflows('en')
+    expect(savedOffline?.map((card) => card.id)).toEqual(['wf-v3-legacy'])
+    expect(savedOffline?.[0]?.title).toBe('Legacy V3 Offline Workflow')
+
+    const catalogOffline = await listCatalogWorkflows('en')
+    expect(catalogOffline.map((card) => card.id)).toEqual(['wf-v3-legacy'])
+    expect(catalogOffline[0]?.title).toBe('Legacy V3 Offline Workflow')
+  })
+
+  it('honors overlay failure cooldown even when an expired cached overlay exists, while still allowing force refresh', async () => {
+    const localBody = JSON.stringify({
+      categories: [
+        {
+          title: 'Image',
+          type: 'image',
+          templates: [
+            {
+              uid: 'wf-cooldown-local',
+              name: 'cooldown_local_tpl',
+              title: 'Cooldown Local',
+              openSource: true,
+              workflowUrl: '/api/v1/catalog/media/cd-local/v1'
+            }
+          ]
+        }
+      ]
+    })
+    const cloudBody = JSON.stringify({
+      categories: [
+        {
+          title: 'Video',
+          type: 'video',
+          templates: [
+            {
+              uid: 'wf-cooldown-cloud',
+              name: 'cooldown_cloud_tpl',
+              title: 'Cooldown Cloud',
+              openSource: true,
+              workflowUrl: '/api/v1/catalog/media/cd-cloud/v1'
+            }
+          ]
+        }
+      ]
+    })
+
+    const fetchLocal = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 200,
+        etag: '"cd-loc-1"',
+        snapshotId: 'snap-cd-1',
+        body: localBody
+      })
+      .mockRejectedValueOnce(new Error('net::ERR_CONNECTION_REFUSED'))
+      .mockResolvedValueOnce({
+        status: 200,
+        etag: '"cd-loc-2"',
+        snapshotId: 'snap-cd-2',
+        body: localBody
+      })
+
+    const fetchCloud = vi
+      .fn()
+      .mockResolvedValueOnce({
+        status: 200,
+        etag: '"cd-cld-1"',
+        snapshotId: 'snap-cd-1',
+        body: cloudBody
+      })
+      .mockRejectedValueOnce(new Error('net::ERR_CONNECTION_REFUSED'))
+      .mockResolvedValueOnce({
+        status: 200,
+        etag: '"cd-cld-2"',
+        snapshotId: 'snap-cd-2',
+        body: cloudBody
+      })
+
+    const warmLocal = await readLocalTemplatesOverlay({ fetchOverlay: fetchLocal, now: 1_000 })
+    const warmCloud = await readCloudTemplatesOverlay({ fetchOverlay: fetchCloud, now: 1_000 })
+    expect(warmLocal?.snapshotId).toBe('snap-cd-1')
+    expect(warmCloud?.snapshotId).toBe('snap-cd-1')
+    expect(fetchLocal).toHaveBeenCalledTimes(1)
+    expect(fetchCloud).toHaveBeenCalledTimes(1)
+
+    const expiredAt = 1_000 + 60 * 60_000 + 1_000
+    const failedLocal = await readLocalTemplatesOverlay({
+      fetchOverlay: fetchLocal,
+      now: expiredAt
+    })
+    const failedCloud = await readCloudTemplatesOverlay({
+      fetchOverlay: fetchCloud,
+      now: expiredAt
+    })
+    expect(failedLocal?.snapshotId).toBe('snap-cd-1')
+    expect(failedCloud?.snapshotId).toBe('snap-cd-1')
+    expect(fetchLocal).toHaveBeenCalledTimes(2)
+    expect(fetchCloud).toHaveBeenCalledTimes(2)
+
+    const duringCooldownLocal = await readLocalTemplatesOverlay({
+      fetchOverlay: fetchLocal,
+      now: expiredAt + 5_000
+    })
+    const duringCooldownCloud = await readCloudTemplatesOverlay({
+      fetchOverlay: fetchCloud,
+      now: expiredAt + 5_000
+    })
+    expect(duringCooldownLocal?.snapshotId).toBe('snap-cd-1')
+    expect(duringCooldownCloud?.snapshotId).toBe('snap-cd-1')
+    expect(fetchLocal).toHaveBeenCalledTimes(2)
+    expect(fetchCloud).toHaveBeenCalledTimes(2)
+
+    const forcedLocal = await readLocalTemplatesOverlay({
+      force: true,
+      fetchOverlay: fetchLocal,
+      now: expiredAt + 6_000
+    })
+    const forcedCloud = await readCloudTemplatesOverlay({
+      force: true,
+      fetchOverlay: fetchCloud,
+      now: expiredAt + 6_000
+    })
+    expect(forcedLocal?.snapshotId).toBe('snap-cd-2')
+    expect(forcedCloud?.snapshotId).toBe('snap-cd-2')
+    expect(fetchLocal).toHaveBeenCalledTimes(3)
+    expect(fetchCloud).toHaveBeenCalledTimes(3)
   })
 })

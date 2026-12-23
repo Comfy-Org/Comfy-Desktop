@@ -33,6 +33,7 @@ type FakeResponse = EventEmitter & {
 type FakeRequest = EventEmitter & {
   abort: ReturnType<typeof vi.fn>
   end: ReturnType<typeof vi.fn>
+  followRedirect: ReturnType<typeof vi.fn>
 }
 
 function makeFakeElectronRequest(
@@ -43,6 +44,7 @@ function makeFakeElectronRequest(
 ): FakeRequest {
   const req = new EventEmitter() as FakeRequest
   req.abort = vi.fn()
+  req.followRedirect = vi.fn()
   req.end = vi.fn(() => {
     queueMicrotask(() => {
       const res = new EventEmitter() as FakeResponse
@@ -167,18 +169,35 @@ describe('streamTransferToTemp via Electron net.request', () => {
     expect(statusResult).toEqual({ ok: false, error: 'HTTP 503' })
   })
 
-  it('follows valid HTTPS redirects and refuses HTTPS to HTTP downgrade redirects', async () => {
+  it('follows valid HTTPS redirects via Electron redirect event and refuses downgrades, non-HTTP(S) schemes, and redirect loops', async () => {
     const payload = Buffer.from('redirected-bundle-blob')
     const expectedSha = crypto.createHash('sha256').update(payload).digest('hex')
     const okTempPath = path.join(tempRoot, 'redirect-ok.part')
 
-    electronNetMock.request
-      .mockImplementationOnce(() =>
-        makeFakeElectronRequest(302, [], undefined, {
-          location: 'https://cdn.comfy.org/blobs/weights.bin'
+    let okReq: FakeRequest | null = null
+    electronNetMock.request.mockImplementationOnce(() => {
+      const req = new EventEmitter() as FakeRequest
+      req.abort = vi.fn()
+      req.followRedirect = vi.fn(() => {
+        queueMicrotask(() => {
+          const res = new EventEmitter() as FakeResponse
+          res.statusCode = 200
+          res.headers = {}
+          res.pause = vi.fn()
+          res.resume = vi.fn()
+          req.emit('response', res)
+          res.emit('data', payload)
+          res.emit('end')
         })
-      )
-      .mockImplementationOnce(() => makeFakeElectronRequest(200, [payload]))
+      })
+      req.end = vi.fn(() => {
+        queueMicrotask(() => {
+          req.emit('redirect', 302, 'GET', 'https://cdn.comfy.org/blobs/weights.bin', {})
+        })
+      })
+      okReq = req
+      return req
+    })
 
     const okResult = await streamTransferToTemp({
       url: 'https://catalog-assets.comfy.org/search/weights.bin',
@@ -188,14 +207,24 @@ describe('streamTransferToTemp via Electron net.request', () => {
       onProgress: () => {}
     })
     expect(okResult).toEqual({ ok: true })
+    expect(okReq!.followRedirect).toHaveBeenCalledOnce()
+    expect(okReq!.abort).not.toHaveBeenCalled()
     expect(await fs.promises.readFile(okTempPath)).toEqual(payload)
 
     const downgradeTempPath = path.join(tempRoot, 'redirect-downgrade.part')
-    electronNetMock.request.mockImplementationOnce(() =>
-      makeFakeElectronRequest(302, [], undefined, {
-        location: 'http://insecure.example.com/weights.bin'
+    let downgradeReq: FakeRequest | null = null
+    electronNetMock.request.mockImplementationOnce(() => {
+      const req = new EventEmitter() as FakeRequest
+      req.abort = vi.fn()
+      req.followRedirect = vi.fn()
+      req.end = vi.fn(() => {
+        queueMicrotask(() => {
+          req.emit('redirect', 302, 'GET', 'http://insecure.example.com/weights.bin', {})
+        })
       })
-    )
+      downgradeReq = req
+      return req
+    })
 
     const downgradeResult = await streamTransferToTemp({
       url: 'https://catalog-assets.comfy.org/search/weights.bin',
@@ -205,6 +234,66 @@ describe('streamTransferToTemp via Electron net.request', () => {
       onProgress: () => {}
     })
     expect(downgradeResult).toEqual({ ok: false, error: 'refused downgrade redirect' })
+    expect(downgradeReq!.followRedirect).not.toHaveBeenCalled()
+    expect(downgradeReq!.abort).toHaveBeenCalledOnce()
+
+    const badSchemeTempPath = path.join(tempRoot, 'redirect-file-scheme.part')
+    let badSchemeReq: FakeRequest | null = null
+    electronNetMock.request.mockImplementationOnce(() => {
+      const req = new EventEmitter() as FakeRequest
+      req.abort = vi.fn()
+      req.followRedirect = vi.fn()
+      req.end = vi.fn(() => {
+        queueMicrotask(() => {
+          req.emit('redirect', 302, 'GET', 'file:///etc/passwd', {})
+        })
+      })
+      badSchemeReq = req
+      return req
+    })
+
+    const badSchemeResult = await streamTransferToTemp({
+      url: 'https://catalog-assets.comfy.org/search/weights.bin',
+      tempPath: badSchemeTempPath,
+      bytes: payload.byteLength,
+      sha256: expectedSha,
+      onProgress: () => {}
+    })
+    expect(badSchemeResult).toEqual({ ok: false, error: 'invalid redirect URL' })
+    expect(badSchemeReq!.followRedirect).not.toHaveBeenCalled()
+    expect(badSchemeReq!.abort).toHaveBeenCalledOnce()
+
+    const loopTempPath = path.join(tempRoot, 'redirect-loop.part')
+    let loopReq: FakeRequest | null = null
+    let hopCount = 0
+    electronNetMock.request.mockImplementationOnce(() => {
+      const req = new EventEmitter() as FakeRequest
+      req.abort = vi.fn()
+      req.followRedirect = vi.fn(() => {
+        hopCount += 1
+        queueMicrotask(() => {
+          req.emit('redirect', 302, 'GET', `https://cdn.comfy.org/hop/${hopCount}`, {})
+        })
+      })
+      req.end = vi.fn(() => {
+        queueMicrotask(() => {
+          req.emit('redirect', 302, 'GET', 'https://cdn.comfy.org/hop/0', {})
+        })
+      })
+      loopReq = req
+      return req
+    })
+
+    const loopResult = await streamTransferToTemp({
+      url: 'https://catalog-assets.comfy.org/search/weights.bin',
+      tempPath: loopTempPath,
+      bytes: payload.byteLength,
+      sha256: expectedSha,
+      onProgress: () => {}
+    })
+    expect(loopResult).toEqual({ ok: false, error: 'too many redirects' })
+    expect(loopReq!.followRedirect).toHaveBeenCalledTimes(5)
+    expect(loopReq!.abort).toHaveBeenCalledOnce()
   })
 
   it('defers promoting a bundle in createSearchProcess when the build becomes busy before check runs', async () => {
