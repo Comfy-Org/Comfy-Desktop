@@ -3216,6 +3216,13 @@ def test_release_workflow_inline_python_snippets_parse_cleanly(tmp_path: Path) -
     assert "actions/checkout@v7" in wf_text
     assert "actions/setup-python@v7" in wf_text
     assert "actions/upload-artifact@v7" in wf_text
+    assert "actions/download-artifact@v8" in wf_text
+    assert "build-and-gate:" in wf_text
+    assert "publish:" in wf_text
+    assert "needs: build-and-gate" in wf_text
+    assert "search-data-staging" in wf_text
+    assert "search-data-prod-manual" in wf_text
+    assert "search-data-prod" in wf_text
     assert "mapfile -t BUNDLE_REL_KEYS < <(" not in wf_text
     assert 'if [[ "${#BUNDLE_REL_KEYS[@]}" -eq 0 ]]; then' in wf_text
     assert "G1 freshness guard failed closed" in wf_text

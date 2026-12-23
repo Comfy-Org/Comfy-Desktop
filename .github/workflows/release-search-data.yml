@@ -58,10 +58,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-verify-and-publish:
-    name: Build, Gate, & Publish Search Bundle
+  build-and-gate:
+    name: Build & Gate Search Bundle
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      should_publish: ${{ steps.mode.outputs.should_publish }}
+      target: ${{ steps.mode.outputs.target }}
+      manifest_key: ${{ steps.mode.outputs.manifest_key }}
+      provenance_key: ${{ steps.mode.outputs.provenance_key }}
+      releases_prefix: ${{ steps.mode.outputs.releases_prefix }}
+      mirror_enabled: ${{ steps.mode.outputs.mirror_enabled }}
     defaults:
       run:
         working-directory: template-search
@@ -101,10 +108,6 @@ jobs:
           PROD_CDN_BASE_URL: ${{ vars.SEARCH_PROD_CDN_BASE_URL }}
           STAGING_MIRROR_BASE_URL: ${{ vars.SEARCH_STAGING_MIRROR_BASE_URL }}
           PROD_MIRROR_BASE_URL: ${{ vars.SEARCH_PROD_MIRROR_BASE_URL }}
-          MIRROR_ENDPOINT_URL: ${{ secrets.SEARCH_MIRROR_ENDPOINT_URL }}
-          MIRROR_ACCESS_KEY_ID: ${{ secrets.SEARCH_MIRROR_ACCESS_KEY_ID }}
-          MIRROR_SECRET_ACCESS_KEY: ${{ secrets.SEARCH_MIRROR_SECRET_ACCESS_KEY }}
-          MIRROR_BUCKET_PREFIX: ${{ secrets.SEARCH_MIRROR_BUCKET_PREFIX }}
         run: |
           set -euo pipefail
           if [[ "${EVENT_NAME}" == "schedule" || "${EVENT_NAME}" == "repository_dispatch" ]]; then
@@ -141,12 +144,10 @@ jobs:
             RELEASES_PREFIX="search/prod/releases"
           fi
 
-          # Shared mirror readiness guard: require base URL, endpoint, bucket prefix, AND credentials.
+          # Mirror readiness in build-and-gate uses non-secret base URL var; publish verifies required mirror secrets.
           MIRROR_ENABLED="false"
-          if [[ -n "${MIRROR_BASE}" && -n "${MIRROR_ENDPOINT_URL}" && -n "${MIRROR_ACCESS_KEY_ID}" && -n "${MIRROR_SECRET_ACCESS_KEY}" && -n "${MIRROR_BUCKET_PREFIX}" ]]; then
+          if [[ -n "${MIRROR_BASE}" ]]; then
             MIRROR_ENABLED="true"
-          elif [[ -n "${MIRROR_BASE}" || -n "${MIRROR_ENDPOINT_URL}" || -n "${MIRROR_BUCKET_PREFIX}" ]]; then
-            echo "::warning::Partial China mirror configuration detected; disabling mirror advertisement and upload so manifests never reference un-uploaded mirrors."
           fi
 
           SHOULD_PUBLISH="false"
@@ -415,14 +416,52 @@ jobs:
             ${{ runner.temp }}/s2-build/search-bundle.json
             ${{ runner.temp }}/s2-build/ci_gate_receipt.json
 
-      - name: Upload immutable digest blobs to R2 CDN (& optional China mirror)
+      - name: Upload verified CDN stage artifact for publish
         if: steps.mode.outputs.should_publish == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: search-cdn-stage-${{ steps.mode.outputs.target }}-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 1
+          path: ${{ runner.temp }}/s2-cdn-stage
+
+  publish:
+    name: Publish Search Bundle
+    needs: build-and-gate
+    if: needs.build-and-gate.outputs.should_publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ needs.build-and-gate.outputs.target == 'staging' && 'search-data-staging' || (github.event_name == 'workflow_dispatch' && 'search-data-prod-manual' || 'search-data-prod') }}
+    steps:
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install AWS CLI
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install awscli
+
+      - name: Download verified build & provenance artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: search-release-${{ needs.build-and-gate.outputs.target }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/s2-build
+
+      - name: Download verified CDN stage artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: search-cdn-stage-${{ needs.build-and-gate.outputs.target }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/s2-cdn-stage
+
+      - name: Upload immutable digest blobs to R2 CDN (& optional China mirror)
         env:
           R2_ENDPOINT_URL: ${{ secrets.SEARCH_R2_ENDPOINT_URL }}
           R2_ACCESS_KEY_ID: ${{ secrets.SEARCH_R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.SEARCH_R2_SECRET_ACCESS_KEY }}
           R2_BUCKET_PREFIX: ${{ secrets.SEARCH_R2_BUCKET_PREFIX }}
-          MIRROR_ENABLED: ${{ steps.mode.outputs.mirror_enabled }}
+          MIRROR_ENABLED: ${{ needs.build-and-gate.outputs.mirror_enabled }}
           MIRROR_ENDPOINT_URL: ${{ secrets.SEARCH_MIRROR_ENDPOINT_URL }}
           MIRROR_ACCESS_KEY_ID: ${{ secrets.SEARCH_MIRROR_ACCESS_KEY_ID }}
           MIRROR_SECRET_ACCESS_KEY: ${{ secrets.SEARCH_MIRROR_SECRET_ACCESS_KEY }}
@@ -449,6 +488,13 @@ jobs:
               --only-show-errors
 
           if [[ "${MIRROR_ENABLED}" == "true" ]]; then
+            for mirror_var in \
+              MIRROR_ENDPOINT_URL MIRROR_ACCESS_KEY_ID MIRROR_SECRET_ACCESS_KEY MIRROR_BUCKET_PREFIX; do
+              if [[ -z "${!mirror_var}" ]]; then
+                echo "::error::Missing required mirror publish secret ${mirror_var} while mirror_enabled=true."
+                exit 1
+              fi
+            done
             AWS_ACCESS_KEY_ID="${MIRROR_ACCESS_KEY_ID}" \
             AWS_SECRET_ACCESS_KEY="${MIRROR_SECRET_ACCESS_KEY}" \
             AWS_DEFAULT_REGION="auto" \
@@ -462,21 +508,20 @@ jobs:
           fi
 
       - name: Verify objects, guard freshness, and atomically update search-bundle.json manifest pointer
-        if: steps.mode.outputs.should_publish == 'true'
         env:
           R2_ENDPOINT_URL: ${{ secrets.SEARCH_R2_ENDPOINT_URL }}
           R2_ACCESS_KEY_ID: ${{ secrets.SEARCH_R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.SEARCH_R2_SECRET_ACCESS_KEY }}
           R2_BUCKET_PREFIX: ${{ secrets.SEARCH_R2_BUCKET_PREFIX }}
           R2_MANIFEST_BUCKET: ${{ secrets.SEARCH_R2_MANIFEST_BUCKET }}
-          MIRROR_ENABLED: ${{ steps.mode.outputs.mirror_enabled }}
+          MIRROR_ENABLED: ${{ needs.build-and-gate.outputs.mirror_enabled }}
           MIRROR_ENDPOINT_URL: ${{ secrets.SEARCH_MIRROR_ENDPOINT_URL }}
           MIRROR_ACCESS_KEY_ID: ${{ secrets.SEARCH_MIRROR_ACCESS_KEY_ID }}
           MIRROR_SECRET_ACCESS_KEY: ${{ secrets.SEARCH_MIRROR_SECRET_ACCESS_KEY }}
           MIRROR_BUCKET_PREFIX: ${{ secrets.SEARCH_MIRROR_BUCKET_PREFIX }}
-          MANIFEST_KEY: ${{ steps.mode.outputs.manifest_key }}
-          PROVENANCE_KEY: ${{ steps.mode.outputs.provenance_key }}
-          RELEASES_PREFIX: ${{ steps.mode.outputs.releases_prefix }}
+          MANIFEST_KEY: ${{ needs.build-and-gate.outputs.manifest_key }}
+          PROVENANCE_KEY: ${{ needs.build-and-gate.outputs.provenance_key }}
+          RELEASES_PREFIX: ${{ needs.build-and-gate.outputs.releases_prefix }}
         run: |
           set -euo pipefail
           if [[ -z "${R2_MANIFEST_BUCKET}" ]]; then
