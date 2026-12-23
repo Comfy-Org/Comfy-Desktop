@@ -998,6 +998,57 @@ it('keeps the Windows retry active when Cloud finishes during the retry', async 
   ])
 })
 
+it('keeps the deployment progress when the deployment fails', async () => {
+  const instance = { id: 'instance', releaseId: 'release' }
+  stubPublication([
+    Response.json({ releaseId: 'release' }),
+    combinedVersion('ready'),
+    Response.json({ id: 'instance' }),
+    Response.json({
+      ...instance,
+      status: 'provisioning',
+      progress: { step: 'staging_models', bytesDone: 5, bytesTotal: 10 }
+    }),
+    Response.json({ ...instance, status: 'failed' })
+  ])
+  const { job, ready, running } = startSharing(combined)
+  await ready
+  job.approve([])
+  await running
+  expect(job.state().steps.find((step) => step.id === 'deploy')).toMatchObject({
+    state: 'failed',
+    progress: 0.35
+  })
+})
+
+it('keeps the deployment progress when Windows finishes during the deployment', async () => {
+  const cloudReady = Promise.withResolvers<Response>()
+  const instance = { id: 'instance', releaseId: 'release' }
+  const requests = stubPublication([
+    Response.json({ releaseId: 'release' }),
+    combinedVersion('failed'),
+    Response.json({ id: 'instance' }),
+    Response.json({
+      ...instance,
+      status: 'provisioning',
+      progress: { step: 'staging_models', bytesDone: 5, bytesTotal: 10 }
+    }),
+    cloudReady.promise,
+    Response.json({ artifactId: 'artifact' }),
+    combinedVersion('ready')
+  ])
+  const { job, ready, running } = startSharing(combined)
+  await ready
+  job.approve([])
+  await vi.waitFor(() => expect(requests()).toHaveLength(5))
+  await job.retryWindows()
+  expect(job.state().destinations).toEqual({ windows: 'ready', cloud: 'deploying' })
+  expect(job.state().steps.find(({ id }) => id === 'deploy')?.progress).toBe(0.35)
+  cloudReady.resolve(Response.json({ ...instance, status: 'ready' }))
+  await running
+  expect(job.state().phase).toBe('done')
+})
+
 it('keeps the connection wait visible when Cloud finishes while Windows is offline', async () => {
   const held = Promise.withResolvers<void>()
   const { job, ready, running, waits } = combinedShare(['building', dropped(), 'ready'])

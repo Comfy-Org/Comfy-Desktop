@@ -105,6 +105,15 @@ export function localShareJob(
     state = { ...state, ...patch }
     changed(state)
   }
+  function progressed(id: 'build' | 'deploy', progress: number) {
+    update({
+      steps: state.steps.map((s) =>
+        s.id === id && s.state === 'running'
+          ? { ...s, progress: Math.max(s.progress, progress) }
+          : s
+      )
+    })
+  }
   const waiting = new Set<symbol>()
   function connection() {
     const id = Symbol()
@@ -145,8 +154,14 @@ export function localShareJob(
       await untilRoom('deployments', async () => {
         const { api, pause } = connect()
         try {
-          await deployVersion(api, config, releaseId, state.id, pause, (id) =>
-            update({ deploymentId: id })
+          await deployVersion(
+            api,
+            config,
+            releaseId,
+            state.id,
+            pause,
+            (id) => update({ deploymentId: id }),
+            (progress) => progressed('deploy', progress)
           )
         } catch (error) {
           await api.assertVersionExists(releaseId)
@@ -223,7 +238,14 @@ export function localShareJob(
     }
     const releaseId = await untilRoom('versions', () => {
       const { api, pause } = connect()
-      return publishVersion(api, publication, buildId, pause, (id) => update({ releaseId: id }))
+      return publishVersion(
+        api,
+        publication,
+        buildId,
+        pause,
+        (id) => update({ releaseId: id }),
+        (progress) => progressed('build', progress)
+      )
     })
     if (!cloud) return
     update({
@@ -244,6 +266,8 @@ export function localShareJob(
     if (windows === 'failed' || (cloud === 'failed' && !imageReady)) build.state = 'failed'
     const launching = step('deploy', Number(cloud === 'ready'), 1)
     if (cloud === 'failed') launching.state = 'failed'
+    if (launching.state !== 'done')
+      launching.progress = state.steps.find((s) => s.id === 'deploy')?.progress ?? 0
     const finished = windows !== 'building' && (cloud === 'ready' || cloud === 'failed')
     let phase: LocalShareJob['phase'] = state.limit ? 'failed' : 'after'
     let failure: LocalShareJob['failure']
@@ -436,7 +460,9 @@ export function localShareJob(
                 signal,
                 untilAnswered
               )
-              await waitForVersion(api, buildId, releaseId, targets, pause)
+              await waitForVersion(api, buildId, releaseId, targets, pause, (progress) =>
+                progressed('build', progress)
+              )
               const query = new URLSearchParams({ workspace: workspaceId, edit: buildId })
               return { buildId, workspaceId, editUrl: '/profile/builds/new?' + query.toString() }
             }

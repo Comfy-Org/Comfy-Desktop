@@ -55,12 +55,15 @@ function start(
   const signal = new AbortController().signal
   const published = vi.fn()
   const created = vi.fn()
+  const built = vi.fn()
+  const deployed = vi.fn()
   const api = publicationApi(token, signal)
   async function publish() {
-    const releaseId = await publishVersion(api, selection, 'build', pause, published)
-    if (selection.cloud) await deployVersion(api, selection.cloud, releaseId, 'job', pause, created)
+    const releaseId = await publishVersion(api, selection, 'build', pause, published, built)
+    if (selection.cloud)
+      await deployVersion(api, selection.cloud, releaseId, 'job', pause, created, deployed)
   }
-  return { calls, published, created, done: publish() }
+  return { calls, published, created, built, deployed, done: publish() }
 }
 
 it('offers priced cards for the workspace and rejects unavailable locations and invalid worker limits', () => {
@@ -170,9 +173,9 @@ it('notices a deleted version when its release can no longer be read', async () 
   })
   const { signal } = new AbortController()
   const api = publicationApi(async () => 'signed-in', signal)
-  await expect(publishVersion(api, windowsShare, 'build', pause, vi.fn())).rejects.toBeInstanceOf(
-    VersionGoneError
-  )
+  await expect(
+    publishVersion(api, windowsShare, 'build', pause, vi.fn(), vi.fn())
+  ).rejects.toBeInstanceOf(VersionGoneError)
 })
 
 it.each([
@@ -217,7 +220,7 @@ it('keeps the reason a version was refused', async () => {
   )
   const { signal } = new AbortController()
   const api = publicationApi(async () => 'signed-in', signal)
-  await expect(publishVersion(api, plan, 'build', pause, vi.fn())).rejects.toMatchObject({
+  await expect(publishVersion(api, plan, 'build', pause, vi.fn(), vi.fn())).rejects.toMatchObject({
     status: 409,
     code: 'RELEASE_LIMIT'
   })
@@ -236,7 +239,9 @@ it('keeps checking a build while the server is busy', async () => {
   const { signal } = new AbortController()
   const api = publicationApi(async () => 'signed-in', signal)
   const windows: LocalPublication = { kind: 'share', windows: true }
-  await expect(publishVersion(api, windows, 'build', pause, vi.fn())).resolves.toBe('release')
+  await expect(publishVersion(api, windows, 'build', pause, vi.fn(), vi.fn())).resolves.toBe(
+    'release'
+  )
 })
 
 it('asks again when a reply is cut off but not when it is unreadable', async () => {
@@ -254,6 +259,36 @@ it('asks again when a reply is cut off but not when it is unreadable', async () 
     'Unreadable reply.'
   )
   expect(calls).toHaveBeenCalledTimes(2)
+})
+
+it('reports how far the build and the deployment have come', async () => {
+  const building = { ...release, status: 'building', deployable: false }
+  const artifacts = [{ ...linux, id: 'cloud', status: 'building' }]
+  const { built, deployed, done } = start([
+    { releaseId: 'release' },
+    { ...building, artifacts, timeline: [] },
+    {
+      ...building,
+      artifacts,
+      timeline: [{ phase: 'freeze' }, { phase: 'validate', artifactId: 'cloud' }]
+    },
+    release,
+    { id: 'instance' },
+    { ...deployment, status: 'queued' },
+    {
+      ...deployment,
+      status: 'provisioning',
+      progress: { step: 'staging_models', bytesDone: 5, bytesTotal: 10 }
+    },
+    { ...deployment, status: 'starting', progress: { step: 'waiting_for_worker' } },
+    deployment
+  ])
+  await done
+  expect(built.mock.calls.map(([progress]) => progress)).toEqual([
+    expect.closeTo(0, 2),
+    expect.closeTo(4 / 7, 5)
+  ])
+  expect(deployed.mock.calls.map(([progress]) => progress)).toEqual([0, 0.35, 0.85])
 })
 
 it('waits for both targets unless the caller opts into starting Cloud early', async () => {
