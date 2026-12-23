@@ -73,10 +73,10 @@ jobs:
       SOURCE_DATE_EPOCH: '315532800'
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -116,6 +116,10 @@ jobs:
           fi
 
           if [[ -n "${INPUT_CCC_URL}" ]]; then
+            if [[ "${TARGET}" == "prod" && "${DRY_RUN}" == "false" ]]; then
+              echo "::error::Custom ccc_url override is not allowed when publishing to prod (dry_run=false)."
+              exit 1
+            fi
             CCC_URL="${INPUT_CCC_URL}"
           elif [[ "${TARGET}" == "staging" ]]; then
             CCC_URL="${STAGING_CCC_URL:-https://stagingcloud.comfy.org}"
@@ -393,12 +397,12 @@ jobs:
             | tee "${RUNNER_TEMP}/s2-build/ci_gate_receipt.json"
 
           if [[ "${PROFILE}" == "armB" ]]; then
-            python -c 'import json, sys; d = json.load(open(sys.argv[1])); assert d.get("has_region_hull") is True, f"F02 guard failed: has_region_hull={d.get(\"has_region_hull\")!r}"' \
+            python -c 'import json, sys; d = json.load(open(sys.argv[1])); val = d.get("has_region_hull"); assert val is True, f"F02 guard failed: has_region_hull={val!r}"' \
               "${RUNNER_TEMP}/s2-build/ci_gate_receipt.json"
           fi
 
       - name: Upload build & DSA-14 provenance artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: search-release-${{ steps.mode.outputs.target }}-${{ github.run_id }}
           if-no-files-found: error
@@ -486,11 +490,25 @@ jobs:
           NEW_META="$(python -c 'import json, sys; r = json.load(open(sys.argv[1])); print(r["ccc_snapshot_id"], r["ccc_live_rev"], r["vecs_sha256"][:16])' "${BUILD_DIR}/release_manifest.json")"
           read -r SNAPSHOT_ID NEW_LIVE_REV VECS_SHA16 <<< "${NEW_META}"
           CUR_PROV_FILE="${RUNNER_TEMP}/current_release_manifest.json"
-          if AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" AWS_DEFAULT_REGION="auto" \
-            aws s3 cp "s3://${R2_MANIFEST_BUCKET}/${PROVENANCE_KEY}" "${CUR_PROV_FILE}" \
-              --endpoint-url "${R2_ENDPOINT_URL}" --only-show-errors 2>/dev/null; then
+          HEAD_ERR_FILE="${RUNNER_TEMP}/cur_prov_head_err.txt"
+          set +e
+          AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" AWS_DEFAULT_REGION="auto" \
+            aws s3api head-object --bucket "${R2_MANIFEST_BUCKET}" --key "${PROVENANCE_KEY}" \
+              --endpoint-url "${R2_ENDPOINT_URL}" >/dev/null 2>"${HEAD_ERR_FILE}"
+          HEAD_RC=$?
+          set -e
+          if [[ "${HEAD_RC}" -eq 0 ]]; then
+            AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" AWS_DEFAULT_REGION="auto" \
+              aws s3 cp "s3://${R2_MANIFEST_BUCKET}/${PROVENANCE_KEY}" "${CUR_PROV_FILE}" \
+                --endpoint-url "${R2_ENDPOINT_URL}" --only-show-errors
             python -c 'import json, sys; cur = json.load(open(sys.argv[1])); cur_rev = int(cur.get("ccc_live_rev") or 0); new_rev = int(sys.argv[2]); assert new_rev >= cur_rev, f"G1 freshness guard failed: refusing to regress live ccc_live_rev {cur_rev} -> {new_rev}"; print(f"G1 freshness guard OK: live ccc_live_rev {cur_rev} -> {new_rev}")' \
               "${CUR_PROV_FILE}" "${NEW_LIVE_REV}"
+          elif grep -qE '(404|Not Found|NoSuchKey)' "${HEAD_ERR_FILE}"; then
+            echo "::notice::No existing live provenance manifest at s3://${R2_MANIFEST_BUCKET}/${PROVENANCE_KEY}; allowing initial release."
+          else
+            echo "::error::G1 freshness guard failed closed: unable to probe existing live provenance manifest."
+            cat "${HEAD_ERR_FILE}" >&2
+            exit 1
           fi
 
           # 2. Verify every digest-addressed object referenced by search-bundle.json exists on R2 (and mirror if advertised).
@@ -500,8 +518,14 @@ jobs:
           [[ "${R2_OBJ_PREFIX}" == "${R2_OBJ_BUCKET}" ]] && R2_OBJ_PREFIX=""
           R2_OBJ_PREFIX="${R2_OBJ_PREFIX%/}"
 
-          mapfile -t BUNDLE_REL_KEYS < <(python -c 'import json, sys; b = json.load(open(sys.argv[1])); has_m = any("mirror_url" in f for f in b["files"]); assert not (has_m and sys.argv[2] != "true"), "Mirror guard failed: search-bundle.json advertises mirror_url while MIRROR_ENABLED != true"; print("\n".join(f"{f[\"sha256\"]}/{f[\"path\"]}" for f in b["files"]))' \
-            "${BUILD_DIR}/search-bundle.json" "${MIRROR_ENABLED}")
+          BUNDLE_KEYS_FILE="${RUNNER_TEMP}/bundle_keys.txt"
+          python -c 'import json, sys; b = json.load(open(sys.argv[1])); has_m = any("mirror_url" in f for f in b["files"]); assert not (has_m and sys.argv[2] != "true"), "Mirror guard failed: search-bundle.json advertises mirror_url while MIRROR_ENABLED != true"; print("\n".join(f["sha256"] + "/" + f["path"] for f in b["files"]))' \
+            "${BUILD_DIR}/search-bundle.json" "${MIRROR_ENABLED}" > "${BUNDLE_KEYS_FILE}"
+          mapfile -t BUNDLE_REL_KEYS < "${BUNDLE_KEYS_FILE}"
+          if [[ "${#BUNDLE_REL_KEYS[@]}" -eq 0 ]]; then
+            echo "::error::Object verification guard failed: search-bundle.json produced 0 digest keys."
+            exit 1
+          fi
 
           for rel_key in "${BUNDLE_REL_KEYS[@]}"; do
             full_key="${R2_OBJ_PREFIX:+${R2_OBJ_PREFIX}/}${rel_key}"

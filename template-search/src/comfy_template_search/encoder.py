@@ -1,5 +1,3 @@
-"""Standalone pure-NumPy ``STEW2PK1`` EmbeddingGemma encoder."""
-
 from __future__ import annotations
 
 import contextlib
@@ -70,11 +68,11 @@ _REQUIRED_EMBED_TENSORS: tuple[str, ...] = (
 
 
 class SearchBundleError(ValueError):
-    """Raised when a ``STEW2PK1`` binary, tokenizer, or search bank is malformed."""
+    pass
 
 
 class SearchBundleIncompatibleError(SearchBundleError):
-    """Raised when a search bundle declares an unsupported major format version."""
+    pass
 
 
 def shape_of(a: np.ndarray) -> tuple[int, ...]:
@@ -148,7 +146,6 @@ def _try_empty_working_set(kernel32: object, psapi: object | None) -> bool:
 
 
 def trim_windows_working_set() -> bool:
-    """Trim Windows working set via ``SetProcessWorkingSetSize`` with ``EmptyWorkingSet`` fallback."""
     if sys.platform != "win32":
         return False
     windll: object | None = getattr(ctypes, "windll", None)
@@ -686,7 +683,6 @@ def _resolve_ste_body(  # noqa: PLR0913
 
 @dataclass(eq=False)
 class PackedSteW2Encoder:
-    """Standalone pure-NumPy EmbeddingGemma encoder backed by ``STEW2PK1`` ``weights.bin``."""
 
     _weights: _BodyWeights
     sp: PureSentencePiece
@@ -895,7 +891,6 @@ class PackedSteW2Encoder:
 
 
 class SearchEncoder(Protocol):
-    """Common runtime interface shared by ``STEW2PK1`` Gemma and ``GRN3PK1`` Granite encoders."""
 
     cache: CacheState
     precision: StePrecision
@@ -928,7 +923,6 @@ class SearchEncoder(Protocol):
 
 
 def peek_weights_magic(bin_path: Path) -> bytes:
-    """Read the 8-byte format magic from a packed encoder weights file."""
     try:
         with bin_path.open("rb") as fh:
             return fh.read(8)
@@ -937,5 +931,4 @@ def peek_weights_magic(bin_path: Path) -> bytes:
 
 
 def is_granite_weights(bin_path: Path) -> bool:
-    """True when ``bin_path`` begins with ``GRN3PK1\\x00``."""
     return peek_weights_magic(bin_path) == GRANITE_MAGIC

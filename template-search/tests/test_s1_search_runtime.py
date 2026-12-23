@@ -1,20 +1,3 @@
-"""Wave 1 PR ``S1`` acceptance & unit tests for ``comfy-template-search`` and ``comfy-search-weights``.
-
-Covers:
-1. Dual-ID output (``resource_uid`` UUID + ``template_name`` / ``app:<slug>`` / ``wf:<uuid>``), ``filter_mode``,
-   ``search_visibility``, and ``allow_pickle=False`` enforcement.
-2. ``requires_hf_auth`` demotion when ``hf_authenticated=False`` + explicit-name bypass + ``needs_hf_login`` badge.
-3. Signed-out Cloud (``cloud_signed_in=False``) deprioritization + explicit-name bypass + ``cloud_account_required``.
-4. TTL ``editorial_boost`` (``pin_slot: 1..3``, ``<= +30d``): active, expired, ``>30d``, surface mismatch,
-   ``reliability_demoted`` skip, hardware-incompatible skip, and explicit-model non-hijack.
-5. Apple Silicon unified memory (``0.75 * unified_ram_gb``) + ``hardware_provenance`` + ``supported_backends``.
-6. All 6 router regression suites (dictionary hijacks ``"sol"``/``"topaz"``/``"runway"``/``"flux"``/``"pika"``,
-   dotted versions ``"wan 2.2 5b"``, model typos ``"qwn"``/``"wam"``/``"sdlx"``/``"ltxvideo"``,
-   CJK override ``"可灵图生视频"``, non-empty ``fallback_templates`` on ``handoff_to_agent``, ``>160``-token windowing).
-7. ``comfy-template-search`` ``<100 KB`` pure-Python wheel & ``comfy-search-weights`` Gemma Terms ``manifest.json``.
-8. Clean-subprocess ``VmRSS <= 220 MB`` warm / ``<= 112 MB`` idle post-``trim()`` with ``OPENBLAS_NUM_THREADS=1``.
-"""
-
 from __future__ import annotations
 
 import ctypes
@@ -91,7 +74,6 @@ class _StubSP:
 
 
 class _DeterministicStubEncoder:
-    """Fast 768-D deterministic encoder supporting ``>160``-token ``head256 + tail96`` windowing."""
 
     def __init__(self) -> None:
         vocab = [
@@ -388,42 +370,35 @@ def test_dual_id_filter_modes_visibility_and_no_pickle_enforcement(tmp_path: Pat
     assert res_all.ccc_snapshot_id == "rev42-20261211"
     by_id = {h.id: h for h in res_all.results}
 
-    # Hidden and un-named name_only items never leak into generic results
     assert "hidden_broken_tmpl" not in by_id
     assert "legacy_sd15_name_only" not in by_id
 
-    # 1. Standard workflow dual-ID
     h_wf = by_id["flux2_klein_t2i"]
     assert h_wf.resource_uid == "aaaaaaaa-1111-4111-8111-111111111111"
     assert h_wf.template_name == "flux2_klein_t2i"
     assert h_wf.template_kind == "workflow" and h_wf.launch_kind == "graph_workflow"
 
-    # 2. Hub-only starter with template_name: null -> fallback id == wf:<resource_uid>
     h_hub = by_id["wf:5b4e1fbe-1111-4222-8333-444444444444"]
     assert h_hub.resource_uid == "5b4e1fbe-1111-4222-8333-444444444444"
     assert h_hub.template_name is None
     assert h_hub.template_kind == "workflow" and h_hub.launch_kind == "graph_workflow"
 
-    # 3. Workflow-backed App + linked workflow_uid
     h_app_wf = by_id["portrait_studio_app"]
     assert h_app_wf.resource_uid == "cccccccc-3333-4333-8333-333333333333"
     assert h_app_wf.template_name == "portrait_studio_app"
     assert h_app_wf.template_kind == "app_workflow" and h_app_wf.launch_kind == "app_workflow"
     assert h_app_wf.workflow_uid == "ffffffff-9999-4999-8999-999999999999"
 
-    # 4. Hosted App -> id == app:<slug>, template_name is None
     h_hosted = by_id["app:flux-kontext"]
     assert h_hosted.resource_uid == "dddddddd-4444-4444-8444-444444444444"
     assert h_hosted.template_name is None
     assert h_hosted.template_kind == "hosted_app" and h_hosted.launch_kind == "hosted_app"
 
-    # 5. Explicit name unlocks name_only item (with nullable resource_uid == None)
     res_named = router.search(SearchRequest(query="sd 1.5 photo", top_k=5))
     assert res_named.results[0].id == "legacy_sd15_name_only"
     assert res_named.results[0].resource_uid is None
     assert res_named.results[0].template_name == "legacy_sd15_name_only"
 
-    # 6. All | Apps | Workflows filter_mode (#770: apps = hosted_app + app + app_workflow; workflows = workflow)
     res_apps = router.search(SearchRequest(query="portrait photo", filter_mode="apps"))
     assert {h.id for h in res_apps.results} == {"app:flux-kontext", "portrait_studio_app"}
     res_wfs = router.search(SearchRequest(query="portrait photo", filter_mode="workflows"))
@@ -432,7 +407,6 @@ def test_dual_id_filter_modes_visibility_and_no_pickle_enforcement(tmp_path: Pat
         "wf:5b4e1fbe-1111-4222-8333-444444444444",
     }
 
-    # 7. Strict allow_pickle=False rejects object-dtype .npz archives
     bad_npz = tmp_path / "pickle_poison.npz"
     np.savez(bad_npz, names=np.array([{"bad": 1}], dtype=object), task_vecs=np.zeros((1, 768), dtype=np.float16))
     with pytest.raises(SearchBundleError):
@@ -440,15 +414,14 @@ def test_dual_id_filter_modes_visibility_and_no_pickle_enforcement(tmp_path: Pat
 
 
 def test_standalone_open_source_and_proprietary_apps_dual_id_vram_and_signed_out_policy(tmp_path: Path) -> None:
-    """Regression test for P0-2: C1 template_kind='app' with open_source=True vs open_source=False."""
     enc = _DeterministicStubEncoder()
     bank = tmp_path / "standalone_apps_bank.npz"
     vecs = np.stack(
         [
-            _unit_vec({0: 0.94}),  # proprietary hosted Cloud app (open_source=False, highest raw cosine)
-            _unit_vec({0: 0.90}),  # open-source Desktop Starter App (template_kind="app", open_source=True, 14 GB min)
-            _unit_vec({0: 0.86}),  # open-source Desktop Starter App with tname == slug (8 GB min)
-            _unit_vec({0: 0.82}),  # open-source App with distinct workflow template_name
+            _unit_vec({0: 0.94}),
+            _unit_vec({0: 0.90}),
+            _unit_vec({0: 0.86}),
+            _unit_vec({0: 0.82}),
         ],
         axis=0,
     )
@@ -480,11 +453,6 @@ def test_standalone_open_source_and_proprietary_apps_dual_id_vram_and_signed_out
 
     cts_router = CtsRouter(enc, bank)
 
-    # (a) Signed-out (`cloud_signed_in=False`) on 24 GB GPU:
-    #     - open_source=True `template_kind="app"` emits `id="app:<slug>"`, `template_name=None`
-    #       (even if tname == slug), `tier="local"`, and is NOT badged `cloud_account_required`!
-    #     - open_source=False `template_kind="app"` IS treated as Cloud/partner (`tier="partner"`) and strongly
-    #       deprioritized below all open-source apps with `cloud_account_required`!
     r_signed_out = cts_router.search(
         CtsSearchRequest(
             query="portrait photo",
@@ -523,9 +491,6 @@ def test_standalone_open_source_and_proprietary_apps_dual_id_vram_and_signed_out
         assert "partner" in cloud_app.badges
         assert "cloud_account_required" in cloud_app.badges
 
-    # (b) Local Apple Silicon MPS evaluation runs on `template_kind="app", open_source=True`:
-    #     On 16 GB Apple Silicon (`0.75 * 16 = 12.0 GB` budget), 14 GB `app:remove-background` gets `below_min_ram`
-    #     and ranks below 8 GB `app:prompt-to-image`!
     r_mps = cts_router.search(
         CtsSearchRequest(
             query="portrait photo",
@@ -545,9 +510,9 @@ def test_hf_auth_and_signed_out_cloud_policies_with_explicit_bypass(tmp_path: Pa
     bank = tmp_path / "auth_policy_bank.npz"
     vecs = np.stack(
         [
-            _unit_vec({0: 0.96}),  # partner cloud T2I (highest raw semantic cosine)
-            _unit_vec({0: 0.93}),  # gated HF local T2I (second highest raw cosine)
-            _unit_vec({0: 0.84}),  # ungated open-weight local T2I
+            _unit_vec({0: 0.96}),
+            _unit_vec({0: 0.93}),
+            _unit_vec({0: 0.84}),
         ],
         axis=0,
     )
@@ -570,12 +535,9 @@ def test_hf_auth_and_signed_out_cloud_policies_with_explicit_bypass(tmp_path: Pa
 
     cts_router = CtsRouter(enc, bank)
 
-    # 1. Signed-in + HF-authenticated: Design D signed-in cohort slate (L, P, L) keeps both local & partner in T0!
     r_authed = cts_router.search(CtsSearchRequest(query="portrait photo", hf_authenticated=True, cloud_signed_in=True))
     assert [h.id for h in r_authed.results] == ["flux1_dev_gated_t2i", "api_seedream4_t2i", "flux2_klein_open_t2i"]
 
-    # 2. Signed-out Cloud (`cloud_signed_in=False`) + HF-unauthenticated (`hf_authenticated=False`):
-    #    Design D puts T0 Runnable (ungated local #1, partner #2) strictly above T1 gated HF!
     r_signed_out = cts_router.search(
         CtsSearchRequest(query="portrait photo", hf_authenticated=False, cloud_signed_in=False)
     )
@@ -589,14 +551,12 @@ def test_hf_auth_and_signed_out_cloud_policies_with_explicit_bypass(tmp_path: Pa
     assert "cloud_account_required" in by_id["api_seedream4_t2i"].badges
     assert "partner" in by_id["api_seedream4_t2i"].badges
 
-    # 3. Explicit-name bypass for gated HF (`"flux.1 dev"`): ranks #1 while preserving `needs_hf_login` badge!
     r_exp_hf = cts_router.search(
         CtsSearchRequest(query="flux.1 dev portrait photo", hf_authenticated=False, cloud_signed_in=True)
     )
     assert r_exp_hf.results[0].id == "flux1_dev_gated_t2i"
     assert "needs_hf_login" in r_exp_hf.results[0].badges
 
-    # 4. Explicit-name bypass for signed-out Cloud ("seedream 4.5"): ranks #1 while keeping cloud_account_required!
     r_exp_cloud = cts_router.search(
         CtsSearchRequest(query="seedream 4.5 portrait photo", hf_authenticated=True, cloud_signed_in=False)
     )
@@ -610,7 +570,6 @@ def test_ttl_editorial_boost_active_expired_over30d_demoted_and_hw_skip(tmp_path
     expired_1h = (now - timedelta(hours=1)).isoformat().replace("+00:00", "Z")
     over_45d = (now + timedelta(days=45)).isoformat().replace("+00:00", "Z")
 
-    # Unit checks on active_editorial_pin_slot
     b_ok = parse_editorial_boost({"pin_slot": 2, "surfaces": ["local_templates"], "expires_at": in_7d})
     assert active_editorial_pin_slot(b_ok, surface="local_templates", now=now) == 2
     assert active_editorial_pin_slot(b_ok, surface="cloud_templates", now=now) is None
@@ -623,8 +582,6 @@ def test_ttl_editorial_boost_active_expired_over30d_demoted_and_hw_skip(tmp_path
     b_45d = parse_editorial_boost({"pin_slot": 1, "surfaces": ["local_templates"], "expires_at": over_45d})
     assert active_editorial_pin_slot(b_45d, surface="local_templates", now=now) is None
 
-    # P1-2: C1 schema omits optional `surfaces` (or sets `surfaces: null`) -> matches all surfaces,
-    # while an explicit empty list `surfaces: []` remains invalid/no-op.
     b_omitted = parse_editorial_boost({"pin_slot": 1, "expires_at": in_7d})
     assert b_omitted is not None and b_omitted.all_surfaces is True and b_omitted.surfaces == ()
     for surf in ("local_templates", "desktop_starters", "cloud_templates"):
@@ -636,19 +593,18 @@ def test_ttl_editorial_boost_active_expired_over30d_demoted_and_hw_skip(tmp_path
     assert active_editorial_pin_slot(b_null_surf, surface="desktop_starters", now=now) == 3
     assert parse_editorial_boost({"pin_slot": 1, "surfaces": [], "expires_at": in_7d}) is None
 
-    # End-to-end router pinning test
     enc = _DeterministicStubEncoder()
     bank = tmp_path / "pins_bank.npz"
     n = 7
     vecs = np.stack(
         [
-            _unit_vec({0: 0.95}),  # natural #1
-            _unit_vec({0: 0.72}),  # active pin_slot=1 (8 GB min VRAM)
-            _unit_vec({0: 0.70}),  # expired pin_slot=2
-            _unit_vec({0: 0.69}),  # >30d TTL pin_slot=2
-            _unit_vec({0: 0.68}),  # reliability_demoted pin_slot=2
-            _unit_vec({0: 0.67}),  # heavy 24 GB min VRAM pin_slot=2
-            _unit_vec({0: 0.66}),  # active C1 boost omitting `surfaces` (pin_slot=3 on all surfaces)
+            _unit_vec({0: 0.95}),
+            _unit_vec({0: 0.72}),
+            _unit_vec({0: 0.70}),
+            _unit_vec({0: 0.69}),
+            _unit_vec({0: 0.68}),
+            _unit_vec({0: 0.67}),
+            _unit_vec({0: 0.66}),
         ],
         axis=0,
     )
@@ -694,8 +650,6 @@ def test_ttl_editorial_boost_active_expired_over30d_demoted_and_hw_skip(tmp_path
     )
 
     router = TemplateSearchRouter(enc, bank)
-    # On 12 GB GPU: launch_pin_ok takes slot #1; expired, >30d, demoted, and 24 GB pins are all skipped;
-    # pin_all_surfaces (omitted `surfaces`) takes slot #3!
     res = router.search(
         SearchRequest(
             query="portrait photo",
@@ -714,13 +668,11 @@ def test_ttl_editorial_boost_active_expired_over30d_demoted_and_hw_skip(tmp_path
     assert "editorial_pin" in res.results[2].badges
     assert all(h.editorial_pin_slot is None for h in res.results[3:])
 
-    # On `desktop_starters`, `launch_pin_ok` (`["local_templates"]`) is inactive while `pin_all_surfaces` pins slot #3!
     res_starters = router.search(SearchRequest(query="portrait photo", surface="desktop_starters", now=now))
     assert res_starters.results[0].id == "natural_top"
     assert res_starters.results[2].id == "pin_all_surfaces"
     assert res_starters.results[2].editorial_pin_slot == 3
 
-    # Explicit search for `NaturalBrand` is NOT hijacked by `launch_pin_ok`
     res_explicit = router.search(SearchRequest(query="naturalbrand portrait photo", surface="local_templates", now=now))
     assert res_explicit.results[0].id == "natural_top"
     assert res_explicit.results[0].editorial_pin_slot is None
@@ -730,7 +682,6 @@ def test_apple_silicon_075_unified_memory_budget_and_provenance() -> None:
     assert abs(DEFAULT_MPS_UNIFIED_MEMORY_RATIO - 0.75) < 1e-9
     policy = HardwarePolicy()
 
-    # 16 GB Apple Silicon Mac -> 0.75 * 16 = 12.0 GB effective VRAM, 16.0 GB system RAM
     m_16 = HardwareProfile(unified_ram_gb=16.0, backend="mps")
     eff_vram, eff_ram = m_16.effective_budgets()
     assert eff_vram == pytest.approx(12.0)
@@ -788,21 +739,21 @@ def test_six_router_regression_suites_in_template_search_router(tmp_path: Path) 
     n = len(names)
     vecs = np.stack(
         [
-            _unit_vec({0: 0.94}),  # generic_t2i
-            _unit_vec({1: 0.94}),  # generic_t2v
-            _unit_vec({2: 0.95}),  # generic_upscale
-            _unit_vec({4: 0.95}),  # music_gen
-            _unit_vec({1: 0.70}),  # sol_video
-            _unit_vec({2: 0.70}),  # topaz_upscale
-            _unit_vec({1: 0.70}),  # runway_gen4_t2v
-            _unit_vec({0: 0.70}),  # flux2_t2i
-            _unit_vec({1: 0.70}),  # pika2_t2v
-            _unit_vec({1: 0.75}),  # wan2_2_5b_t2v
-            _unit_vec({1: 0.78}),  # wan2_2_14b_t2v
-            _unit_vec({0: 0.72}),  # qwen_image_t2i
-            _unit_vec({0: 0.71}),  # sdxl_base_t2i
-            _unit_vec({1: 0.73}),  # ltx2_t2v
-            _unit_vec({1: 0.74}),  # kling3_i2v
+            _unit_vec({0: 0.94}),
+            _unit_vec({1: 0.94}),
+            _unit_vec({2: 0.95}),
+            _unit_vec({4: 0.95}),
+            _unit_vec({1: 0.70}),
+            _unit_vec({2: 0.70}),
+            _unit_vec({1: 0.70}),
+            _unit_vec({0: 0.70}),
+            _unit_vec({1: 0.70}),
+            _unit_vec({1: 0.75}),
+            _unit_vec({1: 0.78}),
+            _unit_vec({0: 0.72}),
+            _unit_vec({0: 0.71}),
+            _unit_vec({1: 0.73}),
+            _unit_vec({1: 0.74}),
         ],
         axis=0,
     )
@@ -932,7 +883,6 @@ anti = []
 
     router = TemplateSearchRouter(enc, bank, tax, cache_dir=tmp_path / "ov_cache")
 
-    # Suite 1: Dictionary-word context guards ("sol", "topaz", "runway", "flux", "pika", "wan")
     for prose_trap, expected_generic in (
         ("un paisaje al sol con montañas portrait photo", "generic_t2i"),
         ("a topaz gemstone ring macro photo", "generic_t2i"),
@@ -945,12 +895,10 @@ anti = []
         assert r_trap.name_override is False, prose_trap
         assert r_trap.results[0].id == expected_generic, prose_trap
 
-    # Suite 2: Dotted versions + parameter-size tie-break ("wan 2.2 5b")
     r_w5b = router.search(SearchRequest(query="wan 2.2 5b video"))
     assert r_w5b.name_override is True
     assert r_w5b.results[0].id == "wan2_2_5b_t2v"
 
-    # Suite 3: Model typos & compact compounds ("qwn", "wam", "sdlx", "ltxvideo")
     for typo_q, expected_id in (
         ("qwn image", "qwen_image_t2i"),
         ("wam 2.2 5b", "wan2_2_5b_t2v"),
@@ -961,19 +909,16 @@ anti = []
         assert r_typo.name_override is True, typo_q
         assert r_typo.results[0].id == expected_id, typo_q
 
-    # Suite 4: CJK short query & CJK flagship override ("可灵图生视频")
     r_cjk = router.search(SearchRequest(query="可灵图生视频"))
     assert r_cjk.is_short is True
     assert r_cjk.name_override is True
     assert r_cjk.results[0].id == "kling3_i2v"
 
-    # Suite 5: Non-empty fallback_templates on handoff_to_agent
     r_hand = router.search(SearchRequest(query="oom_crash_debug in my custom node"))
     assert r_hand.action == "handoff_to_agent"
     assert r_hand.results == []
     assert len(r_hand.fallback_templates) == 3
 
-    # Suite 6: >160-token head256 + tail96 windowing (+ song-lyrics guard)
     long_upscale = " ".join([f"landscape scene{i}" for i in range(110)] + ["upscale", "4k", "super", "resolution"])
     r_win = router.search(SearchRequest(query=long_upscale))
     assert r_win.long_prompt_window == "tail96"
@@ -991,7 +936,6 @@ anti = []
 
 
 def test_comfy_template_search_wheel_under_100kb_and_weights_manifest_staging(tmp_path: Path) -> None:
-    # 1. Build comfy-template-search wheel and verify < 100 KB & pure Python + numpy only
     uv_bin = shutil.which("uv")
     if uv_bin is not None:
         wheel_dir = tmp_path / "wheels"
@@ -1023,7 +967,6 @@ def test_comfy_template_search_wheel_under_100kb_and_weights_manifest_staging(tm
             assert len(req_lines) == 1 and "numpy" in req_lines[0]
             assert not any("pydantic" in ln.lower() or "sentencepiece" in ln.lower() for ln in req_lines)
 
-    # 2. Stage STEW2PK1 weights + BPE tokenizer + Gemma Terms + NOTICE -> manifest.json
     src_dir = tmp_path / "raw_weights"
     src_dir.mkdir()
     w_src = _write_synthetic_ste_weights(src_dir / "raw_ste.bin")
@@ -1046,7 +989,6 @@ def test_comfy_template_search_wheel_under_100kb_and_weights_manifest_staging(tm
     ver_rep = verify_weights_bundle(staged_dir)
     assert ver_rep["ok"] is True and ver_rep["tokenizer_model_type"] == 2
 
-    # Reject GFW-blocked storage.googleapis.com mirror_url
     with pytest.raises(WeightsStagingError, match="storage.googleapis.com"):
         _ = stage_weights_bundle(
             weights_src=w_src,
@@ -1055,7 +997,6 @@ def test_comfy_template_search_wheel_under_100kb_and_weights_manifest_staging(tm
             mirror_base_url="https://storage.googleapis.com/comfy-mirror/v1",
         )
 
-    # Detect byte tampering on staged weights.bin
     tampered = bytearray((staged_dir / "weights.bin").read_bytes())
     tampered[-1] ^= 0xFF
     (staged_dir / "weights.bin").write_bytes(bytes(tampered))
@@ -1064,7 +1005,6 @@ def test_comfy_template_search_wheel_under_100kb_and_weights_manifest_staging(tm
 
 
 def test_manifest_path_traversal_rejected_in_worker(tmp_path: Path) -> None:
-    """Regression test for P2-2: manifest files[] cannot escape bundle_dir via '..', absolute paths, or symlinks."""
     outside = tmp_path / "outside_secret.txt"
     outside.write_text("top-secret", encoding="utf-8")
 
@@ -1094,7 +1034,6 @@ def test_manifest_path_traversal_rejected_in_worker(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux /proc/self/status VmRSS check")
 def test_clean_subprocess_vmrss_warm_le_220mb_and_idle_le_112mb(tmp_path: Path) -> None:
-    """Measure warm and post-trim() idle VmRSS inside a fresh single-thread subprocess."""
     env_bin = os.environ.get("FTA_STE_BIN")
     env_tok = os.environ.get("FTA_TOKENIZER")
     env_bank = os.environ.get("FTA_BANK_NPZ")
@@ -1183,7 +1122,6 @@ print(json.dumps({"warm_rss_mb": warm, "idle_rss_mb": idle, "trim": trim_rep}))
 
 
 def test_non_media_refusals_and_no_best_match_on_agent_fallback(tmp_path: Path) -> None:
-    """Regression test for A-P1-1: conversational/trivia/code/setup refusals + zero best_match on agent fallbacks."""
     cts_enc = _DeterministicStubEncoder()
     bank = tmp_path / "refusal_bank.npz"
     names = ["generic_t2i", "flux2_t2i", "music_sfx_gen", "llm_gemma4_text_gen"]
@@ -1250,7 +1188,6 @@ def test_non_media_refusals_and_no_best_match_on_agent_fallback(tmp_path: Path) 
                 assert "best_match" not in why_tags, (q, fb)
                 assert why_tags == [], (q, fb)
 
-        # Media prompts mentioning "weather" must continue to serve templates with best_match on results[0]!
         for media_q in ("generate a rainy weather street photo", "weather sound effects sfx"):
             wire_ok = execute_protocol2_search(worker, {"query": media_q, "top_k": 5})
             assert wire_ok["action"] == "prefer", media_q
@@ -1263,7 +1200,6 @@ def test_non_media_refusals_and_no_best_match_on_agent_fallback(tmp_path: Path) 
 
 
 def test_windows_working_set_trim_and_fallback_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Regression test for B-P1-4: Windows SetProcessWorkingSetSize(-1, -1, -1) + EmptyWorkingSet fallback + gc."""
     from comfy_template_search.encoder import trim_windows_working_set  # noqa: PLC0415
 
     weights_p = _write_synthetic_ste_weights(tmp_path / "win_weights.bin")
@@ -1298,7 +1234,6 @@ def test_windows_working_set_trim_and_fallback_paths(tmp_path: Path, monkeypatch
         assert all(call == (-1, expected_max, expected_max) for call in set_ws_calls)
         assert empty_ws_calls == []
 
-        # Fallback path: SetProcessWorkingSetSize returns 0 -> falls back cleanly to K32EmptyWorkingSet
         fake_kernel32_fb = SimpleNamespace(
             SetProcessWorkingSetSize=lambda _h, _lo, _hi: 0,
             GetCurrentProcess=lambda: 0xBEEF,
@@ -1309,7 +1244,6 @@ def test_windows_working_set_trim_and_fallback_paths(tmp_path: Path, monkeypatch
         assert trim_windows_working_set() is True
         assert empty_ws_calls == [0xBEEF, 0xBEEF]
 
-        # No-raise path: kernel32 APIs raise OSError -> returns False cleanly without raising
         def _boom(*_args: object) -> int:
             raise OSError("access denied")
 
@@ -1325,22 +1259,19 @@ def test_windows_working_set_trim_and_fallback_paths(tmp_path: Path, monkeypatch
 
 
 def test_name_cos_gated_on_positive_lexical_score_prevents_everyday_noun_hijack(tmp_path: Path) -> None:
-    """Gate 0.12 * name_cos on lex_res.scores > 0 so 'LongCat'/'Capybara' don't hijack 'image of cat'."""
     enc = _DeterministicStubEncoder()
     bank = tmp_path / "name_cos_gate_bank.npz"
-    # Flagship T2I has stronger task_vec (0.90 vs 0.85), while LongCat has a maximally aligned name_vec (1.0)
-    # that would add +0.12 and leapfrog Flagship T2I (0.85 + 0.12 = 0.97 > 0.90) if name_cos were ungated!
     task_vecs = np.stack(
         [
-            _unit_vec({0: 0.90, 6: 0.4359}),  # flagship_t2i: task_cos == 0.90 on dim 0
-            _unit_vec({0: 0.85, 6: 0.5268}),  # image_longcat_t2i: task_cos == 0.85 on dim 0
+            _unit_vec({0: 0.90, 6: 0.4359}),
+            _unit_vec({0: 0.85, 6: 0.5268}),
         ],
         axis=0,
     )
     name_vecs = np.stack(
         [
-            _unit_vec({7: 1.0}),  # orthogonal name_vec (name_cos == 0.0)
-            _unit_vec({0: 1.0}),  # maximally aligned name_vec (name_cos == 1.0 on dim 0)
+            _unit_vec({7: 1.0}),
+            _unit_vec({0: 1.0}),
         ],
         axis=0,
     )
@@ -1358,20 +1289,17 @@ def test_name_cos_gated_on_positive_lexical_score_prevents_everyday_noun_hijack(
 
     cts_rtr = CtsRouter(enc, bank)
 
-    # 1. Generic "portrait photo of a cat": lex_res.scores == 0 -> name_cos gated to 0 -> flagship wins!
     r_generic = cts_rtr.search(CtsSearchRequest(query="portrait photo of a cat", top_k=2))
     assert r_generic.name_override is False
     assert r_generic.results[0].id == "flagship_t2i"
     assert r_generic.results[1].id == "image_longcat_t2i"
 
-    # 2. Explicit "longcat photo": lex_res.scores > 0 -> LongCat ranks #1!
     r_explicit = cts_rtr.search(CtsSearchRequest(query="longcat photo", top_k=2))
     assert r_explicit.name_override is True
     assert r_explicit.results[0].id == "image_longcat_t2i"
 
 
 def test_precomputed_region_vecs_in_bank_npz_skip_cold_start_encoding(tmp_path: Path) -> None:
-    """Fast cold-start path (#660): pre-encoded {rid}__pos/{rid}__neg in search_bank.npz skip document encoding."""
 
     class _CountingEncoder(_DeterministicStubEncoder):
         def __init__(self) -> None:
@@ -1437,7 +1365,6 @@ class _DeltaCountingEncoder(_DeterministicStubEncoder):
 
 
 def test_catalog_json_plus_vecs_npz_loading_and_bundle_preference(tmp_path: Path) -> None:
-    """#670 (a): load split catalog.json + vecs.npz across routers, open_ste_bundle, and load_search_worker."""
     seed_enc = _DeterministicStubEncoder()
     bdir = tmp_path / "split_bundle"
     bdir.mkdir()
@@ -1520,7 +1447,6 @@ def test_catalog_json_plus_vecs_npz_loading_and_bundle_preference(tmp_path: Path
         vec_content_hashes=np.array(["a" * 64, "b" * 64]),
         ccc_snapshot_id=np.array(["41dab19da5bbf0a7"]),
     )
-    # Also plant a decoy legacy search_bank.npz to prove vecs.npz + catalog.json wins!
     np.savez(
         bdir / "search_bank.npz",
         names=np.array(["stale_legacy_row"]),
@@ -1552,7 +1478,6 @@ def test_catalog_json_plus_vecs_npz_loading_and_bundle_preference(tmp_path: Path
     finally:
         worker.close()
 
-    # vecs.npz without catalog.json (and without search_bank.npz) fails cleanly
     broken = tmp_path / "orphan_vecs"
     broken.mkdir()
     _write_synthetic_ste_weights(broken / "weights.bin")
@@ -1563,7 +1488,6 @@ def test_catalog_json_plus_vecs_npz_loading_and_bundle_preference(tmp_path: Path
 
 
 def test_backwards_compat_legacy_monolithic_search_bank_npz(tmp_path: Path) -> None:
-    """#670 (b): legacy monolithic search_bank.npz continues to load when vecs.npz + catalog.json are absent."""
     bdir = tmp_path / "legacy_bundle"
     bdir.mkdir()
     _write_synthetic_ste_weights(bdir / "weights.bin")
@@ -1586,20 +1510,17 @@ def test_backwards_compat_legacy_monolithic_search_bank_npz(tmp_path: Path) -> N
 
 
 def test_catalog_json_local_delta_encoding_and_cache_hit_on_reload(tmp_path: Path) -> None:
-    """#670 (c): newly added row in catalog.json missing from vecs.npz encodes on-the-fly and caches in cache_dir."""
     seed_enc = _DeterministicStubEncoder()
     vecs_p = tmp_path / "vecs.npz"
     cat_p = tmp_path / "catalog.json"
     cache_dir = tmp_path / "delta_cache"
 
-    # vecs.npz only contains row 0 ("portrait photo")
     np.savez(
         vecs_p,
         task_vecs=seed_enc.encode_one("portrait photo", "document")[None, :].astype(np.float16),
         name_vecs=seed_enc.encode_one("Portrait T2I", "document")[None, :].astype(np.float16),
         vec_content_hashes=np.array(["1" * 64]),
     )
-    # catalog.json contains row 0 PLUS a brand-new upscale row ("2" * 64) not yet in vecs.npz!
     cat_p.write_text(
         json.dumps({
             "schema_version": 1,
@@ -1633,7 +1554,6 @@ def test_catalog_json_local_delta_encoding_and_cache_hit_on_reload(tmp_path: Pat
         encoding="utf-8",
     )
 
-    # 1. Cold load: encodes ONLY the 1 missing row (task_text + name_text == 2 document calls)
     enc_cold = _DeltaCountingEncoder(model_id="ste-w2:sha256-modelA?dim=768")
     rtr_cold = CtsRouter(enc_cold, vecs_p, cache_dir=cache_dir)
     assert enc_cold.doc_encodes == 2
@@ -1642,7 +1562,6 @@ def test_catalog_json_local_delta_encoding_and_cache_hit_on_reload(tmp_path: Pat
         "new_delta_upscaler"
     )
 
-    # 2. Reload with same cache_dir & model_id: 0 document-encode calls (100% cache hit!)
     enc_warm = _DeltaCountingEncoder(model_id="ste-w2:sha256-modelA?dim=768")
     rtr_warm = TemplateSearchRouter(enc_warm, vecs_p, cache_dir=cache_dir, catalog_json=cat_p)
     assert enc_warm.doc_encodes == 0
@@ -1650,7 +1569,6 @@ def test_catalog_json_local_delta_encoding_and_cache_hit_on_reload(tmp_path: Pat
         "new_delta_upscaler"
     )
 
-    # 3. Reload with a different encoder.model_id: cache key changes cleanly -> re-encodes missing row
     enc_v2 = _DeltaCountingEncoder(model_id="ste-w2:sha256-modelB?dim=768")
     _ = CtsRouter(enc_v2, vecs_p, cache_dir=cache_dir)
     assert enc_v2.doc_encodes == 2
@@ -1658,7 +1576,6 @@ def test_catalog_json_local_delta_encoding_and_cache_hit_on_reload(tmp_path: Pat
 
 
 def test_rc02_bad_input_shorthand_and_version_code_guard(tmp_path: Path) -> None:
-    """RC-02: short prefixes, acronyms, and version codes never falsely trigger bad_input."""
     assert "text to speech" in expand_shorthand_query("tts")
     assert "virtual try on" in expand_shorthand_query("vto")
     assert "inpaint" in expand_shorthand_query("inapint")
@@ -1709,12 +1626,10 @@ anti = []
     )
     rtr = CtsRouter(enc, bank, tax)
 
-    # Known version code, prefixes, acronyms, and compound shorthands NEVER refuse as bad_input
     for q in ("2511", "h3", "z", "zimage", "tts", "fp8", "sd", "mini", "vto", "inapint", "rm watermark"):
         res = rtr.search(CtsSearchRequest(query=q, top_k=3))
         assert res.matched_region != "bad_input", f"{q!r} wrongly hit bad_input"
         assert res.action == "prefer" and len(res.results) >= 1
-    # Explicit unsupported format ("gguf") refuses cleanly as nothing_fits (never bad_input or unrelated T2I)
     res_gguf = rtr.search(CtsSearchRequest(query="gguf", top_k=3))
     assert res_gguf.action == "handoff_to_agent" and res_gguf.matched_region == "nothing_fits" and res_gguf.results == []
 
@@ -1722,14 +1637,12 @@ anti = []
     assert rtr.search(CtsSearchRequest(query="h3", top_k=2)).results[0].id == "video_minimax_h3_t2v"
     assert rtr.search(CtsSearchRequest(query="zimage", top_k=2)).results[0].id == "image_z_image_turbo"
 
-    # Punctuation-only & unknown single-token gibberish still route to bad_input
     for bad_q in ("???", "asdfghjkl"):
         bad_res = rtr.search(CtsSearchRequest(query=bad_q, top_k=3))
         assert bad_res.action == "handoff_to_agent" and bad_res.matched_region == "bad_input"
 
 
 def test_rc05_generic_title_no_hijack_and_brand_context_guards(tmp_path: Path) -> None:
-    """RC-05: generic task titles never trigger name_override; brand idioms guarded; lone moss/marigold match."""
     enc = _DeterministicStubEncoder()
     tax = tmp_path / "rc05_tax.toml"
     tax.write_text(
@@ -1785,29 +1698,24 @@ anti = []
     )
     rtr = CtsRouter(enc, bank, tax)
 
-    # Generic task aliases must NEVER trigger name_override
     for generic_q in ("voiceover", "depth map", "portrait", "text to speech"):
         res = rtr.search(CtsSearchRequest(query=generic_q, top_k=3))
         assert res.name_override is False, f"{generic_q!r} wrongly triggered name_override"
 
-    # Brand idioms must NOT trigger model hijacks
     for idiom_q in ("flux capacitor", "ernie and bert", "klein blue painting", "moss on rocks in a forest"):
         res = rtr.search(CtsSearchRequest(query=idiom_q, top_k=3))
         assert res.name_override is False, f"{idiom_q!r} wrongly triggered name_override"
 
-    # Standalone "moss" and "marigold" DO match their carried models
     r_moss = rtr.search(CtsSearchRequest(query="moss", top_k=2))
     assert r_moss.name_override is True and r_moss.results[0].id == "image_moss_t2i"
     r_mari = rtr.search(CtsSearchRequest(query="marigold", top_k=2))
     assert r_mari.name_override is True and r_mari.results[0].id == "image_marigold_depth"
 
-    # Word-boundary guard: "udio" in unsupported_keywords must NOT match "studio"
     r_studio = rtr.search(CtsSearchRequest(query="photorealistic studio portrait", top_k=3))
     assert r_studio.matched_region != "community_audio_model"
 
 
 def test_rc07_partner_off_pre_topk_and_nothing_fits_precision(tmp_path: Path) -> None:
-    """RC-07: exclude=['partner'] filters pre-top_k with 0 leaks; excluded brand or flat-cos scraps -> nothing_fits."""
     enc = _DeterministicStubEncoder()
     tax = tmp_path / "rc07_tax.toml"
     tax.write_text(
@@ -1875,13 +1783,11 @@ anti = ["portrait photo landscape"]
         precision="i8",
     )
 
-    # 1. exclude=["partner"] returns a FULL page of 3 local results (filtered BEFORE top_k, 0 partner leaks)
     wire_local = execute_protocol2_search(worker, {"query": "portrait photo", "limit": 3, "exclude": ["partner"]})
     res_items = cast(list[dict[str, object]], wire_local["results"])
     assert len(res_items) == 3
     assert all("partner" not in cast(list[str], it["tags"]) for it in res_items)
 
-    # 2. Refusal fallback_templates also obey exclude=["partner"] (0 wire partner leaks)
     wire_ref = execute_protocol2_search(
         worker, {"query": "what is the weather forecast today", "limit": 3, "exclude": ["partner"]}
     )
@@ -1889,13 +1795,11 @@ anti = ["portrait photo landscape"]
     fb_items = cast(list[dict[str, object]], wire_ref["results"])
     assert all("partner" not in cast(list[str], it["tags"]) for it in fb_items)
 
-    # 3. Excluded partner-only video brand ("runway") with NO local video rows -> nothing_fits + results=[]
     wire_nf = execute_protocol2_search(worker, {"query": "runway gen-4", "limit": 3, "exclude": ["partner"]})
     assert wire_nf["answer"] == "nothing_fits"
     assert wire_nf["offer_agent"] is True
     assert wire_nf["results"] == []
 
-    # 4. Flat-cosine unmatched catalog (>= 60 rows, gap50 < 0.09) -> nothing_fits instead of garbage
     flat_tax = tmp_path / "flat_tax.toml"
     flat_tax.write_text(
         """
@@ -1935,7 +1839,6 @@ anti = ["portrait photo landscape"]
 
 
 def test_rc03_legacy_files_wire_field_ignored_and_no_needs_file_tags(tmp_path: Path) -> None:
-    """#794: legacy wire `files` field is silently ignored and no `needs_*` file tags emit."""
     enc = _DeterministicStubEncoder()
     bank = tmp_path / "rc03_bank.npz"
     np.savez(
@@ -1969,7 +1872,6 @@ def test_rc03_legacy_files_wire_field_ignored_and_no_needs_file_tags(tmp_path: P
 
 
 def test_rc06_cluster_order_enforce_rank_suite_cap_and_aux_demotion(tmp_path: Path) -> None:
-    """RC-06: [cluster_ranking] cluster_order, max_per_suite, local open_first, and bare-model LoRA demotion."""
     enc = _DeterministicStubEncoder()
     tax = tmp_path / "rc06_tax.toml"
     tax.write_text(
@@ -2033,17 +1935,14 @@ cluster_order = ["drive_suite_a_cloud_pro", "drive_suite_a_cloud_fast", "local_r
     )
     rtr = CtsRouter(enc, bank, tax)
 
-    # 1. Design D + max_per_suite=1 keeps local #1 and defers duplicate suite_a_cloud_fast below suite_a_cloud_pro!
     r_cloud = rtr.search(CtsSearchRequest(query="portrait photo", surface="cloud", top_k=6))
     ids_cloud = [h.id for h in r_cloud.results]
     assert ids_cloud[0] == "local_rank_first"
     assert ids_cloud.index("drive_suite_a_cloud_pro") < ids_cloud.index("drive_suite_a_cloud_fast")
 
-    # 2. Local surface: local_prefer_mode="open_first" puts local_rank_first #1 ahead of cloud!
     r_local = rtr.search(CtsSearchRequest(query="portrait photo", surface="local_templates", top_k=4))
     assert r_local.results[0].id == "local_rank_first"
 
-    # 3. Bare model lookup "ltx 2.3" demotes LoRA trainer below canonical base model, while "ltx 2.3 lora" keeps LoRA #1
     r_bare = rtr.search(CtsSearchRequest(query="ltx 2.3", top_k=2))
     assert r_bare.results[0].id == "video_ltx2_3_t2v"
     r_lora = rtr.search(CtsSearchRequest(query="ltx 2.3 lora", top_k=2))
@@ -2051,7 +1950,6 @@ cluster_order = ["drive_suite_a_cloud_pro", "drive_suite_a_cloud_fast", "local_r
 
 
 def test_rc08_eight_gb_vram_demotion_and_unknown_vram_tiebreaker(tmp_path: Path) -> None:
-    """RC-08: 8 GB GPU demotes below_min_vram (0.60) and ranks unknown 0 GB slightly below verified runnable models."""
     enc = _DeterministicStubEncoder()
     bank = tmp_path / "rc08_bank.npz"
     np.savez(
@@ -2073,7 +1971,6 @@ def test_rc08_eight_gb_vram_demotion_and_unknown_vram_tiebreaker(tmp_path: Path)
     gpu_8g = HardwareProfile(vram_gb=8.0, ram_gb=16.0, backend="cuda")
     res = rtr.search(CtsSearchRequest(query="portrait photo", hardware=gpu_8g, top_k=3))
     ids = [h.id for h in res.results]
-    # Design D keeps both T0 Runnable models (unknown VRAM + runnable 6GB) strictly ahead of T2 OOM 16GB!
     assert ids[2] == "heavy_16g_t2i"
     assert set(ids[:2]) == {"runnable_6g_t2i", "unknown_vram_t2i"}
     assert res.results[0].hardware_badge == "ok"
@@ -2082,7 +1979,6 @@ def test_rc08_eight_gb_vram_demotion_and_unknown_vram_tiebreaker(tmp_path: Path)
 
 
 def test_a9_embed_fingerprint_delta_cache_precision_and_finite_validation(tmp_path: Path) -> None:
-    """A9: embed_fingerprint + (model_id, precision) cache key and finite-array validation prevent stale/NaN reuse."""
     seed_enc = _DeterministicStubEncoder()
     vecs_p = tmp_path / "vecs.npz"
     cat_p = tmp_path / "catalog.json"
@@ -2130,7 +2026,6 @@ def test_a9_embed_fingerprint_delta_cache_precision_and_finite_validation(tmp_pa
             super().__init__(model_id=model_id)
             self.precision = precision
 
-    # 1. Cold i8 load encodes delta_row once (2 doc encodes); warm reload hits cache (0 doc encodes)
     e_i8_a = _PrecisionDeltaEnc("ste:v1", "i8")
     _ = CtsRouter(e_i8_a, vecs_p, cache_dir=cache_dir)
     assert e_i8_a.doc_encodes == 2
@@ -2139,12 +2034,10 @@ def test_a9_embed_fingerprint_delta_cache_precision_and_finite_validation(tmp_pa
     _ = CtsRouter(e_i8_b, vecs_p, cache_dir=cache_dir)
     assert e_i8_b.doc_encodes == 0
 
-    # 2. Same model_id but different precision ("f16") must miss the i8 cache and re-encode
     e_f16 = _PrecisionDeltaEnc("ste:v1", "f16")
     _ = CtsRouter(e_f16, vecs_p, cache_dir=cache_dir)
     assert e_f16.doc_encodes == 2
 
-    # 3. Corrupted non-finite cached delta file is rejected and cleanly re-encoded
     for cf in cache_dir.glob("delta-vec-*.npz"):
         np.savez(cf, task_vec=np.full((768,), np.nan, dtype=np.float16), name_vec=np.zeros((768,), dtype=np.float16))
     e_nan = _PrecisionDeltaEnc("ste:v1", "i8")
@@ -2152,7 +2045,6 @@ def test_a9_embed_fingerprint_delta_cache_precision_and_finite_validation(tmp_pa
     assert e_nan.doc_encodes == 2
     assert bool(np.all(np.isfinite(rtr_nan.task_vecs)))
 
-    # 4. Changed embed_fingerprint with unchanged upstream content_hash invalidates cached embedding
     rows_list = cast(list[dict[str, object]], cat_doc["rows"])
     rows_list[1]["embed_fingerprint"] = "9" * 64
     cat_p.write_text(json.dumps(cat_doc), encoding="utf-8")
@@ -2162,7 +2054,6 @@ def test_a9_embed_fingerprint_delta_cache_precision_and_finite_validation(tmp_pa
 
 
 def test_p103_low_vram_zero_input_task_compat(tmp_path: Path) -> None:
-    """QA P1-03: on 8 GB + partner=off, zero-input T2V stays ahead of video-input utilities despite VRAM scaling."""
     enc = _DeterministicStubEncoder()
     tax = tmp_path / "p103_tax.toml"
     tax.write_text(
@@ -2219,7 +2110,6 @@ fallback_templates = ["video_minimax_h3_t2v"]
 
 
 def test_p201_pbr_not_brand_override_and_p206_repetition_collapse(tmp_path: Path) -> None:
-    """QA P2-01 & P2-06: 'PBR' never triggers Patina name_override; extreme repeated prompts collapse cleanly."""
     from comfy_template_search.router import collapse_repeated_text  # noqa: PLC0415
 
     collapsed = collapse_repeated_text("a mountain lake at dawn " * 190)
@@ -2250,11 +2140,9 @@ def test_p201_pbr_not_brand_override_and_p206_repetition_collapse(tmp_path: Path
 
 
 def test_a13_a14_cluster_order_open_first_and_strict_monotonicity(tmp_path: Path) -> None:
-    """A13 & A14: open_first stable-partitions cluster_order without drops; long orders stay strictly monotonic."""
     enc = _DeterministicStubEncoder()
     n_items = 16
     names = [f"api_par_{i:02d}" if i % 2 == 0 else f"local_open_{i:02d}" for i in range(n_items)]
-    # Give later ranks strictly HIGHER raw cosine so any floor saturation would invert them!
     t_vecs = np.stack([_unit_vec({0: 0.80 + 0.01 * i, 1: 0.2}) for i in range(n_items)], axis=0).astype(np.float16)
     order_toml = ", ".join(f'"{nm}"' for nm in names)
     tax = tmp_path / "a13_a14_tax.toml"
@@ -2295,7 +2183,6 @@ cluster_order = [{order_toml}]
     )
     rtr = CtsRouter(enc, bank, tax)
 
-    # A14 & Design D: strictly monotonic descending scores & adaptive cohort slate (Partner at #4 & #7, NOT wiped out!)
     r_signed_out = rtr.search(CtsSearchRequest(query="portrait photo", surface="local_templates", top_k=n_items))
     ids_so = [h.id for h in r_signed_out.results]
     assert len(ids_so) == n_items
@@ -2304,14 +2191,12 @@ cluster_order = [{order_toml}]
     scores_so = [h.score for h in r_signed_out.results]
     assert all(scores_so[i] > scores_so[i + 1] for i in range(len(scores_so) - 1))
 
-    # Signed-in cohort slate floats Partner to #2 & #5 while keeping all 16 items strictly monotonic
     r_signed_in = rtr.search(CtsSearchRequest(query="portrait photo", cloud_signed_in=True, top_k=n_items))
     ids_si = [h.id for h in r_signed_in.results]
     assert ids_si[0].startswith("local_") and ids_si[1].startswith("api_") and ids_si[4].startswith("api_")
 
 
 def test_p0a_strict_absent_model_zero_results_and_lineart_non_hijack(tmp_path: Path) -> None:
-    """#724 P0-A: [catalog] absent_models & handoff unsupported_keywords -> nothing_fits []; nature/lineart safe."""
     enc = _DeterministicStubEncoder()
     tax = tmp_path / "p0a_tax.toml"
     tax.write_text(
@@ -2372,31 +2257,26 @@ anti = []
     )
     rtr = CtsRouter(enc, bank, tax)
 
-    # Absent models return 0 results + nothing_fits BEFORE lexical index
     for absent_q in ("pony", "pony diffusion", "suno", "sora", "veo 3", "cosmos"):
         res = rtr.search(CtsSearchRequest(query=absent_q, top_k=5))
         assert res.action == "handoff_to_agent", absent_q
         assert res.matched_region == "nothing_fits", absent_q
         assert res.results == [] and res.fallback_templates == [], absent_q
 
-    # Legacy SD 1.5 upgrades cleanly to SDXL when SDXL is carried (NEVER Lotus depth!)
     for sd1_q in ("sd 1.5", "sd15"):
         res_sd = rtr.search(CtsSearchRequest(query=sd1_q, top_k=5))
         assert res_sd.action == "prefer" and res_sd.results[0].id == "image_sdxl_t2i", sd1_q
         assert all(h.id != "image_lotus_depth_v1_1" for h in res_sd.results), sd1_q
 
-    # Nature/craft context guards & carried models ("sdxl") are NOT blocked!
     for safe_q in ("morning mist over quiet cosmos flower garden", "blacksmith forge iron sword", "sdxl"):
         res_ok = rtr.search(CtsSearchRequest(query=safe_q, top_k=3))
         assert res_ok.action == "prefer" and len(res_ok.results) >= 1, safe_q
 
-    # "lineart" in GENERIC_LEX_STOP never fires +2.0 name_override on utility-lineart-video
     r_line = rtr.search(CtsSearchRequest(query="comic lineart illustration", top_k=3))
     assert r_line.name_override is False
 
 
 def test_p0b_p1a_p1b_unmatched_penalty_nsfw_unblock_and_dual_modality_modes(tmp_path: Path) -> None:
-    """#724 P0-B, P1-A, P1-B: unmatched needs-file penalty, NSFW unblocking, and all 4 dual_modality_mode options."""
     enc = _DeterministicStubEncoder()
     tax = tmp_path / "p1b_tax.toml"
     tax.write_text(
@@ -2490,14 +2370,12 @@ cluster_order = ["vid_t2v_1", "vid_t2v_2"]
         precision="i8",
     )
 
-    # Explicit NSFW queries refuse cleanly to nothing_fits (0 SFW templates)
     for nsfw_q in ("nsfw", "nsfw generator", "nsfw video", "porn", "nude", "uncensored"):
         r_nsfw = rtr.search(CtsSearchRequest(query=nsfw_q, top_k=5))
         assert r_nsfw.action == "handoff_to_agent", nsfw_q
         assert r_nsfw.matched_region == "nothing_fits", nsfw_q
         assert r_nsfw.results == [] and r_nsfw.fallback_templates == [], nsfw_q
 
-    # P1-B: All 4 dual_modality_mode options work cleanly (including wire JSON-RPC override!)
     r_grouped = execute_protocol2_search(
         worker, {"query": "dragon breathing fire", "limit": 5, "dual_modality_mode": "action_and_nsfw_grouped"}
     )
@@ -2527,7 +2405,6 @@ cluster_order = ["vid_t2v_1", "vid_t2v_2"]
         "image",
     ]
 
-    # Static style stays pure Image under action_and_nsfw_grouped; non-photo unspec blends under always_unspec
     r_static = rtr.search(CtsSearchRequest(query="watercolor painting", top_k=5))
     assert all(h.modality == "image" for h in r_static.results[:3])
 
@@ -2536,14 +2413,12 @@ cluster_order = ["vid_t2v_1", "vid_t2v_2"]
     )
     assert [h.modality for h in r_always.results[:5]] == ["image", "image", "image", "video", "video"]
 
-    # P0-B: In unmatched_semantic with zero files and no edit verb, zero-input beats needs_image skin enhancer
     rtr_bare = CtsRouter(enc, bank)
     r_unspec = rtr_bare.search(CtsSearchRequest(query="boudoir fashion", top_k=3, dual_modality_mode="off"))
     assert r_unspec.results[0].id != "api_magnific_skin_enhancer"
 
 
 def test_730_interleave_modalities_hard_floor_modality_gate_flattened_plateau_and_hailuo(tmp_path: Path) -> None:
-    """#730: native interleave_modalities, hard <0.50 floor, modality gate, flattened plateau, and hailuo guard."""
     enc = _DeterministicStubEncoder()
     tax = tmp_path / "r730_tax.toml"
     tax.write_text(
@@ -2662,7 +2537,6 @@ cluster_order = ["img_t2i_1", "img_t2i_2", "video_minimax_h3_t2v", "video_pika_h
     )
     rtr = CtsRouter(enc, bank, tax)
 
-    # (b) Hard <0.50 floor + (c) Hard modality & zero-input gates + (d) Flattened cluster_order plateau
     r_vid = rtr.search(CtsSearchRequest(query="make video", top_k=10))
     assert r_vid.matched_region == "video_t2v"
     vid_ids = [h.id for h in r_vid.results]
@@ -2670,18 +2544,15 @@ cluster_order = ["img_t2i_1", "img_t2i_2", "video_minimax_h3_t2v", "video_pika_h
     assert "utility_video_frame_interpolation" not in vid_ids
     assert "low_cos_video_scrap" not in vid_ids
     assert all(h.modality == "video" and h.score >= 0.50 for h in r_vid.results)
-    # All 5 genuine local T2V templates stay within 0.18 of #1 (above P1's primary cliff!)
     assert len(vid_ids) == 5
     assert vid_ids[:3] == ["video_minimax_h3_t2v", "video_pika_h3_t2v", "video_ltx2_5_t2v"]
     top_s = r_vid.results[0].score
     assert all(h.score >= max(top_s - 0.18, top_s * 0.75) for h in r_vid.results)
 
-    # (a) Native interleave_modalities=["image", "video"] round-robin [I1, V1, I2, V2]
     r_dual = rtr.search(CtsSearchRequest(query="upscale 4k super resolution", top_k=6))
     assert r_dual.matched_region == "visual_scene_dual"
     assert [h.modality for h in r_dual.results[:4]] == ["image", "video", "image", "video"]
 
-    # (e) Bare "hailuo" matches MiniMax H3; "hailuo 02" is blocked by absent_models -> nothing_fits []
     r_hailuo = rtr.search(CtsSearchRequest(query="hailuo", top_k=3))
     assert r_hailuo.action == "prefer" and r_hailuo.results[0].id == "video_minimax_h3_t2v"
     r_h02 = rtr.search(CtsSearchRequest(query="hailuo 02", top_k=3))
@@ -2689,7 +2560,6 @@ cluster_order = ["img_t2i_1", "img_t2i_2", "video_minimax_h3_t2v", "video_pika_h
 
 
 def test_wave_a_works_offline_quant_swap_new_release_boost_version_and_prompt_target(tmp_path: Path) -> None:
-    """#736 Wave A: works_offline, VRAM quant auto-swap, calibrated_date boost, comfyui_version, & prompt_target."""
     enc = _DeterministicStubEncoder()
     tax = tmp_path / "wave_a_tax.toml"
     tax.write_text(
@@ -2822,7 +2692,6 @@ cluster_order = ["image_flux_fp16_t2i"]
         precision="i8",
     )
 
-    # 1. works_offline: ready_ids boosts & tags local row ONLY (never partner!) + prompt_target passes through
     w_off = execute_protocol2_search(
         worker,
         {"query": "portrait photo", "limit": 4, "readyIds": ["image_flux_int8_t2i", "api_partner_t2i"]},
@@ -2832,7 +2701,6 @@ cluster_order = ["image_flux_fp16_t2i"]
     assert by_id_w["api_partner_t2i"]["works_offline"] is False
     assert by_id_w["image_flux_fp16_t2i"]["prompt_target"] == pt_obj
 
-    # 2. Quant auto-swap on 12 GB / 16 GB RAM when no quant specified -> promotes FLUX.2 INT8 above OOM FLUX.2 FP16
     r_12g = rtr.search(
         CtsSearchRequest(
             query="portrait photo",
@@ -2845,7 +2713,6 @@ cluster_order = ["image_flux_fp16_t2i"]
     swapped_hit = next(h for h in r_12g.results if h.id == "image_flux_int8_t2i")
     assert swapped_hit.auto_swapped_for_vram is True
 
-    # Explicit "fp16" query disables quant auto-swap
     r_fp16 = rtr.search(
         CtsSearchRequest(
             query="portrait photo fp16",
@@ -2855,12 +2722,10 @@ cluster_order = ["image_flux_fp16_t2i"]
     )
     assert all(not h.auto_swapped_for_vram for h in r_fp16.results)
 
-    # 3. calibrated_date new-release boost lifts unpinned 2026-12-14 model above older unpinned sibling
     r_new = rtr.search(CtsSearchRequest(query="portrait photo", top_k=4))
     ids_new = [h.id for h in r_new.results]
     assert ids_new.index("image_brand_new_t2i") < ids_new.index("image_flux_int8_t2i")
 
-    # 4. installed_comfyui_version demotes & marks outdated local workflow (0.42.0 < 0.44.0) but NEVER partner!
     w_ver = execute_protocol2_search(
         worker,
         {
@@ -2877,7 +2742,6 @@ cluster_order = ["image_flux_fp16_t2i"]
 
 
 def test_741_zero_sub_50_leaks_on_excluded_explicit_brand_and_override_penalty(tmp_path: Path) -> None:
-    """#741: excluded explicit brand fallbacks & override-penalized rows (< 0.50) are dropped cleanly."""
     enc = _DeterministicStubEncoder()
     tax = tmp_path / "r741_tax.toml"
     tax.write_text(
@@ -2916,19 +2780,16 @@ anti = ["slow motion video"]
     )
     rtr = CtsRouter(enc, bank, tax)
 
-    # 1. Excluded partner brand ("nano banana", partner=off): returns nothing_fits (0 rows, no unrelated fallback!)
     r_nb = rtr.search(CtsSearchRequest(query="nano banana", exclude_tags=("partner",), top_k=5))
     assert r_nb.action == "handoff_to_agent" and r_nb.matched_region == "nothing_fits"
     assert r_nb.results == []
 
-    # 2. Override-penalized row dropping below 0.50 is dropped cleanly (even inside strong prefer region!)
     r_ov = rtr.search(CtsSearchRequest(query="portrait photo", top_k=5))
     assert all(h.score >= 0.42 for h in r_ov.results)
     assert "api_magnific_skin_enhancer" not in [h.id for h in r_ov.results]
 
 
 def test_770_apps_filter_vram_inversion_named_cleanup_and_file_gate(tmp_path: Path) -> None:
-    """#770: apps includes app_workflow/app; 12GB beats 24GB on 8GB; bare model cleanup; strict file gate."""
     enc = _DeterministicStubEncoder()
     tax = tmp_path / "r770_tax.toml"
     tax.write_text(
@@ -3040,7 +2901,7 @@ anti = ["slow motion video"]
             "video",
             "none",
             "none",
-            "image",  # intentionally mislabeled as image to test video-ID guard
+            "image",
             "image",
             "image",
         ]),
@@ -3065,13 +2926,11 @@ anti = ["slow motion video"]
     )
     rtr = CtsRouter(enc, bank, tax)
 
-    # 1. filter_mode="apps" matches app_workflow + app (no false nothing_fits)
     r_apps = rtr.search(CtsSearchRequest(query="portrait photo", filter_mode="apps", top_k=5))
     assert "app:prompt_to_image_app" in [h.id for h in r_apps.results]
     r_apps_edit = rtr.search(CtsSearchRequest(query="remove background", filter_mode="apps", top_k=5))
     assert "templates_liveportrait.app" in [h.id for h in r_apps_edit.results]
 
-    # 2. 8 GB VRAM: 12 GB LTXV stays >= 0.50 and ranks AHEAD of severe-OOM 24 GB cluster-pinned MiniMax H3
     gpu_8g = HardwareProfile(vram_gb=8.0, ram_gb=16.0, backend="cuda")
     r_vid = rtr.search(CtsSearchRequest(query="generate video", hardware=gpu_8g, top_k=5))
     vid_ids = [h.id for h in r_vid.results]
@@ -3079,7 +2938,6 @@ anti = ["slow motion video"]
     assert vid_ids.index("ltxv_text_to_video") < vid_ids.index("video_minimax_h3_t2v")
     assert all(h.score >= 0.50 for h in r_vid.results)
 
-    # 3. Bare model lookups: demote UltraTex & LTX VFX, drop AIrt MAchIne on "z", and drop non-named filler rows
     r_flux = rtr.search(CtsSearchRequest(query="flux", top_k=5))
     assert r_flux.results[0].id == "image_flux2_klein_t2i"
     assert set(h.id for h in r_flux.results) <= {"image_flux2_klein_t2i", "3d_ultratex_texture_3d_model"}
@@ -3094,7 +2952,6 @@ anti = ["slow motion video"]
 
 
 def test_784_dot_app_filter_fits_vram_bonus_and_excluded_partner_nothing_fits(tmp_path: Path) -> None:
-    """#784: .app IDs match apps filter even with workflow kind; <=8GB fits bonus beats 12GB; vidu partner=off -> 0."""
     enc = _DeterministicStubEncoder()
     v_img = enc.encode_one("portrait photo", "document")
     v_vid = enc.encode_one("generate video motion", "document")
@@ -3125,27 +2982,23 @@ def test_784_dot_app_filter_fits_vram_bonus_and_excluded_partner_nothing_fits(tm
     )
     rtr = CtsRouter(enc, bank)
 
-    # 1. .app suffix matches filter_mode="apps" and is excluded from filter_mode="workflows"
     r_apps = rtr.search(CtsSearchRequest(query="portrait photo", filter_mode="apps", top_k=5))
     assert "utility_z_image_turbo_2k_upscaler.app" in [h.id for h in r_apps.results]
     r_wfs = rtr.search(CtsSearchRequest(query="portrait photo", filter_mode="workflows", top_k=5))
     assert "utility_z_image_turbo_2k_upscaler.app" not in [h.id for h in r_wfs.results]
 
-    # 2. 8 GB GPU: fitting 8GB model (T0 Runnable) cleanly outranks 12GB OOM model (T2 OOM) with monotonic scores
     gpu_8g = HardwareProfile(vram_gb=8.0, ram_gb=16.0, backend="cuda")
     r_fit = rtr.search(CtsSearchRequest(query="portrait photo", hardware=gpu_8g, filter_mode="workflows", top_k=5))
     ids = [h.id for h in r_fit.results]
     assert ids.index("local_fit_8g_img") < ids.index("local_oom_12g_img")
     assert r_fit.results[0].score > r_fit.results[1].score
 
-    # 3. Excluded partner brand ("vidu", partner=off) -> nothing_fits (0 rows, no app:video_generator_local leak!)
     r_vidu = rtr.search(CtsSearchRequest(query="vidu", exclude_tags=("partner",), top_k=5))
     assert r_vidu.action == "handoff_to_agent" and r_vidu.matched_region == "nothing_fits"
     assert r_vidu.results == []
 
 
 def test_794_apps_ignore_name_only_and_bare_ai_never_hijacks_upscaler(tmp_path: Path) -> None:
-    """#794: filter_mode='apps' never masks name_only Apps, and bare 'ai' never triggers named_model hijack."""
     enc = _DeterministicStubEncoder()
     v_img = enc.encode_one("portrait photo", "document")
     bank = tmp_path / "r794_bank.npz"
@@ -3171,17 +3024,14 @@ def test_794_apps_ignore_name_only_and_bare_ai_never_hijacks_upscaler(tmp_path: 
     )
     rtr = CtsRouter(enc, bank)
 
-    # 1. filter_mode="apps" surfaces name_only Apps cleanly (only hidden masks them)
     r_apps = rtr.search(CtsSearchRequest(query="portrait photo", filter_mode="apps", top_k=5))
     assert "templates_rob_portrait_light_migration.app" in [h.id for h in r_apps.results]
 
-    # 2. Bare "ai" never triggers explicit_model / named_override on Clarity AI upscaler
     r_ai = rtr.search(CtsSearchRequest(query="ai", top_k=5))
     assert r_ai.name_override is False
 
 
 def test_815_pre_policy_floor_mild_auth_strong_region_novel_subject_and_offline_boost(tmp_path: Path) -> None:
-    """#815: signed-out partner stays visible below local; strong-region novel subject keeps >=0.42; ready_ids +0.08."""
     enc = _DeterministicStubEncoder()
     tax = tmp_path / "r815_tax.toml"
     tax.write_text(
@@ -3216,7 +3066,6 @@ anti = ["slow motion video"]
     )
     rtr = CtsRouter(enc, bank, tax)
 
-    # 1. cloud_signed_in=False gently demotes (-0.10) partner below local WITHOUT deleting it, and adds badge
     r_out = rtr.search(CtsSearchRequest(query="portrait photo", cloud_signed_in=False, top_k=5))
     ids_out = [h.id for h in r_out.results]
     assert "api_partner_t2i" in ids_out
@@ -3224,10 +3073,8 @@ anti = ["slow motion video"]
     by_id = {h.id: h for h in r_out.results}
     assert "cloud_account_required" in by_id["api_partner_t2i"].badges
 
-    # 2. Strong-region novel-subject row (~0.44 pre-policy score) is NOT wiped out by 0.50 cutoff
     assert "local_novel_gen" in ids_out
 
-    # 3. ready_ids tags works_offline=True and keeps flagship #1 intact (never hijacks #1 from flagship!)
     r_ready = rtr.search(CtsSearchRequest(query="portrait photo", ready_ids=("local_t2i_cached",), top_k=5))
     assert r_ready.results[0].id == "local_t2i_base"
     assert r_ready.results[1].id == "local_t2i_cached"
@@ -3235,10 +3082,8 @@ anti = ["slow motion video"]
 
 
 def test_846_ineligible_low_pos_region_never_shadows_eligible_region(tmp_path: Path) -> None:
-    """#846: an ineligible prefer region (pos < region_min, higher margin) must NEVER shadow an eligible region."""
     enc = _DeterministicStubEncoder()
     v_q = enc.encode_one("text to image", "query")
-    # Build two orthogonal directions u1, u2 so we can set exact cosines to v_q.
     u1 = _unit_vec({5: 1.0})
     d_u1_q = float((u1 * v_q).sum())
     u1 = (u1 - np.float32(d_u1_q) * v_q).astype(np.float32)
@@ -3249,10 +3094,8 @@ def test_846_ineligible_low_pos_region_never_shadows_eligible_region(tmp_path: P
     u2 = (u2 - np.float32(d_u2_q) * v_q - np.float32(d_u2_u1) * u1).astype(np.float32)
     u2 /= np.float32(np.linalg.norm(u2))
 
-    # Ineligible region: pos = 0.38 (< 0.42), anti = 0.18 => margin = 0.38 - 0.55*0.18 = 0.281
     pos_inelig = (np.float32(0.38) * v_q + np.float32(math.sqrt(1.0 - 0.38**2)) * u1).astype(np.float32)
     neg_inelig = (np.float32(0.18) * v_q + np.float32(math.sqrt(1.0 - 0.18**2)) * u2).astype(np.float32)
-    # Eligible region: pos = 0.43 (>= 0.42), anti = 0.29 => margin = 0.43 - 0.55*0.29 = 0.2705 (< 0.281!)
     pos_elig = (np.float32(0.43) * v_q + np.float32(math.sqrt(1.0 - 0.43**2)) * u1).astype(np.float32)
     neg_elig = (np.float32(0.29) * v_q + np.float32(math.sqrt(1.0 - 0.29**2)) * u2).astype(np.float32)
 
@@ -3294,7 +3137,6 @@ anti = ["general anti"]
         task_vecs=np.stack([v_q, v_q], axis=0).astype(np.float16),
     )
     rtr = CtsRouter(enc, bank, tax)
-    # Inject exact pos/neg vectors to reproduce pos=0.38/margin=0.281 vs pos=0.43/margin=0.2705.
     from dataclasses import replace  # noqa: PLC0415
 
     rtr.regions = [
@@ -3311,7 +3153,6 @@ anti = ["general anti"]
 
 
 def test_865_generic_task_phrases_never_trigger_name_override_while_brands_do(tmp_path: Path) -> None:
-    """#865: generic task phrases ('virtual try on', 'vton', 'green screen', 'restyle', 'controlnet') never hijack."""
     enc = _DeterministicStubEncoder()
     v_vto = enc.encode_one("virtual try on clothes outfit swap", "document")
     tax = tmp_path / "r865_tax.toml"
@@ -3367,7 +3208,6 @@ anti = ["slow motion video"]
     )
     rtr = CtsRouter(enc, bank, tax)
 
-    # 1. Generic task queries never fire name_override and return the full VTO group
     for q in ("virtual try on", "vton dress", "vton"):
         r = rtr.search(CtsSearchRequest(query=q, top_k=10))
         assert r.name_override is False, f"{q!r} wrongly triggered name_override"
@@ -3380,7 +3220,6 @@ anti = ["slow motion video"]
         r = rtr.search(CtsSearchRequest(query=q, top_k=10))
         assert r.name_override is False, f"{q!r} wrongly triggered name_override"
 
-    # 2. Brand-qualified queries still trigger name_override cleanly
     r_bria = rtr.search(CtsSearchRequest(query="bria virtual try on", top_k=5))
     assert r_bria.name_override is True
     assert r_bria.results[0].id == "api_bria_virtual_try_on"
@@ -3391,7 +3230,6 @@ anti = ["slow motion video"]
 
 
 def test_894_design_d_tiers_cohort_slate_ready_lift_and_explicit_ram_swap(tmp_path: Path) -> None:
-    """#894 Design D: 24GB below_rec intact, cohort slates, bounded ready lift, T0>T1>T2, explicit RAM/VRAM swap."""
     enc = _DeterministicStubEncoder()
     v_vid = enc.encode_one("text to video cinematic motion", "document")
     tax = tmp_path / "r894_tax.toml"
@@ -3473,8 +3311,6 @@ cluster_order = [
     )
     rtr = CtsRouter(enc, bank, tax)
 
-    # 1. 24 GB VRAM / 64 GB RAM, signed out: MiniMax H3 (24/32, below_rec_vram) stays #1 ahead of Wan 5B & LTXV;
-    #    Partner visible at #4; T1 (needs_update & hf_gated) strictly below T0!
     hw_4090 = HardwareProfile(vram_gb=24.0, ram_gb=64.0, backend="cuda", comfyui_version="0.49.0")
     r_4090 = rtr.search(
         CtsSearchRequest(query="t2v", hardware=hw_4090, cloud_signed_in=False, hf_authenticated=False, top_k=10)
@@ -3486,23 +3322,19 @@ cluster_order = [
     assert ids_4090.index("api_flux31_t2v") < ids_4090.index("video_needs_update_t2v")
     assert ids_4090.index("api_flux31_t2v") < ids_4090.index("video_hf_gated_t2v")
 
-    # 2. Signed-in: Partner floats to #2; Partner OFF: 100% Local
     r_in = rtr.search(CtsSearchRequest(query="t2v", hardware=hw_4090, cloud_signed_in=True, top_k=10))
     assert r_in.results[1].id == "api_kling45_t2v"
     r_off = rtr.search(CtsSearchRequest(query="t2v", hardware=hw_4090, exclude_tags=("partner",), top_k=10))
     assert all(h.tier == "local" for h in r_off.results)
 
-    # 3. 8 GB VRAM / 16 GB RAM (strong_local == 0): Partner auto-floats to #1-#2, OOM locals in T2 below T0!
     hw_8g = HardwareProfile(vram_gb=8.0, ram_gb=16.0, backend="cuda")
     r_8g = rtr.search(CtsSearchRequest(query="t2v", hardware=hw_8g, cloud_signed_in=False, top_k=10))
     assert [h.id for h in r_8g.results[:2]] == ["api_kling45_t2v", "api_flux31_t2v"]
 
-    # 4. Downloaded good model (video_wan2_2_5B_ti2v at l_idx=4, base_rank=4 <= 8) lifts by +2 to #2 (never hijacks #1!)
     r_ready = rtr.search(CtsSearchRequest(query="t2v", hardware=hw_4090, ready_ids=("video_wan2_2_5B_ti2v",), top_k=6))
     assert r_ready.results[0].id == "video_minimax_h3_t2v"
     assert r_ready.results[1].id == "video_wan2_2_5B_ti2v" and r_ready.results[1].works_offline is True
 
-    # 5. Explicit model ("wan 2.2") on 8 GB stays #1; on 24 GB VRAM / 32 GB RAM swaps fitting 5B ahead of 48GB-RAM 14B!
     r_exp_8g = rtr.search(CtsSearchRequest(query="wan 2.2", hardware=hw_8g, top_k=5))
     assert r_exp_8g.name_override is True and r_exp_8g.results[0].id.startswith("video_wan2_2")
     hw_32r = HardwareProfile(vram_gb=24.0, ram_gb=32.0, backend="cuda")
@@ -3512,7 +3344,6 @@ cluster_order = [
 
 
 def test_901_astra_6_3_hardening(tmp_path: Path) -> None:
-    """#901: strict swap identity, honest works_offline+UID, tier-safe dual-mod, exact-title, CPU, adversarial."""
     enc = _DeterministicStubEncoder()
     v_img = enc.encode_one("portrait photo image", "document")
     v_vid = enc.encode_one("video motion clip", "document")
@@ -3609,7 +3440,6 @@ anti = ["sql database"]
     rtr.min_comfyui_versions[5] = "0.99.0"
     hw_12g = HardwareProfile(vram_gb=12.0, ram_gb=32.0, backend="cuda", comfyui_version="0.49.0")
 
-    # 1. P0.3 & P1.4b: wan 2.2 NEVER swaps to wan 2.1; flux kontext NEVER swaps to flux2 klein; monotonic scores
     r_wan = rtr.search(CtsSearchRequest(query="wan 2.2", hardware=hw_12g, top_k=5))
     assert r_wan.results[0].id == "video_wan2_2_14B_t2v"
     assert all(r_wan.results[i].score >= r_wan.results[i + 1].score for i in range(len(r_wan.results) - 1))
@@ -3618,7 +3448,6 @@ anti = ["sql database"]
     assert r_fk.results[0].id == "image_flux_kontext_edit"
     assert not any(h.auto_swapped_for_vram for h in r_fk.results)
 
-    # 2. P0.4 & P2 4.3: ready_ids matches resource_uid, NEVER claims works_offline when requires_update or OOM
     r_off = rtr.search(
         CtsSearchRequest(
             query="anime illustration",
@@ -3640,10 +3469,9 @@ anti = ["sql database"]
         )
     )
     by_upd = {h.id: h for h in r_upd.results}
-    assert by_upd["local_runnable_img"].works_offline is False  # requires_update=True
-    assert by_upd["local_oom_vid"].works_offline is False  # below_min_vram
+    assert by_upd["local_runnable_img"].works_offline is False
+    assert by_upd["local_oom_vid"].works_offline is False
 
-    # 3. P1.1: Tier-safe dual-modality interleaving — T0 <= T1 <= T2 monotonic (T2 OOM never leaks ahead of T0!)
     hw_4g = HardwareProfile(vram_gb=4.0, ram_gb=16.0, backend="cuda", comfyui_version="0.49.0")
     r_dual = rtr.search(CtsSearchRequest(query="portrait photo image video motion clip", hardware=hw_4g, top_k=10))
     tiers = [
@@ -3654,13 +3482,11 @@ anti = ["sql database"]
     ]
     assert tiers == sorted(tiers), f"Non-monotonic tiers in dual-modality: {tiers}"
 
-    # 4. P1.2: Exact-title self-retrieval puts App #1 (even when long title consists of generic task words)
     r_ex = rtr.search(CtsSearchRequest(query="Step 1/2: Contact Sheet Workflow", top_k=5))
     assert r_ex.action == "prefer" and r_ex.results[0].id == "templates_contact_sheet.app"
     r_vton_short = rtr.search(CtsSearchRequest(query="virtual try on", top_k=5))
     assert r_vton_short.matched_region != "exact_title"
 
-    # 5. P1.6: CPU backend with vram_gb=None -> 0.0 effective VRAM (GPU models OOM, zero-VRAM utility ok)
     hw_cpu = HardwareProfile(vram_gb=None, ram_gb=32.0, backend="cpu")
     assert hw_cpu.effective_budgets() == (0.0, 32.0)
     r_cpu = rtr.search(CtsSearchRequest(query="portrait photo", hardware=hw_cpu, top_k=10))
@@ -3668,13 +3494,12 @@ anti = ["sql database"]
     assert by_cpu["zero_vram_util"].hardware_badge == "ok"
     assert by_cpu["image_flux2_klein_t2i"].hardware_badge == "below_min_vram"
 
-    # 6. Adversarial queries: local-only, empty local-only, weight filename, media filename, typo fallback
     r_nc = rtr.search(CtsSearchRequest(query="no cloud please", top_k=5))
     assert r_nc.matched_region == "nothing_fits" and r_nc.results == []
 
     r_lo = rtr.search(CtsSearchRequest(query="local only portrait photo", top_k=10))
     assert r_lo.action == "prefer" and r_lo.results
-    assert any(h.id == "api_partner_img" for h in r_lo.results)  # no auto partner exclude from query text!
+    assert any(h.id == "api_partner_img" for h in r_lo.results)
 
     r_wt = rtr.search(CtsSearchRequest(query=r"C:\models\flux.safetensors", top_k=5))
     assert r_wt.name_override is True and any("flux" in h.id for h in r_wt.results)
@@ -3687,7 +3512,6 @@ anti = ["sql database"]
 
 
 def test_920_browse_default_starter_slate(tmp_path: Path) -> None:
-    """#920: browse_default starter slate — pillars, T0 filter, <=3 diverse ready front slots, Design D, apps."""
     from comfy_template_search.encoder import PackedSteW2Encoder  # noqa: PLC0415
     from comfy_template_search.worker import LoadedSearchWorker, execute_protocol2_search  # noqa: PLC0415
 
@@ -3782,7 +3606,6 @@ cluster_order = ["loc_upscale_1"]
     )
     rtr = CtsRouter(enc, bank, tax)
 
-    # (a) 24 GB signed-out fresh: diverse pillars + Partner at #4 & #7, zero OOM, monotonic scores
     hw_24g = HardwareProfile(vram_gb=24.0, ram_gb=64.0, backend="cuda", comfyui_version="0.49.0")
     r_24 = rtr.search(CtsSearchRequest(query="", browse_default=True, hardware=hw_24g, cloud_signed_in=False, top_k=12))
     assert r_24.action == "prefer" and r_24.matched_region == "default_starter_slate"
@@ -3799,7 +3622,6 @@ cluster_order = ["loc_upscale_1"]
     ]
     assert [h.score for h in r_24.results[:3]] == [1.0, 0.995, 0.99]
 
-    # (b) 24 GB with ready_ids (Wan 2.2 5B + Z-Image-Turbo + 3 other T2I ready): max 1 T2I + 1 T2V ready up front!
     r_ready = rtr.search(
         CtsSearchRequest(
             query="",
@@ -3812,23 +3634,20 @@ cluster_order = ["loc_upscale_1"]
     )
     assert [h.id for h in r_ready.results[:2]] == ["loc_t2i_1", "loc_t2v_1"]
     assert r_ready.results[0].works_offline is True and r_ready.results[1].works_offline is True
-    assert r_ready.results[2].id == "loc_i2v_1"  # NOT loc_t2i_2! T2I ready capped at 1 per pillar!
+    assert r_ready.results[2].id == "loc_i2v_1"
 
-    # (c) CPU (vram_gb=None -> 0 GB effective): Partner auto-floats, zero OOM!
     hw_cpu = HardwareProfile(vram_gb=None, ram_gb=32.0, backend="cpu", comfyui_version="0.49.0")
     r_cpu = rtr.search(CtsSearchRequest(query="", browse_default=True, hardware=hw_cpu, cloud_signed_in=False, top_k=6))
     assert r_cpu.results and all(h.tier == "partner" for h in r_cpu.results)
     assert all(h.hardware_badge == "ok" for h in r_cpu.results)
 
-    # (d) Signed-in vs signed-out vs Partner OFF
     r_in = rtr.search(CtsSearchRequest(query="", browse_default=True, hardware=hw_24g, cloud_signed_in=True, top_k=8))
-    assert r_in.results[0].tier == "local" and r_in.results[1].tier == "partner"  # L, P, L, L, P...
+    assert r_in.results[0].tier == "local" and r_in.results[1].tier == "partner"
     r_nop = rtr.search(
         CtsSearchRequest(query="", browse_default=True, hardware=hw_24g, exclude_tags=("partner",), top_k=10)
     )
     assert r_nop.results and all(h.tier == "local" for h in r_nop.results)
 
-    # (e) filter_mode="apps": strictly .app templates, ready first
     r_apps = rtr.search(
         CtsSearchRequest(
             query="",
@@ -3842,7 +3661,6 @@ cluster_order = ["loc_upscale_1"]
     assert [h.id for h in r_apps.results] == ["app_t2v.app", "app_t2i.app"]
     assert r_apps.results[0].works_offline is True
 
-    # (f) Empty query WITHOUT browse_default=True stays empty, AND protocol-2 JSON browse_default works
     r_empty = rtr.search(CtsSearchRequest(query="", hardware=hw_24g, top_k=12))
     assert r_empty.action == "handoff_to_agent" and r_empty.matched_region == "bad_input" and r_empty.results == []
 
@@ -3860,7 +3678,6 @@ cluster_order = ["loc_upscale_1"]
 
 
 def test_931_strong_local_curated_only_specialist_regions(tmp_path: Path) -> None:
-    """#931 P1-03: curated partner-only regions (e.g. audio_stt) float specialist partner cards to #1-#2."""
     enc = _DeterministicStubEncoder()
     v_stt = enc.encode_one("speech to text transcribe audio", "document")
     tax = tmp_path / "r931_tax.toml"
@@ -3902,11 +3719,10 @@ cluster_order = ["api_elevenLabs_speech_to_text", "api_fishaudio_speech_to_text"
     res = rtr.search(CtsSearchRequest(query="speech to text", hardware=hw_24g, cloud_signed_in=False, top_k=5))
     assert res.action == "prefer" and res.matched_region == "audio_stt"
     assert [h.id for h in res.results[:2]] == ["api_elevenLabs_speech_to_text", "api_fishaudio_speech_to_text"]
-    assert res.results[2].tier == "local"  # Gemma4 stays visible at #3!
+    assert res.results[2].tier == "local"
 
 
 def test_explicit_subtype_never_swaps_tail_row_to_different_subtype(tmp_path: Path) -> None:
-    """When query names an explicit subtype (e.g. 'flux kontext'), never auto-swap a tail row to 'klein'."""
     enc = _DeterministicStubEncoder()
     v = enc.encode_one("flux kontext image edit", "document")
     tax = tmp_path / "tax.toml"
@@ -3934,7 +3750,6 @@ def test_explicit_subtype_never_swaps_tail_row_to_different_subtype(tmp_path: Pa
 
 
 def test_2rule_dynamic_vram_and_combined_memory_policy() -> None:
-    """Simplified 2-field (resident_gb + vram_bound) hardware gate & global floor rules."""
     from comfy_template_search.hardware import activation_vram_floor_gb  # noqa: PLC0415
 
     policy = HardwarePolicy()
@@ -3949,8 +3764,6 @@ def test_2rule_dynamic_vram_and_combined_memory_policy() -> None:
     mid_14 = ItemHardwareSpec(resident_gb=14.0, vram_bound=False)
     klein = ItemHardwareSpec(resident_gb=8.0, vram_bound=False)
 
-    # 1. H3 44 GB: 8G/16G -> slow (below_min_ram); 8G/64G -> offload (below_rec_vram, normal);
-    #    24G/64G -> offload (below_rec_vram, normal); 48G/64G -> ok; 4G/64G -> activation floor below_min_vram!
     hw_8_16 = HardwareProfile(vram_gb=8.0, ram_gb=16.0, backend="cuda")
     hw_8_64 = HardwareProfile(vram_gb=8.0, ram_gb=64.0, backend="cuda")
     hw_24_64 = HardwareProfile(vram_gb=24.0, ram_gb=64.0, backend="cuda")
@@ -3974,7 +3787,6 @@ def test_2rule_dynamic_vram_and_combined_memory_policy() -> None:
         == "slow"
     )
 
-    # 2. vram_bound=True Ideogram 4.6 (12 GB): slow/below_min_vram at 8G/64G vs ok at 12G/16G
     assert policy.evaluate(ideogram, hw_8_64)[0] == "below_min_vram"
     assert (
         compute_speed_tier(
@@ -3985,7 +3797,6 @@ def test_2rule_dynamic_vram_and_combined_memory_policy() -> None:
     hw_12_16 = HardwareProfile(vram_gb=12.0, ram_gb=16.0, backend="cuda")
     assert policy.evaluate(ideogram, hw_12_16)[0] == "ok"
 
-    # 3. Staging RAM floor: 12G VRAM + 8G RAM on 14 GB model -> below_min_ram / slow (even though 12+(8-6)=14!)
     hw_12_8 = HardwareProfile(vram_gb=12.0, ram_gb=8.0, backend="cuda")
     assert policy.evaluate(mid_14, hw_12_8)[0] == "below_min_ram"
     assert (
@@ -3993,7 +3804,6 @@ def test_2rule_dynamic_vram_and_combined_memory_policy() -> None:
         == "slow"
     )
 
-    # 4. MPS 0.75 * unified_ram: 16G Mac (12G eff) fits 8G Klein, fails 14G & 44G; 64G Mac fits 44G H3!
     mps_16 = HardwareProfile(unified_ram_gb=16.0, ram_gb=16.0, backend="mps")
     mps_64 = HardwareProfile(unified_ram_gb=64.0, ram_gb=64.0, backend="mps")
     assert policy.evaluate(klein, mps_16)[0] == "ok"
@@ -4003,7 +3813,6 @@ def test_2rule_dynamic_vram_and_combined_memory_policy() -> None:
 
 
 def test_ztask_region_hull_head_and_legacy_fallback(tmp_path: Path) -> None:
-    """Optional z_task bounded discriminative hull routes cleanly and falls back when keys are absent."""
     from comfy_template_search.router import (  # noqa: PLC0415
         REGION_HULL_NPZ_KEYS,
         _atomic_savez_no_pickle,  # pyright: ignore[reportPrivateUsage]
@@ -4016,7 +3825,6 @@ def test_ztask_region_hull_head_and_legacy_fallback(tmp_path: Path) -> None:
             v = np.zeros(16, dtype=np.float32)
             low = text.lower()
             if "dancing to music" in low:
-                # z_task[:4] encodes audiovisual task; z_content[4:] varies arbitrarily by subject
                 v[0] = 0.95
                 if "cat" in low:
                     v[5] = 0.9
@@ -4046,7 +3854,6 @@ def test_ztask_region_hull_head_and_legacy_fallback(tmp_path: Path) -> None:
     v_aud = enc.encode_one("generate a music track", "document")
 
     raw_hull = tmp_path / "raw_hull.npz"
-    # Intentionally reverse row order relative to taxonomy to verify ID permutation alignment
     w_mat = np.array([[0.0, 6.0, 0.0, 0.0], [6.0, 0.0, 0.0, 0.0]], dtype=np.float32)
     mu_mat = np.array([[0.0, 1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]], dtype=np.float32)
     _atomic_savez_no_pickle(
@@ -4071,7 +3878,6 @@ def test_ztask_region_hull_head_and_legacy_fallback(tmp_path: Path) -> None:
         "task_vecs": np.stack([v_vid, v_aud], axis=0).astype(np.float16),
     }
 
-    # 1. Legacy bundle without hull keys falls back seamlessly
     bank_legacy = tmp_path / "legacy.npz"
     _atomic_savez_no_pickle(bank_legacy, base_arrays)
     rtr_legacy = CtsRouter(enc, bank_legacy, tax)
@@ -4079,7 +3885,6 @@ def test_ztask_region_hull_head_and_legacy_fallback(tmp_path: Path) -> None:
     res_leg = rtr_legacy.search(CtsSearchRequest(query="generate a music track", top_k=5))
     assert res_leg.action == "prefer" and res_leg.matched_region == "audio_music_tts"
 
-    # 2. Hull-enabled bundle activates z_task head, keeps subject-swap invariant, and rejects OOD
     bank_hull = tmp_path / "hull.npz"
     _atomic_savez_no_pickle(bank_hull, {**base_arrays, **packed_hull})
     rtr_hull = CtsRouter(enc, bank_hull, tax)
@@ -4090,13 +3895,11 @@ def test_ztask_region_hull_head_and_legacy_fallback(tmp_path: Path) -> None:
     assert r_cat.matched_region == "video_audiovisual"
     assert r_man.results[0].id == "video_h3_t2v" and r_cat.results[0].id == "video_h3_t2v"
 
-    # OOD query orthogonal to both prototypes fails open-set cosine cap -> never claims a media region
     r_ood = rtr_hull.search(CtsSearchRequest(query="ood_gibberish", top_k=5))
     assert r_ood.matched_region not in ("video_audiovisual", "audio_music_tts")
 
 
 def test_unmatched_semantic_exempts_direct_catalog_lexical_hit(tmp_path: Path) -> None:
-    """Carried legacy catalog identifier (e.g. 'animatediff') survives unmatched_semantic even with task_cos < 0.38."""
     from comfy_template_search.router import (  # noqa: PLC0415
         _atomic_savez_no_pickle,  # pyright: ignore[reportPrivateUsage]
     )
@@ -4142,29 +3945,24 @@ def test_unmatched_semantic_exempts_direct_catalog_lexical_hit(tmp_path: Path) -
 
 
 def test_wave_a_hardware_required_ram_mps_cpu_no_best_match_and_f15_disabled_modalities(tmp_path: Path) -> None:
-    """Wave A: resident_gb + vram_bound (discrete & MPS), CPU vram_gb=None, no best_match on OOM, F15."""
     from comfy_template_search.encoder import PackedSteW2Encoder  # noqa: PLC0415
     from comfy_template_search.hardware import ItemHardwareSpec  # noqa: PLC0415
     from comfy_template_search.worker import LoadedSearchWorker, execute_protocol2_search  # noqa: PLC0415
 
     policy = HardwarePolicy()
-    # 1. MPS unified-memory shortfall (eff_vram=12 < resident=16 -> below_min_ram)
     spec_16 = ItemHardwareSpec(resident_gb=16.0, vram_bound=False)
     hw_mps16 = HardwareProfile(unified_ram_gb=16.0, ram_gb=16.0, backend="mps")
     badge_mps, _ = policy.evaluate(spec_16, hw_mps16)
     assert badge_mps == "below_min_ram"
 
-    # 2. Discrete GPU DynamicVRAM shortfall (8G/16G pool=18 < resident=36 -> below_min_ram)
     spec_36 = ItemHardwareSpec(resident_gb=36.0, vram_bound=False)
     hw_8_16 = HardwareProfile(vram_gb=8.0, ram_gb=16.0, backend="cuda")
     badge_d, _ = policy.evaluate(spec_36, hw_8_16)
     assert badge_d == "below_min_ram"
 
-    # 3. CPU-only (vram_gb=None without backend) NEVER evaluates to "ok" for GPU-requiring workflows
     hw_cpu_nobackend = HardwareProfile(vram_gb=None, ram_gb=16.0)
     assert policy.evaluate(spec_16, hw_cpu_nobackend)[0] == "below_min_vram"
 
-    # 4. Wire format: resident_gb + vram_bound + NO best_match on OOM + F15
     enc = _DeterministicStubEncoder()
     v_img = enc.encode_one("portrait photo image", "document")
     v_vid = enc.encode_one("video motion clip", "document")
@@ -4210,9 +4008,8 @@ def test_wave_a_hardware_required_ram_mps_cpu_no_best_match_and_f15_disabled_mod
     assert res_list[0]["hardware_badge"] == "below_min_ram"
     assert res_list[0]["resident_gb"] == 36.0
     assert res_list[0]["vram_bound"] is False
-    assert res_list[0]["why"] == []  # NEVER stamp best_match on Tier 2 OOM!
+    assert res_list[0]["why"] == []
 
-    # F15: disabled_modalities forwarded in worker.py
     p2_dis = execute_protocol2_search(
         worker,
         {"query": "portrait photo image", "limit": 5, "disabled_modalities": ["image"]},
@@ -4222,7 +4019,6 @@ def test_wave_a_hardware_required_ram_mps_cpu_no_best_match_and_f15_disabled_mod
 
 
 def test_wave_a_lexical_guards_compact_versions_aliases_and_sd15_absent(tmp_path: Path) -> None:
-    """Wave A: whole-word magnific, humo Spanish guard, real human/gaussian-splat, compact vers, nb2/CJK, sd 1.5."""
     from comfy_template_search.lexical import (  # noqa: PLC0415
         UNAMBIGUOUS_AI_BRAND_ROOTS,
         LexicalModelIndex,
@@ -4281,23 +4077,17 @@ def test_wave_a_lexical_guards_compact_versions_aliases_and_sd15_absent(tmp_path
             ["FLUX.1 Kontext"],
         ],
     )
-    # Whole-word boundary: "magnificent" must NEVER match "magnific"
     assert float(np.max(idx.analyze("magnificent sunset over mountains").scores)) == 0.0
     assert idx.analyze("magnific upscale").scores.item(0) >= 0.80
-    # Spanish "humo" (smoke) must NOT trigger HuMo; explicit "humo video" DOES
     assert float(np.max(idx.analyze("el humo sale de la chimenea en invierno").scores)) == 0.0
     assert idx.analyze("humo video").scores.item(1) >= 0.80
-    # Generic phrases "real human" / "gaussian-splat" must NOT trigger name_override
     assert float(np.max(idx.analyze("render a real human walking through a neon street").scores)) == 0.0
     assert float(np.max(idx.analyze("create a gaussian-splat 3d model of a room").scores)) == 0.0
-    # nb2.1 & CJK aliases resolve cleanly
     assert idx.analyze("nb2.1").scores.item(4) >= 0.90
     assert idx.analyze("纳米香蕉").scores.item(4) >= 0.80
     assert idx.analyze("生数").scores.item(5) >= 0.80
-    # flux kontext hits FLUX.1 Kontext via version-bridged qualifier gram
     assert idx.analyze("flux kontext").scores.item(6) >= 0.85
 
-    # sd 1.5 / sd1.5 hits absent_models (0 results, NEVER image_lotus_depth_v1_1)
     enc = _DeterministicStubEncoder()
     v_d = enc.encode_one("depth estimation lotus", "document")
     tax = tmp_path / "sd15_tax.toml"
@@ -4323,7 +4113,6 @@ def test_wave_a_lexical_guards_compact_versions_aliases_and_sd15_absent(tmp_path
 def test_wave_a_router_guards_cosmetic_nude_single_char_closest_alt_mod_and_hull_log(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Wave A: 1-char guard, cosmetic nude guard, closest_alternatives modality guard, hull missing-region log."""
     from comfy_template_search.router import (  # noqa: PLC0415
         _atomic_savez_no_pickle,  # pyright: ignore[reportPrivateUsage]
     )
@@ -4344,7 +4133,6 @@ def test_wave_a_router_guards_cosmetic_nude_single_char_closest_alt_mod_and_hull
         encoding="utf-8",
     )
     bank = tmp_path / "wa_guards_bank.npz"
-    # Intentionally omit one region from region_hull_ids to verify clear warning log
     _atomic_savez_no_pickle(
         bank,
         {
@@ -4368,39 +4156,31 @@ def test_wave_a_router_guards_cosmetic_nude_single_char_closest_alt_mod_and_hull
     assert not rtr.has_region_hull
     assert any("missing from region_hull_ids" in rec.message for rec in caplog.records)
 
-    # 1-char alphabetic query ("a") -> bad_input / quiet empty
     r_a = rtr.search(CtsSearchRequest(query="a", top_k=5))
     assert r_a.action == "handoff_to_agent" and r_a.matched_region == "bad_input" and r_a.results == []
 
-    # Cosmetic "nude" NEVER routes to visual_nsfw_dual
     r_nude = rtr.search(CtsSearchRequest(query="nude beige lipstick product photo", top_k=5))
     assert r_nude.matched_region != "visual_nsfw_dual"
 
-    # closest_alternatives modality guard: "seedance 1.5" (video model) NEVER returns audio_ace_step_1_5_split!
     r_s15 = rtr.search(CtsSearchRequest(query="seedance 1.5", top_k=5))
     assert r_s15.action == "closest_alternatives"
     assert r_s15.results and all(h.modality == "video" for h in r_s15.results)
     assert all(h.id != "audio_ace_step_1_5_split" for h in r_s15.results)
 
-    # Boilerplate stripping ("no paid api", "free offline", "don't use cloud") without auto-excluding partner
     r_np = rtr.search(CtsSearchRequest(query="no paid api lipstick product photo", top_k=5))
     assert r_np.action == "prefer" and r_np.results
 
-    # Repetition collapse keeps long repeated query clean
     r_rep = rtr.search(CtsSearchRequest(query="lipstick product photo " * 190, top_k=5))
     assert r_rep.action == "prefer" and r_rep.matched_region == "image_t2i_general"
 
-    # Writing-task refusal: "write a wedding speech for my best friend" -> handoff_to_agent / other_output
     r_wed = rtr.search(CtsSearchRequest(query="write a wedding speech for my best friend", top_k=5))
     assert r_wed.action == "handoff_to_agent" and r_wed.matched_region == "other_output" and r_wed.results == []
 
-    # Negation guard: "no anime" never routes to image_t2i_anime
     r_no_anime = rtr.search(CtsSearchRequest(query="no anime lipstick product photo", top_k=5))
     assert r_no_anime.matched_region != "image_t2i_anime"
 
 
 def test_wave_a_direct_lex_blocks_ordinary_english_and_wan22_oom_prefers_5b(tmp_path: Path) -> None:
-    """Wave A: ordinary English words never bypass refusal via df 1..5; wan 2.2 @ 8G/16G prefers 5B over 14B."""
     enc = _DeterministicStubEncoder()
     v_vid = enc.encode_one("wan video generation", "document")
     tax = tmp_path / "wa_wan_tax.toml"
@@ -4430,11 +4210,9 @@ def test_wave_a_direct_lex_blocks_ordinary_english_and_wan22_oom_prefers_5b(tmp_
         task_vecs=np.stack([v_vid, v_vid, v_vid, np.zeros_like(v_vid)], axis=0).astype(np.float16),
     )
     rtr = CtsRouter(enc, bank, tax)
-    # Ordinary English stopwords/generic nouns ("clean", "normal", "draft", "layer") NEVER bypass refusal
     r_eng = rtr.search(CtsSearchRequest(query="clean normal draft layer", top_k=5))
     assert r_eng.action == "handoff_to_agent" and r_eng.results == []
 
-    # wan 2.2 @ 8G/16G: Wan 2.2 5B fits (8+10=18 >= 18) -> ranks BEFORE Wan 2.2 14B (OOM 36), 14B stays visible, no 2.1!
     hw_8_16 = HardwareProfile(vram_gb=8.0, ram_gb=16.0, backend="cuda")
     r_wan = rtr.search(CtsSearchRequest(query="wan 2.2", hardware=hw_8_16, top_k=5))
     ids = [h.id for h in r_wan.results]
@@ -4448,14 +4226,11 @@ def test_wave_a_direct_lex_blocks_ordinary_english_and_wan22_oom_prefers_5b(tmp_
 
 
 def test_simple_c_quality_score_and_bare_brand_ranking(tmp_path: Path) -> None:
-    """Simple C: quality_score loading, bare brand sort without task_cos noise, and nano banana non-hijack."""
     enc = _DeterministicStubEncoder()
-    # Craft noisy task_vecs where older/aux rows have high task_cos (1.0) and newer core rows have low task_cos (0.0)
     v_hi = enc.encode_one("wan flux kling nano banana ideogram h3", "document")
     v_lo = np.zeros_like(v_hi)
 
     rows_spec = [
-        # (name, title, models, mod, os, min_v, min_tot, rec, qual, high_cos)
         ("api_wan3_0_t2v", "Wan 3.0 Text to Video", ["Wan 3.0"], "video", False, 0.0, 0.0, 0.85, 92.0, False),
         ("api_wan2_7_draft_t2v", "Wan 2.7 Draft T2V", ["Wan 2.7"], "video", False, 0.0, 0.0, 0.90, 95.0, True),
         ("video_wan2_2_14B_t2v", "Wan 2.2 14B T2V", ["Wan 2.2"], "video", True, 8.0, 36.0, 0.60, 88.0, False),
@@ -4487,7 +4262,6 @@ def test_simple_c_quality_score_and_bare_brand_ranking(tmp_path: Path) -> None:
     t_vecs = np.stack([v_hi if r[9] else v_lo for r in rows_spec], axis=0).astype(np.float16)
     n_vecs = np.zeros_like(t_vecs)
 
-    # 1. Verify catalog.json quality_score, vecs.npz quality_score, and default fallback (58 + 20 * recency)
     cat_dir = tmp_path / "simple_c_cat"
     cat_dir.mkdir()
     cat_rows = [
@@ -4544,7 +4318,6 @@ def test_simple_c_quality_score_and_bare_brand_ranking(tmp_path: Path) -> None:
     rtr_def = CtsRouter(enc, def_dir / "vecs.npz")
     assert rtr_def.quality_score.item(8) == pytest.approx(58.0 + 20.0 * 0.29, abs=1e-4)
 
-    # 2. All 7 bare brand lookups ignore noisy task_cos and sort by (lex_bucket, hw_tier, is_aux, -quality_score)
     rtx6000 = HardwareProfile(vram_gb=48.0, ram_gb=64.0, backend="cuda")
     gpu_8_16 = HardwareProfile(vram_gb=8.0, ram_gb=16.0, backend="cuda")
     gpu_16_32 = HardwareProfile(vram_gb=16.0, ram_gb=32.0, backend="cuda")
@@ -4559,27 +4332,22 @@ def test_simple_c_quality_score_and_bare_brand_ranking(tmp_path: Path) -> None:
     assert r_w22_oom.results[0].auto_swapped_for_vram is True
     assert r_w22_oom.results[1].hardware_badge == "below_min_ram"
 
-    # Explicit size "wan 2.2 14b" @ 8G/16G keeps 14B at #1 (never swapped to 5B)
     r_w22_14b = rtr.search(CtsSearchRequest(query="wan 2.2 14b", hardware=gpu_8_16, top_k=5))
     assert r_w22_14b.results[0].id == "video_wan2_2_14B_t2v"
     assert r_w22_14b.results[0].auto_swapped_for_vram is False
 
-    # flux -> core t2i beats aux shot_edit; kling -> core t2v beats aux virtual_try_on
     assert rtr.search(CtsSearchRequest(query="flux", hardware=rtx6000, top_k=5)).results[0].id == "api_bfl_flux3_1_t2i"
     assert rtr.search(CtsSearchRequest(query="kling", hardware=rtx6000, top_k=5)).results[0].id == "api_kling4_t2v"
 
-    # nano banana -> legacy literal title "Nano Banana" MUST NOT hijack above Nano Banana 3 & 2.1
     r_nb = rtr.search(CtsSearchRequest(query="nano banana", hardware=rtx6000, top_k=5))
     assert [h.id for h in r_nb.results[:3]] == [
         "api_nano_banana_pro_3_t2i",
         "api_nano_banana_2_1_t2i",
         "api_google_gemini_image",
     ]
-    # Exact template ID lookup still pins the exact item
     r_exact_id = rtr.search(CtsSearchRequest(query="api_google_gemini_image", top_k=3))
     assert r_exact_id.results[0].id == "api_google_gemini_image"
 
-    # ideogram @ 16G/32G -> core 4.6 T2I beats aux reframe; h3 @ RTX 6000 -> core H3 T2V beats aux compositing
     r_ideo = rtr.search(CtsSearchRequest(query="ideogram", hardware=gpu_16_32, top_k=5))
     assert r_ideo.results[0].id == "image_ideogram_4_6_text_to_image"
     r_h3 = rtr.search(CtsSearchRequest(query="h3", hardware=rtx6000, top_k=5))
@@ -4587,7 +4355,6 @@ def test_simple_c_quality_score_and_bare_brand_ranking(tmp_path: Path) -> None:
 
 
 def test_speed_tier_11_rtx6000_anchors_and_wire_serialization(tmp_path: Path) -> None:
-    """Verify speed_tier across all 11 RTX 6000 anchors (fitting + cliff), partner/unknown=None, and wire."""
     rtx6000 = HardwareProfile(vram_gb=48.0, ram_gb=64.0, backend="cuda")
     cliff_8_16 = HardwareProfile(vram_gb=8.0, ram_gb=16.0, backend="cuda")
     policy = HardwarePolicy()
@@ -4616,7 +4383,6 @@ def test_speed_tier_11_rtx6000_anchors_and_wire_serialization(tmp_path: Path) ->
         assert compute_speed_tier(spec, rtx6000, hb_ok, open_source=False, output_modality=mod, item_id=cid) is None
         assert compute_speed_tier(spec, None, "ok", open_source=True, output_modality=mod, item_id=cid) is None
 
-    # End-to-end Protocol-2 wire serialization via worker.py
     enc = _DeterministicStubEncoder()
     v_vid = enc.encode_one("ltx video generation", "document")
     bank = tmp_path / "speed_wire.npz"
@@ -4662,9 +4428,8 @@ def test_speed_tier_11_rtx6000_anchors_and_wire_serialization(tmp_path: Path) ->
 
 
 def test_f27_h4_task_override_cos_wired_from_taxonomy(tmp_path: Path) -> None:
-    """F27: h4_task_override_cos in taxonomy.toml governs _check_h4_backstop instead of hardcoded 0.60."""
     enc = _DeterministicStubEncoder()
-    v_q = _unit_vec({0: 0.70, 1: 0.71414})  # cos with axis 0 == 0.70 (> 0.60, < 0.80)
+    v_q = _unit_vec({0: 0.70, 1: 0.71414})
     bank = tmp_path / "f27_h4_bank.npz"
     np.savez(
         bank,
@@ -4687,7 +4452,6 @@ def test_f27_h4_task_override_cos_wired_from_taxonomy(tmp_path: Path) -> None:
     )
     rtr_def = CtsRouter(enc, bank, tax_default)
     rtr_high = CtsRouter(enc, bank, tax_high)
-    # t_max = 0.70: default threshold (0.60) keeps prefer; raised threshold (0.80) triggers h4_backstop handoff
     act_def, _, _, _ = rtr_def._check_h4_backstop(  # pyright: ignore[reportPrivateUsage]
         v_q,
         action="prefer",
@@ -4711,10 +4475,8 @@ def test_f27_h4_task_override_cos_wired_from_taxonomy(tmp_path: Path) -> None:
 
 
 def test_v0_telemetry_diagnostics_and_kill_200_version(tmp_path: Path) -> None:
-    """Part 2: kill '2.0.0' -> '0.1.0'; verify routing_path, runner_up_region, region_margin & per-hit fields."""
     from comfy_template_search.worker import _check_manifest  # pyright: ignore[reportPrivateUsage]  # noqa: PLC0415
 
-    # 1. Kill invented "2.0.0": no manifest -> "0.1.0"; manifest with snapshot_id -> prefers snapshot_id
     empty_b = tmp_path / "no_manifest"
     empty_b.mkdir()
     assert _check_manifest(empty_b, verify_hashes=False)[0] == "0.1.0"
@@ -4727,7 +4489,6 @@ def test_v0_telemetry_diagnostics_and_kill_200_version(tmp_path: Path) -> None:
     )
     assert _check_manifest(snap_b, verify_hashes=False)[0] == "2026-12-19-r34"
 
-    # 2. Verify all 5 routing_path modes + per-hit explainability fields via worker.py
     class _DiagEnc(_DeterministicStubEncoder):
         @staticmethod
         def _vec(text: str) -> Float32Array:  # pyright: ignore[reportImplicitOverride]
@@ -4829,7 +4590,6 @@ def test_v0_telemetry_diagnostics_and_kill_200_version(tmp_path: Path) -> None:
 
     hw_offload = {"vram_gb": 8, "ram_gb": 32, "backend": "cuda", "comfyui_version": "0.50.0"}
     for run in (_run_cts,):
-        # (a) Semantic query -> routing_path="semantic", runner_up_region="video_t2v", region_margin > 0
         out_sem = run({"query": "portrait photo image", "limit": 5, "hardware": hw_offload})
         assert cast(dict[str, object], out_sem["data"])["version"] == "0.1.0"
         assert out_sem["routing_path"] == "semantic"
@@ -4847,14 +4607,12 @@ def test_v0_telemetry_diagnostics_and_kill_200_version(tmp_path: Path) -> None:
         assert sem_hit["size_gb"] == 11.45
         assert sem_hit["version_incompatible"] is True
 
-        # (b) Exact title query -> routing_path="exact_title", rank_path="exact_title"
         out_ex = run({"query": "FLUX Studio Portrait", "limit": 5, "hardware": hw_offload})
         assert out_ex["routing_path"] == "exact_title"
         assert out_ex["runner_up_region"] is None and out_ex["region_margin"] is None
         ex_hit = cast(list[dict[str, object]], out_ex["results"])[0]
         assert ex_hit["rank_path"] == "exact_title"
 
-        # (c) Bare brand query -> routing_path="brand", rank_path="brand", rank_tier="slow", size_gb from size_bytes
         out_br = run({"query": "wan 2.2", "limit": 5, "hardware": hw_offload})
         assert out_br["routing_path"] == "brand"
         br_hit = cast(list[dict[str, object]], out_br["results"])[0]
@@ -4865,7 +4623,6 @@ def test_v0_telemetry_diagnostics_and_kill_200_version(tmp_path: Path) -> None:
         assert br_hit["quality_score"] == 84.0
         assert br_hit["version_incompatible"] is False
 
-        # (d) Starter slate -> routing_path="starter_slate", is_starter_slate=True, sem_score=None, lex_score=None
         out_st = run({"query": "", "browse_default": True, "limit": 5, "hardware": hw_offload})
         assert out_st["routing_path"] == "starter_slate"
         assert out_st["is_starter_slate"] is True
@@ -4877,7 +4634,6 @@ def test_v0_telemetry_diagnostics_and_kill_200_version(tmp_path: Path) -> None:
         assert by_st["api_kling_t2v"]["rank_tier"] == "partner"
         assert by_st["templates_purz_animatediff_loop"]["rank_tier"] == "fits"
 
-        # (e) Lexical direct catalog hit -> routing_path="lexical", rank_path="lexical"
         out_lex = run({"query": "animatediff", "limit": 5, "hardware": hw_offload})
         assert out_lex["routing_path"] == "lexical"
         lex_hit = cast(list[dict[str, object]], out_lex["results"])[0]
@@ -4887,7 +4643,6 @@ def test_v0_telemetry_diagnostics_and_kill_200_version(tmp_path: Path) -> None:
 
 
 def test_int8_per_row_scale_vecs_npz_parity_and_fp16_compat(tmp_path: Path) -> None:
-    """Lossless int8 + fp16 per-row scale vecs.npz decodes with >=0.9998 cosine & identical routing vs fp16."""
     rng = np.random.default_rng(20261219)
 
     def _quant_i8(mat: Float32Array) -> tuple[npt.NDArray[np.int8], npt.NDArray[np.float16]]:
@@ -4905,7 +4660,6 @@ def test_int8_per_row_scale_vecs_npz_parity_and_fp16_compat(tmp_path: Path) -> N
     v_img = _rand_unit_1d()
     v_vid = _rand_unit_1d()
     v_aud = _rand_unit_1d()
-    # Blend dense 768-D unit vectors so int8 per-row quantization is genuinely exercised
     t_mat = np.stack([v_img, v_vid, v_aud], axis=0)
     n_mat = np.stack([_rand_unit_1d(), np.zeros(768, dtype=np.float32), _rand_unit_1d()], axis=0)
     a_mat = np.stack([np.zeros(768, dtype=np.float32), _rand_unit_1d(), np.zeros(768, dtype=np.float32)], axis=0)
@@ -4996,7 +4750,7 @@ def test_int8_per_row_scale_vecs_npz_parity_and_fp16_compat(tmp_path: Path) -> N
         task_vecs=tq,
         task_vecs_scale=ts,
         name_vecs=nq,
-        name_vecs_scale=ns.reshape(-1),  # also exercise 1-D (N,) scale broadcast
+        name_vecs_scale=ns.reshape(-1),
         anti_vecs=aq,
         anti_vecs_scale=asc,
         has_anti=has_anti,
@@ -5014,7 +4768,6 @@ def test_int8_per_row_scale_vecs_npz_parity_and_fp16_compat(tmp_path: Path) -> N
     r_fp16 = CtsRouter(dense_enc, fp16_dir / "vecs.npz", tax)
     r_i8 = CtsRouter(dense_enc, i8_dir / "vecs.npz", tax)
 
-    # 1. Cosine parity >= 0.9998 on all non-zero rows, and zero rows remain exact zero
     cos_task: Float32Array = np.asarray(np.sum(r_fp16.task_vecs * r_i8.task_vecs, axis=1), dtype=np.float32)
     cos_name: Float32Array = np.asarray(np.sum(r_fp16.name_vecs * r_i8.name_vecs, axis=1), dtype=np.float32)
     cos_anti: Float32Array = np.asarray(np.sum(r_fp16.anti_vecs * r_i8.anti_vecs, axis=1), dtype=np.float32)
@@ -5024,7 +4777,6 @@ def test_int8_per_row_scale_vecs_npz_parity_and_fp16_compat(tmp_path: Path) -> N
     assert norm_name.item(1) == 0.0
     assert cos_anti.item(1) >= 0.9998
 
-    # 2. Identical routing decisions & ranked IDs across all test queries
     for q in ("portrait photo", "cinematic video", "generate music track"):
         res_f = r_fp16.search(CtsSearchRequest(query=q, top_k=3))
         res_q = r_i8.search(CtsSearchRequest(query=q, top_k=3))
@@ -5041,7 +4793,6 @@ def _pack_synthetic_grnbpe01(
     added_tokens: Sequence[tuple[str, int, bool, bool]] = (),
     max_length: int = 256,
 ) -> tuple[int, int, int]:
-    """Pack a valid ``GRNBPE01`` binary with all 256 single bytes + merges + added tokens."""
     vocab_bytes: list[bytes] = [bytes((b,)) for b in range(256)]
     vocab_bytes.extend(extra_tokens)
     vocab_size = len(vocab_bytes)
@@ -5088,7 +4839,6 @@ def _pack_synthetic_grn3pk1(
     cold_mode: Literal["vq10", "lm2"] = "vq10",
     seed: int = 42,
 ) -> Path:
-    """Pack a tiny valid ``GRN3PK1\\x00`` ModernBERT binary (2L x 128d -> 192d)."""
     rng = np.random.default_rng(seed)
     hidden = 128
     n_layers = 2
@@ -5206,7 +4956,6 @@ def _pack_synthetic_grn3pk1(
 
 
 def test_granite_bpe_roundtrip_specials_and_sp_adapter(tmp_path: Path) -> None:
-    """GRNBPE01 round-trip, o200k pre-tokenization, single_word added tokens, BpeSpAdapter, bad-magic."""
     from comfy_template_search.granite_bpe import BpeSpAdapter, GraniteBPETokenizer, pre_tokenize_o200k  # noqa: PLC0415
     from comfy_template_search.lexical import extract_tokenizer_vocab  # noqa: PLC0415
 
@@ -5228,11 +4977,9 @@ def test_granite_bpe_roundtrip_specials_and_sp_adapter(tmp_path: Path) -> None:
     assert tok.decode(ids, skip_special_tokens=False) == "<|startoftext|>" + text + "<|return|>"
     assert tok.decode(ids, skip_special_tokens=True) == "hello portrait  COMFY COMFYX 你好"
 
-    # Truncation respects max_length including BOS/EOS
     trunc = tok.encode("hello " * 20, add_special_tokens=True, max_length=8, truncation=True)
     assert len(trunc) == 8 and trunc[0] == bos_id and trunc[-1] == eos_id
 
-    # BpeSpAdapter bridges leading space -> "▁" for lexical.extract_tokenizer_vocab
     sp = BpeSpAdapter(tok)
     assert sp.get_piece_size() == tok.vocab_size
     vocab_words = extract_tokenizer_vocab(SimpleNamespace(sp=sp))
@@ -5245,7 +4992,6 @@ def test_granite_bpe_roundtrip_specials_and_sp_adapter(tmp_path: Path) -> None:
 
 
 def test_granite_grn3pk1_autodetect_vq10_lm2_and_sidecar_search(tmp_path: Path) -> None:
-    """GRN3PK1 synthetic pack/load (vq10 & lm2), STEW2PK1 vs GRN3PK1 auto-detect, worker & ste_bundle E2E."""
     import hashlib  # noqa: PLC0415
 
     from comfy_template_search import (  # noqa: PLC0415
@@ -5274,13 +5020,11 @@ def test_granite_grn3pk1_autodetect_vq10_lm2_and_sidecar_search(tmp_path: Path) 
     assert peek_weights_magic(w_vq) == GRANITE_MAGIC
     assert is_granite_weights(w_vq) is True
 
-    # Unknown magic rejected cleanly
     bad_w = tmp_path / "bad_weights.bin"
     bad_w.write_bytes(b"UNKNOWN!" + b"\x00" * 32)
     with pytest.raises(SearchBundleError, match="unsupported weights magic"):
         _ = load_search_encoder(bad_w, tok_bin)
 
-    # Auto-detect loads GraniteNumpyEncoder in both vq10 and lm2 cold modes, with sha256 verification
     vq_sha = hashlib.sha256(w_vq.read_bytes()).hexdigest()
     enc_vq = load_search_encoder(w_vq, tok_bin, verify=True, expected_sha256=vq_sha)
     assert isinstance(enc_vq, GraniteNumpyEncoder)
@@ -5291,7 +5035,6 @@ def test_granite_grn3pk1_autodetect_vq10_lm2_and_sidecar_search(tmp_path: Path) 
     v_tail = enc_vq.encode_ids(tail_ids)
     assert v_tail.shape == (192,) and math.isclose(float(np.linalg.norm(v_tail)), 1.0, rel_tol=1e-4)
     assert enc_vq.encode([], role="query").shape == (0, 192)
-    # Exercise sliding-window attention (seq_len > sliding_half + 1 = 9)
     v_long = enc_vq.encode_one("portrait video lighthouse dusk " * 8, role="query")
     assert v_long.shape == (192,) and bool(np.isfinite(v_long).all())
     assert enc_vq.trim() in (True, False)
@@ -5305,7 +5048,6 @@ def test_granite_grn3pk1_autodetect_vq10_lm2_and_sidecar_search(tmp_path: Path) 
     assert v_lm2.shape == (192,) and math.isclose(float(np.linalg.norm(v_lm2)), 1.0, rel_tol=1e-4)
     assert enc_lm2.close() is True
 
-    # Build minimal vecs.npz + catalog.json matching enc_vq's 192d vectors and test BOTH worker & ste_bundle E2E!
     v_img = enc_vq.encode_one("portrait lighthouse photo", role="document")
     v_vid = enc_vq.encode_one("cinematic video animation", role="document")
     np.savez(
@@ -5348,7 +5090,6 @@ def test_granite_grn3pk1_autodetect_vq10_lm2_and_sidecar_search(tmp_path: Path) 
     )
     assert enc_vq.close() is True
 
-    # Also verify STEW2PK1 magic dispatches to PackedSteW2Encoder (not GraniteNumpyEncoder)
     gemma_dir = tmp_path / "gemma_bundle"
     gemma_dir.mkdir()
     gemma_w = _write_synthetic_ste_weights(gemma_dir / "weights.bin")
@@ -5383,7 +5124,6 @@ _REAL_GRANITE_BPE = _REAL_GRANITE_DIR / "granite_bpe.bin" if str(_REAL_GRANITE_D
     reason="real Granite GRN3PK1/GRNBPE01 artifacts not present on disk",
 )
 def test_granite_real_binary_parity_smoke() -> None:
-    """Real smoke load of granite_w3_vq10.bin + granite_bpe.bin asserting >= 0.99999 cosine parity."""
     import importlib.util  # noqa: PLC0415
 
     from comfy_template_search import GraniteNumpyEncoder, load_search_encoder  # noqa: PLC0415
@@ -5397,7 +5137,6 @@ def test_granite_real_binary_parity_smoke() -> None:
         assert len(vocab_words) > 40_000
         assert {"portrait", "video", "anime", "lighthouse"} <= vocab_words
 
-        # Load reference granite_numpy.py cleanly in an isolated spec to assert >= 0.99999 exact vector parity
         sys.path.insert(0, str(_REAL_GRANITE_DIR))
         try:
             ref_path = _REAL_GRANITE_DIR / "granite_numpy.py"
@@ -5430,7 +5169,6 @@ def test_granite_real_binary_parity_smoke() -> None:
             if callable(ref_close):
                 _ = ref_close()
 
-        # Also verify production encode_one / tokenize_tail / encode_ids path
         v_q = enc.encode_one("a lighthouse at dusk", role="query")
         assert v_q.shape == (768,) and math.isclose(float(np.linalg.norm(v_q)), 1.0, rel_tol=1e-4)
         assert enc.count_query_tokens("a lighthouse at dusk") >= 4
@@ -5441,7 +5179,6 @@ def test_granite_real_binary_parity_smoke() -> None:
 
 
 def test_granite_close_releases_all_weights_and_vocab_cache_weakref_evicts(tmp_path: Path) -> None:
-    """GraniteNumpyEncoder.close() drops head/layer/RoPE weights; lexical vocab cache evicts on GC without stale id."""
     import gc  # noqa: PLC0415
 
     from comfy_template_search import (  # noqa: PLC0415
@@ -5456,7 +5193,6 @@ def test_granite_close_releases_all_weights_and_vocab_cache_weakref_evicts(tmp_p
     enc = GraniteNumpyEncoder.load(w_bin, tok_bin)
     assert enc.encode_one("portrait").shape == (192,)
     assert enc.close() is True
-    # Every weight container, RoPE cache, mmap, and file handle must be released after close()
     enc_ns = vars(enc)
     assert enc_ns["_emb"] is None
     assert enc_ns["_layers"] == []
@@ -5468,7 +5204,6 @@ def test_granite_close_releases_all_weights_and_vocab_cache_weakref_evicts(tmp_p
     with pytest.raises(SearchBundleError, match="closed"):
         _ = enc.encode_one("portrait")
 
-    # WeakKeyDictionary vocab cache: hits while live, evicts on GC, never returns stale vocab on object id reuse
     class _CountingSp:
         def __init__(self, pieces: list[str]) -> None:
             self._pieces = pieces
@@ -5489,14 +5224,13 @@ def test_granite_close_releases_all_weights_and_vocab_cache_weakref_evicts(tmp_p
     v2 = cts_lexical.extract_tokenizer_vocab(SimpleNamespace(sp=sp_a))
     assert v1 == frozenset({"alpha", "bravo"})
     assert v2 is v1
-    assert sp_a.calls == 1  # served from WeakKeyDictionary cache
+    assert sp_a.calls == 1
     assert len(vocab_cache) == base_len + 1
 
     sp_a = None
     gc.collect()
     assert len(vocab_cache) == base_len
 
-    # Repeated ephemeral tokenizers with distinct vocabs must never reuse stale cached vocab or leak entries
     for idx in range(25):
         tok_word = f"tokword{chr(ord('a') + idx)}"
         got = cts_lexical.extract_tokenizer_vocab(SimpleNamespace(sp=_CountingSp([f"▁{tok_word}"])))
@@ -5504,7 +5238,6 @@ def test_granite_close_releases_all_weights_and_vocab_cache_weakref_evicts(tmp_p
     gc.collect()
     assert len(vocab_cache) == base_len
 
-    # Non-weakref slotted tokenizer object must not raise TypeError
     class _SlottedNoWeakrefSp:
         __slots__ = ("_pieces",)
 
@@ -5522,11 +5255,9 @@ def test_granite_close_releases_all_weights_and_vocab_cache_weakref_evicts(tmp_p
 
 
 def test_i1_retired_legacy_hardware_fields_ignored_cleanly(tmp_path: Path) -> None:
-    """I1: retired min_vram_gb/rec_vram_gb/min_ram_gb/min_total_mem_gb aliases are stripped from NPZ & JSON parsers."""
     enc = _DeterministicStubEncoder()
     v_img = enc.encode_one("portrait photo", "document")
 
-    # 1. NPZ without resident_gb must NOT read retired legacy arrays
     legacy_npz = tmp_path / "legacy_only.npz"
     np.savez(
         legacy_npz,
@@ -5545,7 +5276,6 @@ def test_i1_retired_legacy_hardware_fields_ignored_cleanly(tmp_path: Path) -> No
     assert rtr_npz.hw_specs[0].resident_gb == 0.0
     assert rtr_npz.hw_specs[0].vram_bound is False
 
-    # 2. JSON catalog.json reads ONLY resident_gb + vram_bound + provenance (ignores retired legacy keys)
     cat_dir = tmp_path / "cat_i1"
     cat_dir.mkdir()
     np.savez(

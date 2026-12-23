@@ -1,15 +1,3 @@
-"""Bit-reproducible ``catalog.json``, ``vecs.npz``, ``DSA-14`` provenance, & ``C2`` manifest builder (Wave 2 ``S2``).
-
-Builds:
-1. ``catalog.json`` + ``vecs.npz`` using ``S1``'s pure-Python + NumPy ``PackedSteW2Encoder`` (``STEW2PK1``;
-   zero ``sentencepiece``, zero PyTorch), stripping all wall-clock ``generated_utc`` fields, sorting all cards
-   and ``.npz`` keys deterministically, pinning explicit little-endian ``.npy`` dtypes, and normalizing every
-   ZIP header (``SOURCE_DATE_EPOCH`` or fixed ``1980-01-01 00:00:00``, Unix ``0644``) so two runs over identical
-   inputs produce the **exact same SHA-256**.
-2. ``release_manifest.json`` (``DSA-14`` provenance record).
-3. ``search-bundle.json`` matching ``Comfy-Org/cloud#22693`` (Lean ``C2`` flat 7-field ``CatalogSearchBundle``) 1:1.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -89,7 +77,7 @@ DEFAULT_PRIMARY_CDN_BASE = "https://catalog-assets.comfy.org/search"
 DEFAULT_MIRROR_CDN_BASE = "https://catalog-assets-cn.comfy.org/search"
 
 FIXED_ZIP_DATETIME: tuple[int, int, int, int, int, int] = (1980, 1, 1, 0, 0, 0)
-ZIP_MIN_EPOCH = 315532800  # 1980-01-01T00:00:00Z
+ZIP_MIN_EPOCH = 315532800
 UNIX_REGULAR_FILE_ATTR = 0o100644 << 16
 
 MIN_RANKING_UNIQUE_USERS = 50
@@ -139,12 +127,11 @@ REQUIRED_C2_BUNDLE_PATHS: tuple[str, ...] = (
 
 
 class SearchBuildError(RuntimeError):
-    """Raised when index compilation, privacy checks, or C2 manifest validation fails."""
+    pass
 
 
 @dataclass(frozen=True)
 class EncoderArtifactPaths:
-    """Resolved local paths for the 4 immutable encoder bundle files."""
 
     weights_path: Path
     tokenizer_path: Path
@@ -154,7 +141,6 @@ class EncoderArtifactPaths:
 
 @dataclass(frozen=True)
 class RankingRow:
-    """Validated Track B k-anonymous ranking row (``uniqExact(user_id) >= 50``, zero raw queries)."""
 
     target_key: str
     unique_users: int
@@ -166,7 +152,6 @@ class RankingRow:
 
 @dataclass(frozen=True)
 class ValidatedRankingExport:
-    """Validated Track B ranking export metadata and active-CCC-matched rows."""
 
     sync_id: str
     sha256: str
@@ -175,7 +160,6 @@ class ValidatedRankingExport:
 
 @dataclass(frozen=True)
 class SearchBuildResult:
-    """Output artifact paths and digests from a completed ``build_search_data`` run."""
 
     catalog_path: Path
     catalog_sha256: str
@@ -197,14 +181,12 @@ class SearchBuildResult:
 
 
 def detect_encoder_format(weights_path: Path) -> str:
-    """Derive truthful ``encoder_format`` string from actual ``weights.bin`` magic header."""
     if is_granite_weights(weights_path):
         return GRANITE_ENCODER_FORMAT
     return ENCODER_FORMAT
 
 
 def validate_model_version_matches_weights(model_version: str, weights_path: Path) -> None:
-    """Fail fast when an explicit model label conflicts with the actual ``weights.bin`` magic header."""
     mv = model_version.strip().lower()
     is_grn = is_granite_weights(weights_path)
     if "granite" in mv and not is_grn:
@@ -232,7 +214,6 @@ def _validate_granite_legal_notices(terms_path: Path, notice_path: Path) -> None
 
 
 def _inspect_granite_encoder_artifacts(weights_path: Path, tok_path: Path, terms_path: Path, notice_path: Path) -> None:
-    """Validate ``GRN3PK1`` weights header, ``GRNBPE01`` tokenizer magic, and Granite Apache 2.0 legal files."""
     w_size = weights_path.stat().st_size
     if w_size < 16:
         raise SearchBuildError(f"{weights_path}: truncated GRN3PK1 weights binary ({w_size} bytes)")
@@ -298,7 +279,6 @@ def resolve_encoder_artifacts(  # noqa: PLR0913
     model_version: str | None = None,
     validate_headers: bool = True,
 ) -> EncoderArtifactPaths:
-    """Resolve and validate ``weights.bin``, ``tokenizer.model``, ``GEMMA_TERMS_OF_USE.txt``, and ``NOTICE``."""
     eff_weights = weights_path if weights_path is not None else (weights_dir / "weights.bin" if weights_dir else None)
     eff_tok = (
         tokenizer_path if tokenizer_path is not None else (weights_dir / "tokenizer.model" if weights_dir else None)
@@ -312,7 +292,6 @@ def resolve_encoder_artifacts(  # noqa: PLR0913
 
     is_grn = is_granite_weights(eff_weights)
     if is_grn:
-        # G3: Never silently fall back to Gemma legal notices for Granite builds.
         eff_terms = _pick_required_model_asset(terms_path, weights_dir, "GEMMA_TERMS_OF_USE.txt")
         eff_notice = _pick_required_model_asset(notice_path, weights_dir, "NOTICE")
     else:
@@ -337,7 +316,6 @@ def resolve_encoder_artifacts(  # noqa: PLR0913
 
 
 def resolve_zip_datetime(source_date_epoch: int | None = None) -> tuple[int, int, int, int, int, int]:
-    """Resolve normalized ZIP ``date_time`` tuple from ``SOURCE_DATE_EPOCH`` or fixed ``1980-01-01 00:00:00``."""
     epoch_val = source_date_epoch
     if epoch_val is None:
         env_raw = os.environ.get("SOURCE_DATE_EPOCH", "").strip()
@@ -350,7 +328,6 @@ def resolve_zip_datetime(source_date_epoch: int | None = None) -> tuple[int, int
         return FIXED_ZIP_DATETIME
     clamped = max(ZIP_MIN_EPOCH, epoch_val)
     dt = datetime.fromtimestamp(clamped, tz=timezone.utc)
-    # ZIP DOS timestamps store seconds at 2-second resolution (5 bits: 0..29 * 2).
     return (dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second - (dt.second % 2))
 
 
@@ -381,7 +358,6 @@ def write_reproducible_npz(
     *,
     source_date_epoch: int | None = None,
 ) -> tuple[str, int]:
-    """Write a 100% bit-reproducible ``.npz`` archive (``allow_pickle=False``, sorted keys, normalized ZIP headers)."""
     if "generated_utc" in arrays:
         raise SearchBuildError("generated_utc is forbidden inside vecs.npz (P2-01)")
 
@@ -410,7 +386,6 @@ def write_reproducible_npz(
 
 
 def write_reproducible_catalog_json(out_path: Path, payload: Mapping[str, object]) -> tuple[str, int]:
-    """Write compact UTF-8 ``catalog.json`` with sorted keys for bit-reproducibility."""
     if "generated_utc" in payload:
         raise SearchBuildError("generated_utc is forbidden inside catalog.json (P2-01)")
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -450,7 +425,6 @@ def _atomic_copy_file(src: Path, dst: Path) -> None:
 
 
 def compute_recency(date_str: str) -> float:
-    """Smooth recency prior over ``YYYY-MM`` template release dates (``2025-01`` -> ``2026-12``)."""
     s = date_str.strip()
     if len(s) >= 7 and s[4] == "-":
         try:
@@ -549,7 +523,6 @@ def validate_and_load_ranking_export(
     ranking_path: Path | None,
     snapshot: CatalogSnapshot,
 ) -> ValidatedRankingExport | None:
-    """Validate Track B ranking export (0 raw queries, ``uniqExact >= 50``, active-CCC allowlist)."""
     if ranking_path is None:
         return None
     if not ranking_path.is_file():
@@ -594,7 +567,6 @@ VecQuantMode = Literal["int8", "fp16"]
 
 
 def quantize_matrix_int8(mat: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Symmetric per-row int8 + fp16 scale quantization (zero rows -> exact 0 and scale 0.0)."""
     f32 = np.asarray(mat, dtype=np.float32)
     if f32.ndim != 2 or f32.shape[0] == 0:
         rows = f32.shape[0] if f32.ndim >= 1 else 0
@@ -664,7 +636,6 @@ def _parse_optional_editorial_boost(raw_json: str) -> object:
 
 
 def load_prompt_targets_map(path: Path | None) -> dict[str, dict[str, object]]:
-    """Load an opt-in ``prompt_targets`` JSON map (``{"schema_version": 1, "targets": {id: {...}}}``)."""
     if path is None:
         return {}
     if not path.is_file():
@@ -686,17 +657,13 @@ def load_prompt_targets_map(path: Path | None) -> dict[str, dict[str, object]]:
     return out
 
 
-# Empirical single-number hardware anchors matching C1/CCC identically.
-# Format: template_name -> (resident_gb, vram_bound)
 EMPIRICAL_RESIDENT_ANCHORS: Mapping[str, tuple[float, bool]] = {
-    # vram_bound = True: autoregressive LLMs / VLM text-gen & heavy AR prompt-enhancers
     "llm_qwen3vl_text_gen": (12.0, True),
     "llm_qwen3_5_text_gen": (8.0, True),
     "llm_gemma4_text_gen": (10.0, True),
     "llm_qwen3_text_gen": (10.0, True),
     "image_ideogram_4_6_text_to_image": (12.0, True),
     "image_ideogram_4_6_image_edit": (12.0, True),
-    # vram_bound = False: DynamicVRAM-offloadable diffusion / audio / 3D / upscale
     "video_minimax_h3_t2v": (44.0, False),
     "video_minimax_h3_i2v": (44.0, False),
     "video_minimax_h3_r2v": (44.0, False),
@@ -733,7 +700,6 @@ def compute_resident_hardware_spec(
     provenance: str = "unknown",
     size_bytes: int | None = None,
 ) -> tuple[float, bool, str]:
-    """Return ``(resident_gb, vram_bound, provenance)`` honoring anchor > authored measured > size estimate."""
     if name in EMPIRICAL_RESIDENT_ANCHORS:
         res_gb, vram_bound = EMPIRICAL_RESIDENT_ANCHORS[name]
         return res_gb, vram_bound, "measured"
@@ -768,7 +734,6 @@ def validate_catalog_input_contracts(
     cards: Sequence[CatalogCard] = (),
     graphs_by_id: Mapping[str, Mapping[str, object]] | None = None,
 ) -> None:
-    """Enforce graph-input & STT contracts: active ``Load*`` graphs & STT cards never claim ``inputs_str='none'``."""
     card_by_name = {c.raw_name: c for c in cards}
     for row in rows:
         name = str(row.get("name") or "").strip()
@@ -800,7 +765,6 @@ def validate_catalog_input_contracts(
 
 
 def _resolve_row_hardware(card: CatalogCard) -> tuple[float, bool, str]:
-    """Resolve simplified hardware: empirical anchor > authored measured > existing > size estimate."""
     if not card.open_source:
         return 0.0, False, "unknown"
     if card.raw_name in EMPIRICAL_RESIDENT_ANCHORS:
@@ -853,7 +817,6 @@ def _parse_popularity_entries(raw_items: object, path: Path) -> dict[str, float]
 
 
 def load_popularity_scores_map(path: Path | None) -> dict[str, float]:
-    """Load optional Track B popularity scores JSON (``templates[].{name, score_cohort_v2}`` or ``{id: score}``)."""
     if path is None:
         return {}
     if not path.is_file():
@@ -1210,7 +1173,6 @@ def validate_c2_search_bundle_manifest(
     *,
     allow_local_http: bool = False,
 ) -> None:
-    """Enforce 1:1 ``Comfy-Org/cloud#22693`` (``ccc_search_bundle.go``) schema and URL validation rules."""
     expected_top = {"snapshot_id", "model_version", "files"}
     if set(manifest.keys()) != expected_top:
         raise SearchBuildError(f"search-bundle top-level keys {sorted(manifest.keys())} != {sorted(expected_top)}")
@@ -1253,7 +1215,6 @@ def validate_c2_search_bundle_manifest(
 
 
 def resolve_builder_git_sha(explicit_sha: str | None = None) -> str:
-    """Resolve 40-hex ``builder_git_sha`` from explicit flag, ``GITHUB_SHA``, or ``git rev-parse HEAD``."""
     for cand in (explicit_sha, os.environ.get("GITHUB_SHA")):
         if cand:
             cleaned = cand.strip().lower()
@@ -1448,7 +1409,6 @@ def build_search_data(  # noqa: PLR0913
     popularity_scores_path: Path | None = None,
     quantize_vecs: VecQuantMode = "int8",
 ) -> SearchBuildResult:
-    """Build bit-reproducible ``catalog.json``, ``vecs.npz``, ``release_manifest.json``, and ``search-bundle.json``."""
     if (ccc_url is None) == (fixture_path is None):
         raise SearchBuildError("specify exactly one of ccc_url (--ccc-url) or fixture_path (--fixture)")
 

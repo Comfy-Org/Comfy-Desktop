@@ -1,21 +1,3 @@
-"""Privacy, allowlist, provenance, bit-reproducibility, & routing quality CI gate (Wave 2 ``S2``).
-
-Exits non-zero if any hard release invariant fails:
-1. **Privacy:** Zero raw query strings or user-ID columns in ``catalog.json``, ``vecs.npz``, manifests, or Track B
-   ranking inputs; strict ``uniqExact(user_id) >= 50`` cell floor on all Track B ranking rows; zero
-   ``generated_utc`` wall-clock timestamps inside ``vecs.npz``.
-2. **Allowlist & Visibility:** Every row in ``catalog.json`` / ``vecs.npz`` resolves to an active CCC item;
-   ``0`` ``search_visibility == "hidden"`` leaks (CCC or ``taxonomy.toml`` ``[catalog].hide``) and
-   ``0`` web-only ``hub`` leaks.
-3. **Provenance & Lean ``C2`` Contract:** Complete ``DSA-14`` ``release_manifest.json`` and 1:1
-   ``Comfy-Org/cloud#22693`` ``search-bundle.json`` flat ``files[]`` parity.
-4. **Bit-Reproducibility:** Normalized ZIP entry headers + optional ``--verify-reproducible`` dual-build
-   exact SHA-256 assertion.
-5. **Quality & Routing Regressions:** Loads ``catalog.json`` + ``vecs.npz`` with ``S1``'s ``TemplateSearchRouter``
-   and verifies EN paraphrase, CJK (``"去掉背景"``), exact model (``"wan 2.2 14b"``), non-media refusal
-   (``"write a sql database migration"``), and zero-hijack dictionary-word context guards.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -203,12 +185,11 @@ S2_FORENSIC_CI_SUITE_PATH: Path = Path(__file__).resolve().with_name("s2_forensi
 
 
 class GateCheckFailure(RuntimeError):
-    """Raised when a privacy, visibility, provenance, reproducibility, or quality gate fails."""
+    pass
 
 
 @dataclass(frozen=True)
 class QualityCase:
-    """Declarative routing regression assertion evaluated against ``TemplateSearchRouter``."""
 
     name: str
     query: str
@@ -279,7 +260,6 @@ DEFAULT_QUALITY_CASES: tuple[QualityCase, ...] = (
 
 @dataclass(frozen=True)
 class SearchCIGateReport:
-    """Structured pass receipt returned by ``run_search_ci_gate``."""
 
     ok: bool
     card_count: int
@@ -699,11 +679,6 @@ def _parse_quality_case(c: Mapping[str, object], idx: int, suite_label: str) -> 
 
 
 def _load_custom_quality_cases(eval_suite_path: Path) -> tuple[tuple[QualityCase, ...], float]:
-    """Parse an ``--eval-suite`` JSON (``{"schema"?, "min_pass_rate"?, "cases": [...]}``) into ``QualityCase``s.
-
-    Accepts both the original unversioned suite layout and ``fta-s2-eval-suite/v1``
-    (``eval/s2_top50_demand_ci_suite.json``); case keys mirror ``QualityCase`` field names.
-    """
     doc = _load_json_object(eval_suite_path, "eval_suite", scan_privacy=False)
     schema = doc.get("schema")
     if schema is not None and schema not in SUPPORTED_EVAL_SUITE_SCHEMAS:
@@ -900,7 +875,6 @@ def verify_core_basics_gate(
     cases: Sequence[tuple[str, str | None]] = CORE_BASICS_CASES,
     min_results: int = 3,
 ) -> dict[str, Mapping[str, object]]:
-    """Hard build-blocking 45-query Core Basics gate (#846)."""
     receipts: dict[str, Mapping[str, object]] = {}
     failures: list[str] = []
     for query, exp_mod in cases:
@@ -1352,7 +1326,6 @@ def verify_taxonomy_consistency(
     *,
     check_stale_ids: bool = True,
 ) -> None:
-    """Enforce Astra 6.3 taxonomy consistency: 0 overlap, 0 cohort mismatch, 0 stale IDs, 0 alias/absent overlap."""
     cat_doc = _load_json_object(catalog_path, "catalog.json")
     rows = cast(list[Mapping[str, object]], cat_doc.get("rows") or [])
     tax_doc = cast(Mapping[str, object], tomllib.loads(taxonomy_path.read_text(encoding="utf-8")))
@@ -1412,7 +1385,6 @@ def _check_simplified_hw_row(
 
 
 def verify_simplified_hardware_catalog_gate(catalog_path: Path) -> dict[str, object]:
-    """Enforce simplified ``{resident_gb, vram_bound, hardware_provenance}`` invariants across catalog.json."""
     cat_doc = _load_json_object(catalog_path, "catalog.json")
     rows = cast(list[Mapping[str, object]], cat_doc.get("rows") or [])
     legacy_leaks: list[str] = []
@@ -1454,7 +1426,6 @@ def verify_exact_title_self_retrieval(
     *,
     min_primary_rate: float = 0.98,
 ) -> dict[str, object]:
-    """Enforce Astra 6.3 P1.2: exact-title self-retrieval >= 98% primary top-24 and 100% of Apps."""
     cat_doc = _load_json_object(catalog_path, "catalog.json")
     rows = cast(list[Mapping[str, object]], cat_doc.get("rows") or [])
     total = 0
@@ -1513,7 +1484,6 @@ def _hit_tier_for_gate(hit: SearchHit) -> int:
 
 
 def verify_monotonic_tier_invariant(router: TemplateSearchRouter) -> dict[str, object]:
-    """Enforce Astra 6.3 P1.1: final output tiers T0 <= T1 <= T2 are monotonic across 4G/8G/24G/CPU."""
     profiles: tuple[tuple[str, HardwareProfile], ...] = (
         ("4g_cuda", HardwareProfile(vram_gb=4.0, ram_gb=16.0, backend="cuda", comfyui_version="0.49.0")),
         ("8g_cuda", HardwareProfile(vram_gb=8.0, ram_gb=16.0, backend="cuda", comfyui_version="0.49.0")),
@@ -1542,7 +1512,6 @@ def verify_monotonic_tier_invariant(router: TemplateSearchRouter) -> dict[str, o
 
 
 def verify_explicit_identity_swap_invariant(router: TemplateSearchRouter) -> dict[str, object]:
-    """Enforce Astra 6.3 P0.3/P1.4b: explicit version/subtype never cross-swaps & post-swap scores stay monotonic."""
     hw_8g = HardwareProfile(vram_gb=8.0, ram_gb=16.0, backend="cuda", comfyui_version="0.49.0")
     checks: tuple[tuple[str, str, str], ...] = (
         ("wan 2.2", "2.1", "wan 2.2 must never auto-swap to 2.1"),
@@ -1576,7 +1545,6 @@ def _check_prefer_contains(
 
 
 def _check_p1_03_specialists(router: TemplateSearchRouter) -> list[str]:
-    """Enforce #931 P1-03: make a video -> T2V, speech to text -> STT #1-#2, virtual try on -> VTO #1-#2."""
     errs: list[str] = []
     mv = router.search(SearchRequest(query="make a video", top_k=5))
     if mv.action != "prefer" or mv.matched_region != "video_t2v" or not mv.results or mv.results[0].inputs != "none":
@@ -1603,7 +1571,6 @@ def _check_p1_03_specialists(router: TemplateSearchRouter) -> list[str]:
 
 
 def _check_prod_v3_feedback_guards(router: TemplateSearchRouter) -> list[str]:
-    """Enforce STE-W3 prod_v3 clustering feedback guards (greetings != NSFW, NSFW intact, video vs agent)."""
     failures: list[str] = []
     for greet in ("merhaba", "hola", "hello", "yes", "Haz esto"):
         r_g = router.search(SearchRequest(query=greet, top_k=5))
@@ -1650,7 +1617,6 @@ def _check_prod_v3_feedback_guards(router: TemplateSearchRouter) -> list[str]:
 
 @dataclass(frozen=True)
 class SubjectSwapGroup:
-    """Subject-swap invariance probe group (same task template across 5 swapped subjects)."""
 
     name: str
     template: str
@@ -1782,7 +1748,6 @@ def verify_subject_swap_invariance(
     min_exact_rate: float = 0.85,
     max_audio_leaks: int = 0,
 ) -> dict[str, object]:
-    """Enforce leak-free subject-swap invariance across swapped subjects with 0 audio leaks on AV asks."""
     total = 0
     exact_ok = 0
     audio_leaks = 0
@@ -1822,7 +1787,6 @@ def verify_taxonomy_anti_self_conflicts(
     *,
     max_cos: float = 0.75,
 ) -> dict[str, object]:
-    """Fail CI if any region's ``describe`` vs ``anti`` pair has cosine similarity >= ``max_cos``."""
     tax_doc = cast(Mapping[str, object], tomllib.loads(taxonomy_path.read_text(encoding="utf-8")))
     raw_regions = tax_doc.get("region")
     if not isinstance(raw_regions, list):
@@ -1872,7 +1836,6 @@ def verify_taxonomy_anti_self_conflicts(
 
 
 def verify_counterfactual_intent_suite(router: TemplateSearchRouter) -> dict[str, object]:
-    """Enforce Astra 6.3 counterfactual & adversarial intent suite (+ #931 P1-03 + STE-W3 prod_v3 guards)."""
     failures: list[str] = []
 
     stt = router.search(SearchRequest(query="speech to text", top_k=5))
@@ -2102,7 +2065,6 @@ def verify_forensic_regression_suite(
     *,
     suite_path: Path = S2_FORENSIC_CI_SUITE_PATH,
 ) -> dict[str, object]:
-    """Master forensic regression gate covering OOD, zero-hijack, aliases, negation, typos, & HW/surfaces."""
     doc = _load_json_object(suite_path, "forensic_suite", scan_privacy=False)
     cases_raw = doc.get("cases")
     if not isinstance(cases_raw, list) or not cases_raw:
@@ -2145,7 +2107,6 @@ def verify_forensic_regression_suite(
 
 
 def verify_static_bundle_invariants(catalog_path: Path, taxonomy_path: Path) -> None:
-    """Enforce static bundle invariants (#815) + Astra 6.3 taxonomy consistency."""
     cat_doc = _load_json_object(catalog_path, "catalog.json")
     rows = cast(list[Mapping[str, object]], cat_doc.get("rows") or [])
     tax_doc = cast(Mapping[str, object], tomllib.loads(taxonomy_path.read_text(encoding="utf-8")))
@@ -2189,7 +2150,6 @@ def run_search_ci_gate(  # noqa: PLR0913
     popularity_scores_path: Path | None = None,
     require_region_hull: bool = False,
 ) -> SearchCIGateReport:
-    """Run all Wave 2 ``S2`` privacy, allowlist, manifest, reproducibility, & routing quality assertions."""
     if (ccc_url is None) == (fixture_path is None):
         raise GateCheckFailure("specify exactly one of ccc_url (--ccc-url) or fixture_path (--fixture)")
 

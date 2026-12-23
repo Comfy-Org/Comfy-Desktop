@@ -1,5 +1,3 @@
-"""Pure-Python + NumPy template & App search router."""
-
 from __future__ import annotations
 
 import hashlib
@@ -72,7 +70,6 @@ BoolArray: TypeAlias = NDArray[np.bool_]
 
 
 class QueryEncoder(Protocol):
-    """Minimal pure-NumPy query/document encoder protocol satisfied by ``PackedSteW2Encoder``."""
 
     def encode_one(self, text: str, role: Literal["query", "document"] = "query") -> Float32Array: ...
 
@@ -277,7 +274,6 @@ def _atomic_savez_no_pickle(path: Path, arrays: Mapping[str, np.ndarray]) -> Non
 
 @dataclass(frozen=True)
 class SearchRequest:
-    """Typed search query + client auth, surface, filter, and hardware context."""
 
     query: str
     top_k: int = 12
@@ -510,7 +506,6 @@ def _family_stems(models: Sequence[str], raw_id: str) -> set[str]:
 
 
 def required_input_kinds(inputs_str: str) -> frozenset[str]:
-    """Parse ``inputs_str`` (``"none"``, ``"image"``, ``"2 images, audio"``) into required file kinds."""
     s = inputs_str.strip().lower()
     if not s or s == "none":
         return frozenset()
@@ -631,7 +626,6 @@ def _preprocess_adversarial_query(req: SearchRequest) -> tuple[SearchRequest, st
 
 @dataclass(frozen=True)
 class SearchHit:
-    """Dual-ID search result item with provenance, auth, Cloud, and pin metadata."""
 
     id: str
     resource_uid: str | None
@@ -708,7 +702,6 @@ class SearchHit:
 
 @dataclass
 class SearchResponse:
-    """Structured router decision and ranked dual-ID hits."""
 
     query: str
     action: RouteAction
@@ -830,7 +823,6 @@ def load_region_hull_arrays(  # noqa: PLR0913
     min_prob: float = 0.12,
     weight_dtype: str = "<f4",
 ) -> dict[str, np.ndarray]:
-    """Load an Arm B hull ``.npz`` and normalize it into canonical ``vecs.npz`` keys (``allow_pickle=False``)."""
     raw = _safe_npz_dict(hull_npz)
     ids_arr = raw.get("region_hull_ids")
     if ids_arr is None:
@@ -1096,7 +1088,6 @@ def _row_backends(row: Mapping[str, object], hw_map: Mapping[str, object] | None
 
 
 def collapse_repeated_text(text: str, *, max_ngram: int = 24, keep_repeats: int = 2) -> str:
-    """Collapse excessive consecutive word/phrase repetition before embedding (P2-06)."""
     words = text.split()
     if len(words) < 12:
         return text
@@ -1746,7 +1737,6 @@ def _load_catalog_bank_state(
 
 
 class TemplateSearchRouter:
-    """Pure-NumPy runtime router over ``catalog.json`` + ``vecs.npz`` (or legacy ``search_bank.npz``)."""
 
     def __init__(  # noqa: PLR0913
         self,
@@ -1867,7 +1857,6 @@ class TemplateSearchRouter:
 
     @property
     def has_region_hull(self) -> bool:
-        """True when an optional ``z_task`` bounded discriminative hull head is active."""
         return self._region_hull is not None
 
     @staticmethod
@@ -2106,7 +2095,6 @@ class TemplateSearchRouter:
         )
 
     def search(self, req: SearchRequest) -> SearchResponse:
-        """Execute semantic + lexical + ``5A`` policy routing for ``req``."""
         t0 = time.perf_counter()
         if req.browse_default:
             return self._browse_default_slate(req, t0)
@@ -4420,7 +4408,6 @@ class TemplateSearchRouter:
         offline_rows = self._find_offline_rows(req, pool_rows, badges_map=badges_map, hw_badges=hw_badges)
         buckets, row_pillar = self._pillar_candidate_buckets(pool_set)
 
-        # Front slots: up to 3 T0 Ready-to-run templates, max 1 per pillar
         front_ready: list[int] = []
         used_pillars: set[str] = set()
         if t0_rows and offline_rows:

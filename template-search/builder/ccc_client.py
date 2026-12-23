@@ -1,17 +1,3 @@
-"""CCC Live HTTP fetcher, offline fixture/overlay loader, and ``STEW2PK1`` card mapper (Wave 2 ``S2``).
-
-Fetches public Comfy Content Catalog (CCC) Live surfaces:
-- ``GET /api/v1/catalog/public-authority``
-- ``GET /api/v1/catalog/templates?surface={local_templates,cloud_templates}&view=full&locale={en,zh}``
-- ``GET /api/v1/catalog/items?type=workflow`` (optional authored-field & surface enrichment)
-- ``GET /api/v1/catalog/items?type=app&surface=desktop_starters`` and/or ``GET /apps/apps.json``
-
-or loads a deterministic offline JSON fixture (+ optional early-A/B metadata overlay), applies
-``taxonomy.toml`` ``[catalog]`` visibility/version/alias rules, excludes ``search_visibility == "hidden"``
-and web-only ``hub`` items, and maps every active workflow and Desktop Starter App onto canonical
-``CatalogCard`` records for ``builder.build_search_data``.
-"""
-
 from __future__ import annotations
 
 import hashlib
@@ -47,10 +33,6 @@ HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _BRAND_TOKEN_SPLIT_RE = re.compile(r"[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*")
 _GENERIC_VERSION_TOKEN_RE = re.compile(r"^v?\d+$", re.IGNORECASE)
 
-# --- RC-01 / RC-03: output-modality & required-input inference from template ids -------------------------
-# The CCC template ``mediaType`` describes the card PREVIEW asset (``.webp`` -> ``"image"``), never the
-# workflow output, so it must not feed ``output_type``.  These tables drive ``infer_output_type`` and
-# ``infer_input_files`` when CCC carries no explicit ``outputType`` / ``inputModalities``.
 _OUTPUT_TYPE_SYNONYMS: Mapping[str, str] = {
     "llm": "text",
     "svg": "vector",
@@ -463,12 +445,11 @@ DEFAULT_HTTP_TIMEOUT_S = 30.0
 
 
 class CCCClientError(RuntimeError):
-    """Raised when CCC HTTP fetching, fixture parsing, or card mapping fails validation."""
+    pass
 
 
 @dataclass(frozen=True)
 class HardwareMetadata:
-    """Simplified ``C1`` hardware specification ``{ resident_gb, vram_bound, provenance }``."""
 
     resident_gb: float = 0.0
     vram_bound: bool = False
@@ -494,7 +475,6 @@ HardwareSpec = HardwareMetadata
 
 @dataclass(frozen=True)
 class CatalogCard:
-    """Normalized searchable workflow or Desktop Starter App card ready for ``STEW2PK1`` encoding."""
 
     raw_name: str
     resource_uid: str
@@ -537,7 +517,6 @@ def _empty_str_map() -> dict[str, str]:
 
 @dataclass(frozen=True)
 class TaxonomyConfig:
-    """Parsed ``taxonomy.toml`` ``[catalog]`` rules and ``[[region]]`` ``H4`` anchor texts."""
 
     raw_bytes: bytes
     sha256: str
@@ -554,7 +533,6 @@ class TaxonomyConfig:
 
 @dataclass(frozen=True)
 class CatalogSnapshot:
-    """Deterministic CCC catalog snapshot with active allowlists and excluded hidden/hub audit sets."""
 
     snapshot_id: str
     live_rev: int
@@ -658,7 +636,6 @@ def _parse_str_map_of_strs(raw: object) -> dict[str, str]:
 
 
 def load_taxonomy_config(taxonomy_path: Path) -> TaxonomyConfig:
-    """Read and parse public ``taxonomy.toml`` into deterministic catalog rules and anchors."""
     if not taxonomy_path.is_file():
         raise CCCClientError(f"missing taxonomy.toml: {taxonomy_path}")
     raw_bytes = taxonomy_path.read_bytes()
@@ -722,7 +699,6 @@ def _normalize_output_type_token(cand: object) -> str | None:
 
 
 def _name_tokens(text: str) -> tuple[str, ...]:
-    """Lower-cased alphanumeric tokens of a template id / category / tag (``.app``/``.json`` suffix stripped)."""
     s = _NAME_SUFFIX_RE.sub("", text.strip().lower())
     return tuple(t for t in _NAME_SPLIT_RE.split(s) if t)
 
@@ -733,7 +709,6 @@ def _strip_digits(tok: str) -> str:
 
 
 def _compact_task(tok: str) -> tuple[str, str] | None:
-    """Split a compact ``<src>2<dst>`` task token (``i2v``, ``flf2v``, ``ta2a``, ``text2music``, ``model2uv``)."""
     m = _COMPACT_TASK_RE.match(tok)
     if m is None:
         return None
@@ -755,7 +730,6 @@ def _compact_sources(src: str) -> tuple[str, ...] | None:
 
 
 def _to_phrase(toks: Sequence[str]) -> tuple[str, str] | None:
-    """Last ``<src> to <dst>`` (or ``<src> 2 <dst>``) phrase whose target is a known output word."""
     found: tuple[str, str] | None = None
     for idx in range(1, len(toks) - 1):
         if toks[idx] not in ("to", "2"):
@@ -786,7 +760,6 @@ def _best_by_priority(found: Sequence[str]) -> str | None:
 
 
 def _infer_output_from_tokens(toks: Sequence[str], *, use_prefix: bool, strong_image: bool) -> str | None:
-    """Template-name rules: prefix -> ``X to Y`` phrase -> task tokens -> generic modality words."""
     if not toks:
         return None
     if use_prefix and toks[0] in _OUTPUT_PREFIXES:
@@ -816,13 +789,6 @@ def infer_output_type(
     category_type: object = None,
     tags: Sequence[str] = (),
 ) -> str:
-    """Infer a card's generated ``output_type`` (``image``/``video``/``audio``/``3d``/``text``/``vector``/``mixed``).
-
-    Precedence: explicit CCC output fields (``outputType``/``output_type``/``io.outputs[].mediaType``) ->
-    template-name/prefix rules -> ``task_category`` / ``template_category.type`` / ``tags`` -> ``"image"``.
-    A template's thumbnail/preview ``mediaType`` is deliberately NOT an input here: a ``.webp`` preview says
-    nothing about what the workflow generates (``RC-01``).
-    """
     for cand in explicit:
         norm = _normalize_output_type_token(cand)
         if norm is not None:
@@ -853,7 +819,6 @@ def _phrase_source_files(src: str, prev: str) -> tuple[str, ...] | None:
 
 
 def _infer_inputs_from_tokens(toks: Sequence[str], output_type: str) -> tuple[str, ...] | None:  # noqa: C901, PLR0911, PLR0912
-    """Required file inputs implied by a template id, or ``None`` when the name carries no input signal."""
     if not toks:
         return None
     tokset = {_strip_digits(t) for t in toks} | set(toks)
@@ -910,7 +875,6 @@ _GRAPH_LOAD_NODE_MODALITIES: Mapping[str, str] = {
 
 
 def extract_graph_input_modalities(graph: object) -> tuple[str, ...]:
-    """Return canonical input modalities required by active (non-muted/non-bypassed) ``Load*`` nodes in a graph."""
     if not isinstance(graph, Mapping):
         return ()
     nodes = cast(Mapping[str, object], graph).get("nodes")
@@ -942,7 +906,6 @@ def infer_input_files(
     task_category: str = "",
     title: str = "",
 ) -> tuple[str, ...]:
-    """Infer required file inputs (``("image",)``, ``("image", "audio")``, ``("image", "image")``, ...) by name."""
     by_name = _infer_inputs_from_tokens(_name_tokens(raw_name), output_type)
     if by_name is not None:
         return by_name
@@ -965,7 +928,6 @@ def _canonical_modalities(files: Sequence[str]) -> tuple[str, ...]:
 
 
 def format_inputs_sig(files: Sequence[str]) -> str:
-    """Canonical file-input signature matching ``comfy_template_search.router``."""
     if not files:
         return "none"
     counts: dict[str, int] = {}
@@ -990,7 +952,6 @@ def format_inputs_sig(files: Sequence[str]) -> str:
 
 
 def _io_port_media_types(io_block: object, key: Literal["inputs", "outputs"]) -> tuple[str, ...]:
-    """Lower-cased ``mediaType`` of every ``io.<key>[]`` port (workflow I/O ports, NOT the card preview)."""
     if not isinstance(io_block, Mapping):
         return ()
     ports = cast(Mapping[str, object], io_block).get(key)
@@ -1015,7 +976,6 @@ def _derive_modalities_and_inputs_sig(  # noqa: PLR0913
     title: str = "",
     graph_input_modalities: Sequence[str] = (),
 ) -> tuple[tuple[str, ...], str]:
-    """``(input_modalities, inputs_str)``: explicit CCC ``inputModalities`` -> ``io.inputs`` -> graph -> name."""
     mods = tuple(s.lower() for s in _as_str_tuple(raw_modalities))
     if mods:
         files = [m for m in mods if m in KNOWN_FILE_MODALITIES]
@@ -1087,14 +1047,6 @@ def estimate_hardware_metadata(
     vram_bytes: int | None = None,
     size_bytes: int | None = None,
 ) -> HardwareMetadata:
-    """Backfill deterministic estimated ``resident_gb`` when authored ``hardware`` is absent or ``unknown``.
-
-    Formula:
-    1. Never overwrite ``provenance == "measured"`` (or populated ``resident_gb > 0``).
-    2. Omit for Cloud partner / API-only items (``not open_source``, ``api_*``, or ``drive_*_cloud*``).
-    3. Estimate ``resident_gb`` from ``size`` bytes (or legacy ``vram`` bytes) via the bucketed combined-memory curve,
-       setting ``vram_bound = False`` and ``provenance = "estimated"``.
-    """
     if existing.provenance == "measured":
         return existing
     if existing.resident_gb > 0.0:
@@ -1144,7 +1096,6 @@ EMBED_SCHEMA_VERSION = "embed-v1"
 
 
 def compute_embed_fingerprint(task_text: str, name_text: str) -> str:
-    """Deterministic fingerprint over normalized embedding inputs only (never overridden by upstream content_hash)."""
     norm_task = " ".join(task_text.split())
     norm_name = " ".join(name_text.split())
     payload = f"{EMBED_SCHEMA_VERSION}\0{norm_task}\0{norm_name}"
@@ -1233,7 +1184,6 @@ def _synthesize_app_sample_searches(
     task_cat: str,
     out_type: str,
 ) -> tuple[str, ...]:
-    """Synthesize clean descriptive ``sample_searches`` for Apps that lack explicit ones (#794)."""
     hay = f"{title} {desc} {task_cat}".lower()
     matched = [p for needle, phrases in _APP_SAMPLE_RULES if needle in hay for p in phrases]
     clean_title = re.sub(r"\s*[:|\-–—]\s*", " ", title).strip().lower()
@@ -1305,7 +1255,6 @@ def scrub_model_terms_from_task_text(
     aliases: Sequence[str] = (),
     fallback: str = "",
 ) -> str:
-    """Scrub a template's own model/brand names out of ``task_text`` while preserving task words & subjects."""
     scrub_toks = _extract_scrub_brand_tokens(models, supported_versions, aliases)
     brand_re = (
         re.compile(
@@ -1607,7 +1556,6 @@ def _map_one_workflow_card(  # noqa: PLR0913
     )
     tcat_obj = doc.get("template_category")
     tcat_type = cast(Mapping[str, object], tcat_obj).get("type") if isinstance(tcat_obj, Mapping) else None
-    # RC-01: ``tmpl["mediaType"]`` is the preview-thumbnail format and is intentionally NOT consulted.
     mod_override = taxonomy.modality_overrides.get(raw_name) or taxonomy.modality_overrides.get(tname)
     out_type = infer_output_type(
         raw_name,
@@ -2188,7 +2136,6 @@ def fetch_ccc_snapshot(  # noqa: PLR0913
     snapshot_id: str | None = None,
     timeout_s: float = DEFAULT_HTTP_TIMEOUT_S,
 ) -> CatalogSnapshot:
-    """Fetch live CCC workflows and Desktop Starter Apps and map onto sorted ``CatalogCard``s."""
     base = ccc_base_url.strip().rstrip("/")
     if not base:
         raise CCCClientError("ccc_base_url must be non-empty")
@@ -2297,7 +2244,6 @@ def load_fixture_snapshot(
     overlay_path: Path | None = None,
     snapshot_id: str | None = None,
 ) -> CatalogSnapshot:
-    """Load an offline CCC catalog fixture JSON and map onto sorted ``CatalogCard``s."""
     if not fixture_path.is_file():
         raise CCCClientError(f"missing CCC fixture file: {fixture_path}")
     try:

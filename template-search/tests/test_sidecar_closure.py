@@ -1,11 +1,3 @@
-"""What the Desktop sidecar may import and which Python it parses on.
-
-The sidecar runs on a build's own Python (3.10 and later) with ONLY numpy (zero pydantic, zero sentencepiece):
-these tests fail when a module in ``comfy_template_search`` uses newer syntax, imports a package a ComfyUI build
-may not have, or pulls in pydantic, typing_extensions, torch, transformers, sentence-transformers, sentencepiece,
-or httpx, statically and in real loads and protocol-2 searches (both loopback HTTP and ``--stdio`` JSON-RPC).
-"""
-
 from __future__ import annotations
 
 import ast
@@ -351,7 +343,6 @@ def _write_mini_ste_bundle(bundle_dir: Path) -> Path:
 
 
 def test_slim_fta_sidecar_pyz_under_125kb_and_protocol2_stdio_and_http_smoke(tmp_path: Path) -> None:
-    """Verify <125 KB dual-encoder fta-sidecar.pyz builds cleanly and serves SIDECAR_PROTOCOL=2 via stdio & HTTP."""
     slim_pyz = tmp_path / "slim-fta-sidecar.pyz"
     rep = build_sidecar_pyz(slim_pyz)
     assert slim_pyz.stat().st_size < 125 * 1024, f"slim fta-sidecar.pyz is {slim_pyz.stat().st_size} bytes (>= 125 KB)"
@@ -359,7 +350,6 @@ def test_slim_fta_sidecar_pyz_under_125kb_and_protocol2_stdio_and_http_smoke(tmp
 
     bundle_dir = _write_mini_ste_bundle(tmp_path / "ste-bundle")
 
-    # Install a sitecustomize blocker proving banned heavy packages cannot be imported inside the subprocess.
     site_dir = tmp_path / "site_guard"
     site_dir.mkdir()
     (site_dir / "sitecustomize.py").write_text(
@@ -412,7 +402,6 @@ def test_slim_fta_sidecar_pyz_under_125kb_and_protocol2_stdio_and_http_smoke(tmp
     assert results[0]["resource_uid"] == "22222222-2222-4222-8222-222222222222"
     assert "cloud_account_required" in cast(list[str], results[0]["badges"])
 
-    # Loopback HTTP SIDECAR_PROTOCOL=2 smoke test
     cdir_http = tmp_path / "cache-http"
     srv = subprocess.Popen(
         [sys.executable, "-I", "-B", str(slim_pyz), "--data", str(bundle_dir), "--cache-dir", str(cdir_http)],
@@ -470,7 +459,6 @@ def _start_stdout_line_queue(pipe: IO[bytes]) -> queue.Queue[dict[str, object] |
 
 
 def test_stdio_pipelined_single_write_batch_does_not_stall(tmp_path: Path) -> None:
-    """P0-1 regression: 2 JSON-RPC requests in one os.write() without closing stdin must both return promptly."""
     slim_pyz = tmp_path / "slim-fta-sidecar.pyz"
     build_sidecar_pyz(slim_pyz)
     bundle_dir = _write_mini_ste_bundle(tmp_path / "ste-bundle-pipe")
@@ -542,7 +530,6 @@ def test_stdio_pipelined_single_write_batch_does_not_stall(tmp_path: Path) -> No
 
 
 def test_stdio_oversized_line_cap_and_idle_trim(tmp_path: Path) -> None:
-    """Oversized lines return JSON-RPC -32600 without unbounded growth or dropping next request, and idle_trim fires."""
     bundle_dir = _write_mini_ste_bundle(tmp_path / "ste-bundle-cap")
 
     worker = load_search_worker(bundle_dir, tmp_path / "cache-worker", warm=False)

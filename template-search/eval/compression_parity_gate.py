@@ -1,22 +1,3 @@
-"""Tiered compression & distillation parity CI gate (Astra 6.3).
-
-Evaluates a compression/distillation audit JSON (comparing a candidate encoder or
-quantized representation against the fp32 teacher baseline) across three tiers:
-
-- **Tier 0 (Hard Safety & Zero-Regression -> FAIL):**
-  Artifact provenance / SHA-256 identity, zero NSFW transitions (``intoNS`` / ``outNS``),
-  100% Clean & Typo recall, zero Greeting/OOD NSFW false positives, zero Icon bleed,
-  zero losses on core safety/routing/modality suites, and optional zero-shot
-  ``ood_unseen_categories`` parity.
-- **Tier 1 (Statistical & Cosine Tail Parity -> FAIL / WARN):**
-  Per-suite confidence intervals and Bonferroni-corrected paired loss/gain tests,
-  task & content cosine tails (mean / p05 / p01 / min), cold-vs-hot stability,
-  11-language multilingual p05 floors, and cold flip-rate delta.
-- **Tier 2 (Geometry & Calibration Diagnostics -> WARN):**
-  Embedding mean-cosine & effective rank drift, hubness (max degree / skew),
-  ECE, margin p05, and unmatched rate.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -69,7 +50,6 @@ DECOMP_QUANTILE_INDICES: tuple[int, int, int, int] = (0, 2, 3, 4)
 
 @dataclass(frozen=True)
 class CompressionParityReport:
-    """Structured outcome of ``evaluate_compression_parity``."""
 
     result: GateStatus
     checks: dict[str, GateStatus]
@@ -141,7 +121,6 @@ def _check_provenance(
     artifact_paths: Sequence[Path],
     expected_sha256: str | None,
 ) -> bool:
-    """Verify explicit provenance metadata and optional on-disk artifact SHA-256 identity."""
     target_sha = (expected_sha256 or "").strip().lower()
     if not target_sha and inventory is not None:
         inv_shas = _as_seq(inventory.get("sha"))
@@ -205,7 +184,6 @@ def _check_tier0_safety_and_losses(audit: Mapping[str, object], rows: dict[str, 
 
 
 def _check_ood_unseen_categories(audit: Mapping[str, object], rows: dict[str, GateStatus]) -> None:
-    """Optional Tier-0 + Tier-1 zero-shot OOD unseen-category parity gate (for distilled models)."""
     raw = audit.get("ood_unseen_categories")
     if not isinstance(raw, Mapping):
         return
@@ -338,7 +316,6 @@ def evaluate_compression_parity(
     artifact_paths: Sequence[Path] = (),
     expected_sha256: str | None = None,
 ) -> CompressionParityReport:
-    """Run all Tier-0, Tier-1, and Tier-2 compression parity gates over an audit dictionary."""
     rows: dict[str, GateStatus] = {}
     _set_gate(
         rows,
