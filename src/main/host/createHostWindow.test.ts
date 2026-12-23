@@ -82,6 +82,7 @@ import {
   sharesStoppedByQuitting,
   trackUnfinishedShares
 } from '../devplatform/unfinishedShares'
+import type { NamedShare } from '../devplatform/unfinishedShares'
 import { comfyWindows, nextWindowKey, type ComfyWindowEntry } from './registry'
 import {
   buildFirebaseAuthForwardedError,
@@ -474,10 +475,10 @@ describe('confirmHostWindowClose', () => {
         quitsDesktop: boolean,
         stopsLocalComfy: boolean,
         _theme: { bg: string; text: string },
-        shares: string[]
+        shares: readonly NamedShare[]
       ): Promise<CloseWindowChoice> => {
         asked.push({ quitsDesktop, stopsLocalComfy })
-        stoppedShares.push(shares)
+        stoppedShares.push(shares.map(({ name }) => name))
         return answer
       }
     }
@@ -537,8 +538,13 @@ describe('confirmHostWindowClose', () => {
       const panel = {} as Electron.WebContents
       entry.panelView = { webContents: panel } as Electron.WebContentsView
       trackUnfinishedShares(() => [
-        { id: 'checking', name: 'Checking models', stopsWithPanel: panel },
-        { id: 'building', name: 'Building', stopsWithPanel: null }
+        {
+          id: 'checking',
+          name: 'Checking models',
+          continuesNextStart: false,
+          stopsWithPanel: panel
+        },
+        { id: 'building', name: 'Building', continuesNextStart: false, stopsWithPanel: null }
       ])
       onTestFinished(() => trackUnfinishedShares(() => []))
     }
@@ -616,7 +622,12 @@ describe('confirmHostWindowClose', () => {
       const ask = effects.fx.confirmCloseInstanceWindow
       effects.fx.confirmCloseInstanceWindow = async (...question) => {
         trackUnfinishedShares(() => [
-          { id: 'checking', name: 'Checking models', stopsWithPanel: null }
+          {
+            id: 'checking',
+            name: 'Checking models',
+            continuesNextStart: false,
+            stopsWithPanel: null
+          }
         ])
         return ask(...question)
       }

@@ -41,7 +41,12 @@ vi.mock('./registry', () => ({
 }))
 
 const IDLE = { running: 0, onlyTitle: null, downloading: false }
-const share = (name: string) => ({ id: name, name, stopsWithPanel: null })
+const share = (name: string) => ({
+  id: name,
+  name,
+  continuesNextStart: false,
+  stopsWithPanel: null
+})
 
 async function setup(...names: string[]) {
   vi.resetModules()

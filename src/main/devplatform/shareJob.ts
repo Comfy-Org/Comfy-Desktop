@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type {
+  LocalPublication,
+  LocalShareFailure,
   LocalShareJob,
   LocalShareLimit,
   LocalShareRequest,
@@ -15,6 +17,8 @@ import {
   deployVersion,
   publicationApi,
   publishVersion,
+  versionTargets,
+  waitForDeployment,
   waitForLinux,
   waitForVersion,
   waitForWindows,
@@ -23,6 +27,7 @@ import {
 import { neverSent, shareConnection } from './shareConnection'
 import { shareFailure, ShareStageError } from './shareFailure'
 import { liveMatches } from './shareLinks'
+import type { BuildOs } from './shareProgress'
 import { deploymentsFull, refusedLimit } from './shareRoom'
 import { shareChecks } from './shareChecks'
 import { prepareLocalShare } from './shareSelection'
@@ -31,6 +36,14 @@ import { shareTimeLeft } from './shareTimeLeft'
 import { shareUploadReview } from './shareUploadReview'
 
 export type ShareScan = Awaited<ReturnType<typeof inspectShare>>
+type CurrentToken = (stop: AbortSignal) => Promise<string>
+
+export interface ShareProgress {
+  job: LocalShareJob
+  publication?: LocalPublication
+  existingTargets?: BuildOs[]
+  cloudResult?: { imageReady: boolean; failure?: LocalShareFailure }
+}
 
 function step(id: 'build' | 'upload' | 'deploy', done: number, total: number): LocalShareStep {
   return {
@@ -64,54 +77,21 @@ function progressAfter(
   return status === 'failed' ? progress : 0
 }
 
-export function localShareJob(
-  request: LocalShareRequest,
-  scan: ShareScan,
-  workspaceId: string,
-  current: () => Promise<void>,
+function shareTask(
+  { job, publication, existingTargets, cloudResult }: ShareProgress,
   changed: (state: LocalShareJob) => void,
   sessionCurrent: () => boolean,
-  versionGone: () => void,
+  versionGone: (jobId: string) => void,
   abandoned: (buildId: string, versionRefused: boolean) => void
 ) {
-  const { installationId, removedModels, removedNodes, publication } = request
-  const { contents, read, checkFile } = scan
-  const nodes = contents.nodes.filter((n) => !removedNodes.includes(n.name))
-  const models = contents.models.filter((m) => !removedModels.includes(m.name))
-  const checks = shareChecks(nodes.length, models.length)
   const stop = new AbortController()
-  const skip = new AbortController()
   const { signal } = stop
-  const live = liveMatches(signal)
   const timeLeft = shareTimeLeft(publication?.startCloudWhenLinuxReady)
-  let imageReady = false
-  let cloudFailure: LocalShareJob['failure']
+  let imageReady = cloudResult?.imageReady ?? false
+  let cloudFailure = cloudResult?.failure
   let retryWindows: (() => Promise<void>) | undefined
-  let savedModels: DraftModel[] = []
   let madeRoom: (() => void) | undefined
-  let state: LocalShareJob = {
-    id: randomUUID(),
-    installationId,
-    name: request.name.trim(),
-    createdAt: new Date().toISOString(),
-    sizeBytes: [...nodes, ...models].reduce(
-      (size, item) => size + item.sizeBytes,
-      contents.baseSizeBytes
-    ),
-    phase: 'find',
-    steps: checks.steps(),
-    missingModels: [],
-    searchingOnline: false,
-    uploadsMissingModels: false,
-    buildId: null,
-    ...(publication && {
-      publication: {
-        kind: publication.kind,
-        windows: publication.windows,
-        gpuClass: publication.cloud?.gpuClass
-      }
-    })
-  }
+  let state = job
   function update(patch: Partial<LocalShareJob>) {
     signal.throwIfAborted()
     state = { ...state, ...patch }
@@ -152,44 +132,52 @@ export function localShareJob(
         update({ waitingForConnection: offline || undefined })
     })
   }
-  const review = shareUploadReview(signal, (missingModels) => {
-    update({ phase: 'ask', steps: checks.steps(true), missingModels, searchingOnline: false })
-  })
-  async function guard() {
-    signal.throwIfAborted()
-    await current()
-    signal.throwIfAborted()
+  function connectWith(currentToken: CurrentToken) {
+    const { pause, untilAnswered } = connection()
+    const api = publicationApi(
+      async (stop) => {
+        const token = await currentToken(stop)
+        assertSession()
+        return token
+      },
+      signal,
+      untilAnswered
+    )
+    return { api, pause }
   }
-  async function publish(buildId: string, currentToken: (stop: AbortSignal) => Promise<string>) {
+  async function finishExistingBuild(
+    buildId: string,
+    releaseId: string,
+    targets: BuildOs[],
+    currentToken: CurrentToken
+  ) {
+    const { api, pause } = connectWith(currentToken)
+    await waitForVersion(api, buildId, releaseId, targets, pause, (progress) =>
+      progressed('build', progress)
+    )
+  }
+  async function publish(buildId: string, currentToken: CurrentToken) {
     if (!publication) return
     update({ buildId })
     const { cloud } = publication
-    function connect() {
-      const { pause, untilAnswered } = connection()
-      const api = publicationApi(
-        async (stop) => {
-          const token = await currentToken(stop)
-          assertSession()
-          return token
-        },
-        signal,
-        untilAnswered
-      )
-      return { api, pause }
-    }
+    const connect = () => connectWith(currentToken)
     async function deploy(releaseId: string, config: NonNullable<typeof cloud>) {
       await untilRoom('deployments', async () => {
         const { api, pause } = connect()
+        const { deploymentId } = state
         try {
-          await deployVersion(
-            api,
-            config,
-            releaseId,
-            state.id,
-            pause,
-            (id) => update({ deploymentId: id }),
-            (progress) => progressed('deploy', progress)
-          )
+          const deploying = (progress: number) => progressed('deploy', progress)
+          if (deploymentId) await waitForDeployment(api, releaseId, deploymentId, pause, deploying)
+          else
+            await deployVersion(
+              api,
+              config,
+              releaseId,
+              state.id,
+              pause,
+              (id) => update({ deploymentId: id }),
+              deploying
+            )
         } catch (error) {
           await api.assertVersionExists(releaseId)
           if (
@@ -202,13 +190,18 @@ export function localShareJob(
       })
     }
     if (publication.startCloudWhenLinuxReady === true && cloud && publication.windows) {
+      const destinations = state.destinations ?? { windows: 'building', cloud: 'building' }
       update({
-        destinations: { windows: 'building', cloud: 'building' },
-        destinationProgress: { windows: 0, cloud: 0 }
+        destinations,
+        destinationProgress: {
+          windows: progressAfter(destinations.windows, 0),
+          cloud: progressAfter(destinations.cloud, 0)
+        }
       })
-      const { releaseId } = await untilRoom('versions', () =>
-        cutVersion(connect().api, publication, buildId)
-      )
+      const releaseId =
+        state.releaseId ??
+        (await untilRoom('versions', () => cutVersion(connect().api, publication, buildId)))
+          .releaseId
       update({ releaseId })
       const buildStartedAt = Date.now()
       const windowsProgressed = (windows: number) => update(destinationProgressed({ windows }))
@@ -224,11 +217,12 @@ export function localShareJob(
           destination({ windows: 'ready' })
         } catch (error) {
           if (signal.aborted) return
-          if (error instanceof VersionGoneError) return versionGone()
+          if (error instanceof VersionGoneError) return versionGone(state.id)
           destination({ windows: 'failed' })
           throw error
         }
       }
+      if (cloudResult) return finishWindows()
       try {
         const { api, pause } = connect()
         imageReady = await waitForLinux(
@@ -245,7 +239,7 @@ export function localShareJob(
         )
       } catch (error) {
         if (signal.aborted || error instanceof VersionGoneError) throw error
-        cloudFailure = shareFailure(error, state, savedModels)
+        cloudFailure = shareFailure(error, state, [])
         destination({ cloud: 'failed' })
         return finishWindows()
       }
@@ -270,22 +264,28 @@ export function localShareJob(
           destination({ cloud: 'ready' })
         } catch (error) {
           if (error instanceof VersionGoneError) throw error
-          cloudFailure = shareFailure(error, state, savedModels)
+          cloudFailure = shareFailure(error, state, [])
           destination({ cloud: 'failed' })
         }
       }
       await Promise.all([finishCloud(cloud), finishWindows()])
       return
     }
-    const releaseId = await untilRoom('versions', () => {
+    const releaseId = await untilRoom('versions', async () => {
       const { api, pause } = connect()
+      const building = (progress: number) => progressed('build', progress)
+      if (state.releaseId) {
+        const targets = versionTargets(publication)
+        await waitForVersion(api, buildId, state.releaseId, targets, pause, building)
+        return state.releaseId
+      }
       return publishVersion(
         api,
         publication,
         buildId,
         pause,
         (id) => update({ releaseId: id }),
-        (progress) => progressed('build', progress)
+        building
       )
     })
     if (!cloud) return
@@ -369,11 +369,187 @@ export function localShareJob(
     }
     assertSession()
   }
+  async function settle(models: DraftModel[], work: () => Promise<void>) {
+    try {
+      await work()
+      if (state.destinations) return
+      update({
+        phase: 'done',
+        steps: state.steps.map((s) =>
+          s.id === 'build' || s.id === 'deploy' ? step(s.id, 1, 1) : s
+        )
+      })
+    } catch (error) {
+      if (!existingTargets && state.buildId) {
+        const canceledBeforePublish = signal.aborted && (!state.destinations || !!state.limit)
+        abandoned(state.buildId, !state.releaseId && (canceledBeforePublish || wasRefused(error)))
+      }
+      if (signal.aborted) return
+      if (error instanceof VersionGoneError) versionGone(state.id)
+      else
+        update({
+          phase: 'failed',
+          destinations: state.releaseId ? state.destinations : undefined,
+          destinationProgress: state.releaseId ? state.destinationProgress : undefined,
+          missingModels: state.phase === 'after' ? state.missingModels : [],
+          searchingOnline: false,
+          waitingForConnection: undefined,
+          steps: failedSteps(state.steps),
+          ...(existingTargets &&
+            error instanceof ComfyBuilderApiError &&
+            error.status === 409 && {
+              versionConflict:
+                error.code === 'STALE'
+                  ? 'stale'
+                  : error.code === 'SNAPSHOT_EXISTS'
+                    ? 'already-published'
+                    : undefined
+            }),
+          failure: shareFailure(error, state, models)
+        })
+    }
+  }
+  function progress(): ShareProgress {
+    const { destinations } = state
+    const cloudEnded = destinations?.cloud === 'ready' || destinations?.cloud === 'failed'
+    return {
+      job: {
+        id: state.id,
+        name: state.name,
+        installationId: state.installationId,
+        sizeBytes: state.sizeBytes,
+        createdAt: state.createdAt,
+        phase: 'after',
+        steps: [
+          ...state.steps.filter((s) => s.id !== 'build' && s.id !== 'deploy'),
+          step('build', 0, 1)
+        ],
+        missingModels: state.missingModels,
+        searchingOnline: false,
+        uploadsMissingModels: state.uploadsMissingModels,
+        buildId: state.buildId,
+        publication: state.publication,
+        releaseId: state.releaseId,
+        deploymentId: state.deploymentId,
+        destinations
+      },
+      publication,
+      existingTargets,
+      cloudResult: cloudEnded ? { imageReady, failure: cloudFailure } : undefined
+    }
+  }
+  return {
+    signal,
+    state: () => state,
+    progress,
+    update,
+    connection,
+    assertSession,
+    untilRoom,
+    finishExistingBuild,
+    publish,
+    settle,
+    controls: {
+      resume() {
+        if (!madeRoom) throw new Error('This share is not waiting for room.')
+        madeRoom()
+      },
+      retryWindows() {
+        if (!retryWindows || state.destinations?.windows !== 'failed')
+          throw new Error('Windows cannot be retried.')
+        return retryWindows()
+      },
+      cancel: () => stop.abort()
+    }
+  }
+}
+
+export function resumedShareJob(
+  saved: ShareProgress,
+  changed: (state: LocalShareJob) => void,
+  sessionCurrent: () => boolean,
+  versionGone: (jobId: string) => void,
+  abandoned: (buildId: string, versionRefused: boolean) => void
+) {
+  const task = shareTask(saved, changed, sessionCurrent, versionGone, abandoned)
+  const { signal, state, progress, controls } = task
+  async function run(client: Pick<ComfyBuilderClient, 'modelLookups'>) {
+    await task.settle([], async () => {
+      const { buildId, releaseId } = state()
+      if (!buildId || !releaseId) throw new Error('No version to follow.')
+      const { currentToken } = await task
+        .connection()
+        .untilAnswered(() => client.modelLookups(signal))
+      if (saved.existingTargets)
+        await task.finishExistingBuild(buildId, releaseId, saved.existingTargets, currentToken)
+      else await task.publish(buildId, currentToken)
+    })
+  }
+  return { state, progress, run, ...controls }
+}
+
+export function localShareJob(
+  request: LocalShareRequest,
+  scan: ShareScan,
+  workspaceId: string,
+  current: () => Promise<void>,
+  changed: (state: LocalShareJob) => void,
+  sessionCurrent: () => boolean,
+  versionGone: (jobId: string) => void,
+  abandoned: (buildId: string, versionRefused: boolean) => void
+) {
+  const { installationId, removedModels, removedNodes, publication } = request
+  const { contents, read, checkFile } = scan
+  const nodes = contents.nodes.filter((n) => !removedNodes.includes(n.name))
+  const models = contents.models.filter((m) => !removedModels.includes(m.name))
+  const checks = shareChecks(nodes.length, models.length)
+  const job: LocalShareJob = {
+    id: randomUUID(),
+    installationId,
+    name: request.name.trim(),
+    createdAt: new Date().toISOString(),
+    sizeBytes: [...nodes, ...models].reduce(
+      (size, item) => size + item.sizeBytes,
+      contents.baseSizeBytes
+    ),
+    phase: 'find',
+    steps: checks.steps(),
+    missingModels: [],
+    searchingOnline: false,
+    uploadsMissingModels: false,
+    buildId: null,
+    ...(publication && {
+      publication: {
+        kind: publication.kind,
+        windows: publication.windows,
+        gpuClass: publication.cloud?.gpuClass
+      }
+    })
+  }
+  const task = shareTask(
+    { job, publication, existingTargets: request.existingBuild?.targets },
+    changed,
+    sessionCurrent,
+    versionGone,
+    abandoned
+  )
+  const { signal, state, progress, update, connection, untilRoom, controls } = task
+  const skip = new AbortController()
+  const live = liveMatches(signal)
+  const savedModels: DraftModel[] = []
+  const review = shareUploadReview(signal, (missingModels) => {
+    update({ phase: 'ask', steps: checks.steps(true), missingModels, searchingOnline: false })
+  })
+  async function guard() {
+    signal.throwIfAborted()
+    await current()
+    signal.throwIfAborted()
+  }
   async function run(
     client: Pick<ComfyBuilderClient, 'modelLookups'>,
     capture: () => Promise<SnapshotUploadEnvelope>
   ) {
-    try {
+    await task.settle(savedModels, async () => {
       await guard()
       const lookup = await connection().untilAnswered(() => client.modelLookups(signal))
       await guard()
@@ -413,7 +589,7 @@ export function localShareJob(
           },
           matchHashes: async (files) => {
             await guard()
-            if (state.searchingOnline) return live(await lookup.matchHashes(files))
+            if (state().searchingOnline) return live(await lookup.matchHashes(files))
             update({ steps: checks.begin('fingerprint') })
             return live(await connection().untilAnswered(() => lookup.matchHashes(files)))
           },
@@ -433,7 +609,7 @@ export function localShareJob(
             try {
               await lookup.search(names, searchSignal)
             } finally {
-              if (!signal.aborted && state.phase === 'find') update({ searchingOnline: false })
+              if (!signal.aborted && state().phase === 'find') update({ searchingOnline: false })
             }
           },
           approve: async (files, budget) => {
@@ -448,7 +624,7 @@ export function localShareJob(
               update({
                 phase: 'after',
                 uploadsMissingModels: total > 0,
-                missingModels: state.missingModels.filter((_, index) =>
+                missingModels: state().missingModels.filter((_, index) =>
                   decision.uploadIds.includes(files[index]!.id)
                 )
               })
@@ -487,29 +663,17 @@ export function localShareJob(
                 step('build', 0, 1)
               ]
             })
-            savedModels = selected
+            savedModels.push(...selected)
             if (existingBuild && publishSnapshot) {
               const { buildId, targets } = existingBuild
               const releaseId = await untilRoom('versions', () =>
                 connection().untilAnswered(() => {
-                  assertSession()
-                  return publishSnapshot(existingBuild, state.id, envelope, selected)
+                  task.assertSession()
+                  return publishSnapshot(existingBuild, state().id, envelope, selected)
                 })
               )
               update({ buildId, releaseId })
-              const { pause, untilAnswered } = connection()
-              const api = publicationApi(
-                async (stop) => {
-                  const token = await lookup.currentToken(stop)
-                  assertSession()
-                  return token
-                },
-                signal,
-                untilAnswered
-              )
-              await waitForVersion(api, buildId, releaseId, targets, pause, (progress) =>
-                progressed('build', progress)
-              )
+              await task.finishExistingBuild(buildId, releaseId, targets, lookup.currentToken)
               const query = new URLSearchParams({ workspace: workspaceId, edit: buildId })
               return { buildId, workspaceId, editUrl: '/profile/builds/new?' + query.toString() }
             }
@@ -526,63 +690,20 @@ export function localShareJob(
       )
       if (!result || result.draft.workspaceId !== workspaceId || !result.draft.buildId)
         throw new Error('No draft.')
-      if (!existingBuild) await publish(result.draft.buildId, lookup.currentToken)
-      if (state.destinations) return
-      update({
-        phase: 'done',
-        buildId: result.draft.buildId,
-        steps: state.steps.map((s) =>
-          s.id === 'build' || s.id === 'deploy' ? step(s.id, 1, 1) : s
-        )
-      })
-    } catch (error) {
-      if (!request.existingBuild && state.buildId) {
-        const canceledBeforePublish = signal.aborted && (!state.destinations || !!state.limit)
-        abandoned(state.buildId, !state.releaseId && (canceledBeforePublish || wasRefused(error)))
-      }
-      if (signal.aborted) return
-      if (error instanceof VersionGoneError) versionGone()
-      else
-        update({
-          phase: 'failed',
-          destinations: state.releaseId ? state.destinations : undefined,
-          destinationProgress: state.releaseId ? state.destinationProgress : undefined,
-          missingModels: state.phase === 'after' ? state.missingModels : [],
-          searchingOnline: false,
-          waitingForConnection: undefined,
-          steps: failedSteps(state.steps),
-          ...(request.existingBuild &&
-            error instanceof ComfyBuilderApiError &&
-            error.status === 409 && {
-              versionConflict:
-                error.code === 'STALE'
-                  ? 'stale'
-                  : error.code === 'SNAPSHOT_EXISTS'
-                    ? 'already-published'
-                    : undefined
-            }),
-          failure: shareFailure(error, state, savedModels)
-        })
-    }
+      update({ buildId: result.draft.buildId })
+      if (!existingBuild) await task.publish(result.draft.buildId, lookup.currentToken)
+    })
   }
   return {
-    state: () => state,
+    state,
+    progress,
     run,
     approve: review.approveUpload,
     skipSearch() {
-      if (!state.searchingOnline) throw new Error('No search in progress.')
+      if (!state().searchingOnline) throw new Error('No search in progress.')
       skip.abort()
       update({ searchingOnline: false })
     },
-    resume() {
-      if (!madeRoom) throw new Error('This share is not waiting for room.')
-      madeRoom()
-    },
-    retryWindows() {
-      if (!retryWindows || state.destinations?.windows !== 'failed')
-        throw new Error('Windows cannot be retried.')
-      return retryWindows()
-    },
-    cancel: () => stop.abort()
+    ...controls
   }
 }

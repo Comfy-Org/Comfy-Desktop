@@ -183,6 +183,9 @@ vi.mock('../../devplatform/buildContents', () => ({
   localModelName: (model: { folder: string; name: string }) => model.folder + '/' + model.name,
   nodeIdentity: () => 'reviewed'
 }))
+vi.mock('../../devplatform/savedShares', () => ({
+  savedShares: () => ({ has: () => false, list: () => [], save: () => {}, remove: () => {} })
+}))
 vi.mock('../snapshots/store', () => ({
   captureState: mocks.captureState,
   readSnapshotCore: mocks.readSnapshotCore
