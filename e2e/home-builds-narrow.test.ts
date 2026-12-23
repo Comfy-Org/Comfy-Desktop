@@ -10,6 +10,10 @@ const LOCAL_BUILDS = [
   { id: 'inst-home-narrow-b', name: 'Narrow Two' }
 ]
 
+const TWO_PAINTED_FRAMES =
+  'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))'
+const FIRST_PAINT_TIMEOUT_MS = 30_000
+
 let ctx: AppContext
 const installPaths: string[] = []
 
@@ -34,12 +38,22 @@ test.beforeAll(async () => {
     { stayOnHome: true }
   )
   await ctx.panel.waitForVisible('[data-testid="home-builds"]')
+  await waitForPaintedFrames()
 })
 
 test.afterAll(async () => {
   await ctx?.cleanup()
   for (const installPath of installPaths) await rm(installPath, { recursive: true, force: true })
 })
+
+async function waitForPaintedFrames(): Promise<void> {
+  await expect
+    .poll(() => ctx.panel.evaluate<boolean>(TWO_PAINTED_FRAMES), {
+      message: 'the Home window never started painting',
+      timeout: FIRST_PAINT_TIMEOUT_MS
+    })
+    .toBe(true)
+}
 
 interface BuildsLayout {
   firstBuild: string
@@ -55,7 +69,7 @@ function readBuildsLayout(width?: '700px' | '1000px'): Promise<BuildsLayout> {
       section.style.width = requestedWidth
       row.scrollTo({ left: 0, behavior: 'instant' })
     }
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await ${TWO_PAINTED_FRAMES}
     const viewport = row.getBoundingClientRect()
     const builds = [...row.children]
     const visibleBuilds = builds.filter((build) => {
