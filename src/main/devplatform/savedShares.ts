@@ -63,13 +63,13 @@ export function savedShares() {
     }
   }
 
-  function forgetAll() {
-    shares = []
+  function rewrite(next: SavedShare[]): boolean {
     try {
       fs.rmSync(file, { force: true })
     } catch (error) {
       console.warn('Could not remove the unfinished shares', error)
     }
+    return write(next)
   }
 
   return {
@@ -86,7 +86,7 @@ export function savedShares() {
     remove(id: string) {
       if (!shares.some(({ job }) => job.id === id)) return
       shares = shares.filter(({ job }) => job.id !== id)
-      if (!write(shares)) forgetAll()
+      if (!write(shares) && !rewrite(shares)) shares = []
     }
   }
 }

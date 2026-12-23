@@ -446,6 +446,24 @@ it('does not bring back a canceled share when the file can no longer be written'
   warn.mockRestore()
 })
 
+it('keeps the other saved shares when removing one frees the space to write again', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const { id, desktop } = await shareUntilBuilding(cloudFirst)
+  const file = path.join(mocks.stateDir, 'unfinished-shares.json')
+  const [share] = JSON.parse(savedFile())
+  desktop.quit()
+  const other = { ...share, workspaceId: 'w2', job: { ...share.job, id: 'other' } }
+  fs.writeFileSync(file, JSON.stringify([share, other]))
+  const reopened = launchDesktop()
+  const rename = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+    throw Object.assign(new Error('The disk is full.'), { code: 'ENOSPC' })
+  })
+  reopened.cancel(id)
+  expect(JSON.parse(savedFile())).toMatchObject([{ job: { id: 'other' } }])
+  rename.mockRestore()
+  warn.mockRestore()
+})
+
 it('leaves saved shares alone when they could not be read at start', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const { desktop } = await shareUntilBuilding(toCloud)
