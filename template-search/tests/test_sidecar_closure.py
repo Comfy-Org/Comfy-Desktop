@@ -82,7 +82,7 @@ def _collect_runtime_imports(tree: ast.AST) -> set[str]:
 
 def test_only_the_standard_library_and_numpy_in_comfy_template_search() -> None:
     py_files = sorted(CTS_DIR.glob("*.py"))
-    assert len(py_files) == 11
+    assert len(py_files) == 12
     outside: set[str] = set()
     for p in py_files:
         for mod in _collect_runtime_imports(ast.parse(p.read_text(encoding="utf-8"))):
