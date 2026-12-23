@@ -52,6 +52,7 @@ import {
   resolveLauncherModelDirs,
   createSessionPath,
   buildLaunchEnv,
+  envForSpawn,
   getAppVersion,
   checkRebootMarker,
   makeSendProgress,
@@ -227,9 +228,17 @@ export function desktopFeatureFlags(inst: InstallationRecord): Record<string, st
   return flags
 }
 
-async function launchClientContext(): ReturnType<typeof launchContext> {
+function agentTelemetryAllowed(): boolean {
   try {
-    return await launchContext(settings.telemetryConsent() === true, getAppVersion())
+    return settings.telemetryConsent() === true
+  } catch {
+    return false
+  }
+}
+
+async function launchClientContext(telemetryConsent: boolean): ReturnType<typeof launchContext> {
+  try {
+    return await launchContext(telemetryConsent, getAppVersion())
   } catch {
     return undefined
   }
@@ -1698,11 +1707,12 @@ async function runLaunch(
     return { ok: false, message: i18n.t('errors.executableNotFound', { cmd: launchCmd.cmd ?? '' }) }
   }
 
-  const { agent, systemGpuModel } = (await launchClientContext()) ?? {}
+  const agentTelemetry = agentTelemetryAllowed()
+  const { agent, systemGpuModel } = (await launchClientContext(agentTelemetry)) ?? {}
 
   if (launchCmd.skipPortWait) {
     const sendOutput = makeSendOutput(sender, sessionId)
-    const launchEnv = buildLaunchEnv(inst, undefined, agent)
+    const launchEnv = buildLaunchEnv(inst, undefined, agent, agentTelemetry)
 
     const { logStream, execTap, hwTap, assetsTap, agentTap, tracker, flushTelemetry } =
       await guardLaunchSetup(() => {
@@ -1721,9 +1731,15 @@ async function runLaunch(
         hwTap.beginBoot()
         assetsTap.beginBoot()
         agentTap.beginBoot()
-        const p = spawnProcess(launchCmd.cmd!, launchCmd.args!, launchCmd.cwd!, launchEnv, {
-          showWindow: launchCmd.showWindow
-        })
+        const p = spawnProcess(
+          launchCmd.cmd!,
+          launchCmd.args!,
+          launchCmd.cwd!,
+          envForSpawn(launchEnv, agentTelemetryAllowed()),
+          {
+            showWindow: launchCmd.showWindow
+          }
+        )
         reportCoreBetaLaunchOnSpawn(p)
         try {
           return {
@@ -1989,7 +2005,7 @@ async function runLaunch(
   if (abort.signal.aborted) return { ok: false, cancelled: true }
 
   const sessionPath = createSessionPath()
-  const launchEnv = buildLaunchEnv(inst, sessionPath, agent)
+  const launchEnv = buildLaunchEnv(inst, sessionPath, agent, agentTelemetry)
   const sendOutput = makeSendOutput(sender, sessionId)
 
   const { logStream, execTap, hwTap, assetsTap, agentTap, tracker, flushTelemetry } =
@@ -2014,9 +2030,15 @@ async function runLaunch(
     assetsTap.flushSummary()
     assetsTap.beginBoot()
     agentTap.beginBoot()
-    const p = spawnProcess(launchCmd.cmd!, launchCmd.args!, launchCmd.cwd!, launchEnv, {
-      showWindow: launchCmd.showWindow
-    })
+    const p = spawnProcess(
+      launchCmd.cmd!,
+      launchCmd.args!,
+      launchCmd.cwd!,
+      envForSpawn(launchEnv, agentTelemetryAllowed()),
+      {
+        showWindow: launchCmd.showWindow
+      }
+    )
     reportCoreBetaLaunchOnSpawn(p)
     trackSpawn(p, {
       sessionKey: sessionId,
