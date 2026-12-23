@@ -1,13 +1,3 @@
-"""Pure-Python staging and SHA-256 ``manifest.json`` generator/verifier for ``comfy-search-weights``.
-
-Stages:
-- ``weights.bin`` (``STEW2PK1`` / ``ste_w2_bal16k_vq10b/1``)
-- ``tokenizer.model`` (SentencePiece ``ModelProto``, BPE ``model_type=2`` or Unigram ``model_type=1``)
-- ``GEMMA_TERMS_OF_USE.txt`` (Gemma Terms of Use §3.1/§3.2 pass-through)
-- ``NOTICE`` (mandatory §3.1 attribution + ``LicenseRef-Gemma-Terms-of-Use``)
-- ``manifest.json`` (SHA-256 + byte lengths + optional R2 ``url`` & China-reachable ``mirror_url``)
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -50,7 +40,7 @@ _DTYPE_BYTES: dict[str, int] = {
 
 
 class WeightsStagingError(ValueError):
-    """Raised when an encoder weights artifact, tokenizer, notice, or manifest fails validation."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -87,7 +77,6 @@ def default_notice_path() -> Path:
 
 
 def sha256_of_file(path: Path) -> tuple[str, int]:
-    """Stream-compute ``(sha256_hex, total_bytes)`` for ``path``."""
     h = hashlib.sha256()
     total = 0
     with path.open("rb") as fh:
@@ -98,7 +87,6 @@ def sha256_of_file(path: Path) -> tuple[str, int]:
 
 
 def inspect_ste_weights(weights_path: Path) -> int:
-    """Validate a ``STEW2PK1`` binary header and tensor table; return ``vocab_size``."""
     if not weights_path.is_file():
         raise WeightsStagingError(f"missing STEW2PK1 weights file: {weights_path}")
     file_size = weights_path.stat().st_size
@@ -209,7 +197,6 @@ def _read_trainer_model_type(raw: bytes, start: int, end_sub: int) -> int:
 
 
 def inspect_sentencepiece_model(tokenizer_path: Path, max_vocab_size: int) -> tuple[int, int]:
-    """Validate SentencePiece ``ModelProto`` wire structure; return ``(piece_count, model_type)``."""
     if not tokenizer_path.is_file():
         raise WeightsStagingError(f"missing tokenizer.model: {tokenizer_path}")
     raw = tokenizer_path.read_bytes()
@@ -244,7 +231,6 @@ def inspect_sentencepiece_model(tokenizer_path: Path, max_vocab_size: int) -> tu
 
 
 def validate_legal_notices(terms_path: Path, notice_path: Path) -> None:
-    """Verify mandatory Gemma Terms §3.1/§3.2 notices are present and non-empty."""
     if not terms_path.is_file():
         raise WeightsStagingError(f"missing GEMMA_TERMS_OF_USE.txt: {terms_path}")
     if not notice_path.is_file():
@@ -300,7 +286,6 @@ def stage_weights_bundle(  # noqa: PLR0913
     mirror_base_url: str | None = None,
     l0_legal_cleared: bool = False,
 ) -> dict[str, object]:
-    """Validate and atomically stage all 4 encoder files + deterministic ``manifest.json`` in ``out_dir``."""
     eff_terms = terms_src if terms_src is not None else default_terms_path()
     eff_notice = notice_src if notice_src is not None else default_notice_path()
 
@@ -381,7 +366,6 @@ def _verify_one_staged_file(bundle_dir: Path, rel: str, entry: Mapping[str, obje
 
 
 def verify_weights_bundle(bundle_dir: Path) -> dict[str, object]:
-    """Verify ``manifest.json``, SHA-256 digests, byte sizes, ``STEW2PK1`` header, and Gemma notices."""
     manifest_path = bundle_dir / "manifest.json"
     if not manifest_path.is_file():
         raise WeightsStagingError(f"{bundle_dir}: missing manifest.json")

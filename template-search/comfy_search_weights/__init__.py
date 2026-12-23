@@ -1,5 +1,3 @@
-"""Gemma Terms staging helper and SHA-256 manifest verifier for ``STEW2PK1`` search weights."""
-
 from __future__ import annotations
 
 from comfy_search_weights.stage import (

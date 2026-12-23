@@ -1,5 +1,3 @@
-"""Hardware fit, unified-memory budget, speed tier, and TTL editorial-pin policies."""
-
 from __future__ import annotations
 
 import json
@@ -41,7 +39,6 @@ _SLOW_VIDEO_RE = re.compile(
 
 
 def activation_vram_floor_gb(resident_gb: float) -> float:
-    """Global discrete-GPU activation VRAM floor for a workflow of size ``resident_gb``."""
     if resident_gb <= 0.0:
         return 0.0
     if resident_gb >= 24.0:
@@ -61,7 +58,6 @@ def compute_speed_tier(  # noqa: PLR0913
     item_id: str,
     title: str = "",
 ) -> SpeedTier | None:
-    """Compute coarse local speed badge (``fast`` / ``normal`` / ``slow``) or ``None`` for partner/unknown."""
     if not open_source or profile is None or not profile.has_constraints():
         return None
     if badge in INCOMPATIBLE_HARDWARE_BADGES:
@@ -76,7 +72,6 @@ def compute_speed_tier(  # noqa: PLR0913
 
 
 def parse_semver(raw: str | None) -> tuple[int, int, int] | None:
-    """Parse a leading ``v?MAJOR[.MINOR[.PATCH]]`` version prefix into a 3-tuple."""
     if not raw:
         return None
     m = _SEMVER_RE.match(raw)
@@ -86,14 +81,12 @@ def parse_semver(raw: str | None) -> tuple[int, int, int] | None:
 
 
 def is_version_older(installed: str | None, required: str | None) -> bool:
-    """Return True iff both parse as semver and ``installed < required``."""
     inst = parse_semver(installed)
     req = parse_semver(required)
     return inst is not None and req is not None and inst < req
 
 
 def normalize_provenance(raw: object) -> HardwareProvenance:
-    """Coerce an arbitrary provenance value into ``'measured' | 'estimated' | 'unknown'``."""
     val = str(raw or "").strip().lower()
     if val in _VALID_PROVENANCE:
         return cast(HardwareProvenance, val)
@@ -101,7 +94,6 @@ def normalize_provenance(raw: object) -> HardwareProvenance:
 
 
 def parse_backends(raw: object) -> tuple[str, ...]:
-    """Normalize a string, JSON array string, or iterable of backend names."""
     if not raw:
         return ()
     items: list[object]
@@ -133,7 +125,6 @@ def parse_backends(raw: object) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class HardwareProfile:
-    """Caller device hardware profile for search-time compatibility & ranking."""
 
     vram_gb: float | None = None
     ram_gb: float | None = None
@@ -158,7 +149,6 @@ class HardwareProfile:
         self,
         mps_ratio: float = DEFAULT_MPS_UNIFIED_MEMORY_RATIO,
     ) -> tuple[float | None, float | None]:
-        """Return ``(effective_vram_gb, effective_ram_gb)``."""
         ratio = min(1.0, max(0.05, float(mps_ratio)))
         if self.is_unified_memory:
             pool = self.unified_ram_gb if self.unified_ram_gb is not None else self.ram_gb
@@ -181,7 +171,6 @@ class HardwareProfile:
 
 @dataclass(frozen=True)
 class ItemHardwareSpec:
-    """Per-item local hardware requirement and provenance metadata."""
 
     resident_gb: float = 0.0
     vram_bound: bool = False
@@ -194,7 +183,6 @@ class ItemHardwareSpec:
 
 @dataclass(frozen=True)
 class HardwarePolicy:
-    """Simplified 2-field (``resident_gb`` + ``vram_bound``) hardware compatibility & badge policy."""
 
     mps_unified_memory_ratio: float = DEFAULT_MPS_UNIFIED_MEMORY_RATIO
     below_rec_scale: float = 0.93
@@ -216,7 +204,6 @@ class HardwarePolicy:
         *,
         is_explicit_hit: bool = False,
     ) -> tuple[HardwareBadge, float]:
-        """Return ``(hardware_badge, score_multiplier)`` for ``spec`` on ``profile``."""
         if profile is None or not profile.has_constraints():
             return "ok", 1.0
         backend = profile.normalized_backend
@@ -241,7 +228,6 @@ class HardwarePolicy:
         *,
         is_explicit_hit: bool = False,
     ) -> HardwareBadge:
-        """Return only the evaluated ``HardwareBadge`` for ``spec`` on ``profile``."""
         return self.evaluate(spec, profile, is_explicit_hit=is_explicit_hit)[0]
 
     def _vram_fail_scale(self, need_gb: float, eff_vram: float, *, is_explicit_hit: bool) -> float:
@@ -296,7 +282,6 @@ class HardwarePolicy:
 
 @dataclass(frozen=True)
 class EditorialBoost:
-    """TTL-bounded editorial pin metadata (``pin_slot`` in ``1..3``, ``<= +30d``)."""
 
     pin_slot: int
     expires_at: str
@@ -334,7 +319,6 @@ def _str_tuple(raw: object) -> tuple[str, ...]:
 
 
 def parse_editorial_boost(raw: object) -> EditorialBoost | None:
-    """Parse an ``EditorialBoost`` from a JSON string or mapping, or ``None`` if absent/invalid."""
     if raw is None or raw == "" or raw == "null":
         return None
     obj: object = raw
@@ -384,7 +368,6 @@ def active_editorial_pin_slot(  # noqa: PLR0913
     matched_category: str | None = None,
     max_ttl_days: int = MAX_EDITORIAL_TTL_DAYS,
 ) -> int | None:
-    """Return ``1..3`` if ``boost`` is active and eligible on ``surface``, else ``None``."""
     if boost is None or boost.pin_slot not in (1, 2, 3):
         return None
     if reliability_demoted or hardware_badge in INCOMPATIBLE_HARDWARE_BADGES:

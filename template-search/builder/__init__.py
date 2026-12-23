@@ -1,5 +1,3 @@
-"""Wave 2 ``S2`` Release CI builder package for bit-reproducible ``catalog.json``, ``vecs.npz``, & ``C2`` manifests."""
-
 from __future__ import annotations
 
 from builder.build_search_data import (

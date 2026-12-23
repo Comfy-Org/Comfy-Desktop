@@ -1,20 +1,3 @@
-"""Wave 2 PR ``S2`` unit and integration tests for ``builder/``, ``eval/``, and ``release-search-data.yml``.
-
-Covers:
-1. CCC Live HTTP fetcher (loopback server with cursor pagination, ``en``+``zh`` locales, ``/apps/apps.json``,
-   ``/items?type=app``, early-A/B overlay) and offline fixture card mapping onto ``STEW2PK1`` fields.
-2. Dual-build bit-reproducibility SHA-256 parity with real pure-NumPy ``PackedSteW2Encoder``, zero
-   ``generated_utc`` inside ``vecs.npz``, and normalized ZIP entry headers (``SOURCE_DATE_EPOCH``).
-3. ``DSA-14`` ``release_manifest.json`` provenance completeness.
-4. Lean ``C2`` ``search-bundle.json`` flat ``files[]`` 1:1 ``Comfy-Org/cloud#22693`` schema and URL parity.
-5. Track B privacy gate: ``uniqExact(user_id) < 50`` and raw-query / user-ID leak rejection.
-6. ``0`` ``search_visibility == "hidden"``, ``0`` web-only ``hub``, and ``0`` inactive/orphan leak rejection.
-7. Routing quality regressions gate (EN paraphrase, CJK ``"去掉背景"``, exact model ``"wan 2.2 14b"``,
-   non-media refusal ``"write a sql database migration"``, and zero-hijack dictionary-word guards) pass/fail
-   + ``--verify-reproducible`` CLI round-trip.
-8. Repository & GitHub Actions workflow hygiene audit (zero private hostnames, IPs, or local user paths).
-"""
-
 from __future__ import annotations
 
 import ast
@@ -101,7 +84,6 @@ class _StubSP:
 
 
 class _SemanticGateStubEncoder:
-    """Deterministic 768-D encoder for fast offline quality-gate regression tests."""
 
     def __init__(self) -> None:
         self.sp = _StubSP([
@@ -699,7 +681,6 @@ def test_ccc_live_http_fetcher_pagination_zh_apps_overlay_and_card_mapping(tmp_p
     assert len(live_snap.snapshot_id) == 16
     assert [c.raw_name for c in live_snap.cards] == [c.raw_name for c in fix_snap.cards]
 
-    # 4 searchable workflows + 1 searchable Desktop Starter App = 5 cards (0 hidden, 0 web-only hub, 0 deleted!)
     card_by_name = {c.raw_name: c for c in live_snap.cards}
     assert sorted(card_by_name) == [
         "app:remove-background",
@@ -733,7 +714,7 @@ def test_ccc_live_http_fetcher_pagination_zh_apps_overlay_and_card_mapping(tmp_p
     assert rmbg.input_modalities == ("image",) and rmbg.inputs_str == "image"
     assert rmbg.workflow_sha256 == "11" * 32
     assert len(rmbg.content_hash) == 16
-    assert "一键抠图去掉背景" in rmbg.task_text  # zh locale merged cleanly
+    assert "一键抠图去掉背景" in rmbg.task_text
 
     niche = card_by_name["niche_lora_template"]
     assert niche.search_visibility == "name_only"
@@ -798,7 +779,6 @@ def test_dual_build_bit_reproducibility_real_packed_ste_encoder_and_zip_headers(
         names = [i.filename for i in infos]
         assert names == sorted(names)
         assert "generated_utc.npy" not in names
-        # Verify ZERO <U string row-metadata arrays live in vecs.npz!
         for forbidden_meta in (
             "names.npy",
             "titles.npy",
@@ -812,8 +792,6 @@ def test_dual_build_bit_reproducibility_real_packed_ste_encoder_and_zip_headers(
             assert info.create_system == 3
             assert info.external_attr == UNIX_REGULAR_FILE_ATTR
 
-    # Verify custom odd-second SOURCE_DATE_EPOCH (2026-01-02T03:04:05Z = 1767323045 -> DOS 2s floor 03:04:04)
-    # round-trips cleanly through both write_reproducible_npz and run_search_ci_gate!
     out_epoch = tmp_path / "build_epoch"
     res_epoch = build_search_data(
         out_dir=out_epoch,
@@ -846,7 +824,6 @@ def test_dual_build_bit_reproducibility_real_packed_ste_encoder_and_zip_headers(
     )
     assert epoch_gate.ok is True
 
-    # Verify staged CDN immutable layout (each artifact lives under its OWN SHA-256 directory)
     w_sha = str(res_1.release_manifest["weights_sha256"])
     t_sha = str(res_1.release_manifest["tokenizer_sha256"])
     terms_sha = str(res_1.release_manifest["terms_sha256"])
@@ -900,7 +877,6 @@ def test_dsa14_provenance_manifest_and_lean_c2_bundle_schema_parity(tmp_path: Pa
     assert rel["card_count"] == 6
     assert rel["workflow_count"] == 5 and rel["app_count"] == 1
 
-    # Lean C2 flat 7-field contract parity (`Comfy-Org/cloud#22693`)
     c2 = res.c2_bundle
     assert set(c2.keys()) == {"snapshot_id", "model_version", "files"}
     assert c2["snapshot_id"] == "deadbeefcafe1234"
@@ -918,12 +894,10 @@ def test_dsa14_provenance_manifest_and_lean_c2_bundle_schema_parity(tmp_path: Pa
     for f_entry in files:
         assert set(f_entry.keys()) == {"path", "url", "mirror_url", "sha256", "bytes"}
 
-    # Optional taxonomy.toml omission is also valid
     c2_no_tax = copy.deepcopy(c2)
     c2_no_tax["files"] = [f for f in cast(list[dict[str, object]], c2_no_tax["files"]) if f["path"] != "taxonomy.toml"]
     validate_c2_search_bundle_manifest(c2_no_tax)
 
-    # Negative schema & SSRF / GFW / mutability parity checks matching `ccc_search_bundle.go`
     bad_extra_key = copy.deepcopy(c2)
     bad_extra_key["generated_utc"] = "2026-12-13T00:00:00Z"
     with pytest.raises(SearchBuildError, match="top-level keys"):
@@ -1036,7 +1010,6 @@ def test_track_b_privacy_k_anonymity_and_raw_query_rejection(tmp_path: Path) -> 
     )
     assert report.ok is True
 
-    # 1. Reject < 50 unique_users cell floor
     under_50 = tmp_path / "ranking_49.json"
     under_50.write_text(
         json.dumps({
@@ -1065,7 +1038,6 @@ def test_track_b_privacy_k_anonymity_and_raw_query_rejection(tmp_path: Path) -> 
             encoder=enc,
         )
 
-    # 2. Reject raw query strings or user_id fields anywhere in Track B export
     for leak_field, leak_val in (
         ("raw_queries", ["portrait of a cat"]),
         ("query_text", "remove background"),
@@ -1096,7 +1068,6 @@ def test_track_b_privacy_k_anonymity_and_raw_query_rejection(tmp_path: Path) -> 
                 builder_git_sha=FAKE_GIT_SHA,
             )
 
-    # 3. Reject generated_utc inside write_reproducible_npz and write_reproducible_catalog_json
     with pytest.raises(SearchBuildError, match="generated_utc"):
         write_reproducible_npz(tmp_path / "bad_ts.npz", {"generated_utc": np.array(["2026-12-13"])})
     with pytest.raises(SearchBuildError, match="generated_utc"):
@@ -1148,38 +1119,32 @@ def test_ci_gate_rejects_hidden_hub_only_orphan_and_unapproved_npz_columns(tmp_p
                 encoder=enc,
             )
 
-    # Case A: search_visibility == "hidden" row in catalog.json
     cat_a = copy.deepcopy(orig_cat)
     cast(list[dict[str, object]], cat_a["rows"])[0]["search_visibility"] = "hidden"
     _tamper_and_expect_failure(tmp_path / "tamper_vis", cat_a, orig_arrays, "visibility leak")
 
-    # Case B: taxonomy.toml [catalog].hide item leaked with visibility="normal"
     cat_b = copy.deepcopy(orig_cat)
     cast(list[dict[str, object]], cat_b["rows"])[0]["name"] = "basic_switch_node"
     cast(list[dict[str, object]], cat_b["rows"])[0]["template_name"] = "basic_switch_node"
     cast(list[dict[str, object]], cat_b["rows"])[0]["resource_uid"] = "66666666-6666-4666-8666-666666666666"
     _tamper_and_expect_failure(tmp_path / "tamper_tax_hide", cat_b, orig_arrays, "visibility leak")
 
-    # Case C: web-only hub item leaked into catalog.json
     cat_c = copy.deepcopy(orig_cat)
     cast(list[dict[str, object]], cat_c["rows"])[0]["name"] = "web_hub_only_supir"
     cast(list[dict[str, object]], cat_c["rows"])[0]["template_name"] = "web_hub_only_supir"
     cast(list[dict[str, object]], cat_c["rows"])[0]["resource_uid"] = "88888888-8888-4888-8888-888888888888"
     _tamper_and_expect_failure(tmp_path / "tamper_hub", cat_c, orig_arrays, "surface leak")
 
-    # Case D: inactive/deleted orphan UID in catalog.json
     cat_d = copy.deepcopy(orig_cat)
     cast(list[dict[str, object]], cat_d["rows"])[0]["name"] = "deleted_legacy_wf"
     cast(list[dict[str, object]], cat_d["rows"])[0]["template_name"] = "deleted_legacy_wf"
     cast(list[dict[str, object]], cat_d["rows"])[0]["resource_uid"] = "99999999-9999-4999-8999-999999999999"
     _tamper_and_expect_failure(tmp_path / "tamper_orphan", cat_d, orig_arrays, "allowlist violation")
 
-    # Case E: raw query column smuggled into vecs.npz
     m_raw_q = {k: v.copy() for k, v in orig_arrays.items()}
     m_raw_q["raw_user_queries"] = np.array(["secret prompt"])
     _tamper_and_expect_failure(tmp_path / "tamper_raw_q", orig_cat, m_raw_q, "privacy violation")
 
-    # Case F: <U string metadata column smuggled back into vecs.npz
     m_str_meta = {k: v.copy() for k, v in orig_arrays.items()}
     m_str_meta["titles"] = np.array(["padded string metadata"] * 6)
     _tamper_and_expect_failure(tmp_path / "tamper_str_meta", orig_cat, m_str_meta, "unapproved .npz column")
@@ -1202,7 +1167,6 @@ def test_ci_gate_quality_regressions_pass_and_fail_and_cli_verify_reproducible(t
         builder_git_sha=FAKE_GIT_SHA,
     )
 
-    # All 8 DEFAULT_QUALITY_CASES (including "what's the weather" + no best_match) + dual-build reproducibility pass!
     report = run_search_ci_gate(
         build_dir=build_dir,
         taxonomy_path=tax_path,
@@ -1218,7 +1182,6 @@ def test_ci_gate_quality_regressions_pass_and_fail_and_cli_verify_reproducible(t
     assert weather_rec["action"] == "handoff_to_agent"
     assert weather_rec["fallback_has_best_match"] is False
 
-    # Failing quality regression assertion triggers GateCheckFailure
     impossible_case = QualityCase(
         name="broken_regression_expectation",
         query="write a sql database migration",
@@ -1235,7 +1198,6 @@ def test_ci_gate_quality_regressions_pass_and_fail_and_cli_verify_reproducible(t
             quality_cases=(impossible_case,),
         )
 
-    # End-to-end CLI test with real PackedSteW2Encoder + custom --eval-suite + --verify-reproducible
     cli_build_dir = tmp_path / "cli_build"
     rc_build = build_cli_main([
         "--fixture",
@@ -1300,7 +1262,6 @@ def test_dsa11_content_hash_tracks_card_and_workflow_sha256_mutations(tmp_path: 
     s1 = load_fixture_snapshot(f1, taxonomy)
     by_name_1 = {c.raw_name: c for c in s1.cards}
 
-    # Mutating workflowSha256 on utility_birefnet_remove_background bumps its content_hash while others stay stable
     doc_wf_changed = copy.deepcopy(base_doc)
     local_cat = cast(
         list[dict[str, object]],
@@ -1323,12 +1284,10 @@ def test_dsa11_content_hash_tracks_card_and_workflow_sha256_mutations(tmp_path: 
 
 
 def test_cli_nonzero_exit_on_failures_and_py310_ast_compatibility(tmp_path: Path) -> None:
-    # 1. Every builder/*.py and eval/*.py module must parse cleanly as Python 3.10
     for pkg_name in ("builder", "eval"):
         for py_file in sorted((TS_ROOT / pkg_name).glob("*.py")):
             ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file), feature_version=(3, 10))
 
-    # 2. CLI entrypoints return exit code 1 (never uncaught traceback) on missing/invalid inputs
     tax_path = _write_sample_taxonomy(tmp_path / "taxonomy.toml")
     assert (
         build_cli_main([
@@ -1388,11 +1347,9 @@ def test_s2_files_and_workflow_hygiene_zero_private_hosts_or_local_paths() -> No
 def test_estimated_vram_backfill_legacy_vram_model_size_measured_preservation_and_partner_skip(
     tmp_path: Path,
 ) -> None:
-    """Backlog #7 + B-P1-2: deterministic estimated VRAM backfill from legacy vram or size bytes."""
     gib = 1024**3
     unknown = HardwareMetadata()
 
-    # 1. Fallback to legacy `vram` bytes when `size` bytes is absent
     est_legacy = estimate_hardware_metadata(
         unknown,
         raw_name="flux_legacy_vram_wf",
@@ -1401,7 +1358,6 @@ def test_estimated_vram_backfill_legacy_vram_model_size_measured_preservation_an
     )
     assert est_legacy == HardwareMetadata(resident_gb=16.0, vram_bound=False, provenance="estimated")
 
-    # 2. Model-weight `size` bytes bucketed combined-memory curve (`resident_gb`, `vram_bound=False`)
     est_flux = estimate_hardware_metadata(
         unknown,
         raw_name="flux1_krea_dev",
@@ -1426,7 +1382,6 @@ def test_estimated_vram_backfill_legacy_vram_model_size_measured_preservation_an
     )
     assert est_huge == HardwareMetadata(resident_gb=42.0, vram_bound=False, provenance="estimated")
 
-    # 3. Never overwrite `provenance == "measured"`
     measured = HardwareMetadata(resident_gb=24.0, vram_bound=False, provenance="measured")
     assert (
         estimate_hardware_metadata(
@@ -1439,7 +1394,6 @@ def test_estimated_vram_backfill_legacy_vram_model_size_measured_preservation_an
         == measured
     )
 
-    # 4. Omit for Cloud partner / API-only templates (`open_source=False`, `api_*`, `drive_*_cloud*`)
     for partner_name, is_open in (("api_kling4_t2v", True), ("partner_closed_t2v", False), ("drive_t2v_cloud", True)):
         assert (
             estimate_hardware_metadata(
@@ -1452,7 +1406,6 @@ def test_estimated_vram_backfill_legacy_vram_model_size_measured_preservation_an
             == unknown
         )
 
-    # 5. End-to-end fixture check including CCC `"openSource": null` on open-source local template
     tax = load_taxonomy_config(_write_sample_taxonomy(tmp_path / "taxonomy.toml"))
     fixture_p = tmp_path / "vram_fixture.json"
     fixture_p.write_text(
@@ -1513,8 +1466,6 @@ class _CatSensitiveEncoder(_SemanticGateStubEncoder):
 
 
 def test_task_text_scrubs_model_brands_while_keeping_subject_loras_and_explicit_lookup(tmp_path: Path) -> None:
-    """#659 + #660: scrub template's own model brands from task_text, keep subject LoRAs + name_text + region vecs."""
-    # Direct unit verification on scrub_model_terms_from_task_text
     longcat_task = scrub_model_terms_from_task_text(
         ["LongCat Text to Image", "Generate realistic images from text prompts using LongCat."],
         models=("LongCat",),
@@ -1607,7 +1558,6 @@ def test_task_text_scrubs_model_brands_while_keeping_subject_loras_and_explicit_
         builder_git_sha=FAKE_GIT_SHA,
     )
 
-    # Pre-encoded region vectors live in vecs.npz and pass run_search_ci_gate
     with zipfile.ZipFile(res.vecs_path, "r") as zf:
         bank_members = set(zf.namelist())
     assert "image_t2i_general__pos.npy" in bank_members
@@ -1634,7 +1584,6 @@ def test_task_text_scrubs_model_brands_while_keeping_subject_loras_and_explicit_
     assert gate_rep.ok is True
 
     router = TemplateSearchRouter(enc, res.vecs_path, tax_p, cache_dir=tmp_path / "rtr_cache")
-    # 1. Generic "photo of a cat" & "photo of a capybara" are NOT hijacked by LongCat or Capybara
     r_cat = router.search(SearchRequest(query="photo of a cat", top_k=4))
     assert r_cat.name_override is False
     assert r_cat.results[0].id == "image_qwen_t2i"
@@ -1642,18 +1591,13 @@ def test_task_text_scrubs_model_brands_while_keeping_subject_loras_and_explicit_
     assert r_cap_photo.name_override is False
     assert r_cap_photo.results[0].id == "image_qwen_t2i"
 
-    # 2. Subject style "gummy animals photo" still retrieves Gummy Animals LoRA #1!
     r_gummy = router.search(SearchRequest(query="gummy animals photo", top_k=4))
     assert r_gummy.results[0].id == "template_gummy_animals_lora"
 
-    # 3. Explicit "longcat" and "capybara" model queries still rank #1 via lex_index + name_vecs!
     r_lc = router.search(SearchRequest(query="longcat", top_k=4))
     assert r_lc.name_override is True and r_lc.results[0].id == "image_longcat_text_to_image"
     r_cap = router.search(SearchRequest(query="capybara", top_k=4))
     assert r_cap.name_override is True and r_cap.results[0].id == "video_capybara_v0_1_i2v"
-
-
-# --- RC-01 / RC-03: output_type & inputs_str inference ---------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -1706,12 +1650,9 @@ def test_rc01_rc03_output_type_and_inputs_inferred_from_template_name(
 
 
 def test_rc01_output_type_precedence_explicit_then_name_then_category_then_tags() -> None:
-    # Explicit CCC output fields win over name rules (and non-output junk values are skipped).
     assert infer_output_type("video_wan2_2_14B_t2v", explicit=(None, "workflow", "audio")) == "audio"
     assert infer_output_type("image_qwen_t2i", explicit=("llm",)) == "text"
-    # Name rules beat category/tags.
     assert infer_output_type("video_wan2_2_14B_t2v", task_category="image_t2i_general", tags=("Image",)) == "video"
-    # Opaque names fall through to task_category -> template_category.type -> tags -> "image".
     assert infer_output_type("api_google_gemini", task_category="llm_chat") == "text"
     assert infer_output_type("api_topaz_astra2", category_type="video") == "video"
     assert infer_output_type("api_openrouter_grok4_5", tags=("Image", "LLM")) == "text"
@@ -1729,7 +1670,7 @@ def test_rc01_rc03_card_mapping_ignores_preview_media_type_and_respects_explicit
             "name": name,
             "title": name.replace("_", " ").title(),
             "description": "Workflow card.",
-            "mediaType": "image",  # .webp preview thumbnail, NOT the workflow output
+            "mediaType": "image",
             "openSource": True,
             **extra,
         }
@@ -1773,7 +1714,6 @@ def test_rc01_rc03_card_mapping_ignores_preview_media_type_and_respects_explicit
         card = by_name[name]
         assert (card.output_type, card.input_modalities, card.inputs_str) == (out_t, mods, sig), name
 
-    # io.outputs[]/io.inputs[] port media types (real workflow I/O) still outrank name inference.
     io_doc = copy.deepcopy(fixture_doc)
     io_tmpls = cast(list[dict[str, object]], io_doc["templates"])
     io_tmpls[0]["outputType"] = "image"
@@ -1785,12 +1725,8 @@ def test_rc01_rc03_card_mapping_ignores_preview_media_type_and_respects_explicit
     assert (t2v_override.output_type, t2v_override.inputs_str) == ("image", "image")
     assert t2v_override.content_hash != by_name["video_wan2_2_14B_t2v"].content_hash
 
-    # content_hash stays deterministic across rebuilds of the same fixture.
     again = {c.raw_name: c.content_hash for c in load_fixture_snapshot(fix_path, taxonomy).cards}
     assert again == {n: c.content_hash for n, c in by_name.items()}
-
-
-# --- Top-50 demand CI suite ------------------------------------------------------------------------------
 
 
 def test_s2_top50_demand_ci_suite_parses_with_custom_quality_case_loader() -> None:
@@ -1863,7 +1799,6 @@ def test_s2_top50_demand_ci_suite_has_zero_pii_private_hosts_or_local_paths() ->
 
 
 def test_a9_embed_fingerprint_independent_of_upstream_content_hash_and_checked_by_gate(tmp_path: Path) -> None:
-    """A9: embed_fingerprint derives strictly from normalized task_text/name_text and is verified in catalog & vecs."""
     w_dir = _stage_synthetic_weights(tmp_path)
     tax_path = _write_sample_taxonomy(tmp_path / "taxonomy.toml")
     doc = _sample_catalog_payloads()
@@ -1871,7 +1806,6 @@ def test_a9_embed_fingerprint_independent_of_upstream_content_hash_and_checked_b
     local_doc = cast(dict[str, object], t_root["local_templates"])
     cats = cast(list[dict[str, object]], local_doc["categories"])
     tmpls = cast(list[dict[str, object]], cats[0]["templates"])
-    # Upstream supplies an identical contentHash across two revisions whose description/task_text changes!
     t0_meta = tmpls[0]
     t0_meta["contentHash"] = "a" * 32
     fix_a = tmp_path / "fix_a.json"
@@ -1914,7 +1848,6 @@ def test_a9_embed_fingerprint_independent_of_upstream_content_hash_and_checked_b
     vec_fps = [str(x) for x in cast(list[object], z_map["vec_embed_fingerprints"].tolist())]
     assert [str(r["embed_fingerprint"]) for r in rows] == vec_fps
 
-    # Tampering catalog.json embed_fingerprint without updating vecs.npz fails the CI gate!
     rows[0]["embed_fingerprint"] = "0" * 32
     write_reproducible_catalog_json(out_dir / "catalog.json", cat_doc)
     with pytest.raises(GateCheckFailure, match="embed_fingerprint"):
@@ -1928,11 +1861,9 @@ def test_a9_embed_fingerprint_independent_of_upstream_content_hash_and_checked_b
 
 
 def test_a1_extra_eval_suite_runs_alongside_defaults_and_release_workflow_enforces_top50(tmp_path: Path) -> None:
-    """A1: --extra-eval-suite runs independently alongside DEFAULT_QUALITY_CASES; release workflow passes top-50."""
     wf_text = (REPO_ROOT / ".github" / "workflows" / "release-search-data.yml").read_text(encoding="utf-8")
     assert "--extra-eval-suite eval/s2_top50_demand_ci_suite.json" in wf_text
 
-    # #724 P0-A: absent model ci37_competitor_veo_3 expects strict 0-result handoff_to_agent
     cases, _ = _load_custom_quality_cases(S2_DEMAND_CI_SUITE_PATH)
     veo = next(c for c in cases if c.name == "ci37_competitor_veo_3")
     assert veo.expected_action == "handoff_to_agent"
@@ -1994,7 +1925,6 @@ def test_a1_extra_eval_suite_runs_alongside_defaults_and_release_workflow_enforc
 
 
 def test_wave_a_min_comfyui_version_and_prompt_targets_roundtrip(tmp_path: Path) -> None:
-    """#736 Wave A (S2): preserve min_comfyui_version & inline/CLI --prompt-targets into catalog.json + router."""
     w_dir = _stage_synthetic_weights(tmp_path)
     tax_path = _write_sample_taxonomy(tmp_path / "taxonomy.toml")
     doc = _sample_catalog_payloads()
@@ -2002,7 +1932,6 @@ def test_wave_a_min_comfyui_version_and_prompt_targets_roundtrip(tmp_path: Path)
     local_doc = cast(dict[str, object], t_root["local_templates"])
     cats = cast(list[dict[str, object]], local_doc["categories"])
     tmpls = cast(list[dict[str, object]], cats[0]["templates"])
-    # Attach comfyuiVersion on row 0 and inline prompt_target on row 1
     tmpls[0]["comfyuiVersion"] = "0.44.0"
     inline_pt = {
         "node_id": 6,
@@ -2047,7 +1976,6 @@ def test_wave_a_min_comfyui_version_and_prompt_targets_roundtrip(tmp_path: Path)
     assert rows[str(tmpls[0]["name"])]["prompt_target"] == cli_pt
     assert rows[str(tmpls[1]["name"])]["prompt_target"] == inline_pt
 
-    # CI gate passes with min_comfyui_version & prompt_target in catalog.json
     rep = run_search_ci_gate(
         build_dir=out_dir,
         taxonomy_path=tax_path,
@@ -2057,7 +1985,6 @@ def test_wave_a_min_comfyui_version_and_prompt_targets_roundtrip(tmp_path: Path)
     )
     assert rep.ok is True
 
-    # End-to-end router loads min_comfyui_version & prompt_target cleanly
     rtr = TemplateSearchRouter(enc, out_dir / "vecs.npz", tax_path, catalog_json=out_dir / "catalog.json")
     res = rtr.search(SearchRequest(query="portrait photo", top_k=5))
     by_id = {h.id: h for h in res.results}
@@ -2065,7 +1992,6 @@ def test_wave_a_min_comfyui_version_and_prompt_targets_roundtrip(tmp_path: Path)
 
 
 def test_794_apps_default_normal_visibility_and_synthesize_sample_searches(tmp_path: Path) -> None:
-    """#794: Apps never auto-demote to name_only and synthesize descriptive sample_searches when empty."""
     taxonomy = load_taxonomy_config(_write_sample_taxonomy(tmp_path / "taxonomy.toml"))
     fixture_doc: dict[str, object] = {
         "authority": {"revision_id": 4, "token": "cd" * 32},
@@ -2117,13 +2043,11 @@ def test_794_apps_default_normal_visibility_and_synthesize_sample_searches(tmp_p
 
 
 def test_815_static_bundle_invariants_in_search_ci_gate(tmp_path: Path) -> None:
-    """#815: CI gate rejects absent_models matching live models, non-normal Apps, and starved broad prefer regions."""
     from eval.search_ci_gate import verify_static_bundle_invariants  # noqa: PLC0415
 
     cat_path = tmp_path / "catalog.json"
     tax_path = tmp_path / "taxonomy.toml"
 
-    # 1. absent_models matching live normal model fails ("runway" vs "Runway Gen-4"); versioned "runway gen 3" passes
     cat_path.write_text(
         json.dumps({
             "rows": [
@@ -2148,7 +2072,6 @@ def test_815_static_bundle_invariants_in_search_ci_gate(tmp_path: Path) -> None:
     with pytest.raises(GateCheckFailure, match="absent_models keyword 'runway'"):
         verify_static_bundle_invariants(cat_path, tax_path)
 
-    # 2. App with search_visibility != "normal" fails
     cat_path.write_text(
         json.dumps({
             "rows": [
@@ -2170,7 +2093,6 @@ def test_815_static_bundle_invariants_in_search_ci_gate(tmp_path: Path) -> None:
     with pytest.raises(GateCheckFailure, match="search_visibility='name_only'"):
         verify_static_bundle_invariants(cat_path, tax_path)
 
-    # 3. Broad prefer region with < 4 eligible local candidates when catalog has >= 4 local rows of that modality fails
     cat_path.write_text(
         json.dumps({
             "rows": [
@@ -2199,7 +2121,6 @@ def test_815_static_bundle_invariants_in_search_ci_gate(tmp_path: Path) -> None:
 
 
 def test_846_core_basics_gate_enforces_45_queries_and_hard_fails_regressions(tmp_path: Path) -> None:
-    """#846: Core Basics Gate has 45 queries and hard-fails on handoff, unmatched, <3 hits, or wrong modality."""
     from eval.search_ci_gate import CORE_BASICS_CASES, verify_core_basics_gate  # noqa: PLC0415
 
     assert len(CORE_BASICS_CASES) == 45
@@ -2242,25 +2163,20 @@ anti = ["portrait photo image"]
     )
     rtr = TemplateSearchRouter(enc, bank, tax)
 
-    # 1. Passing case (>=3 results, matching modality, prefer region)
     rec = verify_core_basics_gate(rtr, cases=(("portrait photo image", "image"),))
     assert rec["core_basic:portrait photo image"]["result_count"] == 3
 
-    # 2. Wrong top-1 modality fails hard
     with pytest.raises(GateCheckFailure, match="top1_modality='image' != expected 'video'"):
         verify_core_basics_gate(rtr, cases=(("portrait photo image", "video"),))
 
-    # 3. < 3 results fails hard
     with pytest.raises(GateCheckFailure, match="result_count=2 < 3"):
         verify_core_basics_gate(rtr, cases=(("cinematic video motion", "video"),))
 
-    # 4. handoff_to_agent / refusal fails hard
     with pytest.raises(GateCheckFailure, match="action='handoff_to_agent'"):
         verify_core_basics_gate(rtr, cases=(("what's the weather", None),))
 
 
 def test_901_astra_6_3_p1_5_and_permanent_ci_gates(tmp_path: Path) -> None:
-    """#901 Astra 6.3: P1.5 audio-input accepts_zero_files=False + 5 permanent CI gates."""
     from builder.build_search_data import (  # noqa: PLC0415
         _build_catalog_row,  # pyright: ignore[reportPrivateUsage]
     )
@@ -2273,7 +2189,6 @@ def test_901_astra_6_3_p1_5_and_permanent_ci_gates(tmp_path: Path) -> None:
         verify_taxonomy_consistency,
     )
 
-    # 1. P1.5: audio-input STT card (output_type="text") must have accepts_zero_files=False
     stt_card = CatalogCard(
         raw_name="audio_whisper_stt",
         template_name="audio_whisper_stt",
@@ -2340,7 +2255,6 @@ def test_901_astra_6_3_p1_5_and_permanent_ci_gates(tmp_path: Path) -> None:
     t2i_row = _build_catalog_row(t2i_card, 1, rel_demoted=False, ranking_row=None)
     assert t2i_row["accepts_zero_files"] is True
 
-    # 2. verify_taxonomy_consistency: clean passes; overlap, cohort mismatch, stale ID, alias/absent fail
     cat_p = tmp_path / "cat.json"
     cat_p.write_text(
         json.dumps({
@@ -2380,7 +2294,6 @@ def test_901_astra_6_3_p1_5_and_permanent_ci_gates(tmp_path: Path) -> None:
     )
     verify_taxonomy_consistency(cat_p, tax_p)
 
-    # 2a. cluster_order / demote overlap fails
     tax_p.write_text(
         'schema_version = "router-intent/1"\n'
         '[[region]]\nid = "image_t2i_general"\ncluster_order = ["img_local"]\ndemote = ["img_local"]\n',
@@ -2389,7 +2302,6 @@ def test_901_astra_6_3_p1_5_and_permanent_ci_gates(tmp_path: Path) -> None:
     with pytest.raises(GateCheckFailure, match="cluster_order/demote overlap"):
         verify_taxonomy_consistency(cat_p, tax_p)
 
-    # 2b. cohort mismatch fails (non-App in apps)
     tax_p.write_text(
         'schema_version = "router-intent/1"\n[cohorts]\napps = ["img_local"]\n',
         encoding="utf-8",
@@ -2397,7 +2309,6 @@ def test_901_astra_6_3_p1_5_and_permanent_ci_gates(tmp_path: Path) -> None:
     with pytest.raises(GateCheckFailure, match="contains non-App"):
         verify_taxonomy_consistency(cat_p, tax_p)
 
-    # 2c. stale ID fails
     tax_p.write_text(
         'schema_version = "router-intent/1"\n[cohorts]\nlocal_t2i = ["deleted_card_id"]\n',
         encoding="utf-8",
@@ -2405,7 +2316,6 @@ def test_901_astra_6_3_p1_5_and_permanent_ci_gates(tmp_path: Path) -> None:
     with pytest.raises(GateCheckFailure, match="stale catalog ID"):
         verify_taxonomy_consistency(cat_p, tax_p)
 
-    # 2d. alias / absent_models overlap fails
     tax_p.write_text(
         'schema_version = "router-intent/1"\n[catalog]\nabsent_models = ["animatediff"]\n'
         '[aliases]\n"animatediff" = "AnimateDiff"\n',
@@ -2414,7 +2324,6 @@ def test_901_astra_6_3_p1_5_and_permanent_ci_gates(tmp_path: Path) -> None:
     with pytest.raises(GateCheckFailure, match="overlaps \\[catalog\\]\\.absent_models"):
         verify_taxonomy_consistency(cat_p, tax_p)
 
-    # 3. Exact-title self-retrieval + monotonic tier + explicit swap invariants on synthetic router
     enc = _SemanticGateStubEncoder()
     v_img = enc.encode_one("portrait photo image generation", "document")
     tax_r = tmp_path / "r901_tax.toml"
@@ -2455,7 +2364,6 @@ describe = ["portrait photo image generation", "replace sky"]
 
 
 def test_s2_subject_swap_and_anti_self_conflict_and_region_hull_bundle(tmp_path: Path) -> None:
-    """Verify permanent Subject-Swap gate, anti self-conflict guard, and Arm B hull bundle packing."""
     from builder.build_search_data import build_search_data  # noqa: PLC0415
     from comfy_template_search.router import (  # noqa: PLC0415
         REGION_HULL_NPZ_KEYS,
@@ -2492,7 +2400,6 @@ def test_s2_subject_swap_and_anti_self_conflict_and_region_hull_bundle(tmp_path:
 
     enc = _SwapStubEnc()
 
-    # 1. Anti self-conflict guard: catches identical/high-cos describe vs anti, passes on zero-anti
     tax_bad = tmp_path / "tax_bad.toml"
     tax_bad.write_text(
         'schema_version = "router-intent/1"\n'
@@ -2516,7 +2423,6 @@ def test_s2_subject_swap_and_anti_self_conflict_and_region_hull_bundle(tmp_path:
     anti_rep = verify_taxonomy_anti_self_conflicts(tax_clean, enc, max_cos=0.75)
     assert anti_rep["ok"] is True and anti_rep["anti_count"] == 0 and anti_rep["conflicts"] == 0
 
-    # 2. Pack Arm B hull via build_search_data --region-hull and compare hull vs legacy fallback
     hull_src = tmp_path / "armB_hull.npz"
     _atomic_savez_no_pickle(
         hull_src,
@@ -2596,7 +2502,6 @@ def test_s2_subject_swap_and_anti_self_conflict_and_region_hull_bundle(tmp_path:
     assert rtr_hull.has_region_hull is True
     assert rtr_legacy.has_region_hull is False
 
-    # 3. Subject-Swap invariance gate passes on both hull & clean legacy router
     mini_groups = (
         SubjectSwapGroup(
             name="dancing_to_music",
@@ -2617,7 +2522,6 @@ def test_s2_subject_swap_and_anti_self_conflict_and_region_hull_bundle(tmp_path:
     sw_rep = verify_subject_swap_invariance(rtr_hull, groups=mini_groups, min_exact_rate=1.0)
     assert sw_rep["ok"] is True and sw_rep["exact_ok"] == 10 and sw_rep["audio_leaks"] == 0
 
-    # Audio-leak detector fires if dancing maps to audio_music_tts
     bad_hull_src = tmp_path / "bad_hull.npz"
     _atomic_savez_no_pickle(
         bad_hull_src,
@@ -2647,7 +2551,6 @@ def test_s2_subject_swap_and_anti_self_conflict_and_region_hull_bundle(tmp_path:
 
 
 def test_wave_c_simplified_hardware_modality_overrides_input_contracts_and_hard_gates(tmp_path: Path) -> None:
-    """Wave C + Simplified Hardware: resident_gb/vram_bound, modality_overrides, graph/STT contracts, & hard gates."""
     from builder.build_search_data import (  # noqa: PLC0415
         SearchBuildError,
         validate_catalog_input_contracts,
@@ -2677,7 +2580,6 @@ def test_wave_c_simplified_hardware_modality_overrides_input_contracts_and_hard_
     assert forensic_doc["schema"] == "fta-s2-forensic-suite/v1"
     assert len(cast(list[object], forensic_doc["cases"])) >= 40
 
-    # 1. Graph active LoadImage & STT zero-input contract validation
     with pytest.raises(SearchBuildError, match="STT workflow"):
         validate_catalog_input_contracts([
             {
@@ -2692,13 +2594,11 @@ def test_wave_c_simplified_hardware_modality_overrides_input_contracts_and_hard_
             [{"name": "wf_needs_img", "title": "Edit", "inputs_str": "none", "accepts_zero_files": True}],
             graphs_by_id={"wf_needs_img": {"nodes": [{"type": "LoadImage", "mode": 0}]}},
         )
-    # Muted LoadImage (mode=2) does not violate zero-input contract
     validate_catalog_input_contracts(
         [{"name": "wf_muted_img", "title": "T2I", "inputs_str": "none", "accepts_zero_files": True}],
         graphs_by_id={"wf_muted_img": {"nodes": [{"type": "LoadImage", "mode": 2}]}},
     )
 
-    # 2. Native 2-rule calibration + [catalog.modality_overrides] + dual-build repro (hull & prompt-targets)
     tax_path = tmp_path / "tax_wave_c.toml"
     tax_path.write_text(
         """
@@ -2809,7 +2709,6 @@ anti = []
     with zipfile.ZipFile(res.vecs_path, "r") as zf:
         assert "quality_score.npy" in zf.namelist()
 
-    # 3. Simplified hardware gate & dual-build reproducibility pass with hull, prompt-targets, & popularity-scores
     hw_rep = verify_simplified_hardware_catalog_gate(res.catalog_path)
     assert hw_rep["ok"] is True and hw_rep["legacy_keys"] == 0
     gate_rep = run_search_ci_gate(
@@ -2826,7 +2725,6 @@ anti = []
     )
     assert gate_rep.ok is True and gate_rep.reproducibility_verified is True
 
-    # 4. Extended verify_taxonomy_consistency catches stale keys in [catalog.rename] and [[override]]
     bad_tax = tmp_path / "bad_stale_tax.toml"
     bad_tax.write_text(
         'schema_version = "router-intent/1"\n[catalog.rename."ghost_stale_wf"]\ntitle = "Ghost"\n',
@@ -2843,7 +2741,6 @@ anti = []
     with pytest.raises(GateCheckFailure, match=r"\[\[override\]\] references stale catalog IDs"):
         verify_taxonomy_consistency(res.catalog_path, bad_ov, check_stale_ids=True)
 
-    # 5. Simplified hardware gate rejects legacy hardware keys and missing vram_bound=True on AR-LLM / Ideogram 4.6
     bad_cat = tmp_path / "bad_hw_cat.json"
     bad_cat.write_text(
         json.dumps({
@@ -2883,7 +2780,6 @@ anti = []
     with pytest.raises(GateCheckFailure, match="expected vram_bound=True"):
         verify_simplified_hardware_catalog_gate(bad_vb)
 
-    # 6. F21 & F26: obsolete monolithic bank aliases removed; authored measured hardware survives calibration
     assert not hasattr(res, "search_bank_path")
     assert not hasattr(res, "versioned_bank_path")
     assert not hasattr(res, "search_bank_sha256")
@@ -2951,14 +2847,12 @@ anti = []
     assert f26_rows["image_custom_measured_non_anchor"]["resident_gb"] == 20.0
     assert f26_rows["image_custom_measured_non_anchor"]["vram_bound"] is True
     assert f26_rows["image_custom_measured_non_anchor"]["hardware_provenance"] == "measured"
-    # Empirical anchor still takes precedence over stale upstream values
     assert f26_rows["video_minimax_h3_t2v"]["resident_gb"] == 44.0
     assert f26_rows["video_minimax_h3_t2v"]["vram_bound"] is False
     assert f26_rows["video_minimax_h3_t2v"]["hardware_provenance"] == "measured"
 
 
 def test_s2_vecs_int8_quantization_size_reduction_and_cosine_parity(tmp_path: Path) -> None:
-    """Lossless per-row int8 + fp16 scale quantization shrinks vecs.npz cleanly with >=0.9998 cosine parity."""
     import hashlib  # noqa: PLC0415
 
     from builder.build_search_data import quantize_matrix_int8  # noqa: PLC0415
@@ -2967,7 +2861,6 @@ def test_s2_vecs_int8_quantization_size_reduction_and_cosine_parity(tmp_path: Pa
         _load_vec_matrix,  # pyright: ignore[reportPrivateUsage]
     )
 
-    # 1. Direct matrix test including exact zero row and 768-dim unit vectors
     rng = np.random.default_rng(42)
     raw_vecs = rng.standard_normal((64, 768)).astype(np.float32)
     norms = np.linalg.norm(raw_vecs, axis=1, keepdims=True)
@@ -2982,7 +2875,6 @@ def test_s2_vecs_int8_quantization_size_reduction_and_cosine_parity(tmp_path: Pa
     cosines = np.sum(raw_vecs[1:] * deq[1:], axis=1)
     assert float(np.min(cosines)) >= 0.9998, f"min cosine {float(np.min(cosines)):.6f} < 0.9998"
 
-    # 2. End-to-end build comparison: int8 vs fp16 (dense 768-dim smooth embeddings with semantic alignment)
     class _DenseSemantic768Encoder(_SemanticGateStubEncoder):
         @override
         def encode_one(self, text: str, role: Literal["query", "document"] = "query") -> Float32Array:
@@ -3040,14 +2932,13 @@ def test_s2_vecs_int8_quantization_size_reduction_and_cosine_parity(tmp_path: Pa
     z8, _ = _load_npz_strict(res_int8.vecs_path)
     assert z8["task_vecs"].dtype == np.int8 and z8["task_vecs_scale"].dtype == np.dtype("<f2")
     assert z8["name_vecs"].dtype == np.int8 and z8["name_vecs_scale"].dtype == np.dtype("<f2")
-    assert z8["region_hull_W"].dtype == np.float32  # region_hull arrays stay untouched
+    assert z8["region_hull_W"].dtype == np.float32
     t16 = _load_vec_matrix(z16, "task_vecs")
     t8 = _load_vec_matrix(z8, "task_vecs")
     t16_n = t16 / np.linalg.norm(t16, axis=1, keepdims=True)
     min_cos = float(np.min(np.sum(t16_n * t8, axis=1)))
     assert min_cos >= 0.9998, f"task_vecs int8 min cosine {min_cos:.6f} < 0.9998"
 
-    # Both int8 and fp16 pass full CI gate + dual-build reproducibility + F02 require_region_hull
     for out_d in (tmp_path / "out_int8", tmp_path / "out_fp16"):
         rep = run_search_ci_gate(
             build_dir=out_d,
@@ -3063,7 +2954,6 @@ def test_s2_vecs_int8_quantization_size_reduction_and_cosine_parity(tmp_path: Pa
         assert rep.ok is True and rep.reproducibility_verified is True and rep.has_region_hull is True
         assert rep.to_dict()["has_region_hull"] is True
 
-    # F02 guard: require_region_hull=True fails fast when bundle lacks region_hull_* arrays
     out_no_hull = tmp_path / "out_no_hull"
     build_search_data(
         out_dir=out_no_hull,
@@ -3085,7 +2975,6 @@ def test_s2_vecs_int8_quantization_size_reduction_and_cosine_parity(tmp_path: Pa
             quality_cases=(QualityCase(name="q_bg", query="remove background", expected_action="prefer"),),
         )
 
-    # Dual-encoder artifact validation: accepts GRN3PK1 + GRNBPE01 alongside STEW2PK1
     from builder.build_search_data import resolve_encoder_artifacts  # noqa: PLC0415
 
     grn_dir = tmp_path / "grn_weights"
@@ -3099,14 +2988,12 @@ def test_s2_vecs_int8_quantization_size_reduction_and_cosine_parity(tmp_path: Pa
     assert grn_arts.weights_path == grn_dir / "weights.bin"
     assert grn_arts.tokenizer_path == grn_dir / "tokenizer.model"
 
-    # Rejects mismatched tokenizer magic for GRN3PK1 weights
     (grn_dir / "tokenizer.model").write_bytes(b"NOTABPE!" + b"\x00" * 40)
     with pytest.raises(SearchBuildError, match="bad Granite BPE magic"):
         resolve_encoder_artifacts(weights_dir=grn_dir, validate_headers=True)
 
 
 def test_optional_mirror_url_omitted_cleanly_in_build_and_gate(tmp_path: Path) -> None:
-    """Omitting --mirror-base-url omits mirror_url from search-bundle.json and passes full CI gate."""
     w_dir = _stage_synthetic_weights(tmp_path)
     tax_path = _write_sample_taxonomy(tmp_path / "taxonomy.toml")
     fixture_path = tmp_path / "fixture.json"
@@ -3149,7 +3036,6 @@ def test_optional_mirror_url_omitted_cleanly_in_build_and_gate(tmp_path: Path) -
 
 
 def test_g3_granite_provenance_legal_guard_and_own_sha_immutable_urls(tmp_path: Path) -> None:
-    """G3 + P2: Granite emits truthful encoder_format, rejects Gemma fallback/mismatch, & uses own-SHA URLs."""
     from builder.build_search_data import (  # noqa: PLC0415
         GRANITE_ENCODER_FORMAT,
         detect_encoder_format,
@@ -3168,7 +3054,6 @@ def test_g3_granite_provenance_legal_guard_and_own_sha_immutable_urls(tmp_path: 
     (grn_dir / "weights.bin").write_bytes(b"GRN3PK1\x00" + len(grn_hdr).to_bytes(4, "little") + grn_hdr + b"\x00" * 32)
     (grn_dir / "tokenizer.model").write_bytes(b"GRNBPE01" + b"\x00" * 40)
 
-    # 1. Granite MUST NOT silently fall back to Gemma default legal files when missing
     with pytest.raises(SearchBuildError, match="missing required GEMMA_TERMS_OF_USE.txt"):
         resolve_encoder_artifacts(weights_dir=grn_dir, model_version="granite-r2-w3-lm2-v1", validate_headers=True)
 
@@ -3176,14 +3061,12 @@ def test_g3_granite_provenance_legal_guard_and_own_sha_immutable_urls(tmp_path: 
     with pytest.raises(SearchBuildError, match="missing required NOTICE"):
         resolve_encoder_artifacts(weights_dir=grn_dir, model_version="granite-r2-w3-lm2-v1", validate_headers=True)
 
-    # 2. Granite rejects a Gemma-only NOTICE that lacks Apache 2.0 Granite provenance
     (grn_dir / "NOTICE").write_text(
         "Gemma is provided under and subject to the Gemma Terms of Use.\n", encoding="utf-8"
     )
     with pytest.raises(SearchBuildError, match="Apache 2.0 Granite provenance"):
         resolve_encoder_artifacts(weights_dir=grn_dir, model_version="granite-r2-w3-lm2-v1", validate_headers=True)
 
-    # 3. Valid Apache 2.0 Granite NOTICE passes, but conflicting model_version fails fast
     (grn_dir / "NOTICE").write_text(
         "SPDX-License-Identifier: Apache-2.0\nibm-granite/granite-embedding-97m-multilingual-r2\n",
         encoding="utf-8",
@@ -3191,14 +3074,12 @@ def test_g3_granite_provenance_legal_guard_and_own_sha_immutable_urls(tmp_path: 
     with pytest.raises(SearchBuildError, match="declares Gemma/STE"):
         resolve_encoder_artifacts(weights_dir=grn_dir, model_version="ste-w3-v3", validate_headers=True)
 
-    # Gemma weights with Granite model_version also fails fast
     gemma_dir = _stage_synthetic_weights(tmp_path)
     with pytest.raises(SearchBuildError, match="declares Granite"):
         resolve_encoder_artifacts(weights_dir=gemma_dir, model_version="granite-r2-w3-lm2-v1", validate_headers=True)
     assert detect_encoder_format(gemma_dir / "weights.bin") == ENCODER_FORMAT
     assert detect_encoder_format(grn_dir / "weights.bin") == GRANITE_ENCODER_FORMAT
 
-    # 4. Granite build emits truthful encoder_format & per-artifact own-SHA URLs
     out_dir = tmp_path / "granite_out"
     cdn_stage = tmp_path / "granite_cdn"
     res = build_search_data(
@@ -3227,14 +3108,12 @@ def test_g3_granite_provenance_legal_guard_and_own_sha_immutable_urls(tmp_path: 
         assert str(entry["url"]).endswith(f"/{own_sha}/{rel_p}"), (rel_p, entry["url"])
         assert (cdn_stage / own_sha / rel_p).is_file()
 
-    # Rejects putting tokenizer.model under weights_sha instead of its own sha256
     bad_c2 = copy.deepcopy(res.c2_bundle)
     bad_files = cast(list[dict[str, object]], bad_c2["files"])
     bad_files[1]["url"] = f"https://catalog-assets.comfy.org/search/{w_sha}/tokenizer.model"
     with pytest.raises(SearchBuildError, match="prefix of sha256"):
         validate_c2_search_bundle_manifest(bad_c2)
 
-    # Gate passes on truthful Granite release_manifest, fails if tampered back to Gemma ENCODER_FORMAT
     rep = run_search_ci_gate(
         build_dir=out_dir,
         taxonomy_path=tax_path,
@@ -3261,10 +3140,8 @@ def test_g3_granite_provenance_legal_guard_and_own_sha_immutable_urls(tmp_path: 
 
 
 def test_i1_legacy_hardware_aliases_ignored_and_c1_mixed_output_type_preserved(tmp_path: Path) -> None:
-    """I1 + C1->S2 seam: retired HW aliases are ignored; C1 outputType='mixed' is preserved explicitly."""
     from builder.ccc_client import _parse_hardware, infer_output_type  # noqa: PLC0415  # pyright: ignore[reportPrivateUsage]
 
-    # Retired hardware aliases produce resident_gb=0.0 (never read as resident_gb)
     legacy_only = _parse_hardware({
         "min_vram_gb": 16.0,
         "rec_vram_gb": 24.0,
@@ -3275,17 +3152,14 @@ def test_i1_legacy_hardware_aliases_ignored_and_c1_mixed_output_type_preserved(t
     assert legacy_only.resident_gb == 0.0
     assert legacy_only.vram_bound is False
 
-    # Canonical simplified fields still parse cleanly
     modern = _parse_hardware({"resident_gb": 12.0, "vram_bound": True, "provenance": "measured"})
     assert modern.resident_gb == 12.0
     assert modern.vram_bound is True
     assert modern.provenance == "measured"
 
-    # C1 'mixed' outputType is preserved rather than mis-inferred as 'image' or 'video'
     assert infer_output_type("multi_stage_pipeline_workflow", explicit=("mixed",)) == "mixed"
     assert infer_output_type("video_and_audio_studio", explicit=("MIXED",)) == "mixed"
 
-    # End-to-end fixture load preserves 'mixed' output_type (from both template outputType & workflow_items output_type)
     tax_path = _write_sample_taxonomy(tmp_path / "taxonomy.toml")
     taxonomy = load_taxonomy_config(tax_path)
     doc = _sample_catalog_payloads()
@@ -3305,36 +3179,110 @@ def test_i1_legacy_hardware_aliases_ignored_and_c1_mixed_output_type_preserved(t
 
 
 def test_g1_workflow_concurrency_freshness_provenance_mirror_parity_and_ci_wiring() -> None:
-    """G1 + G3 + P2 + CI: verify release-search-data.yml & ci.yml security/race invariants."""
     wf_text = (REPO_ROOT / ".github" / "workflows" / "release-search-data.yml").read_text(encoding="utf-8")
-    # G1: Concurrency serializes scheduled, repository_dispatch, and manual prod on the same group
     assert "group: release-search-data-${{ inputs.target || 'prod' }}" in wf_text
     assert "release-search-data-${{ inputs.target || 'scheduled' }}" not in wf_text
-    # Contract: fallback CCC base URLs point to cloud.comfy.org / stagingcloud.comfy.org (where catalog-api lives)
     assert 'CCC_URL="${STAGING_CCC_URL:-https://stagingcloud.comfy.org}"' in wf_text
     assert 'CCC_URL="${PROD_CCC_URL:-https://cloud.comfy.org}"' in wf_text
     assert "stagingapi.comfy.org" not in wf_text
     assert "https://api.comfy.org" not in wf_text
-    # G1: Freshness/generation guard + pre-promotion head-object verification + immutable provenance first
     assert "refusing to regress live ccc_live_rev" in wf_text
     assert "aws s3api head-object" in wf_text
     assert 'IMMUTABLE_PROVENANCE_KEY="${RELEASES_PREFIX}/${SNAPSHOT_ID}-${VECS_SHA16}/release_manifest.json"' in wf_text
     assert wf_text.index("${IMMUTABLE_PROVENANCE_KEY}") < wf_text.index("s3://${R2_MANIFEST_BUCKET}/${MANIFEST_KEY}")
     assert '--metadata "provenance-key=${IMMUTABLE_PROVENANCE_KEY}' in wf_text
-    # G3: Separate per-model weights & hull secrets + model_version header validation
     assert "SEARCH_R2_GRANITE_WEIGHTS_S3_URI" in wf_text
     assert "SEARCH_R2_GEMMA_WEIGHTS_S3_URI" in wf_text
     assert "SEARCH_R2_GRANITE_REGION_HULL_S3_URI" in wf_text
     assert "SEARCH_R2_GEMMA_REGION_HULL_S3_URI" in wf_text
     assert 'model_version=r"\'"${MODEL_VERSION}"\'"' in wf_text
-    # P2: Shared single mirror_enabled prerequisite guard between build, upload, & verification
     assert 'echo "mirror_enabled=${MIRROR_ENABLED}"' in wf_text
     assert 'if [[ "${MIRROR_ENABLED}" == "true" ]]; then' in wf_text
     assert "MIRROR_ENABLED: ${{ steps.mode.outputs.mirror_enabled }}" in wf_text
     assert "advertises mirror_url while MIRROR_ENABLED != true" in wf_text
-    # CI wiring: python-template-search job runs pytest over template-search/ and smoke-tests fta-sidecar.pyz
     ci_text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "python-template-search:" in ci_text
     assert "pytest" in ci_text
     assert "template-search/scripts/build_pyz.py" in ci_text
     assert "lib/fta-sidecar.pyz --supports" in ci_text
+
+
+def test_release_workflow_inline_python_snippets_parse_cleanly(tmp_path: Path) -> None:
+    import shlex  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+
+    wf_text = (REPO_ROOT / ".github" / "workflows" / "release-search-data.yml").read_text(encoding="utf-8")
+    assert "actions/checkout@v7" in wf_text
+    assert "actions/setup-python@v7" in wf_text
+    assert "actions/upload-artifact@v7" in wf_text
+    assert "actions/download-artifact@v8" in wf_text
+    assert "build-and-gate:" in wf_text
+    assert "publish:" in wf_text
+    assert "needs: build-and-gate" in wf_text
+    assert "search-data-staging" in wf_text
+    assert "search-data-prod-manual" in wf_text
+    assert "search-data-prod" in wf_text
+    assert "mapfile -t BUNDLE_REL_KEYS < <(" not in wf_text
+    assert 'if [[ "${#BUNDLE_REL_KEYS[@]}" -eq 0 ]]; then' in wf_text
+    assert "G1 freshness guard failed closed" in wf_text
+    assert "Custom ccc_url override is not allowed when publishing to prod" in wf_text
+
+    snippets: list[str] = []
+    for raw_line in wf_text.splitlines():
+        if "python -c " not in raw_line:
+            continue
+        segment = raw_line.split("python -c ", 1)[1].strip()
+        if segment.endswith("\\"):
+            segment = segment[:-1].rstrip()
+        if segment.endswith(')"'):
+            segment = segment[:-2].rstrip()
+        elif segment.endswith(")"):
+            segment = segment[:-1].rstrip()
+        normalized = (
+            segment.replace("${WEIGHTS_DIR}", "/tmp/weights")
+            .replace("${MODEL_VERSION}", "granite-r2-w3-lm2-v1")
+            .replace("${BUILD_DIR}", "/tmp/build")
+            .replace("${CUR_PROV_FILE}", "/tmp/cur.json")
+            .replace("${NEW_LIVE_REV}", "2")
+            .replace("${MIRROR_ENABLED}", "false")
+        )
+        tokens = shlex.split(normalized, posix=True)
+        assert tokens, f"Failed to parse python -c command line: {raw_line!r}"
+        code = tokens[0]
+        ast.parse(code, feature_version=(3, 10))
+        ast.parse(code)
+        snippets.append(code)
+
+    assert len(snippets) >= 5
+
+    receipt_path = tmp_path / "ci_gate_receipt.json"
+    receipt_path.write_text(json.dumps({"has_region_hull": True}), encoding="utf-8")
+    bundle_path = tmp_path / "search-bundle.json"
+    bundle_path.write_text(
+        json.dumps({
+            "files": [
+                {"sha256": "aa" * 32, "path": "weights.bin"},
+                {"sha256": "bb" * 32, "path": "search_bank.npz"},
+            ]
+        }),
+        encoding="utf-8",
+    )
+    hull_snippet = next(s for s in snippets if "has_region_hull" in s)
+    bundle_snippet = next(s for s in snippets if "mirror_url" in s)
+    assert '\\"' not in hull_snippet
+    assert '\\"' not in bundle_snippet
+
+    hull_ok = subprocess.run([sys.executable, "-c", hull_snippet, str(receipt_path)], capture_output=True, text=True)
+    assert hull_ok.returncode == 0, hull_ok.stderr
+
+    receipt_path.write_text(json.dumps({"has_region_hull": False}), encoding="utf-8")
+    hull_fail = subprocess.run([sys.executable, "-c", hull_snippet, str(receipt_path)], capture_output=True, text=True)
+    assert hull_fail.returncode != 0
+    assert "F02 guard failed" in hull_fail.stderr
+
+    bundle_ok = subprocess.run(
+        [sys.executable, "-c", bundle_snippet, str(bundle_path), "false"], capture_output=True, text=True
+    )
+    assert bundle_ok.returncode == 0, bundle_ok.stderr
+    assert bundle_ok.stdout.strip().splitlines() == [f"{'aa' * 32}/weights.bin", f"{'bb' * 32}/search_bank.npz"]

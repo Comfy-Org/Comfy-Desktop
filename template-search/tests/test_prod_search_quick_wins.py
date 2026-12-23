@@ -1,5 +1,3 @@
-"""Unit & regression tests for principled production search quick wins (keyboard layout, fuzzy typos, CJK, refusals)."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -21,7 +19,6 @@ Float32Array = np.ndarray
 
 
 class _KeywordStubEncoder:
-    """Deterministic multi-axis bag-of-cues encoder for unit testing router decisions without weights."""
 
     _AXES: tuple[tuple[str, ...], ...] = (
         (
@@ -246,7 +243,6 @@ def test_keyboard_layout_fallback_and_multilingual_guardrails(tmp_path: Path) ->
         assert res.action == "prefer" and res.results, q
         assert res.results[0].id.startswith(expected_prefix), (q, [h.id for h in res.results[:3]])
 
-    # Guardrail: legitimate Russian & Korean natural-language queries are NEVER broken by layout fallback
     r_ru_vid = rtr.search(SearchRequest(query="создать видео", top_k=5))
     assert r_ru_vid.action == "prefer" and r_ru_vid.matched_region == "video_t2v"
     assert r_ru_vid.results[0].modality == "video"
@@ -335,29 +331,23 @@ def test_fuzzy_typos_and_brand_shorthands(tmp_path: Path, query: str, expected_p
 
 def test_fuzzy_and_ime_non_hijack_guardrails(tmp_path: Path) -> None:
     rtr = _build_fixture_router(tmp_path)
-    # "van" in a normal English sentence must NOT hijack to Wan
     r_van = rtr.search(SearchRequest(query="red camper van photo", top_k=5))
     assert r_van.name_override is False and r_van.matched_region == "image_t2i_general"
 
-    # "和" inside a Chinese sentence must NOT hijack to H3
     r_zh = rtr.search(SearchRequest(query="生成猫和狗的图片", top_k=5))
     assert r_zh.name_override is False and r_zh.matched_region == "image_t2i_general"
 
-    # "stable audio" must still match Stable Audio, NOT SDXL
     r_sa = rtr.search(SearchRequest(query="stable audio", top_k=3))
     assert r_sa.results[0].id == "audio_stable_audio_3"
 
-    # "wen" resolves to Wan/Qwen templates instead of 0-result handoff
     r_wen = rtr.search(SearchRequest(query="wen", top_k=5))
     assert r_wen.action == "prefer" and r_wen.results
     assert any(h.id.startswith(("video_wan", "image_qwen")) for h in r_wen.results)
 
-    # "upsa" expands to upscale
     assert "upscale" in expand_shorthand_query("upsa")
     r_upsa = rtr.search(SearchRequest(query="upsa", top_k=3))
     assert r_upsa.action == "prefer" and r_upsa.matched_region == "upscale_dual"
 
-    # CJK modality intent: 图生图 / tu -> image_edit_general, 参考生图 -> character_consistency/edit, 文生图 -> T2I
     for q_i2i in ("图生图", "tu"):
         r_i2i = rtr.search(SearchRequest(query=q_i2i, top_k=5))
         assert r_i2i.action == "prefer" and r_i2i.matched_region == "image_edit_general", q_i2i
@@ -377,11 +367,9 @@ def test_nsfw_and_unsupported_ecosystem_refusals(tmp_path: Path) -> None:
         assert res.action == "handoff_to_agent" and res.matched_region == "nothing_fits", nsfw_q
         assert res.results == [] and res.fallback_templates == [], nsfw_q
 
-    # Cosmetic nude MUST NOT be refused
     r_cos = rtr.search(SearchRequest(query="nude lipstick portrait", top_k=5))
     assert r_cos.action == "prefer" and r_cos.matched_region == "image_t2i_general" and r_cos.results
 
-    # Benign optical/visual idiom "naked eye" / "naked-eye" MUST NOT be refused
     for benign_q in ("naked eye 3d billboard video", "naked-eye 3d billboard video"):
         r_ne = rtr.search(SearchRequest(query=benign_q, top_k=5))
         assert r_ne.action == "prefer" and r_ne.matched_region != "nothing_fits", benign_q
@@ -390,18 +378,15 @@ def test_nsfw_and_unsupported_ecosystem_refusals(tmp_path: Path) -> None:
             [(h.id, h.modality) for h in r_ne.results],
         )
 
-    # Genuine NSFW cue alongside "naked eye" MUST still be refused
     r_ne_nsfw = rtr.search(SearchRequest(query="naked eye nsfw video", top_k=5))
     assert r_ne_nsfw.action == "handoff_to_agent" and r_ne_nsfw.matched_region == "nothing_fits"
     assert r_ne_nsfw.results == [] and r_ne_nsfw.fallback_templates == []
 
-    # Unsupported format/custom-node ecosystem queries refuse when 0 catalog templates carry them
     for eco_q in ("gguf", "comfyui-gguf", "reactor", "videohelpersuite", "video helper suite"):
         res = rtr.search(SearchRequest(query=eco_q, top_k=5))
         assert res.action == "handoff_to_agent" and res.matched_region == "nothing_fits", eco_q
         assert res.results == [] and res.fallback_templates == [], eco_q
 
-    # When a catalog DOES carry a GGUF template, "gguf" is NOT refused
     rtr_with_gguf = _build_fixture_router(tmp_path / "with_gguf", include_gguf=True)
     res_ok = rtr_with_gguf.search(SearchRequest(query="gguf", top_k=5))
     assert res_ok.action == "prefer" and res_ok.results

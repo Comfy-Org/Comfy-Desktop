@@ -1,5 +1,3 @@
-"""Lexical model-name matcher, context guards, CJK & typo resolution."""
-
 from __future__ import annotations
 
 import contextlib
@@ -121,7 +119,6 @@ _PIKA_ANIMAL_CUES: frozenset[str] = _ws(
     "mammal rabbit hare rodent burrow wildflowers rocks meadow hay cute tiny furry little wild"
 )
 
-# Explicit CJK flagship brand -> canonical model root aliases
 CJK_BRAND_ALIASES: tuple[tuple[str, str], ...] = (
     ("可灵", "kling"),
     ("通义万相", "wan"),
@@ -136,13 +133,11 @@ CJK_BRAND_ALIASES: tuple[tuple[str, str], ...] = (
     ("纳米香蕉", "nano banana"),
 )
 
-# Exact single-character Chinese IME slips (only applied when the entire query is that character).
 _SINGLE_CHAR_IME_ALIASES: dict[str, str] = {
     "还": "h3",
     "和": "h3",
 }
 
-# Unambiguous high-frequency model slips/shorthands that may be polluted by subword tokenizer vocab.
 _UNAMBIGUOUS_BRAND_SLIPS: dict[str, tuple[str, ...]] = {
     "qianwen": ("qwen",),
     "wam": ("wan",),
@@ -217,9 +212,6 @@ _VER_RE = re.compile(r"^v?\d+(?:\.\d+)*$")
 PARAM_SIZE_TOK_RE = re.compile(r"^\d+(?:\.\d+)?b$")
 _SP_VOCAB_CACHE: weakref.WeakKeyDictionary[object, frozenset[str]] = weakref.WeakKeyDictionary()
 
-# Generic task / UI vocabulary: a catalog alias made ONLY of these words (e.g. "Lip Sync", "Depth Map",
-# "Image Upscale", "Voiceover", "Camera Control") describes a task, never a model brand, so it must never
-# trigger a ``+2.0`` named-model override.
 GENERIC_ALIAS_WORDS: frozenset[str] = GENERIC_LEX_STOP | _wordset(
     "a albedo angle angles any art aspect background basic blur body camera cast change cinematic clean clothes "
     "color colorize colour consistent controlnet convert create cut cutout deblur denoise depth detail dialog "
@@ -233,8 +225,6 @@ GENERIC_ALIAS_WORDS: frozenset[str] = GENERIC_LEX_STOP | _wordset(
     "turntable views virtual vocal vocals voiceover voice vton"
 )
 
-# Shorthand, acronym, quantization-jargon, and well-known external model tokens that users type as real
-# requests: none of these may ever be hard-refused as ``bad_input`` / ``not_a_request``.
 KNOWN_SEARCH_SHORTHANDS: frozenset[str] = _ws(
     "ace bgm bg cn controlnet cosmos ctrlnet dalle esrgan f5 faceswap flf2v fp16 fp8 gguf h3 hailuo i2i i2v "
     "ia2v illustrious inapint inpaint instantid int8 ipadapter ipadaptor kear kra lora ltc lx midjourney mimax "
@@ -243,8 +233,6 @@ KNOWN_SEARCH_SHORTHANDS: frozenset[str] = _ws(
     "upsa upscaler v2v veo vfx vsr vto vton wab wam wen wn xl yue z zi zim zima zimage"
 )
 
-# Common-word typeahead prefixes of catalog model families ("mini" -> MiniMax, "seed" -> Seedance/Seedream,
-# "nano" -> Nano Banana, "ace" -> ACE-Step) that are allowed to resolve as lone-token family lookups.
 TYPEAHEAD_MODEL_PREFIXES: frozenset[str] = frozenset({"ace", "mini", "nano", "seed", "sd", "z"})
 
 _FLUX_AI_CONTEXT: frozenset[str] = GENERIC_LEX_STOP | frozenset({
@@ -263,12 +251,10 @@ _KLEIN_NON_MODEL_CUES: frozenset[str] = frozenset({"blue", "bottle", "yves", "ca
 
 
 def is_generic_task_alias(alias: str) -> bool:
-    """True iff ``alias`` is made only of generic task / UI words (never a model brand)."""
     toks = tokenize_model_text(alias)
     return bool(toks) and all(t in GENERIC_ALIAS_WORDS or is_version_tok(t) for t in toks)
 
 
-# Short creative shorthands/typos expanded for the semantic query embedding only (lexical matching keeps the raw query).
 SHORTHAND_EXPANSIONS: dict[str, str] = {
     "bg": "background",
     "bgm": "background music",
@@ -312,7 +298,6 @@ _CJK_SHORTHAND_EXPANSIONS: tuple[tuple[str, str], ...] = (
 
 
 def expand_shorthand_query(query: str, *, max_words: int = 4) -> str:
-    """Expand short shorthand queries (``"tts"`` -> ``"tts text to speech"``) for the semantic embedding."""
     s = query.strip()
     if not s:
         return query
@@ -338,7 +323,6 @@ def expand_shorthand_query(query: str, *, max_words: int = 4) -> str:
 
 
 def transliterate_keyboard_layout(text: str) -> str | None:
-    """Transliterate mistyped Russian ЙЦУКЕН, Arabic 101-key, or Korean 2-bulsik text to QWERTY."""
     s = text.strip()
     if not s:
         return None
@@ -375,7 +359,6 @@ def transliterate_keyboard_layout(text: str) -> str | None:
 
 
 def expand_layout_transliteration(text: str) -> str | None:
-    """Transliterate a mistyped non-Latin query and expand unambiguous 2-3 char brand prefixes."""
     raw = transliterate_keyboard_layout(text)
     if raw is None:
         return None
@@ -387,7 +370,6 @@ def expand_layout_transliteration(text: str) -> str | None:
 
 
 def is_known_search_shorthand(tok: str) -> bool:
-    """True iff ``tok`` is a known creative shorthand / acronym / external model token."""
     return tok in KNOWN_SEARCH_SHORTHANDS or tok in PROTECTED_ALNUM or bool(PARAM_SIZE_TOK_RE.match(tok))
 
 
@@ -407,7 +389,6 @@ def is_short_query(
     latin_short_words: int = 3,
     merge_dotted_versions: bool = True,
 ) -> bool:
-    """Count CJK characters and Latin words separately so CJK sentences are never miscounted as 1 word."""
     s = text.strip()
     if not s:
         return True
@@ -462,7 +443,6 @@ def _split_alnum_model_tok(w: str) -> tuple[str, ...]:
 
 
 def tokenize_model_text(raw: str) -> list[str]:
-    """Normalize model/query text into clean tokens preserving ``t2v``/``3d``/``2.2``/``5b``."""
     norm = "".join(ch for ch in unicodedata.normalize("NFKD", raw) if unicodedata.category(ch) != "Mn")
     s = re.sub(r"(?<=\d)[/,](?=\d)", ".", norm.lower())
     s = re.sub(r"[_\-/\[\]():,;]+", " ", s).strip()
@@ -494,7 +474,6 @@ def _merge_minor_version_tokens(tokens: Sequence[str]) -> list[str]:
 
 
 def is_flux_model_mention(toks: Sequence[str], pos: int) -> bool:
-    """True iff ``toks[pos]`` ('flux') refers to FLUX rather than English physics/flow noun 'flux'."""
     n_t = len(toks)
     if n_t == 1:
         return True
@@ -514,7 +493,6 @@ def is_flux_model_mention(toks: Sequence[str], pos: int) -> bool:
         and next_tok not in _FLUX_AI_CONTEXT
         and not any(t in _FLUX_AI_CONTEXT or is_version_tok(t) for i, t in enumerate(toks) if i != pos)
     ):
-        # "flux capacitor", "flux density": a plain noun right after 'flux' with zero AI/task context.
         return False
     if prev_tok in TOOL_PREPS:
         return True
@@ -522,20 +500,17 @@ def is_flux_model_mention(toks: Sequence[str], pos: int) -> bool:
 
 
 def is_ernie_model_mention(toks: Sequence[str], pos: int) -> bool:
-    """True iff ``toks[pos]`` ('ernie') refers to ERNIE rather than a person / Sesame Street character."""
     next_tok = toks[pos + 1] if pos + 1 < len(toks) else ""
     return not (any(t in _ERNIE_NON_MODEL_CUES for t in toks) or next_tok in ("and", "&"))
 
 
 def is_klein_model_mention(toks: Sequence[str], pos: int) -> bool:
-    """True iff ``toks[pos]`` ('klein') refers to FLUX Klein rather than Yves Klein blue / a surname."""
     prev_tok = toks[pos - 1] if pos > 0 else ""
     next_tok = toks[pos + 1] if pos + 1 < len(toks) else ""
     return not (next_tok in _KLEIN_NON_MODEL_CUES or prev_tok in _KLEIN_NON_MODEL_CUES)
 
 
 def is_pika_model_mention(toks: Sequence[str], pos: int) -> bool:
-    """True iff ``toks[pos]`` ('pika') refers to Pika rather than the alpine mammal pika."""
     n_t = len(toks)
     if n_t == 1:
         return True
@@ -551,7 +526,6 @@ def is_pika_model_mention(toks: Sequence[str], pos: int) -> bool:
 
 
 def is_wan_model_mention(toks: Sequence[str], pos: int) -> bool:
-    """True iff ``toks[pos]`` ('wan'/'wanx') refers to the Wan model rather than English adjective 'wan'."""
     tk = toks[pos]
     if tk == "wanx":
         return True
@@ -585,7 +559,6 @@ _HUMO_EXPLICIT_CONTEXT: frozenset[str] = _wordset(
 
 
 def is_humo_model_mention(toks: Sequence[str], pos: int) -> bool:
-    """True iff ``toks[pos]`` ('humo') refers to the HuMo model rather than Spanish 'humo' (smoke)."""
     n_t = len(toks)
     if n_t == 1:
         return True
@@ -622,7 +595,6 @@ _CONTEXT_GUARDS: dict[str, Callable[[Sequence[str], int], bool]] = {
 
 
 def is_ed1(a: str, b: str) -> bool:
-    """True iff ``a`` and ``b`` differ by 1 edit (single sub/ins/del or adjacent transposition)."""
     la, lb = len(a), len(b)
     if abs(la - lb) > 1 or a == b:
         return False
@@ -670,7 +642,6 @@ def damerau_ed_le_2(a: str, b: str) -> bool:
 
 
 def extract_tokenizer_vocab(enc: object) -> frozenset[str]:
-    """Extract lowercase whole-word ASCII alpha vocabulary from a SentencePiece processor."""
     sp_obj = cast(object, getattr(enc, "sp", None))
     if sp_obj is None or not hasattr(sp_obj, "get_piece_size") or not hasattr(sp_obj, "id_to_piece"):
         return frozenset()
@@ -844,7 +815,6 @@ def _add_alpha_root(toks: Sequence[str], k: int, buckets: _GramBuckets) -> None:
     elif len(toks) == 1:
         buckets.exact_only.add(tk)
     elif _is_lone_brand_word(toks, k):
-        # "MOSS-Image", "Marigold v2": the ambiguous word IS the brand, so a lone "moss" query may match.
         buckets.lone_only.add(tk)
 
 
@@ -852,7 +822,6 @@ def build_template_model_grams(
     title: str,
     models: Sequence[str],
 ) -> tuple[set[tuple[str, ...]], set[tuple[str, ...]], set[str], set[str]]:
-    """Extract ``(versioned_grams, multi_grams, root_tokens, exact_only_tokens)`` for one template."""
     buckets = _GramBuckets()
     clean_models = [m.strip() for m in models if m and m.strip().lower() != "none" and not is_generic_task_alias(m)]
     sources = list(clean_models)
@@ -868,7 +837,6 @@ def build_template_model_grams(
 
 
 def build_template_lone_tokens(models: Sequence[str]) -> set[str]:
-    """Ambiguous dictionary-word brands (``"moss"`` from ``"MOSS-Image"``) that match only as a lone query token."""
     buckets = _GramBuckets()
     for m in models:
         if m and m.strip().lower() != "none" and not is_generic_task_alias(m):
@@ -907,7 +875,6 @@ class LexicalAnalysis:
 
 @dataclass
 class LexicalModelIndex:
-    """Fast inverted index over catalog model n-grams with typo, version, and dictionary guards."""
 
     names: list[str]
     name_to_idx: dict[str, int]
@@ -1172,7 +1139,6 @@ class LexicalModelIndex:
         return False
 
     def resolve_compact_brand_mod(self, tk: str) -> str | None:
-        """Resolve concatenated ``<root><modality>`` tokens such as ``'ltxvideo'`` or ``'fluximage'``."""
         if len(tk) < 6 or not tk.isalpha() or self.is_known_vocab_word(tk):
             return None
         for suf in _COMPACT_MOD_SUFFIXES:
@@ -1230,7 +1196,6 @@ class LexicalModelIndex:
         *,
         context_guard: bool = True,
     ) -> bool:
-        """Guard English/Spanish dictionary words ('sol', 'topaz', 'runway', 'flux', 'pika') from hijacking prose."""
         guard = _CONTEXT_GUARDS.get(tk)
         if context_guard and guard is not None and not guard(toks, pos):
             return False
@@ -1362,7 +1327,6 @@ class LexicalModelIndex:
         return uncarried
 
     def lone_family_rows(self, tk: str) -> list[int]:
-        """Rows reachable from a lone typeahead / family / version-code token (``"z"``, ``"h3"``, ``"2511"``)."""
         if tk in GENERIC_LEX_STOP and tk not in TYPEAHEAD_MODEL_PREFIXES:
             return []
         rows = self._version_code_rows(tk)
@@ -1386,7 +1350,6 @@ class LexicalModelIndex:
         matched_roots: set[str],
         matched_positions: set[int],
     ) -> bool:
-        """Map ``stable diffusion`` / lone ``stable`` / ``sd1.5`` / ``sd1`` / lone ``xl`` to carried SDXL/SD3.5 rows."""
         sdxl_rows = self.root_tok_to_tmpls.get("sdxl", [])
         if not sdxl_rows:
             return False

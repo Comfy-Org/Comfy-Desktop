@@ -46,7 +46,7 @@ function findPython() {
     if (isPython310OrNewer(cmd, prefixArgs)) return { cmd, prefixArgs }
   }
   throw new Error(
-    'Python >= 3.10 is required to build lib/fta-sidecar.pyz. Set COMFY_PYTHON or install python3.'
+    'Python >= 3.10 is required to build lib/fta-sidecar.pyz. Run pnpm run bootstrap, set COMFY_PYTHON, or install python3.'
   )
 }
 

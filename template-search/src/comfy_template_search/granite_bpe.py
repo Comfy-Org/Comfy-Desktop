@@ -1,5 +1,3 @@
-"""Pure-Python stdlib Byte-Level BPE tokenizer for Granite-R2 (``GRNBPE01``)."""
-
 from __future__ import annotations
 
 import struct
@@ -147,7 +145,6 @@ def _scan_non_word(text: str, pos: int, n: int, ch: str, fl: int) -> int:
 
 
 def pre_tokenize_o200k(text: str) -> list[str]:
-    """Exact pure-Python stdlib implementation of the Granite/o200k_base pre-tokenizer."""
     out: list[str] = []
     n = len(text)
     pos = 0
@@ -221,7 +218,6 @@ def _match_added_at(
 
 
 class GraniteBPETokenizer:
-    """Pure-Python stdlib Granite-R2 Byte-Level BPE tokenizer loaded from ``GRNBPE01``."""
 
     __slots__ = (
         "_added_by_first",
@@ -337,7 +333,6 @@ class GraniteBPETokenizer:
         max_length: int | None = None,
         truncation: bool = True,
     ) -> list[int]:
-        """Encode ``text`` to exact Granite-R2 token IDs."""
         ids: list[int] = []
         if text:
             bpe = self._bpe_cache
@@ -357,7 +352,6 @@ class GraniteBPETokenizer:
         return ids
 
     def decode(self, ids: Sequence[int], *, skip_special_tokens: bool = False) -> str:
-        """Decode token IDs back to UTF-8 text."""
         if self.id_to_bytes is None:
             inv = [b""] * self.vocab_size
             for tok_b, tid in self.vocab.items():
@@ -386,7 +380,6 @@ class GraniteBPETokenizer:
 
 
 class BpeSpAdapter:
-    """SentencePiece-compatible ``.sp`` adapter exposing Granite BPE vocab to ``lexical.py``."""
 
     def __init__(self, tok: GraniteBPETokenizer) -> None:
         self._tok = tok

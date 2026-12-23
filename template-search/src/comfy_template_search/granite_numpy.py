@@ -1,5 +1,3 @@
-"""Pure-NumPy ModernBERT runtime for packed Granite-R2 weights (``GRN3PK1`` + ``GRNBPE01``)."""
-
 from __future__ import annotations
 
 import contextlib
@@ -339,7 +337,6 @@ def _validate_tokenizer_bounds(tok: GraniteBPETokenizer, vocab_size: int, tok_pa
 
 
 class GraniteNumpyEncoder:
-    """Standalone pure-NumPy Granite-R2 ModernBERT encoder (``GRN3PK1`` + ``GRNBPE01``)."""
 
     def __init__(  # noqa: PLR0913
         self,
@@ -640,7 +637,6 @@ def load_search_encoder(  # noqa: PLR0913
     verify: bool = False,
     expected_sha256: str | None = None,
 ) -> SearchEncoder:
-    """Auto-detect ``GRN3PK1`` Granite or ``STEW2PK1`` Gemma weights by 8-byte magic."""
     magic = peek_weights_magic(bin_path)
     if magic == GRANITE_MAGIC:
         return GraniteNumpyEncoder.load(

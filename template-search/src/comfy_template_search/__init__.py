@@ -1,5 +1,3 @@
-"""Pure-Python + NumPy semantic template and App search runtime for ComfyUI."""
-
 from __future__ import annotations
 
 from comfy_template_search.cli import build_sidecar_pyz
