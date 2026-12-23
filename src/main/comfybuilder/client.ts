@@ -1,3 +1,4 @@
+import type { LocalShareRequest } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import type {
   Artifact,
   BaseImage,
@@ -161,6 +162,12 @@ export class ComfyBuilderClient {
   async modelLookups(signal: AbortSignal): Promise<
     LookupJobs & {
       currentToken(stop: AbortSignal): Promise<string>
+      publishSnapshot?(
+        destination: NonNullable<LocalShareRequest['existingBuild']>,
+        attemptId: string,
+        snapshot: SnapshotUploadEnvelope,
+        models: DraftModel[]
+      ): Promise<string>
       saveDraft(snapshot: SnapshotUploadEnvelope, models: DraftModel[]): Promise<BuildDraft>
     }
   > {
@@ -174,13 +181,11 @@ export class ComfyBuilderClient {
       !identity.workspaceId.trim()
     )
       throw new Error('Missing model lookup identity.')
-    const options = await this.request<{ searchAvailable: boolean; maxModels: number }>(
-      'GET',
-      '/v1/models/local',
-      undefined,
-      token,
-      signal
-    )
+    const options = await this.request<{
+      searchAvailable: boolean
+      maxModels: number
+      publishSnapshot?: boolean
+    }>('GET', '/v1/models/local', undefined, token, signal)
     if (
       !Number.isSafeInteger(options.maxModels) ||
       options.maxModels < 1 ||
@@ -210,6 +215,41 @@ export class ComfyBuilderClient {
     return {
       ...lookups,
       currentToken,
+      ...(options.publishSnapshot === true && {
+        publishSnapshot: async (
+          destination: NonNullable<LocalShareRequest['existingBuild']>,
+          attemptId: string,
+          snapshot: SnapshotUploadEnvelope,
+          models: DraftModel[]
+        ) => {
+          const { workspaceId, buildId, updatedAt, targets } = destination
+          if (
+            identity.workspaceId !== workspaceId ||
+            !/^[\w-]{1,128}$/.test(buildId) ||
+            snapshot.snapshots.length !== 1
+          )
+            throw new Error('Review the build again.')
+          const { type, version, installationName, exportedAt, snapshots } = snapshot
+          const token = await currentToken(signal)
+          const result = await this.request<{ releaseId: string }>(
+            'POST',
+            '/v1/builds/' + encodeURIComponent(buildId) + '/snapshot-releases',
+            {
+              expectedUpdatedAt: updatedAt,
+              attemptId,
+              snapshot: { type, version, installationName, exportedAt, snapshots },
+              resolvedModels: models,
+              targets: targets.map((os) => ({ os, gpu: 'nvidia' }))
+            },
+            token,
+            signal,
+            285000
+          )
+          if (!isOpaqueId(result.releaseId) || !/^[\w-]+$/.test(result.releaseId))
+            throw new Error('Invalid published version.')
+          return result.releaseId
+        }
+      }),
       saveDraft: async (snapshot, models) => {
         const current = await currentToken(signal)
         return this.saveSnapshot(snapshot, { models, token: current, signal })
@@ -485,13 +525,14 @@ export class ComfyBuilderClient {
     path: string,
     payload: unknown,
     pinnedToken?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    timeoutMs = this.timeoutMs
   ): Promise<T> {
     const token = pinnedToken ?? (await this.accessToken())
 
     const cutOff = (err: unknown): never => {
       const e = err as Error
-      const detail = e.name === 'TimeoutError' ? `timed out after ${this.timeoutMs}ms` : e.message
+      const detail = e.name === 'TimeoutError' ? `timed out after ${timeoutMs}ms` : e.message
       const message = `Request to ${path} failed: ${detail}`
       throw new ComfyBuilderApiError('network', message, undefined, undefined, { cause: err })
     }
@@ -508,8 +549,8 @@ export class ComfyBuilderClient {
         ...(method === 'POST' ? { body: JSON.stringify(payload) } : {}),
         ...(signal ? { redirect: 'error' as const } : {}),
         signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)])
-          : AbortSignal.timeout(this.timeoutMs)
+          ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+          : AbortSignal.timeout(timeoutMs)
       })
     } catch (err) {
       return cutOff(err)

@@ -90,3 +90,8 @@ it('says nothing while models are still being found, or for a draft', () => {
   expect(shareTimeLeft()(sharing('models', { phase: 'find' }), 0)).toBeUndefined()
   expect(shareTimeLeft()(sharing('build', { publication: undefined }), 0)).toBeUndefined()
 })
+
+it('gives no estimate while Windows and Cloud move ahead separately', () => {
+  const destinations = { windows: 'building', cloud: 'deploying' } as const
+  expect(shareTimeLeft()(sharing('build', { destinations }), 0)).toBeUndefined()
+})

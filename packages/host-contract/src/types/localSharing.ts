@@ -1,6 +1,14 @@
 import type { DevPlatformCloudBuildStatus } from './ipc'
 
+export interface LocalBuildRevision {
+  buildId: string
+  workspaceId: string
+  name: string
+  updatedAt: string
+}
+
 export interface LocalShareRequest {
+  existingBuild?: LocalBuildRevision & { targets: ('linux' | 'windows')[] }
   name: string
   installationId: string
   reviewId: string
@@ -10,6 +18,7 @@ export interface LocalShareRequest {
 }
 
 export interface LocalPublication {
+  startCloudWhenLinuxReady?: true
   kind: 'share' | 'run'
   windows: boolean
   cloud?: {
@@ -23,6 +32,7 @@ export interface LocalPublication {
 }
 
 export interface LocalPublicationOptions {
+  supportsIndependentTargets?: true
   gpus: {
     gpuClass: string
     label: string
@@ -100,7 +110,12 @@ export interface LocalShareJob {
   publication?: Pick<LocalPublication, 'kind' | 'windows'> & { gpuClass?: string }
   releaseId?: string
   deploymentId?: string
+  destinations?: {
+    windows: 'building' | 'ready' | 'failed'
+    cloud: 'building' | 'deploying' | 'ready' | 'failed'
+  }
   limit?: LocalShareLimit
+  versionConflict?: 'stale' | 'already-published'
   failure?: LocalShareFailure
   waitingForConnection?: boolean
   minutesLeft?: number
@@ -112,10 +127,12 @@ export type LocalShareStartResult =
 export interface LocalSharing {
   options(): Promise<{ searchAvailable: boolean; publication?: LocalPublicationOptions } | null>
   list(): Promise<LocalShareJob[]>
+  existingBuilds?(): Promise<LocalBuildRevision[]>
   takenNames?(): Promise<string[]>
   start(request: LocalShareRequest): Promise<LocalShareStartResult>
   approve(id: string, names: string[]): Promise<void>
   skipSearch(id: string): Promise<void>
+  retryWindows?(id: string): Promise<void>
   cancel(id: string): Promise<void>
   onChange(callback: (versionDeletedJobId?: string) => void): () => void
   room?: LocalShareRoom

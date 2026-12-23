@@ -33,7 +33,11 @@ import { download } from '../download'
 import { createCache } from '../cache'
 import { holdAgentPrefetch } from '../agentRequirementsLaunch'
 import { holdLocalMcpTools } from '../localMcpTools'
-import { AGENT_CLIENT_ENV_VARS, type AgentClientContext } from '../agentClientContext'
+import {
+  AGENT_CLIENT_ENV_VARS,
+  AGENT_TELEMETRY_ENV_VARS,
+  type AgentClientContext
+} from '../agentClientContext'
 import { extractNested as extract } from '../extract'
 import { deleteDir, formatDeleteStatus } from '../delete'
 import { deleteAction, untrackAction } from '../actions'
@@ -71,7 +75,9 @@ import {
   checkAmdDriver,
   selectPrimaryGpu,
   vendorMatches,
-  getWindowsGpuDriverVersions
+  getWindowsGpuDriverVersions,
+  querySystemGpus,
+  normalizeLinuxDiscreteVramMb
 } from '../gpu'
 import { detectDesktopInstall } from '../desktopDetect'
 import { performLocalMigration, stageLocalSnapshot } from '../localMigration'
@@ -209,6 +215,8 @@ export {
   selectPrimaryGpu,
   vendorMatches,
   getWindowsGpuDriverVersions,
+  querySystemGpus,
+  normalizeLinuxDiscreteVramMb,
   detectDesktopInstall,
   performLocalMigration,
   stageLocalSnapshot,
@@ -422,6 +430,7 @@ export function _endLaunch(installationId: string, launch: { abort: AbortControl
   if (current && current.abort === launch.abort) {
     _activeLaunches.delete(installationId)
     current._resolveSettled()
+    sessionLifecycleEvents.emit('launch-ended', installationId)
   }
 }
 
@@ -983,10 +992,28 @@ export function sanitizeEnvVars(raw: unknown): Record<string, string> {
   return result
 }
 
+function turnAgentTelemetryOff(env: Record<string, string | undefined>): void {
+  for (const key of Object.keys(env)) {
+    if ((AGENT_TELEMETRY_ENV_VARS as readonly string[]).includes(key.toUpperCase())) delete env[key]
+  }
+  env.AGENT_TELEMETRY = 'off'
+}
+
+export function envForSpawn(
+  launchEnv: Record<string, string | undefined>,
+  agentTelemetryAllowed: boolean
+): Record<string, string | undefined> {
+  if (agentTelemetryAllowed) return launchEnv
+  const env = { ...launchEnv }
+  turnAgentTelemetryOff(env)
+  return env
+}
+
 export function buildLaunchEnv(
   inst: InstallationRecord,
   sessionPath?: string,
-  clientContext?: AgentClientContext
+  clientContext?: AgentClientContext,
+  agentTelemetryAllowed = false
 ): Record<string, string | undefined> {
   const userEnvVars = sanitizeEnvVars(inst.envVars)
   const desktopManaged = DESKTOP_MANAGED_SOURCES.has(inst.sourceId)
@@ -1005,6 +1032,7 @@ export function buildLaunchEnv(
   for (const key of Object.keys(env)) {
     if ((AGENT_CLIENT_ENV_VARS as readonly string[]).includes(key.toUpperCase())) delete env[key]
   }
+  if (!agentTelemetryAllowed) turnAgentTelemetryOff(env)
   if (clientContext) {
     env.AGENT_CLIENT_CONTEXT = 'desktop'
     env.AGENT_CLIENT_CHANNEL = clientContext.channel
@@ -1696,7 +1724,19 @@ export function _test_clearRunningSessions(): void {
   }
 }
 
+const _cancelAllHooks = new Set<() => void>()
+
+export function registerCancelAllHook(hook: () => void): () => void {
+  _cancelAllHooks.add(hook)
+  return () => _cancelAllHooks.delete(hook)
+}
+
 export function cancelAll(): void {
+  for (const hook of _cancelAllHooks) {
+    try {
+      hook()
+    } catch {}
+  }
   for (const [id, abort] of _operationAborts) {
     markStopRequested(id)
     abort.abort()

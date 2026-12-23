@@ -78,8 +78,14 @@ function jwt(claims: Record<string, unknown>): string {
 }
 
 const ACCESS = jwt({ sub: 'user-1', email: 'a@example.com', workspace_id: 'ws-1' })
-function mintedFor(workspaceId: string): string {
-  return jwt({ sub: 'user-1', workspace_id: workspaceId, auth_method: 'cloud', scope: undefined })
+function mintedFor(workspaceId: string, jti?: string): string {
+  return jwt({
+    sub: 'user-1',
+    workspace_id: workspaceId,
+    auth_method: 'cloud',
+    scope: undefined,
+    jti
+  })
 }
 
 const MINTED = mintedFor('ws-1')
@@ -205,6 +211,34 @@ describe('embeddedSession', () => {
     })
     await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBe(MINTED)
     await expect(partnerNodeTokenForSender(event, 'ws-1')).resolves.toBe(partnerNodeFor('ws-1'))
+  })
+
+  it.each([
+    ['a numeric rejected token', { rejectedToken: 42 }],
+    ['a bare token', MINTED],
+    ['an empty rejected token', { rejectedToken: '' }],
+    ['null options', null]
+  ] as const)('keeps the held workspace token for %s', async (_name, options) => {
+    const { event } = view('http://127.0.0.1:8000')
+    await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBe(MINTED)
+    await expect(workspaceTokenForSender(event, 'ws-1', options)).resolves.toBe(MINTED)
+    expect(mocks.mint).toHaveBeenCalledTimes(1)
+  })
+
+  it('mints again when the sender reports the held workspace token as rejected', async () => {
+    const { event } = view('http://127.0.0.1:8000')
+    await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBe(MINTED)
+    const replacement = mintedFor('ws-1', 'replacement')
+    mocks.mint.mockResolvedValueOnce({
+      kind: 'minted',
+      token: replacement,
+      expiresAt: Date.now() + 900_000
+    })
+    await expect(workspaceTokenForSender(event, 'ws-1', { rejectedToken: MINTED })).resolves.toBe(
+      replacement
+    )
+    await expect(workspaceTokenForSender(event, 'ws-1')).resolves.toBe(replacement)
+    expect(mocks.mint).toHaveBeenCalledTimes(2)
   })
 
   it.each([
