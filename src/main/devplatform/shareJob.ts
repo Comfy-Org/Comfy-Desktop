@@ -266,7 +266,7 @@ export function localShareJob(
     if (windows === 'failed' || (cloud === 'failed' && !imageReady)) build.state = 'failed'
     const launching = step('deploy', Number(cloud === 'ready'), 1)
     if (cloud === 'failed') launching.state = 'failed'
-    if (launching.state === 'running')
+    if (launching.state !== 'done')
       launching.progress = state.steps.find((s) => s.id === 'deploy')?.progress ?? 0
     const finished = windows !== 'building' && (cloud === 'ready' || cloud === 'failed')
     let phase: LocalShareJob['phase'] = state.limit ? 'failed' : 'after'
