@@ -11,6 +11,7 @@ import type {
   LocalShareStartResult
 } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import { isPanelSender } from '../../host/registry'
+import { notifyShareEnded } from '../../host/shareNotice'
 import { getBuilderClient, getCloudSession, getDeployClient } from '../../devplatform/session'
 import { localModelName } from '../../devplatform/buildContents'
 import { modelPickerOptions } from '../../devplatform/deployModels'
@@ -59,6 +60,14 @@ function idOf(value: unknown): string {
 
 function isFinished({ phase, limit }: LocalShareJob): boolean {
   return phase === 'done' || (phase === 'failed' && !limit)
+}
+
+function announceEnd(state: LocalShareJob): void {
+  try {
+    notifyShareEnded(state)
+  } catch (error) {
+    console.warn('Could not show the notification for a finished share', error)
+  }
 }
 
 function validNames(value: unknown): value is string[] {
@@ -320,10 +329,12 @@ export function registerLocalSharing() {
           (state) => {
             const entry = jobs.get(state.id)
             if (!entry) return
+            const endsNow = isFinished(state) && !isFinished(entry.state)
             entry.state = state
             if (state.steps.some((step) => step.id === 'build' && step.state === 'running'))
               delete entry.control
             notify(entry)
+            if (endsNow) announceEnd(state)
           },
           sessionCurrent,
           () => {

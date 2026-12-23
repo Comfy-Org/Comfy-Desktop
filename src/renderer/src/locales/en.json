@@ -128,6 +128,18 @@
     "detailOne": "{name} hasn't finished sharing. Quitting stops it.",
     "detailMany": "{count} builds haven't finished sharing. Quitting stops them."
   },
+  "shareNotice": {
+    "shared": "{name} is shared",
+    "sharedBody": "Find it in Builds in your workspace.",
+    "ready": "{name} is ready",
+    "readyBody": "You can run it on Comfy Cloud now.",
+    "shareFailed": "Couldn't share {name}",
+    "runFailed": "Couldn't run {name} on Comfy Cloud",
+    "seeWhy": "Open Comfy to see why.",
+    "unknown": "Couldn't confirm {name} was shared",
+    "unknownRun": "Couldn't confirm {name} is ready",
+    "checkBuilds": "Check Builds before you try again."
+  },
   "shareClose": {
     "detailOne": "{name} hasn't finished sharing. Closing stops it.",
     "detailMany": "{count} builds haven't finished sharing. Closing stops them.",

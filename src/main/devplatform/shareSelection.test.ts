@@ -431,7 +431,10 @@ function stubPublication(
   return () => calls.mock.calls.map(([url, init]) => `${init.method} ${new URL(url).pathname}`)
 }
 
-async function publishing(replies: (Response | Error)[], labels?: { releaseId: string }[]) {
+async function publishing(
+  replies: (Response | Error | Promise<Response>)[],
+  labels?: { releaseId: string }[]
+) {
   const requests = stubPublication(replies, labels)
   const sharing = startSharing({ kind: 'run', windows: false, cloud })
   await sharing.ready
@@ -458,6 +461,16 @@ it('publishes a version of the same draft once there is room for one', async () 
     'POST /builder/v1/builds/draft/releases',
     'POST /builder/v1/builds/draft/releases'
   ])
+})
+
+it('says about how long is left while the version is built', async () => {
+  const { job } = await publishing([
+    Response.json({ releaseId: 'release' }),
+    Response.json({ ...release, status: 'building', deployable: false, artifacts: [] }),
+    new Promise<Response>(() => {})
+  ])
+  await vi.waitFor(() => expect(job.state()).toMatchObject({ phase: 'after', minutesLeft: 8 }))
+  job.cancel()
 })
 
 it('deploys the finished version, without building it again, once there is room', async () => {

@@ -11,7 +11,7 @@ const PHASES: Record<BuildOs, readonly string[]> = {
   linux: ['start', 'freeze', 'assemble', 'validate', 'hash', 'bake'],
   windows: ['start', 'freeze', 'assemble', 'validate', 'hash']
 }
-const TYPICAL_BUILD_MS: Record<BuildOs, number> = { linux: 5 * 60_000, windows: 12 * 60_000 }
+export const TYPICAL_BUILD_MS: Record<BuildOs, number> = { linux: 5 * 60_000, windows: 12 * 60_000 }
 const UNFINISHED_BUILD_LIMIT = 0.95
 const STAGING_SHARE = 0.7
 const WAITING_FOR_WORKER = 0.85
