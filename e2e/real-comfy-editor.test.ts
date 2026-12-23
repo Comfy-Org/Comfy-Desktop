@@ -132,9 +132,10 @@ test('a first install can run a workflow and preview the saved image @real-comfy
         await templates.getByRole('button', { name: 'Close dialog' }).click()
         await expect(templates).toBeHidden()
       }
+      const useOpenFile = await openFile.isVisible()
       const [chooser] = await Promise.all([
         editor.waitForEvent('filechooser', { timeout: 15_000 }),
-        editor.keyboard.press('ControlOrMeta+o')
+        useOpenFile ? openFile.click() : editor.keyboard.press('ControlOrMeta+o')
       ])
       await chooser.setFiles({
         name: 'desktop-image.json',
