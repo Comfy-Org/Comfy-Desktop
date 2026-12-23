@@ -1911,7 +1911,7 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
   it('rewrites dev catalog URLs and /catalog-media/* paths while rejecting path traversal', async () => {
     process.env['COMFY_CATALOG_URL'] = DEV_CCC
     process.env['COMFY_CATALOG_MEDIA_ORIGIN'] = DEV_CCC
-    expect(catalogWorkflowsUrl('desktop_starters', 10)).toContain(DEV_CCC)
+    expect(catalogWorkflowsUrl('desktop', 10)).toContain(DEV_CCC)
 
     mockedFetchJSON.mockImplementation(async (url) => {
       if (isTemplateIndexRequest(url)) throw new Error('no gcs index')
@@ -1966,7 +1966,7 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
     expect(cards[1]?.media).toEqual([])
   })
 
-  it('caches local_templates&view=full with ETag 304 and overlays fresher metadata without shrinking pre-#1444 desktop_starters', async () => {
+  it('caches local&view=full with ETag 304 and overlays fresher metadata without shrinking pre-#1444 desktop', async () => {
     const fetchOverlay = vi
       .fn()
       .mockResolvedValueOnce({
@@ -2014,7 +2014,7 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
     })
     expect(fetchOverlay).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining('/api/v1/catalog/templates?surface=local_templates&view=full'),
+      expect.stringContaining('/api/v1/catalog/templates?surface=local&view=full'),
       expect.objectContaining({ headers: { 'if-none-match': '"etag-rev-1"' } })
     )
     expect(second?.snapshotId).toBe('snap-rev-1')
@@ -2139,7 +2139,7 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
     expect(listedWorkflow('wf-custom-node')).toBeUndefined()
   })
 
-  it('merges cloud_templates&view=full with ETag caching, marks dual-surface open-source workflows canOpenCloud: true, and registers cloud-only custom-node workflows with canOpenLocal: false, canOpenCloud: true', async () => {
+  it('merges cloud&view=full with ETag caching, marks dual-surface open-source workflows canOpenCloud: true, and registers cloud-only custom-node workflows with canOpenLocal: false, canOpenCloud: true', async () => {
     const fetchLocal = vi.fn().mockResolvedValue({
       status: 200,
       etag: '"local-etag-1"',
@@ -2241,7 +2241,7 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
     })
     expect(fetchCloud).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining('/api/v1/catalog/templates?surface=cloud_templates&view=full'),
+      expect.stringContaining('/api/v1/catalog/templates?surface=cloud&view=full'),
       expect.objectContaining({ headers: { 'if-none-match': '"cloud-etag-1"' } })
     )
 

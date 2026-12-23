@@ -19,6 +19,7 @@ import {
   type TemplateSearchSurface,
   type TemplateSearchWorkflowHit
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
+import { CATALOG_SURFACES } from '@comfyorg/desktop-host-contract/src/shared/catalogCloud'
 import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { BuildTemplates } from './buildTemplates'
 import {
@@ -38,7 +39,7 @@ const MAX_MODEL_LOOKUP_TOKENS = 4
 
 export function isBadLocalHardwareFit(hit: TemplateSearchItemHit): boolean {
   if (hit.partner || hit.kind === 'app') return false
-  if (!hit.supportedSurfaces.includes('local_templates')) return false
+  if (!hit.supportedSurfaces.includes(CATALOG_SURFACES.local)) return false
   return hit.speedTier === 'slow' || INCOMPATIBLE_HARDWARE_BADGES.has(hit.hardwareBadge)
 }
 
@@ -90,7 +91,7 @@ export interface SearchRequestParams {
   limit?: number
 }
 
-const WIRE_SURFACE = 'local_templates'
+const WIRE_SURFACE = CATALOG_SURFACES.local
 
 function collectReadyIds(
   readyIds: readonly string[] | undefined,
@@ -507,7 +508,7 @@ function resolveAppHit(
     description: app.description,
     thumbnailUrl: coverThumb,
     category: 'Apps',
-    supportedSurfaces: ['desktop_starters'],
+    supportedSurfaces: [CATALOG_SURFACES.desktop],
     partner,
     openSource,
     needsDownload: false,
@@ -629,9 +630,9 @@ function resolveWorkflowHit(
       ? raw.editorial_pin_slot
       : null
 
-  const supportedSurfaces = ['desktop_starters']
-  if (workflow.canOpenLocal) supportedSurfaces.push('local_templates')
-  if (workflow.canOpenCloud) supportedSurfaces.push('cloud_templates')
+  const supportedSurfaces: string[] = [CATALOG_SURFACES.desktop]
+  if (workflow.canOpenLocal) supportedSurfaces.push(CATALOG_SURFACES.local)
+  if (workflow.canOpenCloud) supportedSurfaces.push(CATALOG_SURFACES.cloud)
 
   const requiresUpdate = !runsOnlyOnCloud && raw.requires_update === true
   const worksOffline =

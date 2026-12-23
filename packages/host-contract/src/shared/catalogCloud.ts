@@ -1,6 +1,6 @@
 type JsonRecord = Record<string, unknown>
 
-export const CATALOG_SURFACES = { desktop: 'desktop', cloud: 'cloud' } as const
+export const CATALOG_SURFACES = { desktop: 'desktop', cloud: 'cloud', local: 'local' } as const
 
 function hasCloudTick(data: JsonRecord): boolean {
   return (

@@ -43,9 +43,8 @@ const CATALOG_PAGE_SIZE = 100
 const MAX_CATALOG_PAGES = 100
 const MAX_HOME_CATALOG_PAGES = 3
 const TEMPLATE_INDEX_PATH = '/templates/index.json'
-const CATALOG_TEMPLATES_FULL_PATH = '/api/v1/catalog/templates?surface=local_templates&view=full'
-const CATALOG_CLOUD_TEMPLATES_FULL_PATH =
-  '/api/v1/catalog/templates?surface=cloud_templates&view=full'
+const CATALOG_TEMPLATES_FULL_PATH = `/api/v1/catalog/templates?surface=${CATALOG_SURFACES.local}&view=full`
+const CATALOG_CLOUD_TEMPLATES_FULL_PATH = `/api/v1/catalog/templates?surface=${CATALOG_SURFACES.cloud}&view=full`
 const WORKFLOW_FILE_KEYS = ['$.workflow_files[0].file', '$.workflow_versions[0].download'] as const
 const CATALOG_MEDIA_PATH_PREFIX = '/catalog-media/'
 const CATALOG_MEDIA_API_PATH_PREFIX = '/api/v1/catalog/media/'
