@@ -76,10 +76,16 @@ function githubTokenFor(url: string): string | undefined {
   }
 }
 
-interface HopState {
+interface FetchOptions {
+  refresh?: boolean
+  remember?: boolean
+  signal?: AbortSignal
+  matchBadRequest?: (body: unknown) => boolean
+}
+
+interface HopState extends Pick<FetchOptions, 'signal' | 'matchBadRequest'> {
   redirectsLeft: number
   allowCredentials: boolean
-  signal?: AbortSignal
 }
 
 function cancelledError(): Error {
@@ -143,9 +149,9 @@ function fetchJSONOnce(
         request.abort()
         signal?.removeEventListener('abort', onAbort)
         fetchJSONOnce(redirectUrl, cached, cacheKey, {
+          ...hop,
           redirectsLeft,
-          allowCredentials: false,
-          signal
+          allowCredentials: false
         }).then(settleResolve, settleReject)
         return
       }
@@ -180,7 +186,15 @@ function fetchJSONOnce(
               msg += ' (rate limited)'
             }
           }
-          reject(Object.assign(new Error(msg), { status: response.statusCode, retryAfter }))
+          const error = Object.assign(new Error(msg), { status: response.statusCode, retryAfter })
+          if (response.statusCode === 400 && hop.matchBadRequest) {
+            try {
+              if (hop.matchBadRequest(JSON.parse(data))) {
+                Object.assign(error, { matchedBadRequest: true })
+              }
+            } catch {}
+          }
+          reject(error)
           return
         }
         let parsed: unknown
@@ -216,16 +230,14 @@ export function _resetCacheForTest(): void {
   _loaded = false
 }
 
-export async function fetchJSON(
-  url: string,
-  opts?: { refresh?: boolean; remember?: boolean; signal?: AbortSignal }
-): Promise<unknown> {
+export async function fetchJSON(url: string, opts?: FetchOptions): Promise<unknown> {
   _ensureLoaded()
   const cached = opts?.refresh ? undefined : _cache.get(url)
   const signal = opts?.signal
   const firstHop = (): HopState => ({
     redirectsLeft: MAX_REDIRECTS,
     allowCredentials: true,
+    matchBadRequest: opts?.matchBadRequest,
     signal
   })
 
