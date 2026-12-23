@@ -881,6 +881,7 @@ describe('registerDevPlatformHandlers', () => {
         }) as LocalShareStartResult
       return {
         event,
+        reviewId,
         tryStart,
         start(removedModels: string[] = [], publication?: LocalPublication) {
           const result = tryStart(removedModels, publication)
@@ -986,6 +987,38 @@ describe('registerDevPlatformHandlers', () => {
       expect(first.list()).toMatchObject([{ id: first.id, phase: 'failed' }])
       first.cancel(first.id)
       next.cancel(next.start().id)
+    })
+
+    it('accepts only a build revision listed for the current workspace and panel', async () => {
+      const { event, reviewId } = await reviewLocalBuild()
+      const updatedAt = '2026-12-01T01:00:00.123456Z'
+      const existingBuild = {
+        buildId: 'saved',
+        workspaceId: 'w1',
+        name: 'Local',
+        updatedAt,
+        targets: ['windows']
+      }
+      const start = (change: Record<string, unknown>) =>
+        handler('comfybuilder:shareStart')(event, {
+          reviewId,
+          name: 'Local',
+          installationId: 'local-1',
+          removedModels: [],
+          removedNodes: [],
+          existingBuild: { ...existingBuild, ...change }
+        })
+      expect(() => start({})).toThrow('Review')
+      mocks.getBuilderClient.mockReturnValueOnce({
+        modelLookups: async () => ({ publishSnapshot: vi.fn() }),
+        listBuilds: async () => [{ id: 'saved', name: 'Local', updatedAt }]
+      } as never)
+      const listed = await handler('comfybuilder:shareExistingBuilds')(event)
+      expect(listed).toEqual([{ buildId: 'saved', name: 'Local', workspaceId: 'w1', updatedAt }])
+      expect(() => start({ buildId: 'another' })).toThrow('Review')
+      expect(() => start({ workspaceId: 'another' })).toThrow('Review')
+      expect(() => start({ updatedAt: '2026-12-01T01:00:00.123Z' })).toThrow('Review')
+      expect(() => start({ targets: [] })).toThrow('Review')
     })
 
     async function startSaving(publication?: LocalPublication) {

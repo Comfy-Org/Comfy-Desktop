@@ -206,6 +206,19 @@ export async function publishVersion(
   const { releaseId } = await api.publish(buildId, targets)
   checkId(releaseId)
   published(releaseId)
+  await waitForVersion(api, buildId, releaseId, targets, pause)
+  return releaseId
+}
+
+export async function waitForVersion(
+  api: Api,
+  buildId: string,
+  releaseId: string,
+  targets: string[],
+  pause: ShareConnection['pause']
+) {
+  checkId(buildId)
+  checkId(releaseId)
   await waitForReady(async () => {
     const release = await api.release(releaseId).catch(async (error: unknown) => {
       await api.assertVersionExists(releaseId)
@@ -220,11 +233,13 @@ export async function publishVersion(
     if ([release, ...artifacts].some((item) => item && ENDED.includes(item.status)))
       throw new ShareStageError('build')
     if (release.status !== 'complete') return false
-    if (!artifacts.every((a) => a?.status === 'ready') || (plan.cloud && !release.deployable))
+    if (
+      !artifacts.every((a) => a?.status === 'ready') ||
+      (targets.includes('linux') && !release.deployable)
+    )
       throw new ShareStageError('build')
     return true
   }, pause)
-  return releaseId
 }
 
 export async function deployVersion(

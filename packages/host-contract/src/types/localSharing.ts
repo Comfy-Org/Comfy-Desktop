@@ -1,6 +1,14 @@
 import type { DevPlatformCloudBuildStatus } from './ipc'
 
+export interface LocalBuildRevision {
+  buildId: string
+  workspaceId: string
+  name: string
+  updatedAt: string
+}
+
 export interface LocalShareRequest {
+  existingBuild?: LocalBuildRevision & { targets: ('linux' | 'windows')[] }
   name: string
   installationId: string
   reviewId: string
@@ -101,6 +109,7 @@ export interface LocalShareJob {
   releaseId?: string
   deploymentId?: string
   limit?: LocalShareLimit
+  versionConflict?: 'stale' | 'already-published'
   failure?: LocalShareFailure
   waitingForConnection?: boolean
 }
@@ -111,6 +120,7 @@ export type LocalShareStartResult =
 export interface LocalSharing {
   options(): Promise<{ searchAvailable: boolean; publication?: LocalPublicationOptions } | null>
   list(): Promise<LocalShareJob[]>
+  existingBuilds?(): Promise<LocalBuildRevision[]>
   takenNames?(): Promise<string[]>
   start(request: LocalShareRequest): Promise<LocalShareStartResult>
   approve(id: string, names: string[]): Promise<void>

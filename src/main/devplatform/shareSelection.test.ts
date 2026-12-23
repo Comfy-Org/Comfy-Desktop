@@ -238,7 +238,15 @@ it('stops before saving when a file changes during reuse', async () => {
 
 afterEach(() => vi.unstubAllGlobals())
 
-function startSharing(publication?: LocalPublication) {
+const existingBuild = {
+  buildId: 'selected',
+  workspaceId: 'workspace',
+  name: 'Edited',
+  updatedAt: '2026-12-10T10:00:00.123456Z',
+  targets: ['linux' as const]
+}
+
+function startSharing(publication?: LocalPublication, publishSnapshot?: () => Promise<string>) {
   const waits: boolean[] = []
   const { request, preview, jobs, snapshot } = setup()
   const ready = Promise.withResolvers<void>()
@@ -247,7 +255,12 @@ function startSharing(publication?: LocalPublication) {
   const versionGone = vi.fn()
   const abandoned = vi.fn()
   const job = localShareJob(
-    { ...request, reviewId: 'review', ...(publication && { publication }) },
+    {
+      ...request,
+      reviewId: 'review',
+      ...(publication && { publication }),
+      ...(publishSnapshot && { existingBuild })
+    },
     {
       contents: preview.contents,
       nodeIdentities: preview.nodeIdentities,
@@ -272,6 +285,7 @@ function startSharing(publication?: LocalPublication) {
     {
       modelLookups: async () => ({
         ...jobs,
+        publishSnapshot,
         findUploaded: async () => [],
         missingPieces: async () => [],
         joinPieces: async () => {},
@@ -754,4 +768,37 @@ it('does not save a second draft when the first may have arrived', async () => {
   expect(job.state().phase).toBe('failed')
   expect(job.state().failure).toBeUndefined()
   expect(jobs.saveDraft).toHaveBeenCalledOnce()
+})
+
+it('replays a lost publish reply with the same attempt and watches only the returned release', async () => {
+  const requests = stubPublication([Response.json({ ...release, buildId: 'selected' })])
+  const publish = vi
+    .fn(async () => 'release')
+    .mockRejectedValueOnce(new ComfyBuilderApiError('network', 'lost'))
+  const { ready, job, running, jobs, abandoned } = startSharing(undefined, publish)
+  await ready
+  job.approve(['loras/one.pt'])
+  await running
+  expect(publish).toHaveBeenCalledTimes(2)
+  expect(publish.mock.calls[0]).toEqual(publish.mock.calls[1])
+  expect(publish).toHaveBeenCalledWith(existingBuild, job.state().id, expect.anything(), [
+    expect.objectContaining({ blobId: 'reuse' })
+  ])
+  expect(job.state()).toMatchObject({ phase: 'done', buildId: 'selected', releaseId: 'release' })
+  expect(requests()).toEqual(['GET /builder/v1/releases/release'])
+  expect(jobs.saveDraft).not.toHaveBeenCalled()
+  expect(abandoned).not.toHaveBeenCalled()
+})
+
+it('returns a draft conflict without creating or abandoning the selected build', async () => {
+  const publish = vi.fn(async () => {
+    throw new ComfyBuilderApiError('server', 'stale', 409, 'STALE')
+  })
+  const { ready, job, running, jobs, abandoned } = startSharing(undefined, publish)
+  await ready
+  job.approve([])
+  await running
+  expect(job.state()).toMatchObject({ phase: 'failed', versionConflict: 'stale' })
+  expect(jobs.saveDraft).not.toHaveBeenCalled()
+  expect(abandoned).not.toHaveBeenCalled()
 })

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { ipcMain } from 'electron'
 import type { IpcMainInvokeEvent, WebContents } from 'electron'
 import type {
+  LocalBuildRevision,
   LocalPublicationOptions,
   LocalShareJob,
   LocalShareLimit,
@@ -110,6 +111,27 @@ export function registerLocalSharing() {
     const { sender, senderFrame } = event
     let closed = false
     let reviewed: Reviewed | undefined
+    let destinations: LocalBuildRevision[] = []
+    function validDestination({ existingBuild, publication, name }: LocalShareRequest) {
+      if (existingBuild === undefined) return true
+      if (!existingBuild || publication !== undefined) return false
+      const { targets } = existingBuild
+      return (
+        Array.isArray(targets) &&
+        targets.length > 0 &&
+        targets.length <= 2 &&
+        new Set(targets).size === targets.length &&
+        targets.every((os) => os === 'windows' || os === 'linux') &&
+        destinations.some(
+          (row) =>
+            row.buildId === existingBuild.buildId &&
+            row.updatedAt === existingBuild.updatedAt &&
+            row.workspaceId === existingBuild.workspaceId &&
+            row.name === existingBuild.name &&
+            row.name === name.trim()
+        )
+      )
+    }
     let publication: LocalPublicationOptions | undefined
     function active() {
       const status = session.status()
@@ -195,6 +217,21 @@ export function registerLocalSharing() {
         jobs.delete(id)
         if (!entry.control) notify(entry)
       },
+      async existingBuilds(): Promise<LocalBuildRevision[]> {
+        const client = getBuilderClient()
+        const lookup = await whileActive(client.modelLookups(AbortSignal.timeout(15000)))
+        if (!lookup.publishSnapshot) return []
+        const builds = await whileActive(client.listBuilds())
+        destinations = builds.flatMap(({ id, name, updatedAt }) =>
+          typeof name === 'string' &&
+          name.trim() &&
+          typeof updatedAt === 'string' &&
+          Number.isFinite(Date.parse(updatedAt))
+            ? [{ buildId: idOf(id), workspaceId, name, updatedAt }]
+            : []
+        )
+        return destinations
+      },
       async takenNames() {
         const sharing = Array.from(jobs.values(), ({ state }) => state)
           .filter(({ phase, limit }) => limit || (phase !== 'failed' && phase !== 'done'))
@@ -232,6 +269,7 @@ export function registerLocalSharing() {
           typeof request.name !== 'string' ||
           !request.name.trim() ||
           request.name.trim().length > 200 ||
+          !validDestination(request) ||
           (request.publication !== undefined &&
             !validPublication(request.publication, publication)) ||
           !validNames(request.removedNodes) ||
@@ -349,6 +387,7 @@ export function registerLocalSharing() {
     panel(event).start(request)
   )
   ipcMain.handle('comfybuilder:shareList', (event) => panel(event).list())
+  ipcMain.handle('comfybuilder:shareExistingBuilds', (event) => panel(event).existingBuilds())
   ipcMain.handle('comfybuilder:shareTakenNames', (event) => panel(event).takenNames())
   ipcMain.handle('comfybuilder:shareCancel', (event, id: string) => panel(event).cancel(id))
   ipcMain.handle('comfybuilder:shareSkipSearch', (event, id: unknown) =>
