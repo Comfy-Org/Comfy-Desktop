@@ -214,7 +214,7 @@ export function registerLocalSharing() {
         const entry = jobs.get(id)
         if (!entry) throw new Error('Unknown sharing job.')
         if (entry.control) job(id).cancel()
-        else if (entry.state.phase !== 'failed')
+        else if (entry.state.phase !== 'failed' && entry.state.destinations?.cloud !== 'building')
           throw new Error('The draft can no longer be canceled.')
         else entry.task.cancel()
         jobs.delete(id)
@@ -257,6 +257,11 @@ export function registerLocalSharing() {
           assertActive
         )
       },
+      retryWindows(id: unknown) {
+        const entry = typeof id === 'string' ? jobs.get(id) : undefined
+        if (!entry || !visible(entry)) throw new Error('Unknown sharing job.')
+        return entry.task.retryWindows()
+      },
       resume(id: unknown) {
         const entry = typeof id === 'string' ? jobs.get(id) : undefined
         if (!entry || !visible(entry)) throw new Error('Unknown sharing job.')
@@ -287,7 +292,7 @@ export function registerLocalSharing() {
         if (unsupported) return { error: 'unsupported-model', name: localModelName(unsupported) }
         for (const [key, entry] of jobs) {
           const { state } = entry
-          const finished = state.phase === 'done' || state.phase === 'failed'
+          const finished = isFinished(state) || (!!state.limit && !state.destinations)
           if (finished && !visible(entry)) continue
           const sameBuild = state.installationId === request.installationId
           if (finished && (sameBuild || (jobs.size >= 12 && !state.limit))) {
@@ -415,6 +420,9 @@ export function registerLocalSharing() {
     'comfybuilder:shareRemove',
     (event, limit: unknown, id: unknown, deploymentIds: unknown) =>
       panel(event).remove(limit, id, deploymentIds)
+  )
+  ipcMain.handle('comfybuilder:shareRetryWindows', (event, id: unknown) =>
+    panel(event).retryWindows(id)
   )
   ipcMain.handle('comfybuilder:shareResume', (event, id: unknown) => panel(event).resume(id))
   return panel

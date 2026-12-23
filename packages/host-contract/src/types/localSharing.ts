@@ -18,6 +18,7 @@ export interface LocalShareRequest {
 }
 
 export interface LocalPublication {
+  startCloudWhenLinuxReady?: true
   kind: 'share' | 'run'
   windows: boolean
   cloud?: {
@@ -31,6 +32,7 @@ export interface LocalPublication {
 }
 
 export interface LocalPublicationOptions {
+  supportsIndependentTargets?: true
   gpus: {
     gpuClass: string
     label: string
@@ -108,6 +110,10 @@ export interface LocalShareJob {
   publication?: Pick<LocalPublication, 'kind' | 'windows'> & { gpuClass?: string }
   releaseId?: string
   deploymentId?: string
+  destinations?: {
+    windows: 'building' | 'ready' | 'failed'
+    cloud: 'building' | 'deploying' | 'ready' | 'failed'
+  }
   limit?: LocalShareLimit
   versionConflict?: 'stale' | 'already-published'
   failure?: LocalShareFailure
@@ -125,6 +131,7 @@ export interface LocalSharing {
   start(request: LocalShareRequest): Promise<LocalShareStartResult>
   approve(id: string, names: string[]): Promise<void>
   skipSearch(id: string): Promise<void>
+  retryWindows?(id: string): Promise<void>
   cancel(id: string): Promise<void>
   onChange(callback: (versionDeletedJobId?: string) => void): () => void
   room?: LocalShareRoom
