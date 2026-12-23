@@ -1062,4 +1062,83 @@ describe('downloading one file a catalog workflow needs', () => {
 
     expect(mocks.transfer).not.toHaveBeenCalled()
   })
+
+  it('forwards sanitized search attribution and resolved templateName into openCatalogInComfy', async () => {
+    mocks.listed.mockImplementation((id) =>
+      id === 'catalog-id'
+        ? {
+            card: {
+              id: 'catalog-id',
+              templateName: 'video_wan2_2_14B_t2v',
+              title: 'Wan 2.2 14B Text to Video',
+              canOpenLocal: true,
+              canOpenCloud: true,
+              minComfyUIVersion: '0.3.66'
+            },
+            templateName: 'video_wan2_2_14B_t2v',
+            editorGraphUrl: URL,
+            cloudPrompt: PROMPT
+          }
+        : undefined
+    )
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', {
+        searchId: 'srch_abc123',
+        searchSessionId: 'sess_xyz789',
+        openSource: 'launcher_search'
+      })
+    ).toEqual({ opened: true })
+
+    expect(mocks.open).toHaveBeenCalledWith(
+      PAGE,
+      {
+        ...LOCAL,
+        name: 'Wan 2.2 14B Text to Video',
+        graph: GRAPH,
+        attribution: {
+          searchId: 'srch_abc123',
+          searchSessionId: 'sess_xyz789',
+          openSource: 'launcher_search',
+          templateName: 'video_wan2_2_14B_t2v'
+        }
+      },
+      expect.objectContaining({ workspaceId: 'personal', minComfyUIVersion: '0.3.66' })
+    )
+  })
+
+  it('drops searchSessionId when searchId is absent or invalid', async () => {
+    mocks.listed.mockImplementation((id) =>
+      id === 'catalog-id'
+        ? {
+            card: {
+              id: 'catalog-id',
+              title: 'Example',
+              canOpenLocal: true,
+              canOpenCloud: true,
+              minComfyUIVersion: '0.3.66'
+            },
+            editorGraphUrl: URL,
+            cloudPrompt: PROMPT
+          }
+        : undefined
+    )
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-id', LOCAL, 'personal', {
+        searchId: 'bad id with spaces',
+        searchSessionId: 'sess_orphan'
+      })
+    ).toEqual({ opened: true })
+
+    expect(mocks.open).toHaveBeenCalledWith(
+      PAGE,
+      {
+        ...LOCAL,
+        name: 'Example',
+        graph: GRAPH
+      },
+      expect.objectContaining({ workspaceId: 'personal' })
+    )
+  })
 })

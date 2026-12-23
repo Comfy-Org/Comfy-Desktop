@@ -14,6 +14,8 @@ import {
   REFRESH_MODEL_LISTS_SCRIPT,
   openWorkflowScript,
   readOpenRequest,
+  sanitizePromptPrefill,
+  sanitizeWorkflowLoadAttribution,
   workflowName,
   workflowNameFromTitle
 } from './openRequest'
@@ -994,5 +996,288 @@ describe('refreshing the model lists of an open ComfyUI page', () => {
     expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, failing)).toBe(false)
     expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, older)).toBe(false)
     expect(await runInNewContext(REFRESH_MODEL_LISTS_SCRIPT, starting)).toBe(false)
+  })
+})
+
+describe('promptPrefill sanitization and delivery in meta', () => {
+  const VALID_PREFILL = {
+    text: '  cyberpunk neon alley at dusk  ',
+    target: {
+      nodeId: 6,
+      nodeType: 'CLIPTextEncode',
+      widgetName: 'text',
+      widgetIndex: 0,
+      subgraphTarget: {
+        subgraphId: 'sg-1234',
+        nodeId: 12,
+        nodeType: 'CLIPTextEncode',
+        widgetName: 'prompt',
+        widgetIndex: 1
+      }
+    }
+  }
+
+  it('forwards sanitized promptPrefill in meta to loadGraphData and loadApiJson', async () => {
+    const graphCalls: unknown[][] = []
+    const apiCalls: unknown[][] = []
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadGraphData: (...args: unknown[]) => {
+        graphCalls.push(args)
+      },
+      loadApiJson: (...args: unknown[]) => {
+        apiCalls.push(args)
+      }
+    })
+
+    const graph = { nodes: [{ id: 6, type: 'CLIPTextEncode' }] }
+    expect(
+      await runInNewContext(
+        openGraphScript(graph, 'Flux Portrait', { promptPrefill: VALID_PREFILL }),
+        context
+      )
+    ).toBe(true)
+    expect(graphCalls).toHaveLength(1)
+    expect(graphCalls[0]?.[4]).toEqual({
+      promptPrefill: {
+        text: 'cyberpunk neon alley at dusk',
+        target: {
+          nodeId: 6,
+          nodeType: 'CLIPTextEncode',
+          widgetName: 'text',
+          widgetIndex: 0,
+          subgraphTarget: {
+            subgraphId: 'sg-1234',
+            nodeId: 12,
+            nodeType: 'CLIPTextEncode',
+            widgetName: 'prompt',
+            widgetIndex: 1
+          }
+        }
+      }
+    })
+
+    const request = accepted({ prompt: PROMPT, where: 'local', name: 'Flux API' })
+    expect(
+      await runInNewContext(
+        openWorkflowScript({ ...request, attribution: { promptPrefill: VALID_PREFILL } }),
+        context
+      )
+    ).toBe(true)
+    expect(apiCalls).toHaveLength(1)
+    expect(apiCalls[0]?.[2]).toEqual({
+      promptPrefill: {
+        text: 'cyberpunk neon alley at dusk',
+        target: {
+          nodeId: 6,
+          nodeType: 'CLIPTextEncode',
+          widgetName: 'text',
+          widgetIndex: 0,
+          subgraphTarget: {
+            subgraphId: 'sg-1234',
+            nodeId: 12,
+            nodeType: 'CLIPTextEncode',
+            widgetName: 'prompt',
+            widgetIndex: 1
+          }
+        }
+      }
+    })
+  })
+
+  it('drops empty, oversize, or malformed promptPrefill payloads', () => {
+    expect(sanitizePromptPrefill(null)).toBeUndefined()
+    expect(sanitizePromptPrefill({ text: '   ', target: VALID_PREFILL.target })).toBeUndefined()
+    expect(
+      sanitizePromptPrefill({ text: 'a'.repeat(4097), target: VALID_PREFILL.target })
+    ).toBeUndefined()
+    expect(
+      sanitizePromptPrefill({
+        text: 'ok',
+        target: { ...VALID_PREFILL.target, nodeId: -1 }
+      })
+    ).toBeUndefined()
+    expect(
+      sanitizePromptPrefill({
+        text: 'ok',
+        target: { ...VALID_PREFILL.target, subgraphTarget: { nodeId: 'bad' } }
+      })
+    ).toBeUndefined()
+    expect(
+      sanitizePromptPrefill({
+        text: 'ok',
+        target: {
+          ...VALID_PREFILL.target,
+          subgraphTarget: { ...VALID_PREFILL.target.subgraphTarget, subgraphId: '   ' }
+        }
+      })
+    ).toBeUndefined()
+    expect(
+      sanitizePromptPrefill({
+        text: 'ok',
+        target: {
+          ...VALID_PREFILL.target,
+          subgraphTarget: { ...VALID_PREFILL.target.subgraphTarget, nodeType: 42 }
+        }
+      })
+    ).toBeUndefined()
+    expect(
+      sanitizeWorkflowLoadAttribution({
+        promptPrefill: { text: '', target: VALID_PREFILL.target }
+      })
+    ).toBeNull()
+    expect(
+      sanitizePromptPrefill({
+        text: 'ok',
+        target: { ...VALID_PREFILL.target, widgetIndex: 256 }
+      })?.target.widgetIndex
+    ).toBe(256)
+    expect(
+      sanitizePromptPrefill({
+        text: 'ok',
+        target: { ...VALID_PREFILL.target, widgetIndex: 257 }
+      })
+    ).toBeUndefined()
+    expect(
+      sanitizePromptPrefill({
+        text: 'ok',
+        target: {
+          ...VALID_PREFILL.target,
+          subgraphTarget: { ...VALID_PREFILL.target.subgraphTarget, widgetIndex: 257 }
+        }
+      })
+    ).toBeUndefined()
+    const template200 = 't'.repeat(200)
+    expect(sanitizeWorkflowLoadAttribution({ templateName: template200 })?.templateName).toBe(
+      template200
+    )
+    expect(sanitizeWorkflowLoadAttribution({ templateName: 't'.repeat(201) })).toBeNull()
+  })
+})
+
+describe('workflow-bound search attribution stamping (F28)', () => {
+  const graph = { nodes: [{ id: 1, type: 'SaveImage' }] }
+
+  it('does not stamp an unrelated activeWorkflow when the user switches tabs mid-load', async () => {
+    const loadGate = deferred<boolean>()
+    const unrelatedTab: Record<string, unknown> = {
+      path: 'workflows/Other Tab.json',
+      searchId: 'srch_existing',
+      searchSessionId: 'sess_existing'
+    }
+    const workflows = {
+      activeWorkflow: { path: 'workflows/Initial.json' } as Record<string, unknown>,
+      getWorkflowByPath: () => null
+    }
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      loadGraphData: () => loadGate.promise,
+      extensionManager: { workflow: workflows }
+    })
+
+    const run = runInNewContext(
+      openGraphScript(graph, 'Wan 2.2', {
+        searchId: 'srch_new',
+        searchSessionId: 'sess_new',
+        templateName: 'video_wan2_2_14b_t2v'
+      }),
+      context
+    ) as Promise<boolean>
+
+    workflows.activeWorkflow = unrelatedTab
+    loadGate.resolve(true)
+    expect(await run).toBe(true)
+
+    expect(unrelatedTab).toEqual({
+      path: 'workflows/Other Tab.json',
+      searchId: 'srch_existing',
+      searchSessionId: 'sess_existing'
+    })
+  })
+
+  it('stamps the launched workflow by path or return value even if activeWorkflow switched mid-load', async () => {
+    const loadGate = deferred<boolean>()
+    const launchedTab: Record<string, unknown> = { path: 'workflows/Wan 2.2.json' }
+    const otherTab: Record<string, unknown> = { path: 'workflows/Other Tab.json' }
+    const registered = new Map<string, Record<string, unknown>>()
+    const workflows = {
+      activeWorkflow: otherTab,
+      getWorkflowByPath: (workflowPath: string) => registered.get(workflowPath) ?? null
+    }
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      loadGraphData: () => {
+        registered.set('workflows/Wan 2.2.json', launchedTab)
+        return loadGate.promise
+      },
+      extensionManager: { workflow: workflows }
+    })
+
+    const run = runInNewContext(
+      openGraphScript(graph, 'Wan 2.2', {
+        searchId: 'srch_new',
+        searchSessionId: 'sess_new',
+        templateName: 'video_wan2_2_14b_t2v'
+      }),
+      context
+    ) as Promise<boolean>
+
+    loadGate.resolve(true)
+    expect(await run).toBe(true)
+
+    expect(launchedTab).toEqual({
+      path: 'workflows/Wan 2.2.json',
+      searchId: 'srch_new',
+      searchSessionId: 'sess_new',
+      templateName: 'video_wan2_2_14b_t2v'
+    })
+    expect(otherTab).toEqual({ path: 'workflows/Other Tab.json' })
+  })
+
+  it('clears stale searchSessionId and searchId on a matching workflow when absent from meta', async () => {
+    const matchingTab: Record<string, unknown> = {
+      path: 'workflows/Flux Portrait.json',
+      searchId: 'srch_stale',
+      searchSessionId: 'sess_stale'
+    }
+    const context = page({
+      graph: {},
+      canvas: {},
+      loadApiJson: () => undefined,
+      loadGraphData: () => matchingTab,
+      extensionManager: {
+        workflow: {
+          activeWorkflow: matchingTab,
+          getWorkflowByPath: () => null
+        }
+      }
+    })
+
+    expect(
+      await runInNewContext(
+        openGraphScript(graph, 'Flux Portrait', { searchId: 'srch_fresh' }),
+        context
+      )
+    ).toBe(true)
+    expect(matchingTab).toEqual({
+      path: 'workflows/Flux Portrait.json',
+      searchId: 'srch_fresh'
+    })
+
+    expect(
+      await runInNewContext(
+        openGraphScript(graph, 'Flux Portrait', { templateName: 'image_flux2' }),
+        context
+      )
+    ).toBe(true)
+    expect(matchingTab).toEqual({
+      path: 'workflows/Flux Portrait.json',
+      templateName: 'image_flux2'
+    })
   })
 })
