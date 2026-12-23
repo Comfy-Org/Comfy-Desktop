@@ -69,9 +69,26 @@ function readBuildsLayout(width?: '700px' | '1000px'): Promise<BuildsLayout> {
   })()`)
 }
 
+async function settleBuildsLayout(
+  width: '700px' | '1000px',
+  isSettled: (layout: BuildsLayout) => boolean
+): Promise<BuildsLayout> {
+  let layout!: BuildsLayout
+  await expect
+    .poll(async () => {
+      layout = await readBuildsLayout(width)
+      return isSettled(layout)
+    })
+    .toBe(true)
+  return layout
+}
+
 test('A narrow Home shows two builds and keeps Cloud accessible @windows @macos @linux', async () => {
-  await expect.poll(async () => (await readBuildsLayout('700px')).visibleBuilds).toHaveLength(2)
-  const layout = await readBuildsLayout()
+  const layout = await settleBuildsLayout(
+    '700px',
+    ({ firstBuild, visibleBuilds }) =>
+      visibleBuilds.length === 2 && visibleBuilds.includes(firstBuild)
+  )
 
   expect(layout.visibleBuilds).toHaveLength(2)
   expect(layout.visibleBuilds).toContain(layout.firstBuild)
@@ -93,8 +110,13 @@ async function expectCloudReachable(layout: BuildsLayout): Promise<void> {
 }
 
 test('A wide Home shows three builds, including Cloud @windows @macos @linux', async () => {
-  await expect.poll(async () => (await readBuildsLayout('1000px')).visibleBuilds).toHaveLength(3)
-  const layout = await readBuildsLayout()
+  const layout = await settleBuildsLayout(
+    '1000px',
+    ({ visibleBuilds }) =>
+      visibleBuilds.length === 3 &&
+      LOCAL_BUILDS.every((build) => visibleBuilds.some((card) => card.includes(build.name))) &&
+      visibleBuilds.some((card) => card.includes('Comfy Cloud'))
+  )
 
   expect(layout.visibleBuilds).toHaveLength(3)
   expect(layout.visibleBuilds).toEqual(
