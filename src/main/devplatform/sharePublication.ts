@@ -98,10 +98,21 @@ export function publicationApi(
       request<{ releaseId: string }>('/builder/v1/builds/' + encodeURIComponent(id) + '/releases', {
         targets: os.map((target) => ({ os: target, gpu: 'nvidia' }))
       }),
-    retryWindows: (id: string) =>
-      send('/builder/v1/releases/' + encodeURIComponent(id) + '/artifacts', {
-        target: { os: 'windows', gpu: 'nvidia' }
-      }),
+    async retryWindows(id: string) {
+      try {
+        await request('/builder/v1/releases/' + encodeURIComponent(id) + '/artifacts', {
+          target: { os: 'windows', gpu: 'nvidia' }
+        })
+      } catch (error) {
+        if (
+          error instanceof ComfyBuilderApiError &&
+          error.status === 409 &&
+          error.code === 'EXISTS'
+        )
+          return
+        throw error
+      }
+    },
     release: (id: string) => request<Release>('/builder/v1/releases/' + encodeURIComponent(id)),
     async assertVersionExists(id: string) {
       const answer = await send<{ labels?: unknown }>(

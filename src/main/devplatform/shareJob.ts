@@ -443,7 +443,7 @@ export function localShareJob(
         )
       })
     } catch (error) {
-      if (!request.existingBuild && state.buildId && !state.destinations)
+      if (!request.existingBuild && state.buildId)
         abandoned(state.buildId, !state.releaseId && (signal.aborted || wasRefused(error)))
       if (signal.aborted) return
       if (error instanceof VersionGoneError) versionGone()

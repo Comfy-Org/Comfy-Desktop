@@ -900,6 +900,63 @@ it('starts Cloud while Windows builds and retries only Windows on the same relea
   expect(keys).toEqual([job.state().id])
 })
 
+it('resumes polling Windows when Builder accepted the retry but the reply was lost', async () => {
+  const { job, ready, running, waits } = combinedShare(['failed'])
+  await ready
+  job.approve([])
+  await running
+  const requests = stubPublication([
+    dropped(),
+    refused('EXISTS', 409),
+    Response.json({
+      ...release,
+      artifacts: [...release.artifacts, { os: 'windows', gpu: 'nvidia', status: 'ready' }]
+    })
+  ])
+  await job.retryWindows()
+  expect(requests()).toEqual([
+    'POST /builder/v1/releases/release/artifacts',
+    'POST /builder/v1/releases/release/artifacts',
+    'GET /builder/v1/releases/release'
+  ])
+  expect(waits).toEqual([true, false])
+  expect(job.state()).toMatchObject({
+    phase: 'done',
+    deploymentId: 'instance',
+    destinations: { windows: 'ready', cloud: 'ready' }
+  })
+})
+
+it('keeps Windows failed when Builder refuses the retry with a different conflict', async () => {
+  const { job, ready, running } = combinedShare(['failed'])
+  await ready
+  job.approve([])
+  await running
+  const requests = stubPublication([refused('BUILD_CLAIM_CONFLICT', 409)])
+  await expect(job.retryWindows()).rejects.toMatchObject({ code: 'BUILD_CLAIM_CONFLICT' })
+  expect(requests()).toEqual(['POST /builder/v1/releases/release/artifacts'])
+  expect(job.state().destinations).toEqual({ windows: 'failed', cloud: 'ready' })
+})
+
+it('remembers the draft for name reuse when both targets fail', async () => {
+  const { job, ready, running, abandoned } = combinedShare(['failed'], 'failed')
+  await ready
+  job.approve([])
+  await running
+  expect(job.state().destinations).toEqual({ windows: 'failed', cloud: 'failed' })
+  expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', false)
+})
+
+it('remembers the draft when a combined share is canceled while waiting for Linux', async () => {
+  const { job, ready, running, abandoned } = combinedShare(['building'], 'building')
+  await ready
+  vi.mocked(delay).mockImplementationOnce(async () => job.cancel())
+  job.approve([])
+  await running
+  expect(job.state().destinations).toEqual({ windows: 'building', cloud: 'building' })
+  expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', false)
+})
+
 it('keeps a usable Windows result if Linux fails without requesting a GPU', async () => {
   const { job, ready, running, keys } = combinedShare(['ready'], 'failed')
   await ready
