@@ -1103,6 +1103,69 @@ describe('registerDevPlatformHandlers', () => {
       return { event, id, cancel, list, saving }
     }
 
+    const combinedShare: LocalPublication = {
+      kind: 'share',
+      windows: true,
+      startCloudWhenLinuxReady: true,
+      cloud: {
+        gpuClass: 'h100',
+        region: 'us',
+        min: 0,
+        max: 1,
+        keepWarmSeconds: 60,
+        startupArgs: []
+      }
+    }
+
+    it('keeps Windows active when another panel shares during a Cloud capacity wait', async () => {
+      const windows = Promise.withResolvers<Response>()
+      let firstRead = true
+      const version = (status: string) =>
+        Response.json({
+          id: 'release',
+          buildId: 'draft',
+          deployable: true,
+          status: status === 'building' ? 'building' : 'complete',
+          artifacts: [
+            { os: 'linux', gpu: 'nvidia', status: 'ready' },
+            { os: 'windows', gpu: 'nvidia', status }
+          ]
+        })
+      vi.stubGlobal('fetch', async (url: string) => {
+        if (url.includes('compute-catalog'))
+          return Response.json({
+            regions: [{ region: 'us', gpus: [{ gpuClass: 'h100', pricePerHourUsd: 3 }] }]
+          })
+        if (url.endsWith('/releases')) return Response.json({ releaseId: 'release' })
+        if (url.includes('/release-labels'))
+          return Response.json({ labels: [{ releaseId: 'release' }] })
+        if (url.endsWith('/release')) {
+          if (!firstRead) return windows.promise
+          firstRead = false
+          return version('building')
+        }
+        if (url.endsWith('/deployments'))
+          return Response.json({ error: 'CONCURRENCY_LIMIT' }, { status: 429 })
+        return Response.json({ maxActiveDeployments: 1, used: { activeDeployments: 1 } })
+      })
+      const { id, list, cancel, saving } = await startSaving(combinedShare)
+      saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
+      await vi.waitFor(() =>
+        expect(list()).toMatchObject([
+          { id, limit: 'deployments', destinations: { windows: 'building' } }
+        ])
+      )
+      const next = await reviewLocalBuild(2)
+      expect(next.start).toThrow('Already sharing this build.')
+      windows.resolve(version('ready'))
+      await vi.waitFor(() =>
+        expect(next.list()).toMatchObject([
+          { id, limit: 'deployments', destinations: { windows: 'ready' } }
+        ])
+      )
+      cancel(id)
+    })
+
     it.each(['/releases', '/release'])('allows cancellation while waiting for %s', async (path) => {
       const pending = Promise.withResolvers<void>()
       const requested = vi.fn()
@@ -1130,19 +1193,7 @@ describe('registerDevPlatformHandlers', () => {
         deploy()
         return Response.json({})
       })
-      const { id, list, cancel, saving } = await startSaving({
-        kind: 'share',
-        windows: true,
-        startCloudWhenLinuxReady: true,
-        cloud: {
-          gpuClass: 'h100',
-          region: 'us',
-          min: 0,
-          max: 1,
-          keepWarmSeconds: 60,
-          startupArgs: []
-        }
-      })
+      const { id, list, cancel, saving } = await startSaving(combinedShare)
       saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
       await vi.waitFor(() => expect(requested).toHaveBeenCalledOnce())
       expect(list()).toMatchObject([{ destinations: { cloud: 'building' } }])

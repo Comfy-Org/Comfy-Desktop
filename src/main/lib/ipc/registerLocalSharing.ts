@@ -292,7 +292,7 @@ export function registerLocalSharing() {
         if (unsupported) return { error: 'unsupported-model', name: localModelName(unsupported) }
         for (const [key, entry] of jobs) {
           const { state } = entry
-          const finished = state.phase === 'done' || state.phase === 'failed'
+          const finished = isFinished(state) || (!!state.limit && !state.destinations)
           if (finished && !visible(entry)) continue
           const sameBuild = state.installationId === request.installationId
           if (finished && (sameBuild || (jobs.size >= 12 && !state.limit))) {

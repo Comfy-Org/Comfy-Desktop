@@ -414,7 +414,10 @@ const release = {
 }
 const refused = (error: string, status: number) => Response.json({ error }, { status })
 
-function stubPublication(replies: (Response | Error)[], labels = [{ releaseId: 'release' }]) {
+function stubPublication(
+  replies: (Response | Error | Promise<Response>)[],
+  labels = [{ releaseId: 'release' }]
+) {
   const calls = vi.fn(async (_url: string, _init: RequestInit) => {
     const reply = replies.shift()!
     if (reply instanceof Error) throw reply
@@ -837,6 +840,18 @@ const combined: LocalPublication = {
   startCloudWhenLinuxReady: true
 }
 
+function combinedVersion(windows: string, linux = 'ready') {
+  return Response.json({
+    ...release,
+    status: linux === 'building' || windows === 'building' ? 'building' : 'complete',
+    deployable: linux === 'ready',
+    artifacts: [
+      { os: 'linux', gpu: 'nvidia', status: linux },
+      { os: 'windows', gpu: 'nvidia', status: windows }
+    ]
+  })
+}
+
 function combinedShare(windows: (string | Error)[], linux = 'ready', failCloud = false) {
   const requests: string[] = []
   const keys: string[] = []
@@ -853,15 +868,7 @@ function combinedShare(windows: (string | Error)[], linux = 'ready', failCloud =
     if (path.endsWith('/release')) {
       const status = windows.shift() ?? 'ready'
       if (status instanceof Error) throw status
-      return Response.json({
-        ...release,
-        status: status === 'building' ? 'building' : 'complete',
-        deployable: linux === 'ready',
-        artifacts: [
-          { os: 'linux', gpu: 'nvidia', status: linux },
-          { os: 'windows', gpu: 'nvidia', status }
-        ]
-      })
+      return combinedVersion(status, linux)
     }
     if (path.endsWith('/deployments')) {
       keys.push(new Headers(init.headers).get('Idempotency-Key')!)
@@ -899,6 +906,96 @@ it('starts Cloud while Windows builds and retries only Windows on the same relea
     destinations: { windows: 'ready', cloud: 'ready' }
   })
   expect(keys).toEqual([job.state().id])
+})
+
+it('ignores an older Windows failure when Linux finishes during a retry', async () => {
+  const linux = Promise.withResolvers<Response>()
+  const windows = Promise.withResolvers<Response>()
+  const requests = stubPublication([
+    Response.json({ releaseId: 'release' }),
+    combinedVersion('failed', 'building'),
+    linux.promise,
+    Response.json({ artifactId: 'artifact' }),
+    windows.promise,
+    Response.json({ id: 'instance' }),
+    Response.json({ id: 'instance', releaseId: 'release', status: 'ready' })
+  ])
+  const { job, ready, running } = startSharing(combined)
+  await ready
+  job.approve([])
+  await vi.waitFor(() => expect(requests()).toHaveLength(3))
+  const retry = job.retryWindows()
+  await vi.waitFor(() => expect(requests()).toHaveLength(5))
+  linux.resolve(combinedVersion('failed'))
+  await vi.waitFor(() => expect(job.state().destinations?.cloud).toBe('ready'))
+  expect(job.state().destinations?.windows).toBe('building')
+  windows.resolve(combinedVersion('ready'))
+  await Promise.all([retry, running])
+  expect(job.state().phase).toBe('done')
+})
+
+it('retries Windows without clearing the Cloud capacity prompt or resubmitting Cloud', async () => {
+  const requests = stubPublication([
+    Response.json({ releaseId: 'release' }),
+    combinedVersion('failed'),
+    refused('CONCURRENCY_LIMIT', 429),
+    Response.json({ maxActiveDeployments: 1, used: { activeDeployments: 1 } }),
+    Response.json({ artifactId: 'artifact' }),
+    combinedVersion('ready'),
+    Response.json({ id: 'instance' }),
+    Response.json({ id: 'instance', releaseId: 'release', status: 'ready' })
+  ])
+  const { job, ready, running } = startSharing(combined)
+  await ready
+  job.approve([])
+  await vi.waitFor(() => expect(job.state().limit).toBe('deployments'))
+  await job.retryWindows()
+  expect(job.state()).toMatchObject({
+    phase: 'failed',
+    limit: 'deployments',
+    destinations: { windows: 'ready', cloud: 'deploying' }
+  })
+  expect(requests().slice(4)).toEqual([
+    'POST /builder/v1/releases/release/artifacts',
+    'GET /builder/v1/releases/release'
+  ])
+  job.resume()
+  await running
+  expect(job.state()).toMatchObject({ phase: 'done', deploymentId: 'instance' })
+  expect(job.state().limit).toBeUndefined()
+})
+
+it('keeps the Windows retry active when Cloud finishes during the retry', async () => {
+  const cloudReady = Promise.withResolvers<Response>()
+  const windowsReady = Promise.withResolvers<Response>()
+  const requests = stubPublication([
+    Response.json({ releaseId: 'release' }),
+    combinedVersion('failed'),
+    Response.json({ id: 'instance' }),
+    cloudReady.promise,
+    Response.json({ artifactId: 'artifact' }),
+    windowsReady.promise
+  ])
+  const { job, ready, running } = startSharing(combined)
+  await ready
+  job.approve([])
+  await vi.waitFor(() => expect(requests()).toContain('GET /deploy/v1/deployments/instance'))
+  const retry = job.retryWindows()
+  expect(() => job.retryWindows()).toThrow('Windows cannot be retried.')
+  cloudReady.resolve(Response.json({ id: 'instance', releaseId: 'release', status: 'ready' }))
+  await vi.waitFor(() => expect(job.state().destinations?.cloud).toBe('ready'))
+  expect(job.state().phase).toBe('after')
+  windowsReady.resolve(combinedVersion('ready'))
+  await Promise.all([retry, running])
+  expect(job.state()).toMatchObject({
+    phase: 'done',
+    destinations: { windows: 'ready', cloud: 'ready' }
+  })
+  expect(requests().filter((path) => path.startsWith('POST'))).toEqual([
+    'POST /builder/v1/builds/draft/releases',
+    'POST /deploy/v1/deployments',
+    'POST /builder/v1/releases/release/artifacts'
+  ])
 })
 
 it('keeps the connection wait visible when Cloud finishes while Windows is offline', async () => {
