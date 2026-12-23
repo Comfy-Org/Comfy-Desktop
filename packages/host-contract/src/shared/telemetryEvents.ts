@@ -23,6 +23,7 @@ export const EVENTS = {
     CACHE_PURGED: 'comfy.platform.agent_requirements_cache_purged',
     CACHE_RESCUED: 'comfy.platform.agent_requirements_cache_rescued',
     CORE: 'comfy.platform.agent_requirements_core',
+    ENV_REPAIRED: 'comfy.platform.agent_requirements_env_repaired',
     ORPHAN_REAPED: 'comfy.platform.agent_requirements_orphan_reaped',
     OVERRIDE: 'comfy.platform.agent_requirements_override',
     PREFETCH: 'comfy.platform.agent_requirements_prefetch'
