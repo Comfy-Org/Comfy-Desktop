@@ -5,11 +5,9 @@ import * as installations from '../../installations'
 import type { InstallationRecord } from '../../installations'
 
 const _stagingAborts = new Map<string, AbortController>()
-const jobBySignal = new WeakMap<AbortSignal, string>()
 
-export function stagingDownloadId(installationId: string | null): string | undefined {
-  const task = installationId && _stagingAborts.get(installationId)
-  return task ? jobBySignal.get(task.signal) : undefined
+export function modelStagingSignal(installationId: string | null): AbortSignal | undefined {
+  return installationId ? _stagingAborts.get(installationId)?.signal : undefined
 }
 
 export function abortModelStaging(installationId: string): void {
@@ -69,11 +67,7 @@ export async function runModelStagingTask(
       installPath: installation.installPath,
       installationId,
       jobs: {
-        start: async (options) => {
-          const job = await downloadManager.startManagedModelJob(options)
-          jobBySignal.set(signal, job.id)
-          return job
-        },
+        start: downloadManager.startManagedModelJob,
         cancel: downloadManager.cancelModelDownload
       },
       signal

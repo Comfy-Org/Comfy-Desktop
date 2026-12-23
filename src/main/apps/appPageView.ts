@@ -96,6 +96,7 @@ interface HostedPage {
   focusWhenReady: boolean
   outputs: ShownOutputs | null
   running: boolean
+  latestRunLife: number
   finished: boolean
   runs: ComfyDesktopRun[] | null
   runLives: Map<string, number>
@@ -291,6 +292,7 @@ function forgetRun(hosted: HostedPage): void {
 function setRunning(hosted: HostedPage, running: boolean): void {
   if (hosted.running === running) return
   hosted.running = running
+  if (running) hosted.latestRunLife = ++runLivesStarted
   hosted.finished = !running && !isOnScreen(hosted) && hosted.loaded !== null
   announceRuns(hosted.windowKey)
 }
@@ -741,6 +743,7 @@ function createHostedPage(
     focusWhenReady: false,
     outputs: null,
     running: false,
+    latestRunLife: 0,
     finished: false,
     runs: null,
     runLives: new Map(),
@@ -1060,6 +1063,11 @@ export function noteAppPageRuns(contents: WebContents, runs: unknown): void {
   const next = hosted.loaded ? readReportedRuns(runs) : null
   if (JSON.stringify(next) === JSON.stringify(hosted.runs)) return
   hosted.runLives = nextRunLives(hosted.runs, hosted.runLives, next)
+  for (const run of next ?? []) {
+    if (isGoing(run)) {
+      hosted.latestRunLife = Math.max(hosted.latestRunLife, hosted.runLives.get(run.id) ?? 0)
+    }
+  }
   hosted.runs = next
   announceRunLists(hosted.windowKey)
 }
@@ -1112,7 +1120,7 @@ export function appRuns(panel: WebContents): AppRun[] {
 export function runningAppsOnQuit(): RunningApp[] {
   return everyPage().flatMap((page) =>
     page.running && page.appId !== null
-      ? [{ id: `${page.windowKey}:${page.appId}`, title: titleOf(page, page.appId) }]
+      ? [{ id: String(page.latestRunLife), title: titleOf(page, page.appId) }]
       : []
   )
 }

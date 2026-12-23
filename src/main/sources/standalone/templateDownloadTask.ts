@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import fs from 'fs'
 import path from 'path'
 import {
@@ -37,12 +38,16 @@ const MODEL_POOL_CONCURRENCY = 3
 export const DISK_HEADROOM = 1.05
 const MODEL_DOWNLOAD_RETRIES = 2
 
-const _templateDownloads = new Map<string, TemplateDownloadState>()
+type TemplateDownloadAttempt = TemplateDownloadState & { attemptId: string }
+
+const _templateDownloads = new Map<string, TemplateDownloadAttempt>()
 const _templateAborts = new Map<string, AbortController>()
 const _templateJobLeases = new Map<string, Set<(intent?: ModelJobReleaseIntent) => void>>()
 
 export function activeTemplateDownloadIds(): string[] {
-  return [..._templateDownloads].flatMap(([id, state]) => (isTerminal(state.status) ? [] : [id]))
+  return [..._templateDownloads.values()].flatMap(({ status, attemptId }) =>
+    isTerminal(status) ? [] : [attemptId]
+  )
 }
 
 export function hasActiveTemplateDownloads(): boolean {
@@ -88,7 +93,8 @@ export function startTemplateDownloadTask(
   const existing = _templateDownloads.get(taskId)
   if (existing && !isTerminal(existing.status)) return
 
-  const state: TemplateDownloadState = {
+  const state: TemplateDownloadAttempt = {
+    attemptId: randomUUID(),
     status: 'resolving',
     files: [],
     estimatedTotalBytes: estimatedSizeBytes,

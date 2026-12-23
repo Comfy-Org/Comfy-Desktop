@@ -78,9 +78,9 @@ export function installModelsRoot(installPath: string): string {
 async function runModelJob(
   jobs: ModelJobSurface,
   opts: ModelJobOptions,
-  model: ModelDescriptor,
-  signal: AbortSignal | undefined
+  model: ModelDescriptor
 ): Promise<ModelJobOutcome> {
+  const signal = opts.cancelledBy
   const handle = await jobs.start(opts)
   const onAbort = (): void => {
     jobs.cancel(handle.id)
@@ -165,6 +165,7 @@ export async function stageModels(opts: StageModelsOptions): Promise<void> {
       ...(sha256 ? { sha256 } : {}),
       destinationBaseDir: modelsRoot,
       bypassRootLockFor: modelsRoot,
+      cancelledBy: signal,
       onProgress: (receivedBytes, totalBytes) => {
         const now = Date.now()
         if (now - lastReport < PROGRESS_REPORT_MS) return
@@ -191,7 +192,7 @@ export async function stageModels(opts: StageModelsOptions): Promise<void> {
     let outcome: ModelJobOutcome | undefined
     for (let attempt = 0; ; attempt++) {
       if (signal?.aborted) throw new Error('Cancelled')
-      outcome = await runModelJob(jobs, jobOptions, model, signal)
+      outcome = await runModelJob(jobs, jobOptions, model)
       if (outcome.status !== 'error' || attempt >= MODEL_DOWNLOAD_RETRIES) break
     }
     if (signal?.aborted || outcome.status === 'cancelled') throw new Error('Cancelled')

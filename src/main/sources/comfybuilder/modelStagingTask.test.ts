@@ -28,7 +28,7 @@ vi.mock('../../installations', () => ({ update: updateInstallation }))
 
 import {
   abortModelStaging,
-  stagingDownloadId,
+  modelStagingSignal,
   restageBuildModelsIfNeeded,
   startModelStaging
 } from './modelStagingTask'
@@ -93,7 +93,7 @@ describe('startModelStaging', () => {
         models: [model],
         installPath: '/installs/dist',
         installationId: 'i1',
-        jobs: { start: expect.any(Function), cancel: cancelModelDownload }
+        jobs: { start: startManagedModelJob, cancel: cancelModelDownload }
       })
     )
     expect(releaseLock).toHaveBeenCalledOnce()
@@ -122,25 +122,6 @@ describe('startModelStaging', () => {
     expect(updateInstallation).not.toHaveBeenCalled()
   })
 
-  it('identifies the job that closing this build would cancel until staging ends', async () => {
-    const finish = Promise.withResolvers<void>()
-    startManagedModelJob.mockResolvedValueOnce({ id: 'transfer' })
-    stageModels.mockImplementationOnce(async (options) => {
-      const { jobs } = options as { jobs: { start: typeof startManagedModelJob } }
-      await jobs.start({ filename: model.filename })
-      await finish.promise
-    })
-    startModelStaging(record(), [model])
-    try {
-      await settle(() => expect(startManagedModelJob).toHaveBeenCalledOnce())
-      expect(stagingDownloadId('i1')).toBe('transfer')
-      expect(stagingDownloadId('i2')).toBeUndefined()
-    } finally {
-      finish.resolve()
-    }
-    await settle(() => expect(stagingDownloadId('i1')).toBeUndefined())
-  })
-
   it('does not record completion for an aborted staging', async () => {
     const releaseLock = vi.fn()
     acquireModelDownloadRootLock.mockReturnValueOnce(releaseLock)
@@ -156,7 +137,10 @@ describe('startModelStaging', () => {
 
     startModelStaging(record(), [model])
     await settle(() => expect(stageModels).toHaveBeenCalledOnce())
+    expect(modelStagingSignal('i1')).toBe(seenSignal)
+    expect(modelStagingSignal('i2')).toBeUndefined()
     abortModelStaging('i1')
+    expect(modelStagingSignal('i1')).toBeUndefined()
 
     await settle(() => expect(releaseLock).toHaveBeenCalledOnce())
     expect(seenSignal?.aborted).toBe(true)

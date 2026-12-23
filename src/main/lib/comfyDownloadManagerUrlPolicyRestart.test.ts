@@ -244,7 +244,11 @@ describe('empty app downloads', () => {
     const { mod } = await loadSession()
     const failed = await mod.startManagedModelJob(appModel('failed.safetensors'))
     const sibling = await mod.startManagedModelJob(appModel('sibling.safetensors'))
-    const shared = await mod.startManagedModelJob(appModel('sibling.safetensors'))
+    const { signal } = new AbortController()
+    const shared = await mod.startManagedModelJob({
+      ...appModel('sibling.safetensors'),
+      cancelledBy: signal
+    })
     const manual = await mod.startManagedModelJob(appModel('manual.safetensors'))
     await vi.waitFor(() => expect(requests).toHaveLength(3))
     expect(mod.pauseModelDownload(manual.id)).toBe(true)
@@ -253,9 +257,9 @@ describe('empty app downloads', () => {
       mod.interruptedDownloads({ quitsDesktop: true }),
       'active and paused models can resume'
     ).toEqual([])
-    expect(
-      mod.interruptedDownloads({ quitsDesktop: false, cancelledDownloadId: sibling.id })
-    ).toEqual([{ id: sibling.id, name: 'sibling.safetensors' }])
+    expect(mod.interruptedDownloads({ quitsDesktop: false, aborting: signal })).toEqual([
+      { id: sibling.id, name: 'sibling.safetensors' }
+    ])
     const request = requests.find((req) => req.__url === failed.url)!
     request.emit('response', { statusCode: 401, headers: {} })
     await expect(failed.completion).resolves.toMatchObject({ status: 'error' })

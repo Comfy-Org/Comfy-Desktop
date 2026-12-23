@@ -530,6 +530,26 @@ describe('confirmHostWindowClose', () => {
     expect(mocks.stopAppsBuilds).toHaveBeenCalledTimes(1)
   })
 
+  it('does not stop other builds when the window becomes the last one during confirmation', async () => {
+    mocks.appsBuildRunning = true
+    comfyRunning()
+    const studio = openDashboard('studio')
+    const other = openDashboard()
+    const { fx, consults, asked } = closeEffects()
+    const ask = fx.confirmCloseInstanceWindow
+    fx.confirmCloseInstanceWindow = async (...question) => {
+      other.win.destroyed = true
+      return ask(...question)
+    }
+
+    const closing = confirmHostWindowClose(studio.entry.window, studio.entry.windowKey, fx)
+    consults[0]?.('defer')
+
+    expect(await closing).toBe(true)
+    expect(asked).toEqual([{ quitsDesktop: false, stopsLocalComfy: true }])
+    expect(mocks.stopAppsBuilds).not.toHaveBeenCalled()
+  })
+
   describe('while builds are being shared', () => {
     function shareFrom(entry: ComfyWindowEntry): void {
       const panel = {} as Electron.WebContents

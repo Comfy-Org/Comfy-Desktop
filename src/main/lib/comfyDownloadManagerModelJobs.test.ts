@@ -1375,9 +1375,19 @@ describe('model-job lifecycle races (issue #1322)', () => {
     const stagedCallsBefore = ensureStagedPlaceholder.mock.calls.length
     const gate = gateMkdir()
     try {
-      const admission = mod.startManagedModelJob({ url, filename: name, directory: 'checkpoints' })
+      const { signal } = new AbortController()
+      const admission = mod.startManagedModelJob({
+        url,
+        filename: name,
+        directory: 'checkpoints',
+        cancelledBy: signal
+      })
       await vi.waitFor(() => {
         expect(activeRows().find((r) => r.url === url)).toBeDefined()
+      })
+      expect(mod.interruptedDownloads({ quitsDesktop: false, aborting: signal })).toContainEqual({
+        id: activeRows().find((r) => r.url === url)?.id,
+        name
       })
       expect(mod.cancelModelDownload(url)).toBe(true)
       gate.open()

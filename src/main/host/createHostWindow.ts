@@ -58,7 +58,7 @@ import {
   workStoppedBy,
   type InterruptedWork
 } from './interruptedWork'
-import { stagingDownloadId } from '../sources/comfybuilder/modelStagingTask'
+import { modelStagingSignal } from '../sources/comfybuilder/modelStagingTask'
 import { recordDashboardSurface, recordInstanceSurface } from '../lib/lastSession'
 import * as settings from '../settings'
 import * as updater from '../lib/updater'
@@ -390,7 +390,7 @@ function closeConsequences(entry: ComfyWindowEntry) {
       panel: entry.panelView?.webContents,
       quitsDesktop,
       stoppingServer: stopsLocalComfy ? entry.comfyUrl : undefined,
-      cancelledDownloadId: stagingDownloadId(entry.installationId)
+      aborting: modelStagingSignal(entry.installationId)
     })
   }
 }
@@ -421,7 +421,7 @@ export async function confirmHostWindowClose(
     forceClose,
     consequences.quitsDesktop && isInstallHost(entryForClose)
   )
-  let confirmed = false
+  let agreedToStopBuilds = false
   while (askAboutWindow || consequences.work.length > 0) {
     const { quitsDesktop, stopsLocalComfy, work } = consequences
     const choice = await fx.confirmCloseInstanceWindow(
@@ -441,13 +441,13 @@ export async function confirmHostWindowClose(
       return false
     }
     if (choice !== 'close') break
-    confirmed = true
+    agreedToStopBuilds = quitsDesktop && stopsLocalComfy
     askAboutWindow = false
     consequences = closeConsequences(entryForClose)
     consequences.work = agreeToStopWork(work, consequences.work)
   }
   fx.preClearedClose.delete(comfyWindow)
-  if (confirmed && consequences.isLastWindow && !keepsComfyRunningWhenWindowCloses()) {
+  if (agreedToStopBuilds && consequences.isLastWindow && !keepsComfyRunningWhenWindowCloses()) {
     void stopEveryBuildRunningForAppsOnly()
   }
   return true
