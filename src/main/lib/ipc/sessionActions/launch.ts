@@ -52,6 +52,7 @@ import {
   resolveLauncherModelDirs,
   createSessionPath,
   buildLaunchEnv,
+  envForSpawn,
   getAppVersion,
   checkRebootMarker,
   makeSendProgress,
@@ -235,9 +236,9 @@ function agentTelemetryAllowed(): boolean {
   }
 }
 
-async function launchClientContext(): ReturnType<typeof launchContext> {
+async function launchClientContext(telemetryConsent: boolean): ReturnType<typeof launchContext> {
   try {
-    return await launchContext(settings.telemetryConsent() === true, getAppVersion())
+    return await launchContext(telemetryConsent, getAppVersion())
   } catch {
     return undefined
   }
@@ -1706,8 +1707,8 @@ async function runLaunch(
     return { ok: false, message: i18n.t('errors.executableNotFound', { cmd: launchCmd.cmd ?? '' }) }
   }
 
-  const { agent, systemGpuModel } = (await launchClientContext()) ?? {}
   const agentTelemetry = agentTelemetryAllowed()
+  const { agent, systemGpuModel } = (await launchClientContext(agentTelemetry)) ?? {}
 
   if (launchCmd.skipPortWait) {
     const sendOutput = makeSendOutput(sender, sessionId)
@@ -1730,9 +1731,15 @@ async function runLaunch(
         hwTap.beginBoot()
         assetsTap.beginBoot()
         agentTap.beginBoot()
-        const p = spawnProcess(launchCmd.cmd!, launchCmd.args!, launchCmd.cwd!, launchEnv, {
-          showWindow: launchCmd.showWindow
-        })
+        const p = spawnProcess(
+          launchCmd.cmd!,
+          launchCmd.args!,
+          launchCmd.cwd!,
+          envForSpawn(launchEnv, agentTelemetryAllowed()),
+          {
+            showWindow: launchCmd.showWindow
+          }
+        )
         reportCoreBetaLaunchOnSpawn(p)
         try {
           return {
@@ -2023,9 +2030,15 @@ async function runLaunch(
     assetsTap.flushSummary()
     assetsTap.beginBoot()
     agentTap.beginBoot()
-    const p = spawnProcess(launchCmd.cmd!, launchCmd.args!, launchCmd.cwd!, launchEnv, {
-      showWindow: launchCmd.showWindow
-    })
+    const p = spawnProcess(
+      launchCmd.cmd!,
+      launchCmd.args!,
+      launchCmd.cwd!,
+      envForSpawn(launchEnv, agentTelemetryAllowed()),
+      {
+        showWindow: launchCmd.showWindow
+      }
+    )
     reportCoreBetaLaunchOnSpawn(p)
     trackSpawn(p, {
       sessionKey: sessionId,

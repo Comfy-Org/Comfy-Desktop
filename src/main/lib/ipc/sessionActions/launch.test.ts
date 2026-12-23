@@ -1804,6 +1804,7 @@ describe('core beta report placement', () => {
     })
     afterEach(() => {
       vi.restoreAllMocks()
+      vi.unstubAllEnvs()
       settingsModule.set('telemetryEnabled', undefined)
       setHardwareProbe(null)
       launchHarness.busyPorts = null
@@ -1820,6 +1821,7 @@ describe('core beta report placement', () => {
     })
 
     it('lets the agent export traces with telemetry consent', async () => {
+      vi.stubEnv('AGENT_TELEMETRY', undefined)
       settingsModule.set('telemetryEnabled', true)
       expect((await handleLaunch(ctxFor(`harness-agent-telemetry-on-${pathName}`))).ok).toBe(true)
       expect(spawnEnv, 'ComfyUI was spawned').toBeDefined()

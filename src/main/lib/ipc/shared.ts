@@ -987,6 +987,23 @@ export function sanitizeEnvVars(raw: unknown): Record<string, string> {
   return result
 }
 
+function turnAgentTelemetryOff(env: Record<string, string | undefined>): void {
+  for (const key of Object.keys(env)) {
+    if ((AGENT_TELEMETRY_ENV_VARS as readonly string[]).includes(key.toUpperCase())) delete env[key]
+  }
+  env.AGENT_TELEMETRY = 'off'
+}
+
+export function envForSpawn(
+  launchEnv: Record<string, string | undefined>,
+  agentTelemetryAllowed: boolean
+): Record<string, string | undefined> {
+  if (agentTelemetryAllowed) return launchEnv
+  const env = { ...launchEnv }
+  turnAgentTelemetryOff(env)
+  return env
+}
+
 export function buildLaunchEnv(
   inst: InstallationRecord,
   sessionPath?: string,
@@ -1010,13 +1027,7 @@ export function buildLaunchEnv(
   for (const key of Object.keys(env)) {
     if ((AGENT_CLIENT_ENV_VARS as readonly string[]).includes(key.toUpperCase())) delete env[key]
   }
-  if (!agentTelemetryAllowed) {
-    for (const key of Object.keys(env)) {
-      if ((AGENT_TELEMETRY_ENV_VARS as readonly string[]).includes(key.toUpperCase()))
-        delete env[key]
-    }
-    env.AGENT_TELEMETRY = 'off'
-  }
+  if (!agentTelemetryAllowed) turnAgentTelemetryOff(env)
   if (clientContext) {
     env.AGENT_CLIENT_CONTEXT = 'desktop'
     env.AGENT_CLIENT_CHANNEL = clientContext.channel

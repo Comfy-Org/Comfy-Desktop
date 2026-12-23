@@ -25,7 +25,7 @@ import type { InstallationRecord } from '../../installations'
 import type * as nodeCrypto from 'crypto'
 import os from 'os'
 import path from 'path'
-import { buildLaunchEnv, createSessionPath, sanitizeEnvVars } from './shared'
+import { buildLaunchEnv, createSessionPath, envForSpawn, sanitizeEnvVars } from './shared'
 
 function inst(sourceId: string, envVars?: Record<string, string>): InstallationRecord {
   return {
@@ -182,6 +182,7 @@ describe('buildLaunchEnv agent trace export', () => {
   })
 
   it('leaves export to the agent with telemetry consent', () => {
+    vi.stubEnv('AGENT_TELEMETRY', undefined)
     const env = buildLaunchEnv(inst('standalone'), undefined, { channel: 'stable' }, true)
     expect(env).not.toHaveProperty('AGENT_TELEMETRY')
   })
@@ -194,5 +195,25 @@ describe('buildLaunchEnv agent trace export', () => {
       true
     )
     expect(env.AGENT_TELEMETRY).toBe('off')
+  })
+})
+
+describe('envForSpawn', () => {
+  it('turns export off for a spawn after consent was withdrawn', () => {
+    const launchEnv = buildLaunchEnv(
+      inst('standalone', { AGENT_TELEMETRY_CONTENT: 'on' }),
+      undefined,
+      { channel: 'stable' },
+      true
+    )
+    const env = envForSpawn(launchEnv, false)
+    expect(env.AGENT_TELEMETRY).toBe('off')
+    expect(env).not.toHaveProperty('AGENT_TELEMETRY_CONTENT')
+    expect(launchEnv.AGENT_TELEMETRY_CONTENT, 'the launch env is not mutated').toBe('on')
+  })
+
+  it('keeps the launch env for a spawn that still has consent', () => {
+    const launchEnv = buildLaunchEnv(inst('standalone'), undefined, undefined, true)
+    expect(envForSpawn(launchEnv, true)).toBe(launchEnv)
   })
 })
