@@ -126,7 +126,9 @@
   },
   "shareQuit": {
     "detailOne": "{name} hasn't finished sharing. Quitting stops it.",
-    "detailMany": "{count} builds haven't finished sharing. Quitting stops them."
+    "detailMany": "{count} builds haven't finished sharing. Quitting stops them.",
+    "continuesOne": "{name} hasn't finished sharing. It continues when you open Comfy again.",
+    "continuesMany": "{count} builds haven't finished sharing. They continue when you open Comfy again."
   },
   "shareClose": {
     "detailOne": "{name} hasn't finished sharing. Closing stops it.",

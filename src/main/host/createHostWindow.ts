@@ -57,6 +57,7 @@ import {
   forgetAgreedShares,
   sharesStoppedByClosing
 } from '../devplatform/unfinishedShares'
+import type { NamedShare } from '../devplatform/unfinishedShares'
 import { recordDashboardSurface, recordInstanceSurface } from '../lib/lastSession'
 import * as settings from '../settings'
 import * as updater from '../lib/updater'
@@ -206,7 +207,7 @@ export interface HostWindowFactories {
     quitsDesktop: boolean,
     stopsLocalComfy: boolean,
     theme: { bg: string; text: string },
-    stoppedShares: string[]
+    stoppedShares: readonly NamedShare[]
   ) => Promise<CloseWindowChoice>
   detachInstallImpl: (entry: ComfyWindowEntry) => void
   preClearedClose: WeakSet<BrowserWindow>
@@ -417,7 +418,7 @@ export async function confirmHostWindowClose(
       quitsDesktop,
       stopsLocalComfy,
       entryForClose.lastTheme,
-      stoppedShares.map(({ name }) => name)
+      stoppedShares
     )
     const forcedWhileAsking = !forceClose && fx.preClearedClose.has(comfyWindow)
     if (shouldBailAfterCloseChoice(closeChoice, forcedWhileAsking)) {

@@ -65,7 +65,7 @@ async function askInWindow(
 export function mayQuitNow(work: Omit<AppsQuitState, 'shares'>, quit: () => void): boolean {
   if (agreedToQuit) return true
   const shares = sharesStoppedByQuitting()
-  const prompt = appsQuitPrompt({ ...work, shares: shares.map(({ name }) => name) }, i18n.t)
+  const prompt = appsQuitPrompt({ ...work, shares }, i18n.t)
   if (prompt === null) return true
   const entry = shares.length > 0 ? windowToAskIn() : null
   if (!entry) return dialog.showMessageBoxSync(prompt) === QUIT_BUTTON

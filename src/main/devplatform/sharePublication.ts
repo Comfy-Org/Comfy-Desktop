@@ -274,6 +274,16 @@ export async function deployVersion(
   )
   checkId(id)
   created(id)
+  await waitForDeployment(api, releaseId, id, pause)
+}
+
+export async function waitForDeployment(
+  api: Api,
+  releaseId: string,
+  id: string,
+  pause: ShareConnection['pause']
+) {
+  checkId(id)
   await waitForReady(async () => {
     const result = await api.deployment(id)
     if (result.id !== id || result.releaseId !== releaseId)
@@ -284,9 +294,13 @@ export async function deployVersion(
   }, pause)
 }
 
+export function versionTargets(plan: LocalPublication): string[] {
+  return [...(plan.windows ? ['windows'] : []), ...(plan.cloud ? ['linux'] : [])]
+}
+
 export async function cutVersion(api: Api, plan: LocalPublication, buildId: string) {
   checkId(buildId)
-  const targets = [...(plan.windows ? ['windows'] : []), ...(plan.cloud ? ['linux'] : [])]
+  const targets = versionTargets(plan)
   const { releaseId } = await api.publish(buildId, targets)
   checkId(releaseId)
   return { releaseId, targets }

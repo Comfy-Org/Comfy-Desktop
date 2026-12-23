@@ -1,4 +1,6 @@
 import type { MessageBoxSyncOptions } from 'electron'
+import { unfinishedShareLines } from '../devplatform/unfinishedShares'
+import type { NamedShare } from '../devplatform/unfinishedShares'
 
 type Translate = (key: string, params?: Record<string, string | number>) => string
 
@@ -6,7 +8,7 @@ export interface AppsQuitState {
   running: number
   onlyTitle: string | null
   downloading: boolean
-  shares: readonly string[]
+  shares: readonly NamedShare[]
 }
 
 export const QUIT_BUTTON = 0
@@ -18,16 +20,11 @@ function runsDetail({ running, onlyTitle }: AppsQuitState, t: Translate): string
     : t('appsQuit.detailMany', { count: running })
 }
 
-function sharesDetail({ shares }: AppsQuitState, t: Translate): string | null {
-  const [name] = shares
-  if (name === undefined) return null
-  return shares.length === 1
-    ? t('shareQuit.detailOne', { name })
-    : t('shareQuit.detailMany', { count: shares.length })
-}
-
 export function appsQuitPrompt(state: AppsQuitState, t: Translate): MessageBoxSyncOptions | null {
-  const stops = [runsDetail(state, t), sharesDetail(state, t)].filter((line) => line !== null)
+  const stops = [
+    runsDetail(state, t),
+    ...unfinishedShareLines(state.shares, 'shareQuit', t)
+  ].filter((line) => line !== null)
   if (stops.length === 0) return null
   if (state.downloading) stops.push(t('templateQuit.message'))
   return {

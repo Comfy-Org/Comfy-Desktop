@@ -126,7 +126,9 @@
   },
   "shareQuit": {
     "detailOne": "{name}尚未完成共享。退出会停止共享。",
-    "detailMany": "{count} 个构建尚未完成共享。退出会停止共享。"
+    "detailMany": "{count} 个构建尚未完成共享。退出会停止共享。",
+    "continuesOne": "{name}尚未完成共享。再次打开 Comfy 后会继续共享。",
+    "continuesMany": "{count} 个构建尚未完成共享。再次打开 Comfy 后会继续共享。"
   },
   "shareClose": {
     "detailOne": "{name}尚未完成共享。关闭会停止共享。",
