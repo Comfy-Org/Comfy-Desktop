@@ -49,9 +49,7 @@ export async function resolveHost(): Promise<Host> {
 }
 
 function terminalVersions(versions: BuildVersion[]): BuildVersion[] {
-  return versions
-    .filter((v) => isTerminalRelease(v.status))
-    .sort((a, b) => b.version - a.version)
+  return versions.filter((v) => isTerminalRelease(v.status)).sort((a, b) => b.version - a.version)
 }
 
 async function buildRow(
