@@ -189,10 +189,9 @@ export function localShareJob(
         })
       } catch (error) {
         if (signal.aborted || error instanceof VersionGoneError) throw error
-        if (!retried && state.destinations?.windows !== 'failed') throw error
         cloudFailure = shareFailure(error, state, savedModels)
         destination({ cloud: 'failed' })
-        return
+        return finishWindows()
       }
       signal.throwIfAborted()
       assertSession()

@@ -1171,6 +1171,56 @@ it('remembers the draft when a combined share is canceled while waiting for Linu
   expect(abandoned).toHaveBeenCalledExactlyOnceWith('draft', false)
 })
 
+it('keeps tracking Windows after a refused Linux status read without starting Cloud', async () => {
+  const requests = stubPublication([
+    Response.json({ releaseId: 'release' }),
+    refused('INVALID_REQUEST', 400),
+    combinedVersion('building'),
+    combinedVersion('ready')
+  ])
+  const { job, ready, running } = startSharing(combined)
+  await ready
+  job.approve([])
+  await running
+  expect(job.state()).toMatchObject({
+    phase: 'failed',
+    releaseId: 'release',
+    destinations: { windows: 'ready', cloud: 'failed' }
+  })
+  expect(requests()).toEqual([
+    'POST /builder/v1/builds/draft/releases',
+    ...Array<string>(3).fill('GET /builder/v1/releases/release')
+  ])
+})
+
+it('allows a Windows retry on the original version after Linux polling times out', async () => {
+  const requests = stubPublication([
+    Response.json({ releaseId: 'release' }),
+    combinedVersion('building', 'building'),
+    combinedVersion('failed'),
+    Response.json({ artifactId: 'artifact' }),
+    combinedVersion('ready')
+  ])
+  const { job, ready, running } = startSharing(combined)
+  await ready
+  vi.mocked(delay).mockRejectedValueOnce(new Error('The share took too long.'))
+  job.approve([])
+  await running
+  expect(job.state()).toMatchObject({
+    phase: 'failed',
+    destinations: { windows: 'failed', cloud: 'failed' }
+  })
+  await job.retryWindows()
+  expect(job.state()).toMatchObject({
+    phase: 'failed',
+    destinations: { windows: 'ready', cloud: 'failed' }
+  })
+  expect(requests().filter((path) => path.startsWith('POST'))).toEqual([
+    'POST /builder/v1/builds/draft/releases',
+    'POST /builder/v1/releases/release/artifacts'
+  ])
+})
+
 it('keeps a usable Windows result if Linux fails without requesting a GPU', async () => {
   const { job, ready, running, keys } = combinedShare(['ready'], 'failed')
   await ready
