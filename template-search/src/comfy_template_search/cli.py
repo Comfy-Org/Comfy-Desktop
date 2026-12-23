@@ -33,6 +33,7 @@ _PACKAGE_MODULES: tuple[str, ...] = (
     "lexical.py",
     "router.py",
     "sp_pure.py",
+    "surfaces.py",
     "toml_lite.py",
     "worker.py",
 )
@@ -284,6 +285,7 @@ def _run_serve_cmd(argv: Sequence[str], out: IO[bytes]) -> int:
 
 
 def _run_search_cmd(argv: Sequence[str], out: IO[bytes]) -> int:
+    from comfy_template_search import surfaces as catalog_surfaces  # noqa: PLC0415
     from comfy_template_search.worker import execute_protocol2_search, load_search_worker, set_blas_threads  # noqa: PLC0415
 
     ap = argparse.ArgumentParser(prog="comfy-template-search search")
@@ -291,7 +293,7 @@ def _run_search_cmd(argv: Sequence[str], out: IO[bytes]) -> int:
     ap.add_argument("--cache-dir", type=Path, required=True)
     ap.add_argument("--query", type=str, required=True)
     ap.add_argument("--top-k", type=int, default=5)
-    ap.add_argument("--surface", type=str, default="local_templates")
+    ap.add_argument("--surface", type=str, default=catalog_surfaces.LOCAL)
     ap.add_argument("--hf-authenticated", choices=("true", "false"), default=None)
     ap.add_argument("--cloud-signed-in", choices=("true", "false"), default=None)
     args = cast(_SearchArgs, cast(object, ap.parse_args(list(argv))))

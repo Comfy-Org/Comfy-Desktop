@@ -2,9 +2,9 @@
 
 Fetches public Comfy Content Catalog (CCC) Live surfaces:
 - ``GET /api/v1/catalog/public-authority``
-- ``GET /api/v1/catalog/templates?surface={local_templates,cloud_templates}&view=full&locale={en,zh}``
+- ``GET /api/v1/catalog/templates?surface={local,cloud}&view=full&locale={en,zh}``
 - ``GET /api/v1/catalog/items?type=workflow`` (optional authored-field & surface enrichment)
-- ``GET /api/v1/catalog/items?type=app&surface=desktop_starters`` and/or ``GET /apps/apps.json``
+- ``GET /api/v1/catalog/items?type=app&surface=desktop`` and/or ``GET /apps/apps.json``
 
 or loads a deterministic offline JSON fixture (+ optional early-A/B metadata overlay), applies
 ``taxonomy.toml`` ``[catalog]`` visibility/version/alias rules, excludes ``search_visibility == "hidden"``
@@ -33,12 +33,12 @@ if _CTS_SRC.is_dir() and str(_CTS_SRC) not in sys.path:
     sys.path.insert(0, str(_CTS_SRC))
 
 from comfy_template_search.hardware import HardwareProvenance, normalize_provenance, parse_backends  # noqa: E402
+from comfy_template_search import surfaces as catalog_surfaces  # noqa: E402
+from comfy_template_search.surfaces import SEARCHABLE_SURFACES, TEMPLATE_SURFACES  # noqa: E402
 from comfy_template_search.toml_lite import loads_toml  # noqa: E402
 
 SearchVisibility = Literal["normal", "name_only", "hidden"]
 
-SEARCHABLE_SURFACES: frozenset[str] = frozenset({"local_templates", "cloud_templates", "desktop_starters"})
-TEMPLATE_SURFACES: tuple[str, ...] = ("local_templates", "cloud_templates")
 KNOWN_FILE_MODALITIES: frozenset[str] = frozenset({"image", "video", "audio", "3d", "mask"})
 VALID_OUTPUT_TYPES: frozenset[str] = frozenset({"image", "video", "audio", "3d", "text", "vector", "mixed"})
 HEX16_RE = re.compile(r"^[0-9a-f]{16}$")
@@ -1860,7 +1860,7 @@ def _build_app_cards(
         if explicit_surfaces:
             surfaces_set = set(explicit_surfaces)
         elif from_desktop_endpoint:
-            surfaces_set = {"desktop_starters"}
+            surfaces_set = {catalog_surfaces.DESKTOP}
         else:
             surfaces_set = set()
 
@@ -2219,7 +2219,7 @@ def fetch_ccc_snapshot(  # noqa: PLR0913
                 templates_snapshot_id = sid or (hdr_sid if hdr_sid else None)
 
     wf_items = _fetch_paginated_items(base, "workflow", timeout_s=timeout_s, optional=True)
-    app_items = _fetch_paginated_items(base, "app", surface="desktop_starters", timeout_s=timeout_s, optional=True)
+    app_items = _fetch_paginated_items(base, "app", surface=catalog_surfaces.DESKTOP, timeout_s=timeout_s, optional=True)
 
     apps_json_payload, _ = _http_get_json(f"{base}/apps/apps.json", timeout_s=timeout_s, allow_404=True)
     apps_json = _as_mapping_list(apps_json_payload)
@@ -2279,7 +2279,7 @@ def _collect_fixture_templates(
             t_copy.setdefault("uid", uid)
             templates_by_locale["en"][uid] = t_copy
             raw_surfs = t_copy.get("available_surfaces", t_copy.get("availableSurfaces"))
-            surfs = _as_str_tuple(raw_surfs) or ("local_templates",)
+            surfs = _as_str_tuple(raw_surfs) or (catalog_surfaces.LOCAL,)
             template_surfaces.setdefault(uid, set()).update(surfs)
 
     zh_templates = doc.get("templates_zh")

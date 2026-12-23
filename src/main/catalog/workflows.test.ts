@@ -90,7 +90,7 @@ function serveCatalog(pages: {
   mockedFetchJSON.mockImplementation(async (url) => {
     if (isTemplateIndexRequest(url)) return templateIndex(pages.templates)
     const surface = new URL(url).searchParams.get('surface')
-    return { items: surface === 'desktop_starters' ? pages.desktop : pages.everything }
+    return { items: surface === 'desktop' ? pages.desktop : pages.everything }
   })
 }
 
@@ -658,7 +658,7 @@ describe('the dedicated workflow catalog', () => {
       'not-a-template',
       'custom-in-list'
     ])
-    expect(catalogRequests().every((url) => url.includes('surface=desktop_starters'))).toBe(true)
+    expect(catalogRequests().every((url) => url.includes('surface=desktop'))).toBe(true)
   })
 
   it('lists every catalog workflow while none is marked for Desktop', async () => {
@@ -1582,7 +1582,7 @@ describe('the workflow catalog saved on disk', () => {
       uid: 'ticked',
       data: {
         works_on_cloud: undefined,
-        available_surfaces: ['desktop_starters', 'cloud_templates'],
+        available_surfaces: ['desktop', 'cloud'],
         website_media: { '$.workflow_files[0].file': '/catalog-media/graph/version' },
         website_media_types: { '$.workflow_files[0].file': 'application/json' }
       }

@@ -17,6 +17,7 @@ import type {
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { badgesFrom } from '@comfyorg/desktop-host-contract/src/shared/catalogBadges'
 import {
+  CATALOG_SURFACES,
   listsCustomNodes,
   needsCustomNodes,
   runsOnCloud
@@ -35,7 +36,7 @@ const TEMPLATE_INDEX_PATH = '/templates/index.json'
 const WORKFLOW_FILE_KEYS = ['$.workflow_files[0].file', '$.workflow_versions[0].download'] as const
 const CATALOG_MEDIA_PATH_PREFIX = '/catalog-media/'
 const CATALOG_ITEMS_PATH = '/api/v1/catalog/items'
-const DESKTOP_SURFACE = 'desktop_starters'
+const DESKTOP_SURFACE = CATALOG_SURFACES.desktop
 const FETCH_TIMEOUT_MS = 8000
 const CACHE_TTL_MS = 10 * 60 * 1000
 const SAVED_CATALOG_FILE = 'catalog-workflows.json'

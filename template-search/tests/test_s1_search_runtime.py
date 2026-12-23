@@ -611,29 +611,29 @@ def test_ttl_editorial_boost_active_expired_over30d_demoted_and_hw_skip(tmp_path
     over_45d = (now + timedelta(days=45)).isoformat().replace("+00:00", "Z")
 
     # Unit checks on active_editorial_pin_slot
-    b_ok = parse_editorial_boost({"pin_slot": 2, "surfaces": ["local_templates"], "expires_at": in_7d})
-    assert active_editorial_pin_slot(b_ok, surface="local_templates", now=now) == 2
-    assert active_editorial_pin_slot(b_ok, surface="cloud_templates", now=now) is None
-    assert active_editorial_pin_slot(b_ok, surface="local_templates", now=now, reliability_demoted=True) is None
-    assert active_editorial_pin_slot(b_ok, surface="local_templates", now=now, hardware_badge="below_min_vram") is None
+    b_ok = parse_editorial_boost({"pin_slot": 2, "surfaces": ["local"], "expires_at": in_7d})
+    assert active_editorial_pin_slot(b_ok, surface="local", now=now) == 2
+    assert active_editorial_pin_slot(b_ok, surface="cloud", now=now) is None
+    assert active_editorial_pin_slot(b_ok, surface="local", now=now, reliability_demoted=True) is None
+    assert active_editorial_pin_slot(b_ok, surface="local", now=now, hardware_badge="below_min_vram") is None
 
-    b_exp = parse_editorial_boost({"pin_slot": 1, "surfaces": ["local_templates"], "expires_at": expired_1h})
-    assert active_editorial_pin_slot(b_exp, surface="local_templates", now=now) is None
+    b_exp = parse_editorial_boost({"pin_slot": 1, "surfaces": ["local"], "expires_at": expired_1h})
+    assert active_editorial_pin_slot(b_exp, surface="local", now=now) is None
 
-    b_45d = parse_editorial_boost({"pin_slot": 1, "surfaces": ["local_templates"], "expires_at": over_45d})
-    assert active_editorial_pin_slot(b_45d, surface="local_templates", now=now) is None
+    b_45d = parse_editorial_boost({"pin_slot": 1, "surfaces": ["local"], "expires_at": over_45d})
+    assert active_editorial_pin_slot(b_45d, surface="local", now=now) is None
 
     # P1-2: C1 schema omits optional `surfaces` (or sets `surfaces: null`) -> matches all surfaces,
     # while an explicit empty list `surfaces: []` remains invalid/no-op.
     b_omitted = parse_editorial_boost({"pin_slot": 1, "expires_at": in_7d})
     assert b_omitted is not None and b_omitted.all_surfaces is True and b_omitted.surfaces == ()
-    for surf in ("local_templates", "desktop_starters", "cloud_templates"):
+    for surf in ("local", "desktop", "cloud"):
         assert active_editorial_pin_slot(b_omitted, surface=surf, now=now) == 1
-    assert active_editorial_pin_slot(b_omitted, surface="local_templates", now=now, reliability_demoted=True) is None
+    assert active_editorial_pin_slot(b_omitted, surface="local", now=now, reliability_demoted=True) is None
 
     b_null_surf = parse_editorial_boost({"pin_slot": 3, "surfaces": None, "expires_at": in_7d})
     assert b_null_surf is not None and b_null_surf.all_surfaces is True
-    assert active_editorial_pin_slot(b_null_surf, surface="desktop_starters", now=now) == 3
+    assert active_editorial_pin_slot(b_null_surf, surface="desktop", now=now) == 3
     assert parse_editorial_boost({"pin_slot": 1, "surfaces": [], "expires_at": in_7d}) is None
 
     # End-to-end router pinning test
@@ -654,11 +654,11 @@ def test_ttl_editorial_boost_active_expired_over30d_demoted_and_hw_skip(tmp_path
     )
     boosts = [
         "",
-        json.dumps({"pin_slot": 1, "surfaces": ["local_templates"], "expires_at": in_7d}),
-        json.dumps({"pin_slot": 2, "surfaces": ["local_templates"], "expires_at": expired_1h}),
-        json.dumps({"pin_slot": 2, "surfaces": ["local_templates"], "expires_at": over_45d}),
-        json.dumps({"pin_slot": 2, "surfaces": ["local_templates"], "expires_at": in_7d}),
-        json.dumps({"pin_slot": 2, "surfaces": ["local_templates"], "expires_at": in_7d}),
+        json.dumps({"pin_slot": 1, "surfaces": ["local"], "expires_at": in_7d}),
+        json.dumps({"pin_slot": 2, "surfaces": ["local"], "expires_at": expired_1h}),
+        json.dumps({"pin_slot": 2, "surfaces": ["local"], "expires_at": over_45d}),
+        json.dumps({"pin_slot": 2, "surfaces": ["local"], "expires_at": in_7d}),
+        json.dumps({"pin_slot": 2, "surfaces": ["local"], "expires_at": in_7d}),
         json.dumps({"pin_slot": 3, "expires_at": in_7d}),
     ]
     np.savez(
@@ -699,7 +699,7 @@ def test_ttl_editorial_boost_active_expired_over30d_demoted_and_hw_skip(tmp_path
     res = router.search(
         SearchRequest(
             query="portrait photo",
-            surface="local_templates",
+            surface="local",
             hardware=HardwareProfile(vram_gb=12.0, ram_gb=32.0, backend="cuda"),
             now=now,
         )
@@ -714,14 +714,14 @@ def test_ttl_editorial_boost_active_expired_over30d_demoted_and_hw_skip(tmp_path
     assert "editorial_pin" in res.results[2].badges
     assert all(h.editorial_pin_slot is None for h in res.results[3:])
 
-    # On `desktop_starters`, `launch_pin_ok` (`["local_templates"]`) is inactive while `pin_all_surfaces` pins slot #3!
-    res_starters = router.search(SearchRequest(query="portrait photo", surface="desktop_starters", now=now))
+    # On `desktop`, `launch_pin_ok` (`["local"]`) is inactive while `pin_all_surfaces` pins slot #3!
+    res_starters = router.search(SearchRequest(query="portrait photo", surface="desktop", now=now))
     assert res_starters.results[0].id == "natural_top"
     assert res_starters.results[2].id == "pin_all_surfaces"
     assert res_starters.results[2].editorial_pin_slot == 3
 
     # Explicit search for `NaturalBrand` is NOT hijacked by `launch_pin_ok`
-    res_explicit = router.search(SearchRequest(query="naturalbrand portrait photo", surface="local_templates", now=now))
+    res_explicit = router.search(SearchRequest(query="naturalbrand portrait photo", surface="local", now=now))
     assert res_explicit.results[0].id == "natural_top"
     assert res_explicit.results[0].editorial_pin_slot is None
 
@@ -2040,7 +2040,7 @@ cluster_order = ["drive_suite_a_cloud_pro", "drive_suite_a_cloud_fast", "local_r
     assert ids_cloud.index("drive_suite_a_cloud_pro") < ids_cloud.index("drive_suite_a_cloud_fast")
 
     # 2. Local surface: local_prefer_mode="open_first" puts local_rank_first #1 ahead of cloud!
-    r_local = rtr.search(CtsSearchRequest(query="portrait photo", surface="local_templates", top_k=4))
+    r_local = rtr.search(CtsSearchRequest(query="portrait photo", surface="local", top_k=4))
     assert r_local.results[0].id == "local_rank_first"
 
     # 3. Bare model lookup "ltx 2.3" demotes LoRA trainer below canonical base model, while "ltx 2.3 lora" keeps LoRA #1
@@ -2296,7 +2296,7 @@ cluster_order = [{order_toml}]
     rtr = CtsRouter(enc, bank, tax)
 
     # A14 & Design D: strictly monotonic descending scores & adaptive cohort slate (Partner at #4 & #7, NOT wiped out!)
-    r_signed_out = rtr.search(CtsSearchRequest(query="portrait photo", surface="local_templates", top_k=n_items))
+    r_signed_out = rtr.search(CtsSearchRequest(query="portrait photo", surface="local", top_k=n_items))
     ids_so = [h.id for h in r_signed_out.results]
     assert len(ids_so) == n_items
     assert ids_so[3].startswith("api_") and ids_so[6].startswith("api_")
