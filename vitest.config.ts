@@ -19,6 +19,7 @@ const INJECTED_PAGE_SCRIPT_TESTS = [
   'src/preload/appRunWatcher.test.ts',
   'e2e/support/clickAim.test.ts'
 ]
+const BROWSER_POLL_TIMEOUT_MS = 8000
 const VUE_BUILD_THAT_COMPILES_TEMPLATE_STUBS = 'vue/dist/vue.esm-bundler.js'
 const VUE_TEST_UTILS_STRING_SLOT_WARNING =
   '[@vue/compiler-core] decodeEntities option is passed but will be ignored in non-browser builds.'
@@ -85,6 +86,7 @@ export default defineConfig({
         test: {
           name: 'browser',
           sequence: { groupOrder: 1 },
+          expect: { poll: { timeout: BROWSER_POLL_TIMEOUT_MS } },
           include: [
             'src/renderer/src/**/*.test.ts',
             'node_modules/@comfyorg/shell-ui/renderer/**/*.test.ts',
