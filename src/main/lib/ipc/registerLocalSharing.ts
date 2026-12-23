@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { ipcMain } from 'electron'
 import type { IpcMainInvokeEvent, WebContents } from 'electron'
 import type {
@@ -24,7 +25,7 @@ import type { ShareScan } from '../../devplatform/shareJob'
 import { trackUnfinishedShares } from '../../devplatform/unfinishedShares'
 import { listOccupants, makeRoom, shareLimits } from '../../devplatform/shareRoom'
 import { cloudAuthEvents } from '../cloudAuthEvents'
-import { captureState } from '../snapshots/store'
+import { captureState, readSnapshotCore } from '../snapshots/store'
 import { buildUploadEnvelope } from './shared'
 import type { InstallationRecord } from '../../installations'
 
@@ -32,6 +33,7 @@ type Reviewed = {
   id: string
   installation: InstallationRecord
   scan: ShareScan
+  core: ReturnType<typeof readSnapshotCore>
   current: () => Promise<void>
 }
 
@@ -128,7 +130,7 @@ export function registerLocalSharing() {
             row.updatedAt === existingBuild.updatedAt &&
             row.workspaceId === existingBuild.workspaceId &&
             row.name === existingBuild.name &&
-            row.name === name.trim()
+            row.name.trim() === name.trim()
         )
       )
     }
@@ -183,7 +185,8 @@ export function registerLocalSharing() {
         if (active()) sender.send('comfybuilder:shareChanged', ...versionDeletedJobId)
       },
       remember(installation: InstallationRecord, scan: ShareScan, current: () => Promise<void>) {
-        reviewed = { id: randomUUID(), installation, scan, current }
+        const core = readSnapshotCore(installation.installPath, installation, scan.coreDir)
+        reviewed = { id: randomUUID(), installation, scan, core, current }
         return reviewed.id
       },
       async options() {
@@ -342,6 +345,8 @@ export function registerLocalSharing() {
             coreDir: scan.coreDir,
             customNodeRoot: scan.customNodeRoot
           })
+          if (request.existingBuild && !isDeepStrictEqual(snapshot.comfyui, selection.core))
+            throw new Error('The build changed. Review it again.')
           return buildUploadEnvelope(
             installation.name,
             [

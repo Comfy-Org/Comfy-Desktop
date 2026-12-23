@@ -175,7 +175,10 @@ vi.mock('../../devplatform/buildContents', () => ({
   localModelName: (model: { folder: string; name: string }) => model.folder + '/' + model.name,
   nodeIdentity: () => 'reviewed'
 }))
-vi.mock('../snapshots/store', () => ({ captureState: mocks.captureState }))
+vi.mock('../snapshots/store', () => ({
+  captureState: mocks.captureState,
+  readSnapshotCore: () => ({ commit: 'reviewed', ref: 'main' })
+}))
 
 vi.mock('../installModelList', () => ({
   listInstallModels: mocks.listInstallModels
@@ -989,36 +992,62 @@ describe('registerDevPlatformHandlers', () => {
       next.cancel(next.start().id)
     })
 
-    it('accepts only a build revision listed for the current workspace and panel', async () => {
-      const { event, reviewId } = await reviewLocalBuild()
+    async function reviewDestination(name = 'Local') {
+      const { event, reviewId, cancel, list } = await reviewLocalBuild()
       const updatedAt = '2026-12-01T01:00:00.123456Z'
-      const existingBuild = {
-        buildId: 'saved',
-        workspaceId: 'w1',
-        name: 'Local',
-        updatedAt,
-        targets: ['windows']
-      }
-      const start = (change: Record<string, unknown>) =>
+      const destination = { buildId: 'saved', workspaceId: 'w1', name, updatedAt }
+      const start = (change: Record<string, unknown> = {}) =>
         handler('comfybuilder:shareStart')(event, {
           reviewId,
-          name: 'Local',
+          name,
           installationId: 'local-1',
           removedModels: [],
           removedNodes: [],
-          existingBuild: { ...existingBuild, ...change }
-        })
-      expect(() => start({})).toThrow('Review')
-      mocks.getBuilderClient.mockReturnValueOnce({
-        modelLookups: async () => ({ publishSnapshot: vi.fn() }),
-        listBuilds: async () => [{ id: 'saved', name: 'Local', updatedAt }]
-      } as never)
+          existingBuild: { ...destination, targets: ['windows'], ...change }
+        }) as LocalShareStartResult
+      expect(() => start()).toThrow('Review')
+      mocks.modelLookups.mockResolvedValueOnce({ publishSnapshot: vi.fn() })
+      mocks.listBuilds.mockResolvedValueOnce([{ id: 'saved', name, updatedAt }])
       const listed = await handler('comfybuilder:shareExistingBuilds')(event)
-      expect(listed).toEqual([{ buildId: 'saved', name: 'Local', workspaceId: 'w1', updatedAt }])
+      expect(listed).toEqual([destination])
+      return { start, cancel, list }
+    }
+
+    it('accepts only a build revision listed for the current workspace and panel', async () => {
+      const { start, cancel, list } = await reviewDestination(' Local ')
       expect(() => start({ buildId: 'another' })).toThrow('Review')
       expect(() => start({ workspaceId: 'another' })).toThrow('Review')
+      expect(() => start({ name: 'Local' })).toThrow('Review')
       expect(() => start({ updatedAt: '2026-12-01T01:00:00.123Z' })).toThrow('Review')
       expect(() => start({ targets: [] })).toThrow('Review')
+      mocks.getBuilderClient.mockReturnValueOnce({
+        modelLookups: async () => ({ publishSnapshot: vi.fn() })
+      } as never)
+      const result = start()
+      assert('id' in result)
+      expect(list()).toEqual([result])
+      cancel(result.id)
+      expect(list()).toEqual([])
+    })
+
+    it.each([
+      ['reviewed', 1],
+      ['changed', 0]
+    ] as const)('checks the ComfyUI commit (%s) before publishing', async (commit, calls) => {
+      const { start, cancel, list } = await reviewDestination()
+      const stale = new ComfyBuilderApiError('server', 'stale', 409, 'STALE')
+      const publishSnapshot = vi.fn().mockRejectedValue(stale)
+      mocks.modelLookups.mockResolvedValueOnce({ publishSnapshot })
+      const customNodes = [{ dirName: 'test.py', type: 'file', enabled: true }]
+      mocks.captureState.mockResolvedValueOnce({ comfyui: { commit, ref: 'main' }, customNodes })
+      mocks.buildUploadEnvelope.mockReturnValue({ snapshots: [{ customNodes }], models: [] })
+      const result = start()
+      assert('id' in result)
+      await vi.waitFor(() => expect(list()).toMatchObject([{ id: result.id, phase: 'failed' }]))
+      expect(mocks.captureState).toHaveBeenCalledOnce()
+      expect(mocks.buildUploadEnvelope).toHaveBeenCalledTimes(calls)
+      expect(publishSnapshot).toHaveBeenCalledTimes(calls)
+      cancel(result.id)
     })
 
     async function startSaving(publication?: LocalPublication) {

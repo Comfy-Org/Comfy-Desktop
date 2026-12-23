@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { afterEach, expect, it, vi } from 'vitest'
 import os from 'node:os'
 import type { LocalPublication } from '@comfyorg/desktop-host-contract/src/types/localSharing'
-import { ComfyBuilderApiError } from '../comfybuilder/client'
+import { ComfyBuilderApiError, type ComfyBuilderClient } from '../comfybuilder/client'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import { nodeIdentity } from './buildContents'
 import { localShareJob } from './shareJob'
@@ -246,7 +246,9 @@ const existingBuild = {
   targets: ['linux' as const]
 }
 
-function startSharing(publication?: LocalPublication, publishSnapshot?: () => Promise<string>) {
+type PublishSnapshot = Awaited<ReturnType<ComfyBuilderClient['modelLookups']>>['publishSnapshot']
+
+function startSharing(publication?: LocalPublication, publishSnapshot?: PublishSnapshot) {
   const waits: boolean[] = []
   const { request, preview, jobs, snapshot } = setup()
   const ready = Promise.withResolvers<void>()
@@ -772,33 +774,58 @@ it('does not save a second draft when the first may have arrived', async () => {
 
 it('replays a lost publish reply with the same attempt and watches only the returned release', async () => {
   const requests = stubPublication([Response.json({ ...release, buildId: 'selected' })])
-  const publish = vi
-    .fn(async () => 'release')
-    .mockRejectedValueOnce(new ComfyBuilderApiError('network', 'lost'))
+  const attempts: Parameters<NonNullable<PublishSnapshot>>[] = []
+  const publish: PublishSnapshot = async (...args) => {
+    attempts.push(structuredClone(args))
+    if (attempts.length === 1) throw new ComfyBuilderApiError('network', 'lost')
+    return 'release'
+  }
   const { ready, job, running, jobs, abandoned } = startSharing(undefined, publish)
   await ready
   job.approve(['loras/one.pt'])
   await running
-  expect(publish).toHaveBeenCalledTimes(2)
-  expect(publish.mock.calls[0]).toEqual(publish.mock.calls[1])
-  expect(publish).toHaveBeenCalledWith(existingBuild, job.state().id, expect.anything(), [
-    expect.objectContaining({ blobId: 'reuse' })
-  ])
+  const { snapshot } = setup()
+  snapshot.installationName = 'Edited'
+  const install = snapshot.snapshots[0]!
+  install.customNodes = install.customNodes.filter((node) => node.dirName === 'kept')
+  const expected = [
+    existingBuild,
+    job.state().id,
+    snapshot,
+    [{ type: 'loras', filename: 'one.pt', blobId: 'reuse' }]
+  ]
+  expect(attempts).toEqual([expected, expected])
   expect(job.state()).toMatchObject({ phase: 'done', buildId: 'selected', releaseId: 'release' })
   expect(requests()).toEqual(['GET /builder/v1/releases/release'])
   expect(jobs.saveDraft).not.toHaveBeenCalled()
   expect(abandoned).not.toHaveBeenCalled()
 })
 
-it('returns a draft conflict without creating or abandoning the selected build', async () => {
+it.each([
+  ['STALE', 'stale'],
+  ['SNAPSHOT_EXISTS', 'already-published']
+])('reports %s without creating or abandoning the selected build', async (code, conflict) => {
   const publish = vi.fn(async () => {
-    throw new ComfyBuilderApiError('server', 'stale', 409, 'STALE')
+    throw refusal(code)
   })
   const { ready, job, running, jobs, abandoned } = startSharing(undefined, publish)
   await ready
   job.approve([])
   await running
-  expect(job.state()).toMatchObject({ phase: 'failed', versionConflict: 'stale' })
+  expect(job.state()).toMatchObject({ phase: 'failed', versionConflict: conflict })
+  expect(publish).toHaveBeenCalledOnce()
   expect(jobs.saveDraft).not.toHaveBeenCalled()
+  expect(abandoned).not.toHaveBeenCalled()
+})
+
+it('keeps the published version ID when the readiness check fails', async () => {
+  stubPublication([refused('UNAUTHORIZED', 401)])
+  const publish = vi.fn(async () => 'release')
+  const { ready, job, running, abandoned } = startSharing(undefined, publish)
+  await ready
+  job.approve([])
+  await running
+  expect(job.state()).toMatchObject({ phase: 'failed', buildId: 'selected', releaseId: 'release' })
+  expect(publish).toHaveBeenCalledOnce()
   expect(abandoned).not.toHaveBeenCalled()
 })
