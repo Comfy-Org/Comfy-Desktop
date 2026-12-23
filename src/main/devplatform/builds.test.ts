@@ -156,7 +156,7 @@ describe('listBuildRows', () => {
     ])
     expect(getCachedVersions('d1')?.versions).toEqual([5])
     expect(client.getVersion.mock.calls).toEqual([['v5']])
-    expect(await listUpdateVersions(client, 'd1', HOST)).toEqual([5, 4])
+    expect(await listUpdateVersions(client, 'd1', HOST)).toEqual([5])
     expect(await resolveHostArtifact(client, HOST, 'd1')).toMatchObject({
       version: 5,
       artifact: { id: 'cpu' }
@@ -318,7 +318,7 @@ describe('listBuildRows', () => {
 })
 
 describe('listUpdateVersions', () => {
-  it('returns compatible complete versions newest first, dropping unbuilt ones', async () => {
+  it('stops at the newest compatible version even if an older one is unavailable', async () => {
     const client = stubClient({
       versionsByBuild: {
         d1: [
@@ -330,8 +330,13 @@ describe('listUpdateVersions', () => {
       },
       artifactsByVersion: { v2: [artifact()], v5: [artifact()] }
     })
-    expect(await listUpdateVersions(client as never, 'd1', HOST)).toEqual([5, 2])
-    expect(client.getVersion.mock.calls).toEqual([['v5'], ['v2']])
+    const getVersion = client.getVersion.getMockImplementation()!
+    client.getVersion.mockImplementation(async (id) => {
+      if (id === 'v2') throw new Error('older release unavailable')
+      return getVersion(id)
+    })
+    expect(await listUpdateVersions(client, 'd1', HOST)).toEqual([5])
+    expect(client.getVersion.mock.calls).toEqual([['v5']])
   })
 })
 
@@ -385,7 +390,7 @@ describe('version cache warming', () => {
     expect(rows[0]).toMatchObject({ version: '4', state: 'platform-mismatch' })
     expect(getAvailableUpdate('d1', '1')).toBe(3)
     expect(client.getVersion.mock.calls).toEqual([['v4'], ['v3']])
-    expect(await listUpdateVersions(client, 'd1', HOST)).toEqual([3, 2])
+    expect(await listUpdateVersions(client, 'd1', HOST)).toEqual([3])
     expect(await resolveHostArtifact(client, HOST, 'd1')).toBeNull()
   })
 

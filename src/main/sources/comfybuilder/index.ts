@@ -6,8 +6,7 @@ import {
   launchArgsForManagerAnswer,
   managerAllowedByPolicy,
   venvPython,
-  resolveModelManifest,
-  normalizeSha256
+  resolveModelManifest
 } from '../../comfybuilder'
 import type {
   Artifact,
@@ -16,6 +15,7 @@ import type {
   InstallProgress,
   ModelManifest
 } from '../../comfybuilder'
+import { isValidSha256 } from '../../comfybuilder/integrity'
 import { getBuilderClient } from '../../devplatform/session'
 import {
   listUpdateVersions,
@@ -577,13 +577,14 @@ async function updateBuildVersion(
       buildId,
       target
     )
-    if (!resolved) {
+    if (tools.signal?.aborted) return { ok: false, cancelled: true }
+    if (!resolved?.artifact.id?.trim()) {
       return { ok: false, message: t('comfybuilder.errorVersionUnavailable', { version: target }) }
     }
 
     const { artifact } = resolved
-    if (!normalizeSha256(artifact.archiveSha256)) {
-      return { ok: false, message: 'This build has no SHA-256 integrity value.' }
+    if (!isValidSha256(artifact.archiveSha256)) {
+      return { ok: false, message: 'This build has no valid SHA-256 integrity value.' }
     }
     const next: Record<string, unknown> = {
       version: String(resolved.version),

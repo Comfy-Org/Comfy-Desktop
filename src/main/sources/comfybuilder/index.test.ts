@@ -35,7 +35,6 @@ vi.mock('../../comfybuilder', async (importOriginal) => ({
   ),
   stageModels: vi.fn(async () => {}),
   installModelsRoot: vi.fn((installPath: string) => `${installPath}/ComfyUI/models`),
-  normalizeSha256: vi.fn((value: string | undefined) => value?.trim() ?? ''),
   resolveModelManifest: vi.fn(async () => ({
     models: [],
     modelPolicy: null,
@@ -815,7 +814,7 @@ describe('comfybuilder update-comfyui', () => {
     gpu: 'nvidia',
     accelVariant: 'cu128',
     status: 'ready',
-    archiveSha256: 'sha-9'
+    archiveSha256: 'a'.repeat(64)
   }
 
   function actionTools() {
@@ -1154,12 +1153,13 @@ describe('comfybuilder update-comfyui', () => {
     expect(tools.update).not.toHaveBeenCalled()
   })
 
-  it('keeps staging and the record intact when the build has no integrity value', async () => {
-    vi.mocked(resolveHostArtifactForVersion).mockResolvedValue({
-      artifact: { ...artifact, archiveSha256: undefined },
-      version: 9
-    } as never)
-    const tools = actionTools()
+  it('leaves model downloads running when cancelled during validation', async () => {
+    const controller = new AbortController()
+    vi.mocked(resolveHostArtifactForVersion).mockImplementationOnce(async () => {
+      controller.abort()
+      return { artifact, version: 9 } as never
+    })
+    const tools = { ...actionTools(), signal: controller.signal }
 
     const result = await comfybuilder.handleAction(
       'update-comfyui',
@@ -1168,11 +1168,34 @@ describe('comfybuilder update-comfyui', () => {
       tools as never
     )
 
-    expect(result.ok).toBe(false)
+    expect(result).toMatchObject({ ok: false, cancelled: true })
     expect(abortModelStaging).not.toHaveBeenCalled()
     expect(installArtifact).not.toHaveBeenCalled()
     expect(tools.update).not.toHaveBeenCalled()
   })
+
+  it.each([{ archiveSha256: undefined }, { archiveSha256: 'sha-9' }, { id: '' }])(
+    'keeps model downloads running for invalid artifact metadata %o',
+    async (invalid) => {
+      vi.mocked(resolveHostArtifactForVersion).mockResolvedValue({
+        artifact: { ...artifact, ...invalid },
+        version: 9
+      } as never)
+      const tools = actionTools()
+
+      const result = await comfybuilder.handleAction(
+        'update-comfyui',
+        record(),
+        { version: 9 },
+        tools as never
+      )
+
+      expect(result.ok).toBe(false)
+      expect(abortModelStaging).not.toHaveBeenCalled()
+      expect(installArtifact).not.toHaveBeenCalled()
+      expect(tools.update).not.toHaveBeenCalled()
+    }
+  )
 
   it('rejects a missing target version', async () => {
     const tools = actionTools()

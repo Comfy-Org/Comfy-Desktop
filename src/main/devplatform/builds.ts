@@ -100,7 +100,7 @@ async function buildRow(
   const { artifacts, hasCloudImage } = await client.getVersion(latest.id)
   if (installedVersion !== undefined) {
     try {
-      const versions = await updateVersions(releases, host, 'latest', async (id) =>
+      const versions = await updateVersions(releases, host, async (id) =>
         id === latest.id ? artifacts : (await client.getVersion(id)).artifacts
       )
       setCachedVersions(build.id, versions, cacheGeneration)
@@ -215,16 +215,13 @@ export async function resolveHostArtifactForVersion(
 async function updateVersions(
   versions: BuildVersion[],
   host: Host,
-  scope: 'latest' | 'all',
   loadArtifacts: (id: string) => Promise<Artifact[]>
 ): Promise<number[]> {
-  const eligible: number[] = []
   for (const version of versions) {
     if (!selectArtifactForHost(await loadArtifacts(version.id), host)) continue
-    eligible.push(version.version)
-    if (scope === 'latest') break
+    return [version.version]
   }
-  return eligible
+  return []
 }
 
 export async function listUpdateVersions(
@@ -235,7 +232,6 @@ export async function listUpdateVersions(
   return updateVersions(
     terminalVersions(await client.listVersions(buildId)),
     host,
-    'all',
     async (id) => (await client.getVersion(id)).artifacts
   )
 }
