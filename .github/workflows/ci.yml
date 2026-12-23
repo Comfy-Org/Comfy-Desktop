@@ -120,36 +120,38 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: Find changed specs and shell-ui bumps
+      - name: Install the TypeScript parser outside the workspace
+        run: |
+          version=$(sed -n 's/^  typescript@\([0-9.]*\):$/\1/p' pnpm-lock.yaml | head -n 1)
+          npm install --prefix "$RUNNER_TEMP/parser" --ignore-scripts --no-audit --no-fund "typescript@${version:?typescript is not in pnpm-lock.yaml}"
+          echo "NODE_PATH=$RUNNER_TEMP/parser/node_modules" >> "$GITHUB_ENV"
+
+      - name: Test the changed-test discovery
+        run: node --test .github/scripts/changed-tests.spec.mjs
+
+      - name: Find changed tests and shell-ui bumps
         id: changes
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node .github/scripts/changed-specs.mjs "$BASE_SHA" "$HEAD_SHA"
+        run: node .github/scripts/changed-tests.mjs "$RUNNER_TEMP/changed-tests.json"
 
       - name: Install pnpm
-        if: steps.changes.outputs.vitest != '' || steps.changes.outputs.playwright != '' || steps.changes.outputs.shell_ui == 'true'
+        if: steps.changes.outputs.any == 'true'
         uses: pnpm/action-setup@v6
 
       - name: Install dependencies
-        if: steps.changes.outputs.vitest != '' || steps.changes.outputs.playwright != '' || steps.changes.outputs.shell_ui == 'true'
+        if: steps.changes.outputs.any == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Install Chromium for browser tests
-        if: steps.changes.outputs.vitest != '' || steps.changes.outputs.shell_ui == 'true'
+        if: steps.changes.outputs.vitest == 'true' || steps.changes.outputs.shell_ui == 'true'
         run: pnpm exec playwright install --with-deps --only-shell chromium
 
-      - name: Repeat changed Vitest specs
-        if: steps.changes.outputs.vitest != ''
+      - name: Repeat changed Vitest tests
+        if: steps.changes.outputs.vitest == 'true'
         timeout-minutes: 15
-        env:
-          SPECS: ${{ steps.changes.outputs.vitest }}
-        run: |
-          for i in $(seq 1 "$VITEST_REPEATS"); do
-            echo "::group::Vitest iteration $i/$VITEST_REPEATS: $SPECS"
-            pnpm exec vitest run $SPECS
-            echo "::endgroup::"
-          done
+        run: node .github/scripts/repeat-changed-tests.mjs vitest "$RUNNER_TEMP/changed-tests.json"
 
       - name: Repeat shell-ui renderer tests
         if: steps.changes.outputs.shell_ui == 'true'
@@ -162,17 +164,13 @@ jobs:
           done
 
       - name: Bundle app for E2E
-        if: steps.changes.outputs.playwright != ''
+        if: steps.changes.outputs.playwright == 'true'
         run: pnpm exec electron-vite build
 
-      - name: Repeat changed Playwright specs
-        if: steps.changes.outputs.playwright != ''
+      - name: Repeat changed Playwright tests
+        if: steps.changes.outputs.playwright == 'true'
         timeout-minutes: 20
-        env:
-          SPECS: ${{ steps.changes.outputs.playwright }}
-        run: |
-          echo "Playwright --repeat-each=$PLAYWRIGHT_REPEATS: $SPECS"
-          xvfb-run --auto-servernum pnpm exec playwright test --project=linux --project=dev-server --pass-with-no-tests --repeat-each="$PLAYWRIGHT_REPEATS" $SPECS
+        run: xvfb-run --auto-servernum node .github/scripts/repeat-changed-tests.mjs playwright "$RUNNER_TEMP/changed-tests.json"
 
   python-git-helpers:
     name: Test (Python git helpers)
