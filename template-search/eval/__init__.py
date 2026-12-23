@@ -1,5 +1,3 @@
-"""Wave 2 ``S2`` privacy, provenance, allowlist, reproducibility, and routing quality CI gate package."""
-
 from __future__ import annotations
 
 from eval.search_ci_gate import (

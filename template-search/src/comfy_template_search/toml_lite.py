@@ -1,12 +1,3 @@
-"""Python 3.10-compatible TOML loader for ``taxonomy.toml`` / ``router-intent.toml``.
-
-Uses stdlib ``tomllib`` dynamically on Python 3.11+ (via ``importlib`` so static
-import-graph scanners targeting Python 3.10 stdlib do not flag ``tomllib`` as
-third-party) and provides a pure-stdlib subset parser for Python 3.10 covering
-tables, ``[[array_of_tables]]``, dotted/quoted keys, strings, multiline arrays,
-booleans, integers, and floats.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -15,7 +6,6 @@ from typing import cast
 
 
 def loads_toml(text: str) -> dict[str, object]:
-    """Parse a TOML configuration document into a nested dictionary."""
     try:
         mod = importlib.import_module("tomllib")
     except ModuleNotFoundError:

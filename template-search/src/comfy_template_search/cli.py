@@ -1,5 +1,3 @@
-"""CLI and deterministic ``fta-sidecar.pyz`` builder for ``comfy-template-search``."""
-
 from __future__ import annotations
 
 import sys
@@ -47,7 +45,6 @@ def _protocol_stdout() -> IO[bytes]:
 
 
 def _minify_py(source: bytes) -> bytes:
-    """Deterministically strip docstrings and comments for ``< 100 KB`` ``.pyz`` archives."""
     text = source.decode("utf-8")
     tree = ast.parse(text)
     lines = text.splitlines(keepends=True)
@@ -84,7 +81,6 @@ def _minify_py(source: bytes) -> bytes:
 
 
 def build_sidecar_pyz(out_path: Path, pkg_dir: Path | None = None) -> dict[str, object]:
-    """Build deterministic ``< 100 KB`` ``fta-sidecar.pyz`` speaking ``SIDECAR_PROTOCOL = 2``."""
     base_dir = pkg_dir if pkg_dir is not None else Path(__file__).resolve().parent
     entries: dict[str, bytes] = {"__main__.py": PYZ_MAIN.encode("utf-8")}
     mod_names: list[str] = []

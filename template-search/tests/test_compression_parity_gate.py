@@ -1,5 +1,3 @@
-"""Unit tests for ``eval/compression_parity_gate.py`` (Astra 6.3 tiered compression parity gate)."""
-
 from __future__ import annotations
 
 import copy
@@ -88,7 +86,6 @@ def test_compression_parity_gate_pass_and_cli_out(tmp_path: Path) -> None:
     assert report.checks["0 ood_unseen_categories"] == "PASS"
     assert report.checks["1 ood_unseen_categories"] == "PASS"
 
-    # CLI round-trip with --audit-json, --out, --inventory-json, and --artifact
     blob = tmp_path / "weights.bin"
     blob.write_bytes(b"STEW2PK1-synthetic-weights")
     sha = hashlib.sha256(blob.read_bytes()).hexdigest()
@@ -117,9 +114,9 @@ def test_compression_parity_gate_warn_on_geometry_or_wide_upper() -> None:
     audit = _passing_audit()
     geom_p = cast(dict[str, object], audit["geometryP"])
     task_p = cast(dict[str, object], geom_p["task"])
-    task_p["rank"] = 10.0  # < 0.8 * 24.0 -> Tier 2 WARN (not FAIL)
+    task_p["rank"] = 10.0
     suites = cast(dict[str, dict[str, object]], audit["suites"])
-    suites["Clean"]["upper"] = 0.08  # wide Clopper-Pearson upper bound -> Tier 1 WARN (not FAIL)
+    suites["Clean"]["upper"] = 0.08
 
     report = evaluate_compression_parity(audit)
     assert report.result == "WARN"
@@ -129,21 +126,18 @@ def test_compression_parity_gate_warn_on_geometry_or_wide_upper() -> None:
 
 
 def test_compression_parity_gate_fail_cases(tmp_path: Path) -> None:
-    # 1. NSFW transition flip -> Tier 0 FAIL
     nsfw_audit = copy.deepcopy(_passing_audit())
     cast(dict[str, dict[str, object]], nsfw_audit["safety"])["Swap"]["intoNS"] = 1
     rep_nsfw = evaluate_compression_parity(nsfw_audit)
     assert rep_nsfw.result == "FAIL"
     assert "0 no NS transitions" in rep_nsfw.failed
 
-    # 2. Multilingual tail drop -> Tier 1 FAIL
     ml_audit = copy.deepcopy(_passing_audit())
-    cast(dict[str, dict[str, list[float]]], ml_audit["slices"])["AR"]["task"][2] = 0.72  # < 0.85
+    cast(dict[str, dict[str, list[float]]], ml_audit["slices"])["AR"]["task"][2] = 0.72
     rep_ml = evaluate_compression_parity(ml_audit)
     assert rep_ml.result == "FAIL"
     assert "1 task multilingual" in rep_ml.failed
 
-    # 3. OOD unseen-category drop -> Tier 0 + Tier 1 FAIL
     ood_audit = copy.deepcopy(_passing_audit())
     ood_slice = cast(dict[str, object], ood_audit["ood_unseen_categories"])
     ood_slice["loss"] = 4
@@ -156,7 +150,6 @@ def test_compression_parity_gate_fail_cases(tmp_path: Path) -> None:
     assert "1 ood_unseen_categories" in rep_ood.failed
     assert "1 ood_unseen_categories task tails" in rep_ood.failed
 
-    # 4. Missing provenance -> Tier 0 FAIL (and CLI returns exit code 1)
     no_prov = copy.deepcopy(_passing_audit())
     del no_prov["provenance"]
     rep_prov = evaluate_compression_parity(no_prov)

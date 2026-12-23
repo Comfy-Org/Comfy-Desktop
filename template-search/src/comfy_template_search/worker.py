@@ -1,5 +1,3 @@
-"""``SIDECAR_PROTOCOL = 2`` HTTP and ``--stdio`` JSON-RPC worker."""
-
 from __future__ import annotations
 
 import contextlib
@@ -97,7 +95,7 @@ _KNOWN_FILE_KINDS: frozenset[str] = frozenset({"image", "video", "audio", "3d", 
 
 
 class BadSearchRequestError(ValueError):
-    """Raised when a search request payload fails schema validation."""
+    pass
 
 
 def set_blas_threads(threads: int = 1) -> None:

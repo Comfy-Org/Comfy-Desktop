@@ -1,12 +1,3 @@
-"""Pure-Python SentencePiece processor (BPE + Unigram Viterbi + Darts charsmap normalizer).
-
-Reads ``tokenizer.model`` (``sentencepiece.ModelProto``) directly from raw protobuf wire bytes using
-only the Python standard library — zero ``sentencepiece``, zero ``google.protobuf``, zero C++ extensions.
-Achieves 100% token-for-token parity with ``sentencepiece.SentencePieceProcessor`` on both BPE models
-(e.g. ``EmbeddingGemma-300M``, 262,144 pieces, ``byte_fallback=True``) and Unigram Viterbi models
-(including precompiled Darts-clone double-array NFKC/NMT ``precompiled_charsmap`` normalizers).
-"""
-
 from __future__ import annotations
 
 import array
@@ -18,7 +9,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, overload
 
-# ModelProto.SentencePiece.Type enum values (sentencepiece_model.proto)
 PIECE_NORMAL = 1
 PIECE_UNKNOWN = 2
 PIECE_CONTROL = 3
@@ -27,7 +17,6 @@ PIECE_UNUSED = 5
 PIECE_BYTE = 6
 _VALID_PIECE_TYPES = frozenset({1, 2, 3, 4, 5, 6})
 
-# TrainerSpec.ModelType enum values (sentencepiece_model.proto)
 MODEL_UNIGRAM = 1
 MODEL_BPE = 2
 MODEL_WORD = 3
@@ -40,9 +29,9 @@ _MODEL_NAMES: dict[int, str] = {
     MODEL_CHAR: "char",
 }
 
-MAX_MODEL_BYTES = 1 << 26  # 64 MiB hard cap on tokenizer.model wire size
-MAX_VOCAB_SIZE = 1 << 21  # 2,097,152 pieces hard cap
-MAX_CHARSMAP_BYTES = 1 << 24  # 16 MiB hard cap on precompiled_charsmap
+MAX_MODEL_BYTES = 1 << 26
+MAX_VOCAB_SIZE = 1 << 21
+MAX_CHARSMAP_BYTES = 1 << 24
 
 _SPACE_SYMBOL = "▁"
 _SPACE_UTF8 = b"\xe2\x96\x81"
@@ -71,7 +60,6 @@ class _NormalizerConfig:
 
 
 def _read_varint(data: bytes, pos: int, end: int) -> tuple[int, int]:
-    """Decode an unsigned base-128 protobuf varint (<= 64-bit) from ``data[pos:end]``."""
     val = 0
     shift = 0
     while pos < end:
@@ -122,7 +110,6 @@ def _skip_wire_value(data: bytes, pos: int, end: int, wire_type: int) -> int:
 
 
 def _iter_fields(data: bytes, start: int, end: int) -> list[tuple[int, int, int, int]]:
-    """Return ``(field_num, wire_type, val_or_start, val_end)`` for a small submessage."""
     out: list[tuple[int, int, int, int]] = []
     pos = start
     while pos < end:
@@ -309,7 +296,6 @@ class _ParsedModel:
 
 
 def _fast_piece_frame(data: bytes, pos: int, n: int) -> tuple[int, int, int, int] | None:
-    """Parse canonical ``ModelProto.pieces`` header at ``pos`` -> ``(p_start, p_end, pt, end)`` or ``None``."""
     sub_len = data[pos + 1]
     end = pos + 2 + sub_len
     if sub_len >= 0x80 or end > n or data[pos + 2] != 0x0A:
@@ -328,7 +314,6 @@ def _fast_piece_frame(data: bytes, pos: int, n: int) -> tuple[int, int, int, int
 
 
 def _scan_fast_pieces(data: bytes, pos: int, b: _ModelBuilder) -> int:
-    """Fast-path decode loop for canonical ``ModelProto.pieces`` entries (covers >99.9% of pieces)."""
     n = len(data)
     buf = b.pieces_buf
     offs = b.piece_offsets
@@ -392,7 +377,6 @@ def _validate_trainer_and_pieces(b: _ModelBuilder, pieces_blob: bytes, scores: a
         raise ValueError("incomplete byte_fallback table: expected all 256 <0xXX> byte pieces")
     if not math.isfinite(sum(scores)):
         raise ValueError("non-finite piece score in SentencePiece model")
-    # No piece starts with a UTF-8 continuation byte, so full-blob decode validates all pieces.
     pieces_blob.decode("utf-8")
     return tr
 
@@ -445,7 +429,6 @@ def _parse_model_proto(data: bytes) -> _ParsedModel:
 
 
 class _DartsTrie:
-    """Thread-safe, validated reader for SentencePiece's Darts-clone ``precompiled_charsmap`` double-array trie."""
 
     def __init__(self, blob: bytes) -> None:
         if len(blob) < 4:
@@ -542,7 +525,6 @@ def _match_ud_at(
     ud_id: dict[bytes, int],
     ud_first: dict[int, tuple[int, ...]],
 ) -> tuple[int, int]:
-    """Return ``(matched_byte_len, token_id)`` for longest ``USER_DEFINED`` prefix at ``pos``, or ``(0, -1)``."""
     lengths = ud_first.get(data[pos])
     if lengths is None:
         return 0, -1
@@ -566,7 +548,6 @@ def _utf8_char_len(lead_byte: int) -> int:
 
 
 def _sanitize_utf8(text: str) -> bytes:
-    """Encode ``text`` to valid UTF-8, normalizing lone UTF-16 surrogates to ``U+FFFD`` (never ``'?'``)."""
     try:
         return text.encode("utf-8")
     except UnicodeEncodeError:
@@ -574,7 +555,6 @@ def _sanitize_utf8(text: str) -> bytes:
 
 
 class _Normalizer:
-    """Exact SentencePiece ``Normalizer`` implementation (fast identity path + general Darts/whitespace path)."""
 
     def __init__(
         self,
@@ -680,7 +660,6 @@ class _BpeChain:
 
 
 class _UnigramIndex:
-    """Character-level prefix index + ``min_score`` cache built lazily for Unigram models."""
 
     def __init__(self, m: _ParsedModel) -> None:
         vocab: dict[str, int] = {}
@@ -764,7 +743,6 @@ class _UnigramIndex:
 
 
 class PureSentencePiece:
-    """Pure-Python drop-in replacement for ``sentencepiece.SentencePieceProcessor``."""
 
     def __init__(
         self,

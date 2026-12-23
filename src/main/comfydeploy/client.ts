@@ -36,7 +36,14 @@ export interface DeploymentComputeConfig {
   keepWarmSeconds?: number
 }
 
+export interface DeployProgress {
+  step: 'staging_models' | 'creating_endpoint' | 'waiting_for_worker'
+  bytesDone?: number
+  bytesTotal?: number
+}
+
 export interface DeploymentDetail extends DeploymentSummary {
+  progress?: DeployProgress | null
   computeConfig?: DeploymentComputeConfig
   editor?: boolean
   revision?: number | null

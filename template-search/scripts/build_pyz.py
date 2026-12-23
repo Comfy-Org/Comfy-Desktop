@@ -1,5 +1,3 @@
-"""Standalone pure-stdlib helper script to build ``fta-sidecar.pyz`` (< 125 KB, ``SIDECAR_PROTOCOL = 2``)."""
-
 from __future__ import annotations
 
 import argparse

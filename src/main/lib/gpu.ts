@@ -1,5 +1,6 @@
 import { execFile } from 'child_process'
 import fs from 'fs'
+import path from 'path'
 import type {
   HardwareValidation,
   NvidiaDriverCheck
@@ -497,6 +498,318 @@ async function validateHardware(): Promise<HardwareValidation> {
     }
   }
   return { supported: true }
+}
+
+export const LINUX_PCIE_BAR_CEILING_MB = 1024
+
+export function normalizeLinuxDiscreteVramMb(
+  vramMb: number | null | undefined,
+  isNvidia: boolean
+): number | null {
+  if (typeof vramMb !== 'number' || !Number.isFinite(vramMb) || vramMb <= 0) return null
+  if (!isNvidia && vramMb <= LINUX_PCIE_BAR_CEILING_MB) return null
+  return Math.round(vramMb)
+}
+
+export function parseNvidiaSmiGpus(stdout: string): SystemGpuEntry[] {
+  const out: SystemGpuEntry[] = []
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line) continue
+    const parts = line.split(',').map((part) => part.trim())
+    if (parts.length < 2) continue
+    const model = parts[0] || ''
+    if (!model) continue
+    const parsedMb = Number.parseFloat(parts[1] ?? '')
+    const vramMb = Number.isFinite(parsedMb) && parsedMb > 0 ? Math.round(parsedMb) : null
+    const rawDriver = parts[2] ?? ''
+    const driverVersion =
+      sanitizeNvidiaDriverVersion(rawDriver) ??
+      (rawDriver && !/n\/a/i.test(rawDriver) ? rawDriver : null)
+    out.push({
+      vendor: 'NVIDIA',
+      model,
+      vram_mb: vramMb,
+      driver_version: driverVersion
+    })
+  }
+  return out
+}
+
+function nvidiaSmiCandidates(): string[] {
+  if (process.platform !== 'win32') return ['nvidia-smi']
+  const systemRoot = process.env['SystemRoot'] || 'C:\\Windows'
+  const programFiles = process.env['ProgramFiles'] || 'C:\\Program Files'
+  return [
+    'nvidia-smi',
+    path.win32.join(systemRoot, 'System32', 'nvidia-smi.exe'),
+    path.win32.join(programFiles, 'NVIDIA Corporation', 'NVSMI', 'nvidia-smi.exe')
+  ]
+}
+
+async function queryNvidiaSmiGpus(): Promise<SystemGpuEntry[]> {
+  if (process.platform === 'darwin') return []
+  const args = ['--query-gpu=name,memory.total,driver_version', '--format=csv,noheader,nounits']
+  for (const candidate of nvidiaSmiCandidates()) {
+    const stdout = await tryExecFile(candidate, args)
+    if (stdout) {
+      const parsed = parseNvidiaSmiGpus(stdout)
+      if (parsed.length > 0) return parsed
+    }
+  }
+  return []
+}
+
+export function parseWindowsSystemGpus(
+  stdout: string | null,
+  nvidiaGpus: readonly SystemGpuEntry[] = []
+): SystemGpuEntry[] {
+  const entries: SystemGpuEntry[] = []
+  let nvidiaIdx = 0
+  if (stdout) {
+    try {
+      const parsed: unknown = JSON.parse(stdout)
+      const list = Array.isArray(parsed) ? parsed : [parsed]
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue
+        const rec = item as Record<string, unknown>
+        const model = typeof rec.Name === 'string' ? rec.Name.trim() : ''
+        const rawVendor = typeof rec.Vendor === 'string' ? rec.Vendor.trim() : ''
+        const pnp = typeof rec.PNPDeviceID === 'string' ? rec.PNPDeviceID : ''
+        const pnpVendor = vendorOfPnpId(pnp)
+        const vendor =
+          rawVendor ||
+          (pnpVendor ? GPU_LABELS[pnpVendor] : '') ||
+          (vendorMatches('nvidia', model)
+            ? 'NVIDIA'
+            : vendorMatches('amd', model)
+              ? 'AMD'
+              : vendorMatches('intel', model)
+                ? 'Intel'
+                : '')
+        if (!model && !vendor) continue
+        const rawDriver = typeof rec.DriverVersion === 'string' ? rec.DriverVersion.trim() : ''
+        const qwBytes = typeof rec.QwMemorySize === 'number' ? rec.QwMemorySize : null
+        const adapterBytes = typeof rec.AdapterRAM === 'number' ? rec.AdapterRAM : null
+        const rawBytes = qwBytes && qwBytes > 0 ? qwBytes : adapterBytes
+        let vramMb =
+          typeof rawBytes === 'number' && Number.isFinite(rawBytes) && rawBytes > 0
+            ? Math.round(rawBytes / (1024 * 1024))
+            : null
+        let driverVersion: string | null = rawDriver || null
+
+        if (vendorMatches('nvidia', vendor, model) && nvidiaGpus.length > 0) {
+          const matched =
+            nvidiaGpus.find((nv) => nv.model.toLowerCase() === model.toLowerCase()) ??
+            nvidiaGpus[Math.min(nvidiaIdx, nvidiaGpus.length - 1)]
+          nvidiaIdx += 1
+          if (matched) {
+            if (matched.vram_mb !== null) vramMb = matched.vram_mb
+            if (matched.driver_version) driverVersion = matched.driver_version
+          }
+        }
+        entries.push({ vendor, model, vram_mb: vramMb, driver_version: driverVersion })
+      }
+    } catch {}
+  }
+  if (entries.length === 0 && nvidiaGpus.length > 0) {
+    return [...nvidiaGpus]
+  }
+  return entries
+}
+
+async function queryWindowsSystemGpus(): Promise<SystemGpuEntry[]> {
+  const psScript =
+    "$reg = @{}; Get-ItemProperty 'HKLM:\\SYSTEM\\ControlSet001\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' -ErrorAction SilentlyContinue | ForEach-Object { $n = $_.'DriverDesc'; $q = $_.'HardwareInformation.qwMemorySize'; if ($n -and $q) { $reg[$n.ToString().ToLower()] = [int64]$q } }; Get-CimInstance Win32_VideoController | ForEach-Object { $k = if ($_.Name) { $_.Name.ToString().ToLower() } else { '' }; $qw = if ($k -and $reg.ContainsKey($k)) { $reg[$k] } else { $null }; [pscustomobject]@{ Name = $_.Name; Vendor = $_.AdapterCompatibility; PNPDeviceID = $_.PNPDeviceID; DriverVersion = $_.DriverVersion; AdapterRAM = $_.AdapterRAM; QwMemorySize = $qw } } | ConvertTo-Json -Compress"
+  const [wmiStdout, nvidiaGpus] = await Promise.all([
+    runPowershellJson(psScript),
+    queryNvidiaSmiGpus()
+  ])
+  return parseWindowsSystemGpus(wmiStdout, nvidiaGpus)
+}
+
+export interface LinuxSysfsGpuSlot {
+  vramMb: number | null
+  driver: string | null
+}
+
+async function readLinuxSysfsGpuSlots(
+  drmRoot = '/sys/class/drm'
+): Promise<Map<string, LinuxSysfsGpuSlot>> {
+  const slots = new Map<string, LinuxSysfsGpuSlot>()
+  try {
+    const entries = await fs.promises.readdir(drmRoot)
+    for (const card of entries) {
+      if (!/^card\d+$/.test(card)) continue
+      const devDir = path.join(drmRoot, card, 'device')
+      const uevent = await fs.promises.readFile(path.join(devDir, 'uevent'), 'utf8').catch(() => '')
+      const slotMatch = uevent.match(/^PCI_SLOT_NAME=(.+)$/m)
+      const driverMatch = uevent.match(/^DRIVER=(.+)$/m)
+      const fullSlot = slotMatch?.[1]?.trim().toLowerCase() ?? ''
+      const shortSlot = fullSlot.replace(/^0000:/, '')
+      const vramRaw = await fs.promises
+        .readFile(path.join(devDir, 'mem_info_vram_total'), 'utf8')
+        .catch(() => '')
+      const vramBytes = Number.parseInt(vramRaw.trim(), 10)
+      const vramMb =
+        Number.isFinite(vramBytes) && vramBytes > 0 ? Math.round(vramBytes / (1024 * 1024)) : null
+      const info: LinuxSysfsGpuSlot = {
+        vramMb,
+        driver: driverMatch?.[1]?.trim() || null
+      }
+      if (fullSlot) slots.set(fullSlot, info)
+      if (shortSlot) slots.set(shortSlot, info)
+    }
+  } catch {}
+  return slots
+}
+
+function parseLspciMemorySizeMb(line: string): number | null {
+  if (!/prefetchable/i.test(line) || /\bdisabled\b/i.test(line)) return null
+  const match = line.match(/\[size=(\d+(?:\.\d+)?)([KMGTP])\]/i)
+  if (!match) return null
+  const amount = Number.parseFloat(match[1] ?? '')
+  const unit = (match[2] ?? '').toUpperCase()
+  if (!Number.isFinite(amount) || amount <= 0) return null
+  if (unit === 'K') return Math.round(amount / 1024)
+  if (unit === 'M') return Math.round(amount)
+  if (unit === 'G') return Math.round(amount * 1024)
+  if (unit === 'T') return Math.round(amount * 1024 * 1024)
+  return null
+}
+
+export function parseLinuxLspciGpus(
+  lspciVerbose: string,
+  sysfsBySlot: ReadonlyMap<string, LinuxSysfsGpuSlot> = new Map(),
+  nvidiaGpus: readonly SystemGpuEntry[] = []
+): SystemGpuEntry[] {
+  const blocks = lspciVerbose.split(/\n\s*\n/)
+  const out: SystemGpuEntry[] = []
+  let nvidiaIdx = 0
+
+  for (const block of blocks) {
+    const lines = block
+      .split(/\r?\n/)
+      .map((l) => l.trimEnd())
+      .filter(Boolean)
+    const header = lines[0]?.trim() ?? ''
+    if (!header) continue
+    const headerMatch = header.match(
+      /^([0-9a-f:.]+)\s+(VGA compatible controller|3D controller|Display controller):\s+(.+)$/i
+    )
+    if (!headerMatch) continue
+    const slot = (headerMatch[1] ?? '').toLowerCase()
+    const shortSlot = slot.replace(/^0000:/, '')
+    const rawDesc = (headerMatch[3] ?? '').replace(/\s*\(rev [^)]+\)\s*$/i, '').trim()
+
+    let vendor = ''
+    let model = rawDesc
+    if (vendorMatches('nvidia', rawDesc)) vendor = 'NVIDIA'
+    else if (vendorMatches('amd', rawDesc)) vendor = 'AMD'
+    else if (vendorMatches('intel', rawDesc)) vendor = 'Intel'
+
+    let maxBarMb: number | null = null
+    let kernelDriver: string | null = null
+    for (let i = 1; i < lines.length; i++) {
+      const line = lines[i]!
+      const barMb = parseLspciMemorySizeMb(line)
+      if (barMb !== null && (maxBarMb === null || barMb > maxBarMb)) {
+        maxBarMb = barMb
+      }
+      const drvMatch = line.match(/Kernel driver in use:\s*(\S+)/i)
+      if (drvMatch?.[1]) kernelDriver = drvMatch[1].trim()
+    }
+
+    const isNvidia = vendor === 'NVIDIA'
+    const sysfs = sysfsBySlot.get(slot) ?? sysfsBySlot.get(shortSlot)
+    let vramMb: number | null =
+      sysfs?.vramMb && sysfs.vramMb > 0
+        ? sysfs.vramMb
+        : normalizeLinuxDiscreteVramMb(maxBarMb, isNvidia)
+    let driverVersion: string | null = kernelDriver ?? sysfs?.driver ?? null
+
+    if (isNvidia && nvidiaGpus.length > 0) {
+      const matched =
+        nvidiaGpus.find((nv) => model.toLowerCase().includes(nv.model.toLowerCase())) ??
+        nvidiaGpus[Math.min(nvidiaIdx, nvidiaGpus.length - 1)]
+      nvidiaIdx += 1
+      if (matched) {
+        model = matched.model || model
+        if (matched.vram_mb !== null) vramMb = matched.vram_mb
+        if (matched.driver_version) driverVersion = matched.driver_version
+      }
+    }
+
+    out.push({
+      vendor,
+      model,
+      vram_mb: vramMb,
+      driver_version: driverVersion
+    })
+  }
+
+  if (out.length === 0 && nvidiaGpus.length > 0) {
+    return [...nvidiaGpus]
+  }
+  return out
+}
+
+async function queryLinuxSystemGpus(): Promise<SystemGpuEntry[]> {
+  const [lspciOut, sysfsSlots, nvidiaGpus] = await Promise.all([
+    tryExecFile('lspci', ['-v']),
+    readLinuxSysfsGpuSlots(),
+    queryNvidiaSmiGpus()
+  ])
+  return parseLinuxLspciGpus(lspciOut ?? '', sysfsSlots, nvidiaGpus)
+}
+
+export function parseMacSystemProfilerGpus(stdout: string): SystemGpuEntry[] {
+  try {
+    const parsed = JSON.parse(stdout) as { SPDisplaysDataType?: unknown[] }
+    const items = Array.isArray(parsed?.SPDisplaysDataType) ? parsed.SPDisplaysDataType : []
+    const out: SystemGpuEntry[] = []
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue
+      const rec = item as Record<string, unknown>
+      const model = typeof rec.sppci_model === 'string' ? rec.sppci_model.trim() : ''
+      const rawVendor =
+        typeof rec.spdisplays_vendor === 'string' ? rec.spdisplays_vendor.trim() : ''
+      const vendor =
+        rawVendor.replace(/^sppci_vendor_/i, '') || (model.includes('Apple') ? 'Apple' : '')
+      const rawVram =
+        typeof rec.spdisplays_vram === 'string'
+          ? rec.spdisplays_vram
+          : typeof rec._spdisplays_vram === 'string'
+            ? rec._spdisplays_vram
+            : ''
+      const vramMatch = rawVram.match(/(\d+(?:\.\d+)?)\s*(GB|MB)/i)
+      let vramMb: number | null = null
+      if (vramMatch) {
+        const val = Number.parseFloat(vramMatch[1] ?? '')
+        if (Number.isFinite(val) && val > 0) {
+          vramMb = vramMatch[2]!.toUpperCase() === 'GB' ? Math.round(val * 1024) : Math.round(val)
+        }
+      }
+      if (model || vendor) {
+        out.push({ vendor, model, vram_mb: vramMb, driver_version: null })
+      }
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+async function queryMacSystemGpus(): Promise<SystemGpuEntry[]> {
+  const stdout = await tryExecFile('system_profiler', ['SPDisplaysDataType', '-json'])
+  return stdout ? parseMacSystemProfilerGpus(stdout) : []
+}
+
+export async function querySystemGpus(): Promise<SystemGpuEntry[]> {
+  if (process.platform === 'win32') return queryWindowsSystemGpus()
+  if (process.platform === 'linux') return queryLinuxSystemGpus()
+  if (process.platform === 'darwin') return queryMacSystemGpus()
+  return []
 }
 
 export { detectGPU, detectGPUCached, checkNvidiaDriver, checkAmdDriver, validateHardware }
