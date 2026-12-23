@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   handle: vi.fn(),
   getAllWindows: vi.fn(() => [] as unknown[]),
   openExternal: vi.fn(async () => {}),
+  notifyShareEnded: vi.fn(),
   openSystemModalAsync: vi.fn(async () => false),
   login: vi.fn(),
   currentAuthGeneration: vi.fn(() => 1),
@@ -101,6 +102,8 @@ vi.mock('electron', () => ({
   ipcMain: { handle: mocks.handle },
   shell: { openExternal: mocks.openExternal }
 }))
+
+vi.mock('../../host/shareNotice', () => ({ notifyShareEnded: mocks.notifyShareEnded }))
 
 vi.mock('../../popups/systemModal', () => ({
   openSystemModalAsync: mocks.openSystemModalAsync
@@ -1277,6 +1280,38 @@ describe('registerDevPlatformHandlers', () => {
       await vi.waitFor(() => expect(list()).toMatchObject([{ phase: 'done' }]))
       builds.resolve([])
       await expect(names).resolves.toEqual(['Local'])
+    })
+
+    it('says once that a share has ended, whether it was saved or failed', async () => {
+      mocks.notifyShareEnded.mockClear()
+      const { saving, list } = await startSaving()
+      expect(mocks.notifyShareEnded).not.toHaveBeenCalled()
+      saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
+      await vi.waitFor(() => expect(list()).toMatchObject([{ phase: 'done' }]))
+      expect(mocks.notifyShareEnded.mock.calls).toMatchObject([[{ name: 'Local', phase: 'done' }]])
+
+      await failBeforeSaving(2)
+      expect(mocks.notifyShareEnded.mock.calls[1]).toMatchObject([{ phase: 'failed' }])
+    })
+
+    it('keeps a share finished when its notification cannot be shown', async () => {
+      vi.spyOn(console, 'warn').mockImplementationOnce(() => {})
+      mocks.notifyShareEnded.mockImplementationOnce(() => {
+        throw new Error('No notifications.')
+      })
+      const { saving, list } = await startSaving()
+      saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
+      await vi.waitFor(() => expect(mocks.notifyShareEnded).toHaveBeenCalled())
+      await setImmediate()
+      expect(list()).toMatchObject([{ phase: 'done' }])
+    })
+
+    it('says nothing when a share stops to wait for room or is canceled', async () => {
+      mocks.notifyShareEnded.mockClear()
+      const { id, cancel } = await refuseSaving()
+      cancel(id)
+      await setImmediate()
+      expect(mocks.notifyShareEnded).not.toHaveBeenCalled()
     })
 
     it('drops a share that is waiting for room when it is canceled', async () => {

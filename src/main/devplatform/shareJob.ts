@@ -32,6 +32,7 @@ import { deploymentsFull, refusedLimit } from './shareRoom'
 import { shareChecks } from './shareChecks'
 import { prepareLocalShare } from './shareSelection'
 import { stagingModelUpload } from './shareUpload'
+import { shareTimeLeft } from './shareTimeLeft'
 import { shareUploadReview } from './shareUploadReview'
 
 export type ShareScan = Awaited<ReturnType<typeof inspectShare>>
@@ -75,6 +76,7 @@ function shareTask(
 ) {
   const stop = new AbortController()
   const { signal } = stop
+  const timeLeft = shareTimeLeft()
   let imageReady = cloudResult?.imageReady ?? false
   let cloudFailure = cloudResult?.failure
   let retryWindows: (() => Promise<void>) | undefined
@@ -83,6 +85,7 @@ function shareTask(
   function update(patch: Partial<LocalShareJob>) {
     signal.throwIfAborted()
     state = { ...state, ...patch }
+    state.minutesLeft = timeLeft(state)
     changed(state)
   }
   function progressed(id: 'build' | 'deploy', progress: number) {

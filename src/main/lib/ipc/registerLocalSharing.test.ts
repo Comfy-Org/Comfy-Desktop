@@ -7,6 +7,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import type { LocalPublication } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 
 const mocks = vi.hoisted(() => ({
+  notifyShareEnded: vi.fn(),
   stateDir: '',
   session: {} as unknown,
   builder: {} as unknown
@@ -17,6 +18,7 @@ vi.mock('node:timers/promises', () => ({
   setTimeout: () => new Promise((resolve) => setImmediate(resolve))
 }))
 vi.mock('../../host/registry', () => ({ isPanelSender: () => true }))
+vi.mock('../../host/shareNotice', () => ({ notifyShareEnded: mocks.notifyShareEnded }))
 vi.mock('../paths', () => ({ stateDir: () => mocks.stateDir, dataDir: () => mocks.stateDir }))
 vi.mock('../../settings', () => ({ get: () => undefined, defaults: {} }))
 vi.mock('../../devplatform/session', () => ({
@@ -218,6 +220,7 @@ async function settled(turns = 20) {
 }
 
 beforeEach(() => {
+  mocks.notifyShareEnded.mockClear()
   mocks.stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'saved-shares-'))
 })
 
@@ -257,6 +260,7 @@ it.each([
     { releaseId: 'release', computeConfig: cloud, editor: true }
   ])
   expect([...server.deployments.keys()]).toEqual([id])
+  expect(mocks.notifyShareEnded.mock.calls).toMatchObject([[{ id, phase: 'done' }]])
   expect(reopened.jobs()[0]!.steps).toMatchObject([
     { id: 'nodes', state: 'done' },
     { id: 'models', state: 'done' },

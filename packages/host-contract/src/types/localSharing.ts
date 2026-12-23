@@ -118,6 +118,7 @@ export interface LocalShareJob {
   versionConflict?: 'stale' | 'already-published'
   failure?: LocalShareFailure
   waitingForConnection?: boolean
+  minutesLeft?: number
 }
 
 export type LocalShareStartResult =
