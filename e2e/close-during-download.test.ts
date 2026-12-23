@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
@@ -18,12 +18,14 @@ test('Keep an export downloading after dismissing Close window and Quit Comfy @m
   const filename = 'preview-images.zip'
   const bytes = Buffer.alloc(8192, 42)
   const finish = Promise.withResolvers<void>()
+  let requested = false
   const server = createServer(async (request, response) => {
     if (request.url !== '/api/view?type=temp') {
       response.writeHead(200, { 'Content-Type': 'text/html' })
       response.end('<a id="download" href="/api/view?type=temp" download>Download</a>')
       return
     }
+    requested = true
     response.writeHead(200, {
       'Content-Type': 'application/zip',
       'Content-Disposition': `attachment; filename="${filename}"`,
@@ -62,19 +64,29 @@ test('Keep an export downloading after dismissing Close window and Quit Comfy @m
       ]
     })
     const { app, panel, titleBar } = ctx
-    const destination = path.join(ctx.homeDir, filename)
+    const downloads = path.join(ctx.homeDir, 'Downloads')
+    await mkdir(downloads, { recursive: true })
+    const destination = path.join(downloads, filename)
     await expectChooserVisible(panel)
     await clickInstallTile(panel, name)
     await waitForWebContents(app, remoteUrl, 60_000)
-    await app.evaluate(({ dialog }, file) => {
-      dialog.showSaveDialogSync = () => file
-    }, destination)
+    await app.evaluate(
+      ({ app, dialog }, paths) => {
+        app.setPath('downloads', paths.downloads)
+        dialog.showSaveDialogSync = () => paths.destination
+      },
+      { downloads, destination }
+    )
     const page = new WebContentsPage(app, remoteUrl)
     await page.waitForVisible('#download')
     expect(await page.click('#download')).toBe(true)
+    await expect.poll(() => requested).toBe(true)
     await expect
-      .poll(async () => (await getLiveDownloadsTrayState(app)).active)
-      .toMatchObject([{ filename }])
+      .poll(() => getLiveDownloadsTrayState(app))
+      .toMatchObject({
+        active: [{ filename }],
+        recent: []
+      })
 
     const modal = systemModalPage(app)
     const visible = () => isPopupVisible(app, 'comfySystemModal.html')
