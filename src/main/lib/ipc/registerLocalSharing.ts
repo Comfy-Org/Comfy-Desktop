@@ -345,8 +345,14 @@ export function registerLocalSharing() {
             coreDir: scan.coreDir,
             customNodeRoot: scan.customNodeRoot
           })
-          if (request.existingBuild && !isDeepStrictEqual(snapshot.comfyui, selection.core))
-            throw new Error('The build changed. Review it again.')
+          if (request.existingBuild) {
+            const core = readSnapshotCore(installation.installPath, installation, scan.coreDir)
+            if (
+              !isDeepStrictEqual(snapshot.comfyui, selection.core) ||
+              !isDeepStrictEqual(core, selection.core)
+            )
+              throw new Error('The build changed. Review it again.')
+          }
           return buildUploadEnvelope(
             installation.name,
             [

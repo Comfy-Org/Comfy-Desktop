@@ -52,6 +52,7 @@ const mocks = vi.hoisted(() => ({
   inspectShare: vi.fn(),
   modelLookups: vi.fn(),
   captureState: vi.fn(),
+  readSnapshotCore: vi.fn(),
   settingsGet: vi.fn((_key: string): unknown => undefined),
   broadcastToRenderer: vi.fn(),
   operationAborts: new Map<string, AbortController>(),
@@ -177,7 +178,7 @@ vi.mock('../../devplatform/buildContents', () => ({
 }))
 vi.mock('../snapshots/store', () => ({
   captureState: mocks.captureState,
-  readSnapshotCore: () => ({ commit: 'reviewed', ref: 'main' })
+  readSnapshotCore: mocks.readSnapshotCore
 }))
 
 vi.mock('../installModelList', () => ({
@@ -832,7 +833,17 @@ describe('registerDevPlatformHandlers', () => {
   })
 
   describe('reading a local build', () => {
+    const reviewedCore = {
+      commit: 'reviewed',
+      ref: 'main',
+      releaseTag: 'v0.17.2',
+      variant: 'nvidia',
+      baseTag: 'v0.17.1',
+      commitsAhead: 2
+    }
+
     beforeEach(() => {
+      mocks.readSnapshotCore.mockReturnValue({ ...reviewedCore })
       vi.stubGlobal('__DESKTOP_BUILD_SHARING__', true)
       mocks.handle.mockClear()
       registerDevPlatformHandlers()
@@ -1031,15 +1042,25 @@ describe('registerDevPlatformHandlers', () => {
     })
 
     it.each([
-      ['reviewed', 1],
-      ['changed', 0]
-    ] as const)('checks the ComfyUI commit (%s) before publishing', async (commit, calls) => {
+      ['unchanged', {}, {}, 1],
+      ['commit', { commit: 'changed' }, {}, 0],
+      ['ref', { ref: 'other' }, {}, 0],
+      ['release tag', { releaseTag: 'v0.17.3' }, {}, 0],
+      ['variant', { variant: 'cpu' }, {}, 0],
+      ['base tag', { baseTag: 'v0.17.0' }, {}, 0],
+      ['commits ahead', { commitsAhead: 3 }, {}, 0],
+      ['checkout changed during capture', {}, { commit: 'changed' }, 0],
+      ['manifest changed during capture', {}, { variant: 'cpu' }, 0]
+    ] as const)('checks ComfyUI before publishing (%s)', async (_, captured, current, calls) => {
       const { start, cancel, list } = await reviewDestination()
       const stale = new ComfyBuilderApiError('server', 'stale', 409, 'STALE')
       const publishSnapshot = vi.fn().mockRejectedValue(stale)
       mocks.modelLookups.mockResolvedValueOnce({ publishSnapshot })
       const customNodes = [{ dirName: 'test.py', type: 'file', enabled: true }]
-      mocks.captureState.mockResolvedValueOnce({ comfyui: { commit, ref: 'main' }, customNodes })
+      mocks.captureState.mockImplementationOnce(async () => {
+        mocks.readSnapshotCore.mockReturnValue({ ...reviewedCore, ...current })
+        return { comfyui: { ...reviewedCore, ...captured }, customNodes }
+      })
       mocks.buildUploadEnvelope.mockReturnValue({ snapshots: [{ customNodes }], models: [] })
       const result = start()
       assert('id' in result)
