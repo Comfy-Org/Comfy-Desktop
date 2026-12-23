@@ -68,6 +68,12 @@ export function shareTimeLeft(cloudStartsEarly = false) {
   return (job: LocalShareJob, now = Date.now()): number | undefined => {
     const { phase, publication, steps, destinations } = job
     const offlineBeforeBuild = job.waitingForConnection && !job.releaseId
+    const buildsWhileWaitingForRoom = job.limit && job.releaseId && destinations
+    if (buildsWhileWaitingForRoom) {
+      startDestinations(destinations, now)
+      starts.delete('deploy')
+      return undefined
+    }
     if (phase !== 'after' || !publication || offlineBeforeBuild) {
       starts.clear()
       return undefined

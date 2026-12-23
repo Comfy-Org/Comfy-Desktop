@@ -113,3 +113,18 @@ it('starts the Windows clock again when Windows is tried again', () => {
   timeLeft(windows('failed', 'failed'), 14 * MINUTE)
   expect(timeLeft(windows('building'), 20 * MINUTE)).toBe(12)
 })
+
+it('keeps counting the Windows build while the share waits for room, and restarts the deployment', () => {
+  const timeLeft = shareTimeLeft(true)
+  const cloudDeploying = (windows: 'building' | 'ready', job: Partial<LocalShareJob> = {}) =>
+    sharing('build', {
+      releaseId: 'release',
+      destinations: { windows, cloud: 'deploying' },
+      ...job
+    })
+  expect(timeLeft(cloudDeploying('building'), 0)).toBe(12)
+  const waiting = cloudDeploying('building', { phase: 'failed', limit: 'deployments' })
+  expect(timeLeft(waiting, MINUTE)).toBeUndefined()
+  expect(timeLeft(cloudDeploying('building'), 8 * MINUTE)).toBe(4)
+  expect(timeLeft(cloudDeploying('ready'), 8 * MINUTE)).toBe(3)
+})
