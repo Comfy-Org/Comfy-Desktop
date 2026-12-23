@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import os from 'os'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 const mockState = vi.hoisted(() => ({
   cookies: [] as { name: string; value: string; expirationDate?: number }[],
@@ -422,6 +423,8 @@ describe('hostEnvironment hardware & auth context', () => {
     expect(evaluateHardwareFit(gpuWorkflow, cpuOnly)).toBe('below_min_vram')
 
     mockState.probedHardware = undefined
+    const totalMemory = vi.spyOn(os, 'totalmem').mockReturnValue(32 * 1024 ** 3)
+    onTestFinished(() => totalMemory.mockRestore())
     const hostEnv = await readSearchHostEnvironment()
     if (!(process.platform === 'darwin' && process.arch === 'arm64')) {
       expect(hostEnv.hardware.backend).toBeNull()
