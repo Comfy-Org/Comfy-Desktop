@@ -124,11 +124,18 @@ test('a first install can run a workflow and preview the saved image @real-comfy
 
     await test.step('Open an Empty Image → Save Image workflow', async () => {
       const templates = editor.locator('[data-dialog-key="global-workflow-template-selector"]')
-      await templates.getByRole('button', { name: 'Close dialog' }).click({ timeout: 30_000 })
-      await expect(templates).toBeHidden()
+      const openFile = editor
+        .getByTestId('new-tab-start-chips')
+        .getByRole('button', { name: 'Open a file' })
+      await expect(templates.or(openFile).first()).toBeVisible({ timeout: 30_000 })
+      const hasTemplates = await templates.isVisible()
+      if (hasTemplates) {
+        await templates.getByRole('button', { name: 'Close dialog' }).click()
+        await expect(templates).toBeHidden()
+      }
       const [chooser] = await Promise.all([
         editor.waitForEvent('filechooser', { timeout: 15_000 }),
-        editor.keyboard.press('ControlOrMeta+o')
+        hasTemplates ? editor.keyboard.press('ControlOrMeta+o') : openFile.click()
       ])
       await chooser.setFiles({
         name: 'desktop-image.json',
