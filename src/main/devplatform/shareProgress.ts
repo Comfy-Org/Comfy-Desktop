@@ -25,7 +25,7 @@ function phaseProgress(os: BuildOs, artifactId: string | undefined, report: Buil
 
 function targetProgress(os: BuildOs, report: BuildReport, elapsedMs: number): number {
   const artifact = report.artifacts?.find((a) => a.os === os && a.gpu === 'nvidia')
-  if (artifact?.status === 'ready') return 1
+  if (artifact?.status === 'ready') return UNFINISHED_BUILD_LIMIT
   const timeProgress = 1 - Math.exp(-elapsedMs / TYPICAL_BUILD_MS[os])
   return Math.min(
     UNFINISHED_BUILD_LIMIT,

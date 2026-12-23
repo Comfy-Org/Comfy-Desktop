@@ -20,10 +20,16 @@ it('keeps moving through a long build without ever reading as finished', () => {
 it('follows the target that is furthest behind', () => {
   const [cloud, windows] = building.artifacts
   const report = { ...building, artifacts: [{ ...cloud!, status: 'ready' }, windows!] }
-  expect(buildProgress(['linux'], report, 0)).toBe(1)
   expect(buildProgress(['windows', 'linux'], report, 5 * MINUTE)).toBe(
     buildProgress(['windows'], building, 5 * MINUTE)
   )
+})
+
+it('does not read as finished while the version is still being completed', () => {
+  const artifacts = building.artifacts.map((artifact) => ({ ...artifact, status: 'ready' }))
+  const progress = buildProgress(['windows', 'linux'], { ...building, artifacts }, 0)
+  expect(progress).toBeGreaterThan(0.9)
+  expect(progress).toBeLessThan(1)
 })
 
 it("ignores another target's finished steps", () => {
