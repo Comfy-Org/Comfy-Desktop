@@ -393,6 +393,7 @@ export function buildElectronApi(): ElectronApi {
               start: (request) => ipcRenderer.invoke('comfybuilder:shareStart', request),
               approve: (id, names) => ipcRenderer.invoke('comfybuilder:shareApprove', id, names),
               skipSearch: (id) => ipcRenderer.invoke('comfybuilder:shareSkipSearch', id),
+              retryWindows: (id) => ipcRenderer.invoke('comfybuilder:shareRetryWindows', id),
               cancel: (id) => ipcRenderer.invoke('comfybuilder:shareCancel', id),
               room: {
                 limits: () => ipcRenderer.invoke('comfybuilder:shareLimits'),

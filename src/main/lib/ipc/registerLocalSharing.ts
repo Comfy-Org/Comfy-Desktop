@@ -214,7 +214,7 @@ export function registerLocalSharing() {
         const entry = jobs.get(id)
         if (!entry) throw new Error('Unknown sharing job.')
         if (entry.control) job(id).cancel()
-        else if (entry.state.phase !== 'failed')
+        else if (entry.state.phase !== 'failed' && entry.state.destinations?.cloud !== 'building')
           throw new Error('The draft can no longer be canceled.')
         else entry.task.cancel()
         jobs.delete(id)
@@ -256,6 +256,11 @@ export function registerLocalSharing() {
           getDeployClient(),
           assertActive
         )
+      },
+      retryWindows(id: unknown) {
+        const entry = typeof id === 'string' ? jobs.get(id) : undefined
+        if (!entry || !visible(entry)) throw new Error('Unknown sharing job.')
+        return entry.task.retryWindows()
       },
       resume(id: unknown) {
         const entry = typeof id === 'string' ? jobs.get(id) : undefined
@@ -415,6 +420,9 @@ export function registerLocalSharing() {
     'comfybuilder:shareRemove',
     (event, limit: unknown, id: unknown, deploymentIds: unknown) =>
       panel(event).remove(limit, id, deploymentIds)
+  )
+  ipcMain.handle('comfybuilder:shareRetryWindows', (event, id: unknown) =>
+    panel(event).retryWindows(id)
   )
   ipcMain.handle('comfybuilder:shareResume', (event, id: unknown) => panel(event).resume(id))
   return panel

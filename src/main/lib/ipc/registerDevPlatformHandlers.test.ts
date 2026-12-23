@@ -1103,6 +1103,55 @@ describe('registerDevPlatformHandlers', () => {
       return { event, id, cancel, list, saving }
     }
 
+    it('lets a combined share cancel before Linux is ready', async () => {
+      const pending = Promise.withResolvers<Response>()
+      const deploy = vi.fn()
+      vi.stubGlobal('fetch', async (url: string) => {
+        if (url.includes('compute-catalog'))
+          return Response.json({
+            regions: [{ region: 'us', gpus: [{ gpuClass: 'h100', pricePerHourUsd: 3 }] }]
+          })
+        if (url.endsWith('/releases')) return Response.json({ releaseId: 'release' })
+        if (url.includes('/release-labels'))
+          return Response.json({ labels: [{ releaseId: 'release' }] })
+        if (url.endsWith('/release')) return pending.promise
+        deploy()
+        return Response.json({})
+      })
+      const { id, list, cancel, saving } = await startSaving({
+        kind: 'share',
+        windows: true,
+        startCloudWhenLinuxReady: true,
+        cloud: {
+          gpuClass: 'h100',
+          region: 'us',
+          min: 0,
+          max: 1,
+          keepWarmSeconds: 60,
+          startupArgs: []
+        }
+      })
+      saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
+      await vi.waitFor(() =>
+        expect(list()).toMatchObject([
+          { releaseId: 'release', destinations: { cloud: 'building' } }
+        ])
+      )
+      cancel(id)
+      pending.resolve(
+        Response.json({
+          id: 'release',
+          buildId: 'draft',
+          deployable: true,
+          status: 'building',
+          artifacts: [{ os: 'linux', gpu: 'nvidia', status: 'ready' }]
+        })
+      )
+      await setImmediate()
+      expect(list()).toEqual([])
+      expect(deploy).not.toHaveBeenCalled()
+    })
+
     it('rejects cancellation while saving and keeps the saved draft visible', async () => {
       const { event, id, cancel, list, saving } = await startSaving()
       expect(sharesStoppedByQuitting()).toMatchObject([{ name: 'Local' }])

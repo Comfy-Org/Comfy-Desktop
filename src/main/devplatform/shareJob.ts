@@ -11,14 +11,17 @@ import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
 import type { inspectShare } from './buildContents'
 import type { DraftModel } from './deployModels'
 import {
+  cutVersion,
   deployVersion,
   publicationApi,
   publishVersion,
+  waitForLinux,
   waitForVersion,
+  waitForWindows,
   VersionGoneError
 } from './sharePublication'
 import { neverSent, shareConnection } from './shareConnection'
-import { shareFailure } from './shareFailure'
+import { shareFailure, ShareStageError } from './shareFailure'
 import { liveMatches } from './shareLinks'
 import { deploymentsFull, refusedLimit } from './shareRoom'
 import { shareChecks } from './shareChecks'
@@ -69,6 +72,8 @@ export function localShareJob(
   const skip = new AbortController()
   const { signal } = stop
   const live = liveMatches(signal)
+  let imageReady = false
+  let retryWindows: (() => Promise<void>) | undefined
   let savedModels: DraftModel[] = []
   let madeRoom: (() => void) | undefined
   let state: LocalShareJob = {
@@ -128,6 +133,88 @@ export function localShareJob(
       )
       return { api, pause }
     }
+    async function deploy(releaseId: string, config: NonNullable<typeof cloud>) {
+      await untilRoom('deployments', async () => {
+        const { api, pause } = connect()
+        try {
+          await deployVersion(api, config, releaseId, state.id, pause, (id) =>
+            update({ deploymentId: id })
+          )
+        } catch (error) {
+          await api.assertVersionExists(releaseId)
+          if (
+            refusedLimit(error) === 'deployments' &&
+            !deploymentsFull(await api.deployLimits().catch(() => ({})))
+          )
+            throw new Error('The deployment was refused.', { cause: error })
+          throw error
+        }
+      })
+    }
+    if (publication.startCloudWhenLinuxReady === true && cloud && publication.windows) {
+      const { releaseId } = await untilRoom('versions', () =>
+        cutVersion(connect().api, publication, buildId)
+      )
+      update({ releaseId, destinations: { windows: 'building', cloud: 'building' } })
+      const { api, pause } = connect()
+      const linuxReady = await waitForLinux(api, buildId, releaseId, pause, (windows) => {
+        if (windows !== state.destinations?.windows) destination({ windows })
+      })
+      signal.throwIfAborted()
+      assertSession()
+      imageReady = linuxReady
+      async function finishWindows() {
+        if (state.destinations?.windows === 'ready') return
+        if (state.destinations?.windows === 'failed') throw new ShareStageError('build')
+        try {
+          await waitForWindows(api, buildId, releaseId, pause)
+          destination({ windows: 'ready' })
+        } catch (error) {
+          destination({ windows: 'failed' })
+          throw error
+        }
+      }
+      async function finishCloud(config: NonNullable<typeof cloud>) {
+        if (!linuxReady) {
+          destination({ cloud: 'failed' })
+          throw new ShareStageError('build')
+        }
+        destination({ cloud: 'deploying' })
+        try {
+          await deploy(releaseId, config)
+          destination({ cloud: 'ready' })
+        } catch (error) {
+          destination({ cloud: 'failed' })
+          throw error
+        }
+      }
+      const [deployment, windows] = await Promise.allSettled([finishCloud(cloud), finishWindows()])
+      if (windows.status === 'rejected' && windows.reason instanceof VersionGoneError)
+        throw windows.reason
+      if (deployment.status === 'rejected') throw deployment.reason
+      if (windows.status === 'rejected') {
+        retryWindows = async () => {
+          assertSession()
+          const retry = connect()
+          update({ phase: 'after', failure: undefined })
+          destination({ windows: 'building' })
+          try {
+            await retry.api.retryWindows(releaseId)
+            await waitForWindows(retry.api, buildId, releaseId, retry.pause)
+            destination({ windows: 'ready' })
+            update({ phase: 'done' })
+          } catch (error) {
+            if (signal.aborted) return
+            if (error instanceof VersionGoneError) return versionGone()
+            destination({ windows: 'failed' })
+            update({ phase: 'failed', failure: { kind: 'build' } })
+            throw error
+          }
+        }
+        throw windows.reason
+      }
+      return
+    }
     const releaseId = await untilRoom('versions', () => {
       const { api, pause } = connect()
       return publishVersion(api, publication, buildId, pause, (id) => update({ releaseId: id }))
@@ -140,21 +227,23 @@ export function localShareJob(
         step('deploy', 0, 1)
       ]
     })
-    await untilRoom('deployments', async () => {
-      const { api, pause } = connect()
-      try {
-        await deployVersion(api, cloud, releaseId, state.id, pause, (id) =>
-          update({ deploymentId: id })
-        )
-      } catch (error) {
-        await api.assertVersionExists(releaseId)
-        if (
-          refusedLimit(error) === 'deployments' &&
-          !deploymentsFull(await api.deployLimits().catch(() => ({})))
-        )
-          throw new Error('The deployment was refused.', { cause: error })
-        throw error
-      }
+    await deploy(releaseId, cloud)
+  }
+  function destination(change: Partial<NonNullable<LocalShareJob['destinations']>>) {
+    if (!state.destinations) throw new Error('Missing destinations.')
+    const destinations = { ...state.destinations, ...change }
+    const { windows, cloud } = destinations
+    const build = step('build', Number(windows === 'ready') + Number(imageReady), 2)
+    if (windows === 'failed' || (cloud === 'failed' && !imageReady)) build.state = 'failed'
+    const launching = step('deploy', Number(cloud === 'ready'), 1)
+    if (cloud === 'failed') launching.state = 'failed'
+    update({
+      destinations,
+      steps: [
+        ...state.steps.filter((s) => s.id !== 'build' && s.id !== 'deploy'),
+        build,
+        ...(imageReady ? [launching] : [])
+      ]
     })
   }
   async function untilRoom<T>(limit: LocalShareLimit, attempt: () => Promise<T>): Promise<T> {
@@ -178,11 +267,11 @@ export function localShareJob(
     const canceled = () => room.reject(signal.reason)
     signal.addEventListener('abort', canceled, { once: true })
     madeRoom = () => {
-      update({ phase, limit: undefined, steps })
+      update({ phase, limit: undefined, steps: state.destinations ? state.steps : steps })
       room.resolve()
     }
     try {
-      update({ phase: 'failed', limit, steps: failedSteps(steps) })
+      update({ phase: 'failed', limit, steps: state.destinations ? steps : failedSteps(steps) })
       await room.promise
     } finally {
       madeRoom = undefined
@@ -354,7 +443,7 @@ export function localShareJob(
         )
       })
     } catch (error) {
-      if (!request.existingBuild && state.buildId)
+      if (!request.existingBuild && state.buildId && !state.destinations)
         abandoned(state.buildId, !state.releaseId && (signal.aborted || wasRefused(error)))
       if (signal.aborted) return
       if (error instanceof VersionGoneError) versionGone()
@@ -391,6 +480,11 @@ export function localShareJob(
     resume() {
       if (!madeRoom) throw new Error('This share is not waiting for room.')
       madeRoom()
+    },
+    retryWindows() {
+      if (!retryWindows || state.phase !== 'failed' || state.destinations?.windows !== 'failed')
+        throw new Error('Windows cannot be retried.')
+      return retryWindows()
     },
     cancel: () => stop.abort()
   }

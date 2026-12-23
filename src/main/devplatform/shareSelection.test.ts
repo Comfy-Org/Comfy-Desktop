@@ -829,3 +829,105 @@ it('keeps the published version ID when the readiness check fails', async () => 
   expect(publish).toHaveBeenCalledOnce()
   expect(abandoned).not.toHaveBeenCalled()
 })
+
+const combined: LocalPublication = {
+  kind: 'share',
+  windows: true,
+  cloud,
+  startCloudWhenLinuxReady: true
+}
+
+function combinedShare(windows: string[], linux = 'ready', failCloud = false) {
+  const requests: string[] = []
+  const keys: string[] = []
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname
+    requests.push(path)
+    if (path.endsWith('/release-labels'))
+      return Response.json({ labels: [{ releaseId: 'release' }] })
+    if (path.endsWith('/releases')) return Response.json({ releaseId: 'release' })
+    if (path.endsWith('/artifacts')) {
+      expect(JSON.parse(String(init.body))).toEqual({ target: { os: 'windows', gpu: 'nvidia' } })
+      return Response.json({ artifactId: 'artifact' })
+    }
+    if (path.endsWith('/release')) {
+      const status = windows.shift() ?? 'ready'
+      return Response.json({
+        ...release,
+        status: status === 'building' ? 'building' : 'complete',
+        deployable: linux === 'ready',
+        artifacts: [
+          { os: 'linux', gpu: 'nvidia', status: linux },
+          { os: 'windows', gpu: 'nvidia', status }
+        ]
+      })
+    }
+    if (path.endsWith('/deployments')) {
+      keys.push(new Headers(init.headers).get('Idempotency-Key')!)
+      return Response.json({ id: 'instance' })
+    }
+    if (path.endsWith('/instance'))
+      return Response.json({
+        id: 'instance',
+        releaseId: 'release',
+        status: failCloud ? 'failed' : 'ready'
+      })
+    throw new Error(path)
+  })
+  return { ...startSharing(combined), requests, keys }
+}
+
+it('starts Cloud while Windows builds and retries only Windows on the same release', async () => {
+  const { job, ready, running, keys, requests } = combinedShare(['building', 'failed', 'ready'])
+  await ready
+  job.approve([])
+  await running
+  expect(job.state()).toMatchObject({
+    phase: 'failed',
+    releaseId: 'release',
+    deploymentId: 'instance',
+    destinations: { windows: 'failed', cloud: 'ready' }
+  })
+  expect(requests.indexOf('/deploy/v1/deployments')).toBeLessThan(
+    requests.lastIndexOf('/builder/v1/releases/release')
+  )
+  await job.retryWindows()
+  expect(requests).toContain('/builder/v1/releases/release/artifacts')
+  expect(job.state()).toMatchObject({
+    phase: 'done',
+    destinations: { windows: 'ready', cloud: 'ready' }
+  })
+  expect(keys).toEqual([job.state().id])
+})
+
+it('keeps a usable Windows result if Linux fails without requesting a GPU', async () => {
+  const { job, ready, running, keys } = combinedShare(['ready'], 'failed')
+  await ready
+  job.approve([])
+  await running
+  expect(job.state()).toMatchObject({
+    phase: 'failed',
+    destinations: { windows: 'ready', cloud: 'failed' }
+  })
+  expect(keys).toEqual([])
+})
+
+it('keeps the Windows result when deployment fails', async () => {
+  const { job, ready, running } = combinedShare(['building', 'ready'], 'ready', true)
+  await ready
+  job.approve([])
+  await running
+  expect(job.state()).toMatchObject({
+    phase: 'failed',
+    destinations: { windows: 'ready', cloud: 'failed' }
+  })
+})
+
+it('still starts Cloud if Windows has already failed', async () => {
+  const { job, ready, running, keys } = combinedShare(['failed'])
+  await ready
+  job.approve([])
+  await running
+  expect(job.state().destinations).toEqual({ windows: 'failed', cloud: 'ready' })
+  expect(keys).toEqual([job.state().id])
+})
