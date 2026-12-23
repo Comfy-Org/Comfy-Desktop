@@ -27,6 +27,7 @@ import {
 import { neverSent, shareConnection } from './shareConnection'
 import { shareFailure, ShareStageError } from './shareFailure'
 import { liveMatches } from './shareLinks'
+import type { BuildOs } from './shareProgress'
 import { deploymentsFull, refusedLimit } from './shareRoom'
 import { shareChecks } from './shareChecks'
 import { prepareLocalShare } from './shareSelection'
@@ -39,7 +40,7 @@ type CurrentToken = (stop: AbortSignal) => Promise<string>
 export interface ShareProgress {
   job: LocalShareJob
   publication?: LocalPublication
-  existingTargets?: string[]
+  existingTargets?: BuildOs[]
   cloudResult?: { imageReady: boolean; failure?: LocalShareFailure }
 }
 
@@ -84,6 +85,15 @@ function shareTask(
     state = { ...state, ...patch }
     changed(state)
   }
+  function progressed(id: 'build' | 'deploy', progress: number) {
+    update({
+      steps: state.steps.map((s) =>
+        s.id === id && s.state === 'running'
+          ? { ...s, progress: Math.max(s.progress, progress) }
+          : s
+      )
+    })
+  }
   const waiting = new Set<symbol>()
   function connection() {
     const id = Symbol()
@@ -111,11 +121,13 @@ function shareTask(
   async function finishExistingBuild(
     buildId: string,
     releaseId: string,
-    targets: string[],
+    targets: BuildOs[],
     currentToken: CurrentToken
   ) {
     const { api, pause } = connectWith(currentToken)
-    await waitForVersion(api, buildId, releaseId, targets, pause)
+    await waitForVersion(api, buildId, releaseId, targets, pause, (progress) =>
+      progressed('build', progress)
+    )
   }
   async function publish(buildId: string, currentToken: CurrentToken) {
     if (!publication) return
@@ -127,10 +139,17 @@ function shareTask(
         const { api, pause } = connect()
         const { deploymentId } = state
         try {
-          if (deploymentId) await waitForDeployment(api, releaseId, deploymentId, pause)
+          const deploying = (progress: number) => progressed('deploy', progress)
+          if (deploymentId) await waitForDeployment(api, releaseId, deploymentId, pause, deploying)
           else
-            await deployVersion(api, config, releaseId, state.id, pause, (id) =>
-              update({ deploymentId: id })
+            await deployVersion(
+              api,
+              config,
+              releaseId,
+              state.id,
+              pause,
+              (id) => update({ deploymentId: id }),
+              deploying
             )
         } catch (error) {
           await api.assertVersionExists(releaseId)
@@ -209,11 +228,20 @@ function shareTask(
     }
     const releaseId = await untilRoom('versions', async () => {
       const { api, pause } = connect()
+      const building = (progress: number) => progressed('build', progress)
       if (state.releaseId) {
-        await waitForVersion(api, buildId, state.releaseId, versionTargets(publication), pause)
+        const targets = versionTargets(publication)
+        await waitForVersion(api, buildId, state.releaseId, targets, pause, building)
         return state.releaseId
       }
-      return publishVersion(api, publication, buildId, pause, (id) => update({ releaseId: id }))
+      return publishVersion(
+        api,
+        publication,
+        buildId,
+        pause,
+        (id) => update({ releaseId: id }),
+        building
+      )
     })
     if (!cloud) return
     update({
@@ -234,6 +262,8 @@ function shareTask(
     if (windows === 'failed' || (cloud === 'failed' && !imageReady)) build.state = 'failed'
     const launching = step('deploy', Number(cloud === 'ready'), 1)
     if (cloud === 'failed') launching.state = 'failed'
+    if (launching.state !== 'done')
+      launching.progress = state.steps.find((s) => s.id === 'deploy')?.progress ?? 0
     const finished = windows !== 'building' && (cloud === 'ready' || cloud === 'failed')
     let phase: LocalShareJob['phase'] = state.limit ? 'failed' : 'after'
     let failure: LocalShareJob['failure']
