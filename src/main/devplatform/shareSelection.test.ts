@@ -1193,7 +1193,7 @@ it('keeps tracking Windows after a refused Linux status read without starting Cl
   ])
 })
 
-it('gives Windows a fresh polling budget on the same version after Linux times out', async () => {
+async function shareAfterLinuxTimeout(...replies: Response[]) {
   vi.useFakeTimers({ toFake: ['Date'] })
   onTestFinished(() => {
     vi.useRealTimers()
@@ -1208,15 +1208,39 @@ it('gives Windows a fresh polling budget on the same version after Linux times o
   const requests = stubPublication([
     Response.json({ releaseId: 'release' }),
     ...Array.from({ length: linuxPolls }, () => combinedVersion('building', 'building')),
-    combinedVersion('failed'),
-    Response.json({ artifactId: 'artifact' }),
-    combinedVersion('building'),
-    combinedVersion('ready')
+    ...replies
   ])
   const { job, ready, running } = startSharing(combined)
   await ready
   job.approve([])
   await running
+  return { job, requests, linuxPolls }
+}
+
+it('keeps polling an active Windows build after Linux times out without starting Cloud', async () => {
+  const { job, requests, linuxPolls } = await shareAfterLinuxTimeout(
+    combinedVersion('building', 'failed'),
+    combinedVersion('ready', 'failed')
+  )
+  expect(delay).toHaveBeenCalledTimes(linuxPolls + 1)
+  expect(job.state()).toMatchObject({
+    phase: 'failed',
+    releaseId: 'release',
+    destinations: { windows: 'ready', cloud: 'failed' }
+  })
+  expect(requests()).toEqual([
+    'POST /builder/v1/builds/draft/releases',
+    ...Array<string>(linuxPolls + 2).fill('GET /builder/v1/releases/release')
+  ])
+})
+
+it('gives Windows a fresh polling budget on the same version after Linux times out', async () => {
+  const { job, requests, linuxPolls } = await shareAfterLinuxTimeout(
+    combinedVersion('failed'),
+    Response.json({ artifactId: 'artifact' }),
+    combinedVersion('building'),
+    combinedVersion('ready')
+  )
   expect(delay).toHaveBeenCalledTimes(linuxPolls)
   expect(job.state()).toMatchObject({
     phase: 'failed',

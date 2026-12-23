@@ -182,8 +182,8 @@ export function localShareJob(
           throw error
         }
       }
-      const { api, pause } = connect()
       try {
+        const { api, pause } = connect()
         imageReady = await waitForLinux(api, buildId, releaseId, pause, (windows) => {
           if (!retried && windows !== state.destinations?.windows) destination({ windows })
         })
@@ -198,6 +198,7 @@ export function localShareJob(
       async function finishWindows() {
         if (retried || state.destinations?.windows !== 'building') return
         try {
+          const { api, pause } = connect()
           await waitForWindows(api, buildId, releaseId, pause)
           destination({ windows: 'ready' })
         } catch (error) {
