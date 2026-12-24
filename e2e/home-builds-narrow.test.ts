@@ -10,6 +10,10 @@ const LOCAL_BUILDS = [
   { id: 'inst-home-narrow-b', name: 'Narrow Two' }
 ]
 
+const TWO_PAINTED_FRAMES =
+  'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))'
+const FIRST_PAINT_TIMEOUT_MS = 30_000
+
 let ctx: AppContext
 const installPaths: string[] = []
 
@@ -34,12 +38,22 @@ test.beforeAll(async () => {
     { stayOnHome: true }
   )
   await ctx.panel.waitForVisible('[data-testid="home-builds"]')
+  await waitForPaintedFrames()
 })
 
 test.afterAll(async () => {
   await ctx?.cleanup()
   for (const installPath of installPaths) await rm(installPath, { recursive: true, force: true })
 })
+
+async function waitForPaintedFrames(): Promise<void> {
+  await expect
+    .poll(() => ctx.panel.evaluate<boolean>(TWO_PAINTED_FRAMES), {
+      message: 'the Home window never started painting',
+      timeout: FIRST_PAINT_TIMEOUT_MS
+    })
+    .toBe(true)
+}
 
 interface BuildsLayout {
   firstBuild: string
@@ -55,7 +69,7 @@ function readBuildsLayout(width?: '700px' | '1000px'): Promise<BuildsLayout> {
       section.style.width = requestedWidth
       row.scrollTo({ left: 0, behavior: 'instant' })
     }
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await ${TWO_PAINTED_FRAMES}
     const viewport = row.getBoundingClientRect()
     const builds = [...row.children]
     const visibleBuilds = builds.filter((build) => {
@@ -69,9 +83,26 @@ function readBuildsLayout(width?: '700px' | '1000px'): Promise<BuildsLayout> {
   })()`)
 }
 
+async function settleBuildsLayout(
+  width: '700px' | '1000px',
+  isSettled: (layout: BuildsLayout) => boolean
+): Promise<BuildsLayout> {
+  let layout!: BuildsLayout
+  await expect
+    .poll(async () => {
+      layout = await readBuildsLayout(width)
+      return isSettled(layout)
+    })
+    .toBe(true)
+  return layout
+}
+
 test('A narrow Home shows two builds and keeps Cloud accessible @windows @macos @linux', async () => {
-  await expect.poll(async () => (await readBuildsLayout('700px')).visibleBuilds).toHaveLength(2)
-  const layout = await readBuildsLayout()
+  const layout = await settleBuildsLayout(
+    '700px',
+    ({ firstBuild, visibleBuilds }) =>
+      visibleBuilds.length === 2 && visibleBuilds.includes(firstBuild)
+  )
 
   expect(layout.visibleBuilds).toHaveLength(2)
   expect(layout.visibleBuilds).toContain(layout.firstBuild)
@@ -93,8 +124,13 @@ async function expectCloudReachable(layout: BuildsLayout): Promise<void> {
 }
 
 test('A wide Home shows three builds, including Cloud @windows @macos @linux', async () => {
-  await expect.poll(async () => (await readBuildsLayout('1000px')).visibleBuilds).toHaveLength(3)
-  const layout = await readBuildsLayout()
+  const layout = await settleBuildsLayout(
+    '1000px',
+    ({ visibleBuilds }) =>
+      visibleBuilds.length === 3 &&
+      LOCAL_BUILDS.every((build) => visibleBuilds.some((card) => card.includes(build.name))) &&
+      visibleBuilds.some((card) => card.includes('Comfy Cloud'))
+  )
 
   expect(layout.visibleBuilds).toHaveLength(3)
   expect(layout.visibleBuilds).toEqual(
