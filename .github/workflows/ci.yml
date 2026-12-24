@@ -134,6 +134,13 @@ jobs:
         if: matrix.needs_browser
         run: pnpm exec playwright install --with-deps --only-shell chromium
 
+      - name: Backport the HomeSearch resize assertion from Platform PR 2544
+        if: matrix.name == 'Test' && !inputs.candidate-id
+        run: |
+          if [[ "$(node -p 'require("@comfyorg/shell-ui/package.json").version')" == 0.7.0 ]]; then
+            patch --batch --fuzz=0 -d node_modules/@comfyorg/shell-ui -p1 < .github/scripts/shell-ui-0.7.0-test.patch
+          fi
+
       - name: Run ${{ matrix.name }}
         env:
           NODE_OPTIONS: ${{ inputs.candidate-id && matrix.name == 'Lint' && '--max-old-space-size=4096' || '' }}
