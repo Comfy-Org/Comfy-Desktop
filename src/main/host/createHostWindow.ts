@@ -84,6 +84,7 @@ import {
 import { showsInstallSite } from './installSite'
 import { destroyPanelView, ensurePanelView } from './panelView'
 import { layoutHostedWorkspace } from './hostedWorkspace'
+import { isHtmlFullscreen, trackHtmlFullscreen } from './htmlFullscreen'
 import { expectedPartitionFor } from './partition'
 import {
   comfyWindows,
@@ -498,6 +499,12 @@ export function createHostWindow(opts: CreateHostWindowOpts): CreateHostWindowRe
     const mode = entry ? computeBodyMode(entry) : 'comfy'
     const isOverlayMode = mode === 'feedback'
     const showPanel = mode !== 'comfy' && !(isOverlayMode && entry?.pendingOverlayReveal)
+    const comfyFullscreen =
+      (!showPanel || isOverlayMode) &&
+      !activeComfyView.webContents.isDestroyed() &&
+      isHtmlFullscreen(activeComfyView.webContents)
+    titleBarView.setVisible(!comfyFullscreen)
+    const comfyRect = comfyFullscreen ? { x: 0, y: 0, width, height } : bodyRect
     const showHosted = entry
       ? layoutHostedWorkspace(
           entry,
@@ -505,17 +512,17 @@ export function createHostWindow(opts: CreateHostWindowOpts): CreateHostWindowRe
         )
       : false
     if (showPanel && entry?.panelView) {
-      entry.panelView.setBounds(bodyRect)
+      entry.panelView.setBounds(comfyRect)
       entry.panelView.setVisible(!showHosted)
       if (isOverlayMode) {
-        activeComfyView.setBounds(bodyRect)
+        activeComfyView.setBounds(comfyRect)
         activeComfyView.setVisible(true)
       } else {
         activeComfyView.setBounds({ x: 0, y: titleBarTotal, width: 0, height: 0 })
         activeComfyView.setVisible(false)
       }
     } else {
-      activeComfyView.setBounds(bodyRect)
+      activeComfyView.setBounds(comfyRect)
       activeComfyView.setVisible(true)
       if (entry?.panelView) {
         entry.panelView.setBounds({ x: 0, y: titleBarTotal, width: 0, height: 0 })
@@ -744,6 +751,7 @@ export function buildComfyView(
 
   const comfyContents = comfyView.webContents
   trackFirebaseAuthReporter(comfyContents)
+  trackHtmlFullscreen(comfyContents, () => comfyWindows.get(windowKey)?.layoutViews())
   attachSessionDownloadHandler(comfyContents.session)
   guardPermissionRequests(comfyContents.session)
 
