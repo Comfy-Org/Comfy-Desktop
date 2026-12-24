@@ -10,4 +10,9 @@ export function isBackgroundRun(): boolean {
   )
 }
 
-export const FOREGROUND_PROJECTS: readonly string[] = ['windows-focus', 'macos-focus', 'real-comfy']
+export const FOREGROUND_PROJECTS: readonly string[] = [
+  'windows-focus',
+  'macos-focus',
+  'real-comfy',
+  'packaged'
+]

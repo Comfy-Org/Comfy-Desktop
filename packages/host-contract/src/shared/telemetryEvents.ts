@@ -23,6 +23,7 @@ export const EVENTS = {
     CACHE_PURGED: 'comfy.platform.agent_requirements_cache_purged',
     CACHE_RESCUED: 'comfy.platform.agent_requirements_cache_rescued',
     CORE: 'comfy.platform.agent_requirements_core',
+    ENV_REPAIRED: 'comfy.platform.agent_requirements_env_repaired',
     ORPHAN_REAPED: 'comfy.platform.agent_requirements_orphan_reaped',
     OVERRIDE: 'comfy.platform.agent_requirements_override',
     PREFETCH: 'comfy.platform.agent_requirements_prefetch'
@@ -286,6 +287,10 @@ export const EVENTS = {
     FAILED: 'comfy.platform.recovery.failed',
     ROLLED_BACK: 'comfy.platform.recovery.rolled_back'
   },
+  SEARCH: {
+    OFFER_ACCEPTED: 'comfy.platform.search.offer_accepted',
+    SESSION_ENDED: 'comfy.platform.search.session_ended'
+  },
   SESSION: {
     ENDED: 'comfy.platform.session.ended',
     INSTALLATION_STARTED: 'comfy.platform.session.installation_started',
@@ -324,7 +329,12 @@ export const EVENTS = {
   TEMPLATES: {
     OPEN: 'comfy.platform.templates.open',
     SEARCH: 'comfy.platform.templates.search',
+    SEARCH_ABANDONED: 'comfy.platform.templates.search_abandoned',
     VIEW: 'comfy.platform.templates.view'
+  },
+  TEMPLATE_SEARCH: {
+    BUNDLE_DOWNLOADED: 'comfy.platform.template_search.bundle_downloaded',
+    PROCESS_STARTED: 'comfy.platform.template_search.process_started'
   },
   TITLE_MENU: {
     ITEM_CLICKED: 'comfy.platform.title_menu.item_clicked'

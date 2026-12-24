@@ -25,7 +25,7 @@ import type { InstallationRecord } from '../../installations'
 import type * as nodeCrypto from 'crypto'
 import os from 'os'
 import path from 'path'
-import { buildLaunchEnv, createSessionPath, sanitizeEnvVars } from './shared'
+import { buildLaunchEnv, createSessionPath, envForSpawn, sanitizeEnvVars } from './shared'
 
 function inst(sourceId: string, envVars?: Record<string, string>): InstallationRecord {
   return {
@@ -147,5 +147,73 @@ describe('buildLaunchEnv agent client context', () => {
     vi.stubEnv('AGENT_CLIENT_GPU_TIER', 'high')
     const env = buildLaunchEnv(inst('standalone'), undefined, { channel: 'stable' })
     expect(env).not.toHaveProperty('AGENT_CLIENT_GPU_TIER')
+  })
+})
+
+describe('buildLaunchEnv agent trace export', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('turns agent trace export off without telemetry consent', () => {
+    const env = buildLaunchEnv(inst('standalone'))
+    expect(env.AGENT_TELEMETRY).toBe('off')
+  })
+
+  it('lets no inherited or per-install value turn it back on without consent', () => {
+    vi.stubEnv('agent_telemetry', 'on')
+    vi.stubEnv('AGENT_TELEMETRY_CONTENT', 'on')
+    vi.stubEnv('Agent_Telemetry_Endpoint', 'http://127.0.0.1:4318/v1/traces')
+    const env = buildLaunchEnv(
+      inst('portable', { AGENT_TELEMETRY: 'on', agent_telemetry_failure_text: 'on' }),
+      undefined,
+      undefined,
+      false
+    )
+    expect(env.AGENT_TELEMETRY).toBe('off')
+    for (const name of [
+      'agent_telemetry',
+      'AGENT_TELEMETRY_CONTENT',
+      'Agent_Telemetry_Endpoint',
+      'agent_telemetry_failure_text'
+    ]) {
+      expect(env).not.toHaveProperty(name)
+    }
+  })
+
+  it('leaves export to the agent with telemetry consent', () => {
+    vi.stubEnv('AGENT_TELEMETRY', undefined)
+    const env = buildLaunchEnv(inst('standalone'), undefined, { channel: 'stable' }, true)
+    expect(env).not.toHaveProperty('AGENT_TELEMETRY')
+  })
+
+  it("keeps a person's own opt-out with telemetry consent", () => {
+    const env = buildLaunchEnv(
+      inst('standalone', { AGENT_TELEMETRY: 'off' }),
+      undefined,
+      undefined,
+      true
+    )
+    expect(env.AGENT_TELEMETRY).toBe('off')
+  })
+})
+
+describe('envForSpawn', () => {
+  it('turns export off for a spawn after consent was withdrawn', () => {
+    const launchEnv = buildLaunchEnv(
+      inst('standalone', { AGENT_TELEMETRY_CONTENT: 'on' }),
+      undefined,
+      { channel: 'stable' },
+      true
+    )
+    const env = envForSpawn(launchEnv, false)
+    expect(env.AGENT_TELEMETRY).toBe('off')
+    expect(env).not.toHaveProperty('AGENT_TELEMETRY_CONTENT')
+    expect(launchEnv.AGENT_TELEMETRY_CONTENT, 'the launch env is not mutated').toBe('on')
+  })
+
+  it('keeps the launch env for a spawn that still has consent', () => {
+    const launchEnv = buildLaunchEnv(inst('standalone'), undefined, undefined, true)
+    expect(envForSpawn(launchEnv, true)).toBe(launchEnv)
   })
 })

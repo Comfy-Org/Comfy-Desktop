@@ -119,6 +119,18 @@ export async function regularFileExists(filePath: string): Promise<boolean> {
   }
 }
 
+export async function modelOnDisk(
+  ctx: InstallModelSearch | null,
+  baseDir: string,
+  directory: string,
+  filename: string
+): Promise<boolean> {
+  for (const candidate of buildExistenceCandidates(ctx, baseDir, directory, filename)) {
+    if (await regularFileExists(candidate)) return true
+  }
+  return false
+}
+
 export async function missingModelFiles<T extends { directory: string; filename: string }>(
   installationId: string | null,
   models: ReadonlyArray<T>

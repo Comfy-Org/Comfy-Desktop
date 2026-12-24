@@ -12,7 +12,9 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => [] }
 }))
 
-const sdkCaptures = vi.hoisted(() => [] as Array<{ event: string }>)
+const sdkCaptures = vi.hoisted(
+  () => [] as Array<{ event: string; properties?: Record<string, unknown> }>
+)
 
 vi.mock('posthog-node', () => ({
   PostHog: class {
@@ -584,7 +586,6 @@ describe('agentTap product events', () => {
     coreBetaFlags: []
   }
   const context = {
-    installation_id: 'inst-1',
     variant: 'desktop',
     release: '1.0.47',
     core_beta_flags: [],
@@ -977,6 +978,33 @@ describe('agentTap product events', () => {
     })
   })
 
+  it('forwards the web and custom-node need counters on agent_turn_completed', () => {
+    ingest(
+      relayed(
+        `[agent-event] agent_turn_completed session_id=${THREAD} thread_id=${THREAD} turn_id=${TURN} workflow_id=${WORKFLOW} web_search_count=1 web_import_count=0 node_code_search_count=2 node_list_extensions_count=1 node_pack_install_count=1 authoring_offer_count=0 authoring_install_count=0`
+      )
+    )
+    expect(captured).toHaveLength(1)
+    expect(captured[0]?.ctx).toMatchObject({
+      web_search_count: 1,
+      web_import_count: 0,
+      node_code_search_count: 2,
+      node_list_extensions_count: 1,
+      node_pack_install_count: 1,
+      authoring_offer_count: 0,
+      authoring_install_count: 0
+    })
+  })
+
+  it('drops agent_turn_completed with a negative custom-node need counter', () => {
+    ingest(
+      relayed(
+        `[agent-event] agent_turn_completed session_id=${THREAD} thread_id=${THREAD} turn_id=${TURN} workflow_id=${WORKFLOW} node_pack_install_count=-1`
+      )
+    )
+    expect(captured).toHaveLength(0)
+  })
+
   it('forwards an enum value it doesn’t know as unknown', () => {
     ingest(turnStarted(' engine=warp run_mode=auto'))
     expect(captured[0]?.ctx).toMatchObject({ engine: 'unknown', run_mode: 'auto' })
@@ -1206,6 +1234,30 @@ describe('agentTap consent gating', () => {
     }
   )
 
+  it('uses the host installation key for Local turns and keeps the local installation id on lifecycle events', () => {
+    _resetProductEventBudgetForTest()
+    telemetry.setConsentState('granted')
+    telemetry.bindAnonymousId('anon-1', 'host-key')
+    const tap = createAgentTap({ installationId: 'inst-1' })
+    tap.ingest('[agent-event] agent_started\n', 'stdout')
+    tap.ingest(
+      relayed(
+        `[agent-event] agent_turn_completed session_id=${THREAD} thread_id=${THREAD} turn_id=${TURN} workflow_id=${WORKFLOW} node_code_search_count=2`
+      ),
+      'stderr'
+    )
+    expect(sdkCaptures.find((c) => c.event === 'agent_turn_completed')?.properties).toMatchObject({
+      installation_id: 'host-key',
+      node_code_search_count: 2,
+      deployment: 'local'
+    })
+    expect(
+      sdkCaptures.find((c) => c.event === 'comfy.platform.comfyui.agent.agent_started')?.properties
+    ).toMatchObject({
+      installation_id: 'inst-1'
+    })
+  })
+
   it('delivers at most 60 of one product event a minute, through telemetry\u2019s own limit', () => {
     _resetProductEventBudgetForTest()
     telemetry._test_resetVolumeGuards()
@@ -1270,7 +1322,6 @@ function producerFields(producerLine: string): Record<string, string | number> {
 describe('agentTap Local authoring events', () => {
   let captured: Array<{ event: string; ctx: Record<string, unknown> }>
   const context = {
-    installation_id: 'inst-1',
     variant: 'desktop',
     release: '1.0.47',
     core_beta_flags: [],
@@ -1556,7 +1607,7 @@ describe('agentTap Local authoring events through telemetry', () => {
 
   it('delivers a host-relayed install record to the collector once consent is granted', () => {
     telemetry.setConsentState('granted')
-    telemetry.bindAnonymousId('anon-1', 'anon-1', {})
+    telemetry.bindAnonymousId('anon-1', 'host-key', {})
     createAgentTap({ installationId: 'inst-1' }).ingest(relayed(AUTHORING_INSTALL), 'stderr')
     const [delivered] = deliveredInstalls()
     expect(delivered?.properties).toMatchObject({
@@ -1564,6 +1615,7 @@ describe('agentTap Local authoring events through telemetry', () => {
       outcome: 'failed',
       local_validation: 'failed',
       cloud_compatibility: 'unknown',
+      installation_id: 'host-key',
       deployment: 'local'
     })
     for (const key of ['prompt', 'path', 'source', 'thread_id', 'user_id'])

@@ -38,6 +38,16 @@ async function expectLaunchError(stderr: string, expectedMessage: string): Promi
       { timeout: 30_000 }
     )
     .toBe(expectedMessage)
+  await expect
+    .poll(
+      () =>
+        ctx!.panel.evaluate<boolean>(`(() => {
+          const op = window.__e2eRenderer.getLaunchDiagnostics(${JSON.stringify(INSTALL_ID)}).progressOperation
+          return !!op && op.opKind === 'launch' && op.finished && !!op.error && !op.superseded
+        })()`),
+      { timeout: 30_000, message: 'the failed launch never finished in the progress store' }
+    )
+    .toBe(true)
   await ctx!.panel.waitForVisible('.chooser-tile-error-badge')
   await pickFromBuildsTileMenu(ctx!.panel, INSTALL_ID, 'view-error')
   await ctx!.panel.waitForVisible('[data-testid="build-progress-step-detail"]', {

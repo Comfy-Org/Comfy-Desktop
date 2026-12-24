@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { buildTestLaunch } from './electronHarness'
+import { assertInstalledAppSupports, buildTestLaunch } from './electronHarness'
 import { FakeCloud } from './fakeCloud'
 import { CLOUD_ORIGIN, FakeCloudWeb } from './fakeCloudWeb'
 
@@ -60,4 +60,22 @@ it('keeps the mapped HTTPS issuer for Cloud windows while both APIs use FakeClou
   expect(env.COMFY_CLOUD_ISSUER).toBe(CLOUD_ORIGIN)
   expect(env.COMFY_BUILDER_BASE_URL).toBe(web.api.url)
   expect(env.COMFY_DEPLOY_BASE_URL).toBe(web.api.url)
+})
+
+it.each(['packaged', 'real-comfy'])(
+  'keeps an installed app in the %s project off live telemetry without dev-only preloads',
+  (project) => {
+    vi.stubEnv('COMFY_DESKTOP_POSTHOG_ENABLED', '1')
+    const { env, args } = buildTestLaunch('home', [], project, {}, true)
+    expect(env.COMFY_DESKTOP_POSTHOG_ENABLED).toBe('0')
+    expect(env.E2E).toBe('1')
+    expect(args).not.toContain('-r')
+  }
+)
+
+it('refuses seeds that an installed app would silently ignore', () => {
+  expect(() => assertInstalledAppSupports({ settings: {}, extraArgs: [] })).not.toThrow()
+  expect(() => assertInstalledAppSupports({ installations: [], opsFlags: {} })).toThrow(
+    'An installed Desktop ignores these launch options: installations, opsFlags'
+  )
 })

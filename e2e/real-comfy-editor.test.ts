@@ -74,6 +74,17 @@ async function installComfyUI({ panel }: AppContext) {
   await panel.waitForVisible('[data-testid="home-build-installing"]')
 }
 
+async function startOnCpuBecauseMacRunnersHaveNoMetal({ panel }: AppContext) {
+  const launchArgs = await panel.evaluate<string>(`(async () => {
+    const localBuild = async () =>
+      (await window.api.getInstallations()).find((build) => build.sourceId !== 'cloud')
+    const build = await localBuild()
+    await window.api.updateInstallation(build.id, { launchArgs: build.launchArgs + ' --cpu' })
+    return (await localBuild()).launchArgs
+  })()`)
+  expect(launchArgs).toContain('--cpu')
+}
+
 async function waitForEditor({ app }: AppContext) {
   const editor = () =>
     app
@@ -98,7 +109,7 @@ async function verifySavedImage({ app }: AppContext, filename: string) {
   expect(image).toEqual({ width, height, expectedPixels: true })
 }
 
-test('a first install can run a workflow and preview the saved image @real-comfy @sec-editor', async () => {
+test('a first install can run a workflow and preview the saved image @real-comfy @packaged @sec-editor', async () => {
   test.skip(!!process.env.REAL_COMFY_REUSE_DIR, 'First install requires a fresh profile')
   test.setTimeout(900_000)
   const ctx = await launchApp(undefined, { stayOnHome: true })
@@ -107,6 +118,7 @@ test('a first install can run a workflow and preview the saved image @real-comfy
     const editor =
       await test.step('Install ComfyUI from Set up and wait for the editor', async () => {
         await installComfyUI(ctx)
+        if (process.platform === 'darwin') await startOnCpuBecauseMacRunnersHaveNoMetal(ctx)
         return waitForEditor(ctx)
       })
 

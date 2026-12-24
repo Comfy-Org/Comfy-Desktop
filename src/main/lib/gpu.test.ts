@@ -13,6 +13,10 @@ import {
   parseVideoControllers,
   vendorOfPnpId,
   checkLinuxAmdKfdAccess,
+  normalizeLinuxDiscreteVramMb,
+  parseNvidiaSmiGpus,
+  parseWindowsSystemGpus,
+  parseLinuxLspciGpus,
   type SystemGpuEntry
 } from './gpu'
 
@@ -308,5 +312,85 @@ describe('checkLinuxAmdKfdAccess', () => {
     const node = path.join(tmpDir, 'kfd')
     fs.writeFileSync(node, '')
     expect(await checkLinuxAmdKfdAccess(node)).toBeNull()
+  })
+})
+
+describe('async GPU controller parsing and Linux non-Resizable-BAR VRAM guard', () => {
+  it('parses async nvidia-smi CSV rows and merges true 64-bit VRAM into Windows WMI controllers', () => {
+    const nv = parseNvidiaSmiGpus('NVIDIA GeForce RTX 4090, 24564, 580.88\n')
+    expect(nv).toEqual([
+      {
+        vendor: 'NVIDIA',
+        model: 'NVIDIA GeForce RTX 4090',
+        vram_mb: 24564,
+        driver_version: '580.88'
+      }
+    ])
+
+    const winMerged = parseWindowsSystemGpus(
+      JSON.stringify([
+        {
+          Name: 'NVIDIA GeForce RTX 4090',
+          Vendor: 'NVIDIA',
+          PNPDeviceID: 'PCI\\VEN_10DE&DEV_2684',
+          DriverVersion: '32.0.15.8088',
+          AdapterRAM: 4293918720,
+          QwMemorySize: null
+        },
+        {
+          Name: 'AMD Radeon RX 7900 XTX',
+          Vendor: 'Advanced Micro Devices, Inc.',
+          PNPDeviceID: 'PCI\\VEN_1002&DEV_744C',
+          DriverVersion: '31.0.24033.1003',
+          AdapterRAM: 4293918720,
+          QwMemorySize: 25769803776
+        }
+      ]),
+      nv
+    )
+    expect(winMerged).toEqual([
+      {
+        vendor: 'NVIDIA',
+        model: 'NVIDIA GeForce RTX 4090',
+        vram_mb: 24564,
+        driver_version: '580.88'
+      },
+      {
+        vendor: 'Advanced Micro Devices, Inc.',
+        model: 'AMD Radeon RX 7900 XTX',
+        vram_mb: 24576,
+        driver_version: '31.0.24033.1003'
+      }
+    ])
+  })
+
+  it('treats <= 1 GB Linux non-NVIDIA lspci PCIe BAR apertures as null unknown VRAM while keeping sysfs or ResizeBAR VRAM', () => {
+    expect(normalizeLinuxDiscreteVramMb(256, false)).toBeNull()
+    expect(normalizeLinuxDiscreteVramMb(512, false)).toBeNull()
+    expect(normalizeLinuxDiscreteVramMb(1024, false)).toBeNull()
+    expect(normalizeLinuxDiscreteVramMb(16384, false)).toBe(16384)
+    expect(normalizeLinuxDiscreteVramMb(1024, true)).toBe(1024)
+
+    const lspciSmallBar = [
+      '03:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Navi 31 [Radeon RX 7900 XTX] (rev c8)',
+      '\tMemory at d0000000 (64-bit, prefetchable) [size=256M]',
+      '\tMemory at e0000000 (64-bit, prefetchable) [size=2M]',
+      '\tKernel driver in use: amdgpu'
+    ].join('\n')
+
+    expect(parseLinuxLspciGpus(lspciSmallBar)).toEqual([
+      {
+        vendor: 'AMD',
+        model: 'Advanced Micro Devices, Inc. [AMD/ATI] Navi 31 [Radeon RX 7900 XTX]',
+        vram_mb: null,
+        driver_version: 'amdgpu'
+      }
+    ])
+
+    const withSysfs = parseLinuxLspciGpus(
+      lspciSmallBar,
+      new Map([['03:00.0', { vramMb: 24560, driver: 'amdgpu' }]])
+    )
+    expect(withSysfs[0]?.vram_mb).toBe(24560)
   })
 })
