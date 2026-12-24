@@ -102,19 +102,25 @@ async function clearExportDir(): Promise<void> {
 }
 
 async function readSharedEnvelope(): Promise<ShareEnvelope> {
-  const exportedPath = await new Promise<string>((resolve, reject) => {
-    const deadline = Date.now() + 10_000
-    const poll = async (): Promise<void> => {
-      const entries = await readdir(exportDir)
-      const match = entries.find((e) => e.startsWith('snapshot-') && e.endsWith('.json'))
-      if (match) return resolve(path.join(exportDir, match))
-      if (Date.now() > deadline)
-        return reject(new Error('shared snapshot file did not appear within 10s'))
-      setTimeout(poll, 200)
-    }
-    void poll()
-  })
-  return JSON.parse(await readFile(exportedPath, 'utf-8')) as ShareEnvelope
+  let envelope: ShareEnvelope = {}
+  await expect
+    .poll(
+      async () => {
+        const match = (await readdir(exportDir)).find(
+          (e) => e.startsWith('snapshot-') && e.endsWith('.json')
+        )
+        if (!match) return false
+        try {
+          envelope = JSON.parse(await readFile(path.join(exportDir, match), 'utf-8'))
+          return true
+        } catch {
+          return false
+        }
+      },
+      { timeout: 10_000, intervals: [200], message: 'shared snapshot file was not fully written' }
+    )
+    .toBe(true)
+  return envelope
 }
 
 function expectLatestEnvelope(envelope: ShareEnvelope): void {

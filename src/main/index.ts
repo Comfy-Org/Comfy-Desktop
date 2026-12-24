@@ -16,6 +16,7 @@ import { recordHomeTourAudience } from './lib/homeTourAudience'
 import { prepareRestartFromPicker } from './lib/ipc/pickerRestart'
 import { requestHomeTourReplay } from './lib/ipc/registerHomeTourHandlers'
 import type { ExitCallbackInfo } from './lib/ipc'
+import { initTemplateSearchFlag } from './templateSearch/templateSearchFlag'
 import { closeAllPopouts } from './lib/popoutWindows'
 import { disposeAllTerminals } from './lib/terminal'
 import * as updater from './lib/updater'
@@ -136,7 +137,8 @@ import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
 import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
-import { appsQuitPrompt, QUIT_BUTTON } from './apps/appsQuitPrompt'
+import { forgetAgreedShares, sharesStoppedByQuitting } from './devplatform/unfinishedShares'
+import { forgetAgreedQuit, hasAgreedToQuit, mayQuitNow } from './host/quitQuestion'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
@@ -287,27 +289,36 @@ function updateTrayMenu(): void {
   tray.setContextMenu(contextMenu)
 }
 
-function confirmQuitStopsAppRuns(): boolean {
+function mayStopWorkAndQuit(quit: () => void): boolean {
   const [only] = Array.from(comfyWindows.keys()).flatMap((windowKey) => runningApps(windowKey))
-  const prompt = appsQuitPrompt(
+  return mayQuitNow(
     {
       running: runningAppCount(),
       onlyTitle: only?.title ?? null,
       downloading: hasActiveTemplateDownloads()
     },
-    i18n.t
+    quit
   )
-  return prompt === null || dialog.showMessageBoxSync(prompt) === QUIT_BUTTON
+}
+
+function keepDesktopOpen(): void {
+  forgetAgreedShares()
+  forgetAgreedQuit()
+}
+
+async function mayStopInstallsAndQuit(): Promise<boolean> {
+  if (!quitNeedsInstallAnswer() || (await confirmQuitStopsInstalls())) return true
+  keepDesktopOpen()
+  return false
 }
 
 async function quitApp(): Promise<void> {
-  if (!confirmQuitStopsAppRuns()) return
-  if (quitNeedsInstallAnswer() && !(await confirmQuitStopsInstalls())) return
-  tearDownAndQuit()
+  if (!mayStopWorkAndQuit(() => void quitApp())) return
+  if (await mayStopInstallsAndQuit()) tearDownAndQuit()
 }
 
 function quitForRelaunch(): void {
-  if (confirmQuitStopsAppRuns()) tearDownAndQuit()
+  if (mayStopWorkAndQuit(quitForRelaunch)) tearDownAndQuit()
 }
 
 function tearDownAndQuit(): void {
@@ -1279,6 +1290,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
 
     void initWorkspaceMintSwitchFlag({ distinctId: installationId })
 
+    void initTemplateSearchFlag({ distinctId: installationId })
+
     getCloudSession().resumeRevocations()
 
     mainTelemetry.capture(EVENTS.APP.LANGUAGE_RESOLVED, {
@@ -1881,19 +1894,22 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
   })
 
   app.on('before-quit', (event) => {
-    const asksAboutRuns = !isQuitInProgress() && runningAppCount() > 0
-    if (asksAboutRuns && !confirmQuitStopsAppRuns()) {
+    const asksAboutWork =
+      !isQuitInProgress() &&
+      (hasAgreedToQuit() || runningAppCount() > 0 || sharesStoppedByQuitting().length > 0)
+    if (asksAboutWork && !mayStopWorkAndQuit(() => app.quit())) {
+      forgetAgreedShares()
       event.preventDefault()
       return
     }
     if (!isQuitInProgress() && quitNeedsInstallAnswer()) {
       event.preventDefault()
-      void confirmQuitStopsInstalls().then((quits) => {
+      void mayStopInstallsAndQuit().then((quits) => {
         if (quits) tearDownAndQuit()
       })
       return
     }
-    if (!isQuitInProgress() && !asksAboutRuns && hasActiveTemplateDownloads()) {
+    if (!isQuitInProgress() && !asksAboutWork && hasActiveTemplateDownloads()) {
       const choice = dialog.showMessageBoxSync({
         type: 'warning',
         buttons: [i18n.t('templateQuit.quit'), i18n.t('templateQuit.cancel')],
@@ -1903,6 +1919,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         message: i18n.t('templateQuit.message')
       })
       if (choice === 1) {
+        forgetAgreedShares()
         event.preventDefault()
         return
       }
@@ -1933,6 +1950,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     flushOperationOutput()
     cleanupTempDownloads()
     stopAgentPrefetches()
+    void ipc.stopTemplateSearch()
   })
 
   app.on(
@@ -1966,6 +1984,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     void stopBuildsRunningForAppsOnly().finally(() => {
       if (BrowserWindow.getAllWindows().length > 0) return
       if (quitsOnceEveryWindowClosed()) app.quit()
+      else forgetAgreedShares()
     })
   })
 }

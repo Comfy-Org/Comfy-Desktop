@@ -1,0 +1,20 @@
+SPDX-License-Identifier: LicenseRef-Gemma-Terms-of-Use
+
+Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms
+
+Notice of Modification and Use Restrictions (Gemma Terms of Use Section 3.1 & Section 3.2):
+1. Model Derivative & File Modification Disclosure (Section 3.1(c)):
+   The accompanying encoder artifact (`weights.bin`, format `ste_w2_bal16k_vq10b/1` / `STEW2PK1`) and
+   staged SentencePiece BPE vocabulary (`tokenizer.model`, 262,144 pieces) are modified Model Derivatives
+   derived from Google's `EmbeddingGemma-300M` model. Specifically, the model weights were fine-tuned for
+   multilingual ComfyUI workflow/App retrieval and compressed into a 2-bit Walsh-Hadamard (`STEW2PK1`)
+   representation with a split Q4_0 / 10-bit 8D-VQ embedding table by Comfy-Org.
+2. Governing Terms & Prohibited Use Pass-Through (Section 3.1(a), Section 3.1(b), Section 3.2):
+   Use, reproduction, modification, and redistribution of `weights.bin` and `tokenizer.model` are governed
+   by the accompanying `GEMMA_TERMS_OF_USE.txt` (`https://ai.google.dev/gemma/terms`) and are subject to the
+   use restrictions in Section 3.2 and the Gemma Prohibited Use Policy
+   (`https://ai.google.dev/gemma/prohibited_use_policy`).
+3. Out-of-Process Execution Boundary:
+   At runtime in Comfy Desktop, these model weights are loaded strictly inside an isolated out-of-process
+   Python search worker (`comfy-template-search` / `fta-sidecar.pyz`, MIT-licensed) communicating over a
+   process-isolated JSON protocol (`SIDECAR_PROTOCOL = 2`), separate from host UI components.

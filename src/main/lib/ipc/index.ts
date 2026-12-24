@@ -54,6 +54,7 @@ import { registerAppsLocalHandlers } from './registerAppsLocalHandlers'
 import { registerAppsAssetsHandlers } from './registerAppsAssetsHandlers'
 import { registerAppsOutputsHandlers } from './registerAppsOutputsHandlers'
 import { registerAppsTelemetryHandlers } from './registerAppsTelemetryHandlers'
+import { registerTemplateSearchHandlers } from '../../ipc/handlers/registerTemplateSearchHandlers'
 import { reconcileAdoptedSettings } from '../desktopAdopt'
 import {
   finalizeComfyBuilderRecovery,
@@ -79,6 +80,7 @@ export {
   hasPendingStopStamps,
   settleStopStamps
 } from './shared'
+export { stopRegisteredTemplateSearch as stopTemplateSearch } from '../../ipc/handlers/registerTemplateSearchHandlers'
 export type { RegisterCallbacks, ExitCallbackInfo } from './shared'
 
 let _releaseCacheBridgeWired = false
@@ -354,5 +356,10 @@ export function register(callbacks: RegisterCallbacks = {}): Promise<void> {
   registerAppsOutputsHandlers()
   registerAppsAssetsHandlers()
   registerAppsTelemetryHandlers()
+  registerTemplateSearchHandlers({
+    isLocalInstallation: (inst) => sourceMap[inst.sourceId]?.category === 'local',
+    terminalEnvOf: (inst) => sourceMap[inst.sourceId]?.getTerminalEnv?.(inst) ?? null,
+    settled: startupRecovery
+  })
   return startupRecovery.then(() => undefined)
 }

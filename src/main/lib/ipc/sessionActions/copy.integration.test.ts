@@ -95,8 +95,24 @@ vi.mock('../../agentRequirementsLaunch', async (importOriginal) => {
   }
 })
 
+vi.mock('../../localMcpTools', async (importOriginal) => {
+  const actual = await importOriginal<typeof LocalMcpToolsModule>()
+  return {
+    ...actual,
+    holdLocalMcpTools: async (installationId: string) => {
+      const release = await actual.holdLocalMcpTools(installationId)
+      holdLog.push(`mcp held ${installationId}`)
+      return () => {
+        holdLog.push(`mcp released ${installationId}`)
+        release()
+      }
+    }
+  }
+})
+
 import { handleCopy, handleReleaseUpdate, handleCopyChangePytorch } from './copy'
 import type * as AgentRequirementsLaunchModule from '../../agentRequirementsLaunch'
+import type * as LocalMcpToolsModule from '../../localMcpTools'
 import { comfybuilder } from '../../../sources/comfybuilder'
 import { standalone } from '../../../sources/standalone'
 import * as settingsMock from '../../../settings'
@@ -196,9 +212,11 @@ describe('handleCopy (ComfyBuilder install)', () => {
     const copying = holdLog.filter((entry) => entry === 'copying')
     expect(copying.length, 'the copy reported progress').toBeGreaterThan(0)
     expect(holdLog, 'held before the first file and released after the last').toEqual([
+      `mcp held ${src.id}`,
       `held ${srcRoot}`,
       ...copying,
-      `released ${srcRoot}`
+      `released ${srcRoot}`,
+      `mcp released ${src.id}`
     ])
   })
 
@@ -218,7 +236,12 @@ describe('handleCopy (ComfyBuilder install)', () => {
       })
 
       expect(result.ok, 'an unreadable source file fails the copy').toBe(false)
-      expect(holdLog).toEqual([`held ${srcRoot}`, `released ${srcRoot}`])
+      expect(holdLog).toEqual([
+        `mcp held ${src.id}`,
+        `held ${srcRoot}`,
+        `released ${srcRoot}`,
+        `mcp released ${src.id}`
+      ])
     } finally {
       fs.chmodSync(unreadable, 0o644)
     }

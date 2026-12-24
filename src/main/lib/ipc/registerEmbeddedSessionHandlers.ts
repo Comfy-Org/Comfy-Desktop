@@ -30,8 +30,11 @@ export function registerEmbeddedSessionHandlers(): void {
     cloudLaunchAccountForSender(event)
   )
 
-  handleBridge(EMBEDDED_SESSION_CHANNELS.getWorkspaceToken, null, (event, workspaceId: unknown) =>
-    workspaceTokenForSender(event, workspaceId)
+  handleBridge(
+    EMBEDDED_SESSION_CHANNELS.getWorkspaceToken,
+    null,
+    (event, workspaceId: unknown, options: unknown) =>
+      workspaceTokenForSender(event, workspaceId, options)
   )
 
   handleBridge(EMBEDDED_SESSION_CHANNELS.getPartnerNodeToken, null, (event, workspaceId: unknown) =>

@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://comfy.org/schemas/comfy-search-weights-manifest.v1.json",
+  "title": "ComfySearchWeightsManifest",
+  "description": "Immutable SHA-256 and Gemma Terms manifest for STEW2PK1 encoder weights + BPE tokenizer.model.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "license",
+    "encoder_format",
+    "gemma_terms_url",
+    "prohibited_use_policy_url",
+    "files"
+  ],
+  "properties": {
+    "format": {
+      "const": "comfy-search-weights/1"
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "license": {
+      "const": "LicenseRef-Gemma-Terms-of-Use"
+    },
+    "encoder_format": {
+      "const": "ste_w2_bal16k_vq10b/1"
+    },
+    "gemma_terms_url": {
+      "const": "https://ai.google.dev/gemma/terms"
+    },
+    "prohibited_use_policy_url": {
+      "const": "https://ai.google.dev/gemma/prohibited_use_policy"
+    },
+    "pypi_upload_gate": {
+      "type": "string",
+      "enum": ["hold-pending-l0", "cleared"]
+    },
+    "files": {
+      "type": "array",
+      "minItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "sha256", "bytes"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "enum": ["weights.bin", "tokenizer.model", "GEMMA_TERMS_OF_USE.txt", "NOTICE"]
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^https://"
+          },
+          "mirror_url": {
+            "type": "string",
+            "pattern": "^https://"
+          }
+        }
+      }
+    }
+  }
+}

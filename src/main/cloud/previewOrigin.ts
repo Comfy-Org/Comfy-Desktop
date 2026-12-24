@@ -1,5 +1,5 @@
 const STAGING_CLOUD_ORIGIN = 'https://stagingcloud.comfy.org'
-const STAGING_PLATFORM_API_ORIGIN = 'https://stagingplatformapi.comfy.org'
+export const STAGING_PLATFORM_API_ORIGIN = 'https://stagingplatformapi.comfy.org'
 const STAGING_PLATFORM_WEB_ORIGIN = 'https://stagingplatform.comfy.org'
 
 const CLOUD_PREVIEW_ORIGIN = /^https:\/\/(?:fe-)?pr-[1-9]\d*\.testenvs\.comfy\.org$/

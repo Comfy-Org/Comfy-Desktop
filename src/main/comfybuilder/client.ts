@@ -1,3 +1,4 @@
+import type { LocalShareRequest } from '@comfyorg/desktop-host-contract/src/types/localSharing'
 import type {
   Artifact,
   BaseImage,
@@ -9,6 +10,7 @@ import type {
   ReleaseContents,
   TokenProvider
 } from './types'
+import { ComfyBuilderApiError, type InvalidField } from './errors'
 import { identityOf } from '../cloud/claims'
 import type { DraftModel } from '../devplatform/deployModels'
 import type { SnapshotUploadEnvelope } from '../lib/snapshots/types'
@@ -21,36 +23,39 @@ const DEFAULT_TIMEOUT_MS = 30_000
 
 export const DESKTOP_SNAPSHOT_UI_ORIGIN = 'desktop-snapshot'
 
-export type ComfyBuilderErrorKind =
-  'unauthorized' | 'forbidden' | 'not-found' | 'network' | 'server'
-
-export class ComfyBuilderApiError extends Error {
-  override name = 'ComfyBuilderApiError'
-  readonly kind: ComfyBuilderErrorKind
-  readonly status?: number
-  readonly code?: string
-  constructor(kind: ComfyBuilderErrorKind, message: string, status?: number, code?: string) {
-    super(message)
-    this.kind = kind
-    if (status !== undefined) this.status = status
-    if (code) this.code = code
-  }
-}
+export { ComfyBuilderApiError, type ComfyBuilderErrorKind, type InvalidField } from './errors'
 
 interface ErrorDetail {
   reason: string
   code?: string
+  detail?: string
+  invalid?: InvalidField[]
 }
 
 const ERROR_BODY_LIMIT = 16_384
 const REASON_LIMIT = 300
 const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/
 
-async function errorDetail(res: Response): Promise<ErrorDetail> {
+function invalidFields(value: unknown): InvalidField[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter(
+      (item): item is InvalidField =>
+        isRecord(item) && typeof item.field === 'string' && typeof item.reason === 'string'
+    )
+    .map(({ field, reason }) => ({ field, reason }))
+}
+
+export async function errorDetail(res: Response): Promise<ErrorDetail> {
   try {
     const text = await res.text()
     if (!text || text.length > ERROR_BODY_LIMIT) return { reason: '' }
-    const body = JSON.parse(text) as { message?: unknown; error?: unknown; code?: unknown }
+    const body = JSON.parse(text) as {
+      message?: unknown
+      error?: unknown
+      code?: unknown
+      invalid?: unknown
+    }
     const msg =
       typeof body.message === 'string'
         ? body.message
@@ -60,9 +65,12 @@ async function errorDetail(res: Response): Promise<ErrorDetail> {
     const code = [body.code, body.error].find(
       (value): value is string => typeof value === 'string' && ERROR_CODE.test(value)
     )
+    const invalid = invalidFields(body.invalid)
     return {
       reason: msg ? `: ${msg.slice(0, REASON_LIMIT)}` : '',
-      ...(code ? { code } : {})
+      ...(code ? { code } : {}),
+      ...(msg && !ERROR_CODE.test(msg) ? { detail: msg.slice(0, REASON_LIMIT) } : {}),
+      ...(invalid.length ? { invalid } : {})
     }
   } catch {
     return { reason: '' }
@@ -92,6 +100,11 @@ interface ReleaseDetailResponse {
   buildId?: string
   version?: number
   artifacts?: ReleaseArtifact[]
+}
+export interface BuilderLimits {
+  maxBuilds?: number
+  maxTotalReleases?: number
+  used?: { builds?: number; totalReleases?: number }
 }
 interface SignedDownloadResponse {
   downloadUrl?: string
@@ -148,6 +161,13 @@ export class ComfyBuilderClient {
 
   async modelLookups(signal: AbortSignal): Promise<
     LookupJobs & {
+      currentToken(stop: AbortSignal): Promise<string>
+      publishSnapshot?(
+        destination: NonNullable<LocalShareRequest['existingBuild']>,
+        attemptId: string,
+        snapshot: SnapshotUploadEnvelope,
+        models: DraftModel[]
+      ): Promise<string>
       saveDraft(snapshot: SnapshotUploadEnvelope, models: DraftModel[]): Promise<BuildDraft>
     }
   > {
@@ -161,13 +181,11 @@ export class ComfyBuilderClient {
       !identity.workspaceId.trim()
     )
       throw new Error('Missing model lookup identity.')
-    const options = await this.request<{ searchAvailable: boolean; maxModels: number }>(
-      'GET',
-      '/v1/models/local',
-      undefined,
-      token,
-      signal
-    )
+    const options = await this.request<{
+      searchAvailable: boolean
+      maxModels: number
+      publishSnapshot?: boolean
+    }>('GET', '/v1/models/local', undefined, token, signal)
     if (
       !Number.isSafeInteger(options.maxModels) ||
       options.maxModels < 1 ||
@@ -188,13 +206,50 @@ export class ComfyBuilderClient {
     const lookups = localModelLookups(
       async <T>(route: LocalModelRoute, payload: unknown, stop: AbortSignal) => {
         const current = await currentToken(stop)
-        return this.request<T>('POST', route, payload, current, stop)
+        const method = payload === undefined ? 'GET' : 'POST'
+        return this.request<T>(method, route, payload, current, stop)
       },
       signal,
       options
     )
     return {
       ...lookups,
+      currentToken,
+      ...(options.publishSnapshot === true && {
+        publishSnapshot: async (
+          destination: NonNullable<LocalShareRequest['existingBuild']>,
+          attemptId: string,
+          snapshot: SnapshotUploadEnvelope,
+          models: DraftModel[]
+        ) => {
+          const { workspaceId, buildId, updatedAt, targets } = destination
+          if (
+            identity.workspaceId !== workspaceId ||
+            !/^[\w-]{1,128}$/.test(buildId) ||
+            snapshot.snapshots.length !== 1
+          )
+            throw new Error('Review the build again.')
+          const { type, version, installationName, exportedAt, snapshots } = snapshot
+          const token = await currentToken(signal)
+          const result = await this.request<{ releaseId: string }>(
+            'POST',
+            '/v1/builds/' + encodeURIComponent(buildId) + '/snapshot-releases',
+            {
+              expectedUpdatedAt: updatedAt,
+              attemptId,
+              snapshot: { type, version, installationName, exportedAt, snapshots },
+              resolvedModels: models,
+              targets: targets.map((os) => ({ os, gpu: 'nvidia' }))
+            },
+            token,
+            signal,
+            285000
+          )
+          if (!isOpaqueId(result.releaseId) || !/^[\w-]+$/.test(result.releaseId))
+            throw new Error('Invalid published version.')
+          return result.releaseId
+        }
+      }),
       saveDraft: async (snapshot, models) => {
         const current = await currentToken(signal)
         return this.saveSnapshot(snapshot, { models, token: current, signal })
@@ -276,8 +331,16 @@ export class ComfyBuilderClient {
               : row.sourceUri !== item.sourceUri || row.sha256 !== item.sha256)
           )
         })
-      )
+      ) {
+        await this.request(
+          'DELETE',
+          `/v1/builds/${encodeURIComponent(created.id)}`,
+          undefined,
+          resolved.token,
+          resolved.signal
+        ).catch(() => undefined)
         throw new ComfyBuilderApiError('server', 'The draft did not retain the selected models.')
+      }
     }
     const query = new URLSearchParams({
       workspace: created.workspaceId,
@@ -310,6 +373,18 @@ export class ComfyBuilderClient {
       cursor = body.nextCursor || undefined
     } while (cursor)
     return versions
+  }
+
+  async getLimits(): Promise<BuilderLimits> {
+    return this.get<BuilderLimits>('/v1/limits')
+  }
+
+  async deleteBuild(buildId: string): Promise<void> {
+    await this.request('DELETE', `/v1/builds/${encodeURIComponent(buildId)}`, undefined)
+  }
+
+  async deleteVersion(versionId: string): Promise<void> {
+    await this.request('DELETE', `/v1/releases/${encodeURIComponent(versionId)}`, undefined)
   }
 
   async getBuild(buildId: string): Promise<Build> {
@@ -446,13 +521,21 @@ export class ComfyBuilderClient {
   }
 
   private async request<T>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     payload: unknown,
     pinnedToken?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    timeoutMs = this.timeoutMs
   ): Promise<T> {
     const token = pinnedToken ?? (await this.accessToken())
+
+    const cutOff = (err: unknown): never => {
+      const e = err as Error
+      const detail = e.name === 'TimeoutError' ? `timed out after ${timeoutMs}ms` : e.message
+      const message = `Request to ${path} failed: ${detail}`
+      throw new ComfyBuilderApiError('network', message, undefined, undefined, { cause: err })
+    }
 
     let res: Response
     try {
@@ -466,17 +549,16 @@ export class ComfyBuilderClient {
         ...(method === 'POST' ? { body: JSON.stringify(payload) } : {}),
         ...(signal ? { redirect: 'error' as const } : {}),
         signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)])
-          : AbortSignal.timeout(this.timeoutMs)
+          ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+          : AbortSignal.timeout(timeoutMs)
       })
     } catch (err) {
-      const e = err as Error
-      const detail = e.name === 'TimeoutError' ? `timed out after ${this.timeoutMs}ms` : e.message
-      throw new ComfyBuilderApiError('network', `Request to ${path} failed: ${detail}`)
+      return cutOff(err)
     }
 
     if (!res.ok) {
-      const { reason, code } = await errorDetail(res)
+      const refusal = await errorDetail(res)
+      const { reason, code } = refusal
       if (res.status === 401) {
         try {
           this.auth.onUnauthorized?.(token)
@@ -485,24 +567,40 @@ export class ComfyBuilderClient {
           'unauthorized',
           `Not authorized for ${path}${reason}`,
           401,
-          code
+          code,
+          refusal
         )
       }
       if (res.status === 403)
-        throw new ComfyBuilderApiError('forbidden', `Forbidden: ${path}${reason}`, 403, code)
+        throw new ComfyBuilderApiError(
+          'forbidden',
+          `Forbidden: ${path}${reason}`,
+          403,
+          code,
+          refusal
+        )
       if (res.status === 404)
-        throw new ComfyBuilderApiError('not-found', `${path} not found${reason}`, 404, code)
+        throw new ComfyBuilderApiError(
+          'not-found',
+          `${path} not found${reason}`,
+          404,
+          code,
+          refusal
+        )
       throw new ComfyBuilderApiError(
         'server',
         `${path} failed: HTTP ${res.status}${reason}`,
         res.status,
-        code
+        code,
+        refusal
       )
     }
 
+    if (method === 'DELETE') return undefined as T
+    const text = await res.text().catch(cutOff)
     let body: unknown
     try {
-      body = await res.json()
+      body = JSON.parse(text)
     } catch {
       throw new ComfyBuilderApiError('server', `${path} returned a non-JSON body`)
     }

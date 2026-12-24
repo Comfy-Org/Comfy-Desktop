@@ -7,20 +7,25 @@ const mocks = vi.hoisted(() => ({
   findPidsByPort: vi.fn(async (): Promise<number[]> => []),
   isPortListening: vi.fn(async () => false),
   removePortLock: vi.fn(),
-  stopRunningOnPort: vi.fn(async (_port: number) => {})
+  stopRunningOnPort: vi.fn(async (_port: number) => {}),
+  installationsGet: vi.fn(async (_id: string) => ({ id: _id })),
+  dispatchSessionAction: vi.fn(async () => ({ ok: true })),
+  hasOccupyingOperation: vi.fn(() => false),
+  cancelPendingSessionAction: vi.fn(() => false),
+  operationAborts: new Map<string, AbortController>()
 }))
 
 vi.mock('./shared', () => ({
   ipcMain: { handle: mocks.handle, on: mocks.on },
-  installations: {},
+  installations: { get: mocks.installationsGet },
   i18n: { t: (k: string) => k },
   killByPort: mocks.killByPort,
   findPidsByPort: mocks.findPidsByPort,
   isPortListening: mocks.isPortListening,
   removePortLock: mocks.removePortLock,
-  REQUIRES_STOPPED: new Set(),
+  REQUIRES_STOPPED: new Set(['update-comfyui', 'delete']),
   _onStop: null,
-  _operationAborts: new Map(),
+  _operationAborts: mocks.operationAborts,
   _getPublicSessions: () => [],
   _getLaunchingInstances: () => [],
   _getStoppingInstallationIds: () => [],
@@ -29,8 +34,10 @@ vi.mock('./shared', () => ({
   stopRunningOnPort: mocks.stopRunningOnPort
 }))
 vi.mock('./sessionActions', () => ({
-  dispatchSessionAction: vi.fn(),
-  _getActiveOperations: () => []
+  dispatchSessionAction: mocks.dispatchSessionAction,
+  _getActiveOperations: () => [],
+  _hasOccupyingOperation: mocks.hasOccupyingOperation,
+  _cancelPendingSessionAction: mocks.cancelPendingSessionAction
 }))
 vi.mock('../e2eOverrides', () => ({ recordIpcInvocation: vi.fn() }))
 
@@ -104,5 +111,48 @@ describe('run-action-events-flush', () => {
     const send = vi.fn()
     flushListener()({ sender: { isDestroyed: () => true, send } }, 7)
     expect(send).not.toHaveBeenCalled()
+  })
+})
+
+describe('run-action exclusion and cancel-operation during observer.before', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.operationAborts.clear()
+    mocks.hasOccupyingOperation.mockReturnValue(false)
+    mocks.cancelPendingSessionAction.mockReturnValue(false)
+    registerSessionHandlers()
+  })
+
+  function ipcHandler<T>(name: string): T {
+    const call = mocks.handle.mock.calls.find(([channel]) => channel === name)
+    expect(call).toBeDefined()
+    return call![1] as T
+  }
+
+  it('rejects concurrent occupying run-action while another occupying action is reserved before _operationAborts is populated', async () => {
+    mocks.hasOccupyingOperation.mockReturnValue(true)
+    const runAction =
+      ipcHandler<
+        (
+          _event: unknown,
+          installationId: string,
+          actionId: string
+        ) => Promise<{ ok: boolean; message?: string }>
+      >('run-action')
+
+    const result = await runAction(null, 'inst-1', 'update-comfyui')
+    expect(result).toEqual({ ok: false, message: 'errors.operationInProgress' })
+    expect(mocks.dispatchSessionAction).not.toHaveBeenCalled()
+  })
+
+  it('forwards cancel-operation to pending observer.before cancellation and active _operationAborts', async () => {
+    const abort = new AbortController()
+    mocks.operationAborts.set('inst-1', abort)
+    const cancelOp =
+      ipcHandler<(_event: unknown, installationId: string) => void>('cancel-operation')
+
+    cancelOp(null, 'inst-1')
+    expect(mocks.cancelPendingSessionAction).toHaveBeenCalledWith('inst-1')
+    expect(abort.signal.aborted).toBe(true)
   })
 })

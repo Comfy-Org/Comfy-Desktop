@@ -819,7 +819,41 @@ export function hasTrackedChanges(repoPath: string): Promise<boolean | null> {
   return new Promise((resolve) => {
     execFile(
       'git',
-      ['-c', 'safe.directory=*', 'status', '--porcelain', '--untracked-files=no'],
+      [
+        '-c',
+        'safe.directory=*',
+        '-c',
+        'core.fsmonitor=',
+        '--no-optional-locks',
+        'status',
+        '--porcelain',
+        '--untracked-files=no'
+      ],
+      { cwd: repoPath, encoding: 'utf-8', windowsHide: true, timeout: LOCAL_GIT_TIMEOUT_MS },
+      (error, stdout) => resolve(error ? null : stdout.trim() !== '')
+    )
+  })
+}
+
+export function hasUnpushedCommits(repoPath: string): Promise<boolean | null> {
+  if (isPygit2Configured()) {
+    return runPygit2(['unpushed-commits', repoPath]).then(({ exitCode, stdout }) =>
+      exitCode === 0 ? stdout.trim() !== '' : null
+    )
+  }
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      [
+        '-c',
+        'safe.directory=*',
+        'rev-list',
+        '--max-count=1',
+        'HEAD',
+        '--not',
+        '--remotes=origin',
+        '--tags'
+      ],
       { cwd: repoPath, encoding: 'utf-8', windowsHide: true, timeout: LOCAL_GIT_TIMEOUT_MS },
       (error, stdout) => resolve(error ? null : stdout.trim() !== '')
     )
