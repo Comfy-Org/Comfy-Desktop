@@ -608,8 +608,10 @@ describe('registerDevPlatformHandlers', () => {
       expect.objectContaining({
         parent,
         spec: expect.objectContaining({
-          cancelLabel: 'common.close',
-          confirmLabel: 'devPlatform.account.cancelInstallationAndSignOut',
+          title: 'signOutWhileInstalling.title',
+          message: 'signOutWhileInstalling.messageOne',
+          cancelLabel: 'signOutWhileInstalling.stay',
+          confirmLabel: 'signOutWhileInstalling.confirm',
           confirmStyle: 'primary'
         })
       })
@@ -662,6 +664,30 @@ describe('registerDevPlatformHandlers', () => {
     expect(mocks.openSystemModalAsync).toHaveBeenCalledOnce()
     expect(abort.signal.aborted).toBe(true)
     expect(mocks.logout).toHaveBeenCalledOnce()
+  })
+
+  it('counts the builds that sign-out would stop when more than one is installing or updating', async () => {
+    const sender = {}
+    comfyWindows.set(1, {
+      panelView: { webContents: sender },
+      comfyView: hostedView(),
+      window: { isDestroyed: () => false }
+    } as unknown as ComfyWindowEntry)
+    mocks.operationAborts.set('install-1', new AbortController())
+    mocks.operationAborts.set('install-2', new AbortController())
+    mocks.get.mockResolvedValue({ id: 'install-1', status: 'installing' })
+    mocks.openSystemModalAsync.mockResolvedValue(false)
+
+    await handler('comfybuilder:signOut')({ sender })
+
+    expect(mocks.translate).toHaveBeenCalledWith('signOutWhileInstalling.messageMany', {
+      count: 2
+    })
+    expect(mocks.openSystemModalAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        spec: expect.objectContaining({ message: 'signOutWhileInstalling.messageMany' })
+      })
+    )
   })
 
   it('listBuilds is empty (no network) when signed out', async () => {

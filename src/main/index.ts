@@ -79,7 +79,10 @@ import {
 } from './lib/comfyDownloadManager'
 import { stopAgentPrefetches } from './lib/agentRequirementsLaunch'
 import { prefetchEnrolledAgents } from './lib/agentPrefetch'
-import { hasActiveTemplateDownloads } from './sources/standalone/templateDownloadTask'
+import {
+  activeTemplateDownloads,
+  hasActiveTemplateDownloads
+} from './sources/standalone/templateDownloadTask'
 import { registerAssetDownloadHandlers } from './lib/ipc/registerAssetDownloadHandlers'
 import { registerDownloadHandlers } from './lib/ipc/registerDownloadHandlers'
 import { registerLocalMcpHandlers } from './lib/ipc/registerLocalMcpHandlers'
@@ -134,9 +137,16 @@ import { initExperiments } from './lib/experiments'
 import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
-import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
+import {
+  runningAppCount,
+  runningAppRuns,
+  runningApps,
+  tellPanelsTheListChanged
+} from './apps/appPageView'
+import { QUIT_BUTTON, templateDownloadQuitPrompt } from './apps/appsQuitPrompt'
 import { forgetAgreedShares, sharesStoppedByQuitting } from './devplatform/unfinishedShares'
 import { hasAgreedToQuit, mayQuitNow } from './host/quitQuestion'
+import type { QuitWork } from './host/quitQuestion'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
@@ -287,20 +297,21 @@ function updateTrayMenu(): void {
   tray.setContextMenu(contextMenu)
 }
 
-function mayStopWorkAndQuit(quit: () => void): boolean {
+function workQuitStops(): QuitWork {
   const [only] = Array.from(comfyWindows.keys()).flatMap((windowKey) => runningApps(windowKey))
-  return mayQuitNow(
-    {
-      running: runningAppCount(),
-      onlyTitle: only?.title ?? null,
-      downloading: hasActiveTemplateDownloads()
-    },
-    quit
-  )
+  return {
+    running: runningAppCount(),
+    onlyTitle: only?.title ?? null,
+    downloading: hasActiveTemplateDownloads(),
+    stops: [...runningAppRuns(), ...activeTemplateDownloads()]
+  }
 }
 
-function quitApp(): void {
-  if (!mayStopWorkAndQuit(quitApp)) return
+function quitApp(readyToExit?: () => void): void {
+  if (mayQuitNow({ work: workQuitStops, quit: tearDownAndQuit, readyToExit })) tearDownAndQuit()
+}
+
+function tearDownAndQuit(): void {
   setQuitReason('user-quit')
   ipc.cancelAll()
   for (const [, entry] of comfyWindows) {
@@ -1874,21 +1885,13 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     const asksAboutWork =
       !isQuitInProgress() &&
       (hasAgreedToQuit() || runningAppCount() > 0 || sharesStoppedByQuitting().length > 0)
-    if (asksAboutWork && !mayStopWorkAndQuit(() => app.quit())) {
-      forgetAgreedShares()
+    if (!isQuitInProgress() && !mayQuitNow({ work: workQuitStops, quit: () => app.quit() })) {
       event.preventDefault()
       return
     }
     if (!isQuitInProgress() && !asksAboutWork && hasActiveTemplateDownloads()) {
-      const choice = dialog.showMessageBoxSync({
-        type: 'warning',
-        buttons: [i18n.t('templateQuit.quit'), i18n.t('templateQuit.cancel')],
-        defaultId: 1,
-        cancelId: 1,
-        title: i18n.t('templateQuit.title'),
-        message: i18n.t('templateQuit.message')
-      })
-      if (choice === 1) {
+      const choice = dialog.showMessageBoxSync(templateDownloadQuitPrompt(i18n.t))
+      if (choice !== QUIT_BUTTON) {
         forgetAgreedShares()
         event.preventDefault()
         return

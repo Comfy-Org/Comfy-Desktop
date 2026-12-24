@@ -21,6 +21,25 @@ beforeEach(() => {
   registerPickerSettingsIpc({ quitForRelaunch: vi.fn() })
 })
 
+it('relaunches only once the quit goes ahead, so keeping Comfy open arms no relaunch', async () => {
+  const { app, ipcMain } = await import('electron')
+  const relaunch = vi.fn()
+  Object.assign(app, { relaunch })
+  const quitForRelaunch = vi.fn()
+  registerPickerSettingsIpc({ quitForRelaunch })
+  const onRelaunch = vi
+    .mocked(ipcMain.on)
+    .mock.calls.findLast(([channel]) => channel === PICKER_SETTINGS_CHANNELS.relaunchApp)?.[1] as
+    (() => void) | undefined
+
+  onRelaunch?.()
+
+  expect(quitForRelaunch).toHaveBeenCalledOnce()
+  expect(relaunch).not.toHaveBeenCalled()
+  quitForRelaunch.mock.calls[0]?.[0]()
+  expect(relaunch).toHaveBeenCalledOnce()
+})
+
 it('routes the picker close request to the existing build-window handler', async () => {
   const close = vi.fn().mockReturnValue(true)
   handlers.set('close-comfy-window', close)
