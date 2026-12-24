@@ -7,6 +7,7 @@ import {
   forgetAgreedShares,
   sharesStoppedByQuitting
 } from '../devplatform/unfinishedShares'
+import type { UnfinishedShare } from '../devplatform/unfinishedShares'
 import * as i18n from '../lib/i18n'
 import { openSystemModalAsync } from '../popups/systemModal'
 import {
@@ -69,17 +70,21 @@ function agreesInWindow(
 
 async function agreesToStopAll(readWork: () => QuitWork): Promise<boolean> {
   const agreed = new Set<unknown>()
+  const agreedShares = new Map<string, UnfinishedShare>()
   for (;;) {
     const work = readWork()
-    const shares = sharesStoppedByQuitting()
+    const shares = sharesStoppedByQuitting().filter(({ id }) => !agreedShares.has(id))
     const prompt = appsQuitPrompt({ ...work, shares }, i18n.t)
     const nothingNew = shares.length === 0 && work.stops.every((item) => agreed.has(item))
-    if (prompt === null || nothingNew) return true
+    if (prompt === null || nothingNew) {
+      agreeToStopShares([...agreedShares.values()], undefined, true)
+      return true
+    }
     const entry = windowToAskIn()
     const agrees = entry ? await agreesInWindow(entry, prompt) : agreesInSystemBox(prompt)
     if (!agrees) return false
     for (const item of work.stops) agreed.add(item)
-    agreeToStopShares(shares, undefined, true)
+    for (const share of shares) agreedShares.set(share.id, share)
   }
 }
 
@@ -103,9 +108,14 @@ function getReadyToExit(): boolean {
 
 async function askThenQuit({ work, quit }: QuitRequest): Promise<void> {
   asking = true
-  const agrees = await agreesToStopAll(work).finally(() => {
-    asking = false
-  })
+  const agrees = await agreesToStopAll(work)
+    .catch((err: unknown) => {
+      console.error('Quit stopped: could not ask', err)
+      return false
+    })
+    .finally(() => {
+      asking = false
+    })
   if (!agrees) {
     stayOpen()
     return
