@@ -1115,13 +1115,19 @@ export function appRuns(panel: WebContents): AppRun[] {
 }
 
 export function runningAppCount(): number {
-  return runningAppRuns().length
+  return runningAppPages().length
+}
+
+function runningAppPages(): HostedPage[] {
+  return everyPage().filter((page) => page.running && page.appId !== null)
 }
 
 export function runningAppRuns(): string[] {
-  return everyPage()
-    .filter((page) => page.running && page.appId !== null)
-    .map((page) => `${page.runNumber}:${page.appId}`)
+  return runningAppPages().flatMap((page) => {
+    const shown = `${page.runNumber}:${page.appId}`
+    const going = page.runs?.filter(isGoing) ?? []
+    return [shown, ...going.map((run) => `${shown}:${page.runLives.get(run.id)}`)]
+  })
 }
 
 function isStillLoaded(hosted: HostedPage, page: LoadedAppPage): boolean {
