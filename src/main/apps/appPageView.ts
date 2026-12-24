@@ -100,6 +100,8 @@ interface HostedPage {
   finished: boolean
   runs: ComfyDesktopRun[] | null
   runLives: Map<string, number>
+  awaitsFirstGoingRun: boolean
+  firstListedLife: number | null
   staffTitle: string | null
   fromStaffList: boolean
   openedBy: string | null
@@ -294,6 +296,8 @@ let lastRunNumber = 0
 function setRunning(hosted: HostedPage, running: boolean): void {
   if (hosted.running === running) return
   if (running) hosted.runNumber = ++lastRunNumber
+  hosted.awaitsFirstGoingRun = running
+  hosted.firstListedLife = null
   hosted.running = running
   hosted.finished = !running && !isOnScreen(hosted) && hosted.loaded !== null
   announceRuns(hosted.windowKey)
@@ -749,6 +753,8 @@ function createHostedPage(
     finished: false,
     runs: null,
     runLives: new Map(),
+    awaitsFirstGoingRun: false,
+    firstListedLife: null,
     staffTitle: null,
     fromStaffList: false,
     openedBy: null,
@@ -1066,7 +1072,19 @@ export function noteAppPageRuns(contents: WebContents, runs: unknown): void {
   if (JSON.stringify(next) === JSON.stringify(hosted.runs)) return
   hosted.runLives = nextRunLives(hosted.runs, hosted.runLives, next)
   hosted.runs = next
+  if (hosted.awaitsFirstGoingRun) nameFirstGoingRun(hosted)
   announceRunLists(hosted.windowKey)
+}
+
+function goingLives({ runs, runLives }: HostedPage): (number | undefined)[] {
+  return (runs ?? []).filter(isGoing).map((run) => runLives.get(run.id))
+}
+
+function nameFirstGoingRun(hosted: HostedPage): void {
+  const [life, ...others] = goingLives(hosted)
+  if (life === undefined) return
+  hosted.awaitsFirstGoingRun = false
+  hosted.firstListedLife = others.length === 0 ? life : null
 }
 
 const isGoing = (run: ComfyDesktopRun): boolean => run.state === 'running' || run.state === 'queued'
@@ -1125,8 +1143,8 @@ function runningAppPages(): HostedPage[] {
 export function runningAppRuns(): string[] {
   return runningAppPages().flatMap((page) => {
     const shown = `${page.runNumber}:${page.appId}`
-    const going = page.runs?.filter(isGoing) ?? []
-    return [shown, ...going.map((run) => `${shown}:${page.runLives.get(run.id)}`)]
+    const others = goingLives(page).filter((life) => life !== page.firstListedLife)
+    return [shown, ...others.map((life) => `${shown}:${life}`)]
   })
 }
 
