@@ -1,6 +1,17 @@
 name: CI
 
 on:
+  workflow_call:
+    inputs:
+      desktop-sha:
+        type: string
+        required: true
+      candidate-id:
+        type: string
+        required: true
+      linux-only:
+        type: boolean
+        default: false
   pull_request:
   merge_group:
     types: [checks_requested]
@@ -9,11 +20,29 @@ permissions:
   contents: read
 
 concurrency:
-  group: quality-${{ github.workflow }}-${{ github.ref }}
+  group: quality-${{ inputs.candidate-id || 'desktop' }}-${{ inputs.desktop-sha }}-${{ inputs.linux-only }}-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      suffix: ${{ steps.candidate.outputs.suffix }}
+    steps:
+      - name: Validate candidate inputs
+        id: candidate
+        if: contains(toJSON(inputs), '"candidate-id"')
+        env:
+          CANDIDATE: ${{ inputs.candidate-id }}
+          DESKTOP_SHA: ${{ inputs.desktop-sha }}
+          COVERAGE: ${{ inputs.linux-only && 'linux' || 'full' }}
+        run: |
+          [[ "$CANDIDATE" =~ ^[1-9][0-9]*$ ]]
+          [[ "$DESKTOP_SHA" =~ ^[0-9a-f]{40}$ ]]
+          echo "suffix=-$CANDIDATE-$DESKTOP_SHA-$COVERAGE" >> "$GITHUB_OUTPUT"
+
   checks:
+    needs: validate
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.needs_browser && 'ubuntu-24.04' || 'ubuntu-latest' }}
     strategy:
@@ -31,8 +60,20 @@ jobs:
             needs_browser: true
 
     steps:
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.desktop-sha && 'Comfy-Org/Comfy-Desktop' || github.repository }}
+          ref: ${{ inputs.desktop-sha || github.sha }}
+          persist-credentials: false
+      - &verify
+        name: Verify Desktop revision
+        if: inputs.candidate-id
+        shell: bash
+        env:
+          DESKTOP_SHA: ${{ inputs.desktop-sha }}
+        run: test "$(git rev-parse HEAD)" = "$DESKTOP_SHA"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v6
@@ -64,6 +105,24 @@ jobs:
         if: matrix.name != 'Format' || steps.shell-ui.outputs.version == ''
         run: pnpm install --frozen-lockfile
 
+      - &download
+        name: Download candidate
+        if: inputs.candidate-id
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.candidate-id }}
+          path: ${{ runner.temp }}/candidate
+          merge-multiple: true
+      - &install
+        name: Install candidate before running Desktop
+        if: inputs.candidate-id
+        shell: bash
+        run: |
+          dir=$(node -p 'require("node:path").dirname(require.resolve("@comfyorg/shell-ui/package.json"))')
+          mv "$dir" "$dir.installed"
+          mkdir "$dir"
+          (cd "$dir" && tar -xzf - --strip-components=1) < "$RUNNER_TEMP/candidate/shell-ui.tgz"
+
       - name: Exercise release branch shell-ui pin against a fixture registry
         if: matrix.name == 'Test'
         run: |
@@ -76,6 +135,8 @@ jobs:
         run: pnpm exec playwright install --with-deps --only-shell chromium
 
       - name: Run ${{ matrix.name }}
+        env:
+          NODE_OPTIONS: ${{ inputs.candidate-id && matrix.name == 'Lint' && '--max-old-space-size=4096' || '' }}
         run: ${{ matrix.command }}
 
       - name: Check Datadog upload is configured
@@ -102,7 +163,7 @@ jobs:
 
   repeat-changed-specs:
     name: Repeat changed specs
-    if: github.event_name == 'pull_request'
+    if: ${{ !contains(toJSON(inputs), '"candidate-id"') && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -173,6 +234,7 @@ jobs:
         run: xvfb-run --auto-servernum node .github/scripts/repeat-changed-tests.mjs playwright "$RUNNER_TEMP/changed-tests.json"
 
   python-git-helpers:
+    if: ${{ !contains(toJSON(inputs), '"candidate-id"') }}
     name: Test (Python git helpers)
     runs-on: ubuntu-latest
     steps:
@@ -191,6 +253,7 @@ jobs:
         run: python -m unittest discover -s tests/python -v
 
   python-template-search:
+    if: ${{ !contains(toJSON(inputs), '"candidate-id"') }}
     name: Test (Python template search)
     runs-on: ubuntu-latest
     steps:
@@ -217,6 +280,7 @@ jobs:
           python lib/fta-sidecar.pyz --supports | python -c 'import json, sys; data = json.load(sys.stdin); assert data.get("protocol") == 2, data'
 
   bridge-types-version:
+    if: ${{ !contains(toJSON(inputs), '"candidate-id"') }}
     name: Bridge types version bumped
     runs-on: ubuntu-latest
     steps:
@@ -312,26 +376,20 @@ jobs:
           echo "Bridge contract changed and the version moved $BASE_VERSION -> $HEAD_VERSION."
 
   e2e:
+    needs: validate
     name: E2E (${{ matrix.platform }} ${{ matrix.shard }}/3)
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.platform == 'linux' && 'ubuntu-latest' || format('{0}-latest', matrix.platform) }}
     strategy:
       fail-fast: false
       matrix:
-        platform: [macos, windows, linux]
+        platform: ${{ fromJSON(inputs.linux-only && '["linux"]' || '["macos","windows","linux"]') }}
         shard: [1, 2, 3]
-        include:
-          - platform: macos
-            os: macos-latest
-          - platform: windows
-            os: windows-latest
-          - platform: linux
-            os: ubuntu-latest
     env:
       PLAYWRIGHT_JUNIT_OUTPUT_FILE: playwright-junit/${{ matrix.platform }}-shard-${{ matrix.shard }}.xml
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - *checkout
+      - *verify
 
       - name: Install pnpm
         uses: pnpm/action-setup@v6
@@ -344,6 +402,8 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *download
+      - *install
 
       - name: Bundle app
         run: pnpm exec electron-vite build
@@ -357,7 +417,17 @@ jobs:
         run: pnpm exec vitest run --project node src/main/lib/modelDownloadTransport.test.ts
 
       - name: Run E2E (${{ matrix.platform }} ${{ matrix.shard }}/3)
-        run: ${{ format('{0}pnpm run test:e2e:{1} --shard={2}/3', matrix.platform == 'linux' && 'xvfb-run --auto-servernum ' || '', matrix.platform, matrix.shard) }}
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          args=(pnpm run "test:e2e:$PLATFORM" "--shard=$SHARD/3")
+          if [[ "$PLATFORM" == linux ]]; then
+            xvfb-run --auto-servernum "${args[@]}"
+          else
+            "${args[@]}"
+          fi
 
       - name: Check Datadog upload is configured
         id: datadog
@@ -385,7 +455,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-${{ matrix.platform }}-shard-${{ matrix.shard }}-failure
+          name: playwright-${{ matrix.platform }}-shard-${{ matrix.shard }}-failure${{ needs.validate.outputs.suffix }}
           path: |
             test-results/
             playwright-report/
@@ -393,6 +463,8 @@ jobs:
           if-no-files-found: ignore
 
   e2e-dev-server:
+    needs: validate
+    if: ${{ !inputs.linux-only }}
     name: E2E dev server (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -409,8 +481,8 @@ jobs:
       PLAYWRIGHT_JUNIT_OUTPUT_FILE: playwright-junit/dev-server-${{ matrix.platform }}.xml
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - *checkout
+      - *verify
 
       - name: Install pnpm
         uses: pnpm/action-setup@v6
@@ -423,6 +495,8 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - *download
+      - *install
 
       - name: Bundle main and preload
         run: pnpm exec electron-vite build
@@ -456,7 +530,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-dev-server-${{ matrix.platform }}-failure
+          name: playwright-dev-server-${{ matrix.platform }}-failure${{ needs.validate.outputs.suffix }}
           path: |
             test-results/
             playwright-report/
@@ -464,18 +538,25 @@ jobs:
           if-no-files-found: ignore
 
   e2e-editor:
+    needs: validate
+    if: ${{ !inputs.linux-only }}
     uses: ./.github/workflows/real-comfy.yml
     with:
+      desktop-sha: ${{ inputs.desktop-sha }}
+      candidate-id: ${{ inputs.candidate-id }}
       journeys: '["editor"]'
 
   e2e-result:
     name: E2E
-    needs: [e2e, e2e-dev-server, e2e-editor]
+    needs: [checks, e2e, e2e-dev-server, e2e-editor]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Require every E2E job to pass
         env:
+          CALLED: ${{ contains(toJSON(inputs), '"candidate-id"') }}
+          CHECKS: ${{ needs.checks.result }}
+          EXPECTED: ${{ inputs.linux-only && 'skipped' || 'success' }}
           RESULT: ${{ needs.e2e.result }}
           DEV_SERVER_RESULT: ${{ needs.e2e-dev-server.result }}
           EDITOR_RESULT: ${{ needs.e2e-editor.result }}
@@ -483,6 +564,9 @@ jobs:
           echo "E2E shards: $RESULT"
           echo "E2E dev server: $DEV_SERVER_RESULT"
           echo "Real ComfyUI editor: $EDITOR_RESULT"
+          if [[ "$CALLED" == true ]]; then
+            test "$CHECKS" = success
+          fi
           test "$RESULT" = success
-          test "$DEV_SERVER_RESULT" = success
-          test "$EDITOR_RESULT" = success
+          test "$DEV_SERVER_RESULT" = "$EXPECTED"
+          test "$EDITOR_RESULT" = "$EXPECTED"
