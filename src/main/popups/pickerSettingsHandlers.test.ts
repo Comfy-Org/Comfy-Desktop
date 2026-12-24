@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { IpcMainInvokeEvent } from 'electron'
 import { PICKER_SETTINGS_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/ipc'
-import type { Restart } from '../apps/quitRequest'
+import type { Restart } from '../host/quitQuestion'
 
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
 

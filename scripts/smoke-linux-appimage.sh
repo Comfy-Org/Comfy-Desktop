@@ -124,6 +124,7 @@ setsid env -i \
   XDG_CONFIG_HOME="$smoke_dir/config" \
   XDG_CACHE_HOME="$smoke_dir/cache" \
   APPIMAGE_EXTRACT_AND_RUN=1 \
+  COMFY_DESKTOP_POSTHOG_ENABLED="${COMFY_DESKTOP_POSTHOG_ENABLED:-1}" \
   xvfb-run -a "$appimage" --no-sandbox --enable-logging=stderr >"$log" 2>&1 &
 app_pid=$!
 

@@ -14,6 +14,7 @@ vi.mock('../settings', () => ({
 import type * as pip from './pip'
 
 vi.mock('./pip', async (importOriginal) => ({
+  PYTORCH_RE: (await importOriginal<typeof pip>()).PYTORCH_RE,
   VALID_PIP_NAME: (await importOriginal<typeof pip>()).VALID_PIP_NAME,
   PYPI_INDEX_URL: (await importOriginal<typeof pip>()).PYPI_INDEX_URL,
   getPipIndexArgs: (await importOriginal<typeof pip>()).getPipIndexArgs,
@@ -49,6 +50,7 @@ vi.mock('child_process', async (importOriginal) => {
 })
 
 import {
+  brokenInstalledPackage,
   installAgentRequirements,
   invalidCachedWheel,
   planAgentRequirementsInstall,
@@ -437,6 +439,126 @@ describe('installAgentRequirements', () => {
     expect(cacheCleans()).toEqual([])
   })
 
+  const BROKEN_PYYAML_OUTPUT =
+    'error: Failed to read `pyyaml==6.0.3`\n' +
+    '  cause: Failed to read metadata from installed package `pyyaml==6.0.3`\n' +
+    '  cause: failed to open file `C:\\inst\\ComfyUI\\.venv\\Lib\\site-packages\\pyyaml-6.0.3.dist-info\\METADATA`: The system cannot find the file specified. (os error 2)\n'
+
+  const repairs = (): { file: string; args: string[] }[] =>
+    mockInstall.mock.calls.flatMap((args) =>
+      (args[8] as string[]).includes('--reinstall-package')
+        ? [{ file: path.basename(args[0]), args: args[8] as string[] }]
+        : []
+    )
+
+  it('reinstalls a package whose install record is missing, then installs the agent', async () => {
+    let broken = true
+    const repairFiles: string[] = []
+    mockInstall.mockImplementation(async (reqPath, ...rest) => {
+      const extraArgs = rest[7] as string[]
+      if (extraArgs.includes('--reinstall-package')) {
+        repairFiles.push(fs.readFileSync(reqPath, 'utf-8'))
+        broken = false
+        return { code: 0, output: '' }
+      }
+      return broken ? { code: 2, output: BROKEN_PYYAML_OUTPUT } : { code: 0, output: '' }
+    })
+    const emit = vi.spyOn(telemetry, 'emit')
+    const sendOutput = vi.fn()
+
+    await installAgentRequirements(plan, sendOutput)
+
+    expect(repairs().map((r) => r.args)).toEqual([
+      ['--offline', '--no-deps', '--reinstall-package', 'pyyaml']
+    ])
+    expect(repairFiles, 'reinstalls the version that was installed').toEqual(['pyyaml==6.0.3\n'])
+    expect(mockInstall.mock.calls.at(-1)![8], 'then installs the agent from the cache').toEqual([
+      '--offline'
+    ])
+    expect(emit).toHaveBeenCalledWith('comfy.platform.agent_requirements_env_repaired', {
+      package: 'pyyaml',
+      repaired: true,
+      online: false
+    })
+    expect(sendOutput.mock.calls.join('')).toContain('pyyaml 6.0.3')
+    expect(
+      fs.readdirSync(dir).filter((name) => name.startsWith('.launch-agent-repair-')),
+      'removes its requirement file'
+    ).toEqual([])
+    emit.mockRestore()
+  })
+
+  it('downloads the damaged package when the cache does not hold it', async () => {
+    let broken = true
+    mockInstall.mockImplementation(async (_reqPath, ...rest) => {
+      const extraArgs = rest[7] as string[]
+      if (extraArgs.includes('--reinstall-package')) {
+        if (extraArgs.includes('--offline')) return { code: 1, output: 'error: not in cache\n' }
+        broken = false
+        return { code: 0, output: '' }
+      }
+      return broken ? { code: 2, output: BROKEN_PYYAML_OUTPUT } : { code: 0, output: '' }
+    })
+    const emit = vi.spyOn(telemetry, 'emit')
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(repairs().map((r) => r.args)).toEqual([
+      ['--offline', '--no-deps', '--reinstall-package', 'pyyaml'],
+      ['--no-deps', '--reinstall-package', 'pyyaml']
+    ])
+    expect(emit).toHaveBeenCalledWith('comfy.platform.agent_requirements_env_repaired', {
+      package: 'pyyaml',
+      repaired: true,
+      online: true
+    })
+    emit.mockRestore()
+  })
+
+  it('tries each damaged package once, so a repair that does not take cannot loop', async () => {
+    mockInstall.mockImplementation(async (_reqPath, ...rest) =>
+      (rest[7] as string[]).includes('--reinstall-package')
+        ? { code: 1, output: 'error: not in cache\n' }
+        : { code: 2, output: BROKEN_PYYAML_OUTPUT }
+    )
+    const emit = vi.spyOn(telemetry, 'emit')
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(repairs()).toHaveLength(2)
+    expect(
+      emit.mock.calls.filter(([name]) => name === 'comfy.platform.agent_requirements_env_repaired')
+    ).toEqual([
+      [
+        'comfy.platform.agent_requirements_env_repaired',
+        { package: 'pyyaml', repaired: false, online: true }
+      ]
+    ])
+    emit.mockRestore()
+  })
+
+  it('reinstalls a package at most once even when the repair reports success', async () => {
+    mockInstall.mockImplementation(async (_reqPath, ...rest) =>
+      (rest[7] as string[]).includes('--reinstall-package')
+        ? { code: 0, output: '' }
+        : { code: 2, output: BROKEN_PYYAML_OUTPUT }
+    )
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(repairs().map((r) => r.args)).toEqual([
+      ['--offline', '--no-deps', '--reinstall-package', 'pyyaml']
+    ])
+  })
+
+  it('reinstalls nothing when an install fails for any other reason', async () => {
+    mockInstall.mockResolvedValue({ code: 2, output: 'error: Failed to download comfy-agent\n' })
+
+    await installAgentRequirements(plan, vi.fn())
+
+    expect(repairs()).toEqual([])
+  })
+
   it('reports a failed install and resolves so the launch continues', async () => {
     online(async () => ({ code: 2, output: 'No solution found\n' }))
     const sendOutput = vi.fn()
@@ -681,6 +803,55 @@ describe('invalidCachedWheel', () => {
     expect(
       invalidCachedWheel('error: Failed to download comfy_agent-0.2.0-py3-none-any.whl')
     ).toBeNull()
+  })
+})
+
+describe('brokenInstalledPackage', () => {
+  it('names an installed package whose METADATA is missing', () => {
+    expect(
+      brokenInstalledPackage(
+        'error: Failed to read `prompt-toolkit==3.0.53`\n' +
+          '  cause: Failed to read metadata from installed package `prompt-toolkit==3.0.53`\n' +
+          '  cause: failed to open file `<install>\\ComfyUI\\.venv\\Lib\\site-packages\\prompt_toolkit-3.0.53.dist-info\\METADATA`: (os error 2)\n'
+      )
+    ).toEqual({ name: 'prompt-toolkit', version: '3.0.53' })
+  })
+
+  it("reads uv's older wording and a METADATA file it cannot parse", () => {
+    expect(
+      brokenInstalledPackage(
+        'error: Failed to read metadata for: comfy-cli-slim==1.29.0.post6\n' +
+          '  Caused by: Failed to parse METADATA file: `ComfyUI\\.venv\\Lib\\site-packages\\comfy_cli_slim-1.29.0.post6.dist-info\\METADATA`\n'
+      )
+    ).toEqual({ name: 'comfy-cli-slim', version: '1.29.0.post6' })
+    expect(
+      brokenInstalledPackage(
+        'error: Failed to read metadata for: pyyaml==6.0.3\n' +
+          '  cause: failed to open file `/inst/ComfyUI/.venv/lib/python3.12/site-packages/pyyaml-6.0.3.dist-info/METADATA`: No such file or directory (os error 2)\n'
+      )
+    ).toEqual({ name: 'pyyaml', version: '6.0.3' })
+  })
+
+  it('names nothing for a PyTorch package, which the requirement filter would drop', () => {
+    expect(
+      brokenInstalledPackage(
+        'error: Failed to read `torch==2.9.1`\n' +
+          '  cause: Failed to read metadata from installed package `torch==2.9.1`\n' +
+          '  cause: failed to open file `<install>\\ComfyUI\\.venv\\Lib\\site-packages\\torch-2.9.1.dist-info\\METADATA`: (os error 2)\n'
+      )
+    ).toBeNull()
+  })
+
+  it('names nothing when the metadata error is not about an installed package', () => {
+    expect(
+      brokenInstalledPackage(
+        'error: Failed to read metadata for: comfy-agent==0.2.0\n  Caused by: HTTP status client error (404)\n'
+      )
+    ).toBeNull()
+    expect(
+      brokenInstalledPackage('error: No solution found when resolving dependencies')
+    ).toBeNull()
+    expect(brokenInstalledPackage('')).toBeNull()
   })
 })
 

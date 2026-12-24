@@ -22,6 +22,7 @@ import {
   findMergeBase,
   revParseRef,
   hasTrackedChanges,
+  hasUnpushedCommits,
   commitPresence,
   findMergeBaseOrNone,
   fetchTags,
@@ -250,6 +251,9 @@ describe('hasTrackedChanges', () => {
       expect(args).toEqual([
         '-c',
         'safe.directory=*',
+        '-c',
+        'core.fsmonitor=',
+        '--no-optional-locks',
         'status',
         '--porcelain',
         '--untracked-files=no'
@@ -853,6 +857,17 @@ describe('pygit2 fallback', () => {
       const err = Object.assign(new Error('boom'), { code: 1 })
       mockExecFile((_cmd, _args, _opts, cb) => cb(err, '', ''))
       expect(await hasTrackedChanges('/repo')).toBeNull()
+    })
+  })
+
+  describe('hasUnpushedCommits', () => {
+    it.each([
+      ['a commit the script prints', 'abc123\n', true],
+      ['no output', '', false]
+    ])('reads %s', async (_label, stdout, expected) => {
+      mockExecFile((_cmd, _args, _opts, cb) => cb(null, stdout, ''))
+      expect(await hasUnpushedCommits('/repo')).toBe(expected)
+      expect(expectPygit2Call()).toEqual(['unpushed-commits', '/repo'])
     })
   })
 

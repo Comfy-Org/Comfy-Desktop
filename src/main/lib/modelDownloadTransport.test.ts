@@ -140,6 +140,24 @@ function failNextWrite(error: NodeJS.ErrnoException): void {
   })
 }
 
+function writeOnlyFirstByte(): number[] {
+  const requestedLengths: number[] = []
+  const realWrite = fs.write
+  vi.spyOn(fs, 'write').mockImplementation(((...args: unknown[]) => {
+    const [fd, buffer, offset, length, position, callback] = args as [
+      number,
+      Buffer,
+      number,
+      number,
+      number | null,
+      (error: Error | null, written: number, buffer: Buffer) => void
+    ]
+    requestedLengths.push(length)
+    realWrite(fd, buffer, offset, 1, position, (error) => callback(error, length, buffer))
+  }) as never)
+  return requestedLengths
+}
+
 function expectStagingRemoved(): void {
   expect(fs.existsSync(stagingPathFor(finalPath))).toBe(false)
   expect(fs.existsSync(stagingMetaPathFor(finalPath))).toBe(false)
@@ -2357,6 +2375,7 @@ describe('disk space', () => {
 
   it('pauses an unknown-size download before it consumes the disk reserve', async () => {
     vi.spyOn(fs.promises, 'statfs').mockResolvedValue({ bavail: 1, bsize: 1 } as never)
+    const requestedWrites = writeOnlyFirstByte()
     const { done } = startModelTransfer(baseOpts())
     const response = makeResponse(200, { etag: '"v1"' })
     requests[0]!.emit('response', response)
@@ -2365,10 +2384,11 @@ describe('disk space', () => {
 
     await expect(done).resolves.toMatchObject({
       outcome: 'paused',
-      spacePause: { receivedBytes: chunk.length, totalBytes: 0 }
+      spacePause: { receivedBytes: 1, totalBytes: 0 }
     })
+    expect(requestedWrites).toEqual([chunk.length])
     expect(requests[0]!.abort).toHaveBeenCalled()
-    expect(fs.statSync(stagingPathFor(finalPath)).size).toBe(chunk.length)
+    expect(fs.statSync(stagingPathFor(finalPath)).size).toBe(1)
   })
 
   it('stays paused with the same expiry if Resume still needs space', async () => {

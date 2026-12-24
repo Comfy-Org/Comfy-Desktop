@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 import type * as UninstallCleanup from './uninstallCleanup'
 import type { CleanupEntry, CleanupFs, DeletionGuard, EntryKind } from './uninstallCleanup'
-import type { Restart } from '../apps/quitRequest'
+import type { Restart } from '../host/quitQuestion'
 
 type CleanupModule = typeof UninstallCleanup
 

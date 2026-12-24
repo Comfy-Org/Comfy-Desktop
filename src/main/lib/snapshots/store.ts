@@ -81,14 +81,32 @@ export function formatTimestamp(date: Date): string {
   return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}_${pad(date.getMilliseconds(), 3)}`
 }
 
+export function readSnapshotCore(
+  installPath: string,
+  installation: InstallationRecord,
+  comfyuiDir: string
+): Snapshot['comfyui'] {
+  const manifest = readManifest(installPath)
+  const commit = readGitHead(comfyuiDir)
+  const cv = installation.comfyVersion as ComfyVersion | undefined
+  const commitMatches = cv?.commit === commit
+  return {
+    ref: manifest.comfyui_ref,
+    commit,
+    releaseTag: manifest.version,
+    variant: manifest.id,
+    baseTag: commitMatches ? cv?.baseTag : undefined,
+    commitsAhead: commitMatches ? cv?.commitsAhead : undefined
+  }
+}
+
 export async function captureState(
   installPath: string,
   installation: InstallationRecord,
   reviewed?: { coreDir: string; customNodeRoot: string }
 ): Promise<Omit<Snapshot, 'createdAt' | 'trigger' | 'label' | 'version'>> {
   const comfyuiDir = reviewed?.coreDir ?? path.join(installPath, 'ComfyUI')
-  const manifest = readManifest(installPath)
-  const commit = readGitHead(comfyuiDir)
+  const comfyui = readSnapshotCore(installPath, installation, comfyuiDir)
   const customNodes = await scanCustomNodes(reviewed?.customNodeRoot ?? comfyuiDir, !!reviewed)
 
   let pipPackages: Record<string, string> = {}
@@ -102,17 +120,8 @@ export async function captureState(
     }
   }
 
-  const cv = installation.comfyVersion as ComfyVersion | undefined
-  const commitMatches = cv?.commit === commit
   return {
-    comfyui: {
-      ref: manifest.comfyui_ref,
-      commit,
-      releaseTag: manifest.version,
-      variant: manifest.id,
-      baseTag: commitMatches ? cv?.baseTag : undefined,
-      commitsAhead: commitMatches ? cv?.commitsAhead : undefined
-    },
+    comfyui,
     customNodes,
     pipPackages,
     pythonVersion: (installation.pythonVersion as string | undefined) || undefined,

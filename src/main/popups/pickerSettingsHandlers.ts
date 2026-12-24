@@ -1,7 +1,7 @@
 import { app, ipcMain } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 import { PICKER_SETTINGS_CHANNELS as CH } from '@comfyorg/desktop-host-contract/src/types/ipc'
-import type { Restart } from '../apps/quitRequest'
+import type { Restart } from '../host/quitQuestion'
 
 type InvokeHandler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown
 function dispatchInvoke(

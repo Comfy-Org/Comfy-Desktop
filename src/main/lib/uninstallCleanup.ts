@@ -16,7 +16,7 @@ import { readFileWithRetrySync, writeFileSafe } from './safe-file'
 import { TEMP_DIR_NAME } from './models'
 import { defaults as settingsDefaults } from '../settings'
 import { isSameOrInside, realPathOf, samePath } from './pathComparison'
-import type { Restart } from '../apps/quitRequest'
+import type { Restart } from '../host/quitQuestion'
 
 export const UNINSTALL_CLEANUP_FLAG = '--uninstall-cleanup'
 export const DELETE_INSTANCES_FLAG = '--delete-instances'

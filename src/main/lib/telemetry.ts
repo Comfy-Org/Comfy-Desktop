@@ -5,6 +5,12 @@ import {
 import { randomUUID } from 'node:crypto'
 import { app } from 'electron'
 import { PostHog } from 'posthog-node'
+import {
+  parseProactiveGreetingAttribution,
+  proactiveGreetingExposureKey,
+  proactiveGreetingProperties,
+  PROACTIVE_GREETING_FLAG
+} from './proactiveGreetingTelemetry'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { setDatadogConsent, setDatadogUser } from './datadog'
 
@@ -54,7 +60,11 @@ import {
 } from './pendingIdentityMerge'
 
 export type TelemetryValue = boolean | number | string | null | undefined
-export type TelemetryContext = Record<string, TelemetryValue | TelemetryValue[]>
+export type TelemetryRecord = Record<string, TelemetryValue>
+export type TelemetryContext = Record<
+  string,
+  TelemetryValue | TelemetryValue[] | TelemetryRecord | TelemetryRecord[]
+>
 
 type RelayChannel = 'telemetry-action-from-main' | 'dd-error'
 
@@ -237,6 +247,11 @@ function discardRelayBuffer(): void {
 }
 
 export function _resetForTest(): void {
+  proactiveGreetingExposures.clear()
+  proactiveGreetingAdmissionObservers.clear()
+  observedProactiveGreetingActor = null
+  observedProactiveGreetingConsentRevision = null
+  consentRevision = 0
   client = null
   distinctId = null
   anonymousDistinctId = null
@@ -448,7 +463,7 @@ function _bypassRateLimit(event: string): boolean {
   return event.endsWith('.error') || event.startsWith(TELEMETRY_DIAGNOSTIC_PREFIX)
 }
 
-function postHogProperties(context: TelemetryContext): TelemetryContext {
+function postHogProperties(context: TelemetryContext, verifiedActor?: string): TelemetryContext {
   const appEnv = defaultEventProperties.app_env
   const properties = {
     ...defaultEventProperties,
@@ -457,7 +472,7 @@ function postHogProperties(context: TelemetryContext): TelemetryContext {
     env: defaultEventProperties.env,
     app_env: appEnv
   }
-  if (boundUserId) return properties
+  if (verifiedActor || boundUserId) return properties
   return { ...properties, $process_person_profile: false }
 }
 
@@ -532,17 +547,20 @@ export function _test_resetVolumeGuards(): void {
 
 export function setConsentState(state: ConsentState): void {
   const previous = consentState
+  if (state !== previous) ++consentRevision
   consentState = state
   setDatadogConsent(state === 'granted', installationIdProperty)
   if (state !== 'granted') {
     void client?.flush().catch(() => {})
     if (state === 'denied') discardDeferredTelemetry()
     else targetedRelayBuffers.clear()
+    publishProactiveGreetingAdmission()
     return
   }
   if (previous !== 'granted') {
     tryFlushDeferred()
   }
+  publishProactiveGreetingAdmission()
 }
 
 export function getConsentState(): ConsentState {
@@ -834,8 +852,8 @@ export function bindAnonymousId(
       ...properties
     }
   }
-  if (!canEmit()) return
-  tryFlushDeferred()
+  if (canEmit()) tryFlushDeferred()
+  publishProactiveGreetingAdmission()
 }
 
 function persistablePersonProperties(properties: TelemetryContext): PendingIdentityProperties {
@@ -884,6 +902,15 @@ function applyFirebaseUserBinding(
   userId: string,
   emitLoginEvent: boolean,
   properties: Record<string, TelemetryValue> = {}
+): void {
+  updateFirebaseUserBinding(userId, emitLoginEvent, properties)
+  publishProactiveGreetingAdmission()
+}
+
+function updateFirebaseUserBinding(
+  userId: string,
+  emitLoginEvent: boolean,
+  properties: Record<string, TelemetryValue>
 ): void {
   const normalizedUserId = normalizePostHogUserId(userId)
   endFirebaseWriteQuarantine(
@@ -985,11 +1012,13 @@ export function bindUserId(userId: string, properties: Record<string, TelemetryV
 
 export function applyFirebasePendingConsensus(): void {
   firebaseConsensusPending = true
+  publishProactiveGreetingAdmission()
 }
 
 export function releaseFirebasePendingConsensus(): void {
   endFirebaseWriteQuarantine('replay')
   tryFlushDeferred()
+  publishProactiveGreetingAdmission()
 }
 
 function detachFromBoundUser(): void {
@@ -1015,6 +1044,7 @@ function detachFromBoundUser(): void {
 export function applyFirebaseAnonymousConsensus(): void {
   pendingLoginAttribution = null
   detachFromBoundUser()
+  publishProactiveGreetingAdmission()
 }
 
 export function discardUnmergeableAnonymousEpoch(): boolean {
@@ -1035,23 +1065,36 @@ export function markAnonymousEpochUnmergeable(): boolean {
   return persistUnmergeableAnonymousEpoch()
 }
 
-function scrubProperties(properties: TelemetryContext): TelemetryContext {
-  let mutated: TelemetryContext | null = null
-  for (const key of Object.keys(properties)) {
-    const value = properties[key]
-    if (typeof value === 'string') {
-      const cleaned = scrubAll(value)
-      if (cleaned === value) continue
-      if (!mutated) mutated = { ...properties }
-      mutated[key] = cleaned
-    } else if (Array.isArray(value)) {
-      const cleaned = value.map((entry) => (typeof entry === 'string' ? scrubAll(entry) : entry))
-      if (cleaned.every((entry, index) => entry === value[index])) continue
-      if (!mutated) mutated = { ...properties }
-      mutated[key] = cleaned
-    }
+const MAX_SCRUB_DEPTH = 4
+
+function scrubNestedValue(value: unknown, depth: number): unknown {
+  if (typeof value === 'string') return scrubAll(value)
+  if (depth >= MAX_SCRUB_DEPTH || !value || typeof value !== 'object') return value
+  if (Array.isArray(value)) {
+    let changed = false
+    const cleaned = value.map((entry) => {
+      const next = scrubNestedValue(entry, depth + 1)
+      if (next !== entry) changed = true
+      return next
+    })
+    return changed ? cleaned : value
   }
-  return mutated ?? properties
+  const proto = Object.getPrototypeOf(value)
+  if (proto !== Object.prototype && proto !== null) return value
+  const record = value as Record<string, unknown>
+  let mutated: Record<string, unknown> | null = null
+  for (const key of Object.keys(record)) {
+    const entry = record[key]
+    const next = scrubNestedValue(entry, depth + 1)
+    if (next === entry) continue
+    if (!mutated) mutated = { ...record }
+    mutated[key] = next
+  }
+  return mutated ?? value
+}
+
+function scrubProperties(properties: TelemetryContext): TelemetryContext {
+  return scrubNestedValue(properties, 0) as TelemetryContext
 }
 
 function capturePersonProperties(
@@ -1075,14 +1118,100 @@ function capturePersonProperties(
   return capture(EVENTS.PERSON.SET, properties)
 }
 
+const proactiveGreetingExposures = new Set<string>()
+const proactiveGreetingAdmissionObservers = new Set<() => void>()
+let observedProactiveGreetingActor: string | null = null
+let observedProactiveGreetingConsentRevision: number | null = null
+let consentRevision = 0
+
+export function getProactiveGreetingConsentRevision(): number | null {
+  return canEmit() && consentState === 'granted' ? consentRevision : null
+}
+
+export function getProactiveGreetingActor(): string | null {
+  if (
+    getProactiveGreetingConsentRevision() === null ||
+    boundUserId !== distinctId ||
+    firebaseWritesQuarantined()
+  )
+    return null
+  return boundUserId
+}
+
+export function canEnrollProactiveGreeting(userId: string): boolean {
+  return getProactiveGreetingActor() === userId
+}
+
+export function observeProactiveGreetingAdmissionChanged(observer: () => void): () => void {
+  proactiveGreetingAdmissionObservers.add(observer)
+  return () => proactiveGreetingAdmissionObservers.delete(observer)
+}
+
+function publishProactiveGreetingAdmission(): void {
+  const actor = getProactiveGreetingActor()
+  const revision = getProactiveGreetingConsentRevision()
+  if (
+    actor === observedProactiveGreetingActor &&
+    revision === observedProactiveGreetingConsentRevision
+  )
+    return
+  observedProactiveGreetingActor = actor
+  observedProactiveGreetingConsentRevision = revision
+  for (const observer of proactiveGreetingAdmissionObservers) observer()
+}
+
+export function canCaptureVerifiedProactiveGreeting(userId: string): boolean {
+  return (
+    getProactiveGreetingConsentRevision() !== null &&
+    !firebaseConsensusPending &&
+    (boundUserId === null || boundUserId === userId)
+  )
+}
+
+export function enrollProactiveGreeting(
+  properties: TelemetryContext,
+  verifiedActor?: string
+): boolean {
+  const event = '$experiment_exposure'
+  const attribution = parseProactiveGreetingAttribution(event, properties)
+  if (!attribution) return false
+  const allowed = verifiedActor
+    ? attribution.userId === verifiedActor && canCaptureVerifiedProactiveGreeting(verifiedActor)
+    : canEnrollProactiveGreeting(attribution.userId)
+  if (!allowed) return false
+  if (proactiveGreetingExposures.has(proactiveGreetingExposureKey(attribution))) return true
+  return captureEvent(event, properties, false, verifiedActor)
+}
+
+export function captureVerifiedProactiveGreeting(
+  event: string,
+  properties: TelemetryContext,
+  verifiedActor: string
+): boolean {
+  return captureEvent(event, properties, false, verifiedActor)
+}
+
 export function capture(event: string, properties: TelemetryContext = {}): boolean {
   return captureEvent(event, properties, false)
 }
 
-function captureEvent(event: string, context: TelemetryContext, forward: boolean): boolean {
+function captureEvent(
+  event: string,
+  context: TelemetryContext,
+  forward: boolean,
+  verifiedActor?: string
+): boolean {
   recordIpcInvocation(`telemetry:${event}`, context)
-  if (!canEmit() || !distinctId) return false
+  if (!canEmit() || !(verifiedActor ?? distinctId)) return false
   if (!isAllowedToFire(event)) return false
+  const attribution = parseProactiveGreetingAttribution(event, context)
+  if (
+    attribution === null ||
+    (attribution && attribution.userId !== (verifiedActor ?? boundUserId))
+  )
+    return false
+  if (verifiedActor && (!attribution || !canCaptureVerifiedProactiveGreeting(verifiedActor)))
+    return false
   const volume = decideTelemetryVolume(event, installationIdProperty)
   if (!volume.send) return false
   const attributed = withDefaultTelemetryOrigin(context, 'desktop_main')
@@ -1099,7 +1228,7 @@ function captureEvent(event: string, context: TelemetryContext, forward: boolean
     _recordCapturedEvent(event)
     return true
   }
-  if (!deliverEvent(event, properties, forward, null)) return false
+  if (!deliverEvent(event, properties, forward, null, verifiedActor)) return false
   _recordCapturedEvent(event)
   return true
 }
@@ -1108,16 +1237,39 @@ function deliverEvent(
   event: string,
   properties: TelemetryContext,
   forward: boolean,
-  timestamp: Date | null
+  timestamp: Date | null,
+  verifiedActor?: string
 ): boolean {
   try {
-    const merged = postHogProperties(properties)
+    const attribution = parseProactiveGreetingAttribution(event, properties)
+    if (
+      attribution === null ||
+      (attribution && attribution.userId !== (verifiedActor ?? boundUserId))
+    )
+      return false
+    const exposureKey =
+      attribution && event === '$experiment_exposure'
+        ? proactiveGreetingExposureKey(attribution)
+        : null
+    if (exposureKey && proactiveGreetingExposures.has(exposureKey)) return false
+    const merged = postHogProperties(properties, verifiedActor)
     client!.capture({
-      distinctId: distinctId!,
+      distinctId: (verifiedActor ?? distinctId)!,
       event,
-      properties: scrubProperties(merged),
+      ...(attribution ? { groups: { user_workspace: attribution.groupKey } } : {}),
+      properties: {
+        ...scrubProperties(merged),
+        ...(attribution ? proactiveGreetingProperties(attribution) : {}),
+        ...(exposureKey
+          ? {
+              $feature_flag: PROACTIVE_GREETING_FLAG,
+              $feature_flag_response: attribution!.variant
+            }
+          : {})
+      },
       ...(timestamp ? { timestamp } : {})
     })
+    if (exposureKey) proactiveGreetingExposures.add(exposureKey)
     if (forward) forwardToRenderer(event, properties)
     return true
   } catch {
@@ -1347,25 +1499,70 @@ function deliverException(error: unknown, properties: TelemetryContext, forward:
   }
 }
 
+export interface FeatureFlagsAndPayloads {
+  flags: Record<string, FeatureFlagValue>
+  payloads: Record<string, unknown>
+}
+
+function normalizeFlagValues(raw: unknown): Record<string, FeatureFlagValue> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, FeatureFlagValue> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === 'string' || typeof value === 'boolean') out[key] = value
+  }
+  return out
+}
+
+function normalizeFlagPayloads(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (value !== undefined) out[key] = value
+  }
+  return out
+}
+
+export async function loadFeatureFlagsAndPayloadsImmediate(
+  distinctId: string,
+  personProperties: Record<string, string>,
+  timeoutMs: number
+): Promise<FeatureFlagsAndPayloads> {
+  const empty: FeatureFlagsAndPayloads = { flags: {}, payloads: {} }
+  if (!client) return empty
+  if (consentState !== 'granted') return empty
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const fetchPromise: Promise<FeatureFlagsAndPayloads> =
+      typeof client.getAllFlagsAndPayloads === 'function'
+        ? client.getAllFlagsAndPayloads(distinctId, { personProperties }).then((res) => ({
+            flags: normalizeFlagValues(res?.featureFlags),
+            payloads: normalizeFlagPayloads(res?.featureFlagPayloads)
+          }))
+        : client
+            .getAllFlags(distinctId, { personProperties })
+            .then((flags) => ({ flags: normalizeFlagValues(flags), payloads: {} }))
+    const timeoutPromise = new Promise<FeatureFlagsAndPayloads>((resolve) => {
+      timer = setTimeout(() => resolve(empty), timeoutMs)
+    })
+    return await Promise.race([fetchPromise, timeoutPromise])
+  } catch {
+    return empty
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 export async function loadFeatureFlagsImmediate(
   distinctId: string,
   personProperties: Record<string, string>,
   timeoutMs: number
 ): Promise<Record<string, FeatureFlagValue>> {
-  if (!client) return {}
-  if (consentState !== 'granted') return {}
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    const flagsPromise = client.getAllFlags(distinctId, { personProperties })
-    const timeoutPromise = new Promise<Record<string, FeatureFlagValue>>((resolve) => {
-      timer = setTimeout(() => resolve({}), timeoutMs)
-    })
-    return await Promise.race([flagsPromise, timeoutPromise])
-  } catch {
-    return {}
-  } finally {
-    if (timer !== undefined) clearTimeout(timer)
-  }
+  const { flags } = await loadFeatureFlagsAndPayloadsImmediate(
+    distinctId,
+    personProperties,
+    timeoutMs
+  )
+  return flags
 }
 
 type PostHogFeatureFlagResult = NonNullable<Awaited<ReturnType<PostHog['getFeatureFlagResult']>>>
@@ -1604,6 +1801,7 @@ export async function shutdown(reason: string): Promise<void> {
   } finally {
     client = null
     initialized = false
+    publishProactiveGreetingAdmission()
   }
 }
 
@@ -1621,7 +1819,7 @@ export function installAppHooks(): void {
       event.preventDefault()
       return
     }
-    if (quitDrainState === 'finished' || !client) return
+    if (event.defaultPrevented || quitDrainState === 'finished' || !client) return
 
     quitDrainState = 'draining'
     event.preventDefault()

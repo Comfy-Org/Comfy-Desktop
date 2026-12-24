@@ -16,6 +16,7 @@ import { recordHomeTourAudience } from './lib/homeTourAudience'
 import { prepareRestartFromPicker } from './lib/ipc/pickerRestart'
 import { requestHomeTourReplay } from './lib/ipc/registerHomeTourHandlers'
 import type { ExitCallbackInfo } from './lib/ipc'
+import { initTemplateSearchFlag } from './templateSearch/templateSearchFlag'
 import { closeAllPopouts } from './lib/popoutWindows'
 import { disposeAllTerminals } from './lib/terminal'
 import * as updater from './lib/updater'
@@ -142,16 +143,9 @@ import {
   runningApps,
   tellPanelsTheListChanged
 } from './apps/appPageView'
-import {
-  appsQuitQuestion,
-  nativeQuitPrompt,
-  QUIT_BUTTON,
-  quitQuestion,
-  templateDownloadQuitQuestion
-} from './apps/appsQuitPrompt'
-import type { AppsQuitState, QuitQuestion } from './apps/appsQuitPrompt'
-import { askBeforeQuit } from './apps/askBeforeQuit'
-import { createQuitRequest, type QuitExit } from './apps/quitRequest'
+import { forgetAgreedShares } from './devplatform/unfinishedShares'
+import { mayQuitNow } from './host/quitQuestion'
+import type { QuitWork, Restart } from './host/quitQuestion'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
@@ -297,46 +291,23 @@ function updateTrayMenu(): void {
       }
     },
     { type: 'separator' },
-    { label: i18n.t('tray.quit'), click: () => void quitApp() }
+    { label: i18n.t('tray.quit'), click: () => quitApp() }
   ])
   tray.setContextMenu(contextMenu)
 }
 
-function workQuitStopsState(): AppsQuitState {
+function workQuitStops(): QuitWork {
   const [only] = Array.from(comfyWindows.keys()).flatMap((windowKey) => runningApps(windowKey))
   return {
     running: runningAppCount(),
     onlyTitle: only?.title ?? null,
-    downloading: hasActiveTemplateDownloads()
+    downloading: hasActiveTemplateDownloads(),
+    stops: [...runningAppRuns(), ...activeTemplateDownloads()]
   }
 }
 
-function questionAboutAppRuns(): QuitQuestion | null {
-  return appsQuitQuestion(workQuitStopsState(), i18n.t)
-}
-
-function questionAboutWork(): QuitQuestion | null {
-  return quitQuestion(workQuitStopsState(), i18n.t)
-}
-
-function confirmQuitStopsAppRuns(): boolean {
-  const question = questionAboutAppRuns()
-  return question === null || dialog.showMessageBoxSync(nativeQuitPrompt(question)) === QUIT_BUTTON
-}
-
-function workQuitStops(): unknown[] {
-  return [...runningAppRuns(), ...activeTemplateDownloads()]
-}
-
-const requestQuit = createQuitRequest({
-  question: questionAboutWork,
-  running: workQuitStops,
-  ask: askBeforeQuit,
-  quit: tearDownAndQuit
-})
-
-function quitApp(exit?: QuitExit): Promise<void> {
-  return requestQuit(exit)
+function quitApp(restart?: Restart): void {
+  if (mayQuitNow({ work: workQuitStops, quit: tearDownAndQuit, restart })) tearDownAndQuit()
 }
 
 function tearDownAndQuit(): void {
@@ -1306,6 +1277,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
 
     void initWorkspaceMintSwitchFlag({ distinctId: installationId })
 
+    void initTemplateSearchFlag({ distinctId: installationId })
+
     getCloudSession().resumeRevocations()
 
     mainTelemetry.capture(EVENTS.APP.LANGUAGE_RESOLVED, {
@@ -1419,12 +1392,12 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       openChooserHostWindow,
       returnToDashboard,
       confirmAndCloseAllHostWindows: (parentWindow) =>
-        confirmAndCloseAllHostWindows(parentWindow, () => void quitApp()),
+        confirmAndCloseAllHostWindows(parentWindow, quitApp),
       confirmAndCloseHostWindow,
       removeAppDataAndQuit: (options) =>
         relaunchIntoUninstallCleanup(options, {
           suppressInstallOnQuit: updater.suppressInstallOnQuit,
-          quit: (restart) => void quitApp({ restart })
+          quit: quitApp
         }),
       setActivePanel,
       triggerOpenFeedback,
@@ -1785,9 +1758,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         })
       }
     })
-    registerPickerSettingsIpc({
-      quitForRelaunch: (restart) => void quitApp({ restart })
-    })
+    registerPickerSettingsIpc({ quitForRelaunch: quitApp })
     initializeShellPreview()
     registerDownloadHandlers()
     registerLocalMcpHandlers()
@@ -1910,19 +1881,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
   })
 
   app.on('before-quit', (event) => {
-    const asksAboutRuns = !isQuitInProgress() && runningAppCount() > 0
-    if (asksAboutRuns && !confirmQuitStopsAppRuns()) {
+    if (!isQuitInProgress() && !mayQuitNow({ work: workQuitStops, quit: () => app.quit() })) {
       event.preventDefault()
       return
-    }
-    if (!isQuitInProgress() && !asksAboutRuns && hasActiveTemplateDownloads()) {
-      const choice = dialog.showMessageBoxSync(
-        nativeQuitPrompt(templateDownloadQuitQuestion(i18n.t))
-      )
-      if (choice !== QUIT_BUTTON) {
-        event.preventDefault()
-        return
-      }
     }
     if (!isQuitInProgress()) {
       setQuitReason('user-quit')
@@ -1950,6 +1911,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     flushOperationOutput()
     cleanupTempDownloads()
     stopAgentPrefetches()
+    void ipc.stopTemplateSearch()
   })
 
   app.on(
@@ -1980,6 +1942,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     void stopBuildsRunningForAppsOnly().finally(() => {
       if (BrowserWindow.getAllWindows().length > 0) return
       if (quitsOnceEveryWindowClosed()) app.quit()
+      else forgetAgreedShares()
     })
   })
 }

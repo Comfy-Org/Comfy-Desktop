@@ -7,6 +7,7 @@ import type { Plugin } from 'vite'
 import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import { desktopFont } from './scripts/desktop-font.mjs'
+import { templateSearchSidecar } from './scripts/build-sidecar.mjs'
 import tailwindcss from '@tailwindcss/vite'
 import { authorizationPages } from './scripts/authorizationPages.mjs'
 import {
@@ -33,6 +34,41 @@ const sharedEntries = new Map(
   ])
 )
 const HOST_CONTRACT = '@comfyorg/desktop-host-contract'
+
+function devCspOrigin(value: string | undefined): string | null {
+  const trimmed = value?.trim()
+  if (!trimmed) return null
+  try {
+    const url = new URL(trimmed)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    if (url.username !== '' || url.password !== '') return null
+    return url.origin
+  } catch {
+    return null
+  }
+}
+
+function devCatalogMediaCspPlugin(): Plugin {
+  return {
+    name: 'dev-catalog-media-csp',
+    apply: 'serve',
+    transformIndexHtml(html) {
+      const origins = [
+        ...new Set(
+          [
+            devCspOrigin(process.env['COMFY_CATALOG_MEDIA_ORIGIN']),
+            devCspOrigin(process.env['COMFY_APPS_URL'])
+          ].filter((origin): origin is string => origin !== null)
+        )
+      ]
+      if (origins.length === 0) return html
+      const suffix = origins.join(' ')
+      return html
+        .replace(/(img-src [^;]*)/, `$1 ${suffix}`)
+        .replace(/(media-src [^;]*)/, `$1 ${suffix}`)
+    }
+  }
+}
 
 function sharedRendererHtml(): Plugin {
   const readEntry = (file: string) =>
@@ -77,7 +113,7 @@ process.env.VITE_DATADOG_RUM_SERVICE = resolveDatadogService(process.env)
 
 const config = defineConfig({
   main: {
-    plugins: [tailwindcss(), authorizationPages()],
+    plugins: [tailwindcss(), authorizationPages(), templateSearchSidecar()],
     build: {
       externalizeDeps: { exclude: [HOST_CONTRACT] },
       sourcemap: 'hidden',
@@ -133,7 +169,7 @@ const config = defineConfig({
         '@locales': localesRoot
       }
     },
-    plugins: [sharedRendererHtml(), vue(), tailwindcss(), desktopFont()]
+    plugins: [sharedRendererHtml(), vue(), tailwindcss(), desktopFont(), devCatalogMediaCspPlugin()]
   }
 })
 

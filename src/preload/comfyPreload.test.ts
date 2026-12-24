@@ -78,6 +78,60 @@ describe('comfyPreload model access bridge', () => {
     mocks.send.mockReset()
   })
 
+  it('queries current host enrollment eligibility and forwards identity proof when requested', async () => {
+    const admission = hostedBridge().Telemetry.getProactiveGreetingAdmission!
+    mocks.invoke.mockResolvedValueOnce('verify-firebase').mockResolvedValueOnce('allowed')
+    expect(await admission('user-a')).toBe('verify-firebase')
+    expect(await admission('user-a', 'id-token')).toBe('allowed')
+    expect(mocks.invoke).toHaveBeenNthCalledWith(
+      1,
+      'telemetry:get-proactive-greeting-admission',
+      'user-a',
+      undefined
+    )
+    expect(mocks.invoke).toHaveBeenNthCalledWith(
+      2,
+      'telemetry:get-proactive-greeting-admission',
+      'user-a',
+      'id-token'
+    )
+    expect(mocks.send).not.toHaveBeenCalled()
+  })
+
+  it('advertises acknowledged enrollment and preserves the ordinary capture channel', async () => {
+    const bridge = hostedBridge()
+    expect(bridge.Telemetry.proactiveGreetingExperimentVersion).toBe(2)
+    const properties = {
+      proactive_greeting_user_id: 'user-a',
+      proactive_greeting_workspace_id: 'workspace-a',
+      proactive_greeting_group_key: '["user-a","workspace-a"]',
+      proactive_greeting_variant: 'control',
+      canvas_state: 'empty'
+    }
+    mocks.invoke.mockResolvedValue(true)
+    expect(await bridge.Telemetry.enrollProactiveGreeting!(properties)).toBe(true)
+    expect(mocks.invoke).toHaveBeenCalledWith('telemetry:enroll-proactive-greeting', properties)
+    expect(mocks.send).not.toHaveBeenCalled()
+    bridge.Telemetry.capture('app:agent_message_sent', properties)
+    expect(mocks.send).toHaveBeenCalledWith('telemetry:capture', {
+      event: 'app:agent_message_sent',
+      properties
+    })
+  })
+
+  it('relays admission invalidations without exposing IPC data and unsubscribes', () => {
+    const callback = vi.fn()
+    const unsubscribe = hostedBridge().Telemetry.onProactiveGreetingAdmissionChanged!(callback)
+    const channel = 'telemetry:proactive-greeting-admission-changed'
+    const handler = mocks.on.mock.calls.find(([name]) => name === channel)?.[1] as (
+      event: unknown
+    ) => void
+    handler({ sender: 'internal' })
+    expect(callback).toHaveBeenCalledExactlyOnceWith()
+    unsubscribe()
+    expect(mocks.removeListener).toHaveBeenCalledWith(channel, handler)
+  })
+
   it('tells Desktop whether the page is waiting on the user', () => {
     const bridge = hostedBridge()
 
@@ -433,12 +487,20 @@ describe('comfyPreload auth bridge', () => {
 
     expect(mocks.invoke.mock.calls).toEqual([
       ['desktop2-auth:get-state'],
-      ['desktop2-auth:get-workspace-token', 'ws-1'],
+      ['desktop2-auth:get-workspace-token', 'ws-1', undefined],
       ['desktop2-auth:get-partner-node-token', 'ws-1'],
       ['desktop2-auth:request-sign-in'],
       ['desktop2-auth:sign-out'],
       ['desktop2-auth:switch-workspace', 'ws-2']
     ])
+  })
+
+  it('passes the refused workspace token so Desktop mints a new one', async () => {
+    await hostedBridge().Auth.getWorkspaceToken('ws-1', { rejectedToken: 'refused' })
+
+    expect(mocks.invoke).toHaveBeenCalledWith('desktop2-auth:get-workspace-token', 'ws-1', {
+      rejectedToken: 'refused'
+    })
   })
 
   it('asks Desktop for a billing handoff with the workspace, receiver, intent and amount in order', async () => {

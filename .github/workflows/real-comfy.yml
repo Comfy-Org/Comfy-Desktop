@@ -3,9 +3,9 @@ name: Real ComfyUI
 on:
   workflow_call:
     inputs:
-      editor_only:
-        type: boolean
-        default: false
+      journeys:
+        type: string
+        default: '["editor", "lifecycle"]'
   workflow_dispatch:
   pull_request:
     types: [labeled]
@@ -20,13 +20,13 @@ concurrency:
 jobs:
   real-comfy:
     name: Real ComfyUI (windows, ${{ matrix.journey }})
-    if: inputs.editor_only || github.event_name != 'pull_request' || github.event.label.name == 'run-real-comfy'
+    if: inputs.journeys || github.event_name != 'pull_request' || github.event.label.name == 'run-real-comfy'
     runs-on: windows-latest
     timeout-minutes: ${{ matrix.journey == 'editor' && 40 || 120 }}
     strategy:
       fail-fast: false
       matrix:
-        journey: ${{ fromJSON(inputs.editor_only && '["editor"]' || '["editor", "lifecycle"]') }}
+        journey: ${{ fromJSON(inputs.journeys || '["editor", "lifecycle"]') }}
 
     steps:
       - name: Checkout

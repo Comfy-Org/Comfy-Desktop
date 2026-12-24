@@ -20,7 +20,8 @@ import {
   checkAmdDriver,
   selectPrimaryGpu,
   vendorMatches,
-  getWindowsGpuDriverVersions,
+  querySystemGpus,
+  normalizeLinuxDiscreteVramMb,
   sourceMap,
   getAppVersion,
   openPath,
@@ -563,6 +564,10 @@ export function registerAppHandlers(): void {
     return hardwareProbe
   }
   setHardwareProbe(probeHardwareCached)
+  const prewarmHardwareTimer = setTimeout(() => {
+    void probeHardwareCached().catch(() => {})
+  }, 0)
+  prewarmHardwareTimer.unref?.()
 
   async function getSystemInfo(): Promise<SystemInfo> {
     const hardware = await probeHardwareCached()
@@ -625,7 +630,7 @@ export function registerAppHandlers(): void {
     const [osResult, cpuResult, gpuResult] = await Promise.allSettled([
       si.osInfo(),
       si.cpu(),
-      si.graphics()
+      querySystemGpus()
     ])
     if (osResult.status === 'fulfilled') {
       osDistro = osResult.value.distro || null
@@ -638,25 +643,16 @@ export function registerAppHandlers(): void {
       cpuSpeedGhz = cpuResult.value.speed ?? null
     }
     if (gpuResult.status === 'fulfilled') {
-      allGpus = gpuResult.value.controllers.map((ctrl) => ({
-        vendor: ctrl.vendor || '',
-        model: ctrl.model || '',
-        vram_mb: ctrl.vram ?? null,
-        driver_version: ctrl.driverVersion?.trim() || null
-      }))
-      const wmiDrivers = await getWindowsGpuDriverVersions()
-      if (wmiDrivers.size > 0) {
-        allGpus = allGpus.map((g) =>
-          g.driver_version
-            ? g
-            : { ...g, driver_version: wmiDrivers.get(g.model.toLowerCase()) ?? null }
-        )
-      }
+      allGpus = gpuResult.value
     }
 
     const primaryGpu = selectPrimaryGpu(allGpus, gpu?.id ?? null)
     const primaryGpuModel = (primaryGpu?.model || null) ?? gpu?.model ?? null
-    const primaryGpuVramMb = primaryGpu?.vram_mb ?? null
+    const rawPrimaryVramMb = primaryGpu?.vram_mb ?? null
+    const primaryGpuVramMb =
+      process.platform === 'linux'
+        ? normalizeLinuxDiscreteVramMb(rawPrimaryVramMb, gpu?.id === 'nvidia')
+        : rawPrimaryVramMb
     const primaryGpuVramGb = primaryGpuVramMb != null ? Math.round(primaryGpuVramMb / 1024) : null
     const gpuTier = deriveGpuTier({ vendor: gpu?.id, vramGb: primaryGpuVramGb })
     const primaryGpuMatchesAmd = vendorMatches('amd', primaryGpu?.vendor, primaryGpu?.model)

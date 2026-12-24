@@ -2,9 +2,11 @@ import { constants } from 'node:fs'
 import type { Stats } from 'node:fs'
 import { lstat, open, realpath } from 'node:fs/promises'
 import type { InstallationRecord } from '../installations'
+import type { ByteRange } from './deployModels'
 import { listInstallModels } from '../lib/installModelList'
 import type { InstallModelEntry, LaunchPaths } from '../lib/installModelList'
 
+const RECHECK_MS = 2000
 const MODEL_CHANGED = 'The model changed or is unavailable. Review the build again.'
 
 function sameIdentity(expected: Stats, actual: Stats): boolean {
@@ -62,8 +64,13 @@ export async function scanShareModels(
     await checkedFile(id, signal)
   }
 
-  async function* read(id: string, signal: AbortSignal): AsyncGenerator<Uint8Array> {
+  async function* read(
+    id: string,
+    signal: AbortSignal,
+    range?: ByteRange
+  ): AsyncGenerator<Uint8Array> {
     const { target, stats } = await checkedFile(id, signal)
+    let checkedAt = Date.now()
     try {
       const handle = await open(
         target,
@@ -74,10 +81,15 @@ export async function scanShareModels(
         const stream = handle.createReadStream({
           autoClose: false,
           highWaterMark: 1024 * 1024,
-          signal
+          signal,
+          ...(range && { start: range.start, end: range.end - 1 })
         })
         for await (const chunk of stream) {
           signal.throwIfAborted()
+          if (Date.now() - checkedAt >= RECHECK_MS) {
+            await checkFile(id, signal)
+            checkedAt = Date.now()
+          }
           yield chunk
         }
         if (!sameIdentity(stats, await handle.stat())) throw new Error()
