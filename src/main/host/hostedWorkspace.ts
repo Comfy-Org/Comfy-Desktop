@@ -30,6 +30,12 @@ import type {
   HostedWorkspaceBuild
 } from '@comfyorg/desktop-host-contract/src/types/comfyDesktopHost'
 import {
+  getTemplateSearchConfig,
+  hasTemplateSearchDecisionPending,
+  peekTemplateSearchConfig,
+  peekTemplateSearchEnrolled
+} from '../templateSearch/templateSearchFlag'
+import {
   allowsHostedSessionToken,
   hostedWorkspaceUrl,
   isHostedWorkspaceOrigin
@@ -66,23 +72,72 @@ let cacheResetFailed = false
 const pending = new WeakMap<ComfyWindowEntry, HomeState>()
 const workspaces = new Map<ComfyWindowEntry, HostedWorkspace>()
 
+function usesNativeHomeForTemplateSearchExperiment(): boolean {
+  return peekTemplateSearchEnrolled() || peekTemplateSearchConfig().mode !== 'off'
+}
+
 export function attachHostedWorkspace(entry: ComfyWindowEntry): void {
   if (cacheResetFailed || workspaces.has(entry) || pending.has(entry)) return
+  if (usesNativeHomeForTemplateSearchExperiment()) {
+    void getTemplateSearchConfig().catch(() => {})
+    return
+  }
   const state = { homeSelected: true, nativeDialogOpen: false }
   const flag = getFlag(HOSTED_WORKSPACE_FLAG)
-  if (!app.isPackaged || flag !== undefined) {
+  const templateSearchPending = hasTemplateSearchDecisionPending()
+  if (!templateSearchPending && (!app.isPackaged || flag !== undefined)) {
     const url = hostedWorkspaceUrl(process.env, app.isPackaged, flag)
     if (url) loadHostedWorkspace(entry, url, state)
     return
   }
 
   pending.set(entry, state)
-  void getFlagAsync(HOSTED_WORKSPACE_FLAG)
-    .then((value) => {
+  if (!templateSearchPending) {
+    void getFlagAsync(HOSTED_WORKSPACE_FLAG)
+      .then((value) => {
+        if (pending.get(entry) !== state) return
+        pending.delete(entry)
+        if (
+          usesNativeHomeForTemplateSearchExperiment() ||
+          entry.window.isDestroyed() ||
+          entry.installationId !== null ||
+          cacheResetFailed
+        ) {
+          if (usesNativeHomeForTemplateSearchExperiment()) {
+            void getTemplateSearchConfig().catch(() => {})
+          }
+          return
+        }
+        const url = hostedWorkspaceUrl(process.env, true, value)
+        if (url) loadHostedWorkspace(entry, url, state)
+      })
+      .catch((error) => {
+        if (pending.get(entry) === state) pending.delete(entry)
+        console.warn('[hosted-workspace] Could not start hosted Home', error)
+      })
+    return
+  }
+
+  const hostedFlagPromise =
+    !app.isPackaged || flag !== undefined
+      ? Promise.resolve(flag)
+      : getFlagAsync(HOSTED_WORKSPACE_FLAG)
+  const templateSearchPromise = getTemplateSearchConfig().catch(() => null)
+  void Promise.all([hostedFlagPromise, templateSearchPromise])
+    .then(([value, config]) => {
       if (pending.get(entry) !== state) return
       pending.delete(entry)
-      if (entry.window.isDestroyed() || entry.installationId !== null || cacheResetFailed) return
-      const url = hostedWorkspaceUrl(process.env, true, value)
+      if (
+        config?.enrolled === true ||
+        (config !== null && config.mode !== 'off') ||
+        usesNativeHomeForTemplateSearchExperiment() ||
+        entry.window.isDestroyed() ||
+        entry.installationId !== null ||
+        cacheResetFailed
+      ) {
+        return
+      }
+      const url = hostedWorkspaceUrl(process.env, app.isPackaged, value)
       if (url) loadHostedWorkspace(entry, url, state)
     })
     .catch((error) => {

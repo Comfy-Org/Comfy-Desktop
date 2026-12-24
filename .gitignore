@@ -45,3 +45,10 @@ docs/telemetry.md
 __pycache__/
 *.pyc
 coverage/
+
+# Template search sidecar (generated at build time by scripts/build-sidecar.mjs)
+lib/fta-sidecar.pyz
+template-search/.venv/
+template-search/.pytest_cache/
+template-search/dist/
+template-search/*.egg-info/

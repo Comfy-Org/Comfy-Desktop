@@ -7,6 +7,7 @@ import type { ChildProcess } from 'child_process'
 import * as settings from '../settings'
 import * as telemetry from './telemetry'
 import {
+  PYTORCH_RE,
   VALID_PIP_NAME,
   getPipIndexArgs,
   installFilteredRequirementsDetailed,
@@ -443,6 +444,72 @@ async function purgeCachedPackage(
   return cleaned && !signal?.aborted
 }
 
+const ENV_REPAIR_TIMEOUT_MS = 60_000
+
+const MAX_ENV_REPAIRS = 8
+
+const BROKEN_INSTALLED =
+  /Failed to read metadata (?:from installed package `|for: )([A-Za-z0-9][A-Za-z0-9._-]*)==([A-Za-z0-9][A-Za-z0-9.+!_-]*)/
+
+const INSTALLED_RECORD = /site-packages[\\/][^\s`'"]+\.dist-info[\\/]/
+
+export function brokenInstalledPackage(output: string): { name: string; version: string } | null {
+  const error = uvErrorSection(output)
+  if (error === null || !INSTALLED_RECORD.test(error)) return null
+  const match = error.match(BROKEN_INSTALLED)
+  if (!match) return null
+  const name = normalizePackageName(match[1]!)
+  if (!VALID_PIP_NAME.test(name) || PYTORCH_RE.test(name)) return null
+  return { name, version: match[2]! }
+}
+
+async function reinstallBrokenPackage(
+  plan: AgentRequirementsInstall,
+  pkg: { name: string; version: string },
+  onlineBudgetMs: number,
+  sendOutput: (text: string) => void,
+  signal?: AbortSignal
+): Promise<{ ok: boolean; online: boolean; onlineMs: number }> {
+  sendOutput(
+    `\n${pkg.name} ${pkg.version} in ComfyUI's Python environment is missing its install record; reinstalling that version\n`
+  )
+  const tag = attemptTag()
+  const reqPath = path.join(plan.installPath, `.launch-agent-repair-${tag}-src.txt`)
+  const reinstall = (extraArgs: string[], timeoutMs: number): Promise<BoundedResult> =>
+    runBoundedInstall(
+      { ...plan, label: `${pkg.name} repair` },
+      reqPath,
+      `.launch-agent-repair-${tag}.txt`,
+      timeoutMs,
+      () => {},
+      signal,
+      { extraArgs: [...extraArgs, '--no-deps', '--reinstall-package', pkg.name] }
+    )
+  let ok = false
+  let online = false
+  let onlineMs = 0
+  try {
+    await fs.promises.writeFile(reqPath, `${pkg.name}==${pkg.version}\n`, 'utf-8')
+    ok = (await reinstall([OFFLINE], ENV_REPAIR_TIMEOUT_MS)).ok
+    if (!ok && onlineBudgetMs > 0 && !signal?.aborted) {
+      online = true
+      const onlineStartedAt = Date.now()
+      ok = (await reinstall([], Math.min(onlineBudgetMs, ENV_REPAIR_TIMEOUT_MS))).ok
+      onlineMs = Date.now() - onlineStartedAt
+    }
+  } catch (err) {
+    console.warn(`agent requirements: could not reinstall ${pkg.name}:`, err)
+  } finally {
+    void fs.promises.unlink(reqPath).catch(() => {})
+  }
+  telemetry.emit(EVENTS.AGENT_REQUIREMENTS.ENV_REPAIRED, {
+    package: pkg.name,
+    repaired: ok,
+    online
+  })
+  return { ok, online, onlineMs }
+}
+
 export type Deferral = 'agent' | 'update'
 
 export async function installAgentRequirements(
@@ -464,6 +531,22 @@ export async function installAgentRequirements(
     if (pkg === null) return false
     purged = true
     return purgeCachedPackage(plan, pkg, sendOutput, signal)
+  }
+  const repairTried = new Set<string>()
+  const repairOnce = async (output: string, network: boolean): Promise<boolean> => {
+    if (signal?.aborted || repairTried.size >= MAX_ENV_REPAIRS) return false
+    const pkg = brokenInstalledPackage(output)
+    if (pkg === null || repairTried.has(pkg.name)) return false
+    repairTried.add(pkg.name)
+    const repaired = await reinstallBrokenPackage(
+      plan,
+      pkg,
+      network ? onlineLeft : 0,
+      sendOutput,
+      signal
+    )
+    onlineLeft -= repaired.onlineMs
+    return repaired.ok && !signal?.aborted
   }
   const run: CachedRun = async (reqPath, tempName, constraints, network = true) => {
     const withGo = reqPath === plan.reqPath ? await writeCoreWithAgentGo(plan, tempName) : null
@@ -492,7 +575,10 @@ export async function installAgentRequirements(
       return checked.ok ? fromCache(() => {}) : checked
     }
     const first = await fromCacheQuietly()
-    const cached = !first.ok && (await purgeOnce(first.output)) ? await fromCacheQuietly() : first
+    let cached = !first.ok && (await purgeOnce(first.output)) ? await fromCacheQuietly() : first
+    while (!cached.ok && (await repairOnce(cached.output, network))) {
+      cached = await fromCacheQuietly()
+    }
     if (cached.ok || signal?.aborted || !network || onlineLeft <= 0) {
       return { ...cached, online: false }
     }

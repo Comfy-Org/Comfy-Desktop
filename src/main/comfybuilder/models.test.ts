@@ -179,7 +179,25 @@ describe('stageModels', () => {
 
   it.each([
     ['type', { type: '../evil' }],
-    ['type sep', { type: 'a/b' }],
+    ['nested type', { type: 'loras/../../evil' }],
+    ['type Windows reads as the parent folder', { type: '.. /.venv' }],
+    ['missing type', { type: undefined }],
+    ['missing filename', { filename: undefined }],
+    ['type that is not text', { type: 0 as unknown as string }],
+    ['type longer than the builder allows', { type: 'a/'.repeat(127) + 'ab' }],
+    ['type ending in a dot', { type: 'loras/flux.' }],
+    ['type ending in a space', { type: 'loras/flux ' }],
+    ['type with a colon', { type: 'loras/a:b' }],
+    ['filename that is not text', { filename: 42 as unknown as string }],
+    ['filename with a colon', { filename: 'model:evil.pt' }],
+    ['filename ending in a space', { filename: 'm.safetensors ' }],
+    ['filename of only dots and spaces', { filename: '.. ' }],
+    ['type of only dots', { type: 'loras/...' }],
+    ['absolute type', { type: '/loras' }],
+    ['type with an empty folder', { type: 'loras//flux' }],
+    ['type with a trailing slash', { type: 'loras/' }],
+    ['type with a backslash', { type: 'loras\\flux' }],
+    ['type with a drive letter', { type: 'loras/C:evil' }],
     ['filename', { filename: '../../etc/passwd' }],
     ['filename sep', { filename: 'a/b.pt' }]
   ])('rejects an unsafe %s before any download', async (_name, bad) => {
@@ -202,6 +220,56 @@ describe('stageModels', () => {
       })
     ).rejects.toMatchObject({ kind: 'invalid-model' })
     expect(jobs.start).not.toHaveBeenCalled()
+  })
+
+  it('downloads models in subfolders into those subfolders, and the models after them', async () => {
+    const install = freshInstall()
+    const missingFolders: string[] = []
+    const jobs = fakeJobs((_opts, dest) => {
+      if (!fs.existsSync(path.dirname(dest))) missingFolders.push(dest)
+      return { status: 'completed', savePath: dest }
+    })
+    const types = ['loras/flux', 'loras/my best loras/SDXL 1.0', 'checkpoints']
+    await stageModels({ models: types.map((type) => model({ type })), installPath: install, jobs })
+    expect(jobs.start.mock.calls.map(([opts]) => opts.directory)).toEqual(types)
+    expect(missingFolders).toEqual([])
+  })
+
+  it.each([
+    ['a model folder', ['ComfyUI', 'models', 'loras']],
+    ['the ComfyUI folder', ['ComfyUI']]
+  ])('creates nothing outside the install when %s symlinks out of it', async (_name, link) => {
+    const install = freshInstall()
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'cb-escape-'))
+    tmpRoots.push(outside)
+    const linkPath = path.join(install, ...link)
+    fs.mkdirSync(path.dirname(linkPath), { recursive: true })
+    fs.symlinkSync(outside, linkPath, process.platform === 'win32' ? 'junction' : 'dir')
+    const jobs = fakeJobs()
+    await expect(
+      stageModels({ models: [model({ type: 'loras/flux' })], installPath: install, jobs })
+    ).rejects.toMatchObject({ kind: 'invalid-model' })
+    expect(jobs.start).not.toHaveBeenCalled()
+    expect(fs.readdirSync(outside)).toEqual([])
+  })
+
+  it('refuses a model folder that symlinks to another folder in the install', async () => {
+    const install = freshInstall()
+    const modelsRoot = installModelsRoot(install)
+    const customNodes = path.join(install, 'ComfyUI', 'custom_nodes')
+    fs.mkdirSync(modelsRoot, { recursive: true })
+    fs.mkdirSync(customNodes)
+    fs.symlinkSync(
+      customNodes,
+      path.join(modelsRoot, 'loras'),
+      process.platform === 'win32' ? 'junction' : 'dir'
+    )
+    const jobs = fakeJobs()
+    await expect(
+      stageModels({ models: [model({ type: 'loras/flux' })], installPath: install, jobs })
+    ).rejects.toMatchObject({ kind: 'invalid-model' })
+    expect(jobs.start).not.toHaveBeenCalled()
+    expect(fs.readdirSync(customNodes)).toEqual([])
   })
 
   it('refuses to write through a model dir that symlinks outside the install', async () => {

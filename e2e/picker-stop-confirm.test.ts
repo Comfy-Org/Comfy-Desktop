@@ -52,7 +52,27 @@ test.afterAll(async () => {
   if (installPath) await rm(installPath, { recursive: true, force: true })
 })
 
+async function expectNoUnfinishedProgressOperation(): Promise<void> {
+  await expect
+    .poll(
+      async () =>
+        ctx.panel.evaluate<boolean>(
+          `(() => {
+            const op = window.__e2eRenderer.getLaunchDiagnostics(${JSON.stringify(INSTALL_ID)}).progressOperation
+            return op === null || op.finished
+          })()`
+        ),
+      {
+        timeout: 15_000,
+        intervals: [100, 250, 500],
+        message: 'the previous progress operation for the install never settled'
+      }
+    )
+    .toBe(true)
+}
+
 test.beforeEach(async () => {
+  await expectNoUnfinishedProgressOperation()
   await closeTitlePopupIfOpen(ctx.app)
   await resetIpcInvocations(ctx.app, 'stop-comfyui')
   await resetIpcInvocations(ctx.app, 'run-action')

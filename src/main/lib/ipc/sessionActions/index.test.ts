@@ -28,7 +28,13 @@ vi.mock('./delegate', () => ({
 }))
 vi.mock('./withAbortable', () => ({ withAbortableSessionAction: vi.fn() }))
 
-import { dispatchSessionAction, _getActiveOperations } from './index'
+import {
+  dispatchSessionAction,
+  setSessionActionObserver,
+  _cancelPendingSessionAction,
+  _getActiveOperations,
+  _hasOccupyingOperation
+} from './index'
 import type { ActionContext } from './types'
 
 function ctx(installationId = 'inst-1'): ActionContext {
@@ -255,5 +261,39 @@ describe('dispatchSessionAction operation tracking', () => {
     resolveB({ ok: true })
     await b
     expect(_getActiveOperations()).toEqual([])
+  })
+
+  it('marks occupying actions as reserved during observer.before and cancels before handler dispatch if cancelled mid-before', async () => {
+    let releaseBefore!: () => void
+    const beforeGate = new Promise<void>((resolve) => {
+      releaseBefore = resolve
+    })
+    const after = vi.fn()
+    setSessionActionObserver({
+      before: () => beforeGate,
+      after
+    })
+
+    try {
+      const pending = dispatchSessionAction(ctx('inst-before'), 'update-comfyui')
+      expect(_hasOccupyingOperation('inst-before')).toBe(true)
+      expect(delegate).not.toHaveBeenCalled()
+
+      expect(_cancelPendingSessionAction('inst-before')).toBe(true)
+      releaseBefore()
+      const result = await pending
+
+      expect(result).toEqual({
+        ok: false,
+        cancelled: true,
+        message: 'Operation cancelled.'
+      })
+      expect(delegate).not.toHaveBeenCalled()
+      expect(_hasOccupyingOperation('inst-before')).toBe(false)
+      expect(_getActiveOperations()).toEqual([])
+      expect(after).toHaveBeenCalledWith('inst-before', 'update-comfyui')
+    } finally {
+      setSessionActionObserver(null)
+    }
   })
 })

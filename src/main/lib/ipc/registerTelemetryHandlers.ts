@@ -94,6 +94,8 @@ function isTelemetryValue(v: unknown): v is mainTelemetry.TelemetryValue {
 
 const MAX_TELEMETRY_KEYS = 128
 const MAX_TELEMETRY_ARRAY_ITEMS = 128
+const MAX_TELEMETRY_RECORD_ARRAY_ITEMS = 24
+const MAX_TELEMETRY_RECORD_KEYS = 32
 const MAX_TELEMETRY_STRING_LENGTH = 2048
 const MAX_TELEMETRY_JSON_STRING_LENGTH = 768 * 1024
 const LARGE_JSON_TELEMETRY_KEYS: ReadonlySet<string> = new Set([
@@ -103,6 +105,17 @@ const LARGE_JSON_TELEMETRY_KEYS: ReadonlySet<string> = new Set([
   'latest_snapshot_json',
   'snapshot_diffs_json'
 ])
+const SHALLOW_RECORD_ARRAY_KEYS: ReadonlySet<string> = new Set(['shown_items'])
+const FORBIDDEN_RECORD_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype'
+])
+
+function isSafeScalarTelemetryValue(v: unknown): v is mainTelemetry.TelemetryValue {
+  if (v === null || typeof v === 'boolean' || typeof v === 'string') return true
+  return typeof v === 'number' && Number.isFinite(v)
+}
 
 function clampTelemetryValue(
   v: mainTelemetry.TelemetryValue,
@@ -118,6 +131,35 @@ function asTelemetryValueArray(v: unknown): mainTelemetry.TelemetryValue[] | nul
     const raw = v[i]
     if (!isTelemetryValue(raw)) return null
     out.push(clampTelemetryValue(raw))
+  }
+  return out
+}
+
+function asShallowTelemetryRecord(v: unknown): mainTelemetry.TelemetryRecord | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const proto = Object.getPrototypeOf(v)
+  if (proto !== Object.prototype && proto !== null) return null
+  const source = v as Record<string, unknown>
+  const out: mainTelemetry.TelemetryRecord = {}
+  let count = 0
+  for (const key of Object.keys(source)) {
+    if (FORBIDDEN_RECORD_KEYS.has(key)) return null
+    if (count++ >= MAX_TELEMETRY_RECORD_KEYS) break
+    const raw = source[key]
+    if (raw === undefined) continue
+    if (!isSafeScalarTelemetryValue(raw)) return null
+    out[key] = clampTelemetryValue(raw)
+  }
+  return out
+}
+
+function asShallowTelemetryRecordArray(v: unknown): mainTelemetry.TelemetryRecord[] | null {
+  if (!Array.isArray(v)) return null
+  const out: mainTelemetry.TelemetryRecord[] = []
+  for (let i = 0; i < v.length && i < MAX_TELEMETRY_RECORD_ARRAY_ITEMS; i++) {
+    const record = asShallowTelemetryRecord(v[i])
+    if (!record) return null
+    out.push(record)
   }
   return out
 }
@@ -143,6 +185,7 @@ function asTelemetryObject(
   let count = 0
   for (const key in source) {
     if (!Object.prototype.hasOwnProperty.call(source, key)) continue
+    if (FORBIDDEN_RECORD_KEYS.has(key)) continue
     if (count++ >= MAX_TELEMETRY_KEYS) break
     const raw = source[key]
     if (isTelemetryValue(raw)) {
@@ -152,7 +195,9 @@ function asTelemetryObject(
           : MAX_TELEMETRY_STRING_LENGTH
       out[key] = clampTelemetryValue(raw, limit)
     } else if (allowArrays) {
-      const array = asTelemetryValueArray(raw)
+      const array = SHALLOW_RECORD_ARRAY_KEYS.has(key)
+        ? (asShallowTelemetryRecordArray(raw) ?? asTelemetryValueArray(raw))
+        : asTelemetryValueArray(raw)
       if (array) out[key] = array
     }
   }
