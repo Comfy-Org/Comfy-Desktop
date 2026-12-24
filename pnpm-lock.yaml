@@ -75,8 +75,8 @@ importers:
         specifier: 1.3.0-alpha.1
         version: 1.3.0-alpha.1(@vueuse/core@14.4.0(vue@3.5.45(typescript@6.0.3)))(@vueuse/integrations@14.4.0(axios@1.13.6)(fuse.js@7.5.0)(vue@3.5.45(typescript@6.0.3)))(reka-ui@2.11.0(vue@3.5.45(typescript@6.0.3)))(tailwindcss@4.3.5)(typescript@6.0.3)(vue-component-type-helpers@3.3.14)(vue@3.5.45(typescript@6.0.3))
       '@comfyorg/shell-ui':
-        specifier: 0.6.0
-        version: 0.6.0(@comfyorg/desktop-host-contract@packages+host-contract)(@vue/devtools-api@8.2.1)(@vueuse/integrations@14.4.0(axios@1.13.6)(fuse.js@7.5.0)(vue@3.5.45(typescript@6.0.3)))(tailwindcss@4.3.5)(typescript@6.0.3)(vue-component-type-helpers@3.3.14)
+        specifier: 0.7.0
+        version: 0.7.0(@comfyorg/desktop-host-contract@packages+host-contract)(@vue/devtools-api@8.2.1)(@vueuse/integrations@14.4.0(axios@1.13.6)(fuse.js@7.5.0)(vue@3.5.45(typescript@6.0.3)))(tailwindcss@4.3.5)(typescript@6.0.3)(vue-component-type-helpers@3.3.14)
       '@datadog/datadog-ci':
         specifier: ^5.27.0
         version: 5.27.0
@@ -334,8 +334,8 @@ packages:
       vue-component-type-helpers:
         optional: true
 
-  '@comfyorg/shell-ui@0.6.0':
-    resolution: {integrity: sha512-6VzDvan3tUWvlAw2UyvxSjeUWkv48dMHW/XD5T43sb9ja50lP1ylGE9V14YV51WYnhTEEf3b5Do86IXNLNpBRg==}
+  '@comfyorg/shell-ui@0.7.0':
+    resolution: {integrity: sha512-GhQ+drLtlxyOI72Cq3hrf2P/yE3o8H9uQqSoeBx4iVmscM9vLseio2CwpKPiTM3Nn7xDgfYbtUNsztfSFApFUA==}
     peerDependencies:
       '@comfyorg/desktop-host-contract': 0.1.0
 
@@ -3508,7 +3508,7 @@ snapshots:
     transitivePeerDependencies:
       - typescript
 
-  '@comfyorg/shell-ui@0.6.0(@comfyorg/desktop-host-contract@packages+host-contract)(@vue/devtools-api@8.2.1)(@vueuse/integrations@14.4.0(axios@1.13.6)(fuse.js@7.5.0)(vue@3.5.45(typescript@6.0.3)))(tailwindcss@4.3.5)(typescript@6.0.3)(vue-component-type-helpers@3.3.14)':
+  '@comfyorg/shell-ui@0.7.0(@comfyorg/desktop-host-contract@packages+host-contract)(@vue/devtools-api@8.2.1)(@vueuse/integrations@14.4.0(axios@1.13.6)(fuse.js@7.5.0)(vue@3.5.45(typescript@6.0.3)))(tailwindcss@4.3.5)(typescript@6.0.3)(vue-component-type-helpers@3.3.14)':
     dependencies:
       '@comfyorg/design-system': 1.3.0-alpha.1(@vueuse/core@14.4.0(vue@3.5.45(typescript@6.0.3)))(@vueuse/integrations@14.4.0(axios@1.13.6)(fuse.js@7.5.0)(vue@3.5.45(typescript@6.0.3)))(reka-ui@2.11.0(vue@3.5.45(typescript@6.0.3)))(tailwindcss@4.3.5)(typescript@6.0.3)(vue-component-type-helpers@3.3.14)(vue@3.5.45(typescript@6.0.3))
       '@comfyorg/desktop-host-contract': link:packages/host-contract

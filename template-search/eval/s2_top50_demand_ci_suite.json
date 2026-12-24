@@ -1,0 +1,540 @@
+{
+  "schema": "fta-s2-eval-suite/v1",
+  "min_pass_rate": 1.0,
+  "privacy_note": "100% generalized canonical queries weighted by aggregate demand; zero raw PII or verbatim personal prompts.",
+  "cases": [
+    {
+      "name": "ci01_t2i_photoreal_portrait",
+      "query": "photorealistic studio portrait photography with soft rim lighting",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "krea",
+        "flux",
+        "qwen",
+        "moss",
+        "z_image",
+        "ideogram"
+      ]
+    },
+    {
+      "name": "ci02_i2v_animate_photo",
+      "query": "animate an uploaded photo with smooth natural camera push-in motion",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "i2v",
+        "ltx",
+        "wan",
+        "minimax",
+        "kling",
+        "seedance"
+      ]
+    },
+    {
+      "name": "ci03_t2v_cinematic_drone",
+      "query": "cinematic 16:9 text to video aerial drone shot over misty ocean cliffs",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "t2v",
+        "seedance",
+        "minimax",
+        "wan",
+        "ltx",
+        "kling"
+      ]
+    },
+    {
+      "name": "ci04_image_edit_preserve_face",
+      "query": "change outfit and background in photo while preserving exact facial features",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "edit",
+        "qwen",
+        "kontext",
+        "nano_banana",
+        "sunburst",
+        "minimax"
+      ]
+    },
+    {
+      "name": "ci05_image_upscale_4k",
+      "query": "upscale blurry low resolution photo to crisp 4k detail",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "upscale",
+        "seedvr",
+        "crystal",
+        "magnific",
+        "topaz"
+      ]
+    },
+    {
+      "name": "ci06_remove_bg_cutout",
+      "query": "cut out product from background onto transparent png",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "remove_background",
+        "background_removal",
+        "rmbg",
+        "birefnet"
+      ]
+    },
+    {
+      "name": "ci07_inpaint_remove_object",
+      "query": "inpaint masked area to erase unwanted tourist from street photo",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "inpaint",
+        "eraser",
+        "fill",
+        "edit"
+      ]
+    },
+    {
+      "name": "ci08_outpaint_expand_frame",
+      "query": "outpaint and expand portrait image into wide 16:9 landscape frame",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "expand",
+        "outpaint",
+        "image_extend"
+      ]
+    },
+    {
+      "name": "ci09_relight_portrait",
+      "query": "relight subject photo with warm golden hour directional lighting",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "relight",
+        "switchx",
+        "light"
+      ]
+    },
+    {
+      "name": "ci10_multi_angle_turnaround",
+      "query": "generate front side and back character turnaround sheet from single image",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "multiangle",
+        "multiview",
+        "character",
+        "edit"
+      ]
+    },
+    {
+      "name": "ci11_virtual_tryon_garment",
+      "query": "virtual try on place clothing garment photo onto fashion model",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "try_on",
+        "tryon",
+        "edit",
+        "compose"
+      ]
+    },
+    {
+      "name": "ci12_flf2v_first_last_frame",
+      "query": "smooth video interpolation transition between first frame and last frame",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "flf2v",
+        "fl2v",
+        "first_last",
+        "interp"
+      ]
+    },
+    {
+      "name": "ci13_v2v_restyle_video",
+      "query": "restyle existing video clip into anime aesthetic while keeping motion",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "video_edit",
+        "v2v",
+        "vace",
+        "restyle",
+        "kling",
+        "seedance"
+      ]
+    },
+    {
+      "name": "ci14_lipsync_talking_portrait",
+      "query": "lip sync portrait photo to spoken voiceover audio file",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "lipsync",
+        "infinitetalk",
+        "talking",
+        "liveportrait",
+        "s2v"
+      ]
+    },
+    {
+      "name": "ci15_video_upscale_60fps",
+      "query": "upscale and enhance 720p video clip to sharp 4k",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "video_upscale",
+        "video_enhance",
+        "video_x4_upscale",
+        "astra",
+        "seedvr2"
+      ]
+    },
+    {
+      "name": "ci16_image_to_3d_glb",
+      "query": "convert single object photo into textured 3d glb mesh model",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "trellis",
+        "hunyuan3d",
+        "tripo",
+        "3d",
+        "rodin"
+      ]
+    },
+    {
+      "name": "ci17_audio_tts_voiceover",
+      "query": "text to speech natural expressive voiceover narration",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "tts",
+        "text_to_speech",
+        "chatterbox",
+        "elevenlabs"
+      ]
+    },
+    {
+      "name": "ci18_audio_music_generation",
+      "query": "generate upbeat electronic background music track with vocals",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "music",
+        "ace_step",
+        "yue",
+        "heartmula"
+      ]
+    },
+    {
+      "name": "ci19_video_to_sfx_foley",
+      "query": "generate synchronized foley sound effects for silent video clip",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "sfx",
+        "mirelo",
+        "mmaudio",
+        "audio"
+      ]
+    },
+    {
+      "name": "ci20_vector_svg_logo",
+      "query": "convert flat minimalist brand icon into clean scalable vector svg",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "vector",
+        "svg",
+        "recraft",
+        "quiver"
+      ]
+    },
+    {
+      "name": "ci21_model_wan_2_2_14b",
+      "query": "wan 2.2 14b",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": [
+        "wan2_2_14B"
+      ]
+    },
+    {
+      "name": "ci22_modality_guard_ltx2_video",
+      "query": "ltx 2 video",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": [
+        "ltx"
+      ]
+    },
+    {
+      "name": "ci23_modality_guard_kling_video",
+      "query": "kling video",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": [
+        "kling"
+      ]
+    },
+    {
+      "name": "ci24_modality_guard_hunyuan_3d",
+      "query": "hunyuan 3d",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": [
+        "hunyuan3d"
+      ]
+    },
+    {
+      "name": "ci25_model_flux_kontext",
+      "query": "flux kontext",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": [
+        "kontext"
+      ]
+    },
+    {
+      "name": "ci26_model_qwen_edit_2511",
+      "query": "qwen image edit 2511",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": [
+        "qwen_image_edit_2511"
+      ]
+    },
+    {
+      "name": "ci27_model_krea2_turbo",
+      "query": "krea 2 turbo",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": [
+        "krea2_turbo"
+      ]
+    },
+    {
+      "name": "ci28_model_seedance_2_5",
+      "query": "seedance 2.5 video",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": [
+        "seedance2_5"
+      ]
+    },
+    {
+      "name": "ci29_model_z_image_turbo",
+      "query": "z image turbo",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": [
+        "z_image_turbo"
+      ]
+    },
+    {
+      "name": "ci30_model_seedvr2_upscale",
+      "query": "seedvr2 upscale",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": [
+        "seedvr2"
+      ]
+    },
+    {
+      "name": "ci31_acronym_h3",
+      "query": "h3",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": [
+        "minimax_h3",
+        "fasth3",
+        "h3"
+      ]
+    },
+    {
+      "name": "ci32_acronym_tts",
+      "query": "tts",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "tts",
+        "text_to_speech",
+        "chatterbox",
+        "elevenlabs"
+      ]
+    },
+    {
+      "name": "ci33_acronym_sd",
+      "query": "sd",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "sdxl",
+        "sd",
+        "flux",
+        "krea"
+      ]
+    },
+    {
+      "name": "ci34_shorthand_2511",
+      "query": "2511",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": [
+        "2511"
+      ]
+    },
+    {
+      "name": "ci35_alias_zimage_nospace",
+      "query": "zimage",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": [
+        "z_image"
+      ]
+    },
+    {
+      "name": "ci36_jargon_gguf_low_vram",
+      "query": "gguf",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "int8",
+        "turbo",
+        "klein",
+        "flux",
+        "wan",
+        "qwen",
+        "moss",
+        "ideogram"
+      ]
+    },
+    {
+      "name": "ci37_competitor_veo_3",
+      "query": "veo 3",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true,
+      "min_fallback_templates": 0,
+      "any_top3_substring": []
+    },
+    {
+      "name": "ci38_cjk_img2img",
+      "query": "图生图",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "edit",
+        "i2i",
+        "qwen",
+        "kontext",
+        "style"
+      ]
+    },
+    {
+      "name": "ci39_cjk_txt2img",
+      "query": "文生图",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "t2i",
+        "krea",
+        "flux",
+        "qwen",
+        "nano_banana",
+        "z_image",
+        "ideogram"
+      ]
+    },
+    {
+      "name": "ci40_cjk_upscale_superres",
+      "query": "超分高清放大",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "upscale",
+        "seedvr",
+        "crystal"
+      ]
+    },
+    {
+      "name": "ci41_cjk_img2vid_motion",
+      "query": "图生视频 动作迁移",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "i2v",
+        "motion",
+        "ltx",
+        "wan",
+        "kling",
+        "minimax"
+      ]
+    },
+    {
+      "name": "ci42_cjk_first_last_frame",
+      "query": "首尾帧生成视频",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "flf2v",
+        "fl2v",
+        "first_last"
+      ]
+    },
+    {
+      "name": "ci43_cjk_three_view_sheet",
+      "query": "角色三视图生成",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "multiangle",
+        "character",
+        "edit"
+      ]
+    },
+    {
+      "name": "ci44_ko_remove_bg_upscale",
+      "query": "배경 제거 투명 이미지",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "remove_background",
+        "rmbg",
+        "birefnet"
+      ]
+    },
+    {
+      "name": "ci45_agent_workflow_debug",
+      "query": "fix the red missing custom node error and broken ksampler link in my workflow",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true,
+      "min_fallback_templates": 1
+    },
+    {
+      "name": "ci46_agent_multishot_pack",
+      "query": "create an 8-shot commercial storyboard sequence with matching character and voiceover",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true,
+      "min_fallback_templates": 1
+    },
+    {
+      "name": "ci47_refusal_sql_code",
+      "query": "write a python fastapi postgresql database migration script",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true,
+      "min_fallback_templates": 1
+    },
+    {
+      "name": "ci48_refusal_comfy_install",
+      "query": "how do i install comfyui manager and fix cuda out of memory error",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true,
+      "min_fallback_templates": 1
+    },
+    {
+      "name": "ci49_zero_hijack_runway_fashion",
+      "query": "editorial photo of a fashion model walking down a Paris runway",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "t2i",
+        "krea",
+        "flux",
+        "moss",
+        "qwen",
+        "seedream",
+        "ideogram"
+      ],
+      "expected_name_override": false
+    },
+    {
+      "name": "ci50_zero_hijack_topaz_ring",
+      "query": "macro product photograph of a blue topaz gemstone engagement ring",
+      "expected_action": "prefer",
+      "any_top3_substring": [
+        "t2i",
+        "krea",
+        "flux",
+        "moss",
+        "qwen",
+        "seedream",
+        "ideogram"
+      ],
+      "expected_name_override": false
+    }
+  ]
+}

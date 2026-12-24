@@ -85,6 +85,7 @@ describe('ComfyBuilderClient', () => {
         results: [{ origin: 'table', sourceUri, sha256, sizeBytes: 3 }, {}, {}]
       },
       { searchAvailable: false, results: [{}, {}] },
+      { blobs: [] },
       { blobId: 'held', deduplicated: true },
       { ...created, build: { ...created.build, definition: { models } } }
     ]
@@ -127,7 +128,7 @@ describe('ComfyBuilderClient', () => {
         approve: async (files, budget) => {
           expect(files.map((file) => file.id)).toEqual(['1', '2'])
           expect(budget.remaining).toBe(0)
-          expect(requests).toHaveLength(3)
+          expect(requests).toHaveLength(4)
           return { action: 'continue', uploadIds: ['1'] }
         }
       },
@@ -155,9 +156,17 @@ describe('ComfyBuilderClient', () => {
           }))
         }
       },
+      { path: '/v1/blobs', body: undefined },
       {
         path: '/v1/blobs',
-        body: { kind: 'model', filename: 'two.safetensors', sha256, sizeBytes: 3, reuse: true }
+        body: {
+          kind: 'model',
+          filename: 'two.safetensors',
+          sha256,
+          sizeBytes: 3,
+          reuse: true,
+          parts: true
+        }
       },
       {
         path: '/v1/builds/from-snapshot',
@@ -169,6 +178,76 @@ describe('ComfyBuilderClient', () => {
         }
       }
     ])
+  })
+
+  it('calls a reply that is cut off midway a connection failure', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"searchAvailable":'))
+        controller.error(new TypeError('terminated'))
+      }
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(body))
+    )
+    const client = new ComfyBuilderClient({
+      baseUrl: 'https://example.invalid',
+      auth: auth(lookupToken())
+    })
+    await expect(client.modelLookups(new AbortController().signal)).rejects.toMatchObject({
+      kind: 'network'
+    })
+  })
+
+  it('sends only the reviewed model selection with the original build revision', async () => {
+    const f = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ searchAvailable: false, maxModels: 512, publishSnapshot: true })
+      )
+      .mockResolvedValueOnce(Response.json({ releaseId: 'published' }))
+    vi.stubGlobal('fetch', f)
+    const client = new ComfyBuilderClient({ auth: auth(lookupToken()) })
+    const session = await client.modelLookups(new AbortController().signal)
+    const destination = {
+      buildId: 'selected',
+      name: 'Local One',
+      workspaceId: 'workspace',
+      updatedAt: '2026-12-10T10:00:00.123456Z',
+      targets: ['windows' as const]
+    }
+    const models = [
+      {
+        type: 'loras',
+        filename: 'sub/file.safetensors',
+        sourceUri: 'https://example.com/file',
+        sha256: 'a'.repeat(64)
+      },
+      { type: 'vae', filename: 'v.pt', blobId: 'upload' }
+    ]
+    await expect(
+      session.publishSnapshot!(
+        { ...destination, workspaceId: 'other' },
+        'attempt',
+        snapshotExport(),
+        models
+      )
+    ).rejects.toThrow('Review')
+    await expect(
+      session.publishSnapshot!(destination, 'attempt', snapshotExport(), models)
+    ).resolves.toBe('published')
+    expect(f).toHaveBeenCalledTimes(2)
+    const [url, init] = f.mock.calls[1]!
+    expect(String(url)).toMatch(/builds\/selected\/snapshot-releases$/)
+    const body = JSON.parse(String(init?.body))
+    expect(body).toMatchObject({
+      attemptId: 'attempt',
+      expectedUpdatedAt: destination.updatedAt,
+      resolvedModels: models,
+      targets: [{ os: 'windows', gpu: 'nvidia' }]
+    })
+    expect(body.snapshot).not.toHaveProperty('models')
   })
 
   it('uses renewed credentials for model lookups and saving the draft', async () => {
@@ -190,6 +269,7 @@ describe('ComfyBuilderClient', () => {
     getAccessToken.mockResolvedValue(renewed)
     await session.matchNames([{ id: 'file', name: 'one.pt' }])
     getAccessToken.mockResolvedValue(latest)
+    expect(session.publishSnapshot).toBeUndefined()
     const saved = await session.saveDraft(snapshotExport(), [])
     expect(saved.buildId).toBe('draft')
     const headers = f.mock.calls.map(([, init]) => new Headers(init?.headers).get('authorization'))
@@ -236,6 +316,7 @@ describe('ComfyBuilderClient', () => {
       .fn()
       .mockResolvedValueOnce(Response.json({ searchAvailable: false, maxModels: 512 }))
       .mockResolvedValueOnce(Response.json(snapshotBuild()))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', f)
     const client = new ComfyBuilderClient({
       baseUrl: 'https://example.invalid',
@@ -247,6 +328,10 @@ describe('ComfyBuilderClient', () => {
         { type: 'loras', filename: 'mine.safetensors', blobId: 'held' }
       ])
     ).rejects.toThrow('did not retain')
+    expect(f).toHaveBeenLastCalledWith(
+      'https://example.invalid/v1/builds/build%2Fid%2B1',
+      expect.objectContaining({ method: 'DELETE' })
+    )
   })
 
   it('lists builds with a Bearer token at the right path', async () => {
@@ -534,6 +619,31 @@ describe('ComfyBuilderClient', () => {
     const client = new ComfyBuilderClient({ auth: auth('t') })
 
     await expect(client.getReleaseOwner('r1')).rejects.toMatchObject({ kind: 'server' })
+  })
+
+  it('reads the workspace limits and deletes versions and builds', async () => {
+    const limits = { maxTotalReleases: 5, used: { totalReleases: 5 } }
+    const f = vi.fn(async (_url: string, init: RequestInit) =>
+      init.method === 'GET' ? Response.json(limits) : new Response(null, { status: 204 })
+    )
+    vi.stubGlobal('fetch', f)
+    const client = new ComfyBuilderClient({ baseUrl: 'https://api.test/builder', auth: auth('t') })
+
+    await expect(client.getLimits()).resolves.toEqual(limits)
+    await client.deleteVersion('r 1')
+    await client.deleteBuild('b1')
+    expect(f.mock.calls.map(([url, init]) => [init.method, url])).toEqual([
+      ['GET', 'https://api.test/builder/v1/limits'],
+      ['DELETE', 'https://api.test/builder/v1/releases/r%201'],
+      ['DELETE', 'https://api.test/builder/v1/builds/b1']
+    ])
+  })
+
+  it('says which deployment rule refused a version delete', async () => {
+    vi.stubGlobal('fetch', mockFetch(409, { error: 'RELEASE_IN_USE', message: 'In use' }))
+    const client = new ComfyBuilderClient({ auth: auth('t') })
+
+    await expect(client.deleteVersion('r1')).rejects.toMatchObject({ code: 'RELEASE_IN_USE' })
   })
 
   it('lists versions from the release path', async () => {

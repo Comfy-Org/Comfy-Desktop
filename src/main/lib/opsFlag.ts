@@ -132,13 +132,16 @@ export interface OpsFlag<T> {
   _resetForTest(): void
 }
 
+export type OpsFlagOrigin = 'remote' | 'cache' | 'fallback'
+
 export function makeOpsFlag<T>(opts: {
   key: string
   fallback: T
   parse: (
     value: FeatureFlagValue | undefined,
     payload: unknown,
-    fetchedAt?: number
+    fetchedAt?: number,
+    origin?: OpsFlagOrigin
   ) => T | undefined
   logLabel?: string
   timeoutMs?: number
@@ -158,12 +161,12 @@ export function makeOpsFlag<T>(opts: {
   function readPersisted(): T | undefined {
     if (!persist) return undefined
     const stored = readPersistedResult(persistFile, key)
-    return stored && parse(stored.value, stored.payload, stored.fetchedAt)
+    return stored && parse(stored.value, stored.payload, stored.fetchedAt, 'cache')
   }
 
   function persistLate(generationAtInit: number, seq: number, result: OpsFlagValueResult): void {
     if (generationAtInit !== generation || seq !== fetchSeq) return
-    const parsed = parse(result.value, result.payload, Date.now())
+    const parsed = parse(result.value, result.payload, Date.now(), 'remote')
     if (parsed !== undefined) cached = parsed
     if (logLabel) console.log(`[${logLabel}] late: fetched=`, result.value)
     try {
@@ -191,10 +194,12 @@ export function makeOpsFlag<T>(opts: {
         if (generationAtInit !== generation) return
         if (seq !== fetchSeq) return
         if (result.kind === 'unreachable') {
-          const parsed = fallbackOnUnreachable ? parse(undefined, undefined) : undefined
+          const parsed = fallbackOnUnreachable
+            ? parse(undefined, undefined, undefined, 'fallback')
+            : undefined
           if (parsed !== undefined) cached = parsed
         } else {
-          const parsed = parse(result.value, result.payload, Date.now())
+          const parsed = parse(result.value, result.payload, Date.now(), 'remote')
           if (parsed !== undefined) cached = parsed
           if (persist) {
             try {

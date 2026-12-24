@@ -1,0 +1,626 @@
+name: Release Search Data
+
+on:
+  schedule:
+    # Daily catalog & Track B search index refresh (runs against prod when release secrets are configured).
+    - cron: '17 6 * * *'
+  repository_dispatch:
+    types:
+      - ccc-live-published
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Release target environment (dry-run never uploads or mutates pointers)'
+        required: true
+        default: 'dry-run'
+        type: choice
+        options:
+          - dry-run
+          - staging
+          - prod
+      dry_run:
+        description: 'Build and run search_ci_gate --verify-reproducible without uploading to CDN'
+        required: true
+        default: true
+        type: boolean
+      ccc_url:
+        description: 'Optional custom CCC base HTTPS URL override'
+        required: false
+        default: ''
+        type: string
+      profile:
+        description: 'Release scoring profile (armB requires region_hull + prompt_targets; legacy is explicit opt-out)'
+        required: false
+        default: 'armB'
+        type: choice
+        options:
+          - armB
+          - legacy
+      taxonomy_ref:
+        description: 'Git ref in Comfy-Org/workflow_templates for public taxonomy.toml'
+        required: false
+        default: 'main'
+        type: string
+      model_version:
+        description: 'Encoder bundle model_version emitted in search-bundle.json (granite-r2-w3-lm2-v1 or ste-w3-v3)'
+        required: false
+        default: 'granite-r2-w3-lm2-v1'
+        type: choice
+        options:
+          - granite-r2-w3-lm2-v1
+          - ste-w3-v3
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-search-data-${{ inputs.target || 'prod' }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-gate:
+    name: Build & Gate Search Bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      should_publish: ${{ steps.mode.outputs.should_publish }}
+      target: ${{ steps.mode.outputs.target }}
+      manifest_key: ${{ steps.mode.outputs.manifest_key }}
+      provenance_key: ${{ steps.mode.outputs.provenance_key }}
+      releases_prefix: ${{ steps.mode.outputs.releases_prefix }}
+      mirror_enabled: ${{ steps.mode.outputs.mirror_enabled }}
+    defaults:
+      run:
+        working-directory: template-search
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      MKL_NUM_THREADS: '1'
+      NUMEXPR_NUM_THREADS: '1'
+      SOURCE_DATE_EPOCH: '315532800'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install pure-Python + NumPy build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "numpy>=1.26,<3" awscli
+
+      - name: Resolve target mode and public endpoints
+        id: mode
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TARGET: ${{ inputs.target }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_CCC_URL: ${{ inputs.ccc_url }}
+          INPUT_PROFILE: ${{ inputs.profile }}
+          INPUT_TAXONOMY_REF: ${{ inputs.taxonomy_ref }}
+          INPUT_MODEL_VERSION: ${{ inputs.model_version }}
+          STAGING_CCC_URL: ${{ vars.SEARCH_STAGING_CCC_URL }}
+          PROD_CCC_URL: ${{ vars.SEARCH_PROD_CCC_URL }}
+          STAGING_CDN_BASE_URL: ${{ vars.SEARCH_STAGING_CDN_BASE_URL }}
+          PROD_CDN_BASE_URL: ${{ vars.SEARCH_PROD_CDN_BASE_URL }}
+          STAGING_MIRROR_BASE_URL: ${{ vars.SEARCH_STAGING_MIRROR_BASE_URL }}
+          PROD_MIRROR_BASE_URL: ${{ vars.SEARCH_PROD_MIRROR_BASE_URL }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" == "schedule" || "${EVENT_NAME}" == "repository_dispatch" ]]; then
+            TARGET="prod"
+            DRY_RUN="false"
+          else
+            TARGET="${INPUT_TARGET:-dry-run}"
+            DRY_RUN="${INPUT_DRY_RUN:-true}"
+          fi
+
+          if [[ -n "${INPUT_CCC_URL}" ]]; then
+            if [[ "${TARGET}" == "prod" && "${DRY_RUN}" == "false" ]]; then
+              echo "::error::Custom ccc_url override is not allowed when publishing to prod (dry_run=false)."
+              exit 1
+            fi
+            CCC_URL="${INPUT_CCC_URL}"
+          elif [[ "${TARGET}" == "staging" ]]; then
+            CCC_URL="${STAGING_CCC_URL:-https://stagingcloud.comfy.org}"
+          else
+            CCC_URL="${PROD_CCC_URL:-https://cloud.comfy.org}"
+          fi
+
+          if [[ "${TARGET}" == "staging" ]]; then
+            CDN_BASE="${STAGING_CDN_BASE_URL:-https://staging-catalog-assets.comfy.org/search}"
+            MIRROR_BASE="${STAGING_MIRROR_BASE_URL:-}"
+            MANIFEST_KEY="search/staging/search-bundle.json"
+            PROVENANCE_KEY="search/staging/release_manifest.json"
+            RELEASES_PREFIX="search/staging/releases"
+          else
+            CDN_BASE="${PROD_CDN_BASE_URL:-https://catalog-assets.comfy.org/search}"
+            MIRROR_BASE="${PROD_MIRROR_BASE_URL:-}"
+            MANIFEST_KEY="search/prod/search-bundle.json"
+            PROVENANCE_KEY="search/prod/release_manifest.json"
+            RELEASES_PREFIX="search/prod/releases"
+          fi
+
+          # Mirror readiness in build-and-gate uses non-secret base URL var; publish verifies required mirror secrets.
+          MIRROR_ENABLED="false"
+          if [[ -n "${MIRROR_BASE}" ]]; then
+            MIRROR_ENABLED="true"
+          fi
+
+          SHOULD_PUBLISH="false"
+          if [[ "${DRY_RUN}" == "false" && ( "${TARGET}" == "staging" || "${TARGET}" == "prod" ) ]]; then
+            SHOULD_PUBLISH="true"
+          fi
+
+          {
+            echo "target=${TARGET}"
+            echo "dry_run=${DRY_RUN}"
+            echo "should_publish=${SHOULD_PUBLISH}"
+            echo "ccc_url=${CCC_URL}"
+            echo "cdn_base_url=${CDN_BASE}"
+            echo "mirror_base_url=${MIRROR_BASE}"
+            echo "mirror_enabled=${MIRROR_ENABLED}"
+            echo "manifest_key=${MANIFEST_KEY}"
+            echo "provenance_key=${PROVENANCE_KEY}"
+            echo "releases_prefix=${RELEASES_PREFIX}"
+            echo "profile=${INPUT_PROFILE:-armB}"
+            echo "taxonomy_ref=${INPUT_TAXONOMY_REF:-main}"
+            echo "model_version=${INPUT_MODEL_VERSION:-granite-r2-w3-lm2-v1}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Fetch public taxonomy.toml from Comfy-Org/workflow_templates
+        env:
+          TAXONOMY_REF: ${{ steps.mode.outputs.taxonomy_ref }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/s2-inputs"
+          curl -fsSL --retry 3 --max-time 30 \
+            "https://raw.githubusercontent.com/Comfy-Org/workflow_templates/${TAXONOMY_REF}/taxonomy.toml" \
+            -o "${RUNNER_TEMP}/s2-inputs/taxonomy.toml"
+
+      - name: Stage and verify immutable encoder weights bundle (GRN3PK1 Granite or STEW2PK1 Gemma)
+        env:
+          MODEL_VERSION: ${{ steps.mode.outputs.model_version }}
+          R2_ENDPOINT_URL: ${{ secrets.SEARCH_R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.SEARCH_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.SEARCH_R2_SECRET_ACCESS_KEY }}
+          R2_GRANITE_WEIGHTS_S3_URI: ${{ secrets.SEARCH_R2_GRANITE_WEIGHTS_S3_URI }}
+          R2_GEMMA_WEIGHTS_S3_URI: ${{ secrets.SEARCH_R2_GEMMA_WEIGHTS_S3_URI }}
+          R2_WEIGHTS_S3_URI: ${{ secrets.SEARCH_R2_WEIGHTS_S3_URI }}
+        run: |
+          set -euo pipefail
+          case "${MODEL_VERSION}" in
+            granite-r2-w3-lm2-v1)
+              SELECTED_WEIGHTS_URI="${R2_GRANITE_WEIGHTS_S3_URI:-${R2_WEIGHTS_S3_URI}}"
+              ;;
+            ste-w3-v3)
+              SELECTED_WEIGHTS_URI="${R2_GEMMA_WEIGHTS_S3_URI}"
+              ;;
+            *)
+              echo "::error::G3 guard: unsupported model_version '${MODEL_VERSION}'."
+              exit 1
+              ;;
+          esac
+          if [[ -z "${R2_ENDPOINT_URL}" || -z "${R2_ACCESS_KEY_ID}" || -z "${R2_SECRET_ACCESS_KEY}" || -z "${SELECTED_WEIGHTS_URI}" ]]; then
+            echo "::error::G3 guard: missing required SEARCH_R2_* weights secrets for model_version='${MODEL_VERSION}'."
+            exit 1
+          fi
+          WEIGHTS_DIR="${RUNNER_TEMP}/s2-inputs/weights"
+          mkdir -p "${WEIGHTS_DIR}"
+          AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" \
+          AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" \
+          AWS_DEFAULT_REGION="auto" \
+            aws s3 cp "${SELECTED_WEIGHTS_URI%/}/" "${WEIGHTS_DIR}/" \
+              --recursive \
+              --endpoint-url "${R2_ENDPOINT_URL}" \
+              --only-show-errors
+          python -c 'from pathlib import Path; from builder.build_search_data import resolve_encoder_artifacts; resolve_encoder_artifacts(weights_dir=Path(r"'"${WEIGHTS_DIR}"'"), model_version=r"'"${MODEL_VERSION}"'", validate_headers=True)'
+
+      - name: Fetch optional Track B k>=50 ranking export
+        id: ranking
+        env:
+          R2_ENDPOINT_URL: ${{ secrets.SEARCH_R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.SEARCH_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.SEARCH_R2_SECRET_ACCESS_KEY }}
+          RANKING_EXPORT_S3_URI: ${{ secrets.SEARCH_RANKING_EXPORT_S3_URI }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${RANKING_EXPORT_S3_URI}" ]]; then
+            RANKING_FILE="${RUNNER_TEMP}/s2-inputs/ranking_export.json"
+            AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" \
+            AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" \
+            AWS_DEFAULT_REGION="auto" \
+              aws s3 cp "${RANKING_EXPORT_S3_URI}" "${RANKING_FILE}" \
+                --endpoint-url "${R2_ENDPOINT_URL}" \
+                --only-show-errors
+            echo "ranking_arg=--ranking-export ${RANKING_FILE}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "ranking_arg=" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Fetch and verify required Arm B region hull, prompt targets, and optional popularity scores
+        id: extra_assets
+        env:
+          PROFILE: ${{ steps.mode.outputs.profile }}
+          MODEL_VERSION: ${{ steps.mode.outputs.model_version }}
+          R2_ENDPOINT_URL: ${{ secrets.SEARCH_R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.SEARCH_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.SEARCH_R2_SECRET_ACCESS_KEY }}
+          GRANITE_REGION_HULL_S3_URI: ${{ secrets.SEARCH_R2_GRANITE_REGION_HULL_S3_URI }}
+          GEMMA_REGION_HULL_S3_URI: ${{ secrets.SEARCH_R2_GEMMA_REGION_HULL_S3_URI }}
+          DEFAULT_REGION_HULL_S3_URI: ${{ secrets.SEARCH_R2_REGION_HULL_S3_URI }}
+          PROMPT_TARGETS_S3_URI: ${{ secrets.SEARCH_R2_PROMPT_TARGETS_S3_URI }}
+          POPULARITY_SCORES_S3_URI: ${{ secrets.SEARCH_R2_POPULARITY_SCORES_S3_URI }}
+          GRANITE_REGION_HULL_SHA256: ${{ vars.SEARCH_GRANITE_REGION_HULL_SHA256 }}
+          GEMMA_REGION_HULL_SHA256: ${{ vars.SEARCH_GEMMA_REGION_HULL_SHA256 }}
+          DEFAULT_REGION_HULL_SHA256: ${{ vars.SEARCH_REGION_HULL_SHA256 }}
+          PROMPT_TARGETS_SHA256: ${{ vars.SEARCH_PROMPT_TARGETS_SHA256 }}
+        run: |
+          set -euo pipefail
+          case "${MODEL_VERSION}" in
+            granite-r2-w3-lm2-v1)
+              REGION_HULL_S3_URI="${GRANITE_REGION_HULL_S3_URI:-${DEFAULT_REGION_HULL_S3_URI}}"
+              REGION_HULL_SHA256="${GRANITE_REGION_HULL_SHA256:-${DEFAULT_REGION_HULL_SHA256}}"
+              ;;
+            ste-w3-v3)
+              REGION_HULL_S3_URI="${GEMMA_REGION_HULL_S3_URI}"
+              REGION_HULL_SHA256="${GEMMA_REGION_HULL_SHA256}"
+              ;;
+            *)
+              echo "::error::G3 guard: unsupported model_version '${MODEL_VERSION}' for region hull lookup."
+              exit 1
+              ;;
+          esac
+          if [[ "${PROFILE}" == "armB" ]]; then
+            if [[ -z "${REGION_HULL_S3_URI}" ]]; then
+              echo "::error::F02 guard: missing required SEARCH_R2_REGION_HULL_S3_URI secret for Arm B release profile."
+              exit 1
+            fi
+            if [[ -z "${PROMPT_TARGETS_S3_URI}" ]]; then
+              echo "::error::F02 guard: missing required SEARCH_R2_PROMPT_TARGETS_S3_URI secret for Arm B release profile."
+              exit 1
+            fi
+          fi
+
+          if [[ -n "${REGION_HULL_S3_URI}" ]]; then
+            HULL_FILE="${RUNNER_TEMP}/s2-inputs/region_hull.npz"
+            AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" \
+            AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" \
+            AWS_DEFAULT_REGION="auto" \
+              aws s3 cp "${REGION_HULL_S3_URI}" "${HULL_FILE}" \
+                --endpoint-url "${R2_ENDPOINT_URL}" \
+                --only-show-errors
+            if [[ -n "${REGION_HULL_SHA256}" ]]; then
+              echo "${REGION_HULL_SHA256}  ${HULL_FILE}" | sha256sum -c -
+            fi
+            echo "region_hull_arg=--region-hull ${HULL_FILE}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "region_hull_arg=" >> "${GITHUB_OUTPUT}"
+          fi
+
+          if [[ -n "${PROMPT_TARGETS_S3_URI}" ]]; then
+            PT_FILE="${RUNNER_TEMP}/s2-inputs/prompt_targets.json"
+            AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" \
+            AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" \
+            AWS_DEFAULT_REGION="auto" \
+              aws s3 cp "${PROMPT_TARGETS_S3_URI}" "${PT_FILE}" \
+                --endpoint-url "${R2_ENDPOINT_URL}" \
+                --only-show-errors
+            if [[ -n "${PROMPT_TARGETS_SHA256}" ]]; then
+              echo "${PROMPT_TARGETS_SHA256}  ${PT_FILE}" | sha256sum -c -
+            fi
+            echo "prompt_targets_arg=--prompt-targets ${PT_FILE}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "prompt_targets_arg=" >> "${GITHUB_OUTPUT}"
+          fi
+
+          if [[ -n "${POPULARITY_SCORES_S3_URI}" ]]; then
+            POP_FILE="${RUNNER_TEMP}/s2-inputs/popularity_scores.json"
+            AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" \
+            AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" \
+            AWS_DEFAULT_REGION="auto" \
+              aws s3 cp "${POPULARITY_SCORES_S3_URI}" "${POP_FILE}" \
+                --endpoint-url "${R2_ENDPOINT_URL}" \
+                --only-show-errors
+            echo "popularity_scores_arg=--popularity-scores ${POP_FILE}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "popularity_scores_arg=" >> "${GITHUB_OUTPUT}"
+          fi
+
+          if [[ "${PROFILE}" == "armB" ]]; then
+            echo "require_hull_arg=--require-region-hull" >> "${GITHUB_OUTPUT}"
+          else
+            echo "require_hull_arg=" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Build bit-reproducible catalog.json + vecs.npz and Lean C2 search-bundle.json
+        env:
+          CCC_URL: ${{ steps.mode.outputs.ccc_url }}
+          CDN_BASE_URL: ${{ steps.mode.outputs.cdn_base_url }}
+          MIRROR_BASE_URL: ${{ steps.mode.outputs.mirror_base_url }}
+          MIRROR_ENABLED: ${{ steps.mode.outputs.mirror_enabled }}
+          MODEL_VERSION: ${{ steps.mode.outputs.model_version }}
+          RANKING_ARG: ${{ steps.ranking.outputs.ranking_arg }}
+          REGION_HULL_ARG: ${{ steps.extra_assets.outputs.region_hull_arg }}
+          PROMPT_TARGETS_ARG: ${{ steps.extra_assets.outputs.prompt_targets_arg }}
+          POPULARITY_SCORES_ARG: ${{ steps.extra_assets.outputs.popularity_scores_arg }}
+        run: |
+          set -euo pipefail
+          BUILD_DIR="${RUNNER_TEMP}/s2-build"
+          CDN_STAGE_DIR="${RUNNER_TEMP}/s2-cdn-stage"
+          MIRROR_ARG=()
+          if [[ "${MIRROR_ENABLED}" == "true" ]]; then
+            MIRROR_ARG=(--mirror-base-url "${MIRROR_BASE_URL}")
+          fi
+          # shellcheck disable=SC2086
+          python builder/build_search_data.py \
+            --ccc-url "${CCC_URL}" \
+            --taxonomy "${RUNNER_TEMP}/s2-inputs/taxonomy.toml" \
+            --weights-dir "${RUNNER_TEMP}/s2-inputs/weights" \
+            --out-dir "${BUILD_DIR}" \
+            --stage-cdn-dir "${CDN_STAGE_DIR}" \
+            --cdn-base-url "${CDN_BASE_URL}" \
+            "${MIRROR_ARG[@]}" \
+            --model-version "${MODEL_VERSION}" \
+            --builder-git-sha "${GITHUB_SHA}" \
+            ${REGION_HULL_ARG} \
+            ${PROMPT_TARGETS_ARG} \
+            ${POPULARITY_SCORES_ARG} \
+            ${RANKING_ARG}
+
+      - name: Run Privacy, Visibility, Reproducibility, & Routing Quality CI Gate
+        env:
+          CCC_URL: ${{ steps.mode.outputs.ccc_url }}
+          PROFILE: ${{ steps.mode.outputs.profile }}
+          RANKING_ARG: ${{ steps.ranking.outputs.ranking_arg }}
+          REGION_HULL_ARG: ${{ steps.extra_assets.outputs.region_hull_arg }}
+          PROMPT_TARGETS_ARG: ${{ steps.extra_assets.outputs.prompt_targets_arg }}
+          POPULARITY_SCORES_ARG: ${{ steps.extra_assets.outputs.popularity_scores_arg }}
+          REQUIRE_HULL_ARG: ${{ steps.extra_assets.outputs.require_hull_arg }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086
+          python eval/search_ci_gate.py \
+            --ccc-url "${CCC_URL}" \
+            --build-dir "${RUNNER_TEMP}/s2-build" \
+            --taxonomy "${RUNNER_TEMP}/s2-inputs/taxonomy.toml" \
+            --weights-dir "${RUNNER_TEMP}/s2-inputs/weights" \
+            --extra-eval-suite eval/s2_top50_demand_ci_suite.json \
+            --verify-reproducible \
+            ${REQUIRE_HULL_ARG} \
+            ${REGION_HULL_ARG} \
+            ${PROMPT_TARGETS_ARG} \
+            ${POPULARITY_SCORES_ARG} \
+            ${RANKING_ARG} \
+            | tee "${RUNNER_TEMP}/s2-build/ci_gate_receipt.json"
+
+          if [[ "${PROFILE}" == "armB" ]]; then
+            python -c 'import json, sys; d = json.load(open(sys.argv[1])); val = d.get("has_region_hull"); assert val is True, f"F02 guard failed: has_region_hull={val!r}"' \
+              "${RUNNER_TEMP}/s2-build/ci_gate_receipt.json"
+          fi
+
+      - name: Upload build & DSA-14 provenance artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: search-release-${{ steps.mode.outputs.target }}-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            ${{ runner.temp }}/s2-build/catalog.json
+            ${{ runner.temp }}/s2-build/vecs.npz
+            ${{ runner.temp }}/s2-build/taxonomy.toml
+            ${{ runner.temp }}/s2-build/release_manifest.json
+            ${{ runner.temp }}/s2-build/search-bundle.json
+            ${{ runner.temp }}/s2-build/ci_gate_receipt.json
+
+      - name: Upload verified CDN stage artifact for publish
+        if: steps.mode.outputs.should_publish == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: search-cdn-stage-${{ steps.mode.outputs.target }}-${{ github.run_id }}
+          if-no-files-found: error
+          retention-days: 1
+          path: ${{ runner.temp }}/s2-cdn-stage
+
+  publish:
+    name: Publish Search Bundle
+    needs: build-and-gate
+    if: needs.build-and-gate.outputs.should_publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ needs.build-and-gate.outputs.target == 'staging' && 'search-data-staging' || (github.event_name == 'workflow_dispatch' && 'search-data-prod-manual' || 'search-data-prod') }}
+    steps:
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install AWS CLI
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install awscli
+
+      - name: Download verified build & provenance artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: search-release-${{ needs.build-and-gate.outputs.target }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/s2-build
+
+      - name: Download verified CDN stage artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: search-cdn-stage-${{ needs.build-and-gate.outputs.target }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/s2-cdn-stage
+
+      - name: Upload immutable digest blobs to R2 CDN (& optional China mirror)
+        env:
+          R2_ENDPOINT_URL: ${{ secrets.SEARCH_R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.SEARCH_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.SEARCH_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_PREFIX: ${{ secrets.SEARCH_R2_BUCKET_PREFIX }}
+          MIRROR_ENABLED: ${{ needs.build-and-gate.outputs.mirror_enabled }}
+          MIRROR_ENDPOINT_URL: ${{ secrets.SEARCH_MIRROR_ENDPOINT_URL }}
+          MIRROR_ACCESS_KEY_ID: ${{ secrets.SEARCH_MIRROR_ACCESS_KEY_ID }}
+          MIRROR_SECRET_ACCESS_KEY: ${{ secrets.SEARCH_MIRROR_SECRET_ACCESS_KEY }}
+          MIRROR_BUCKET_PREFIX: ${{ secrets.SEARCH_MIRROR_BUCKET_PREFIX }}
+        run: |
+          set -euo pipefail
+          for req_var in \
+            R2_ENDPOINT_URL R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_BUCKET_PREFIX; do
+            if [[ -z "${!req_var}" ]]; then
+              echo "::error::Missing required publish secret ${req_var}."
+              exit 1
+            fi
+          done
+
+          CDN_STAGE_DIR="${RUNNER_TEMP}/s2-cdn-stage"
+
+          AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" \
+          AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" \
+          AWS_DEFAULT_REGION="auto" \
+            aws s3 cp "${CDN_STAGE_DIR}/" "${R2_BUCKET_PREFIX%/}/" \
+              --recursive \
+              --endpoint-url "${R2_ENDPOINT_URL}" \
+              --cache-control "public, max-age=31536000, immutable" \
+              --only-show-errors
+
+          if [[ "${MIRROR_ENABLED}" == "true" ]]; then
+            for mirror_var in \
+              MIRROR_ENDPOINT_URL MIRROR_ACCESS_KEY_ID MIRROR_SECRET_ACCESS_KEY MIRROR_BUCKET_PREFIX; do
+              if [[ -z "${!mirror_var}" ]]; then
+                echo "::error::Missing required mirror publish secret ${mirror_var} while mirror_enabled=true."
+                exit 1
+              fi
+            done
+            AWS_ACCESS_KEY_ID="${MIRROR_ACCESS_KEY_ID}" \
+            AWS_SECRET_ACCESS_KEY="${MIRROR_SECRET_ACCESS_KEY}" \
+            AWS_DEFAULT_REGION="auto" \
+              aws s3 cp "${CDN_STAGE_DIR}/" "${MIRROR_BUCKET_PREFIX%/}/" \
+                --recursive \
+                --endpoint-url "${MIRROR_ENDPOINT_URL}" \
+                --cache-control "public, max-age=31536000, immutable" \
+                --only-show-errors
+          else
+            echo "::notice::China mirror not fully configured; skipping optional mirror upload."
+          fi
+
+      - name: Verify objects, guard freshness, and atomically update search-bundle.json manifest pointer
+        env:
+          R2_ENDPOINT_URL: ${{ secrets.SEARCH_R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.SEARCH_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.SEARCH_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_PREFIX: ${{ secrets.SEARCH_R2_BUCKET_PREFIX }}
+          R2_MANIFEST_BUCKET: ${{ secrets.SEARCH_R2_MANIFEST_BUCKET }}
+          MIRROR_ENABLED: ${{ needs.build-and-gate.outputs.mirror_enabled }}
+          MIRROR_ENDPOINT_URL: ${{ secrets.SEARCH_MIRROR_ENDPOINT_URL }}
+          MIRROR_ACCESS_KEY_ID: ${{ secrets.SEARCH_MIRROR_ACCESS_KEY_ID }}
+          MIRROR_SECRET_ACCESS_KEY: ${{ secrets.SEARCH_MIRROR_SECRET_ACCESS_KEY }}
+          MIRROR_BUCKET_PREFIX: ${{ secrets.SEARCH_MIRROR_BUCKET_PREFIX }}
+          MANIFEST_KEY: ${{ needs.build-and-gate.outputs.manifest_key }}
+          PROVENANCE_KEY: ${{ needs.build-and-gate.outputs.provenance_key }}
+          RELEASES_PREFIX: ${{ needs.build-and-gate.outputs.releases_prefix }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${R2_MANIFEST_BUCKET}" ]]; then
+            echo "::error::Missing required publish secret SEARCH_R2_MANIFEST_BUCKET."
+            exit 1
+          fi
+
+          BUILD_DIR="${RUNNER_TEMP}/s2-build"
+
+          # 1. G1 freshness / generation guard: never regress live pointer to an older ccc_live_rev.
+          NEW_META="$(python -c 'import json, sys; r = json.load(open(sys.argv[1])); print(r["ccc_snapshot_id"], r["ccc_live_rev"], r["vecs_sha256"][:16])' "${BUILD_DIR}/release_manifest.json")"
+          read -r SNAPSHOT_ID NEW_LIVE_REV VECS_SHA16 <<< "${NEW_META}"
+          CUR_PROV_FILE="${RUNNER_TEMP}/current_release_manifest.json"
+          HEAD_ERR_FILE="${RUNNER_TEMP}/cur_prov_head_err.txt"
+          set +e
+          AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" AWS_DEFAULT_REGION="auto" \
+            aws s3api head-object --bucket "${R2_MANIFEST_BUCKET}" --key "${PROVENANCE_KEY}" \
+              --endpoint-url "${R2_ENDPOINT_URL}" >/dev/null 2>"${HEAD_ERR_FILE}"
+          HEAD_RC=$?
+          set -e
+          if [[ "${HEAD_RC}" -eq 0 ]]; then
+            AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" AWS_DEFAULT_REGION="auto" \
+              aws s3 cp "s3://${R2_MANIFEST_BUCKET}/${PROVENANCE_KEY}" "${CUR_PROV_FILE}" \
+                --endpoint-url "${R2_ENDPOINT_URL}" --only-show-errors
+            python -c 'import json, sys; cur = json.load(open(sys.argv[1])); cur_rev = int(cur.get("ccc_live_rev") or 0); new_rev = int(sys.argv[2]); assert new_rev >= cur_rev, f"G1 freshness guard failed: refusing to regress live ccc_live_rev {cur_rev} -> {new_rev}"; print(f"G1 freshness guard OK: live ccc_live_rev {cur_rev} -> {new_rev}")' \
+              "${CUR_PROV_FILE}" "${NEW_LIVE_REV}"
+          elif grep -qE '(404|Not Found|NoSuchKey)' "${HEAD_ERR_FILE}"; then
+            echo "::notice::No existing live provenance manifest at s3://${R2_MANIFEST_BUCKET}/${PROVENANCE_KEY}; allowing initial release."
+          else
+            echo "::error::G1 freshness guard failed closed: unable to probe existing live provenance manifest."
+            cat "${HEAD_ERR_FILE}" >&2
+            exit 1
+          fi
+
+          # 2. Verify every digest-addressed object referenced by search-bundle.json exists on R2 (and mirror if advertised).
+          R2_STRIPPED="${R2_BUCKET_PREFIX#s3://}"
+          R2_OBJ_BUCKET="${R2_STRIPPED%%/*}"
+          R2_OBJ_PREFIX="${R2_STRIPPED#*/}"
+          [[ "${R2_OBJ_PREFIX}" == "${R2_OBJ_BUCKET}" ]] && R2_OBJ_PREFIX=""
+          R2_OBJ_PREFIX="${R2_OBJ_PREFIX%/}"
+
+          BUNDLE_KEYS_FILE="${RUNNER_TEMP}/bundle_keys.txt"
+          python -c 'import json, sys; b = json.load(open(sys.argv[1])); has_m = any("mirror_url" in f for f in b["files"]); assert not (has_m and sys.argv[2] != "true"), "Mirror guard failed: search-bundle.json advertises mirror_url while MIRROR_ENABLED != true"; print("\n".join(f["sha256"] + "/" + f["path"] for f in b["files"]))' \
+            "${BUILD_DIR}/search-bundle.json" "${MIRROR_ENABLED}" > "${BUNDLE_KEYS_FILE}"
+          mapfile -t BUNDLE_REL_KEYS < "${BUNDLE_KEYS_FILE}"
+          if [[ "${#BUNDLE_REL_KEYS[@]}" -eq 0 ]]; then
+            echo "::error::Object verification guard failed: search-bundle.json produced 0 digest keys."
+            exit 1
+          fi
+
+          for rel_key in "${BUNDLE_REL_KEYS[@]}"; do
+            full_key="${R2_OBJ_PREFIX:+${R2_OBJ_PREFIX}/}${rel_key}"
+            AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" AWS_DEFAULT_REGION="auto" \
+              aws s3api head-object --bucket "${R2_OBJ_BUCKET}" --key "${full_key}" --endpoint-url "${R2_ENDPOINT_URL}" >/dev/null
+          done
+
+          if [[ "${MIRROR_ENABLED}" == "true" ]]; then
+            MIRROR_STRIPPED="${MIRROR_BUCKET_PREFIX#s3://}"
+            MIRROR_OBJ_BUCKET="${MIRROR_STRIPPED%%/*}"
+            MIRROR_OBJ_PREFIX="${MIRROR_STRIPPED#*/}"
+            [[ "${MIRROR_OBJ_PREFIX}" == "${MIRROR_OBJ_BUCKET}" ]] && MIRROR_OBJ_PREFIX=""
+            MIRROR_OBJ_PREFIX="${MIRROR_OBJ_PREFIX%/}"
+            for rel_key in "${BUNDLE_REL_KEYS[@]}"; do
+              full_m_key="${MIRROR_OBJ_PREFIX:+${MIRROR_OBJ_PREFIX}/}${rel_key}"
+              AWS_ACCESS_KEY_ID="${MIRROR_ACCESS_KEY_ID}" AWS_SECRET_ACCESS_KEY="${MIRROR_SECRET_ACCESS_KEY}" AWS_DEFAULT_REGION="auto" \
+                aws s3api head-object --bucket "${MIRROR_OBJ_BUCKET}" --key "${full_m_key}" --endpoint-url "${MIRROR_ENDPOINT_URL}" >/dev/null
+            done
+          fi
+
+          # 3. Upload immutable snapshot-keyed provenance FIRST, verify it exists, then promote live pointer LAST.
+          IMMUTABLE_PROVENANCE_KEY="${RELEASES_PREFIX}/${SNAPSHOT_ID}-${VECS_SHA16}/release_manifest.json"
+          AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" \
+          AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" \
+          AWS_DEFAULT_REGION="auto" \
+            aws s3 cp "${BUILD_DIR}/release_manifest.json" "s3://${R2_MANIFEST_BUCKET}/${IMMUTABLE_PROVENANCE_KEY}" \
+              --endpoint-url "${R2_ENDPOINT_URL}" \
+              --content-type "application/json" \
+              --cache-control "public, max-age=31536000, immutable" \
+              --only-show-errors
+
+          AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" AWS_DEFAULT_REGION="auto" \
+            aws s3api head-object --bucket "${R2_MANIFEST_BUCKET}" --key "${IMMUTABLE_PROVENANCE_KEY}" --endpoint-url "${R2_ENDPOINT_URL}" >/dev/null
+
+          AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" \
+          AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" \
+          AWS_DEFAULT_REGION="auto" \
+            aws s3 cp "${BUILD_DIR}/release_manifest.json" "s3://${R2_MANIFEST_BUCKET}/${PROVENANCE_KEY}" \
+              --endpoint-url "${R2_ENDPOINT_URL}" \
+              --content-type "application/json" \
+              --cache-control "public, max-age=60" \
+              --metadata "immutable-provenance-key=${IMMUTABLE_PROVENANCE_KEY},snapshot-id=${SNAPSHOT_ID},ccc-live-rev=${NEW_LIVE_REV}" \
+              --only-show-errors
+
+          AWS_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID}" \
+          AWS_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY}" \
+          AWS_DEFAULT_REGION="auto" \
+            aws s3 cp "${BUILD_DIR}/search-bundle.json" "s3://${R2_MANIFEST_BUCKET}/${MANIFEST_KEY}" \
+              --endpoint-url "${R2_ENDPOINT_URL}" \
+              --content-type "application/json" \
+              --cache-control "public, max-age=60" \
+              --metadata "provenance-key=${IMMUTABLE_PROVENANCE_KEY},snapshot-id=${SNAPSHOT_ID},ccc-live-rev=${NEW_LIVE_REV}" \
+              --only-show-errors
