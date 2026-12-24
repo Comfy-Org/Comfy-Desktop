@@ -248,6 +248,30 @@ E2E_VIDEO=1 pnpm exec playwright test e2e/home.test.ts --project=macos -g "Auto 
 
 The videos land in `test-results/videos/` at 1280x800. Playwright writes one `.webm` per view; the page view is the largest file. While recording, each `click`, `clickNth`, `clickByText` and `fill` in `e2e/support/cdpPages.ts` pauses about 1 s before and after, so each change shows on screen. Dropdown helpers (`clickUntilVisible`, `selectOption`) and clicks made in the page's own script are not slowed down.
 
+### Test the installed app
+
+The [packaged app workflow](.github/workflows/packaged-app.yml) builds the macOS DMG, the Windows
+installer and the Linux .deb, installs each one, runs the tests tagged `@packaged` against the
+installed app, then uninstalls it. It runs nightly, and on pull requests that change packaging files.
+The test that installs ComfyUI runs on macOS and Windows only, because there is no CPU build of
+ComfyUI for Linux.
+
+To run the same tests yourself, use a disposable VM with this repository's dependencies installed.
+The script replaces any copy of Comfy Desktop already on the machine, so it only runs when `CI` is set.
+This example is for an Apple silicon Mac:
+
+```bash
+pnpm run bootstrap:fetch --platform mac-arm64
+pnpm exec electron-vite build
+pnpm exec electron-builder --mac dmg --arm64 --publish never
+CI=1 node scripts/packaged-app.mjs install
+DESKTOP_EXECUTABLE="/Applications/Comfy Desktop.app/Contents/MacOS/Comfy Desktop" pnpm run test:e2e:packaged
+CI=1 node scripts/packaged-app.mjs uninstall
+```
+
+An installed app ignores seeded installations and flags, so a `@packaged` test has to reach its
+starting point through the UI.
+
 ## Releasing
 
 Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
@@ -340,6 +364,23 @@ The Platform API must accept the preview's OAuth issuer and serve that workspace
 
 To use a persistent staging workspace, set `COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN=https://stagingcloud.comfy.org` instead. Keep the staging Platform API above. The preview uses its own profile. Link the local Shell UI checkout before building to try unpublished panel changes. Cloud PR previews leave local build sharing off.
 
+### Check a staging-only feature
+
+The preview settings select the backend. Keep the feature off by default, including when its flag is missing. Use the same flag for the UI, shortcuts, direct links and API calls.
+
+Use the same Desktop and Shell UI commits for both builds. If you link an unpublished Shell UI package, link it in both checkouts.
+
+1. **Staging build.** Run the preview commands above with `COMFY_DESKTOP_STAGING_PREVIEW_ORIGIN=https://stagingcloud.comfy.org`. Check the sign-in address before you enter credentials. Use a staging account. Verify that the feature works after a restart.
+2. **Standard build.** Quit Desktop. In a second checkout without staging settings, run `pnpm run build && pnpm exec electron .`. Verify that the original workflow still works after a restart. Check that buttons, menus, shortcuts and direct links cannot open the new feature. Confirm that the app sends no requests for it.
+
+   Before testing a direct link, sign in to the standard build with an account that has the required permissions. Use a valid link for that account and workspace. After any restart, confirm the session and other prerequisites still hold. Count a rejection as a pass only if the feature flag blocked access. A sign-in prompt, missing permission or invalid link leaves the check incomplete.
+
+   On macOS and Linux, the unpackaged build may not receive `comfy://` links from the OS. For this check, quit the standard build, restart it with `pnpm exec electron --inspect=127.0.0.1:9229 .` and attach a Node debugger to port 9229. In the main process, set a breakpoint just after `findDraftLink(argv)` in the `second-instance` handler. Leave the app running. From another terminal in the same checkout, run `pnpm exec electron . "$FEATURE_URL"` with `FEATURE_URL` set to the feature’s full `comfy://` link. Confirm that `draftLink` matches the link, then resume and check that the feature stays closed. If the link never arrives, the check is incomplete.
+
+Record both commits and results in the PR. If either check fails, do not merge. Before release, repeat the standard build checks on the packaged release candidate without local links.
+
+### Test local build sharing
+
 To test local build sharing, set `PRIVATE_BLOB_BUCKET` to the bucket name from the staging Comfy Builder deployment. Build Desktop with the staging Cloud sign-in and staging Platform API.
 
 ```sh
@@ -350,7 +391,7 @@ pnpm exec electron-vite build --mode staging-preview
 pnpm exec electron .
 ```
 
-Omitting `COMFY_DESKTOP_STAGING_SHARE_BUCKET` leaves sharing off. Saving a workspace draft does not publish a release or start a worker.
+Omitting `COMFY_DESKTOP_STAGING_SHARE_BUCKET` leaves sharing off. Panels that only request a draft still stop there. In a panel with publishing support, choose Windows to publish an installable release. Choosing Cloud also creates a deployment on the selected GPU after the requested targets build successfully. Check Builds before retrying an interrupted job.
 
 ## Data &amp; Troubleshooting
 

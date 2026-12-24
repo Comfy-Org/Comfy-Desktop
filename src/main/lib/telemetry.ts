@@ -60,7 +60,11 @@ import {
 } from './pendingIdentityMerge'
 
 export type TelemetryValue = boolean | number | string | null | undefined
-export type TelemetryContext = Record<string, TelemetryValue | TelemetryValue[]>
+export type TelemetryRecord = Record<string, TelemetryValue>
+export type TelemetryContext = Record<
+  string,
+  TelemetryValue | TelemetryValue[] | TelemetryRecord | TelemetryRecord[]
+>
 
 type RelayChannel = 'telemetry-action-from-main' | 'dd-error'
 
@@ -1061,23 +1065,36 @@ export function markAnonymousEpochUnmergeable(): boolean {
   return persistUnmergeableAnonymousEpoch()
 }
 
-function scrubProperties(properties: TelemetryContext): TelemetryContext {
-  let mutated: TelemetryContext | null = null
-  for (const key of Object.keys(properties)) {
-    const value = properties[key]
-    if (typeof value === 'string') {
-      const cleaned = scrubAll(value)
-      if (cleaned === value) continue
-      if (!mutated) mutated = { ...properties }
-      mutated[key] = cleaned
-    } else if (Array.isArray(value)) {
-      const cleaned = value.map((entry) => (typeof entry === 'string' ? scrubAll(entry) : entry))
-      if (cleaned.every((entry, index) => entry === value[index])) continue
-      if (!mutated) mutated = { ...properties }
-      mutated[key] = cleaned
-    }
+const MAX_SCRUB_DEPTH = 4
+
+function scrubNestedValue(value: unknown, depth: number): unknown {
+  if (typeof value === 'string') return scrubAll(value)
+  if (depth >= MAX_SCRUB_DEPTH || !value || typeof value !== 'object') return value
+  if (Array.isArray(value)) {
+    let changed = false
+    const cleaned = value.map((entry) => {
+      const next = scrubNestedValue(entry, depth + 1)
+      if (next !== entry) changed = true
+      return next
+    })
+    return changed ? cleaned : value
   }
-  return mutated ?? properties
+  const proto = Object.getPrototypeOf(value)
+  if (proto !== Object.prototype && proto !== null) return value
+  const record = value as Record<string, unknown>
+  let mutated: Record<string, unknown> | null = null
+  for (const key of Object.keys(record)) {
+    const entry = record[key]
+    const next = scrubNestedValue(entry, depth + 1)
+    if (next === entry) continue
+    if (!mutated) mutated = { ...record }
+    mutated[key] = next
+  }
+  return mutated ?? value
+}
+
+function scrubProperties(properties: TelemetryContext): TelemetryContext {
+  return scrubNestedValue(properties, 0) as TelemetryContext
 }
 
 function capturePersonProperties(
@@ -1482,25 +1499,70 @@ function deliverException(error: unknown, properties: TelemetryContext, forward:
   }
 }
 
+export interface FeatureFlagsAndPayloads {
+  flags: Record<string, FeatureFlagValue>
+  payloads: Record<string, unknown>
+}
+
+function normalizeFlagValues(raw: unknown): Record<string, FeatureFlagValue> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, FeatureFlagValue> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === 'string' || typeof value === 'boolean') out[key] = value
+  }
+  return out
+}
+
+function normalizeFlagPayloads(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (value !== undefined) out[key] = value
+  }
+  return out
+}
+
+export async function loadFeatureFlagsAndPayloadsImmediate(
+  distinctId: string,
+  personProperties: Record<string, string>,
+  timeoutMs: number
+): Promise<FeatureFlagsAndPayloads> {
+  const empty: FeatureFlagsAndPayloads = { flags: {}, payloads: {} }
+  if (!client) return empty
+  if (consentState !== 'granted') return empty
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const fetchPromise: Promise<FeatureFlagsAndPayloads> =
+      typeof client.getAllFlagsAndPayloads === 'function'
+        ? client.getAllFlagsAndPayloads(distinctId, { personProperties }).then((res) => ({
+            flags: normalizeFlagValues(res?.featureFlags),
+            payloads: normalizeFlagPayloads(res?.featureFlagPayloads)
+          }))
+        : client
+            .getAllFlags(distinctId, { personProperties })
+            .then((flags) => ({ flags: normalizeFlagValues(flags), payloads: {} }))
+    const timeoutPromise = new Promise<FeatureFlagsAndPayloads>((resolve) => {
+      timer = setTimeout(() => resolve(empty), timeoutMs)
+    })
+    return await Promise.race([fetchPromise, timeoutPromise])
+  } catch {
+    return empty
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 export async function loadFeatureFlagsImmediate(
   distinctId: string,
   personProperties: Record<string, string>,
   timeoutMs: number
 ): Promise<Record<string, FeatureFlagValue>> {
-  if (!client) return {}
-  if (consentState !== 'granted') return {}
-  let timer: ReturnType<typeof setTimeout> | undefined
-  try {
-    const flagsPromise = client.getAllFlags(distinctId, { personProperties })
-    const timeoutPromise = new Promise<Record<string, FeatureFlagValue>>((resolve) => {
-      timer = setTimeout(() => resolve({}), timeoutMs)
-    })
-    return await Promise.race([flagsPromise, timeoutPromise])
-  } catch {
-    return {}
-  } finally {
-    if (timer !== undefined) clearTimeout(timer)
-  }
+  const { flags } = await loadFeatureFlagsAndPayloadsImmediate(
+    distinctId,
+    personProperties,
+    timeoutMs
+  )
+  return flags
 }
 
 type PostHogFeatureFlagResult = NonNullable<Awaited<ReturnType<PostHog['getFeatureFlagResult']>>>

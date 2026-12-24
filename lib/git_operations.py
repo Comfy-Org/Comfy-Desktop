@@ -154,6 +154,20 @@ def cmd_tracked_changes(repo_path):
         print(path)
 
 
+def cmd_unpushed_commits(repo_path):
+    repo = open_repo(repo_path)
+    walker = repo.walk(repo.head.target, GIT_SORT_TOPOLOGICAL)
+    for name in repo.references:
+        if name.startswith(("refs/remotes/origin/", "refs/tags/")):
+            try:
+                walker.hide(repo.lookup_reference(name).peel(pygit2.Commit).id)
+            except (KeyError, ValueError, pygit2.GitError):
+                pass
+    for commit in walker:
+        print(commit.id)
+        break
+
+
 HAS_COMMIT_ABSENT = 3
 MERGE_BASE_NONE = 5
 
@@ -609,6 +623,7 @@ Subcommands:
   healthcheck
   rev-parse          <repo_path> <ref>
   tracked-changes    <repo_path>
+  unpushed-commits   <repo_path>
   describe-tags      <repo_path> [commit]
   tag-list           <repo_path>
   rev-list-count     <repo_path> <tag_or_ref> [commit]
@@ -651,6 +666,12 @@ if __name__ == "__main__":
                 print("Usage: git_operations.py tracked-changes <repo_path>", file=sys.stderr)
                 sys.exit(1)
             cmd_tracked_changes(sys.argv[2])
+
+        elif subcmd == "unpushed-commits":
+            if len(sys.argv) < 3:
+                print("Usage: git_operations.py unpushed-commits <repo_path>", file=sys.stderr)
+                sys.exit(1)
+            cmd_unpushed_commits(sys.argv[2])
 
         elif subcmd == "describe-tags":
             if len(sys.argv) < 3:

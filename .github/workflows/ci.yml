@@ -100,6 +100,78 @@ jobs:
           datadog-ci-version: v5.29.0
           env: ci
 
+  repeat-changed-specs:
+    name: Repeat changed specs
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      VITEST_REPEATS: 5
+      PLAYWRIGHT_REPEATS: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install the TypeScript parser outside the workspace
+        run: |
+          version=$(sed -n 's/^  typescript@\([0-9.]*\):$/\1/p' pnpm-lock.yaml | head -n 1)
+          npm install --prefix "$RUNNER_TEMP/parser" --ignore-scripts --no-audit --no-fund "typescript@${version:?typescript is not in pnpm-lock.yaml}"
+          echo "NODE_PATH=$RUNNER_TEMP/parser/node_modules" >> "$GITHUB_ENV"
+
+      - name: Test the changed-test discovery
+        run: node --test .github/scripts/changed-tests.spec.mjs
+
+      - name: Find changed tests and shell-ui bumps
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/changed-tests.mjs "$RUNNER_TEMP/changed-tests.json"
+
+      - name: Install pnpm
+        if: steps.changes.outputs.any == 'true'
+        uses: pnpm/action-setup@v6
+
+      - name: Install dependencies
+        if: steps.changes.outputs.any == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium for browser tests
+        if: steps.changes.outputs.vitest == 'true' || steps.changes.outputs.shell_ui == 'true'
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
+      - name: Repeat changed Vitest tests
+        if: steps.changes.outputs.vitest == 'true'
+        timeout-minutes: 15
+        run: node .github/scripts/repeat-changed-tests.mjs vitest "$RUNNER_TEMP/changed-tests.json"
+
+      - name: Repeat shell-ui renderer tests
+        if: steps.changes.outputs.shell_ui == 'true'
+        timeout-minutes: 15
+        run: |
+          for i in $(seq 1 "$VITEST_REPEATS"); do
+            echo "::group::shell-ui iteration $i/$VITEST_REPEATS"
+            pnpm exec vitest run --project browser node_modules/@comfyorg/shell-ui/renderer
+            echo "::endgroup::"
+          done
+
+      - name: Bundle app for E2E
+        if: steps.changes.outputs.playwright == 'true'
+        run: pnpm exec electron-vite build
+
+      - name: Repeat changed Playwright tests
+        if: steps.changes.outputs.playwright == 'true'
+        timeout-minutes: 20
+        run: xvfb-run --auto-servernum node .github/scripts/repeat-changed-tests.mjs playwright "$RUNNER_TEMP/changed-tests.json"
+
   python-git-helpers:
     name: Test (Python git helpers)
     runs-on: ubuntu-latest
@@ -117,6 +189,32 @@ jobs:
 
       - name: Run tests
         run: python -m unittest discover -s tests/python -v
+
+  python-template-search:
+    name: Test (Python template search)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: python -m pip install "numpy>=1.26,<3" pytest
+
+      - name: Run template-search tests
+        working-directory: template-search
+        env:
+          OPENBLAS_NUM_THREADS: '1'
+        run: pytest -q
+
+      - name: Build and smoke-test fta-sidecar.pyz
+        run: |
+          python template-search/scripts/build_pyz.py --out lib/fta-sidecar.pyz
+          python lib/fta-sidecar.pyz --supports | python -c 'import json, sys; data = json.load(sys.stdin); assert data.get("protocol") == 2, data'
 
   bridge-types-version:
     name: Bridge types version bumped
@@ -368,7 +466,7 @@ jobs:
   e2e-editor:
     uses: ./.github/workflows/real-comfy.yml
     with:
-      editor_only: true
+      journeys: '["editor"]'
 
   e2e-result:
     name: E2E
