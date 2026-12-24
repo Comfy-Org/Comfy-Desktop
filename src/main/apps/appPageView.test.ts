@@ -451,6 +451,27 @@ describe('opening an app', () => {
     expect(runningAppRuns()).not.toEqual(firstRun)
   })
 
+  it('names a run that starts before the page has finished the one before', async () => {
+    await openCutout()
+    finishLoading()
+    const page = hostedPage().webContents as unknown as WebContents
+    noteAppPageRunning(page, true)
+    noteAppPageRuns(page, [{ id: 'r1', where: 'local', state: 'running' }])
+    const before = runningAppRuns()
+    noteAppPageRuns(page, [{ id: 'r1', where: 'local', state: 'running', progress: 0.5 }])
+    expect(runningAppRuns()).toEqual(before)
+
+    noteAppPageRuns(page, [
+      { id: 'r1', where: 'local', state: 'done' },
+      { id: 'r2', where: 'local', state: 'running' }
+    ])
+    expect(runningAppRuns().filter((run) => !before.includes(run))).toHaveLength(1)
+
+    noteAppPageRuns(page, [{ id: 'r2', where: 'local', state: 'done' }])
+    expect(runningAppRuns().filter((run) => !before.includes(run))).toEqual([])
+    expect(runningAppCount()).toBe(1)
+  })
+
   it('scales the placement by the panel zoom and keeps it inside the panel', async () => {
     panel.webContents.zoom = 1.25
     await openCutout({ x: 200, y: 0, width: 2000, height: 2000, cornerRadius: 8 })

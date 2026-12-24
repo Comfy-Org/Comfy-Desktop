@@ -51,7 +51,8 @@ const share = (name: string) => ({
 
 async function setup({ shares = [], apps = [] }: { shares?: string[]; apps?: string[] }) {
   vi.resetModules()
-  const { trackUnfinishedShares } = await import('../devplatform/unfinishedShares')
+  const { sharesStoppedByQuitting, trackUnfinishedShares } =
+    await import('../devplatform/unfinishedShares')
   const { mayQuitNow } = await import('./quitQuestion')
   const world = { shares: shares.map(share), apps, downloads: [] as string[] }
   trackUnfinishedShares(() => world.shares)
@@ -64,7 +65,7 @@ async function setup({ shares = [], apps = [] }: { shares?: string[]; apps?: str
   })
   const quit = vi.fn(() => void steps.push('quit'))
   const request = (restart?: Restart) => mayQuitNow({ work, quit, restart })
-  return { world, steps, quit, request }
+  return { world, steps, quit, sharesStoppedByQuitting, request }
 }
 
 function restartAs(kind: Restart['kind'], steps: string[], name: string = kind): Restart {
@@ -158,6 +159,33 @@ describe('quitting during a share', () => {
     expect(mocks.asked[2]?.spec['message']).toBe(
       "2 builds haven't finished sharing. Quitting stops them."
     )
+  })
+})
+
+describe('agreeing to stop a share while a second question is still open', () => {
+  it.each([
+    [true, []],
+    [false, ['Studio']]
+  ])('counts only once everything is agreed (second answer %s)', async (agrees, stillAsked) => {
+    const { request, world, sharesStoppedByQuitting } = await setup({ shares: ['Studio'] })
+    const names = () => sharesStoppedByQuitting().map(({ name }) => name)
+    mocks.answers = [true]
+    const answerSecond = holdAnswer()
+    mocks.onAsked = () => {
+      world.apps = ['Remove Background']
+    }
+
+    request()
+    await settled()
+    expect(mocks.asked.map(({ spec }) => spec['message'])).toEqual([
+      "Studio hasn't finished sharing. Quitting stops it.",
+      'Remove Background is still making something. Quitting stops it.'
+    ])
+    expect(names()).toEqual(['Studio'])
+    answerSecond(agrees)
+    await settled()
+
+    expect(names()).toEqual(stillAsked)
   })
 })
 
@@ -337,6 +365,26 @@ describe('restarting after the quit', () => {
     await settled()
 
     expect(steps).toEqual(['delete models', 'quit'])
+  })
+
+  it('drops what waits when the question cannot be shown, and asks again next time', async () => {
+    const { request, steps } = await setup({ apps: ['Remove Background'] })
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => logged.mockRestore())
+    mocks.onAsked = () => {
+      throw new Error('no dialog')
+    }
+
+    request(restartAs('relaunch', steps))
+    await settled()
+    expect(logged).toHaveBeenCalledTimes(1)
+    expect(steps).toEqual([])
+    mocks.onAsked = () => {}
+    mocks.answers = [true]
+    request()
+    await settled()
+
+    expect(steps).toEqual(['quit'])
   })
 
   it('keeps Comfy open when the restart fails, and quits on the next request', async () => {
