@@ -534,6 +534,14 @@ describe('desktopFeatureFlags', () => {
     expect(flags.supports_terminal).toBe('false')
   })
 
+  it.each(['standalone', 'desktop'])(
+    'turns on the local MCP connect tab for %s installs',
+    (sourceId) => {
+      withConsent(false)
+      expect(desktopFeatureFlags(installOf(sourceId)).local_mcp_connect).toBe('true')
+    }
+  )
+
   it('injects enable_telemetry only for standalone installs that opted in', () => {
     withConsent(true)
     expect(desktopFeatureFlags(installOf('standalone')).enable_telemetry).toBe('true')
@@ -1796,6 +1804,7 @@ describe('core beta report placement', () => {
     })
     afterEach(() => {
       vi.restoreAllMocks()
+      vi.unstubAllEnvs()
       settingsModule.set('telemetryEnabled', undefined)
       setHardwareProbe(null)
       launchHarness.busyPorts = null
@@ -1809,6 +1818,34 @@ describe('core beta report placement', () => {
       expect(spawnEnv!.AGENT_CLIENT_CONTEXT).toBe('desktop')
       expect(spawnEnv!.AGENT_CLIENT_CHANNEL).toBe(telemetry.deriveAppChannel(getAppVersion()))
       expect(spawnEnv!.AGENT_CLIENT_GPU_TIER).toBe('mid')
+    })
+
+    it('lets the agent export traces with telemetry consent', async () => {
+      vi.stubEnv('AGENT_TELEMETRY', undefined)
+      settingsModule.set('telemetryEnabled', true)
+      expect((await handleLaunch(ctxFor(`harness-agent-telemetry-on-${pathName}`))).ok).toBe(true)
+      expect(spawnEnv, 'ComfyUI was spawned').toBeDefined()
+      expect(spawnEnv).not.toHaveProperty('AGENT_TELEMETRY')
+    })
+
+    it.each([false, undefined])(
+      'turns agent trace export off with telemetry consent %s',
+      async (consent) => {
+        settingsModule.set('telemetryEnabled', consent)
+        const res = await handleLaunch(ctxFor(`harness-agent-telemetry-${consent}-${pathName}`))
+        expect(res.ok, 'the agent still launches; only its export is off').toBe(true)
+        expect(spawnEnv, 'ComfyUI was spawned').toBeDefined()
+        expect(spawnEnv!.AGENT_TELEMETRY).toBe('off')
+      }
+    )
+
+    it('turns agent trace export off when reading consent throws', async () => {
+      vi.spyOn(settingsModule, 'telemetryConsent').mockImplementation(() => {
+        throw new Error('EPERM: settings.json write failed')
+      })
+      const res = await handleLaunch(ctxFor(`harness-agent-telemetry-throws-${pathName}`))
+      expect(res.ok, 'a failed consent read must not fail the launch').toBe(true)
+      expect(spawnEnv!.AGENT_TELEMETRY).toBe('off')
     })
 
     it('still launches, without the context, when reading consent throws', async () => {

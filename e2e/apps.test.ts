@@ -15,7 +15,7 @@ const SIDEBAR_HOME = '[data-testid="app-sidebar-home"]'
 const HOME_VIEW = '[data-testid="home-view"]'
 const HOME_WORKFLOWS_ROW = '[data-testid="home-workflows"]'
 const HOME_APPS_ROW = '[data-testid="home-apps"]'
-const HOME_ROW_HEADINGS = `${HOME_WORKFLOWS_ROW} h2, ${HOME_APPS_ROW} h2`
+const HOME_ROW_HEADINGS = '#home-workflows-title, #home-apps-title'
 const HOME_WORKFLOW_TITLES = `${HOME_WORKFLOWS_ROW} [data-testid="home-row-title"]`
 const HOME_APP_TITLES = `${HOME_APPS_ROW} [data-testid="home-row-title"]`
 const HOME_FIRST_APP_CARD = `${HOME_APPS_ROW} [data-testid="home-row-card"]`
@@ -463,9 +463,12 @@ test('Signed out, See all workflows on Home opens the full catalog, and a workfl
     .poll(() => ctx.panel.allText(HOME_WORKFLOW_TITLES), LONG_WAIT)
     .toEqual([FEATURED_WORKFLOW_TITLE])
 
-  expect(await ctx.panel.click('[data-testid="home-all-workflows"]')).toBe(true)
+  const allWorkflows = '[data-testid="home-all-workflows"]'
   const catalogCard = '[data-testid="workflow-card-catalog-only"]'
-  await ctx.panel.waitForVisible(catalogCard)
+  await expect(async () => {
+    if (!(await ctx.panel.exists(catalogCard))) await ctx.panel.click(allWorkflows)
+    await ctx.panel.waitForVisible(catalogCard, { timeout: 3_000 })
+  }).toPass(LONG_WAIT)
   expect(await ctx.panel.click(catalogCard)).toBe(true)
   const dialogTitle = '[role="dialog"] h2'
   await ctx.panel.waitForVisible(dialogTitle)

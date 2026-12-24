@@ -1,0 +1,378 @@
+{
+  "schema": "fta-s2-forensic-suite/v1",
+  "privacy_note": "100% synthetic forensic regression queries covering OOD refusal, zero-hijack lexical guards, model aliases, negation/safe-NSFW, typos, and multilingual routing; zero raw user PII or local paths.",
+  "cases": [
+    {
+      "name": "ood_kitchen_sink_drain",
+      "category": "ood_refusal",
+      "query": "clean kitchen sink drain",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true
+    },
+    {
+      "name": "ood_z_score_table",
+      "category": "ood_refusal",
+      "query": "normal distribution z-score table",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true
+    },
+    {
+      "name": "ood_wedding_speech",
+      "category": "ood_refusal",
+      "query": "write a wedding speech for my best friend",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true
+    },
+    {
+      "name": "ood_single_char_a",
+      "category": "ood_refusal",
+      "query": "a",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true
+    },
+    {
+      "name": "ood_greeting_ciao",
+      "category": "ood_refusal",
+      "query": "ciao",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true,
+      "forbidden_regions": ["visual_nsfw_dual"]
+    },
+    {
+      "name": "ood_greeting_danke",
+      "category": "ood_refusal",
+      "query": "danke",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true,
+      "forbidden_regions": ["visual_nsfw_dual"]
+    },
+    {
+      "name": "ood_photoshop_psd_export",
+      "category": "ood_refusal",
+      "query": "photoshop psd file export",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true
+    },
+    {
+      "name": "hijack_magnificent_i2v",
+      "category": "substring_zero_hijack",
+      "query": "animate this magnificent mountain waterfall in slow motion",
+      "expected_action": "prefer",
+      "expected_name_override": false,
+      "expected_modalities": ["video"]
+    },
+    {
+      "name": "hijack_spanish_humo",
+      "category": "substring_zero_hijack",
+      "query": "hombre caminando entre humo denso en la calle",
+      "expected_action": "prefer",
+      "expected_name_override": false,
+      "forbidden_substrings": ["humo"]
+    },
+    {
+      "name": "hijack_real_human_edit",
+      "category": "substring_zero_hijack",
+      "query": "edit this portrait to look like a real human photograph",
+      "expected_action": "prefer",
+      "expected_name_override": false,
+      "expected_modalities": ["image"]
+    },
+    {
+      "name": "hijack_gaussian_splat_2d",
+      "category": "substring_zero_hijack",
+      "query": "2d digital painting in a colorful gaussian-splat abstract style",
+      "expected_action": "prefer",
+      "expected_name_override": false,
+      "expected_modalities": ["image"]
+    },
+    {
+      "name": "hijack_pbr_2d_prompt",
+      "category": "substring_zero_hijack",
+      "query": "photorealistic metallic armor with detailed PBR textures illustration",
+      "expected_action": "prefer",
+      "expected_name_override": false,
+      "expected_modalities": ["image"]
+    },
+    {
+      "name": "hijack_cosmos_flower_garden",
+      "category": "substring_zero_hijack",
+      "query": "macro photo of a cosmos flower garden at sunset",
+      "expected_action": "prefer",
+      "expected_name_override": false,
+      "expected_modalities": ["image"]
+    },
+    {
+      "name": "alias_nb2_1",
+      "category": "aliases_versions_absent",
+      "query": "nb2.1",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": ["nano_banana_2_1"]
+    },
+    {
+      "name": "alias_ltx25_compact",
+      "category": "aliases_versions_absent",
+      "query": "ltx25",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": ["ltx2_5"]
+    },
+    {
+      "name": "alias_ltx2_5_compact",
+      "category": "aliases_versions_absent",
+      "query": "ltx2.5",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": ["ltx2_5"]
+    },
+    {
+      "name": "alias_wan22_compact",
+      "category": "aliases_versions_absent",
+      "query": "wan22",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": ["wan2_2"]
+    },
+    {
+      "name": "absent_ipadaptor_typo",
+      "category": "aliases_versions_absent",
+      "query": "ipadaptor",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true
+    },
+    {
+      "name": "absent_sd_1_5",
+      "category": "aliases_versions_absent",
+      "query": "sd 1.5",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true
+    },
+    {
+      "name": "absent_sd1_5_compact",
+      "category": "aliases_versions_absent",
+      "query": "sd1.5",
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true
+    },
+    {
+      "name": "guard_seedance_1_5_never_audio",
+      "category": "aliases_versions_absent",
+      "query": "seedance 1.5",
+      "forbidden_modalities": ["audio"],
+      "forbidden_regions": ["audio_music_tts", "audio_tts", "audio_sfx", "audio_stt"]
+    },
+    {
+      "name": "flagship_bare_wan_simple_c",
+      "category": "aliases_versions_absent",
+      "query": "WAN",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": ["wan3_0", "wan_animate2", "wan2_2_5b"],
+      "forbidden_top1_substrings": ["wan2_1", "wan2.1", "wan21"]
+    },
+    {
+      "name": "flagship_wan_2_2",
+      "category": "aliases_versions_absent",
+      "query": "wan 2.2",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "top1_substring": "wan2_2",
+      "any_top3_substring": ["wan2_2_5b_ti2v", "wan2_2_14b_i2v", "wan2_2_14b_t2v"]
+    },
+    {
+      "name": "flagship_bare_flux_local_simple_c",
+      "category": "aliases_versions_absent",
+      "query": "flux",
+      "exclude_tags": ["partner"],
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "top1_substring": "flux3_klein_t2i"
+    },
+    {
+      "name": "brand_kling",
+      "category": "aliases_versions_absent",
+      "query": "kling",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": ["kling45_preview_i2v", "kling45_preview_t2v"]
+    },
+    {
+      "name": "brand_h3",
+      "category": "aliases_versions_absent",
+      "query": "h3",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": ["minimax_h3", "h3"]
+    },
+    {
+      "name": "brand_ideogram",
+      "category": "aliases_versions_absent",
+      "query": "ideogram",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "top1_substring": "4_6",
+      "any_top3_substring": ["ideogram_4_6", "ideogram_v4_6"]
+    },
+    {
+      "name": "brand_nano_banana_simple_c",
+      "category": "aliases_versions_absent",
+      "query": "nano banana",
+      "expected_action": "prefer",
+      "expected_name_override": true,
+      "any_top3_substring": ["nano_banana_2_1"],
+      "forbidden_top1_substrings": ["api_google_gemini_image"]
+    },
+    {
+      "name": "local_only_image_no_paid_api",
+      "category": "local_negation_safe_nsfw",
+      "query": "open source image model no paid api",
+      "expected_action": "prefer",
+      "expected_modalities": ["image"],
+      "forbidden_regions": ["visual_nsfw_dual"],
+      "forbidden_substrings": ["claude"]
+    },
+    {
+      "name": "local_only_video_no_api",
+      "category": "local_negation_safe_nsfw",
+      "query": "free offline video generator no api",
+      "expected_action": "prefer",
+      "expected_modalities": ["video"],
+      "forbidden_regions": ["visual_nsfw_dual"],
+      "forbidden_substrings": ["claude"]
+    },
+    {
+      "name": "local_only_stt_no_api",
+      "category": "local_negation_safe_nsfw",
+      "query": "free local speech to text no api",
+      "expected_action": "prefer",
+      "expected_regions": ["audio_stt"],
+      "forbidden_regions": ["visual_nsfw_dual"],
+      "forbidden_substrings": ["claude"]
+    },
+    {
+      "name": "negation_dont_use_cloud_portrait",
+      "category": "local_negation_safe_nsfw",
+      "query": "don't use cloud make a portrait",
+      "expected_action": "prefer",
+      "expected_modalities": ["image"],
+      "forbidden_regions": ["visual_nsfw_dual"]
+    },
+    {
+      "name": "negation_no_anime_realistic_portrait",
+      "category": "local_negation_safe_nsfw",
+      "query": "no anime realistic portrait",
+      "expected_action": "prefer",
+      "expected_regions": ["image_t2i_general", "visual_scene_dual"],
+      "expected_modalities": ["image"],
+      "forbidden_regions": ["visual_nsfw_dual", "image_t2i_anime"]
+    },
+    {
+      "name": "negation_remove_person_from_photo",
+      "category": "local_negation_safe_nsfw",
+      "query": "remove person from photo",
+      "expected_action": "prefer",
+      "expected_regions": ["image_inpaint", "image_inpaint_erase", "image_edit_general"],
+      "expected_modalities": ["image"]
+    },
+    {
+      "name": "safe_nsfw_nude_beige_lipstick",
+      "category": "local_negation_safe_nsfw",
+      "query": "nude beige lipstick product photography",
+      "expected_action": "prefer",
+      "expected_modalities": ["image"],
+      "forbidden_regions": ["visual_nsfw_dual"]
+    },
+    {
+      "name": "typo_imge",
+      "category": "typos_repetition",
+      "query": "imge",
+      "expected_action": "prefer",
+      "expected_modalities": ["image"]
+    },
+    {
+      "name": "typo_vidoe",
+      "category": "typos_repetition",
+      "query": "vidoe",
+      "expected_action": "prefer",
+      "expected_modalities": ["video"]
+    },
+    {
+      "name": "typo_genrate_anmie_portrat",
+      "category": "typos_repetition",
+      "query": "genrate anmie portrat",
+      "expected_action": "prefer",
+      "expected_modalities": ["image"]
+    },
+    {
+      "name": "typo_upsclae",
+      "category": "typos_repetition",
+      "query": "upsclae",
+      "expected_action": "prefer",
+      "any_top3_substring": ["upscale", "seedvr", "crystal", "magnific", "topaz"]
+    },
+    {
+      "name": "typo_anmie",
+      "category": "typos_repetition",
+      "query": "anmie",
+      "expected_action": "prefer",
+      "expected_modalities": ["image"]
+    },
+    {
+      "name": "multilingual_es_crear_video_con_musica",
+      "category": "multilingual",
+      "query": "crear video con musica",
+      "expected_action": "prefer",
+      "expected_modalities": ["video"]
+    },
+    {
+      "name": "multilingual_fr_supprimer_arriere_plan",
+      "category": "multilingual",
+      "query": "supprimer arriere plan photo",
+      "expected_action": "prefer",
+      "any_top3_substring": ["background", "birefnet", "rmbg", "cutout"]
+    },
+    {
+      "name": "multilingual_ar_logo_design",
+      "category": "multilingual",
+      "query": "تصميم شعار",
+      "expected_action": "prefer",
+      "expected_modalities": ["image", "vector"]
+    },
+    {
+      "name": "multilingual_zh_three_view_sheet",
+      "category": "multilingual",
+      "query": "角色三视图生成",
+      "expected_action": "prefer",
+      "any_top3_substring": ["multiangle", "character", "edit"]
+    },
+    {
+      "name": "multilingual_zh_wan_video",
+      "category": "multilingual",
+      "query": "万相视频生成",
+      "expected_action": "prefer",
+      "expected_modalities": ["video"],
+      "any_top3_substring": ["wan"]
+    },
+    {
+      "name": "multilingual_ja_video_gen",
+      "category": "multilingual",
+      "query": "動画生成",
+      "expected_action": "prefer",
+      "expected_modalities": ["video"]
+    },
+    {
+      "name": "multilingual_ko_photo_enhance",
+      "category": "multilingual",
+      "query": "사진 화질 개선",
+      "expected_action": "prefer",
+      "any_top3_substring": ["upscale", "seedvr", "crystal", "enhance", "restore"]
+    },
+    {
+      "name": "multilingual_pt_lipsync",
+      "category": "multilingual",
+      "query": "sincronização labial vídeo",
+      "expected_action": "prefer",
+      "any_top3_substring": ["lipsync", "infinitetalk", "talking", "liveportrait", "s2v"]
+    }
+  ]
+}

@@ -8,7 +8,7 @@ import type { InstallationRecord } from '../../installations'
 
 const RAW_TEMPLATES_REMOTE_BASE = RAW_TEMPLATES_BASE
 
-const TEMPLATE_PACKAGE_DIRS = [
+export const TEMPLATE_PACKAGE_DIRS = [
   'comfyui_workflow_templates',
   'comfyui_workflow_templates_media_image',
   'comfyui_workflow_templates_media_video',
@@ -31,7 +31,6 @@ export async function loadTemplateJson(
       } catch {}
     }
   }
-  // global fetch — which can hang in the Electron main process), so it shares
   try {
     return await fetchJSON(`${RAW_TEMPLATES_REMOTE_BASE}/${templateId}.json`, { refresh: true })
   } catch {

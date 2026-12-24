@@ -8,6 +8,13 @@ export const AGENT_CLIENT_ENV_VARS = [
   'AGENT_CLIENT_GPU_TIER'
 ] as const
 
+export const AGENT_TELEMETRY_ENV_VARS = [
+  'AGENT_TELEMETRY',
+  'AGENT_TELEMETRY_CONTENT',
+  'AGENT_TELEMETRY_FAILURE_TEXT',
+  'AGENT_TELEMETRY_ENDPOINT'
+] as const
+
 export interface AgentClientContext {
   channel: string
   gpuTier?: GpuTier

@@ -127,6 +127,31 @@
     "confirmMany": "关闭 {count} 个构建并退出",
     "keepRunning": "继续运行"
   },
+  "shareQuit": {
+    "detailOne": "{name}尚未完成共享。退出会停止共享。",
+    "detailMany": "{count} 个构建尚未完成共享。退出会停止共享。",
+    "continuesOne": "{name}尚未完成共享。再次打开 Comfy 后会继续共享。",
+    "continuesMany": "{count} 个构建尚未完成共享。再次打开 Comfy 后会继续共享。"
+  },
+  "shareNotice": {
+    "shared": "{name}已共享",
+    "sharedBody": "可在工作区的“构建”中找到。",
+    "ready": "{name}已就绪",
+    "readyBody": "现在可以在 Comfy Cloud 上运行。",
+    "shareFailed": "无法共享{name}",
+    "runFailed": "无法在 Comfy Cloud 上运行{name}",
+    "seeWhy": "打开 Comfy 查看原因。",
+    "unknown": "无法确认{name}是否已共享",
+    "unknownRun": "无法确认{name}是否已就绪",
+    "checkBuilds": "重试前请先查看“构建”。"
+  },
+  "shareClose": {
+    "detailOne": "{name}尚未完成共享。关闭会停止共享。",
+    "detailMany": "{count} 个构建尚未完成共享。关闭会停止共享。",
+    "quits": "这将退出 Comfy。",
+    "stopsComfy": "这将停止正在运行的 ComfyUI 构建。",
+    "stopsComfyAndQuits": "这将停止 ComfyUI 并退出 Comfy。"
+  },
   "closeWindow": {
     "messageQuits": "要关闭此窗口吗？这将退出 Comfy。",
     "messageStopsAndQuits": "要关闭此窗口吗？这将停止 ComfyUI 并退出 Comfy。",
