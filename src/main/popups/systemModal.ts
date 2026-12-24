@@ -62,6 +62,7 @@ async function askWithNativeDialog(
   signal: AbortSignal
 ): Promise<SystemModalAction> {
   const actions = nativeDialogActions(spec)
+  const cancelIndex = actions.length - 1
   const labels: Record<SystemModalAction, string> = {
     confirm: spec.confirmLabel,
     secondary: spec.secondaryLabel ?? '',
@@ -74,8 +75,8 @@ async function askWithNativeDialog(
       message: spec.title,
       detail: nativeDialogDetail(spec),
       buttons: actions.map((action) => labels[action]),
-      defaultId: 0,
-      cancelId: actions.length - 1,
+      defaultId: cancelIndex,
+      cancelId: cancelIndex,
       noLink: true,
       signal
     })

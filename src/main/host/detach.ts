@@ -214,8 +214,11 @@ export async function confirmAndCloseAllHostWindows(
           ? i18n.t('quitDesktop.messageOne')
           : i18n.t('quitDesktop.messageMany', { count }),
       details,
-      confirmLabel: i18n.t('settings.closeQuitConfirm'),
-      cancelLabel: i18n.t('common.cancel'),
+      confirmLabel:
+        count === 1
+          ? i18n.t('quitDesktop.confirmOne')
+          : i18n.t('quitDesktop.confirmMany', { count }),
+      cancelLabel: i18n.t('quitDesktop.keepRunning'),
       confirmStyle: 'primary',
       theme: overlayParentEntry.lastTheme
     }
@@ -227,6 +230,12 @@ function closeWindowMessage(quitsDesktop: boolean, stopsLocalComfy: boolean): st
   if (quitsDesktop && stopsLocalComfy) return i18n.t('closeWindow.messageStopsAndQuits')
   if (quitsDesktop) return i18n.t('closeWindow.messageQuits')
   return stopsLocalComfy ? i18n.t('closeWindow.messageStops') : i18n.t('closeWindow.message')
+}
+
+function closeWindowLabel(quitsDesktop: boolean, stopsLocalComfy: boolean): string {
+  if (quitsDesktop && stopsLocalComfy) return i18n.t('closeWindow.confirmStopsAndQuits')
+  if (quitsDesktop) return i18n.t('closeWindow.confirmQuits')
+  return stopsLocalComfy ? i18n.t('closeWindow.confirmStops') : i18n.t('fileMenu.exitWindow')
 }
 
 function closeWhileSharingMessage(
@@ -253,7 +262,7 @@ export async function confirmCloseInstanceWindow(
       ? {
           title: i18n.t('fileMenu.exitWindow'),
           message: closeWindowMessage(quitsDesktop, stopsLocalComfy),
-          confirmLabel: i18n.t('fileMenu.exitWindow')
+          confirmLabel: closeWindowLabel(quitsDesktop, stopsLocalComfy)
         }
       : {
           title: i18n.t('apps.closeWhileRunning.title'),
@@ -264,7 +273,7 @@ export async function confirmCloseInstanceWindow(
     parent: window,
     spec: {
       ...question,
-      cancelLabel: i18n.t('common.cancel'),
+      cancelLabel: i18n.t('closeWindow.keepOpen'),
       confirmStyle: 'primary',
       theme
     }
