@@ -75,15 +75,42 @@ function dispatchToSessionHandler(
   }
 }
 
+const MSG_CANCELLED = 'Operation cancelled.'
+
 interface ActiveOperation {
   actionId: string
   sessionId?: string
 }
 
 const _activeActions = new Map<string, ActiveOperation>()
+const _actionReady = new WeakMap<ActiveOperation, Promise<void>>()
+const _pendingBeforeAborts = new Map<string, AbortController>()
+
+export interface SessionActionObserver {
+  before(installationId: string, actionId: string): Promise<void>
+  after(installationId: string, actionId: string): void
+}
+
+let observer: SessionActionObserver | null = null
+
+export function setSessionActionObserver(next: SessionActionObserver | null): void {
+  observer = next
+}
 
 export function _getActiveOperations(): ({ installationId: string } & ActiveOperation)[] {
   return Array.from(_activeActions, ([installationId, entry]) => ({ installationId, ...entry }))
+}
+
+export function _hasOccupyingOperation(installationId: string): boolean {
+  const active = _activeActions.get(installationId)
+  return active !== undefined && occupiesInstall(active.actionId)
+}
+
+export function _cancelPendingSessionAction(installationId: string): boolean {
+  const pending = _pendingBeforeAborts.get(installationId)
+  if (!pending) return false
+  pending.abort()
+  return true
 }
 
 export async function dispatchSessionAction(
@@ -100,15 +127,39 @@ export async function dispatchSessionAction(
     _activeActions.set(installationId, entry)
     _broadcastToRenderer('operation-changed', { installationId, ...entry, active: true })
   }
+  let beforeAbort: AbortController | null = null
   try {
+    const before = owned ? observer?.before(installationId, actionId).catch(() => {}) : undefined
+    if (before) {
+      _actionReady.set(entry, before)
+      if (occupiesInstall(actionId)) {
+        beforeAbort = new AbortController()
+        _pendingBeforeAborts.set(installationId, beforeAbort)
+      }
+    }
+    const holder = owned ? entry : running
+    const ready = holder && _actionReady.get(holder)
+    if (ready) await ready
+    if (beforeAbort) {
+      if (_pendingBeforeAborts.get(installationId) === beforeAbort) {
+        _pendingBeforeAborts.delete(installationId)
+      }
+      if (beforeAbort.signal.aborted) {
+        return { ok: false, cancelled: true, message: MSG_CANCELLED }
+      }
+    }
     if (isSessionActionId(actionId)) {
       return await dispatchToSessionHandler(ctx, actionId)
     }
     return await handleDelegateToSource(ctx, actionId)
   } finally {
+    if (beforeAbort && _pendingBeforeAborts.get(installationId) === beforeAbort) {
+      _pendingBeforeAborts.delete(installationId)
+    }
     if (owned && _activeActions.get(installationId) === entry) {
       _activeActions.delete(installationId)
       _broadcastToRenderer('operation-changed', { installationId, ...entry, active: false })
     }
+    if (owned) observer?.after(installationId, actionId)
   }
 }

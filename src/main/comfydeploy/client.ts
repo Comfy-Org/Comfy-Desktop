@@ -36,7 +36,14 @@ export interface DeploymentComputeConfig {
   keepWarmSeconds?: number
 }
 
+export interface DeployProgress {
+  step: 'staging_models' | 'creating_endpoint' | 'waiting_for_worker'
+  bytesDone?: number
+  bytesTotal?: number
+}
+
 export interface DeploymentDetail extends DeploymentSummary {
+  progress?: DeployProgress | null
   computeConfig?: DeploymentComputeConfig
   editor?: boolean
   revision?: number | null
@@ -51,6 +58,11 @@ export interface ComputeCatalogGpu {
 export interface ComputeCatalog {
   regions?: { region: string; label?: string; gpus?: ComputeCatalogGpu[] }[]
   requestable?: ComputeCatalogGpu[]
+}
+
+export interface DeployLimits {
+  maxActiveDeployments?: number
+  used?: { activeDeployments?: number }
 }
 
 export interface SpendWindow {
@@ -200,6 +212,10 @@ export class ComfyDeployClient {
 
   async stopDeployment(id: string): Promise<void> {
     await this.request('POST', `/v1/deployments/${encodeURIComponent(id)}/stop`)
+  }
+
+  async getLimits(): Promise<DeployLimits> {
+    return this.request<DeployLimits>('GET', '/v1/limits')
   }
 
   async deleteDeployment(id: string): Promise<void> {

@@ -5,11 +5,16 @@ import type { LocalBuildContents } from '@comfyorg/desktop-host-contract/src/typ
 import type { InstallationRecord } from '../installations'
 import type { LaunchCommand } from '../types/sources'
 import { MAX_SCANNED_ENTRIES, MODEL_FILE_EXTENSIONS } from '../lib/installModelList'
+import { unsupportedModelReason } from './deployModels'
 import { scanShareModels } from './shareFiles'
+import { hasTrackedChanges, hasUnpushedCommits, withoutPygit2Breaker } from '../lib/git'
 import { scanCustomNodes, type ScannedNode } from '../lib/nodes'
 import { comfyStartDir, lastArgValue, resolveFolderArg } from '../lib/startupArgFolders'
 import { parseArgs } from '../lib/util'
 import { formatComfyVersion } from '../lib/version'
+import { runPool } from '../sources/standalone/templateDownloadCore'
+
+const CHANGE_CHECK_CONCURRENCY = 6
 
 const excluded = new Set([
   '__pycache__',
@@ -53,6 +58,13 @@ export function localModelName(model: { folder: string; name: string }): string 
   return model.folder + '/' + model.name
 }
 
+async function hasLocalChanges({ type, url }: ScannedNode, target: string): Promise<boolean> {
+  if (type !== 'git' || !url) return false
+  return withoutPygit2Breaker(
+    async () => !!((await hasTrackedChanges(target)) || (await hasUnpushedCommits(target)))
+  )
+}
+
 export async function inspectLocalBuild(
   inst: InstallationRecord,
   shared: string[],
@@ -80,23 +92,30 @@ export async function inspectShare(
     adopted && !configured ? { ...launch, args: ['--base-directory', root, ...args] } : launch
   )
   const size = localSizeReader()
+  const enabled = packs.filter((pack) => pack.enabled)
+  const changed = new Set<string>()
+  await runPool(enabled, CHANGE_CHECK_CONCURRENCY, async (pack) => {
+    if (await hasLocalChanges(pack, path.join(root, 'custom_nodes', pack.dirName)))
+      changed.add(pack.dirName)
+  })
   const nodes = []
   const nodeIdentities = new Map<string, string>()
-  for (const pack of packs) {
-    if (!pack.enabled) continue
+  for (const pack of enabled) {
     nodeIdentities.set(pack.dirName, nodeIdentity(pack))
     nodes.push({
       name: pack.dirName,
       type: pack.type,
       sizeBytes: await size(path.join(root, 'custom_nodes', pack.dirName)),
-      lastUsedDaysAgo: null
+      lastUsedDaysAgo: null,
+      ...(changed.has(pack.dirName) && { localChanges: true })
     })
   }
   const models = inventory.models.map((model) => ({
     name: localModelName(model),
     type: model.folder,
     sizeBytes: model.size,
-    lastUsedDaysAgo: null
+    lastUsedDaysAgo: null,
+    unsupported: unsupportedModelReason(model)
   }))
   if (new Set(models.map((item) => item.name)).size !== models.length) {
     throw new Error('Ambiguous model selection.')

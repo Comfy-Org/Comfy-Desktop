@@ -89,6 +89,17 @@ const captureException: NonNullable<ComfyDesktop2TelemetryBridge['captureExcepti
   })
 
 const Telemetry: ComfyDesktop2TelemetryBridge = {
+  proactiveGreetingExperimentVersion: 2,
+  getProactiveGreetingAdmission: (userId, firebaseIdToken) =>
+    ipcRenderer.invoke('telemetry:get-proactive-greeting-admission', userId, firebaseIdToken),
+  enrollProactiveGreeting: (properties): Promise<boolean> =>
+    ipcRenderer.invoke('telemetry:enroll-proactive-greeting', properties),
+  onProactiveGreetingAdmissionChanged: (callback) => {
+    const channel = 'telemetry:proactive-greeting-admission-changed'
+    const handler = (): void => callback()
+    ipcRenderer.on(channel, handler)
+    return () => ipcRenderer.removeListener(channel, handler)
+  },
   isLocalRunImageOutputEnabled: async () =>
     (await ipcRenderer.invoke('telemetry:localRunImageOutputEnabled')) === true,
   capture: (event, properties): void => sendTelemetry('telemetry:capture', { event, properties }),
@@ -277,8 +288,8 @@ const onTemplateInputDownloadProgress: NonNullable<
 const Auth: ComfyDesktop2AuthBridge = {
   getCloudLaunchAccount: () => ipcRenderer.invoke('desktop2-auth:get-cloud-launch-account'),
   getState: () => ipcRenderer.invoke('desktop2-auth:get-state'),
-  getWorkspaceToken: (workspaceId) =>
-    ipcRenderer.invoke('desktop2-auth:get-workspace-token', workspaceId),
+  getWorkspaceToken: (workspaceId, options) =>
+    ipcRenderer.invoke('desktop2-auth:get-workspace-token', workspaceId, options),
   getPartnerNodeToken: (workspaceId) =>
     ipcRenderer.invoke('desktop2-auth:get-partner-node-token', workspaceId),
   requestSignIn: () => ipcRenderer.invoke('desktop2-auth:request-sign-in'),

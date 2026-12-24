@@ -1,3 +1,5 @@
+import { once } from 'node:events'
+import { createServer } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -42,15 +44,23 @@ test.afterEach(async () => {
   await rm(rootDir, { recursive: true, force: true })
 })
 
+function runningBuildPort(): Promise<number | null> {
+  return ctx!.panel.evaluate<number | null>(
+    `window.api.getRunningInstances().then((running) => running.find((one) => one.installationId === ${JSON.stringify(BUILD_ID)})?.port ?? null)`
+  )
+}
+
 async function windowState() {
+  const runningPort = await runningBuildPort()
   return evalWithRetry(() =>
     ctx!.app.evaluate(({ BrowserWindow, WebContentsView }, buildPort) => {
       const windows = BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed())
       const hostsBuild = (window: Electron.BrowserWindow): boolean =>
+        buildPort !== null &&
         window.contentView.children.some(
           (view) =>
             view instanceof WebContentsView &&
-            view.webContents.getURL().startsWith(`http://127.0.0.1:${buildPort}`)
+            view.webContents.getURL().startsWith(`http://127.0.0.1:${buildPort}/`)
         )
       return {
         total: windows.length,
@@ -67,7 +77,7 @@ async function windowState() {
             )
         ).length
       }
-    }, port)
+    }, runningPort)
   )
 }
 
@@ -107,6 +117,30 @@ test('restarting Desktop with Auto start opens Home, starts the build in the bac
     expect(await getIpcInvocations(ctx!.app, 'run-action')).toEqual([])
     expect(await ctx!.panel.textOf(CARD)).toContain('Running')
   })
+})
+
+test('Auto start opens the build window on another port when its own port is taken @macos @linux', async () => {
+  const portHolder = createServer().listen(port, '127.0.0.1')
+  await once(portHolder, 'listening')
+  try {
+    ctx = await launchApp(
+      {
+        settings: {
+          firstUseCompleted: true,
+          telemetryEnabled: false,
+          autoLaunchOnStartup: BUILD_ID
+        },
+        installations: [build]
+      },
+      { stayOnHome: true }
+    )
+    await expect
+      .poll(windowState, { timeout: 60_000 })
+      .toEqual({ total: 2, visibleBuilds: 1, visibleDashboards: 1 })
+    expect(await runningBuildPort()).not.toBe(port)
+  } finally {
+    portHolder.close()
+  }
 })
 
 test("an auto-start failure shows Didn't start on Home and opens no window @macos @linux", async () => {

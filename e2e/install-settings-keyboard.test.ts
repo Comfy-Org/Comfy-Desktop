@@ -44,7 +44,8 @@ test('long dropdown descriptions wrap, and Escape closes one layer at a time @wi
     await expect.poll(() => popup.exists(LIST)).toBe(false)
     expect(await isPopupVisible(ctx.app, POPUP), 'Escape on a dropdown closed the popup').toBe(true)
 
-    await popup.evaluate(`document.querySelector('.info-tooltip-trigger').focus()`)
+    await popup.waitForVisible(trigger + ':focus')
+    await popup.pressKey('Tab')
     await popup.waitForVisible(TOOLTIP, { timeout: 5_000 })
     await popup.pressKey('Escape')
     await expect.poll(() => popup.exists(TOOLTIP)).toBe(false)

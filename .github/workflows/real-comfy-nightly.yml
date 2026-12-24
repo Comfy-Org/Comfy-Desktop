@@ -11,11 +11,16 @@ permissions:
 jobs:
   real-comfy:
     uses: ./.github/workflows/real-comfy.yml
+    with:
+      journeys: '["lifecycle"]'
+
+  packaged-app:
+    uses: ./.github/workflows/packaged-app.yml
 
   alert-on-failure:
     name: Alert Slack on unsuccessful run
-    needs: real-comfy
-    if: always() && needs.real-comfy.result != 'success'
+    needs: [real-comfy, packaged-app]
+    if: always() && (needs.real-comfy.result != 'success' || needs.packaged-app.result != 'success')
     runs-on: ubuntu-latest
     permissions: {}
 
@@ -27,8 +32,9 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REF_NAME: ${{ github.ref_name }}
           SUITE_RESULT: ${{ needs.real-comfy.result }}
+          PACKAGED_RESULT: ${{ needs.packaged-app.result }}
         run: |
-          text=":red_circle: Real ComfyUI nightly result: $SUITE_RESULT on \`$REF_NAME\` at \`${GITHUB_SHA:0:7}\`. <$RUN_URL|Open the run>"
+          text=":red_circle: Real ComfyUI nightly: lifecycle $SUITE_RESULT, packaged app $PACKAGED_RESULT on \`$REF_NAME\` at \`${GITHUB_SHA:0:7}\`. <$RUN_URL|Open the run>"
           payload=$(jq -n --arg channel "$SLACK_CHANNEL_ID" --arg text "$text" '{channel: $channel, text: $text}')
           response=$(curl --silent --show-error --fail-with-body \
             --request POST https://slack.com/api/chat.postMessage \

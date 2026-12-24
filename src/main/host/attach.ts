@@ -110,6 +110,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
   activateFirebaseAuthReporter(comfyContents)
 
   entry.installationId = installationId
+  entry.sourceId = installation.sourceId
   entry.comfyUrl = comfyUrl
   entry.titleBarText = installation.name
   entry.titleBarOverride = null
@@ -146,6 +147,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
 
   const onInstallationUpdated = (updated: InstallationRecord): void => {
     if (updated.id !== entry.installationId) return
+    entry.sourceId = updated.sourceId
     const nextTabText = entry.titleBarOverride ?? updated.name
     if (nextTabText !== entry.titleBarText) {
       entry.titleBarText = nextTabText
@@ -508,6 +510,7 @@ export function attachInstall(entry: ComfyWindowEntry, opts: AttachInstallOpts):
       entry.installationId = null
     }
     entry.comfyUrl = ''
+    delete entry.sourceId
   }
   return true
 }

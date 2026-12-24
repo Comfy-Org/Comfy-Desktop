@@ -73,8 +73,7 @@ async function openStopConfirmation(): Promise<void> {
       `document.querySelector('${target}')?.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'instant' })`
     )
   }
-  expect(await ctx.panel.click(button)).toBe(true)
-  await ctx.panel.waitForVisible('[data-testid="build-menu-stop"]')
+  await ctx.panel.clickUntilVisible(button, '[data-testid="build-menu-stop"]')
   expect(await ctx.panel.click('[data-testid="build-menu-stop"]')).toBe(true)
   await ctx.panel.waitForVisible(byTestId(TID.baseAlertAction))
 }

@@ -1,4 +1,8 @@
 import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
+import {
+  parseTemplateSearchPopoverLayout,
+  type TemplateSearchPopoverLayout
+} from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 import { net, session } from 'electron'
 import type { Event, Session, WebContents, WebContentsView } from 'electron'
 import path from 'path'
@@ -362,10 +366,125 @@ function pageTestOfPage(hosted: HostedPage): PageTestGroup | null {
   return hosted.loadStarted ? hosted.loadingPageTest : (hosted.loaded?.pageTest ?? null)
 }
 
-function noteAppOpened(appId: string, hosted: HostedPage): void {
+const SEARCH_ID_TOKEN = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/
+const SEARCH_ENUM_TOKEN = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}$/
+const MAX_TIMING_MS = 86_400_000
+
+interface SanitizedSearchOpenProps {
+  search_id?: string
+  search_session_id?: string
+  search_arm?: 'control' | 'treatment'
+  search_engine?: string
+  open_source?: string
+  popover_layout?: TemplateSearchPopoverLayout
+  position?: number
+  rank?: number
+  resource_uid?: string
+  template_id?: string
+  record_type?: 'app' | 'workflow'
+  from_page?: string
+  input_method?: string
+  results_to_pick_ms?: number
+  session_ms?: number
+}
+
+function sanitizeSearchTimingMs(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined
+  if (value < 0 || value > MAX_TIMING_MS) return undefined
+  return Math.round(value)
+}
+
+function sanitizeSearchPosition(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 10_000
+    ? value
+    : undefined
+}
+
+function parseSearchAttribution(
+  rawOptions: unknown,
+  rawPlacement: unknown
+): SanitizedSearchOpenProps {
+  const fromOptions =
+    rawOptions && typeof rawOptions === 'object' && !Array.isArray(rawOptions)
+      ? (rawOptions as Record<string, unknown>).searchAttribution
+      : undefined
+  const fromPlacement =
+    rawPlacement && typeof rawPlacement === 'object' && !Array.isArray(rawPlacement)
+      ? (rawPlacement as Record<string, unknown>).searchAttribution
+      : undefined
+  const candidate = fromOptions ?? fromPlacement
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return {}
+  const rec = candidate as Record<string, unknown>
+  const searchId =
+    typeof rec.searchId === 'string' && SEARCH_ID_TOKEN.test(rec.searchId)
+      ? rec.searchId
+      : undefined
+  const searchSessionId =
+    typeof rec.searchSessionId === 'string' && SEARCH_ID_TOKEN.test(rec.searchSessionId)
+      ? rec.searchSessionId
+      : undefined
+  const searchArm =
+    rec.searchArm === 'control' || rec.searchArm === 'treatment' ? rec.searchArm : undefined
+  const searchEngine =
+    typeof rec.searchEngine === 'string' && SEARCH_ENUM_TOKEN.test(rec.searchEngine)
+      ? rec.searchEngine
+      : undefined
+  const openSource =
+    typeof rec.openSource === 'string' && SEARCH_ENUM_TOKEN.test(rec.openSource)
+      ? rec.openSource
+      : undefined
+  const popoverLayout = parseTemplateSearchPopoverLayout(rec.popoverLayout) ?? undefined
+  const explicitPosition = sanitizeSearchPosition(rec.position)
+  const rank = sanitizeSearchPosition(rec.rank)
+  const position = explicitPosition ?? rank
+  const resourceUid =
+    typeof rec.resourceUid === 'string' && SEARCH_ID_TOKEN.test(rec.resourceUid)
+      ? rec.resourceUid
+      : undefined
+  const templateId =
+    typeof rec.templateId === 'string' && SEARCH_ID_TOKEN.test(rec.templateId)
+      ? rec.templateId
+      : undefined
+  const recordType =
+    rec.recordType === 'app' || rec.recordType === 'workflow' ? rec.recordType : undefined
+  const fromPage =
+    typeof rec.fromPage === 'string' && SEARCH_ENUM_TOKEN.test(rec.fromPage)
+      ? rec.fromPage
+      : undefined
+  const inputMethod =
+    typeof rec.inputMethod === 'string' && SEARCH_ENUM_TOKEN.test(rec.inputMethod)
+      ? rec.inputMethod
+      : undefined
+  const resultsToPickMs = sanitizeSearchTimingMs(rec.resultsToPickMs)
+  const sessionMs = sanitizeSearchTimingMs(rec.sessionMs)
+  return {
+    ...(searchId && { search_id: searchId }),
+    ...(searchSessionId && { search_session_id: searchSessionId }),
+    ...(searchArm && { search_arm: searchArm }),
+    ...(searchEngine && { search_engine: searchEngine }),
+    ...(openSource && { open_source: openSource }),
+    ...(popoverLayout && { popover_layout: popoverLayout }),
+    ...(position !== undefined && { position }),
+    ...(rank !== undefined && { rank }),
+    ...(resourceUid && { resource_uid: resourceUid }),
+    ...(templateId && { template_id: templateId }),
+    ...(recordType && { record_type: recordType }),
+    ...(fromPage && { from_page: fromPage }),
+    ...(inputMethod && { input_method: inputMethod }),
+    ...(resultsToPickMs !== undefined && { results_to_pick_ms: resultsToPickMs }),
+    ...(sessionMs !== undefined && { session_ms: sessionMs })
+  }
+}
+
+function noteAppOpened(
+  appId: string,
+  hosted: HostedPage,
+  searchProps: SanitizedSearchOpenProps = {}
+): void {
   mainTelemetry.capture(APP_OPENED_EVENT, {
     app_id: appId,
-    ...pageTestPropertiesOf(pageTestOfPage(hosted))
+    ...pageTestPropertiesOf(pageTestOfPage(hosted)),
+    ...searchProps
   })
 }
 
@@ -844,7 +963,8 @@ export function loadedAppPage(contents: WebContents): LoadedAppPage | null {
 export async function showAppPage(
   panel: WebContents,
   appId: unknown,
-  rawPlacement: unknown
+  rawPlacement: unknown,
+  rawOptions?: unknown
 ): Promise<AppPageStatus> {
   const placement = parsePlacement(rawPlacement)
   if (typeof appId !== 'string' || !placement) return 'failed'
@@ -867,7 +987,9 @@ export async function showAppPage(
     hosted.openedBy = cloudIdentity()
     load(host.windowKey, hosted, pageUrl, pageTest)
   }
-  if (placement.justOpened) noteAppOpened(appId, hosted)
+  if (placement.justOpened) {
+    noteAppOpened(appId, hosted, parseSearchAttribution(rawOptions, rawPlacement))
+  }
   hosted.wanted = !placement.hidden
   hosted.focusWhenReady = hosted.focusWhenReady || askedFresh || placement.focus === true
   place(host.entry, hosted.view, placement)

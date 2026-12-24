@@ -59,6 +59,7 @@ export interface ComfyWindowEntry {
   layoutViews: () => void
   comfyUrl: string
   installationId: string | null
+  sourceId?: string
   cloudDeploymentId?: string | null
   constructedPartition: string | null
   firstUseMode: FirstUseMode
