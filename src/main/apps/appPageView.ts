@@ -101,6 +101,7 @@ interface HostedPage {
   runs: ComfyDesktopRun[] | null
   runLives: Map<string, number>
   awaitsFirstGoingRun: boolean
+  runningSince: number
   firstListedLife: number | null
   staffTitle: string | null
   fromStaffList: boolean
@@ -295,7 +296,10 @@ let lastRunNumber = 0
 
 function setRunning(hosted: HostedPage, running: boolean): void {
   if (hosted.running === running) return
-  if (running) hosted.runNumber = ++lastRunNumber
+  if (running) {
+    hosted.runNumber = ++lastRunNumber
+    hosted.runningSince = Date.now()
+  }
   hosted.awaitsFirstGoingRun = running
   hosted.firstListedLife = null
   hosted.running = running
@@ -754,6 +758,7 @@ function createHostedPage(
     runs: null,
     runLives: new Map(),
     awaitsFirstGoingRun: false,
+    runningSince: 0,
     firstListedLife: null,
     staffTitle: null,
     fromStaffList: false,
@@ -1076,15 +1081,16 @@ export function noteAppPageRuns(contents: WebContents, runs: unknown): void {
   announceRunLists(hosted.windowKey)
 }
 
-function goingLives({ runs, runLives }: HostedPage): (number | undefined)[] {
-  return (runs ?? []).filter(isGoing).map((run) => runLives.get(run.id))
+function goingRuns({ runs }: HostedPage): ComfyDesktopRun[] {
+  return (runs ?? []).filter(isGoing)
 }
 
 function nameFirstGoingRun(hosted: HostedPage): void {
-  const [life, ...others] = goingLives(hosted)
-  if (life === undefined) return
+  const [run, ...others] = goingRuns(hosted)
+  if (!run) return
   hosted.awaitsFirstGoingRun = false
-  hosted.firstListedLife = others.length === 0 ? life : null
+  const wasGoing = run.startedAt !== undefined && run.startedAt <= hosted.runningSince
+  if (wasGoing && others.length === 0) hosted.firstListedLife = hosted.runLives.get(run.id) ?? null
 }
 
 const isGoing = (run: ComfyDesktopRun): boolean => run.state === 'running' || run.state === 'queued'
@@ -1143,7 +1149,9 @@ function runningAppPages(): HostedPage[] {
 export function runningAppRuns(): string[] {
   return runningAppPages().flatMap((page) => {
     const shown = `${page.runNumber}:${page.appId}`
-    const others = goingLives(page).filter((life) => life !== page.firstListedLife)
+    const others = goingRuns(page)
+      .map((run) => page.runLives.get(run.id))
+      .filter((life) => life !== page.firstListedLife)
     return [shown, ...others.map((life) => `${shown}:${life}`)]
   })
 }

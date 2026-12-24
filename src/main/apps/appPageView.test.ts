@@ -480,10 +480,28 @@ describe('opening an app', () => {
     noteAppPageRunning(page, true)
     const before = runningAppRuns()
 
-    noteAppPageRuns(page, [{ id: 'r1', where: 'local', state: 'running' }])
+    noteAppPageRuns(page, [
+      { id: 'r1', where: 'local', state: 'running', startedAt: Date.now() - 1000 }
+    ])
 
     expect(before).toHaveLength(1)
     expect(runningAppRuns()).toEqual(before)
+  })
+
+  it.each([
+    ['started after the page said it was running', () => Date.now() + 1000],
+    ['has no start time', () => undefined]
+  ])('names the first listed run as a different run when it %s', async (_, startedAt) => {
+    await openCutout()
+    finishLoading()
+    const page = hostedPage().webContents as unknown as WebContents
+    noteAppPageRunning(page, true)
+    const before = runningAppRuns()
+
+    noteAppPageRuns(page, [{ id: 'r2', where: 'local', state: 'running', startedAt: startedAt() }])
+
+    expect(runningAppRuns()).toHaveLength(2)
+    expect(runningAppRuns()[0]).toBe(before[0])
   })
 
   it.each([
@@ -497,7 +515,10 @@ describe('opening an app', () => {
     noteAppPageRunning(page, true)
     const before = runningAppRuns()
 
-    noteAppPageRuns(page, [{ id: 'r1', where: 'local', state: 'running' }, ...earlier])
+    noteAppPageRuns(page, [
+      { id: 'r1', where: 'local', state: 'running', startedAt: Date.now() - 1000 },
+      ...earlier
+    ])
 
     expect(before).toHaveLength(1)
     expect(runningAppRuns()).toEqual(before)
