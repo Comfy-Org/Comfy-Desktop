@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 import type * as UninstallCleanup from './uninstallCleanup'
 import type { CleanupEntry, CleanupFs, DeletionGuard, EntryKind } from './uninstallCleanup'
+import type { Restart } from '../host/quitQuestion'
 
 type CleanupModule = typeof UninstallCleanup
 
@@ -2101,22 +2102,41 @@ describe('relaunching into the cleanup', () => {
     })
   })
 
-  it('turns off install-on-quit, relaunches with the flags, then quits', async () => {
+  it('arms nothing when the person keeps Comfy open', async () => {
     process.env.APPIMAGE = '/home/user/Comfy-Desktop.AppImage'
     const c = await loadAs('linux')
     const { app } = await import('electron')
+    const relaunch = vi.mocked(app.relaunch)
+    relaunch.mockClear()
     const quit = vi.fn()
     const suppressInstallOnQuit = vi.fn()
 
     c.relaunchIntoUninstallCleanup(instancesBox, { suppressInstallOnQuit, quit })
 
+    expect(quit).toHaveBeenCalledTimes(1)
+    expect(relaunch).not.toHaveBeenCalled()
+    expect(suppressInstallOnQuit).not.toHaveBeenCalled()
+  })
+
+  it('turns off install-on-quit and relaunches with the flags once the quit goes ahead', async () => {
+    process.env.APPIMAGE = '/home/user/Comfy-Desktop.AppImage'
+    const c = await loadAs('linux')
+    const { app } = await import('electron')
     const relaunch = vi.mocked(app.relaunch)
+    relaunch.mockClear()
+    const quit = vi.fn<(restart: Restart) => void>()
+    const suppressInstallOnQuit = vi.fn()
+
+    c.relaunchIntoUninstallCleanup(instancesBox, { suppressInstallOnQuit, quit })
+    const restart = quit.mock.calls[0]?.[0]
+    expect(restart?.kind).toBe('uninstallCleanup')
+    restart?.run()
+
     expect(relaunch).toHaveBeenCalledTimes(1)
     const options = relaunch.mock.calls[0]?.[0]
     expect(options?.execPath).toBe('/home/user/Comfy-Desktop.AppImage')
     expect(options?.args?.slice(-2)).toEqual([c.UNINSTALL_CLEANUP_FLAG, c.DELETE_INSTANCES_FLAG])
     expect(quit).toHaveBeenCalledTimes(1)
-    expect(relaunch.mock.invocationCallOrder[0]).toBeLessThan(quit.mock.invocationCallOrder[0]!)
     expect(suppressInstallOnQuit).toHaveBeenCalledTimes(1)
     expect(suppressInstallOnQuit.mock.invocationCallOrder[0]).toBeLessThan(
       relaunch.mock.invocationCallOrder[0]!

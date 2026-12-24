@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { IpcMainInvokeEvent } from 'electron'
 import { PICKER_SETTINGS_CHANNELS } from '@comfyorg/desktop-host-contract/src/types/ipc'
+import type { Restart } from '../host/quitQuestion'
 
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
 
@@ -19,6 +20,27 @@ import { registerPickerSettingsIpc } from './pickerSettingsHandlers'
 beforeEach(() => {
   handlers.clear()
   registerPickerSettingsIpc({ quitForRelaunch: vi.fn() })
+})
+
+it('relaunches only once the quit goes ahead, so keeping Comfy open arms no relaunch', async () => {
+  const { app, ipcMain } = await import('electron')
+  const relaunch = vi.fn()
+  Object.assign(app, { relaunch })
+  const quitForRelaunch = vi.fn()
+  registerPickerSettingsIpc({ quitForRelaunch })
+  const onRelaunch = vi
+    .mocked(ipcMain.on)
+    .mock.calls.findLast(([channel]) => channel === PICKER_SETTINGS_CHANNELS.relaunchApp)?.[1] as
+    (() => void) | undefined
+
+  onRelaunch?.()
+
+  expect(quitForRelaunch).toHaveBeenCalledOnce()
+  const restart: Restart | undefined = quitForRelaunch.mock.calls[0]?.[0]
+  expect(restart?.kind).toBe('relaunch')
+  expect(relaunch).not.toHaveBeenCalled()
+  restart?.run()
+  expect(relaunch).toHaveBeenCalledOnce()
 })
 
 it('routes the picker close request to the existing build-window handler', async () => {

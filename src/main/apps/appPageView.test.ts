@@ -148,6 +148,7 @@ import {
   onReportedRunsChanged,
   reportedRunPages,
   runningAppCount,
+  runningAppRuns,
   runningApps,
   sendAppOutputAction,
   titleBarApps,
@@ -414,6 +415,142 @@ describe('opening an app', () => {
 
     finishLoading(UPSCALE_URL)
     expect(hostedPage().visible).toBe(true)
+  })
+
+  it('names a different app in the same page as a different run', async () => {
+    await openCutout()
+    finishLoading()
+    const page = hostedPage().webContents as unknown as WebContents
+    noteAppPageRunning(page, true)
+    const cutoutRuns = runningAppRuns()
+    noteAppPageRunning(page, false)
+
+    await showAppPage(panelContents(), UPSCALE, PLACEMENT)
+    finishLoading(UPSCALE_URL)
+    noteAppPageRunning(page, true)
+
+    expect(created).toHaveLength(1)
+    expect(cutoutRuns).toHaveLength(1)
+    expect(runningAppRuns()).toHaveLength(1)
+    expect(runningAppRuns()).not.toEqual(cutoutRuns)
+  })
+
+  it('names a later run of the same app in the same page as a different run', async () => {
+    await openCutout()
+    finishLoading()
+    const page = hostedPage().webContents as unknown as WebContents
+    noteAppPageRunning(page, true)
+    const firstRun = runningAppRuns()
+    noteAppPageRunning(page, true)
+    expect(runningAppRuns()).toEqual(firstRun)
+
+    noteAppPageRunning(page, false)
+    noteAppPageRunning(page, true)
+
+    expect(runningAppRuns()).toHaveLength(1)
+    expect(runningAppRuns()).not.toEqual(firstRun)
+  })
+
+  it('names a run that starts before the page has finished the one before', async () => {
+    await openCutout()
+    finishLoading()
+    const page = hostedPage().webContents as unknown as WebContents
+    noteAppPageRunning(page, true)
+    noteAppPageRuns(page, [{ id: 'r1', where: 'local', state: 'running' }])
+    const before = runningAppRuns()
+    noteAppPageRuns(page, [{ id: 'r1', where: 'local', state: 'running', progress: 0.5 }])
+    expect(runningAppRuns()).toEqual(before)
+
+    noteAppPageRuns(page, [
+      { id: 'r1', where: 'local', state: 'done' },
+      { id: 'r2', where: 'local', state: 'running' }
+    ])
+    expect(runningAppRuns()).toEqual([before[0], expect.any(String)])
+    expect(before).not.toContain(runningAppRuns()[1])
+
+    noteAppPageRuns(page, [{ id: 'r2', where: 'local', state: 'done' }])
+    expect(runningAppRuns()).toEqual([before[0]])
+    expect(runningAppCount()).toBe(1)
+  })
+
+  it('keeps the name of a run when the page lists it for the first time', async () => {
+    await openCutout()
+    finishLoading()
+    const page = hostedPage().webContents as unknown as WebContents
+    noteAppPageRunning(page, true)
+    const before = runningAppRuns()
+
+    noteAppPageRuns(page, [
+      { id: 'r1', where: 'local', state: 'running', startedAt: Date.now() - 1000 }
+    ])
+
+    expect(before).toHaveLength(1)
+    expect(runningAppRuns()).toEqual(before)
+  })
+
+  it.each([
+    ['started after the page said it was running', () => Date.now() + 1000],
+    ['has no start time', () => undefined]
+  ])('names the first listed run as a different run when it %s', async (_, startedAt) => {
+    await openCutout()
+    finishLoading()
+    const page = hostedPage().webContents as unknown as WebContents
+    noteAppPageRunning(page, true)
+    const before = runningAppRuns()
+
+    noteAppPageRuns(page, [{ id: 'r2', where: 'local', state: 'running', startedAt: startedAt() }])
+
+    expect(runningAppRuns()).toHaveLength(2)
+    expect(runningAppRuns()[0]).toBe(before[0])
+  })
+
+  it.each([
+    ['is empty', []],
+    ['has only a finished run', [{ id: 'r0', where: 'local', state: 'done' }]]
+  ])('keeps the name of a run when the list before it %s', async (_, earlier) => {
+    await openCutout()
+    finishLoading()
+    const page = hostedPage().webContents as unknown as WebContents
+    noteAppPageRuns(page, earlier)
+    noteAppPageRunning(page, true)
+    const before = runningAppRuns()
+
+    noteAppPageRuns(page, [
+      { id: 'r1', where: 'local', state: 'running', startedAt: Date.now() - 1000 },
+      ...earlier
+    ])
+
+    expect(before).toHaveLength(1)
+    expect(runningAppRuns()).toEqual(before)
+  })
+
+  it('names every run when the first list has more than one still going', async () => {
+    await openCutout()
+    finishLoading()
+    const page = hostedPage().webContents as unknown as WebContents
+    noteAppPageRunning(page, true)
+
+    noteAppPageRuns(page, [
+      { id: 'r1', where: 'local', state: 'running' },
+      { id: 'r2', where: 'local', state: 'queued' }
+    ])
+
+    expect(new Set(runningAppRuns()).size).toBe(3)
+  })
+
+  it('names a run listed after the page lost its first list as a different run', async () => {
+    await openCutout()
+    finishLoading()
+    const page = hostedPage().webContents as unknown as WebContents
+    noteAppPageRunning(page, true)
+    noteAppPageRuns(page, [{ id: 'r1', where: 'local', state: 'running' }])
+    const before = runningAppRuns()
+
+    noteAppPageRuns(page, null)
+    noteAppPageRuns(page, [{ id: 'r2', where: 'local', state: 'running' }])
+
+    expect(runningAppRuns()).toHaveLength(2)
+    expect(runningAppRuns()[0]).toBe(before[0])
   })
 
   it('scales the placement by the panel zoom and keeps it inside the panel', async () => {
@@ -725,6 +862,16 @@ describe('a draft app', () => {
       appTitle: 'Depth Swap',
       closesDraft: true
     })
+  })
+
+  it('lists each running app, in every window', async () => {
+    const otherPage = await openDraftInAnotherWindow()
+    expect(runningAppRuns()).toEqual([])
+
+    noteAppPageRunning(otherPage.webContents as unknown as WebContents, true)
+    noteAppPageRunning(draftPage(), true)
+
+    expect(new Set(runningAppRuns()).size).toBe(2)
   })
 
   it('says nothing about a switch while the draft is not running', async () => {

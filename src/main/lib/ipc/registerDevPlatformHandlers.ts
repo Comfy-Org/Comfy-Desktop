@@ -193,10 +193,13 @@ export async function signOutOfCloud(host: ComfyWindowEntry | undefined): Promis
     const confirmed = await openSystemModalAsync({
       parent: host.window,
       spec: {
-        title: i18n.t('devPlatform.account.installationInProgressTitle'),
-        message: i18n.t('devPlatform.account.installationInProgressMessage'),
-        confirmLabel: i18n.t('devPlatform.account.cancelInstallationAndSignOut'),
-        cancelLabel: i18n.t('common.close'),
+        title: i18n.t('signOutWhileInstalling.title'),
+        message:
+          installingOperations.length === 1
+            ? i18n.t('signOutWhileInstalling.messageOne')
+            : i18n.t('signOutWhileInstalling.messageMany', { count: installingOperations.length }),
+        confirmLabel: i18n.t('signOutWhileInstalling.confirm'),
+        cancelLabel: i18n.t('signOutWhileInstalling.stay'),
         confirmStyle: 'primary',
         theme: host.lastTheme
       }

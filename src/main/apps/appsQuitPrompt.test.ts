@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { appsQuitPrompt, QUIT_BUTTON } from './appsQuitPrompt'
+import { appsQuitPrompt, QUIT_BUTTON, templateDownloadQuitPrompt } from './appsQuitPrompt'
 
 const COPY: Record<string, string> = {
+  'quitWhileMaking.message': 'Quit Comfy?',
+  'quitWhileMaking.detailUnnamed': 'An app is still making something. Quitting stops it.',
+  'quitWhileMaking.stopAndQuit': 'Stop and quit',
+  'quitWhileMaking.dontQuit': "Don't quit",
   'appsQuit.message': 'Quit anyway?',
   'appsQuit.detailOne': '{app} is still making something. Quitting stops it.',
   'appsQuit.detailMany': '{count} apps are still making something. Quitting stops them.',
@@ -14,7 +18,10 @@ const COPY: Record<string, string> = {
     "{name} hasn't finished sharing. It continues when you open Comfy again.",
   'shareQuit.continuesMany':
     "{count} builds haven't finished sharing. They continue when you open Comfy again.",
-  'templateQuit.message': 'Quitting now will pause the download.'
+  'templateQuit.title': 'Template models are still downloading',
+  'templateQuit.message': 'Quitting now will pause the download.',
+  'templateQuit.quit': 'Quit anyway',
+  'templateQuit.cancel': 'Keep downloading'
 }
 
 function t(key: string, params: Record<string, string | number> = {}): string {
@@ -31,20 +38,27 @@ describe('appsQuitPrompt', () => {
     ).toBeNull()
   })
 
-  it('asks like the close dialog, naming the one app, with Cancel as the safe answer', () => {
+  it('names the one app and what each button does, with the safe answer as the default', () => {
     const prompt = appsQuitPrompt(
       { running: 1, onlyTitle: 'Remove Background', downloading: false, shares: [] },
       t
     )
 
     expect(prompt).toMatchObject({
-      message: 'Quit anyway?',
+      message: 'Quit Comfy?',
       detail: 'Remove Background is still making something. Quitting stops it.',
-      buttons: ['Quit', 'Cancel'],
+      buttons: ['Stop and quit', "Don't quit"],
+      noLink: true,
       defaultId: 1,
       cancelId: 1
     })
-    expect(prompt?.buttons?.[QUIT_BUTTON]).toBe('Quit')
+    expect(prompt?.buttons[QUIT_BUTTON]).toBe('Stop and quit')
+  })
+
+  it('says one app, not 1 apps, when the one running app has no title', () => {
+    expect(
+      appsQuitPrompt({ running: 1, onlyTitle: null, downloading: false, shares: [] }, t)?.detail
+    ).toBe('An app is still making something. Quitting stops it.')
   })
 
   it('counts two or more apps', () => {
@@ -85,7 +99,14 @@ describe('appsQuitPrompt', () => {
   ])('asks about unfinished shares while no app runs: %j', (shares, detail) => {
     expect(
       appsQuitPrompt({ running: 0, onlyTitle: null, downloading: false, shares }, t)
-    ).toMatchObject({ message: 'Quit anyway?', detail, defaultId: 1, cancelId: 1 })
+    ).toMatchObject({
+      message: 'Quit anyway?',
+      detail,
+      buttons: ['Quit', 'Cancel'],
+      noLink: true,
+      defaultId: 1,
+      cancelId: 1
+    })
   })
 
   it('asks one question about apps, shares and the template download', () => {
@@ -97,5 +118,22 @@ describe('appsQuitPrompt', () => {
     ).toBe(
       "2 apps are still making something. Quitting stops them.\n\nStudio hasn't finished sharing. Quitting stops it.\n\nQuitting now will pause the download."
     )
+  })
+})
+
+describe('templateDownloadQuitPrompt', () => {
+  it('shows the short heading as the main text and the explanation below it', () => {
+    const prompt = templateDownloadQuitPrompt(t)
+
+    expect(prompt).toMatchObject({
+      message: 'Template models are still downloading',
+      detail: 'Quitting now will pause the download.',
+      buttons: ['Quit anyway', 'Keep downloading'],
+      noLink: true,
+      defaultId: 1,
+      cancelId: 1
+    })
+    expect(prompt.title).toBeUndefined()
+    expect(prompt.buttons[QUIT_BUTTON]).toBe('Quit anyway')
   })
 })

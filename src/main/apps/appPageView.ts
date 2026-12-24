@@ -96,9 +96,13 @@ interface HostedPage {
   focusWhenReady: boolean
   outputs: ShownOutputs | null
   running: boolean
+  runNumber: number
   finished: boolean
   runs: ComfyDesktopRun[] | null
   runLives: Map<string, number>
+  awaitsFirstGoingRun: boolean
+  runningSince: number
+  firstListedLife: number | null
   staffTitle: string | null
   fromStaffList: boolean
   openedBy: string | null
@@ -288,8 +292,16 @@ function forgetRun(hosted: HostedPage): void {
   announceRuns(hosted.windowKey)
 }
 
+let lastRunNumber = 0
+
 function setRunning(hosted: HostedPage, running: boolean): void {
   if (hosted.running === running) return
+  if (running) {
+    hosted.runNumber = ++lastRunNumber
+    hosted.runningSince = Date.now()
+  }
+  hosted.awaitsFirstGoingRun = running
+  hosted.firstListedLife = null
   hosted.running = running
   hosted.finished = !running && !isOnScreen(hosted) && hosted.loaded !== null
   announceRuns(hosted.windowKey)
@@ -741,9 +753,13 @@ function createHostedPage(
     focusWhenReady: false,
     outputs: null,
     running: false,
+    runNumber: 0,
     finished: false,
     runs: null,
     runLives: new Map(),
+    awaitsFirstGoingRun: false,
+    runningSince: 0,
+    firstListedLife: null,
     staffTitle: null,
     fromStaffList: false,
     openedBy: null,
@@ -1061,7 +1077,20 @@ export function noteAppPageRuns(contents: WebContents, runs: unknown): void {
   if (JSON.stringify(next) === JSON.stringify(hosted.runs)) return
   hosted.runLives = nextRunLives(hosted.runs, hosted.runLives, next)
   hosted.runs = next
+  if (hosted.awaitsFirstGoingRun) nameFirstGoingRun(hosted)
   announceRunLists(hosted.windowKey)
+}
+
+function goingRuns({ runs }: HostedPage): ComfyDesktopRun[] {
+  return (runs ?? []).filter(isGoing)
+}
+
+function nameFirstGoingRun(hosted: HostedPage): void {
+  const [run, ...others] = goingRuns(hosted)
+  if (!run) return
+  hosted.awaitsFirstGoingRun = false
+  const wasGoing = run.startedAt !== undefined && run.startedAt <= hosted.runningSince
+  if (wasGoing && others.length === 0) hosted.firstListedLife = hosted.runLives.get(run.id) ?? null
 }
 
 const isGoing = (run: ComfyDesktopRun): boolean => run.state === 'running' || run.state === 'queued'
@@ -1110,7 +1139,21 @@ export function appRuns(panel: WebContents): AppRun[] {
 }
 
 export function runningAppCount(): number {
-  return everyPage().filter((page) => page.running && page.appId !== null).length
+  return runningAppPages().length
+}
+
+function runningAppPages(): HostedPage[] {
+  return everyPage().filter((page) => page.running && page.appId !== null)
+}
+
+export function runningAppRuns(): string[] {
+  return runningAppPages().flatMap((page) => {
+    const shown = `${page.runNumber}:${page.appId}`
+    const others = goingRuns(page)
+      .map((run) => page.runLives.get(run.id))
+      .filter((life) => life !== page.firstListedLife)
+    return [shown, ...others.map((life) => `${shown}:${life}`)]
+  })
 }
 
 function isStillLoaded(hosted: HostedPage, page: LoadedAppPage): boolean {
