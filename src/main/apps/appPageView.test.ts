@@ -435,6 +435,22 @@ describe('opening an app', () => {
     expect(runningAppRuns()).not.toEqual(cutoutRuns)
   })
 
+  it('names a later run of the same app in the same page as a different run', async () => {
+    await openCutout()
+    finishLoading()
+    const page = hostedPage().webContents as unknown as WebContents
+    noteAppPageRunning(page, true)
+    const firstRun = runningAppRuns()
+    noteAppPageRunning(page, true)
+    expect(runningAppRuns()).toEqual(firstRun)
+
+    noteAppPageRunning(page, false)
+    noteAppPageRunning(page, true)
+
+    expect(runningAppRuns()).toHaveLength(1)
+    expect(runningAppRuns()).not.toEqual(firstRun)
+  })
+
   it('scales the placement by the panel zoom and keeps it inside the panel', async () => {
     panel.webContents.zoom = 1.25
     await openCutout({ x: 200, y: 0, width: 2000, height: 2000, cornerRadius: 8 })

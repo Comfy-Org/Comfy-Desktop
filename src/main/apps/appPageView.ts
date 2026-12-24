@@ -96,6 +96,7 @@ interface HostedPage {
   focusWhenReady: boolean
   outputs: ShownOutputs | null
   running: boolean
+  runNumber: number
   finished: boolean
   runs: ComfyDesktopRun[] | null
   runLives: Map<string, number>
@@ -288,8 +289,11 @@ function forgetRun(hosted: HostedPage): void {
   announceRuns(hosted.windowKey)
 }
 
+let lastRunNumber = 0
+
 function setRunning(hosted: HostedPage, running: boolean): void {
   if (hosted.running === running) return
+  if (running) hosted.runNumber = ++lastRunNumber
   hosted.running = running
   hosted.finished = !running && !isOnScreen(hosted) && hosted.loaded !== null
   announceRuns(hosted.windowKey)
@@ -741,6 +745,7 @@ function createHostedPage(
     focusWhenReady: false,
     outputs: null,
     running: false,
+    runNumber: 0,
     finished: false,
     runs: null,
     runLives: new Map(),
@@ -1113,21 +1118,10 @@ export function runningAppCount(): number {
   return runningAppRuns().length
 }
 
-const pageNumbers = new WeakMap<HostedPage, number>()
-let lastPageNumber = 0
-
-function pageNumber(page: HostedPage): number {
-  const known = pageNumbers.get(page)
-  if (known !== undefined) return known
-  lastPageNumber += 1
-  pageNumbers.set(page, lastPageNumber)
-  return lastPageNumber
-}
-
 export function runningAppRuns(): string[] {
   return everyPage()
     .filter((page) => page.running && page.appId !== null)
-    .map((page) => `${pageNumber(page)}:${page.appId}`)
+    .map((page) => `${page.runNumber}:${page.appId}`)
 }
 
 function isStillLoaded(hosted: HostedPage, page: LoadedAppPage): boolean {
