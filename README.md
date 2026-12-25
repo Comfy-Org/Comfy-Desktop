@@ -281,8 +281,9 @@ advisory for RC and stable publication. Failures on a prepared RC appear on the 
 For an earlier release, run **Release installers** with its build run ID while the
 `todesktop-release-assets` artifact is available. Leaving the ID blank or testing a change to the
 workflow on a PR selects the latest tagged build with unexpired installer metadata, even if
-a later release check failed. Unexpected paths outside `out/`,
-`node_modules/` and `resources/fonts/` fail the release check. On PRs they generate a warning
+a later release check failed. In addition to tracked files, the archive check allows `out/`,
+`node_modules/`, `resources/fonts/` and the generated `lib/fta-sidecar.pyz`. Other paths
+fail the release check. On PRs they generate a warning
 because the installer predates the change. CI reports counts only. To see the paths locally,
 fetch the release tag and run `node scripts/release-app/check.mjs` with `RELEASE_TAG` and
 `DESKTOP_EXECUTABLE` set to the tag and installed executable.

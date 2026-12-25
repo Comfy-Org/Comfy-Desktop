@@ -9,9 +9,9 @@ function pathsBelow(folder, prefix = '') {
 }
 
 export function unexpectedFiles(archive, tracked) {
-  const committed = new Set(tracked)
+  const expected = new Set([...tracked, 'lib/fta-sidecar.pyz'])
   const shipped = pathsBelow(getRawHeader(archive).header.files)
   return shipped.filter(
-    (file) => !committed.has(file) && !builtFolders.some((folder) => file.startsWith(folder))
+    (file) => !expected.has(file) && !builtFolders.some((folder) => file.startsWith(folder))
   )
 }

@@ -30,6 +30,16 @@ it('allows tracked paths, bundled code, dependencies and fetched fonts', async (
   expect(unexpectedFiles(archive, tracked)).toEqual([])
 })
 
+it('accepts the generated template search sidecar but reports its neighbors', async ({
+  onTestFinished
+}) => {
+  const archive = await buildArchive(
+    ['lib/fta-sidecar.pyz', 'lib/fta-sidecar.pyz.bak', 'lib/extra.json'],
+    onTestFinished
+  )
+  expect(unexpectedFiles(archive, []).sort()).toEqual(['lib/extra.json', 'lib/fta-sidecar.pyz.bak'])
+})
+
 it('reports build leftovers, including in directories with similar names', async ({
   onTestFinished
 }) => {
