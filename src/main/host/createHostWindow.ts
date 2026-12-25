@@ -53,11 +53,12 @@ import { getUserTier } from '../lib/userTier'
 import { trackFirebaseAuthReporter } from '../lib/firebaseAuthIdentity'
 import { forwardDatadogError } from '../lib/processErrorHandlers'
 import {
-  agreeToStopShares,
-  forgetAgreedShares,
-  sharesStoppedByClosing
-} from '../devplatform/unfinishedShares'
-import type { NamedShare } from '../devplatform/unfinishedShares'
+  agreeToStopWork,
+  forgetAgreedWork,
+  workStoppedBy,
+  type InterruptedWork
+} from './interruptedWork'
+import { modelStagingSignal } from '../sources/comfybuilder/modelStagingTask'
 import { recordDashboardSurface, recordInstanceSurface } from '../lib/lastSession'
 import * as settings from '../settings'
 import * as updater from '../lib/updater'
@@ -207,7 +208,7 @@ export interface HostWindowFactories {
     quitsDesktop: boolean,
     stopsLocalComfy: boolean,
     theme: { bg: string; text: string },
-    stoppedShares: readonly NamedShare[]
+    work: readonly InterruptedWork[]
   ) => Promise<CloseWindowChoice>
   detachInstallImpl: (entry: ComfyWindowEntry) => void
   quitNeedsInstallAnswer: () => boolean
@@ -379,6 +380,23 @@ export function isWindowLayoutable(
   return !win.isDestroyed() && !win.isMinimized()
 }
 
+function closeConsequences(entry: ComfyWindowEntry) {
+  const isLastWindow = isLastHostWindow()
+  const quitsDesktop = closeQuitsDesktop(isLastWindow)
+  const stopsLocalComfy = closeStopsLocalComfy(entry, isLastWindow)
+  return {
+    isLastWindow,
+    quitsDesktop,
+    stopsLocalComfy,
+    work: workStoppedBy({
+      panel: entry.panelView?.webContents,
+      quitsDesktop,
+      stoppingServer: stopsLocalComfy ? entry.comfyUrl : undefined,
+      aborting: modelStagingSignal(entry.installationId)
+    })
+  }
+}
+
 export async function confirmHostWindowClose(
   comfyWindow: BrowserWindow,
   windowKey: number,
@@ -399,60 +417,60 @@ export async function confirmHostWindowClose(
     : await fx.consultPanelRendererClose(entry?.panelView)
   if (shouldBailAfterConsult(consult, fx.preClearedClose.has(comfyWindow))) return false
   const entryForClose = comfyWindows.get(windowKey)
-  const isLastWindow = isLastHostWindow()
-  const quitsDesktop = closeQuitsDesktop(isLastWindow)
-  const isInstallHostWindow = !!entryForClose && isInstallHost(entryForClose)
-  const isLastInstallWindow = quitsDesktop && isInstallHostWindow
-  const stopsLocalComfy = closeStopsLocalComfy(entryForClose, isLastWindow)
-  const panel = entryForClose?.panelView?.webContents
-  const stoppedShares = sharesStoppedByClosing(panel, quitsDesktop)
+  if (!entryForClose || comfyWindow.isDestroyed()) return false
   const forceClose = fx.preClearedClose.has(comfyWindow)
-  let agreedToStopAppsBuilds = false
-  if (
-    (shouldShowInstallCloseConfirm(
-      settings.get('confirmBeforeClosingWindow') === true,
-      consult,
+  let consequences = closeConsequences(entryForClose)
+  const installQuestionCoversClose =
+    consequences.quitsDesktop && consequences.work.length === 0 && fx.quitNeedsInstallAnswer()
+  const windowQuestion = shouldShowInstallCloseConfirm(
+    settings.get('confirmBeforeClosingWindow') === true,
+    consult,
+    consequences.stopsLocalComfy,
+    forceClose,
+    consequences.quitsDesktop && isInstallHost(entryForClose)
+  )
+  let askAboutWindow = windowQuestion && !installQuestionCoversClose
+  let agreedToStopBuilds =
+    windowQuestion && installQuestionCoversClose && consequences.stopsLocalComfy
+  while (askAboutWindow || consequences.work.length > 0) {
+    const { quitsDesktop, stopsLocalComfy, work } = consequences
+    const choice = await fx.confirmCloseInstanceWindow(
+      comfyWindow,
+      quitsDesktop,
       stopsLocalComfy,
-      forceClose,
-      isLastInstallWindow
-    ) ||
-      stoppedShares.length > 0) &&
-    entryForClose
-  ) {
-    const installQuestionCoversClose =
-      quitsDesktop && stoppedShares.length === 0 && fx.quitNeedsInstallAnswer()
-    const closeChoice = installQuestionCoversClose
-      ? 'close'
-      : await fx.confirmCloseInstanceWindow(
-          comfyWindow,
-          quitsDesktop,
-          stopsLocalComfy,
-          entryForClose.lastTheme,
-          stoppedShares
-        )
+      entryForClose.lastTheme,
+      work
+    )
     const forcedWhileAsking = !forceClose && fx.preClearedClose.has(comfyWindow)
-    if (shouldBailAfterCloseChoice(closeChoice, forcedWhileAsking)) {
+    if (
+      comfyWindow.isDestroyed() ||
+      shouldBailAfterCloseChoice(choice, forcedWhileAsking && work.length === 0)
+    ) {
       fx.preClearedClose.delete(comfyWindow)
+      forgetAgreedWork()
       return false
     }
-    if (closeChoice === 'close')
-      agreeToStopShares(stoppedShares, panel, closeQuitsDesktop(isLastHostWindow()))
-    agreedToStopAppsBuilds =
-      isLastWindow && closeChoice === 'close' && !keepsComfyRunningWhenWindowCloses()
+    if (askAboutWindow) {
+      agreedToStopBuilds = choice === 'close' && quitsDesktop && stopsLocalComfy
+    }
+    askAboutWindow = false
+    consequences = closeConsequences(entryForClose)
+    consequences.work = agreeToStopWork(work, consequences.work)
   }
   fx.preClearedClose.delete(comfyWindow)
-  if (comfyWindow.isDestroyed()) return false
-  if (quitsDesktop && !(await fx.confirmQuitStopsInstalls(entryForClose))) {
-    forgetAgreedShares()
+  if (consequences.quitsDesktop && !(await fx.confirmQuitStopsInstalls(entryForClose))) {
+    forgetAgreedWork()
     return false
   }
   if (comfyWindow.isDestroyed()) return false
-  if (agreedToStopAppsBuilds) void stopEveryBuildRunningForAppsOnly()
+  if (agreedToStopBuilds && consequences.isLastWindow && !keepsComfyRunningWhenWindowCloses()) {
+    void stopEveryBuildRunningForAppsOnly()
+  }
   return true
 }
 
 export function createHostWindow(opts: CreateHostWindowOpts): CreateHostWindowResult {
-  forgetAgreedShares()
+  forgetAgreedWork()
   const fx = getFactories()
   const windowKey = nextWindowKey()
   const placement = placeHostWindow(

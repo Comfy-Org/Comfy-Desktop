@@ -75,6 +75,9 @@ vi.mock('../settings', async (importOriginal) => {
   }
 })
 
+import { confirmHostWindowClose } from './createHostWindow'
+import { forgetAgreedWork, workStoppedBy } from './interruptedWork'
+import { confirmQuitStopsInstalls, quitNeedsInstallAnswer } from './installQuitPrompt'
 import { trackUnfinishedShares } from '../devplatform/unfinishedShares'
 import * as ipc from '../lib/ipc'
 import { markInstallRunning, markInstallSettled } from '../lib/ipc/installationVisibility'
@@ -89,7 +92,7 @@ import {
 import {
   closeAllHostWindows,
   confirmAndCloseAllHostWindows,
-  confirmAndCloseHostWindow,
+  confirmCloseInstanceWindow,
   detachOrphanedInstallHosts,
   preClearedClose,
   returnToDashboard
@@ -137,7 +140,22 @@ function makeEntry(window: FakeWindow): ComfyWindowEntry {
   }
 }
 
+async function confirmAndCloseHostWindow(window: Electron.BrowserWindow): Promise<void> {
+  const entry = [...comfyWindows.values()].find((candidate) => candidate.window === window)!
+  if (
+    await confirmHostWindowClose(window, entry.windowKey, {
+      consultPanelRendererClose: async () => 'defer',
+      confirmCloseInstanceWindow,
+      quitNeedsInstallAnswer,
+      confirmQuitStopsInstalls,
+      preClearedClose
+    })
+  )
+    window.close()
+}
+
 beforeEach(() => {
+  forgetAgreedWork()
   comfyWindows.clear()
   _runningSessions.clear()
 })
@@ -345,7 +363,7 @@ describe('closing the last Desktop window while an app uses a ComfyUI Desktop st
       expect(mocks.asked[0]?.spec).toMatchObject({
         title: 'Close anyway?',
         message,
-        confirmLabel: 'Close'
+        confirmLabel: 'Close window'
       })
       expect(win.closed).toBe(false)
     }
@@ -528,6 +546,26 @@ describe('quitting while a ComfyUI runs with no window', () => {
       { label: zh.quitDesktop.operations, items: ['Studio'] },
       { label: zh.quitDesktop.downloads, items: ['model.safetensors'] }
     ])
+  })
+
+  it('asks about unfinished work and the running build once, before quitting', async () => {
+    const entry = makeEntry(makeWindow())
+    entry.installationId = 'studio'
+    entry.titleBarText = 'Studio'
+    entry.sourceCategory = 'local'
+    comfyWindows.set(entry.windowKey, entry)
+    trackUnfinishedShares(() => [
+      { id: 'share', name: 'Studio', continuesNextStart: false, stopsWithPanel: null }
+    ])
+    onTestFinished(() => trackUnfinishedShares(() => []))
+    const quit = vi.fn()
+
+    await confirmAndCloseAllHostWindows(null, quit)
+
+    expect(mocks.asked).toHaveLength(1)
+    expect(mocks.asked[0]?.spec.message).toContain('Quitting stops it.')
+    expect(quit).toHaveBeenCalledTimes(1)
+    expect(workStoppedBy('quit')).toEqual([])
   })
 
   it('with keepComfyRunningWhenWindowCloses off, quits without asking, as only windows are counted', async () => {

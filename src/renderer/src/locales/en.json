@@ -132,6 +132,15 @@
     "keep": "Keep installing",
     "quit": "Quit"
   },
+  "downloadClose": {
+    "detailOne": "Closing now will cancel this download.",
+    "detailMany": "Closing now will cancel {count} downloads."
+  },
+  "downloadQuit": {
+    "template": "Template model downloads will pause. You can resume them from Downloads next time.",
+    "detailOne": "Quitting now will cancel this download.",
+    "detailMany": "Quitting now will cancel {count} downloads."
+  },
   "shareQuit": {
     "detailOne": "{name} hasn't finished sharing. Quitting stops it.",
     "detailMany": "{count} builds haven't finished sharing. Quitting stops them.",

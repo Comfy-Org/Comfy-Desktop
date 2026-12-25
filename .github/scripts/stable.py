@@ -105,6 +105,8 @@ def report_rc_failure(pr):
         failures.append("Windows Real ComfyUI")
     if env.get("LINUX_RESULT") == "failure":
         failures.append(env.get("LINUX_STAGE") or "Linux AppImage checks")
+    if env.get("INSTALLERS_RESULT") == "failure":
+        failures.append("macOS and Windows installer checks")
     if failures:
         url = f"https://github.com/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
         message = f"{' and '.join(failures)} failed on the RC. Review the [test results]({url}) before merging this Stable PR."

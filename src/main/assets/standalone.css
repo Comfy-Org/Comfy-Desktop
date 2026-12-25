@@ -3,4 +3,5 @@
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 
 @source '../lib/logsPopoutWindow.ts';
+@source '../lib/logsPopoutScript.ts';
 @source '../lib/terminalPopoutWindow.ts';

@@ -180,6 +180,38 @@ class ReleaseFixture(unittest.TestCase):
             stable.distribute()
             publish.assert_called_once_with("build42", "1.4.0")
 
+    def test_installer_checks_select_available_builds_even_when_later_jobs_failed(self):
+        workflow = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows/release-installers.yml"
+        step = subprocess.check_output([
+            "ruby", "-ryaml", "-e",
+            'puts YAML.load_file(ARGV[0])["jobs"]["resolve"]["steps"].find { |s| s["id"] == "release" }["run"]',
+            workflow,
+        ], text=True)
+
+        def artifact(run_id, ref, expired=False):
+            return dict(created_at=f"2026-12-{run_id}T00:00:00Z", expired=expired,
+                        workflow_run=dict(id=run_id, head_branch=ref))
+
+        artifacts = [artifact(23, "v1.4.0"), artifact(18, "v1.3.3-rc.1"),
+                     artifact(24, "v1.4.1", expired=True), artifact(25, "feature")]
+        gh = """
+        gh() {
+          case "$2" in
+            */actions/artifacts*) echo "$ARTIFACTS" ;;
+            */actions/runs/23) echo "$RELEASE" ;;
+            *) return 1 ;;
+          esac
+        }
+        """
+        env = dict(stable.env, RUN_ID="", GH_REPO="org/desktop", GITHUB_SERVER_URL="https://github.com",
+                   GITHUB_OUTPUT="outputs", GITHUB_STEP_SUMMARY="summary",
+                   ARTIFACTS=json.dumps(dict(artifacts=artifacts)),
+                   RELEASE=json.dumps(dict(path=".github/workflows/build-release.yml", head_branch="v1.4.0",
+                                           head_sha=self.sha, conclusion="failure", event="push")))
+        subprocess.run(["bash", "-ec", gh + step], env=env, check=True)
+        self.assertEqual(pathlib.Path("outputs").read_text().splitlines(),
+                         ["run_id=23", "tag=v1.4.0", f"sha={self.sha}"])
+
     def test_tag_and_dispatch_use_the_squash_while_checked_out_on_trusted_code(self):
         workflow = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows/release-from-pr-label.yml"
         steps = json.loads(subprocess.check_output([
@@ -271,12 +303,30 @@ class ReleaseFixture(unittest.TestCase):
         self.api.side_effect = [{"merge_commit_sha": self.base}, {"object": {"sha": self.base}}, [ref], pulls]
         stable.propose()
 
-    def test_failed_rc_suite_is_reported_separately_from_release_notes(self):
+    def test_failed_rc_suite_leaves_the_stable_title_and_release_notes_unchanged(self):
         with patch.dict(stable.env, REAL_COMFY_RESULT="failure", GITHUB_RUN_ID="123"):
             self.retry([])
         self.assertEqual(self.calls[1], self.calls[0])
         self.assertEqual(self.calls[2][:4], ("gh", "pr", "comment", "fixture"))
         self.assertIn("https://github.com/org/desktop/actions/runs/123", self.calls[2][-1])
+
+    def test_failed_installer_comment_keeps_the_proposal_unchanged_and_warns_in_the_summary(self):
+        command = stable.run
+
+        def reject_comment(*args):
+            if args[:3] == ("gh", "pr", "comment"):
+                raise subprocess.CalledProcessError(1, "gh")
+            return command(*args)
+
+        with patch.dict(stable.env, INSTALLERS_RESULT="failure", GITHUB_RUN_ID="123", GITHUB_STEP_SUMMARY="summary"):
+            with patch.object(stable, "run", side_effect=reject_comment):
+                self.retry([])
+        created = self.calls[-1]
+        self.assertEqual(created[:3], ("gh", "pr", "create"))
+        self.assertEqual(created, self.calls[0])
+        summary = pathlib.Path("summary").read_text()
+        self.assertIn("installer checks", summary)
+        self.assertIn("actions/runs/123", summary)
 
     def test_failed_rc_suite_warns_on_existing_proposal(self):
         with patch.dict(stable.env, REAL_COMFY_RESULT="failure", GITHUB_RUN_ID="123"):
@@ -301,6 +351,13 @@ class ReleaseFixture(unittest.TestCase):
         self.assertEqual(len(self.calls), 2)
         self.assertIn("Windows Real ComfyUI", self.calls[-1][-1])
         self.assertIn("Linux AppImage", self.calls[-1][-1])
+
+    def test_failed_installer_checks_warn_on_the_proposal(self):
+        with patch.dict(stable.env, INSTALLERS_RESULT="failure", REAL_COMFY_RESULT="success", GITHUB_RUN_ID="123"):
+            self.retry([self.pr])
+        self.assertEqual(self.calls[-1][:4], ("gh", "pr", "comment", "42"))
+        self.assertIn("macOS and Windows installer checks", self.calls[-1][-1])
+        self.assertNotIn("Real ComfyUI", self.calls[-1][-1])
 
     def test_failed_comment_surfaces_in_run_summary(self):
         with patch.dict(stable.env, REAL_COMFY_RESULT="failure", GITHUB_RUN_ID="123", GITHUB_STEP_SUMMARY="summary"):

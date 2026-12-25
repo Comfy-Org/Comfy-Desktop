@@ -32,7 +32,7 @@ const neverCacheOnDisk: Plugin = {
   }
 }
 
-export async function startRendererDevServer(): Promise<RendererDevServer> {
+export async function startRendererDevServer(plugins: Plugin[] = []): Promise<RendererDevServer> {
   process.env['NODE_ENV_ELECTRON_VITE'] = 'development'
   const { config } = await resolveConfig(
     { root: path.resolve('.'), logLevel: 'warn' },
@@ -45,7 +45,7 @@ export async function startRendererDevServer(): Promise<RendererDevServer> {
   const server = await createServer(
     mergeConfig(renderer, {
       clearScreen: false,
-      plugins: [disableEditorLaunch, neverCacheOnDisk],
+      plugins: [disableEditorLaunch, neverCacheOnDisk, ...plugins],
       server: { host: LOOPBACK, port: 0, strictPort: true, watch: null }
     })
   )

@@ -1,0 +1,168 @@
+name: Release installers
+
+on:
+  workflow_call:
+    inputs:
+      run_id:
+        description: Release run that built the installers
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Release run ID (defaults to the latest tagged build with available installer metadata)
+        required: false
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/release-installers.yml
+      - e2e/packaged-app.test.ts
+      - scripts/packaged-app.mjs
+      - scripts/release-app/**
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Identify the release build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run_id: ${{ steps.release.outputs.run_id }}
+      tag: ${{ steps.release.outputs.tag }}
+      sha: ${{ steps.release.outputs.sha }}
+    steps:
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          release_tag='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          run_id="$RUN_ID"
+          if [[ -z "$run_id" ]]; then
+            run_id=$(gh api "repos/$GH_REPO/actions/artifacts?name=todesktop-release-assets&per_page=100" |
+              jq -r --arg tag "$release_tag" '
+                [.artifacts[] | select(.expired == false and (.workflow_run.head_branch // "" | test($tag)))]
+                | max_by(.created_at).workflow_run.id // empty')
+          fi
+          [[ "$run_id" =~ ^[0-9]+$ ]] || { echo "::error::No tagged release with available installer metadata"; exit 1; }
+          run=$(gh api "repos/$GH_REPO/actions/runs/$run_id")
+          tag=$(jq -r '.head_branch' <<<"$run")
+          if [[ $(jq -r '.path' <<<"$run") != .github/workflows/build-release.yml ||
+                ! "$tag" =~ $release_tag ]]; then
+            echo "::error::Run $run_id is not a tagged Desktop release build"
+            exit 1
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$(jq -r '.head_sha' <<<"$run")" >> "$GITHUB_OUTPUT"
+          echo "Testing [$tag]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run_id)" >> "$GITHUB_STEP_SUMMARY"
+
+  release-installers:
+    needs: resolve
+    name: Release installer (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macOS
+            os: macos-latest
+            format: Dmg
+            arch: arm64
+            installer: dist/ComfyDesktop.dmg
+          - platform: Windows
+            os: windows-latest
+            format: Nsis
+            arch: x64
+            installer: dist/ComfyDesktop.exe
+    env:
+      RELEASE_TAG: ${{ needs.resolve.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Verify the release tag matches the build
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          git fetch --depth 1 --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
+          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_SHA"
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Download release metadata
+        uses: actions/download-artifact@v8
+        with:
+          name: todesktop-release-assets
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.resolve.outputs.run_id }}
+
+      - name: Download the installer ToDesktop built
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          FORMAT: ${{ matrix.format }}
+          ARCH: ${{ matrix.arch }}
+          INSTALLER: ${{ matrix.installer }}
+        run: |
+          set -euo pipefail
+          url="$(jq -j --arg platform "$PLATFORM" --arg format "$FORMAT" --arg arch "$ARCH" \
+            'first(.assets[] | select(.platform == $platform and .format == $format and .arch == $arch)) | .url' \
+            release-assets.json)"
+          app_id=$(jq -j '.id' todesktop.json)
+          build_id=$(jq -j '.buildId' release-assets.json)
+          if [[ ! "$build_id" =~ ^[A-Za-z0-9_-]+$ || "$url" != "https://dl.todesktop.com/$app_id/builds/$build_id/"* ]]; then
+            echo "::error::Expected a $PLATFORM $FORMAT $ARCH installer from this ToDesktop build"
+            exit 1
+          fi
+          curl --fail --location --retry 3 --retry-all-errors --retry-delay 2 \
+            --connect-timeout 15 --max-time 600 --retry-max-time 840 --max-filesize 2147483648 \
+            --proto '=https' --proto-redir '=https' --create-dirs --output "$INSTALLER" --url "$url"
+
+      - name: Install Desktop and verify Windows signatures
+        id: install
+        run: node scripts/packaged-app.mjs install --signed
+
+      - name: Verify the Mac app signature and notarization
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict -R '=notarized and anchor apple generic and certificate leaf[subject.OU] = "6FXBT88W8J"' \
+            "$(dirname "$DESKTOP_EXECUTABLE")/../.."
+
+      - name: Drive the installed app
+        run: pnpm run test:e2e:packaged
+
+      - name: Check the files shipped in app.asar
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/release-app/check.mjs
+
+      - name: Verify the Windows uninstaller and uninstall Desktop
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/packaged-app.mjs uninstall --signed
+
+      - name: Upload failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-installer-${{ matrix.platform }}-failure
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore

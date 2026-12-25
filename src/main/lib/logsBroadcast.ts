@@ -1,7 +1,7 @@
 import type { WebContents } from 'electron'
 import { writeOperationOutput } from './appLog'
 
-const MAX_BUFFER_CHARS = 256 * 1024
+export const MAX_LOG_BUFFER_CHARS = 256 * 1024
 
 type MayReceiveLogs = (installationId: string, contents: WebContents) => boolean
 
@@ -23,7 +23,7 @@ function ensureState(installationId: string): InstallLogState {
 }
 
 function evictUntilBelowCap(state: InstallLogState): void {
-  while (state.bufferSize > MAX_BUFFER_CHARS && state.buffer.length > 0) {
+  while (state.bufferSize > MAX_LOG_BUFFER_CHARS && state.buffer.length > 0) {
     const dropped = state.buffer.shift()!
     state.bufferSize -= dropped.length
   }
