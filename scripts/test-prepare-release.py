@@ -186,7 +186,8 @@ class PrepareTest(unittest.TestCase):
         pin = dict(workflow_runs=[dict(id=1, display_title="Pin for Desktop run 124"),
                                   dict(id=2, display_title="Pin for Desktop run 123")])
         bump = dict(workflow_runs=[dict(id=3, display_title="RC for Desktop run 123")])
-        pr = dict(number=7, base=dict(sha=self.sha), head=dict(repo=dict(full_name="org/desktop")),
+        pr = dict(number=7, base=dict(sha=self.sha, ref="release/1.4.0"),
+                  head=dict(ref="automation/version-bump/release-1.4.0/v1.4.0-rc.1", repo=dict(full_name="org/desktop")),
                   user=dict(login="cloud-code-bot[bot]"), state="open", merged_at=None)
 
         def record(parent):
@@ -201,9 +202,8 @@ class PrepareTest(unittest.TestCase):
                 path = command[-1]
                 self.assertEqual(env["GH_TOKEN"], "platform" if "Comfy-Org/platform" in path else "desktop")
                 self.assertFalse(path.endswith("runs/1"))
-                if "/pulls?" in path:
-                    self.assertIn("base=release%2F1.4.0", path)
-                    self.assertIn("head=org%3Aautomation%2Fversion-bump%2Frelease-1.4.0%2Fv1.4.0-rc.1", path)
+                if "/pulls/" in path:
+                    self.assertEqual(path, "repos/org/desktop/pulls/7")
                 response = next(replies)
                 if callable(response):
                     response = response()
@@ -215,23 +215,27 @@ class PrepareTest(unittest.TestCase):
                 monitor["wait"]()
             self.assertIn("org/desktop/pull/7", summary.read_text())
 
-        create_name = "Create or update version bump pull request"
-        step("version-bump", "bump", create_name)
-        created = dict(jobs=[dict(steps=[dict(name=create_name, conclusion="success")])])
+        label = subprocess.check_output([
+            "ruby", "-ryaml", "-e", 'puts YAML.load_file(ARGV[0], aliases: true)["jobs"]["merge-rc"].fetch("name")',
+            workflows / "version-bump.yml",
+        ], text=True).strip().replace("${{ needs.bump.outputs.number }}", "7")
+        created = dict(jobs=[dict(name="Bump package.json Version"), dict(name=f"{label} / merge-release")])
+        pending = dict(jobs=[])
         chain = [running, success, dict(workflow_runs=[]), pin, success, bump]
-        check([subprocess.CalledProcessError(1, "gh")] + chain + [running, [], running, [pr], record("123"), created])
         with self.assertRaisesRegex(RuntimeError, "without a matching"):
-            check(chain + [success, [pr], record("124")])
-        check(chain + [success, [dict(pr, state="closed", merged_at="now")], record("123"), created])
+            check(chain + [success, created, dict(pr, number=8)])
+        check([subprocess.CalledProcessError(1, "gh")] + chain + [running, pending, running, created, pr, record("123")])
+        with self.assertRaisesRegex(RuntimeError, "without a matching"):
+            check(chain + [success, created, pr, record("124")])
+        check(chain + [success, created, dict(pr, state="closed", merged_at="now"), record("123")])
         failed = dict(status="completed", conclusion="failure")
         missing = dict(workflow_runs=[])
-        with self.assertRaisesRegex(RuntimeError, "failure"):
-            check(chain + [failed, [pr], record("123"), dict(jobs=[])])
-        check([success, pin, failed, bump, running, [pr], record("123"), created])
-        for responses in [[failed, missing], [success, pin, failed, missing], chain + [failed, []],
-                          chain + [failed, [pr], record("124")],
-                          chain + [failed, [dict(pr, state="closed"), dict(pr, head=dict(repo=None)),
-                                            dict(pr, user=dict(login="other"))]]]:
+        check([success, pin, failed, bump, running, created, pr, record("123")])
+        invalid = [dict(pr, state="closed"), dict(pr, head=dict(pr["head"], repo=None)),
+                   dict(pr, user=dict(login="other")), dict(pr, base=dict(ref="main")), dict(pr, head=dict(ref="other"))]
+        for responses in [[failed, missing], [success, pin, failed, missing], chain + [failed, pending],
+                          chain + [failed, created, pr, record("124")],
+                          *(chain + [failed, created, item] for item in invalid)]:
             with self.assertRaisesRegex(RuntimeError, "failure"):
                 check(responses)
             self.assertIn("actions/runs/", summary.read_text())
@@ -241,7 +245,7 @@ class PrepareTest(unittest.TestCase):
                 return record("123")
 
             with self.assertRaises(TimeoutError):
-                check([success, pin, success, bump, success, [pr], finish_late])
+                check([success, pin, success, bump, success, created, pr, finish_late])
             self.assertNotIn("pull/7", summary.read_text())
 
         for outcome in [running, subprocess.CalledProcessError(1, "gh")]:

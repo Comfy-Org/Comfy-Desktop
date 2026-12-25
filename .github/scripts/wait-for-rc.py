@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import re
 import subprocess
 import time
 from urllib.parse import urlencode
@@ -57,18 +58,18 @@ def wait():
 
     def created_pr(number):
         jobs = api(repo, f"actions/runs/{number}/jobs", token, deadline)["jobs"]
-        return any(
-            step["name"] == "Create or update version bump pull request" and step["conclusion"] == "success"
-            for job in jobs for step in job.get("steps", [])
-        )
+        for job in jobs:
+            match = re.fullmatch(r"RC PR #([1-9][0-9]*) / merge-release", job["name"])
+            if match:
+                return int(match[1])
 
     def track(stage, owner, number, auth, check_pr=False):
         report(f"[{stage}](https://github.com/{owner}/actions/runs/{number})")
         while True:
             run = api(owner, f"actions/runs/{number}", auth, deadline)
             if check_pr:
-                pr = find_pr(repo, token, version, parent, deadline)
-                if pr and created_pr(number):
+                pr = created_pr(number)
+                if pr and matches_pr(repo, token, version, parent, deadline, pr):
                     remaining(deadline)
                     report(f"### [Desktop {version}-rc.1 PR #{pr}](https://github.com/{repo}/pull/{pr})")
                     return
@@ -94,18 +95,17 @@ def wait():
     track("First RC PR", repo, bump, token, check_pr=True)
 
 
-def find_pr(repo, token, version, parent, deadline):
+def matches_pr(repo, token, version, parent, deadline, number):
     head = f"automation/version-bump/release-{version}/v{version}-rc.1"
-    query = urlencode(dict(state="all", base=f"release/{version}", head=f"{repo.split('/')[0]}:{head}"))
-    for pr in api(repo, f"pulls?{query}", token, deadline):
-        if (pr["user"]["login"] != "cloud-code-bot[bot]" or
-                (pr["head"]["repo"] or {}).get("full_name") != repo or
-                not (pr["state"] == "open" or pr["merged_at"])):
-            continue
-        record = api(repo, f"contents/.github/desktop-releases/{version}.json?ref={pr['base']['sha']}", token, deadline)
-        pin = json.loads(base64.b64decode(record["content"]))
-        if pin["desktopRun"] == parent and pin["base"] == os.environ["GITHUB_SHA"]:
-            return pr["number"]
+    pr = api(repo, f"pulls/{number}", token, deadline)
+    if (pr["number"] != number or pr["user"]["login"] != "cloud-code-bot[bot]" or
+            pr["base"]["ref"] != f"release/{version}" or pr["head"]["ref"] != head or
+            (pr["head"]["repo"] or {}).get("full_name") != repo or
+            not (pr["state"] == "open" or pr["merged_at"])):
+        return False
+    record = api(repo, f"contents/.github/desktop-releases/{version}.json?ref={pr['base']['sha']}", token, deadline)
+    pin = json.loads(base64.b64decode(record["content"]))
+    return pin["desktopRun"] == parent and pin["base"] == os.environ["GITHUB_SHA"]
 
 
 if __name__ == "__main__":
