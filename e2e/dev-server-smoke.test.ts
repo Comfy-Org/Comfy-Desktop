@@ -1,4 +1,7 @@
+import type { ServerResponse } from 'node:http'
 import { expect, test } from '@playwright/test'
+import { launchApp } from './launchApp'
+import { showBuildsPage } from './support/chooserHelpers'
 import { launchLauncherApp } from './support/electronHarness'
 import {
   findWebContentsId,
@@ -26,6 +29,47 @@ async function expectServedByDevServer(page: WebContentsPage, devServerUrl: stri
 }
 
 test.describe('Renderer from the electron-vite dev server', () => {
+  test('the sidebar works while a panel image is still loading @dev-server', async () => {
+    let image: ServerResponse | undefined
+    const server = await startRendererDevServer([
+      {
+        name: 'pending-panel-image',
+        transformIndexHtml(_, context) {
+          if (context.path.split('?')[0] !== '/panel.html') return
+          return [{ tag: 'img', attrs: { src: '/pending.svg', hidden: true }, injectTo: 'body' }]
+        },
+        configureServer(vite) {
+          vite.middlewares.use('/pending.svg', (_, response) => {
+            image = response
+          })
+        }
+      }
+    ])
+    try {
+      const ctx = await launchApp(
+        { rendererUrl: server.url, settings: { firstUseCompleted: true } },
+        { stayOnHome: true }
+      )
+      try {
+        await ctx.panel.waitForVisible(HOME_VIEW)
+        await showBuildsPage(ctx.panel)
+        expect(image?.destroyed).toBe(false)
+        expect(image?.writableEnded).toBe(false)
+        const panelId = await waitForWebContents(ctx.app, 'panel.html')
+        const loading = await ctx.app.evaluate(
+          ({ webContents }, id) => webContents.fromId(id)?.isLoadingMainFrame(),
+          panelId
+        )
+        expect(loading).toBe(true)
+      } finally {
+        await ctx.cleanup()
+      }
+    } finally {
+      image?.end()
+      await server.close()
+    }
+  })
+
   test('the app renders and navigates when the renderer comes from the dev server @dev-server', async () => {
     const server = await startRendererDevServer()
     try {
