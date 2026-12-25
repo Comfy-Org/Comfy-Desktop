@@ -29,9 +29,12 @@ const POPOUT_MAIN_JS = `
   view.className = 'm-0 flex-auto overflow-auto bg-[#171717] px-3 py-2 text-[12px] leading-[1.45] whitespace-pre-wrap text-[#e5e5e5] [word-break:break-word] [font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,Liberation_Mono,Courier_New,monospace]';
   root.appendChild(view);
 
+  var lines = document.createElement('span');
+  lines.className = 'block';
   var output = document.createTextNode('');
-  view.appendChild(output);
-  var state = { sticky: true, disposed: false, restoring: true, pending: '', frame: null };
+  lines.appendChild(output);
+  view.appendChild(lines);
+  var state = { sticky: true, disposed: false, restoring: true, pending: '', frame: null, scrollRemainder: 0 };
 
   function isAtBottom() {
     return view.scrollHeight - view.clientHeight - view.scrollTop < 8;
@@ -41,10 +44,15 @@ const POPOUT_MAIN_JS = `
     state.frame = null;
     var excess = output.length + state.pending.length - maxChars;
     if (excess > 0) {
-      var top = state.sticky ? 0 : view.scrollTop;
-      var height = state.sticky ? 0 : view.scrollHeight;
+      var top = state.sticky ? 0 : view.scrollTop + state.scrollRemainder;
+      var height = state.sticky ? 0 : lines.getBoundingClientRect().height;
       output.deleteData(0, excess);
-      if (!state.sticky) view.scrollTop = top - (height - view.scrollHeight);
+      if (!state.sticky) {
+        var removed = height - lines.getBoundingClientRect().height;
+        var target = Math.max(0, top - removed);
+        view.scrollTop = target;
+        state.scrollRemainder = target - view.scrollTop;
+      }
     }
     output.appendData(state.pending);
     state.pending = '';
@@ -69,6 +77,7 @@ const POPOUT_MAIN_JS = `
     var atBottom = isAtBottom();
     if (atBottom !== state.sticky) {
       state.sticky = atBottom;
+      state.scrollRemainder = 0;
       stickyChip.textContent = state.sticky ? copy.autoScrollOn : copy.autoScrollPaused;
     }
   });
@@ -77,6 +86,7 @@ const POPOUT_MAIN_JS = `
     discardPending();
     output.data = '';
     state.sticky = true;
+    state.scrollRemainder = 0;
     stickyChip.textContent = copy.autoScrollOn;
   });
 

@@ -1,6 +1,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { init } from './i18n'
 import { buildPopoutScript } from './logsPopoutScript'
+import { standaloneWindowStyles } from './standaloneStyles'
 
 function openLogs(maxChars: number) {
   init('en')
@@ -9,6 +10,9 @@ function openLogs(maxChars: number) {
   onTestFinished(() => frame.remove())
   const target = frame.contentWindow!
   const doc = target.document
+  const style = doc.createElement('style')
+  style.textContent = standaloneWindowStyles
+  doc.head.appendChild(style)
   const restore = Promise.withResolvers<{ buffer: string[] }>()
   let publish: (message: { text: string; installationId: string }) => void
   const off = vi.fn()
@@ -27,7 +31,8 @@ function openLogs(maxChars: number) {
   script.textContent = buildPopoutScript('local', maxChars)
   doc.head.appendChild(script)
   const view = doc.querySelector('pre')!
-  view.style.cssText = 'height: 64px; overflow: auto; line-height: 16px; margin: 0'
+  view.style.cssText =
+    'height: 64px; flex: none; overflow: auto; line-height: 16px; margin: 0; padding: 0'
   return {
     view,
     restore,
@@ -79,6 +84,30 @@ describe('live log window', () => {
     logs.send('D\n')
     await logs.frame()
     expect(view.scrollTop).toBe(view.scrollHeight - view.clientHeight)
+  })
+
+  it('keeps a selected line in place over repeated trims at a fractional line height', async () => {
+    const line = (i: number) => 'row' + String(i).padStart(3, '0') + '\n'
+    const logs = openLogs(80 * line(0).length)
+    const { view } = logs
+    view.style.lineHeight = '17.4px'
+    logs.restore.resolve({ buffer: Array.from({ length: 80 }, (_, index) => line(index)) })
+    await expect.poll(() => view.textContent).toContain('row050')
+    view.scrollTop = 850
+    view.dispatchEvent(new Event('scroll'))
+
+    const text = view.ownerDocument.createTreeWalker(view, NodeFilter.SHOW_TEXT).nextNode()!
+    const range = view.ownerDocument.createRange()
+    const index = text.textContent!.indexOf('row050')
+    range.setStart(text, index)
+    range.setEnd(text, index + 6)
+    const original = range.getBoundingClientRect().top
+    for (let i = 80; i < 104; i++) {
+      logs.send(line(i))
+      await logs.frame()
+    }
+    expect(range.toString()).toBe('row050')
+    expect(Math.abs(range.getBoundingClientRect().top - original)).toBeLessThanOrEqual(1)
   })
 
   it('shows live output even if the initial log could not be read', async () => {
