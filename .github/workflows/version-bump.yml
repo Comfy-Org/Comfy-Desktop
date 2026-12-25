@@ -483,7 +483,7 @@ jobs:
           fi
 
   merge-rc:
-    name: "RC PR #${{ needs.bump.outputs.number }}"
+    name: 'RC PR #${{ needs.bump.outputs.number }}'
     needs: bump
     if: >-
       github.ref == 'refs/heads/main' && inputs.channel == 'rc' &&
