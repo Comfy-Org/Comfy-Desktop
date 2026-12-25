@@ -392,47 +392,86 @@ export function gitDirPresence(repoPath: string): 'absent' | 'present' | 'indete
   }
 }
 
+function gitDirFromPointer(repoPath: string, content: string): string | null {
+  const pointer = content.match(/^gitdir:\s*(.+)\s*$/m)
+  return pointer ? path.resolve(repoPath, pointer[1]!.trim()) : null
+}
+
 export function resolveGitDir(repoPath: string): string | null {
   const dotGit = path.join(repoPath, '.git')
   try {
     const st = fs.statSync(dotGit)
     if (st.isDirectory()) return dotGit
-    if (st.isFile()) {
-      const content = fs.readFileSync(dotGit, 'utf-8')
-      const m = content.match(/^gitdir:\s*(.+)\s*$/m)
-      if (m) return path.resolve(repoPath, m[1]!.trim())
-    }
+    if (st.isFile()) return gitDirFromPointer(repoPath, fs.readFileSync(dotGit, 'utf-8'))
   } catch {}
+  return null
+}
+
+function packedRef(packed: string, ref: string): string | null {
+  for (const line of packed.split('\n')) {
+    if (line.startsWith('#') || !line.trim()) continue
+    const [sha, name] = line.trim().split(/\s+/)
+    if (name === ref) return sha || null
+  }
   return null
 }
 
 export function readGitHead(repoPath: string): string | null {
   const gitDir = resolveGitDir(repoPath)
   if (!gitDir) return null
-  const headPath = path.join(gitDir, 'HEAD')
   try {
-    const content = fs.readFileSync(headPath, 'utf-8').trim()
-    if (!content.startsWith('ref: ')) return content || null
-    const refPath = path.resolve(gitDir, content.slice(5))
-    if (!refPath.startsWith(gitDir + path.sep) && refPath !== gitDir) return null
+    const head = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf-8').trim()
+    if (!head.startsWith('ref: ')) return head || null
+    const ref = head.slice(5)
+    const refPath = path.resolve(gitDir, ref)
+    if (!refPath.startsWith(gitDir + path.sep)) return null
     try {
       return fs.readFileSync(refPath, 'utf-8').trim() || null
     } catch {
-      const packedRefsPath = path.join(gitDir, 'packed-refs')
-      try {
-        const packed = fs.readFileSync(packedRefsPath, 'utf-8')
-        const ref = content.slice(5)
-        for (const line of packed.split('\n')) {
-          if (line.startsWith('#') || !line.trim()) continue
-          const [sha, name] = line.trim().split(/\s+/)
-          if (name === ref) return sha || null
-        }
-      } catch {}
-      return null
+      return packedRef(fs.readFileSync(path.join(gitDir, 'packed-refs'), 'utf-8'), ref)
     }
   } catch {
     return null
   }
+}
+
+async function readGitText(file: string): Promise<string | null> {
+  try {
+    return (await fs.promises.readFile(file, 'utf-8')).trim()
+  } catch {
+    return null
+  }
+}
+
+export async function readGitCheckout(
+  repoPath: string
+): Promise<{ branch: string; commit: string | null } | null> {
+  if (!repoPath) return null
+  const dotGit = path.join(repoPath, '.git')
+  const stat = await fs.promises.stat(dotGit).catch(() => null)
+  if (!stat?.isDirectory() && !stat?.isFile()) return null
+  const gitDir = stat.isDirectory()
+    ? dotGit
+    : gitDirFromPointer(repoPath, (await readGitText(dotGit)) ?? '')
+  if (!gitDir) return null
+  const head = await readGitText(path.join(gitDir, 'HEAD'))
+  if (!head?.startsWith('ref: ')) return { branch: '', commit: gitObjectId(head) }
+
+  const ref = head.slice(5)
+  if (!ref.startsWith('refs/')) return { branch: '', commit: null }
+  const branch = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ''
+  const common = stat.isFile() ? await readGitText(path.join(gitDir, 'commondir')) : null
+  const root = common ? path.resolve(gitDir, common) : gitDir
+  const refPath = path.resolve(root, ref)
+  if (!refPath.startsWith(root + path.sep)) return { branch: '', commit: null }
+  const loose = await readGitText(refPath)
+  if (loose) return { branch, commit: gitObjectId(loose) }
+  const packed = await readGitText(path.join(root, 'packed-refs'))
+  return { branch, commit: packed ? gitObjectId(packedRef(packed, ref)) : null }
+}
+
+function gitObjectId(value: string | null): string | null {
+  return value && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value) ? value : null
 }
 
 export function readGitRemoteUrl(repoPath: string): string | null {

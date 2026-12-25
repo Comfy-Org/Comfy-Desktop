@@ -130,7 +130,7 @@ import {
 } from '../snapshots'
 import type { SnapshotExportEnvelope, Snapshot } from '../snapshots'
 import { getVariantLabel, buildPinnedVariant } from '../../sources/standalone'
-import type { FieldOption, SourcePlugin } from '../../types/sources'
+import type { FieldOption, InstallationRevision, SourcePlugin } from '../../types/sources'
 import { REQUIRES_STOPPED } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type {
   Theme,
@@ -640,18 +640,10 @@ export function installDirDashboardKind(
 }
 
 const _DIR_STATE_PROBE_TIMEOUT_MS = 8000
-export async function installDirStateAsync(dirPath: string): Promise<InstallDirState> {
-  if (!dirPath) return 'missing'
-  const probe = (async (): Promise<InstallDirState> => {
-    try {
-      return classifyReadableEntries(await fs.promises.readdir(dirPath))
-    } catch (e) {
-      return classifyDirError(e)
-    }
-  })()
+async function withDirProbeTimeout<T>(probe: Promise<T>, fallback: T): Promise<T> {
   let timer: NodeJS.Timeout | undefined
-  const timeout = new Promise<InstallDirState>((resolve) => {
-    timer = setTimeout(() => resolve('inaccessible'), _DIR_STATE_PROBE_TIMEOUT_MS)
+  const timeout = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), _DIR_STATE_PROBE_TIMEOUT_MS)
   })
   try {
     return await Promise.race([probe, timeout])
@@ -660,9 +652,20 @@ export async function installDirStateAsync(dirPath: string): Promise<InstallDirS
   }
 }
 
-const _installDirStateCache = new Map<string, InstallDirState>()
+export async function installDirStateAsync(dirPath: string): Promise<InstallDirState> {
+  if (!dirPath) return 'missing'
+  const probe = fs.promises.readdir(dirPath).then(classifyReadableEntries, classifyDirError)
+  return withDirProbeTimeout(probe, 'inaccessible')
+}
 
-export function getCachedInstallDirState(id: string): InstallDirState | undefined {
+type InstallDirSnapshot = {
+  state: InstallDirState | undefined
+  revision: InstallationRevision | undefined
+}
+
+const _installDirStateCache = new Map<string, InstallDirSnapshot>()
+
+export function getCachedInstallDir(id: string): InstallDirSnapshot | undefined {
   return _installDirStateCache.get(id)
 }
 
@@ -676,21 +679,37 @@ export function refreshInstallDirStates(): Promise<void> {
       const local = all.filter((inst) => {
         const source = sourceMap[inst.sourceId]
         return (
-          source && !source.skipInstall && typeof inst.installPath === 'string' && inst.installPath
+          source &&
+          (!source.skipInstall || source.currentRevision) &&
+          typeof inst.installPath === 'string' &&
+          inst.installPath
         )
       })
       const probed = await Promise.all(
-        local.map(async (inst) => ({
-          id: inst.id,
-          state: await installDirStateAsync(inst.installPath)
-        }))
+        local.map(async ({ id, installPath, sourceId }) => {
+          const source = sourceMap[sourceId]!
+          const state = source.skipInstall ? undefined : await installDirStateAsync(installPath)
+          const revision = source.currentRevision
+            ? await withDirProbeTimeout(
+                source.currentRevision(installPath),
+                getCachedInstallDir(id)?.revision
+              )
+            : undefined
+          return { id, state, revision }
+        })
       )
       const tracked = new Set<string>()
-      for (const { id, state } of probed) {
+      for (const { id, state, revision } of probed) {
         tracked.add(id)
         const prev = _installDirStateCache.get(id)
-        _installDirStateCache.set(id, state)
-        if (installDirDashboardKind(prev) !== installDirDashboardKind(state)) changed = true
+        _installDirStateCache.set(id, { state, revision })
+        if (
+          installDirDashboardKind(prev?.state) !== installDirDashboardKind(state) ||
+          prev?.revision?.branch !== revision?.branch ||
+          prev?.revision?.commit !== revision?.commit
+        ) {
+          changed = true
+        }
       }
       for (const id of [..._installDirStateCache.keys()]) {
         if (!tracked.has(id)) _installDirStateCache.delete(id)
