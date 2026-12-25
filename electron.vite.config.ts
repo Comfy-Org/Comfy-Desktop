@@ -162,7 +162,7 @@ const config = defineConfig({
       }
     },
     resolve: {
-      dedupe: ['reka-ui'],
+      dedupe: ['reka-ui', 'pinia'],
       alias: {
         '@renderer': resolve(rendererRoot, 'src'),
         '/@shell-src': resolve(rendererRoot, 'src'),
