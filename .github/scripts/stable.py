@@ -99,7 +99,7 @@ def route():
     return "distribute" if pr["head"]["ref"].startswith("automation/stable/") else "skip"
 
 
-def failed_rc_checks():
+def report_rc_failure(pr):
     failures = []
     if env.get("REAL_COMFY_RESULT") == "failure":
         failures.append("Windows Real ComfyUI")
@@ -107,10 +107,6 @@ def failed_rc_checks():
         failures.append(env.get("LINUX_STAGE") or "Linux AppImage checks")
     if env.get("INSTALLERS_RESULT") == "failure":
         failures.append("macOS and Windows installer checks")
-    return failures
-
-
-def report_rc_failure(pr, failures):
     if failures:
         url = f"https://github.com/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
         message = f"{' and '.join(failures)} failed on the RC. Review the [test results]({url}) before merging this Stable PR."
@@ -139,7 +135,6 @@ def propose():
     refs = api(f"git/matching-refs/heads/{branch}")
     head = next((ref["object"]["sha"] for ref in refs if ref["ref"] == f"refs/heads/{branch}"), None)
     title = f"chore: bump version to {version}"
-    failures = failed_rc_checks()
     if head:
         verify_change(sha, head, package)
         owner = env["GITHUB_REPOSITORY"].split("/")[0]
@@ -149,7 +144,7 @@ def propose():
             if len(pulls) != 1 or pr["state"] != "open" or pr["head"]["sha"] != head:
                 raise ValueError("Inspect the previous Stable PR before retrying")
             verify_proposal(pr, base, branch)
-            report_rc_failure(pr["number"], failures)
+            report_rc_failure(pr["number"])
             print(f"Stable PR #{pr['number']} already exists")
             return
     else:
@@ -160,12 +155,10 @@ def propose():
     rc = branch.split("/")[-1]
     url = f"https://github.com/{env['GITHUB_REPOSITORY']}/pull/{number}"
     body = f"## Comfy Desktop {version}\n\n[Download Desktop](https://comfy.org/download)\n\n[Packaged candidate and test downloads for {rc}]({url})"
-    if failures:
-        title += " (RC checks failed)"
     proposal = run("gh", "pr", "create", "--base", base, "--head", branch, "--title", title,
                    "--label", "Release", "--body", body)
     print(proposal)
-    report_rc_failure(proposal, failures)
+    report_rc_failure(proposal)
 
 
 def verify_proposal(pr, base, branch):

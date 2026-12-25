@@ -277,9 +277,12 @@ artifacts from the release run. They verify the macOS arm64 app's signature and 
 signatures on the Windows x64 installer, app and uninstaller before running each one.
 Both jobs run the same `@packaged` tests,
 check the paths in `app.asar` against the release tag, and uninstall Desktop. These checks are
-advisory for RC and stable publication. If an RC check fails, the new Stable PR title says
-`RC checks failed`. Review the run linked in the PR comment before merging. If the comment
-could not be posted, the **ToDesktop Build & Release** run summary has the details.
+advisory for RC and stable publication. They run on each release build. The separate nightly
+builds unsigned packages from `main` to catch regressions between releases.
+
+If an RC check fails, review the run linked in the Stable PR comment before merging. If GitHub
+rejects the comment, the **ToDesktop Build & Release** run summary has the details. Check the
+latest run for that candidate after a retry. The version title and release notes stay unchanged.
 
 For an earlier release, run **Release installers** with its build run ID while the
 `todesktop-release-assets` artifact is available. Leaving the ID blank or testing a change to the
