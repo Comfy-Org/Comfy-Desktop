@@ -42,7 +42,7 @@ def wait():
     parent = os.environ["GITHUB_RUN_ID"]
     deadline = time.monotonic() + 1800
 
-    def child(workflow, title, actor):
+    def child(workflow, title, actor, upstream_error):
         report(f"Waiting for [{title}](https://github.com/{repo}/actions/workflows/{workflow}.yml)")
         filters = urlencode(dict(event="workflow_dispatch", branch="main", actor=actor))
         path = f"actions/workflows/{workflow}.yml/runs?{filters}"
@@ -51,7 +51,16 @@ def wait():
             for run in runs:
                 if run["display_title"] == title:
                     return run["id"]
+            if upstream_error:
+                raise RuntimeError(upstream_error)
             time.sleep(min(15, remaining(deadline)))
+
+    def created_pr(number):
+        jobs = api(repo, f"actions/runs/{number}/jobs", token, deadline)["jobs"]
+        return any(
+            step["name"] == "Create or update version bump pull request" and step["conclusion"] == "success"
+            for job in jobs for step in job.get("steps", [])
+        )
 
     def track(stage, owner, number, auth, check_pr=False):
         report(f"[{stage}](https://github.com/{owner}/actions/runs/{number})")
@@ -59,23 +68,29 @@ def wait():
             run = api(owner, f"actions/runs/{number}", auth, deadline)
             if check_pr:
                 pr = find_pr(repo, token, version, parent, deadline)
-                if pr:
+                if pr and created_pr(number):
                     remaining(deadline)
                     report(f"### [Desktop {version}-rc.1 PR #{pr}](https://github.com/{repo}/pull/{pr})")
                     return
             if run["status"] == "completed":
                 if run["conclusion"] != "success":
-                    raise RuntimeError(f"{stage} ended with {run['conclusion']}")
+                    error = f"{stage} ended with {run['conclusion']}"
+                    if check_pr:
+                        raise RuntimeError(error)
+                    report(f"{error}. Checking whether the next run was dispatched.")
+                    return error
                 if check_pr:
                     raise RuntimeError(f"Version bump completed without a matching Desktop {version}-rc.1 PR")
                 return
             time.sleep(min(15, remaining(deadline)))
 
     report(f"## Desktop {version} release preparation")
-    track("Shell UI publication", "Comfy-Org/platform", os.environ["PLATFORM_RUN"], os.environ["PLATFORM_TOKEN"])
-    pin = child("desktop-shell-cut", f"Pin for Desktop run {parent}", "cloud-code-bot[bot]")
-    track("Release branch", repo, pin, token)
-    bump = child("version-bump", f"RC for Desktop run {parent}", "github-actions[bot]")
+    publication_error = track(
+        "Shell UI publication", "Comfy-Org/platform", os.environ["PLATFORM_RUN"], os.environ["PLATFORM_TOKEN"]
+    )
+    pin = child("desktop-shell-cut", f"Pin for Desktop run {parent}", "cloud-code-bot[bot]", publication_error)
+    pin_error = track("Release branch", repo, pin, token)
+    bump = child("version-bump", f"RC for Desktop run {parent}", "github-actions[bot]", pin_error)
     track("First RC PR", repo, bump, token, check_pr=True)
 
 

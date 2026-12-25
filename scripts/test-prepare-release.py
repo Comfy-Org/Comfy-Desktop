@@ -215,13 +215,20 @@ class PrepareTest(unittest.TestCase):
                 monitor["wait"]()
             self.assertIn("org/desktop/pull/7", summary.read_text())
 
+        create_name = "Create or update version bump pull request"
+        step("version-bump", "bump", create_name)
+        created = dict(jobs=[dict(steps=[dict(name=create_name, conclusion="success")])])
         chain = [running, success, dict(workflow_runs=[]), pin, success, bump]
-        check([subprocess.CalledProcessError(1, "gh")] + chain + [running, [], running, [pr], record("123")])
+        check([subprocess.CalledProcessError(1, "gh")] + chain + [running, [], running, [pr], record("123"), created])
         with self.assertRaisesRegex(RuntimeError, "without a matching"):
             check(chain + [success, [pr], record("124")])
-        check(chain + [success, [dict(pr, state="closed", merged_at="now")], record("123")])
+        check(chain + [success, [dict(pr, state="closed", merged_at="now")], record("123"), created])
         failed = dict(status="completed", conclusion="failure")
-        for responses in [[failed], [success, pin, failed], chain + [failed, []],
+        missing = dict(workflow_runs=[])
+        with self.assertRaisesRegex(RuntimeError, "failure"):
+            check(chain + [failed, [pr], record("123"), dict(jobs=[])])
+        check([success, pin, failed, bump, running, [pr], record("123"), created])
+        for responses in [[failed, missing], [success, pin, failed, missing], chain + [failed, []],
                           chain + [failed, [pr], record("124")],
                           chain + [failed, [dict(pr, state="closed"), dict(pr, head=dict(repo=None)),
                                             dict(pr, user=dict(login="other"))]]]:
