@@ -182,6 +182,7 @@
   },
   "standalone": {
     "setupTorchForDriver": "正在为你的 NVIDIA 驱动安装 PyTorch {version}…",
+    "setupTorchForGpu": "你的显卡仅支持部分 PyTorch 版本。正在安装兼容版本（{version}）…",
     "setupTorchForDriverFailed": "无法安装适用于你的 NVIDIA 驱动的 PyTorch（{message}）。请检查网络连接后重新安装，或更新 NVIDIA 驱动。"
   },
   "leavePage": {

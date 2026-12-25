@@ -1,4 +1,5 @@
 import fs from 'fs'
+import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as ChildProcessModule from 'child_process'
 import type * as GpuModule from '../../lib/gpu'
@@ -49,7 +50,8 @@ import {
   _setComputeCapProbeForTest,
   _setComputeCapsForTest,
   _setNvidiaDriverProbeForTest,
-  _setRemoteDefsForTest
+  _setRemoteDefsForTest,
+  refreshRemoteIndexStacks
 } from './torchIndexManifest'
 import { fetchJSON } from '../../lib/fetch'
 import { dataDir } from '../../lib/paths'
@@ -60,7 +62,7 @@ import {
   isLegacyGpu,
   oldestSupportedNvidiaDriver,
   onlyLegacyGpuOf,
-  torchStackForNvidiaDriver,
+  torchStackForNvidiaHardware,
   withGpuFallbackWarning
 } from './gpuFallback'
 import type { TorchIndexStackDef } from './torchIndexManifest'
@@ -398,12 +400,23 @@ describe('checkNvidiaDriverForInstall', () => {
   })
 })
 
-describe('torchStackForNvidiaDriver', () => {
-  const installation = { variant: 'win-nvidia' } as unknown as InstallationRecord
+describe('torchStackForNvidiaHardware', () => {
+  const realArch = process.arch
+  beforeEach(() => {
+    Object.defineProperty(process, 'arch', { value: 'x64' })
+  })
+  afterEach(() => {
+    Object.defineProperty(process, 'arch', { value: realArch })
+  })
+
+  const installation = {
+    status: 'installing',
+    variant: 'win-nvidia'
+  } as unknown as InstallationRecord
   const probeCaps = vi.fn<() => Promise<number[] | null>>()
   const probeDriver = vi.fn<() => Promise<string | null>>()
 
-  function withDriverAndCaps(driver: string, caps: number[] | null): void {
+  function withDriverAndCaps(driver: string | null, caps: number[] | null): void {
     probeDriver.mockResolvedValue(driver)
     _setNvidiaDriverProbeForTest(probeDriver)
     probeCaps.mockResolvedValue(caps)
@@ -418,7 +431,7 @@ describe('torchStackForNvidiaDriver', () => {
   ): TorchIndexStackDef => ({
     indexTag,
     accel: 'nvidia',
-    platforms: ['win32'],
+    platforms: ['win32', 'linux'],
     packages: { torch },
     date,
     computeCap: indexTag === 'cu126' ? { min: 5.0, max: 9.0 } : { min: 7.5, max: 12.0 },
@@ -438,7 +451,62 @@ describe('torchStackForNvidiaDriver', () => {
   }
 
   const pick = async (): Promise<string | undefined> =>
-    (await torchStackForNvidiaDriver(installation))?.entry?.packages.torch
+    (await torchStackForNvidiaHardware(installation))?.entry?.packages.torch
+
+  const catalog = {
+    schemaVersion: 1,
+    stacks: [
+      stack('cu130', '2.12.1+cu130', '2026-11-01'),
+      stack('cu126', '2.13.0+cu126', '2026-07-08'),
+      stack('cu126', '2.12.1+cu126', '2026-06-17')
+    ]
+  }
+
+  function withDiskCatalog(): void {
+    _resetRemoteForTest()
+    fs.mkdirSync(dataDir(), { recursive: true })
+    fs.writeFileSync(
+      path.join(dataDir(), 'torch-index-manifest-cache.json'),
+      JSON.stringify(catalog)
+    )
+  }
+
+  it.each([
+    ['win32', 'win-nvidia', undefined],
+    ['linux', 'linux-nvidia', 'v0.3.48']
+  ] as const)(
+    'keeps the PyTorch version on %s when only the GPU needs an older CUDA build',
+    async (platform, variant, comfyVersionTag) => {
+      setPlatform(platform)
+      withLiveLikeManifest()
+      withDriverAndCaps('591.44', [6.1])
+      const choice = await torchStackForNvidiaHardware({
+        ...installation,
+        variant,
+        comfyVersionTag
+      })
+      expect(choice?.entry?.packages.torch).toBe('2.12.1+cu126')
+      expect(choice?.mismatch).toBeNull()
+    }
+  )
+
+  it.each([
+    { status: undefined },
+    { installedOnce: true },
+    { comfyVersion: { commit: 'abc1234', baseTag: 'v0.3.48', commitsAhead: 0 } },
+    { pendingSnapshotRestore: 'snapshot.json' },
+    { adopted: true }
+  ])('only applies required driver changes outside a fresh install (%j)', async (fields) => {
+    const existing = { ...installation, ...fields }
+    withLiveLikeManifest()
+    withDriverAndCaps('591.44', [6.1])
+    expect(await torchStackForNvidiaHardware(existing)).toBeNull()
+    expect(probeCaps).not.toHaveBeenCalled()
+    withDriverAndCaps('566.26', [6.1])
+    expect((await torchStackForNvidiaHardware(existing))?.entry?.packages.torch).toBe(
+      '2.12.1+cu126'
+    )
+  })
 
   it('keeps the bundled PyTorch version in its CUDA 12 build when one exists', async () => {
     withLiveLikeManifest()
@@ -494,9 +562,128 @@ describe('torchStackForNvidiaDriver', () => {
     expect(await pick()).toBe('2.11.0+cu128')
   })
 
-  it('keeps the bundled PyTorch when the driver supports it, without probing the GPU', async () => {
-    withDriverAndCaps('581.57', [8.9])
-    expect(await torchStackForNvidiaDriver(installation)).toBeNull()
+  it('uses the published series minimum on a cold install even if the exact bundle is newer', async () => {
+    _resetRemoteForTest()
+    vi.mocked(fetchJSON).mockResolvedValueOnce(catalog)
+    vi.mocked(getTorchVersion).mockReturnValue('2.14.1+cu130')
+    withDriverAndCaps('591.44', [6.1, 7.0])
+    expect(await pick()).toBe('2.13.0+cu126')
+  })
+
+  it('skips the network when the disk catalog already shows a compatible GPU', async () => {
+    withDiskCatalog()
+    withDriverAndCaps('591.44', [8.9])
+    expect(await torchStackForNvidiaHardware(installation)).toBeNull()
+    expect(fetchJSON).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { reason: 'withdrawn build', fresh: { schemaVersion: 1, stacks: [catalog.stacks[0]] } },
+    { reason: 'unavailable catalog', fresh: null },
+    {
+      reason: 'new driver requirement',
+      fresh: { ...catalog, series: { cu130: { minDriver: { win32: '600.0' } } } }
+    }
+  ])('does not switch based on a stale disk catalog after $reason', async ({ fresh }) => {
+    withDiskCatalog()
+    withDriverAndCaps('591.44', [6.1])
+    vi.mocked(fetchJSON).mockResolvedValueOnce(fresh)
+    expect(await torchStackForNvidiaHardware(installation)).toBeNull()
+    expect(fetchJSON).toHaveBeenCalledOnce()
+  })
+
+  it.each(['timeout', 'cancellation'])(
+    'stops waiting on %s without cancelling another catalog reader',
+    async (reason) => {
+      _resetRemoteForTest()
+      withDriverAndCaps('591.44', [6.1])
+      const deadline = new AbortController()
+      const cancel = new AbortController()
+      const timer = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal)
+      const response = Promise.withResolvers<unknown>()
+      vi.mocked(fetchJSON).mockImplementationOnce(() => {
+        if (reason === 'timeout') deadline.abort()
+        else cancel.abort()
+        return response.promise
+      })
+      try {
+        expect(await torchStackForNvidiaHardware(installation, cancel.signal)).toBeNull()
+        const otherReader = refreshRemoteIndexStacks()
+        response.resolve(catalog)
+        await otherReader
+        expect(fetchJSON).toHaveBeenCalledTimes(1)
+        expect(await pick()).toBe('2.12.1+cu126')
+      } finally {
+        timer.mockRestore()
+      }
+    }
+  )
+
+  it.each([
+    { caps: [8.9] },
+    { caps: [6.1, 7.5] },
+    { caps: [6.1, 13.0] },
+    { caps: [6.1, NaN] },
+    { caps: [6.1, 0] },
+    { caps: [3.0] },
+    { caps: [] },
+    { caps: null }
+  ])('keeps the bundle for $caps without refreshing the catalog', async ({ caps }) => {
+    withLiveLikeManifest()
+    withDriverAndCaps('591.44', caps)
+    expect(await torchStackForNvidiaHardware(installation)).toBeNull()
+    expect(fetchJSON).not.toHaveBeenCalled()
+  })
+
+  it('keeps the bundle when nvidia-smi reports an older GPU alongside an unknown adapter', async () => {
+    withLiveLikeManifest()
+    withDriverAndCaps('591.44', null)
+    _setComputeCapProbeForTest(undefined)
+    nvidiaSmi.driver = '6.1\r\nN/A'
+    expect(await torchStackForNvidiaHardware(installation)).toBeNull()
+  })
+
+  it('does not infer a missing series minimum from a lower CUDA series', async () => {
+    _resetRemoteForTest()
+    withDriverAndCaps('591.44', [6.1])
+    expect(await torchStackForNvidiaHardware(installation)).toBeNull()
+  })
+
+  it('requires the installed series and proposed build to both publish GPU ranges', async () => {
+    const bundled = stack('cu130', '2.12.1+cu130', '2026-11-01')
+    const candidate = stack('cu126', '2.12.1+cu126', '2026-06-17')
+    withDriverAndCaps('591.44', [6.1])
+    _setRemoteDefsForTest([{ ...bundled, computeCap: undefined }, candidate])
+    expect(await torchStackForNvidiaHardware(installation)).toBeNull()
+    _setRemoteDefsForTest([bundled, { ...candidate, computeCap: undefined }])
+    expect(await torchStackForNvidiaHardware(installation)).toBeNull()
+  })
+
+  it('respects Python and driver compatibility even when the GPU needs a different build', async () => {
+    withLiveLikeManifest()
+    withDriverAndCaps('591.44', [6.1])
+    vi.mocked(entryPythonCompatible).mockReturnValue(false)
+    expect(await torchStackForNvidiaHardware(installation)).toBeNull()
+    vi.mocked(entryPythonCompatible).mockReturnValue(true)
+    _setRemoteDefsForTest(
+      [stack('cu130', '2.12.1+cu130', '2026-11-01'), stack('cu126', '2.12.1+cu126', '2026-06-17')],
+      { cu126: { minDriver: { win32: '600.0' } } }
+    )
+    expect(await torchStackForNvidiaHardware(installation)).toBeNull()
+  })
+
+  it('skips the GPU switch without a detected driver or for nightly, ARM or non-NVIDIA installs', async () => {
+    withLiveLikeManifest()
+    withDriverAndCaps(null, [6.1])
+    expect(await torchStackForNvidiaHardware(installation)).toBeNull()
+    withDriverAndCaps('591.44', [6.1])
+    vi.mocked(getTorchVersion).mockReturnValueOnce('2.15.0.dev20261120+cu130')
+    expect(await torchStackForNvidiaHardware(installation)).toBeNull()
+    expect(await torchStackForNvidiaHardware({ ...installation, variant: 'win-amd' })).toBeNull()
+    Object.defineProperty(process, 'arch', { value: 'arm64' })
+    expect(
+      await torchStackForNvidiaHardware({ ...installation, variant: 'win-nvidia-arm64' })
+    ).toBeNull()
     expect(probeCaps).not.toHaveBeenCalled()
   })
 
@@ -504,10 +691,10 @@ describe('torchStackForNvidiaDriver', () => {
     withDriverAndCaps('566.26', [8.9])
     vi.mocked(getTorchVersion).mockReturnValueOnce('2.12.0+rocm7.14.0')
     expect(
-      await torchStackForNvidiaDriver({ variant: 'win-amd' } as unknown as InstallationRecord)
+      await torchStackForNvidiaHardware({ variant: 'win-amd' } as unknown as InstallationRecord)
     ).toBeNull()
     vi.mocked(getTorchVersion).mockReturnValueOnce(null)
-    expect(await torchStackForNvidiaDriver(installation)).toBeNull()
+    expect(await torchStackForNvidiaHardware(installation)).toBeNull()
     expect(probeDriver).not.toHaveBeenCalled()
   })
 
@@ -517,10 +704,10 @@ describe('torchStackForNvidiaDriver', () => {
       entry: undefined
     }
     withDriverAndCaps('512.15', [8.9])
-    expect(await torchStackForNvidiaDriver(installation)).toEqual(nothingFits)
+    expect(await torchStackForNvidiaHardware(installation)).toEqual(nothingFits)
 
     withDriverAndCaps('566.26', [8.9])
     vi.mocked(entryPythonCompatible).mockReturnValue(false)
-    expect((await torchStackForNvidiaDriver(installation))?.entry).toBeUndefined()
+    expect((await torchStackForNvidiaHardware(installation))?.entry).toBeUndefined()
   })
 })
