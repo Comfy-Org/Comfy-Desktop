@@ -24,6 +24,7 @@ import { runComfyUIUpdate } from './updateOrchestrator'
 import { torchStackForNvidiaHardware } from './gpuFallback'
 import {
   applyTorchStackTransaction,
+  DiskSpaceError,
   preflightDiskSpace,
   preparePipStack
 } from './torchStackTransaction'
@@ -41,6 +42,7 @@ import type { InstallationRecord } from '../../installations'
 import { formatComfyVersion, tagsEqual, type ComfyVersion } from '../../lib/version'
 import { resolveNestedComfyUIParent } from '../common/nestedRoot'
 import type {
+  GpuSetupNotice,
   InstallStep,
   InstallTools,
   PostInstallResult,
@@ -108,17 +110,17 @@ async function withPostInstallPhase<T>(
 async function installTorchForNvidiaHardware(
   installation: InstallationRecord,
   tools: PostInstallTools
-): Promise<TorchStackEntry | null> {
+): Promise<{ verifiedTorch?: TorchStackEntry; gpuSetupNotice?: GpuSetupNotice }> {
   const needed = await torchStackForNvidiaHardware(installation, tools.signal)
   if (tools.signal?.aborted) throw new Error('Cancelled')
-  if (!needed) return null
+  if (!needed) return {}
   const logSetup = stepLog(tools.sendOutput, 'setup')
   const { entry, mismatch } = needed
   if (!entry) {
     logSetup(
       `Keeping the bundled PyTorch: it needs NVIDIA driver ${mismatch.required} (found ${mismatch.detected}), and no CUDA 12 PyTorch fits this GPU`
     )
-    return null
+    return {}
   }
   const version = entry.packages.torch
   const status = mismatch
@@ -161,12 +163,16 @@ async function installTorchForNvidiaHardware(
     if (!canKeepBundle || tools.signal?.aborted) throw err
     const reason = err instanceof Error ? err.message : String(err)
     logSetup(
-      `Kept the bundled PyTorch. It cannot run on this GPU. Try PyTorch ${version} again in the build's Update tab. ${reason}`
+      `Kept the bundled PyTorch. It cannot run on this GPU. Retry PyTorch ${version} under Manage → Overview → PyTorch → Change. ${reason}`
     )
-    return null
+    const gpuSetupNotice: GpuSetupNotice = { torchVersion: version }
+    if (err instanceof DiskSpaceError) {
+      gpuSetupNotice.diskShortfallBytes = err.requiredBytes - err.freeBytes
+    }
+    return { gpuSetupNotice }
   }
   if (tools.signal?.aborted) throw new Error('Cancelled')
-  return entry
+  return { verifiedTorch: entry }
 }
 
 async function stripMasterPackages(installPath: string): Promise<void> {
@@ -299,9 +305,9 @@ export async function postInstall(
   installation: InstallationRecord,
   tools: PostInstallTools
 ): Promise<PostInstallResult> {
-  await setUpEnvironmentAndComfy(installation, tools)
+  const gpuSetupNotice = await setUpEnvironmentAndComfy(installation, tools)
   const outcomes = await installChosenCustomNodes(installation, tools)
-  return { warnings: failedCustomNodeWarnings(outcomes) }
+  return { warnings: failedCustomNodeWarnings(outcomes), ...(gpuSetupNotice && { gpuSetupNotice }) }
 }
 
 function failedCustomNodeWarnings(outcomes: CustomNodeOutcome[]): string[] {
@@ -313,7 +319,7 @@ function failedCustomNodeWarnings(outcomes: CustomNodeOutcome[]): string[] {
 async function setUpEnvironmentAndComfy(
   installation: InstallationRecord,
   { sendProgress, sendOutput, update, signal }: PostInstallTools
-): Promise<void> {
+): Promise<GpuSetupNotice | undefined> {
   const logSetup = stepLog(sendOutput, 'setup')
   const reportSetup: PostInstallTools['sendProgress'] = (_step, data) => sendProgress('setup', data)
   const standaloneEnvDir = path.join(installation.installPath, 'standalone-env')
@@ -361,7 +367,7 @@ async function setUpEnvironmentAndComfy(
   logSetup('Removing duplicate copies of the large packages')
   sendProgress('setup', { percent: -1, status: t('standalone.setupRemovingDuplicates') })
   await stripMasterPackages(installation.installPath)
-  const verifiedTorch = await installTorchForNvidiaHardware(installation, {
+  const { verifiedTorch, gpuSetupNotice } = await installTorchForNvidiaHardware(installation, {
     sendProgress,
     sendOutput,
     update,
@@ -400,7 +406,7 @@ async function setUpEnvironmentAndComfy(
     logSetup(`Could not save a snapshot of the fresh install: ${(err as Error).message}`)
   }
 
-  if (!installation.autoUpdateComfyUI) return
+  if (!installation.autoUpdateComfyUI) return gpuSetupNotice
 
   const logUpdate = stepLog(sendOutput, 'update')
   const keepDownloadedVersion = (): void => {
@@ -423,7 +429,7 @@ async function setUpEnvironmentAndComfy(
       'The ComfyUI in this download is not a git checkout, so its version cannot be changed'
     )
     keepDownloadedVersion()
-    return
+    return gpuSetupNotice
   }
 
   if (signal?.aborted) throw new Error('Cancelled')
@@ -495,6 +501,7 @@ async function setUpEnvironmentAndComfy(
     logUpdate(`Could not get ${target}: ${(err as Error).message}`)
     keepDownloadedVersion()
   }
+  return gpuSetupNotice
 }
 
 function findStandaloneRoot(dirPath: string): string | null {

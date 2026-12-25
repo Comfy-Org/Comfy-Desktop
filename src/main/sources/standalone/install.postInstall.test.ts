@@ -3,6 +3,7 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as ChildProcessModule from 'child_process'
+import type * as TorchStackTransaction from './torchStackTransaction'
 
 vi.mock('electron', () => ({
   app: { getPath: () => '' },
@@ -39,7 +40,8 @@ vi.mock('../../lib/comfyui-releases', () => ({
 }))
 vi.mock('./updateOrchestrator', () => ({ runComfyUIUpdate: vi.fn() }))
 vi.mock('./gpuFallback', () => ({ torchStackForNvidiaHardware: vi.fn(async () => null) }))
-vi.mock('./torchStackTransaction', () => ({
+vi.mock('./torchStackTransaction', async (importOriginal) => ({
+  DiskSpaceError: (await importOriginal<typeof TorchStackTransaction>()).DiskSpaceError,
   preflightDiskSpace: vi.fn(async () => ({ requiredBytes: 0, freeBytes: 0 })),
   preparePipStack: vi.fn((packages: unknown, entry: unknown) => ({ kind: 'pip', packages, entry })),
   applyTorchStackTransaction: vi.fn(async () => ({ ok: true, message: '' }))
@@ -55,7 +57,11 @@ import { runComfyUIUpdate } from './updateOrchestrator'
 import { emit } from '../../lib/telemetry'
 import { saveSnapshot } from '../../lib/snapshots'
 import { torchStackForNvidiaHardware } from './gpuFallback'
-import { applyTorchStackTransaction, preflightDiskSpace } from './torchStackTransaction'
+import {
+  applyTorchStackTransaction,
+  DiskSpaceError,
+  preflightDiskSpace
+} from './torchStackTransaction'
 import { t } from '../../lib/i18n'
 import type { TorchStackEntry } from './torchStackCatalog'
 import type { InstallationRecord } from '../../installations'
@@ -302,7 +308,7 @@ describe('standalone postInstall PyTorch for NVIDIA hardware', () => {
 
   it('installs the GPU match through the normal transaction and snapshots the verified build', async () => {
     vi.mocked(torchStackForNvidiaHardware).mockResolvedValue(gpuSwitch)
-    await run()
+    expect(await run()).not.toHaveProperty('gpuSetupNotice')
 
     expect(progress).toContainEqual(['setup', 'standalone.setupTorchForGpu'])
     expect(t).toHaveBeenCalledWith('standalone.setupTorchForGpu', { version: '2.12.1+cu126' })
@@ -321,6 +327,20 @@ describe('standalone postInstall PyTorch for NVIDIA hardware', () => {
     expect(fallbackRows()).toEqual([])
   })
 
+  it('carries the disk shortfall through the bundled ComfyUI update', async () => {
+    installation.autoUpdateComfyUI = true
+    fs.mkdirSync(path.join(root, 'ComfyUI', '.git'))
+    vi.mocked(runComfyUIUpdate).mockResolvedValueOnce({ ok: true, installation })
+    vi.mocked(torchStackForNvidiaHardware).mockResolvedValue(gpuSwitch)
+    vi.mocked(preflightDiskSpace).mockRejectedValueOnce(new DiskSpaceError(9_000, 5_000))
+    expect(await run()).toEqual({
+      warnings: [],
+      gpuSetupNotice: { torchVersion: '2.12.1+cu126', diskShortfallBytes: 4_000 }
+    })
+    expect(runComfyUIUpdate).toHaveBeenCalledOnce()
+    expect(applyTorchStackTransaction).not.toHaveBeenCalled()
+  })
+
   it.each(['disk preflight', 'clean rollback'])(
     'keeps the original bundle after %s on a supported driver',
     async (stage) => {
@@ -334,10 +354,15 @@ describe('standalone postInstall PyTorch for NVIDIA hardware', () => {
           message: 'download failed'
         })
       }
-      await run()
-
+      const result = await run()
+      expect(result).toEqual({
+        warnings: [],
+        gpuSetupNotice: { torchVersion: '2.12.1+cu126' }
+      })
       expect(output).toContain('[setup] Kept the bundled PyTorch. It cannot run on this GPU.')
-      expect(output).toContain("Try PyTorch 2.12.1+cu126 again in the build's Update tab.")
+      expect(output).toContain(
+        'Retry PyTorch 2.12.1+cu126 under Manage → Overview → PyTorch → Change.'
+      )
       expect(output).toContain(stage === 'disk preflight' ? 'disk full' : 'download failed')
       expect(applyTorchStackTransaction).toHaveBeenCalledTimes(stage === 'disk preflight' ? 0 : 1)
       expect(vi.mocked(saveSnapshot).mock.calls[0]![1]).not.toHaveProperty('lastVerifiedTorchStack')
@@ -360,7 +385,7 @@ describe('standalone postInstall PyTorch for NVIDIA hardware', () => {
       }
 
       await expect(run()).rejects.toThrow(failure.message)
-      expect(output).not.toContain('Update tab')
+      expect(output).not.toContain('Retry PyTorch')
       expect(saveSnapshot).not.toHaveBeenCalled()
       expect(fallbackRows('torch_gpu_fallback')).toEqual(['start', 'error'])
     }
@@ -374,7 +399,7 @@ describe('standalone postInstall PyTorch for NVIDIA hardware', () => {
       return { ok: false, restored: true, message: 'Cancelled' }
     })
     await expect(run(abort.signal)).rejects.toThrow('Cancelled')
-    expect(output).not.toContain('Update tab')
+    expect(output).not.toContain('Retry PyTorch')
     expect(saveSnapshot).not.toHaveBeenCalled()
     expect(fallbackRows('torch_gpu_fallback')).toEqual(['start', 'cancelled'])
   })
@@ -482,7 +507,7 @@ describe('standalone postInstall PyTorch for NVIDIA hardware', () => {
   it('keeps the bundled PyTorch and says why when a switch is needed but nothing fits', async () => {
     vi.mocked(torchStackForNvidiaHardware).mockResolvedValue({ mismatch, entry: undefined })
 
-    await run()
+    expect(await run()).not.toHaveProperty('gpuSetupNotice')
 
     expect(applyTorchStackTransaction).not.toHaveBeenCalled()
     expect(output).toContain(

@@ -35,6 +35,8 @@ import {
 } from './shared'
 import type { ComfyVersion, ComfyArgDef, InstallationRecord } from './shared'
 import { allocateInstallIdentity } from './installIdentity'
+import { showGpuSetupNotice } from './gpuSetupNotice'
+import type { GpuSetupNotice } from '../../types/sources'
 import * as releaseCache from '../release-cache'
 import { runStartupReleaseChecks } from '../release-cache-startup'
 import { _broadcastToRenderer } from './shared'
@@ -400,6 +402,7 @@ export function registerInstallationHandlers(): void {
 
       let snapshotRestoreError: string | null = null
       let installWarnings: string[] = []
+      let gpuSetupNotice: GpuSetupNotice | undefined
 
       const cache = createCache(
         settings.get('cacheDir') as string,
@@ -426,6 +429,7 @@ export function registerInstallationHandlers(): void {
             signal: abort.signal
           })
           installWarnings = postInstallResult?.warnings ?? []
+          gpuSetupNotice = postInstallResult?.gpuSetupNotice
         }
         if (!isComfyUpdate) await seedNewInstallComfySettings(inst)
 
@@ -529,7 +533,10 @@ export function registerInstallationHandlers(): void {
         return { ok: false, message: (err as Error).message }
       }
       _operationAborts.delete(installationId)
-      await installations.update(installationId, { status: 'installed', installedOnce: true })
+      const installed = await installations.update(installationId, {
+        status: 'installed',
+        installedOnce: true
+      })
       clearInstallFailure(installationId)
       await syncOemSeedBestEffort()
       if (isComfyUpdate) {
@@ -549,6 +556,9 @@ export function registerInstallationHandlers(): void {
         })
         if (!snapshotRestoreError && installWarnings.length === 0) {
           await startFirstBuildWithDesktop(installationId)
+          if (installed && gpuSetupNotice && !abort.signal.aborted) {
+            await showGpuSetupNotice(sender, gpuSetupNotice)
+          }
         }
       }
       return finishedInstallResult(installationId, snapshotRestoreError, installWarnings)
