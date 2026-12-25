@@ -66,6 +66,10 @@ function headerString(value: string | string[] | undefined): string | undefined 
   return Array.isArray(value) ? value[0] : value
 }
 
+function cancellationError(): Error {
+  return new Error('Download cancelled')
+}
+
 export function download(
   url: string,
   destPath: string,
@@ -107,7 +111,7 @@ export function download(
         _skipMirror: true
       })
     } catch {
-      throw primaryErr
+      throw signal?.aborted ? cancellationError() : primaryErr
     }
   }
 
@@ -115,7 +119,7 @@ export function download(
 
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
-      reject(new Error('Download cancelled'))
+      reject(cancellationError())
       return
     }
 
@@ -191,8 +195,13 @@ export function download(
     }
 
     const closeOutput = (done: () => void): void => {
-      if (fileStream) fileStream.close(done)
-      else done()
+      const finish = (): void => {
+        if (settled) return
+        if (signal?.aborted) safeReject(cancellationError())
+        else done()
+      }
+      if (fileStream) fileStream.close(finish)
+      else finish()
     }
 
     const stop = (err: Error): void => {
@@ -202,7 +211,7 @@ export function download(
     }
     const onStall = (): void =>
       stop(new Error(`Download stalled: no data for ${Math.round(idleTimeoutMs / 1000)}s`))
-    const onAbort = (): void => stop(new Error('Download cancelled'))
+    const onAbort = (): void => stop(cancellationError())
     signal?.addEventListener('abort', onAbort, { once: true })
 
     const failRequest = (err: Error): void => {
@@ -343,6 +352,7 @@ export function download(
         cleanup()
         output.end()
         output.on('close', () => {
+          if (settled) return
           if (effectiveSize > 0) {
             try {
               const actualSize = fs.statSync(destPath).size

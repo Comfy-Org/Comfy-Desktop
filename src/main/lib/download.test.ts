@@ -99,6 +99,17 @@ describe('download — R2 mirror fallback for binaries', () => {
     expect(fs.readFileSync(dest, 'utf-8')).toBe('ok-via-mirror')
   })
 
+  it('reports cancellation while the mirror is downloading instead of the primary error', async () => {
+    const controller = new AbortController()
+    const result = download(PRIMARY_BIN, path.join(tmpDir, 'bundle.7z'), null, {
+      signal: controller.signal
+    })
+    requests[0]!.emit('error', new Error('connection reset'))
+    expect(requests[1]?.__url).toBe(MIRROR_BIN)
+    controller.abort()
+    await expect(result).rejects.toThrow('Download cancelled')
+  })
+
   it('rejects with the primary error when both legs fail', async () => {
     const dest = path.join(tmpDir, 'bundle.7z')
     const p = download(PRIMARY_BIN, dest, null)
@@ -162,7 +173,7 @@ describe('download — no-progress watchdog', () => {
     return res
   }
 
-  function startWithSlowDisk(signal?: AbortSignal) {
+  function startWithSlowDisk(signal?: AbortSignal, url = URL) {
     const dest = path.join(tmpDir, 'bundle.7z')
     const file = fs.createWriteStream(dest, { highWaterMark: 1 })
     vi.spyOn(fs, 'createWriteStream').mockReturnValueOnce(file)
@@ -171,7 +182,7 @@ describe('download — no-progress watchdog', () => {
       headers: { 'content-length': '4' }
     })
     const progress = vi.fn()
-    const result = download(URL, dest, progress, { idleTimeoutMs: 1000, signal })
+    const result = download(url, dest, progress, { idleTimeoutMs: 1000, signal })
     const request = requests[0]!
     request.emit('response', response)
     response.write('ab')
@@ -237,6 +248,33 @@ describe('download — no-progress watchdog', () => {
     file.destroy(new Error('no space left on device'))
     await expect(result).rejects.toThrow('no space left on device')
     expect(request.abort).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the partial file and skips the mirror when cancelled while flushing a failed request', async () => {
+    settingsState['useChineseMirrors'] = true
+    const controller = new AbortController()
+    const { dest, request, result } = startWithSlowDisk(controller.signal, PRIMARY_BIN)
+
+    request.emit('error', new Error('connection reset'))
+    controller.abort()
+
+    await expect(result).rejects.toThrow('Download cancelled')
+    expect(requests).toHaveLength(1)
+    expect(fs.readFileSync(dest, 'utf8')).toBe('ab')
+    expect(fs.existsSync(downloadMetaPath(dest))).toBe(true)
+  })
+
+  it('does not start a mirror download after a pending write rejects the transfer', async () => {
+    settingsState['useChineseMirrors'] = true
+    const { file, request, result } = startWithSlowDisk(undefined, PRIMARY_BIN)
+    const closed = new Promise<void>((resolve) => file.once('close', resolve))
+
+    request.emit('error', new Error('connection reset'))
+    file.destroy(new Error('no space left on device'))
+
+    await expect(result).rejects.toThrow('no space left on device')
+    await closed
+    expect(requests).toHaveLength(1)
   })
 
   it('aborts and rejects when no bytes arrive within idleTimeoutMs', async () => {
