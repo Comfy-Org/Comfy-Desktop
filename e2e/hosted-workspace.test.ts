@@ -554,9 +554,11 @@ function serveOfflineHome() {
       return
     }
     res.setHeader('content-type', 'text/html')
-    res.end(
-      '<main>Cached Home</main><script>comfyDesktopHost.panelReady(); navigator.serviceWorker.register("/worker.js")</script>'
-    )
+    res.end(`<main>Cached Home</main>
+      <script>
+        comfyDesktopHost.account().then(() => comfyDesktopHost.panelReady())
+        navigator.serviceWorker.register('/worker.js')
+      </script>`)
   })
 }
 
