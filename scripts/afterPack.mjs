@@ -91,7 +91,7 @@ function unpackedNodeModulesDir(context) {
   return path.join(resourcesDir, 'app.asar.unpacked', 'node_modules')
 }
 
-export default async function afterPack(context) {
+export default async function afterPack(context, { flatLinuxDesktop = false } = {}) {
   if (context.electronPlatformName === 'darwin') {
     const { packager } = context
     const resources = packager.getResourcesDir(context.appOutDir)
@@ -112,7 +112,9 @@ export default async function afterPack(context) {
     for (const target of context.targets) {
       if (target.name !== 'appImage' && target.name !== 'deb') continue
       const desktop = (target.options.desktop ??= {})
-      desktop.entry = { ...desktop.entry, Name: 'Comfy' }
+      const entry = flatLinuxDesktop ? desktop : (desktop.entry ??= {})
+      entry.Name = 'Comfy'
+      target.options.description ??= 'Create and run ComfyUI workflows'
     }
   }
 
