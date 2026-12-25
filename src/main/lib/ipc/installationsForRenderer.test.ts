@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'events'
+import { ipcMain } from 'electron'
+import { mkdirSync, mkdtempDisposableSync, writeFileSync } from 'fs'
 import os from 'os'
+import path from 'path'
+import * as installations from '../../installations'
 import type { InstallationRecord } from '../../installations'
 import type * as InstallFailureRecordModule from '../installFailureRecord'
 
@@ -50,7 +54,13 @@ vi.mock('../installFailureRecord', async (importOriginal) => ({
   hasInstallFailure: vi.fn((id: string) => id === 'retryable')
 }))
 
-import { enrichInstallationsForRenderer } from './registerInstallationHandlers'
+import { gitSource } from '../../sources/git'
+import * as broadcast from './broadcast'
+import { refreshInstallDirStates } from './shared'
+import {
+  enrichInstallationsForRenderer,
+  registerInstallationHandlers
+} from './registerInstallationHandlers'
 
 function installation(id: string, sourceId: string): InstallationRecord {
   return {
@@ -64,6 +74,67 @@ function installation(id: string, sourceId: string): InstallationRecord {
 }
 
 describe('enrichInstallationsForRenderer', () => {
+  it('refreshes the Git list and open details after an external checkout without editing the saved build', async () => {
+    using repo = mkdtempDisposableSync(path.join(os.tmpdir(), 'tracked-git-'))
+    const git = path.join(repo.path, '.git')
+    const head = path.join(git, 'HEAD')
+    const heads = path.join(git, 'refs', 'heads')
+    const topic = path.join(heads, 'feature', 'nodes')
+    const first = 'a'.repeat(40)
+    const second = 'b'.repeat(40)
+    mkdirSync(path.dirname(topic), { recursive: true })
+    writeFileSync(head, 'ref: refs/heads/main\n')
+    writeFileSync(path.join(heads, 'main'), first)
+    const build = {
+      ...installation('tracked-git', 'git'),
+      installPath: repo.path,
+      ...(await gitSource.probeInstallation(repo.path)),
+      repo: 'https://example.org/ComfyUI'
+    }
+    const refresh = async () => {
+      vi.mocked(installations.list).mockResolvedValueOnce([build])
+      await refreshInstallDirStates()
+    }
+    await refresh()
+    registerInstallationHandlers()
+    const getDetails = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([name]) => name === 'get-detail-sections')![1]
+    using send = vi.spyOn(broadcast, '_broadcastToRenderer')
+    const expectCheckout = async (branch: string, commit: string) => {
+      send.mockClear()
+      await refresh()
+      expect(send).toHaveBeenCalledWith('installations-changed', {})
+      await refresh()
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(enrichInstallationsForRenderer([build]).enriched[0]).toMatchObject({
+        branch,
+        commit,
+        version: commit.slice(0, 8),
+        listPreview: branch ? `${build.repo} (${branch})` : build.repo
+      })
+      vi.mocked(installations.get).mockResolvedValueOnce(build)
+      const sections = await getDetails({} as Electron.IpcMainInvokeEvent, build.id)
+      expect(sections).toContainEqual(
+        expect.objectContaining({
+          fields: expect.arrayContaining([
+            { label: 'git.branch', value: branch || '—' },
+            { label: 'git.commit', value: commit }
+          ])
+        })
+      )
+    }
+
+    writeFileSync(topic, first)
+    writeFileSync(head, 'ref: refs/heads/feature/nodes\n')
+    await expectCheckout('feature/nodes', first)
+    writeFileSync(topic, second)
+    await expectCheckout('feature/nodes', second)
+    writeFileSync(head, first)
+    await expectCheckout('', first)
+    expect(build).toMatchObject({ branch: 'main', commit: first })
+  })
+
   it('tells the page which builds save to an output folder Desktop can list', () => {
     const { enriched } = enrichInstallationsForRenderer([
       installation('standalone', 'standalone'),

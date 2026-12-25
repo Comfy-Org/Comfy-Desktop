@@ -108,6 +108,12 @@ export interface TerminalEnv {
   pip?: TerminalPipCommand
 }
 
+export interface InstallationRevision {
+  branch: string
+  commit: string
+  version: string
+}
+
 export interface SourcePlugin {
   id: string
   label: string
@@ -126,6 +132,7 @@ export interface SourcePlugin {
   getStatusTag?(installation: InstallationRecord): StatusTag | undefined
   buildInstallation(selections: Record<string, FieldOption | undefined>): Record<string, unknown>
   getListPreview?(installation: InstallationRecord): string | null
+  currentRevision?(installPath: string): Promise<InstallationRevision>
   getLaunchCommand(installation: InstallationRecord): LaunchCommand | null
   getTerminalEnv?(installation: InstallationRecord): TerminalEnv | null
   getListActions?(installation: InstallationRecord): Record<string, unknown>[]

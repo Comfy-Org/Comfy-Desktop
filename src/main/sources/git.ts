@@ -4,7 +4,7 @@ import { execFile } from 'child_process'
 import { fetchJSON } from '../lib/fetch'
 import { runLoggedProcess, formatProcessError } from '../lib/logged-process'
 import { untrackAction, launchAction, openFolderAction, renameAction } from '../lib/actions'
-import { resolveGitDir, readGitHead, readGitRemoteUrl } from '../lib/git'
+import { readGitCheckout, readGitRemoteUrl } from '../lib/git'
 import { parseArgs, extractPort } from '../lib/util'
 import { t } from '../lib/i18n'
 import { buildLaunchSettingsFields, buildStorageFields } from './common/launchSettingsFields'
@@ -99,6 +99,14 @@ function findMainPy(dirPath: string): string | null {
   return null
 }
 
+function revisionFields(checkout: Awaited<ReturnType<typeof readGitCheckout>>) {
+  return {
+    branch: checkout?.branch ?? '',
+    commit: checkout?.commit ?? '',
+    version: checkout?.commit?.slice(0, 8) ?? 'unknown'
+  }
+}
+
 export const gitSource: SourcePlugin = {
   id: 'git',
   get label() {
@@ -157,11 +165,13 @@ export const gitSource: SourcePlugin = {
     }
   },
 
+  currentRevision: async (dirPath) => revisionFields(await readGitCheckout(dirPath)),
+
   getListPreview(installation: InstallationRecord): string | null {
     const repo = installation.repo as string | undefined
     const branch = installation.branch as string | undefined
     if (repo && branch) return `${repo} (${branch})`
-    return repo || null
+    return repo || branch || null
   },
 
   getTerminalEnv(installation: InstallationRecord): TerminalEnv {
@@ -274,27 +284,13 @@ export const gitSource: SourcePlugin = {
     ]
   },
 
-  probeInstallation(dirPath: string): Record<string, unknown> | null {
-    const gitDir = resolveGitDir(dirPath)
-    if (!gitDir) return null
-    const info: Record<string, unknown> = { version: 'unknown', repo: '', branch: '', commit: '' }
-
-    try {
-      const head = fs.readFileSync(path.join(gitDir, 'HEAD'), 'utf-8').trim()
-      const branchMatch = head.match(/^ref: refs\/heads\/(.+)$/)
-      if (branchMatch && branchMatch[1]) {
-        info.branch = branchMatch[1]
-      }
-    } catch {}
-
-    const commit = readGitHead(dirPath)
-    if (commit) {
-      info.commit = commit
-      info.version = commit.slice(0, 8)
+  async probeInstallation(dirPath: string): Promise<Record<string, unknown> | null> {
+    const checkout = await readGitCheckout(dirPath)
+    if (!checkout) return null
+    const info: Record<string, unknown> = {
+      repo: readGitRemoteUrl(dirPath) ?? '',
+      ...revisionFields(checkout)
     }
-
-    const remoteUrl = readGitRemoteUrl(dirPath)
-    if (remoteUrl) info.repo = remoteUrl
 
     const venv = findVenv(dirPath)
     if (venv) {
