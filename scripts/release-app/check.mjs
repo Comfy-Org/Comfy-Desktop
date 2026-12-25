@@ -19,7 +19,8 @@ const tracked = execFileSync(
 ).split('\0')
 const extra = unexpectedFiles(archive, tracked)
 if (extra.length) {
-  const message = `${RELEASE_TAG} contains ${extra.length} unexpected files in app.asar. Run the file check locally to see their paths.`
+  const noun = extra.length === 1 ? 'file' : 'files'
+  const message = `${RELEASE_TAG} contains ${extra.length} unexpected ${noun} in app.asar. Run the file check locally for details.`
   if (GITHUB_STEP_SUMMARY) {
     appendFileSync(GITHUB_STEP_SUMMARY, `\n**Warning** ${message}\n`)
     console.log(`::warning::${message}`)
