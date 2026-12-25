@@ -174,6 +174,24 @@ class PrepareTest(unittest.TestCase):
         self.execute(create, False)
         self.assertEqual(self.execute_git("ls-remote", "origin", ref).split()[0], pin)
 
+    def test_creation_records_the_returned_pr_without_a_second_lookup(self):
+        create = step("version-bump", "bump", "Create or update version bump pull request")
+        self.execute("""gh() {
+          [[ "$1 $2" == "pr create" ]] || return 1
+          echo 'https://github.com/org/desktop/pull/7'
+        }
+        """ + create, EXISTING_PR_NUMBER="", AUTOMATED_SHA=self.sha, PR_BRANCH="rc", BODY_FILE="body",
+                     NEW_VERSION="1.4.0-rc.1", GITHUB_SERVER_URL="https://github.com")
+        self.assertIn("pull_request_number=7", (self.root / "output").read_text().splitlines())
+
+    def test_manual_edit_retains_the_existing_pr_number(self):
+        edit = step("version-bump", "bump", "Create or update version bump pull request")
+        self.execute("""gh() { [[ "$1 $2 $3" == "pr edit 9" ]]; }
+        """ + edit, EXISTING_PR_NUMBER="9", AUTOMATED_SHA="", BODY_FILE="body",
+                     NEW_VERSION="1.4.0", GITHUB_SERVER_URL="https://github.com")
+        self.assertIn("pull_request_url=https://github.com/org/desktop/pull/9",
+                      (self.root / "output").read_text().splitlines())
+
     def test_wait_for_first_rc(self):
         monitor = runpy.run_path(str(workflows.parent / "scripts/wait-for-rc.py"))
         summary = self.root / "summary"
@@ -187,7 +205,7 @@ class PrepareTest(unittest.TestCase):
                                   dict(id=2, display_title="Pin for Desktop run 123")])
         bump = dict(workflow_runs=[dict(id=3, display_title="RC for Desktop run 123")])
         pr = dict(number=7, base=dict(sha=self.sha, ref="release/1.4.0"),
-                  head=dict(ref="automation/version-bump/release-1.4.0/v1.4.0-rc.1", repo=dict(full_name="org/desktop")),
+                  head=dict(sha=self.sha, ref="automation/version-bump/release-1.4.0/v1.4.0-rc.1", repo=dict(full_name="org/desktop")),
                   user=dict(login="cloud-code-bot[bot]"), state="open", merged_at=None)
 
         def record(parent):
@@ -216,10 +234,17 @@ class PrepareTest(unittest.TestCase):
             self.assertIn("org/desktop/pull/7", summary.read_text())
 
         label = subprocess.check_output([
-            "ruby", "-ryaml", "-e", 'puts YAML.load_file(ARGV[0], aliases: true)["jobs"]["merge-rc"].fetch("name")',
+            "ruby", "-ryaml", "-e", 'puts YAML.load_file(ARGV[0], aliases: true)["jobs"]["report-rc"].fetch("name")',
             workflows / "version-bump.yml",
         ], text=True).strip().replace("${{ needs.bump.outputs.number }}", "7")
-        created = dict(jobs=[dict(name="Bump package.json Version"), dict(name=f"{label} / merge-release")])
+        label = label.replace("${{ needs.bump.outputs.head_sha }}", self.sha)
+        created = dict(jobs=[dict(name=label.replace("${{ needs.bump.result }}", "success"))])
+        interrupted = dict(jobs=[dict(name=label.replace("${{ needs.bump.result }}", "failure"))])
+        with self.assertRaisesRegex(RuntimeError, "failed after creating"):
+            check([success, pin, success, bump, running, interrupted, pr, record("123")])
+        self.assertIn("org/desktop/pull/7", summary.read_text())
+        with self.assertRaisesRegex(RuntimeError, "without a matching"):
+            check([success, pin, success, bump, success, created, dict(pr, head=dict(pr["head"], sha="a" * 40)), record("123")])
         pending = dict(jobs=[])
         chain = [running, success, dict(workflow_runs=[]), pin, success, bump]
         with self.assertRaisesRegex(RuntimeError, "without a matching"):

@@ -57,19 +57,24 @@ def wait():
     def created_pr(number):
         jobs = api(repo, f"actions/runs/{number}/jobs", token, deadline)["jobs"]
         for job in jobs:
-            match = re.fullmatch(r"RC PR #([1-9][0-9]*) / merge-release", job["name"])
+            match = re.fullmatch(r"RC PR #([1-9][0-9]*) at ([0-9a-f]{40}) \((success|failure)\)", job["name"])
             if match:
-                return int(match[1])
+                pr = int(match[1])
+                if matches_pr(repo, token, version, parent, deadline, pr, match[2]):
+                    return pr, match[3]
 
     def track(stage, owner, number, auth, check_pr=False):
         report(f"[{stage}](https://github.com/{owner}/actions/runs/{number})")
         while True:
             run = api(owner, f"actions/runs/{number}", auth, deadline)
             if check_pr:
-                pr = created_pr(number)
-                if pr and matches_pr(repo, token, version, parent, deadline, pr):
+                created = created_pr(number)
+                if created:
+                    pr, result = created
                     remaining(deadline)
                     report(f"### [Desktop {version}-rc.1 PR #{pr}](https://github.com/{repo}/pull/{pr})")
+                    if result == "failure":
+                        raise RuntimeError("Version bump failed after creating the RC PR")
                     return
             if run["status"] == "completed":
                 if run["conclusion"] != "success":
@@ -93,10 +98,10 @@ def wait():
     track("First RC PR", repo, bump, token, check_pr=True)
 
 
-def matches_pr(repo, token, version, parent, deadline, number):
+def matches_pr(repo, token, version, parent, deadline, number, head_sha):
     head = f"automation/version-bump/release-{version}/v{version}-rc.1"
     pr = api(repo, f"pulls/{number}", token, deadline)
-    if (pr["number"] != number or pr["user"]["login"] != "cloud-code-bot[bot]" or
+    if (pr["number"] != number or pr["head"].get("sha") != head_sha or pr["user"]["login"] != "cloud-code-bot[bot]" or
             pr["base"]["ref"] != f"release/{version}" or pr["head"]["ref"] != head or
             (pr["head"]["repo"] or {}).get("full_name") != repo or
             not (pr["state"] == "open" or pr["merged_at"])):
