@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'events'
 import { ipcMain } from 'electron'
-import { mkdirSync, mkdtempDisposableSync, writeFileSync } from 'fs'
+import { promises as fs, mkdirSync, mkdtempDisposableSync, writeFileSync } from 'fs'
 import os from 'os'
 import path from 'path'
 import * as installations from '../../installations'
@@ -133,6 +133,112 @@ describe('enrichInstallationsForRenderer', () => {
     writeFileSync(head, first)
     await expectCheckout('', first)
     expect(build).toMatchObject({ branch: 'main', commit: first })
+  })
+
+  it('publishes other builds while one checkout is stalled and keeps just one read open for that checkout', async () => {
+    const local = installation('local', 'git')
+    const second = installation('another', 'git')
+    const remote = installation('slow', 'git')
+    const checkout = { branch: 'main', commit: 'a'.repeat(40), version: 'aaaaaaaa' }
+    const slow = Promise.withResolvers<typeof checkout>()
+    let current = checkout
+    const list = vi.mocked(installations.list).mockResolvedValue([local, second, remote])
+    using probe = vi
+      .spyOn(gitSource, 'currentRevision')
+      .mockImplementation(async (dir) => (dir === remote.installPath ? slow.promise : current))
+    using send = vi.spyOn(broadcast, '_broadcastToRenderer')
+    vi.useFakeTimers()
+    try {
+      const first = refreshInstallDirStates()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(send).toHaveBeenCalledWith('installations-changed', {})
+      expect(enrichInstallationsForRenderer([local]).enriched[0]).toMatchObject(checkout)
+      expect(send).toHaveBeenCalledTimes(1)
+      current = { ...checkout, branch: 'topic' }
+      const next = refreshInstallDirStates()
+      await vi.advanceTimersByTimeAsync(100)
+      await next
+      expect(send).toHaveBeenCalledTimes(2)
+      for (const row of enrichInstallationsForRenderer([local, second]).enriched) {
+        expect(row).toMatchObject(current)
+      }
+      await vi.runAllTimersAsync()
+      await first
+      for (let i = 0; i < 3; i++) {
+        const refresh = refreshInstallDirStates()
+        await vi.runAllTimersAsync()
+        await refresh
+      }
+      expect(probe.mock.calls.filter(([dir]) => dir === remote.installPath)).toHaveLength(1)
+      slow.resolve(checkout)
+      await vi.advanceTimersByTimeAsync(100)
+      expect(enrichInstallationsForRenderer([remote]).enriched[0]).toMatchObject(checkout)
+      expect(send).toHaveBeenCalledTimes(3)
+    } finally {
+      slow.resolve(checkout)
+      await vi.runOnlyPendingTimersAsync()
+      vi.useRealTimers()
+      list.mockReset()
+    }
+  })
+
+  it('discards the old read if a build moves while its folder is still opening', async () => {
+    const old = installation('moved', 'git')
+    const moved = { ...old, installPath: '/local/build' }
+    const before = { branch: 'old', commit: 'a'.repeat(40), version: 'aaaaaaaa' }
+    const after = { branch: 'new', commit: 'b'.repeat(40), version: 'bbbbbbbb' }
+    const pending = Promise.withResolvers<typeof before>()
+    using probe = vi
+      .spyOn(gitSource, 'currentRevision')
+      .mockResolvedValueOnce(before)
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(after)
+    vi.mocked(installations.list)
+      .mockResolvedValueOnce([old])
+      .mockResolvedValueOnce([old])
+      .mockResolvedValueOnce([moved])
+    await refreshInstallDirStates()
+    expect(enrichInstallationsForRenderer([moved]).enriched[0]).not.toHaveProperty('branch')
+    const inFlight = refreshInstallDirStates()
+    await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(2))
+    using send = vi.spyOn(broadcast, '_broadcastToRenderer')
+    await refreshInstallDirStates()
+    pending.resolve(before)
+    await inFlight
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(enrichInstallationsForRenderer([moved]).enriched[0]).toMatchObject(after)
+  })
+
+  it('times out a disconnected managed folder once and notices when it comes back', async () => {
+    const build = installation('managed', 'comfybuilder')
+    const firstRead = Promise.withResolvers<[]>()
+    using read = vi
+      .spyOn(fs, 'readdir')
+      .mockReturnValueOnce(firstRead.promise)
+      .mockResolvedValue([])
+    const row = () => enrichInstallationsForRenderer([build]).enriched[0]
+    async function refresh() {
+      vi.mocked(installations.list).mockResolvedValueOnce([build])
+      const check = refreshInstallDirStates()
+      await vi.runAllTimersAsync()
+      await check
+    }
+    vi.useFakeTimers()
+    try {
+      await refresh()
+      await refresh()
+      expect(row()).toMatchObject({ statusTag: { label: 'errors.installDirNotFoundTag' } })
+      expect(read).toHaveBeenCalledTimes(1)
+      firstRead.resolve([])
+      await vi.advanceTimersByTimeAsync(100)
+      expect(row()).not.toHaveProperty('statusTag')
+      await refresh()
+      expect(read).toHaveBeenCalledTimes(2)
+      expect(row()).not.toHaveProperty('statusTag')
+    } finally {
+      firstRead.resolve([])
+      vi.useRealTimers()
+    }
   })
 
   it('tells the page which builds save to an output folder Desktop can list', () => {

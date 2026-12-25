@@ -100,7 +100,7 @@ export function enrichInstallationsForRenderer(allInstalls: InstallationRecord[]
   const enriched = visible.map((record) => {
     const source = sourceMap[record.sourceId]
     if (!source) return record as unknown as Record<string, unknown>
-    const dir = getCachedInstallDir(record.id)
+    const dir = getCachedInstallDir(record)
     const inst = dir?.revision ? { ...record, ...dir.revision } : record
     const listPreview = source.getListPreview ? source.getListPreview(inst) : undefined
     const dirState = dir?.state
@@ -645,7 +645,7 @@ export function registerInstallationHandlers(): void {
         })
       }
     }
-    const revision = getCachedInstallDir(inst.id)?.revision
+    const revision = getCachedInstallDir(inst)?.revision
     const sections = source.getDetailSections(revision ? { ...inst, ...revision } : inst)
     if (failedInstall) {
       for (const section of sections) {
