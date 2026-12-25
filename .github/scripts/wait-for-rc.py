@@ -6,16 +6,27 @@ import time
 from urllib.parse import urlencode
 
 
-def api(repo, path, token):
+def remaining(deadline):
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise TimeoutError("Timed out after 30 minutes. Check linked runs before retrying.")
+    return seconds
+
+
+def api(repo, path, token, deadline):
     for attempt in range(3):
         try:
-            return json.loads(subprocess.check_output(
-                ["gh", "api", f"repos/{repo}/{path}"], env=dict(os.environ, GH_TOKEN=token), timeout=30
+            result = json.loads(subprocess.check_output(
+                ["gh", "api", f"repos/{repo}/{path}"], env=dict(os.environ, GH_TOKEN=token),
+                timeout=min(30, remaining(deadline))
             ))
+            remaining(deadline)
+            return result
         except subprocess.SubprocessError:
+            seconds = remaining(deadline)
             if attempt == 2:
                 raise
-            time.sleep(5 * (attempt + 1))
+            time.sleep(min(5 * (attempt + 1), seconds))
 
 
 def report(message):
@@ -31,30 +42,25 @@ def wait():
     parent = os.environ["GITHUB_RUN_ID"]
     deadline = time.monotonic() + 1800
 
-    def pause(stage):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError(f"Timed out after 30 minutes waiting for {stage}. Check linked runs before retrying.")
-        time.sleep(min(15, remaining))
-
     def child(workflow, title, actor):
         report(f"Waiting for [{title}](https://github.com/{repo}/actions/workflows/{workflow}.yml)")
         filters = urlencode(dict(event="workflow_dispatch", branch="main", actor=actor))
         path = f"actions/workflows/{workflow}.yml/runs?{filters}"
         while True:
-            runs = api(repo, path, token)["workflow_runs"]
+            runs = api(repo, path, token, deadline)["workflow_runs"]
             for run in runs:
                 if run["display_title"] == title:
                     return run["id"]
-            pause(title)
+            time.sleep(min(15, remaining(deadline)))
 
     def track(stage, owner, number, auth, check_pr=False):
         report(f"[{stage}](https://github.com/{owner}/actions/runs/{number})")
         while True:
-            run = api(owner, f"actions/runs/{number}", auth)
+            run = api(owner, f"actions/runs/{number}", auth, deadline)
             if check_pr:
-                pr = find_pr(repo, token, version, parent)
+                pr = find_pr(repo, token, version, parent, deadline)
                 if pr:
+                    remaining(deadline)
                     report(f"### [Desktop {version}-rc.1 PR #{pr}](https://github.com/{repo}/pull/{pr})")
                     return
             if run["status"] == "completed":
@@ -63,7 +69,7 @@ def wait():
                 if check_pr:
                     raise RuntimeError(f"Version bump completed without a matching Desktop {version}-rc.1 PR")
                 return
-            pause(stage)
+            time.sleep(min(15, remaining(deadline)))
 
     report(f"## Desktop {version} release preparation")
     track("Shell UI publication", "Comfy-Org/platform", os.environ["PLATFORM_RUN"], os.environ["PLATFORM_TOKEN"])
@@ -73,15 +79,15 @@ def wait():
     track("First RC PR", repo, bump, token, check_pr=True)
 
 
-def find_pr(repo, token, version, parent):
+def find_pr(repo, token, version, parent, deadline):
     head = f"automation/version-bump/release-{version}/v{version}-rc.1"
     query = urlencode(dict(state="all", base=f"release/{version}", head=f"{repo.split('/')[0]}:{head}"))
-    for pr in api(repo, f"pulls?{query}", token):
+    for pr in api(repo, f"pulls?{query}", token, deadline):
         if (pr["user"]["login"] != "cloud-code-bot[bot]" or
                 (pr["head"]["repo"] or {}).get("full_name") != repo or
                 not (pr["state"] == "open" or pr["merged_at"])):
             continue
-        record = api(repo, f"contents/.github/desktop-releases/{version}.json?ref={pr['base']['sha']}", token)
+        record = api(repo, f"contents/.github/desktop-releases/{version}.json?ref={pr['base']['sha']}", token, deadline)
         pin = json.loads(base64.b64decode(record["content"]))
         if pin["desktopRun"] == parent and pin["base"] == os.environ["GITHUB_SHA"]:
             return pr["number"]

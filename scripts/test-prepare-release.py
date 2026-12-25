@@ -205,6 +205,8 @@ class PrepareTest(unittest.TestCase):
                     self.assertIn("base=release%2F1.4.0", path)
                     self.assertIn("head=org%3Aautomation%2Fversion-bump%2Frelease-1.4.0%2Fv1.4.0-rc.1", path)
                 response = next(replies)
+                if callable(response):
+                    response = response()
                 if isinstance(response, Exception):
                     raise response
                 return json.dumps(response)
@@ -226,6 +228,33 @@ class PrepareTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "failure"):
                 check(responses)
             self.assertIn("actions/runs/", summary.read_text())
+        with patch("time.monotonic", return_value=0) as clock:
+            def finish_late():
+                clock.return_value = 1800
+                return record("123")
+
+            with self.assertRaises(TimeoutError):
+                check([success, pin, success, bump, success, [pr], finish_late])
+            self.assertNotIn("pull/7", summary.read_text())
+
+        for outcome in [running, subprocess.CalledProcessError(1, "gh")]:
+            with patch("time.monotonic", return_value=0) as clock, patch("time.sleep") as sleep:
+                def advance(seconds):
+                    clock.return_value += seconds
+
+                def near_deadline():
+                    advance(1799)
+                    return outcome
+
+                sleep.side_effect = advance
+                with self.assertRaises(TimeoutError):
+                    check([near_deadline])
+                sleep.assert_called_once_with(1)
+        with patch("time.monotonic", side_effect=[0, 1799, 1800]), patch(
+            "subprocess.check_output", return_value=json.dumps(success)
+        ) as request, self.assertRaises(TimeoutError):
+            monitor["wait"]()
+        self.assertEqual(request.call_args.kwargs["timeout"], 1)
         with patch("time.monotonic", side_effect=[0, 1800]), self.assertRaisesRegex(TimeoutError, "30 minutes"):
             check([running])
         with patch("subprocess.check_output", side_effect=subprocess.CalledProcessError(1, "gh")):
