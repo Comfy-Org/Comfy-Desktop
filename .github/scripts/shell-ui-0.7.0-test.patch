@@ -1,0 +1,13 @@
+diff --git a/renderer/src/panel/home/HomeSearch.smart.test.ts b/renderer/src/panel/home/HomeSearch.smart.test.ts
+index cd250c58c..fb9f57032 100644
+--- a/renderer/src/panel/home/HomeSearch.smart.test.ts
++++ b/renderer/src/panel/home/HomeSearch.smart.test.ts
+@@ -1857,5 +1857,7 @@ describe('HomeSearch smart popover modes & SWR', () => {
+     vi.advanceTimersByTime(50)
+     await typeSmartQuery(narrowWrapper, 'portrait')
+-    expect(narrowWrapper.find('[data-testid="home-search-preview-pane"]').exists()).toBe(false)
++    await expect
++      .poll(() => narrowWrapper.find('[data-testid="home-search-preview-pane"]').exists())
++      .toBe(false)
+     narrowWrapper.unmount()
+     narrowHost.remove()
