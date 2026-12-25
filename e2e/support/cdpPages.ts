@@ -60,51 +60,71 @@ export class WebContentsPage {
     private readonly marker: string
   ) {}
 
-  private async wcEval<T>(expr: string): Promise<T> {
-    return this.evaluate<T>(expr)
+  evaluate<T>(expr: string): Promise<T> {
+    return this.runScript<T>(expr, 'webContents')
   }
 
-  async evaluate<T>(expr: string): Promise<T> {
-    const id = await findWebContentsId(this.app, this.marker)
-    if (id === null) throw new Error(`webContents not found (marker=${this.marker})`)
-    return evalWithRetry(() =>
-      this.app.evaluate(
+  private readDom<T extends string | number | boolean | string[] | null>(expr: string): Promise<T> {
+    return this.runScript<T>(expr, 'mainFrame')
+  }
+
+  private async runScript<T>(expr: string, target: 'webContents' | 'mainFrame'): Promise<T> {
+    return evalWithRetry(async () => {
+      const id = await findWebContentsId(this.app, this.marker)
+      if (id === null) throw new Error(`webContents not found (marker=${this.marker})`)
+      return this.app.evaluate(
         async ({ webContents }, payload) => {
           const wc = webContents.fromId(payload.id)
           if (!wc || wc.isDestroyed()) throw new Error('webContents destroyed')
-          return wc.executeJavaScript(payload.expr) as Promise<unknown>
+          if (payload.target === 'webContents')
+            return wc.executeJavaScript(payload.expr) as Promise<unknown>
+          const replaced = Promise.withResolvers<never>()
+          const onNavigation = () =>
+            replaced.reject(new Error('Execution context was destroyed by navigation'))
+          const onDestroyed = () => replaced.reject(new Error('webContents destroyed'))
+          wc.once('did-navigate', onNavigation)
+          wc.once('destroyed', onDestroyed)
+          try {
+            return await Promise.race([
+              wc.mainFrame.executeJavaScript(payload.expr),
+              replaced.promise
+            ])
+          } finally {
+            wc.off('did-navigate', onNavigation)
+            wc.off('destroyed', onDestroyed)
+          }
         },
-        { id, expr }
-      )
-    ) as Promise<T>
+        { id, expr, target }
+      ) as Promise<T>
+    })
   }
 
   url(): Promise<string> {
-    return this.wcEval<string>('location.href')
+    return this.readDom<string>('location.href')
   }
 
   exists(selector: string): Promise<boolean> {
-    return this.wcEval<boolean>(`!!document.querySelector(${JSON.stringify(selector)})`)
+    return this.readDom<boolean>(`!!document.querySelector(${JSON.stringify(selector)})`)
   }
 
   count(selector: string): Promise<number> {
-    return this.wcEval<number>(`document.querySelectorAll(${JSON.stringify(selector)}).length`)
+    return this.readDom<number>(`document.querySelectorAll(${JSON.stringify(selector)}).length`)
   }
 
   textOf(selector: string): Promise<string | null> {
-    return this.wcEval<string | null>(
+    return this.readDom<string | null>(
       `(() => { const el = document.querySelector(${JSON.stringify(selector)}); return el ? (el.textContent || '').trim() : null })()`
     )
   }
 
   allText(selector: string): Promise<string[]> {
-    return this.wcEval<string[]>(
+    return this.readDom<string[]>(
       `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).map(el => (el.textContent || '').trim())`
     )
   }
 
   isVisible(selector: string): Promise<boolean> {
-    return this.wcEval<boolean>(`(() => {
+    return this.readDom<boolean>(`(() => {
       const el = document.querySelector(${JSON.stringify(selector)})
       if (!el) return false
       const style = getComputedStyle(el)
@@ -120,7 +140,7 @@ export class WebContentsPage {
       async ({ webContents }, payload) => {
         const wc = webContents.fromId(payload.id)
         if (!wc || wc.isDestroyed()) throw new Error('webContents destroyed')
-        const point = (await wc.executeJavaScript(`(() => {
+        const point = (await wc.mainFrame.executeJavaScript(`(() => {
           const el = document.querySelector(${JSON.stringify(payload.selector)})
           if (!el) return null
           el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
@@ -150,14 +170,14 @@ export class WebContentsPage {
         )
         win?.focus()
         wc.focus()
-        const point = (await wc.executeJavaScript(payload.aimAndWatchPress)) as
+        const point = (await wc.mainFrame.executeJavaScript(payload.aimAndWatchPress)) as
           { x: number; y: number } | 'missing' | 'blocked'
         if (typeof point === 'string') return point
         wc.sendInputEvent({ type: 'mouseMove', ...point })
         wc.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point })
         wc.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point })
         const press = await Promise.race([
-          wc.executeJavaScript(payload.pressOutcome).catch(() => undefined),
+          wc.mainFrame.executeJavaScript(payload.pressOutcome).catch(() => undefined),
           new Promise((resolve) => setTimeout(resolve, payload.pressPatienceMs))
         ])
         return press === 'missed' ? 'missed' : 'clicked'
@@ -204,7 +224,7 @@ export class WebContentsPage {
 
   private async fillNow(selector: string, text: string): Promise<void> {
     await evalWithRetry(async () => {
-      const focused = await this.wcEval<boolean>(`(() => {
+      const focused = await this.readDom<boolean>(`(() => {
         const el = document.querySelector(${JSON.stringify(selector)})
         if (!el) return false
         el.focus()
@@ -223,7 +243,7 @@ export class WebContentsPage {
         },
         { id, text }
       )
-      const value = await this.wcEval<string | null>(`(() => {
+      const value = await this.readDom<string | null>(`(() => {
         const el = document.querySelector(${JSON.stringify(selector)})
         return el && 'value' in el ? el.value : null
       })()`)
@@ -259,13 +279,14 @@ export class WebContentsPage {
         const wc = webContents.fromId(payload.id)
         if (!wc || wc.isDestroyed()) throw new Error('webContents destroyed')
         wc.focus()
-        await wc.executeJavaScript(`void (window.__e2eInputHandled = new Promise(resolve => {
+        await wc.mainFrame
+          .executeJavaScript(`void (window.__e2eInputHandled = new Promise(resolve => {
         window.addEventListener('keydown', () => setTimeout(resolve), { capture: true, once: true })
       }))`)
         wc.sendInputEvent({ type: 'keyDown', keyCode: payload.keyCode })
         wc.sendInputEvent({ type: 'keyUp', keyCode: payload.keyCode })
         await Promise.race([
-          wc.executeJavaScript('window.__e2eInputHandled').catch(() => undefined),
+          wc.mainFrame.executeJavaScript('window.__e2eInputHandled').catch(() => undefined),
           new Promise((resolve) => setTimeout(resolve, 1000))
         ])
       },
@@ -317,7 +338,7 @@ export class WebContentsPage {
   ): Promise<void> {
     const deadline = Date.now() + (opts.timeout ?? 30_000)
     for (;;) {
-      const state = await this.wcEval<'missing' | 'open' | 'closed'>(`(() => {
+      const state = await this.readDom<'missing' | 'open' | 'closed'>(`(() => {
         const t = document.querySelector(${JSON.stringify(trigger)})
         if (!t) return 'missing'
         const expanded = t.getAttribute('aria-expanded')
@@ -350,7 +371,7 @@ export class WebContentsPage {
     const deadline = Date.now() + (opts.timeout ?? 15_000)
     for (;;) {
       if ((await this.textOf(trigger))?.trim() === optionLabel) return
-      const state = await this.wcEval<'missing' | 'open' | 'closed'>(`(() => {
+      const state = await this.readDom<'missing' | 'open' | 'closed'>(`(() => {
         const t = document.querySelector(${JSON.stringify(trigger)})
         if (!t) return 'missing'
         return t.getAttribute('aria-expanded') === 'true' ? 'open' : 'closed'
@@ -417,7 +438,7 @@ export async function closeTitlePopupIfOpen(app: ElectronApplication): Promise<v
     app.evaluate(({ webContents }, popupId) => {
       const wc = webContents.fromId(popupId)
       if (!wc || wc.isDestroyed()) return
-      return wc.executeJavaScript(`(window).__comfyTitlePopup.close()`)
+      return wc.mainFrame.executeJavaScript(`(window).__comfyTitlePopup.close()`)
     }, id)
   ).catch(() => {})
   await expect

@@ -138,15 +138,18 @@ export function buildTestLaunch(
   return launch
 }
 
-async function showWindowAndLogAppEvents(application: ElectronApplication): Promise<void> {
-  const page = await application.firstWindow()
-  await page.waitForLoadState('domcontentloaded')
-  await evalWithRetry(() =>
-    application.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows()[0]
-      if (win && !win.isVisible()) win.show()
-    })
-  )
+async function waitForWindowAndLogAppEvents(application: ElectronApplication): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        evalWithRetry(() =>
+          application.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().some((win) => !win.isDestroyed())
+          )
+        ),
+      { timeout: 30_000, message: 'Desktop did not create a native window' }
+    )
+    .toBe(true)
 
   await evalWithRetry(() =>
     application.evaluate(({ app: electronApp, dialog }) => {
@@ -359,7 +362,7 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
 
   let shutdownHandle: ShutdownHandle
   try {
-    await showWindowAndLogAppEvents(application)
+    await waitForWindowAndLogAppEvents(application)
     const appPid = await evalWithRetry(() => application.evaluate(() => globalThis.process.pid))
     shutdownHandle = createShutdown(shutdownTarget(appPid, startTimeOrUnknown(appPid)))
   } catch (error) {

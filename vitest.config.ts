@@ -52,11 +52,7 @@ export default defineConfig({
             'src/preload/**/*.test.ts',
             'packages/host-contract/src/shared/**/*.test.ts',
             'scripts/eslint/**/*.test.ts',
-            'e2e/support/electronHarness.test.ts',
-            'e2e/support/isolatedElectron.test.ts',
-            'e2e/support/videoRecording.test.ts',
-            'e2e/support/appShutdown.test.ts',
-            'e2e/support/rendererErrorGuard.test.ts',
+            'e2e/support/**/*.test.ts',
             'scripts/**/*.test.mjs',
             'src/renderer/csp.test.ts',
             ...RENDERER_TESTS_THAT_READ_FILES
