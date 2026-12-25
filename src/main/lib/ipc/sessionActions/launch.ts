@@ -79,6 +79,7 @@ import { rotateLogFiles, getLogDir } from '../../logRotation'
 import { createAssetsTap } from '../../assetsTap'
 import { createAgentTap } from '../../agentTap'
 import { createExecutionTap } from '../../executionTap'
+import { hasCompletedJob } from '../../completedJob'
 import { createHardwareTap } from '../../hardwareTap'
 import { createLaunchProgressTracker } from '@comfyorg/desktop-host-contract/src/shared/launchProgress'
 import {
@@ -1175,7 +1176,17 @@ async function runLaunch(
       const hwTap = createHardwareTap({ ...context, systemGpuModel })
       const execTap = createExecutionTap({
         ...context,
-        getFailureGpuContext: hwTap.getFailureGpuContext
+        getFailureGpuContext: hwTap.getFailureGpuContext,
+        checkCompletedJob: async () => {
+          const session = _runningSessions.get(sessionId)
+          if (!session?.proc || session.url || !session.port) return false
+          const { proc, port } = session
+          const isCurrent = (): boolean =>
+            _runningSessions.get(sessionId)?.proc === proc &&
+            proc.exitCode === null &&
+            proc.signalCode === null
+          return isCurrent() && (await hasCompletedJob(port)) && isCurrent()
+        }
       })
       const assetsTap = createAssetsTapSafe({
         installationId,

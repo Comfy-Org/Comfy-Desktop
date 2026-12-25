@@ -17,6 +17,18 @@ environment and workspace attribution. Avoid personal data, tokens, paths
 and free text. Use `appPageEventName` for hosted app actions and the existing
 allowlists for log events.
 
+## First generation on a local build
+
+Desktop records `comfy.platform.execution.first_completed` once per build when
+the running ComfyUI server confirms a completed job in a normal session.
+It keeps reporting early model downloads until that confirmation. Older
+Desktop versions could mark a failed or interrupted attempt as the first
+generation. Existing timestamps stay unchanged.
+
+The `completed_count` on `comfy.platform.execution.session_summary` counts
+duration lines in seconds. These include failures and interruptions and omit
+long jobs reported as `HH:MM:SS`.
+
 ## Interpreting error reports
 
 Desktop sets `telemetry_origin` for captured events and exceptions. Leave it and
