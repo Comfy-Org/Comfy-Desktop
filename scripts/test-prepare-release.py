@@ -604,7 +604,7 @@ class PrepareTest(unittest.TestCase):
         self.assertNotIn(self.sha, notes)
         self.execute(body, False, AUTOMATED_SHA=self.sha, NEW_VERSION="1.4.0", RUNNER_TEMP=str(self.root))
 
-    def test_hotfix_preserves_existing_version_branch(self):
+    def prepare_version_branch(self):
         push = step("version-bump", "bump", "Commit and push version bump branch")
         self.execute_git("config", "user.name", "Test")
         self.execute_git("config", "user.email", "test@example.invalid")
@@ -617,6 +617,18 @@ class PrepareTest(unittest.TestCase):
         manifest.write_text("{}")
         self.execute_git("add", "package.json")
         self.execute_git("commit", "-qm", "manifest")
+        return push, branch, manifest
+
+    def test_manual_bump_reports_the_pushed_commit(self):
+        push, branch, manifest = self.prepare_version_branch()
+        manifest.write_text('{"version":"1.4.0-rc.2"}')
+        (self.root / "output").touch()
+        self.execute(push, HOTFIX_SHA="")
+        pushed = self.execute_git("ls-remote", "origin", branch).split()[0]
+        self.assertEqual((self.root / "output").read_text().strip(), f"head_sha={pushed}")
+
+    def test_hotfix_preserves_existing_version_branch(self):
+        push, branch, manifest = self.prepare_version_branch()
         self.env.update(HOTFIX_SHA=self.execute_git("rev-parse", "HEAD"))
         manifest.write_text('{"version":"1.4.0-rc.2"}')
         self.execute(push, False)

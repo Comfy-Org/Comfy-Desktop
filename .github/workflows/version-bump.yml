@@ -247,10 +247,10 @@ jobs:
           if [[ -n "$HOTFIX_SHA$PREPARED_SHA" ]]; then
             [[ "$(git ls-remote --exit-code origin "refs/heads/$TARGET_BRANCH" | cut -f1)" == "$HOTFIX_SHA$PREPARED_SHA" ]]
             git push --force-with-lease="refs/heads/$PR_BRANCH:" origin "HEAD:refs/heads/$PR_BRANCH"
-            echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           else
             git push --force origin "${PR_BRANCH}"
           fi
+          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Draft release notes from commits since last tag
         id: notes
