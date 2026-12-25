@@ -120,6 +120,7 @@ interface PendingDownload {
   installationSubscribers?: Map<Electron.WebContents, string | null>
   item?: Electron.DownloadItem
   abort?: AbortController
+  cancelledBy?: WeakSet<AbortSignal>
   canPause?: boolean
   transport?: ModelTransferHandle | null
   suspended?: boolean
@@ -728,6 +729,7 @@ export interface ModelJobOptions {
   url: string
   filename: string
   directory: string
+  cancelledBy?: AbortSignal
   installationId?: string | null
   window?: BrowserWindow
   senderContents?: Electron.WebContents
@@ -857,6 +859,10 @@ function joinModelJob(
   opts: ModelJobOptions,
   installationId: string | null
 ): ModelJobHandle {
+  if (opts.cancelledBy) {
+    existing.cancelledBy ??= new WeakSet()
+    existing.cancelledBy.add(opts.cancelledBy)
+  }
   const windowContents =
     opts.window && !opts.window.isDestroyed() ? opts.window.webContents : undefined
   if (opts.window && opts.window !== existing.window && windowContents) {
@@ -1361,6 +1367,7 @@ export async function startManagedModelJob(opts: ModelJobOptions): Promise<Model
     subscriberContents: new Set(),
     transport: null,
     suspended: false,
+    cancelledBy: opts.cancelledBy ? new WeakSet([opts.cancelledBy]) : undefined,
     retryOnStall: opts.source === 'app',
     installationId: resolvedInstallId,
     expectedSize: opts.expectedSize,
@@ -2318,6 +2325,29 @@ export function subscribeToInstallationModelJobs(
     ...forNonOwnerView(lastProgress),
     ...(suspended ? { status: 'paused' as const } : {})
   }))
+}
+
+export interface DownloadInterruption {
+  quitsDesktop: boolean
+  stoppingServer?: string
+  aborting?: AbortSignal
+}
+
+export function interruptedDownloads({
+  quitsDesktop,
+  stoppingServer,
+  aborting
+}: DownloadInterruption): { id: string; name: string }[] {
+  const interrupted = []
+  for (const job of pendingDownloads.values()) {
+    if (!isLiveStatus(job.lastProgress.status) || isCancellationUnderWay(job)) continue
+    const cancelled =
+      job.kind === 'model'
+        ? aborting && job.cancelledBy?.has(aborting)
+        : quitsDesktop || (stoppingServer && isSameOrigin(job.fetchUrl ?? job.url, stoppingServer))
+    if (cancelled) interrupted.push({ id: job.id, name: job.filename })
+  }
+  return interrupted
 }
 
 export function getActiveDownloads(): DownloadProgress[] {

@@ -1,20 +1,14 @@
 import { ipcMain } from 'electron'
 import type { BrowserWindow, WebContentsView } from 'electron'
-import { stopEveryBuildRunningForAppsOnly } from '../apps/localComfy'
 import * as ipc from '../lib/ipc'
 import { _runningSessions, keepsComfyRunningWhenWindowCloses } from '../lib/ipc/shared'
 import { COMFY_BG } from '../lib/theme'
 import { destroyPanelView, ensurePanelView } from './panelView'
 import { openSystemModalAsync } from '../popups/systemModal'
 import type { ModalDetailGroup } from '@comfyorg/desktop-host-contract/src/types/ipc'
-import {
-  agreeToStopShares,
-  sharesStoppedByClosing,
-  unfinishedShareLines
-} from '../devplatform/unfinishedShares'
-import type { NamedShare } from '../devplatform/unfinishedShares'
+import { agreeToStopWork, workStoppedBy, type InterruptedWork } from './interruptedWork'
+import { interruptedWorkPrompt } from './interruptedWorkPrompt'
 import { recordDashboardSurface } from '../lib/lastSession'
-import * as settings from '../settings'
 import {
   comfyWindows,
   getEntryByInstallationId,
@@ -27,11 +21,7 @@ import { navigatorFor } from './buildNavigator'
 import {
   applyChooserHostTheme,
   CHOOSER_HOST_TITLE_TEXT,
-  CHOOSER_HOST_WINDOW_TITLE,
-  closeQuitsDesktop,
-  isLastHostWindow,
-  closeStopsLocalComfy,
-  installCloseNeedsConfirm
+  CHOOSER_HOST_WINDOW_TITLE
 } from './createHostWindow'
 import type { CloseWindowChoice } from './createHostWindow'
 import * as i18n from '../lib/i18n'
@@ -205,22 +195,29 @@ export async function confirmAndCloseAllHostWindows(
     return
   }
   const count = titles.length
+  const work = workStoppedBy('quit')
+  const prompt = interruptedWorkPrompt(work, 'quit', i18n.t)
+  const message =
+    count === 1 ? i18n.t('quitDesktop.messageOne') : i18n.t('quitDesktop.messageMany', { count })
   const confirmed = await openSystemModalAsync({
     parent: overlayParentEntry.window,
     spec: {
       title: i18n.t('fileMenu.exitAllWindows'),
-      message:
-        count === 1
-          ? i18n.t('quitDesktop.messageOne')
-          : i18n.t('quitDesktop.messageMany', { count }),
+      ...prompt,
+      message: [message, prompt.message].filter(Boolean).join('\n\n'),
+      hint: details.some(({ items }) => items.includes(prompt.hint ?? ''))
+        ? undefined
+        : prompt.hint,
       details,
       confirmLabel: i18n.t('settings.closeQuitConfirm'),
-      cancelLabel: i18n.t('common.cancel'),
       confirmStyle: 'primary',
       theme: overlayParentEntry.lastTheme
     }
   })
-  if (confirmed) performQuit()
+  if (confirmed) {
+    agreeToStopWork(work, workStoppedBy('quit'))
+    performQuit()
+  }
 }
 
 function closeWindowMessage(quitsDesktop: boolean, stopsLocalComfy: boolean): string {
@@ -229,12 +226,12 @@ function closeWindowMessage(quitsDesktop: boolean, stopsLocalComfy: boolean): st
   return stopsLocalComfy ? i18n.t('closeWindow.messageStops') : i18n.t('closeWindow.message')
 }
 
-function closeWhileSharingMessage(
-  shares: readonly NamedShare[],
+function closeWhileWorkingMessage(
+  message: string,
   quitsDesktop: boolean,
   stopsLocalComfy: boolean
 ): string {
-  const lines = unfinishedShareLines(shares, 'shareClose', i18n.t)
+  const lines = [message]
   if (quitsDesktop && stopsLocalComfy) lines.push(i18n.t('shareClose.stopsComfyAndQuits'))
   else if (quitsDesktop) lines.push(i18n.t('shareClose.quits'))
   else if (stopsLocalComfy) lines.push(i18n.t('shareClose.stopsComfy'))
@@ -246,67 +243,23 @@ export async function confirmCloseInstanceWindow(
   quitsDesktop: boolean,
   stopsLocalComfy: boolean,
   theme: { bg: string; text: string },
-  shares: readonly NamedShare[]
+  work: readonly InterruptedWork[]
 ): Promise<CloseWindowChoice> {
-  const question =
-    shares.length === 0
-      ? {
-          title: i18n.t('fileMenu.exitWindow'),
-          message: closeWindowMessage(quitsDesktop, stopsLocalComfy),
-          confirmLabel: i18n.t('fileMenu.exitWindow')
-        }
-      : {
-          title: i18n.t('apps.closeWhileRunning.title'),
-          message: closeWhileSharingMessage(shares, quitsDesktop, stopsLocalComfy),
-          confirmLabel: i18n.t('apps.closeWhileRunning.close')
-        }
+  const prompt = interruptedWorkPrompt(work, 'close', i18n.t)
   const confirmed = await openSystemModalAsync({
     parent: window,
     spec: {
-      ...question,
-      cancelLabel: i18n.t('common.cancel'),
+      ...prompt,
+      title: work.length ? i18n.t('apps.closeWhileRunning.title') : i18n.t('fileMenu.exitWindow'),
+      message: work.length
+        ? closeWhileWorkingMessage(prompt.message, quitsDesktop, stopsLocalComfy)
+        : closeWindowMessage(quitsDesktop, stopsLocalComfy),
+      confirmLabel: i18n.t('fileMenu.exitWindow'),
       confirmStyle: 'primary',
       theme
     }
   })
   return confirmed ? 'close' : 'cancel'
-}
-
-export async function confirmAndCloseHostWindow(parentWindow: BrowserWindow): Promise<void> {
-  if (parentWindow.isDestroyed()) return
-  const entry = Array.from(comfyWindows.values()).find((e) => e.window === parentWindow)
-  if (!entry) {
-    parentWindow.close()
-    return
-  }
-  const isLastWindow = isLastHostWindow()
-  const quitsDesktop = closeQuitsDesktop(isLastWindow)
-  const stopsLocalComfy = closeStopsLocalComfy(entry, isLastWindow)
-  const panel = entry.panelView?.webContents
-  const stoppedShares = sharesStoppedByClosing(panel, quitsDesktop)
-  if (
-    stoppedShares.length > 0 ||
-    installCloseNeedsConfirm(
-      settings.get('confirmBeforeClosingWindow') === true,
-      stopsLocalComfy,
-      quitsDesktop && isInstallHost(entry)
-    )
-  ) {
-    const choice = await confirmCloseInstanceWindow(
-      entry.window,
-      quitsDesktop,
-      stopsLocalComfy,
-      entry.lastTheme,
-      stoppedShares
-    )
-    if (choice === 'cancel') return
-    agreeToStopShares(stoppedShares, panel, closeQuitsDesktop(isLastHostWindow()))
-    if (isLastWindow && !keepsComfyRunningWhenWindowCloses()) {
-      void stopEveryBuildRunningForAppsOnly()
-    }
-  }
-  preClearedClose.add(entry.window)
-  entry.window.close()
 }
 
 export function _detachInstallImpl(entry: ComfyWindowEntry): void {

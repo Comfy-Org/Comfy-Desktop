@@ -32,6 +32,7 @@ vi.mock('fs', () => ({
 }))
 
 import {
+  activeTemplateDownloadIds,
   cancelTemplateDownload,
   forgetTemplateDownload,
   startTemplateDownloadTask,
@@ -122,6 +123,19 @@ describe('template model download task', () => {
   })
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('distinguishes a new attempt with the same template task ID when checking quit again', async () => {
+    const task = 'catalog-workflow:example:build'
+    start(task)
+    const first = activeTemplateDownloadIds()
+    await flush()
+    expect(activeTemplateDownloadIds()).toEqual(first)
+    cancelTemplateDownload(task)
+    start(task)
+    expect(activeTemplateDownloadIds()).not.toEqual(first)
+    cancelTemplateDownload(task)
+    await flush()
   })
 
   it('is done at once when the workflow needs no models', async () => {

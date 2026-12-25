@@ -79,7 +79,6 @@ import {
 } from './lib/comfyDownloadManager'
 import { stopAgentPrefetches } from './lib/agentRequirementsLaunch'
 import { prefetchEnrolledAgents } from './lib/agentPrefetch'
-import { hasActiveTemplateDownloads } from './sources/standalone/templateDownloadTask'
 import { registerAssetDownloadHandlers } from './lib/ipc/registerAssetDownloadHandlers'
 import { registerDownloadHandlers } from './lib/ipc/registerDownloadHandlers'
 import { registerLocalMcpHandlers } from './lib/ipc/registerLocalMcpHandlers'
@@ -134,9 +133,9 @@ import { initExperiments } from './lib/experiments'
 import { initCloudFreeRuns } from './lib/cloudFreeRuns'
 import { initAgentAutoOpen } from './lib/agentAutoOpen'
 import { initCoreBetaFlags, refreshCoreBetaFlags } from './lib/coreBetaCampaignFlags'
-import { runningAppCount, runningApps, tellPanelsTheListChanged } from './apps/appPageView'
-import { forgetAgreedShares, sharesStoppedByQuitting } from './devplatform/unfinishedShares'
-import { hasAgreedToQuit, mayQuitNow } from './host/quitQuestion'
+import { tellPanelsTheListChanged } from './apps/appPageView'
+import { forgetAgreedWork } from './host/interruptedWork'
+import { mayQuitNow } from './host/quitQuestion'
 import { releaseWindowWorkspaceClaim } from './apps/workspaceClaims'
 import { DRAFT_LINK_SCHEME, findDraftLink, hasDrafts } from './apps/draftApps'
 import { openDraftLink } from './apps/draftLinks'
@@ -205,7 +204,6 @@ import { takePriorSessionUnclean } from './lib/comfyProcessRecord'
 import {
   _detachInstallImpl,
   confirmAndCloseAllHostWindows,
-  confirmAndCloseHostWindow,
   confirmCloseInstanceWindow,
   consultPanelRendererClose,
   detachOrphanedInstallHosts,
@@ -282,36 +280,26 @@ function updateTrayMenu(): void {
       }
     },
     { type: 'separator' },
-    { label: i18n.t('tray.quit'), click: () => quitApp() }
+    { label: i18n.t('tray.quit'), click: () => app.quit() }
   ])
   tray.setContextMenu(contextMenu)
 }
 
-function mayStopWorkAndQuit(quit: () => void): boolean {
-  const [only] = Array.from(comfyWindows.keys()).flatMap((windowKey) => runningApps(windowKey))
-  return mayQuitNow(
-    {
-      running: runningAppCount(),
-      onlyTitle: only?.title ?? null,
-      downloading: hasActiveTemplateDownloads()
-    },
-    quit
-  )
+function confirmRelaunch(relaunch: () => void): void {
+  if (!mayQuitNow(() => confirmRelaunch(relaunch))) return
+  try {
+    relaunch()
+  } catch (error) {
+    forgetAgreedWork()
+    console.error('Relaunch failed', error)
+  }
 }
 
-function quitApp(): void {
-  if (!mayStopWorkAndQuit(quitApp)) return
-  setQuitReason('user-quit')
-  ipc.cancelAll()
-  for (const [, entry] of comfyWindows) {
-    if (!entry.window.isDestroyed()) entry.window.destroy()
-  }
-  comfyWindows.clear()
-  if (tray) {
-    tray.destroy()
-    tray = null
-  }
-  app.quit()
+function relaunchApp(): void {
+  confirmRelaunch(() => {
+    app.relaunch()
+    app.quit()
+  })
 }
 
 const STARTUP_INSTALL_QUIT_BACKSTOP_MS = 4_000
@@ -635,22 +623,9 @@ function createInstallWindow({
   return entry
 }
 
-ipcMain.handle('quit-app', () => quitApp())
+ipcMain.handle('quit-app', () => app.quit())
 
-ipcMain.handle('app:relaunch', () => {
-  setQuitReason('user-quit')
-  ipc.cancelAll()
-  for (const [, entry] of comfyWindows) {
-    if (!entry.window.isDestroyed()) entry.window.destroy()
-  }
-  comfyWindows.clear()
-  if (tray) {
-    tray.destroy()
-    tray = null
-  }
-  app.relaunch()
-  app.quit()
-})
+ipcMain.handle('app:relaunch', relaunchApp)
 
 ipcMain.handle('reset-zoom', () => {})
 
@@ -1382,13 +1357,14 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       openChooserHostWindow,
       returnToDashboard,
       confirmAndCloseAllHostWindows: (parentWindow) =>
-        confirmAndCloseAllHostWindows(parentWindow, quitApp),
-      confirmAndCloseHostWindow,
+        confirmAndCloseAllHostWindows(parentWindow, () => app.quit()),
       removeAppDataAndQuit: (options) =>
-        relaunchIntoUninstallCleanup(options, {
-          suppressInstallOnQuit: updater.suppressInstallOnQuit,
-          quit: quitApp
-        }),
+        confirmRelaunch(() =>
+          relaunchIntoUninstallCleanup(options, {
+            suppressInstallOnQuit: updater.suppressInstallOnQuit,
+            quit: () => app.quit()
+          })
+        ),
       setActivePanel,
       triggerOpenFeedback,
       startHomeTour,
@@ -1748,7 +1724,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
         })
       }
     })
-    registerPickerSettingsIpc({ quitForRelaunch: quitApp })
+    registerPickerSettingsIpc({ quitForRelaunch: relaunchApp })
     initializeShellPreview()
     registerDownloadHandlers()
     registerLocalMcpHandlers()
@@ -1871,28 +1847,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
   })
 
   app.on('before-quit', (event) => {
-    const asksAboutWork =
-      !isQuitInProgress() &&
-      (hasAgreedToQuit() || runningAppCount() > 0 || sharesStoppedByQuitting().length > 0)
-    if (asksAboutWork && !mayStopWorkAndQuit(() => app.quit())) {
-      forgetAgreedShares()
+    if (!isQuitInProgress() && !mayQuitNow(() => app.quit())) {
       event.preventDefault()
       return
-    }
-    if (!isQuitInProgress() && !asksAboutWork && hasActiveTemplateDownloads()) {
-      const choice = dialog.showMessageBoxSync({
-        type: 'warning',
-        buttons: [i18n.t('templateQuit.quit'), i18n.t('templateQuit.cancel')],
-        defaultId: 1,
-        cancelId: 1,
-        title: i18n.t('templateQuit.title'),
-        message: i18n.t('templateQuit.message')
-      })
-      if (choice === 1) {
-        forgetAgreedShares()
-        event.preventDefault()
-        return
-      }
     }
     if (!isQuitInProgress()) {
       setQuitReason('user-quit')
@@ -1951,7 +1908,7 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     void stopBuildsRunningForAppsOnly().finally(() => {
       if (BrowserWindow.getAllWindows().length > 0) return
       if (quitsOnceEveryWindowClosed()) app.quit()
-      else forgetAgreedShares()
+      else forgetAgreedWork()
     })
   })
 }
