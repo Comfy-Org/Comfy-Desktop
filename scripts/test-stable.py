@@ -180,6 +180,38 @@ class ReleaseFixture(unittest.TestCase):
             stable.distribute()
             publish.assert_called_once_with("build42", "1.4.0")
 
+    def test_installer_checks_select_available_builds_even_when_later_jobs_failed(self):
+        workflow = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows/release-installers.yml"
+        step = subprocess.check_output([
+            "ruby", "-ryaml", "-e",
+            'puts YAML.load_file(ARGV[0])["jobs"]["resolve"]["steps"].find { |s| s["id"] == "release" }["run"]',
+            workflow,
+        ], text=True)
+
+        def artifact(run_id, ref, expired=False):
+            return dict(created_at=f"2026-12-{run_id}T00:00:00Z", expired=expired,
+                        workflow_run=dict(id=run_id, head_branch=ref))
+
+        artifacts = [artifact(23, "v1.4.0"), artifact(18, "v1.3.3-rc.1"),
+                     artifact(24, "v1.4.1", expired=True), artifact(25, "feature")]
+        gh = """
+        gh() {
+          case "$2" in
+            */actions/artifacts*) echo "$ARTIFACTS" ;;
+            */actions/runs/23) echo "$RELEASE" ;;
+            *) return 1 ;;
+          esac
+        }
+        """
+        env = dict(stable.env, RUN_ID="", GH_REPO="org/desktop", GITHUB_SERVER_URL="https://github.com",
+                   GITHUB_OUTPUT="outputs", GITHUB_STEP_SUMMARY="summary",
+                   ARTIFACTS=json.dumps(dict(artifacts=artifacts)),
+                   RELEASE=json.dumps(dict(path=".github/workflows/build-release.yml", head_branch="v1.4.0",
+                                           head_sha=self.sha, conclusion="failure", event="push")))
+        subprocess.run(["bash", "-ec", gh + step], env=env, check=True)
+        self.assertEqual(pathlib.Path("outputs").read_text().splitlines(),
+                         ["run_id=23", "tag=v1.4.0", f"sha={self.sha}"])
+
     def test_tag_and_dispatch_use_the_squash_while_checked_out_on_trusted_code(self):
         workflow = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows/release-from-pr-label.yml"
         steps = json.loads(subprocess.check_output([

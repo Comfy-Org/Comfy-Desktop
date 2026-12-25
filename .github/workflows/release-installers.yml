@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Release run ID (defaults to the latest successful tagged build)
+        description: Release run ID (defaults to the latest tagged build with available installer metadata)
         required: false
         type: string
   pull_request:
@@ -42,13 +42,19 @@ jobs:
           RUN_ID: ${{ inputs.run_id }}
         run: |
           set -euo pipefail
-          run_id="${RUN_ID:-$(gh run list --workflow build-release.yml --status success --limit 100 \
-            --json databaseId,headBranch --jq 'first(.[] | select(.headBranch | test("^v[0-9]"))) | .databaseId')}"
-          [[ "$run_id" =~ ^[0-9]+$ ]] || { echo "::error::Expected a release run ID"; exit 1; }
+          release_tag='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          run_id="$RUN_ID"
+          if [[ -z "$run_id" ]]; then
+            run_id=$(gh api "repos/$GH_REPO/actions/artifacts?name=todesktop-release-assets&per_page=100" |
+              jq -r --arg tag "$release_tag" '
+                [.artifacts[] | select(.expired == false and (.workflow_run.head_branch // "" | test($tag)))]
+                | max_by(.created_at).workflow_run.id // empty')
+          fi
+          [[ "$run_id" =~ ^[0-9]+$ ]] || { echo "::error::No tagged release with available installer metadata"; exit 1; }
           run=$(gh api "repos/$GH_REPO/actions/runs/$run_id")
           tag=$(jq -r '.head_branch' <<<"$run")
           if [[ $(jq -r '.path' <<<"$run") != .github/workflows/build-release.yml ||
-                ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+                ! "$tag" =~ $release_tag ]]; then
             echo "::error::Run $run_id is not a tagged Desktop release build"
             exit 1
           fi
