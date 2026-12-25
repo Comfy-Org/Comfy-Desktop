@@ -230,10 +230,20 @@ class PrepareTest(unittest.TestCase):
         check(chain + [success, created, dict(pr, state="closed", merged_at="now"), record("123")])
         failed = dict(status="completed", conclusion="failure")
         missing = dict(workflow_runs=[])
-        check([success, pin, failed, bump, running, created, pr, record("123")])
+        check([failed, missing, pin, failed, missing, bump, running, created, pr, record("123")])
+        for prefix in [[failed], [success, pin, failed]]:
+            with patch("time.monotonic", return_value=0) as clock, patch("time.sleep") as sleep:
+                def advance_poll(seconds):
+                    clock.return_value += seconds
+
+                sleep.side_effect = advance_poll
+                with self.assertRaises(TimeoutError):
+                    check(prefix + [missing] * 120)
+                self.assertEqual(clock.return_value, 1800)
+                self.assertIn("ended with failure", summary.read_text())
         invalid = [dict(pr, state="closed"), dict(pr, head=dict(pr["head"], repo=None)),
                    dict(pr, user=dict(login="other")), dict(pr, base=dict(ref="main")), dict(pr, head=dict(ref="other"))]
-        for responses in [[failed, missing], [success, pin, failed, missing], chain + [failed, pending],
+        for responses in [chain + [failed, pending],
                           chain + [failed, created, pr, record("124")],
                           *(chain + [failed, created, item] for item in invalid)]:
             with self.assertRaisesRegex(RuntimeError, "failure"):

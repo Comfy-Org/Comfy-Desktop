@@ -43,7 +43,7 @@ def wait():
     parent = os.environ["GITHUB_RUN_ID"]
     deadline = time.monotonic() + 1800
 
-    def child(workflow, title, actor, upstream_error):
+    def child(workflow, title, actor):
         report(f"Waiting for [{title}](https://github.com/{repo}/actions/workflows/{workflow}.yml)")
         filters = urlencode(dict(event="workflow_dispatch", branch="main", actor=actor))
         path = f"actions/workflows/{workflow}.yml/runs?{filters}"
@@ -52,8 +52,6 @@ def wait():
             for run in runs:
                 if run["display_title"] == title:
                     return run["id"]
-            if upstream_error:
-                raise RuntimeError(upstream_error)
             time.sleep(min(15, remaining(deadline)))
 
     def created_pr(number):
@@ -79,19 +77,19 @@ def wait():
                     if check_pr:
                         raise RuntimeError(error)
                     report(f"{error}. Checking whether the next run was dispatched.")
-                    return error
+                    return
                 if check_pr:
                     raise RuntimeError(f"Version bump completed without a matching Desktop {version}-rc.1 PR")
                 return
             time.sleep(min(15, remaining(deadline)))
 
     report(f"## Desktop {version} release preparation")
-    publication_error = track(
+    track(
         "Shell UI publication", "Comfy-Org/platform", os.environ["PLATFORM_RUN"], os.environ["PLATFORM_TOKEN"]
     )
-    pin = child("desktop-shell-cut", f"Pin for Desktop run {parent}", "cloud-code-bot[bot]", publication_error)
-    pin_error = track("Release branch", repo, pin, token)
-    bump = child("version-bump", f"RC for Desktop run {parent}", "github-actions[bot]", pin_error)
+    pin = child("desktop-shell-cut", f"Pin for Desktop run {parent}", "cloud-code-bot[bot]")
+    track("Release branch", repo, pin, token)
+    bump = child("version-bump", f"RC for Desktop run {parent}", "github-actions[bot]")
     track("First RC PR", repo, bump, token, check_pr=True)
 
 
