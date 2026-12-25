@@ -522,6 +522,16 @@ jobs:
       contents: read
     uses: ./.github/workflows/real-comfy.yml
 
+  release-installers:
+    needs: build
+    name: Release installers
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/release-installers.yml
+    with:
+      run_id: ${{ github.run_id }}
+
   release:
     needs: [resolve-pr, build, smoke-linux-appimage, real-comfy]
     if: >
@@ -695,7 +705,7 @@ jobs:
           fi
 
   promote:
-    needs: [resolve-pr, release, real-comfy, smoke-linux-appimage, build]
+    needs: [resolve-pr, release, real-comfy, smoke-linux-appimage, release-installers, build]
     if: >-
       !cancelled() && needs.release.result == 'success' && !inputs.skip_real_comfy &&
       github.event_name == 'workflow_dispatch' && needs.resolve-pr.outputs.number != '' &&
@@ -739,6 +749,7 @@ jobs:
           REAL_COMFY_RESULT: ${{ needs.real-comfy.result }}
           LINUX_RESULT: ${{ needs.smoke-linux-appimage.result }}
           LINUX_STAGE: ${{ needs.smoke-linux-appimage.outputs.failure_stage }}
+          INSTALLERS_RESULT: ${{ needs.release-installers.result }}
         run: |
           gh auth setup-git
           python3 .github/scripts/stable.py propose
