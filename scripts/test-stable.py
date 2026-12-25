@@ -306,9 +306,26 @@ class ReleaseFixture(unittest.TestCase):
     def test_failed_rc_suite_is_reported_separately_from_release_notes(self):
         with patch.dict(stable.env, REAL_COMFY_RESULT="failure", GITHUB_RUN_ID="123"):
             self.retry([])
-        self.assertEqual(self.calls[1], self.calls[0])
+        self.assertEqual(self.calls[1][-1], self.calls[0][-1])
         self.assertEqual(self.calls[2][:4], ("gh", "pr", "comment", "fixture"))
         self.assertIn("https://github.com/org/desktop/actions/runs/123", self.calls[2][-1])
+
+    def test_new_proposal_warns_in_the_title_even_if_the_installer_comment_fails(self):
+        command = stable.run
+
+        def reject_comment(*args):
+            if args[:3] == ("gh", "pr", "comment"):
+                raise subprocess.CalledProcessError(1, "gh")
+            return command(*args)
+
+        with patch.dict(stable.env, INSTALLERS_RESULT="failure", GITHUB_RUN_ID="123", GITHUB_STEP_SUMMARY="summary"):
+            with patch.object(stable, "run", side_effect=reject_comment):
+                self.retry([])
+        created = self.calls[-1]
+        self.assertEqual(created[:3], ("gh", "pr", "create"))
+        self.assertIn("RC checks failed", created[created.index("--title") + 1])
+        self.assertEqual(created[-1], self.calls[0][-1])
+        self.assertIn("installer checks", pathlib.Path("summary").read_text())
 
     def test_failed_rc_suite_warns_on_existing_proposal(self):
         with patch.dict(stable.env, REAL_COMFY_RESULT="failure", GITHUB_RUN_ID="123"):
@@ -344,7 +361,7 @@ class ReleaseFixture(unittest.TestCase):
     def test_failed_comment_surfaces_in_run_summary(self):
         with patch.dict(stable.env, REAL_COMFY_RESULT="failure", GITHUB_RUN_ID="123", GITHUB_STEP_SUMMARY="summary"):
             with patch.object(stable, "run", side_effect=subprocess.CalledProcessError(1, "gh")):
-                stable.report_rc_failure(42)
+                stable.report_rc_failure(42, stable.failed_rc_checks())
         summary = pathlib.Path("summary").read_text()
         self.assertIn("42", summary)
         self.assertIn("actions/runs/123", summary)

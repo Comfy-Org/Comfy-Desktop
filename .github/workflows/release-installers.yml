@@ -137,23 +137,15 @@ jobs:
             --connect-timeout 15 --max-time 600 --retry-max-time 840 --max-filesize 2147483648 \
             --proto '=https' --proto-redir '=https' --create-dirs --output "$INSTALLER" --url "$url"
 
-      - name: Verify the Windows installer before running it
-        if: runner.os == 'Windows'
-        run: ./scripts/release-app/check-signature.ps1 -File ${{ matrix.installer }}
-
-      - name: Install Desktop
+      - name: Install Desktop and verify Windows signatures
         id: install
-        run: node scripts/packaged-app.mjs install
+        run: node scripts/packaged-app.mjs install --signed
 
       - name: Verify the Mac app signature and notarization
         if: runner.os == 'macOS'
         run: |
           codesign --verify --deep --strict -R '=notarized and anchor apple generic and certificate leaf[subject.OU] = "6FXBT88W8J"' \
             "$(dirname "$DESKTOP_EXECUTABLE")/../.."
-
-      - name: Verify the installed Windows executable
-        if: runner.os == 'Windows'
-        run: ./scripts/release-app/check-signature.ps1 -File $env:DESKTOP_EXECUTABLE
 
       - name: Drive the installed app
         run: pnpm run test:e2e:packaged
@@ -162,9 +154,9 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node scripts/release-app/check.mjs
 
-      - name: Uninstall Desktop
+      - name: Verify the Windows uninstaller and uninstall Desktop
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: node scripts/packaged-app.mjs uninstall
+        run: node scripts/packaged-app.mjs uninstall --signed
 
       - name: Upload failure artifacts
         if: failure()

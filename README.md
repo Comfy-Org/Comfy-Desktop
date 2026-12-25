@@ -274,9 +274,12 @@ starting point through the UI.
 
 The [release installer checks](.github/workflows/release-installers.yml) use the signed ToDesktop
 artifacts from the release run. They verify the macOS arm64 app's signature and notarization and the
-signatures on the Windows x64 installer and executable. Both jobs run the same `@packaged` tests,
+signatures on the Windows x64 installer, app and uninstaller before running each one.
+Both jobs run the same `@packaged` tests,
 check the paths in `app.asar` against the release tag, and uninstall Desktop. These checks are
-advisory for RC and stable publication. Failures on a prepared RC appear on the Stable PR.
+advisory for RC and stable publication. If an RC check fails, the new Stable PR title says
+`RC checks failed`. Review the run linked in the PR comment before merging. If the comment
+could not be posted, the **ToDesktop Build & Release** run summary has the details.
 
 For an earlier release, run **Release installers** with its build run ID while the
 `todesktop-release-assets` artifact is available. Leaving the ID blank or testing a change to the
