@@ -14,6 +14,7 @@ const RENDERER_TESTS_THAT_READ_FILES = [
 const INJECTED_PAGE_SCRIPT_TESTS = [
   'src/main/lib/comfyContentScript.test.ts',
   'src/main/lib/comfyTerminalContentScript.test.ts',
+  'src/main/lib/logsPopoutScript.test.ts',
   'src/main/lib/comfyRunGateScript.test.ts',
   'src/main/auth/cloudViewSession/pageScripts.test.ts',
   'src/main/auth/signInPages.test.ts',
