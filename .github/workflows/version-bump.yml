@@ -1,8 +1,15 @@
 name: Version Bump PR
+run-name: ${{ inputs.desktop_run && format('RC for Desktop run {0}', inputs.desktop_run) || github.workflow }}
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/version-bump.yml
   workflow_dispatch:
     inputs:
+      desktop_run:
+        description: Original Desktop preparation run ID for progress tracking
+        type: string
       target_branch:
         description: Branch to update
         required: true
@@ -34,18 +41,31 @@ on:
           - rc
           - stable
 
-permissions:
-  actions: read
-  contents: write
-  pull-requests: write
-  issues: write
+permissions: {}
 
 concurrency:
-  group: version-bump-${{ github.event.inputs.target_branch }}
+  group: version-bump-${{ inputs.target_branch || github.run_id }}
   cancel-in-progress: false
 
 jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-prepare-release.py
+
   bump:
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+      issues: write
+    if: github.event_name == 'workflow_dispatch'
     outputs:
       number: ${{ steps.upsert_pr.outputs.pull_request_number }}
       head: ${{ steps.prepare.outputs.pr_branch }}

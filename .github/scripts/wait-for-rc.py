@@ -1,0 +1,88 @@
+import base64
+import json
+import os
+import subprocess
+import time
+from urllib.parse import urlencode
+
+
+def api(repo, path, token):
+    return json.loads(subprocess.check_output(
+        ["gh", "api", f"repos/{repo}/{path}"], env=dict(os.environ, GH_TOKEN=token), timeout=30
+    ))
+
+
+def report(message):
+    print(message, flush=True)
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+        print(message, end="\n\n", file=summary)
+
+
+def wait():
+    repo = os.environ["GITHUB_REPOSITORY"]
+    token = os.environ["GH_TOKEN"]
+    version = os.environ["VERSION"]
+    parent = os.environ["GITHUB_RUN_ID"]
+    deadline = time.monotonic() + 1800
+
+    def pause(stage):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"Timed out after 30 minutes waiting for {stage}. Check linked runs before retrying.")
+        time.sleep(min(15, remaining))
+
+    def child(workflow, title, actor):
+        report(f"Waiting for [{title}](https://github.com/{repo}/actions/workflows/{workflow}.yml)")
+        filters = urlencode(dict(event="workflow_dispatch", branch="main", actor=actor))
+        path = f"actions/workflows/{workflow}.yml/runs?{filters}"
+        while True:
+            runs = api(repo, path, token)["workflow_runs"]
+            for run in runs:
+                if run["display_title"] == title:
+                    return run["id"]
+            pause(title)
+
+    def track(stage, owner, number, auth, check_pr=False):
+        report(f"[{stage}](https://github.com/{owner}/actions/runs/{number})")
+        while True:
+            run = api(owner, f"actions/runs/{number}", auth)
+            if check_pr:
+                pr = find_pr(repo, token, version, parent)
+                if pr:
+                    report(f"### [Desktop {version}-rc.1 PR #{pr}](https://github.com/{repo}/pull/{pr})")
+                    return
+            if run["status"] == "completed":
+                if run["conclusion"] != "success":
+                    raise RuntimeError(f"{stage} ended with {run['conclusion']}")
+                if not check_pr:
+                    return
+            pause(stage)
+
+    report(f"## Desktop {version} release preparation")
+    track("Shell UI publication", "Comfy-Org/platform", os.environ["PLATFORM_RUN"], os.environ["PLATFORM_TOKEN"])
+    pin = child("desktop-shell-cut", f"Pin for Desktop run {parent}", "cloud-code-bot[bot]")
+    track("Release branch", repo, pin, token)
+    bump = child("version-bump", f"RC for Desktop run {parent}", "github-actions[bot]")
+    track("First RC PR", repo, bump, token, check_pr=True)
+
+
+def find_pr(repo, token, version, parent):
+    head = f"automation/version-bump/release-{version}/v{version}-rc.1"
+    query = urlencode(dict(state="all", base=f"release/{version}", head=f"{repo.split('/')[0]}:{head}"))
+    for pr in api(repo, f"pulls?{query}", token):
+        if (pr["user"]["login"] != "cloud-code-bot[bot]" or
+                (pr["head"]["repo"] or {}).get("full_name") != repo or
+                not (pr["state"] == "open" or pr["merged_at"])):
+            continue
+        record = api(repo, f"contents/.github/desktop-releases/{version}.json?ref={pr['base']['sha']}", token)
+        pin = json.loads(base64.b64decode(record["content"]))
+        if pin["desktopRun"] == parent and pin["base"] == os.environ["GITHUB_SHA"]:
+            return pr["number"]
+
+
+if __name__ == "__main__":
+    try:
+        wait()
+    except (RuntimeError, TimeoutError, subprocess.SubprocessError, ValueError, KeyError) as error:
+        report(f"**Preparation failed** — {error}")
+        raise SystemExit(1)

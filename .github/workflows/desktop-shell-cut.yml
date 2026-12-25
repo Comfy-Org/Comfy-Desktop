@@ -1,4 +1,5 @@
 name: Desktop release branch shell-ui
+run-name: ${{ inputs.desktop_run && format('Pin for Desktop run {0}', inputs.desktop_run) || github.workflow }}
 
 on:
   pull_request:
@@ -101,7 +102,10 @@ jobs:
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$DESKTOP_RUN")
           title=$(jq -er --arg cut "$CUT" '
             select(.event == "workflow_dispatch" and .path == ".github/workflows/prepare-release.yml" and
-              .head_branch == "main" and .head_sha == $cut and .conclusion == "success" and
+              .head_branch == "main" and .head_sha == $cut and
+              (.conclusion == "success" or
+                (.status == "in_progress" and .conclusion == null and
+                 (.display_title | test("^Prepare Desktop (patch|minor|major)$")))) and
               .actor.type == "User") | .display_title' <<< "$run")
           target="Prepare Desktop ${BRANCH#release/}"
           if [[ "$title" =~ ^Prepare\ Desktop\ (patch|minor|major)$ ]]; then
@@ -232,7 +236,7 @@ jobs:
           PIN_SHA: ${{ steps.direct.outputs.sha }}
         run: |
           gh workflow run version-bump.yml --repo "$GITHUB_REPOSITORY" --ref main \
-            -f target_branch="$BRANCH" -f prepared_sha="$PIN_SHA" -f channel=rc
+            -f target_branch="$BRANCH" -f prepared_sha="$PIN_SHA" -f channel=rc -f desktop_run="$DESKTOP_RUN"
           gh workflow run update-shell-ui.yml --repo "$GITHUB_REPOSITORY" --ref main -f version="$VERSION" ||
             echo "::warning::Could not queue the main shell-ui update. Daily reconciliation will retry."
       - uses: actions/create-github-app-token@v3
