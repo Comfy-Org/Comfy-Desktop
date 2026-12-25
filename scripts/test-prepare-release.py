@@ -119,6 +119,11 @@ class PrepareTest(unittest.TestCase):
         self.execute(jobs + verify, RUN=auto, JOBS=json.dumps(dict(jobs=[job])))
         active = json.dumps(dict(json.loads(auto), status="in_progress", conclusion=None))
         self.execute(jobs + verify, RUN=active, JOBS=json.dumps(dict(jobs=[job])))
+        for conclusion in ["failure", "timed_out"]:
+            expired = json.dumps(dict(json.loads(auto), status="completed", conclusion=conclusion))
+            self.execute(jobs + verify, RUN=expired, JOBS=json.dumps(dict(jobs=[job])))
+            self.execute(jobs + verify, False, RUN=expired, JOBS=json.dumps(dict(jobs=[dict(job, conclusion="failure")])))
+            self.execute(api + verify, False, RUN=json.dumps(dict(run, status="completed", conclusion=conclusion)))
         for invalid_run in [dict(run, status="in_progress", conclusion=None),
                             dict(json.loads(auto), conclusion="cancelled"),
                             dict(json.loads(auto), status="completed", conclusion=None)]:
@@ -199,14 +204,19 @@ class PrepareTest(unittest.TestCase):
                 if "/pulls?" in path:
                     self.assertIn("base=release%2F1.4.0", path)
                     self.assertIn("head=org%3Aautomation%2Fversion-bump%2Frelease-1.4.0%2Fv1.4.0-rc.1", path)
-                return json.dumps(next(replies))
+                response = next(replies)
+                if isinstance(response, Exception):
+                    raise response
+                return json.dumps(response)
 
             with patch("subprocess.check_output", side_effect=api):
                 monitor["wait"]()
             self.assertIn("org/desktop/pull/7", summary.read_text())
 
         chain = [running, success, dict(workflow_runs=[]), pin, success, bump]
-        check(chain + [running, [], running, [pr], record("123")])
+        check([subprocess.CalledProcessError(1, "gh")] + chain + [running, [], running, [pr], record("123")])
+        with self.assertRaisesRegex(RuntimeError, "without a matching"):
+            check(chain + [success, [pr], record("124")])
         check(chain + [success, [dict(pr, state="closed", merged_at="now")], record("123")])
         failed = dict(status="completed", conclusion="failure")
         for responses in [[failed], [success, pin, failed], chain + [failed, []],

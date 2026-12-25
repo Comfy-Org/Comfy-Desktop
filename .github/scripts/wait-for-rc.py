@@ -7,9 +7,15 @@ from urllib.parse import urlencode
 
 
 def api(repo, path, token):
-    return json.loads(subprocess.check_output(
-        ["gh", "api", f"repos/{repo}/{path}"], env=dict(os.environ, GH_TOKEN=token), timeout=30
-    ))
+    for attempt in range(3):
+        try:
+            return json.loads(subprocess.check_output(
+                ["gh", "api", f"repos/{repo}/{path}"], env=dict(os.environ, GH_TOKEN=token), timeout=30
+            ))
+        except subprocess.SubprocessError:
+            if attempt == 2:
+                raise
+            time.sleep(5 * (attempt + 1))
 
 
 def report(message):
@@ -54,8 +60,9 @@ def wait():
             if run["status"] == "completed":
                 if run["conclusion"] != "success":
                     raise RuntimeError(f"{stage} ended with {run['conclusion']}")
-                if not check_pr:
-                    return
+                if check_pr:
+                    raise RuntimeError(f"Version bump completed without a matching Desktop {version}-rc.1 PR")
+                return
             pause(stage)
 
     report(f"## Desktop {version} release preparation")

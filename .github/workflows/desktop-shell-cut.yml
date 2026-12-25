@@ -104,8 +104,9 @@ jobs:
             select(.event == "workflow_dispatch" and .path == ".github/workflows/prepare-release.yml" and
               .head_branch == "main" and .head_sha == $cut and
               (.conclusion == "success" or
-                (.status == "in_progress" and .conclusion == null and
-                 (.display_title | test("^Prepare Desktop (patch|minor|major)$")))) and
+                ((.display_title | test("^Prepare Desktop (patch|minor|major)$")) and
+                 ((.status == "in_progress" and .conclusion == null) or
+                  (.status == "completed" and (.conclusion == "failure" or .conclusion == "timed_out"))))) and
               .actor.type == "User") | .display_title' <<< "$run")
           target="Prepare Desktop ${BRANCH#release/}"
           if [[ "$title" =~ ^Prepare\ Desktop\ (patch|minor|major)$ ]]; then
