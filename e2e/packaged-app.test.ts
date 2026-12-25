@@ -4,10 +4,16 @@ import { expect, test } from '@playwright/test'
 import { launchApp } from './launchApp'
 import { installedDesktopExecutable } from './support/electronHarness'
 
+async function expectedVersion() {
+  const releaseTag = process.env['RELEASE_TAG']
+  if (releaseTag) return releaseTag.replace(/^v/, '')
+  return (JSON.parse(await readFile('package.json', 'utf8')) as { version: string }).version
+}
+
 test('the installed app opens Set up with the runtime it ships @packaged', async () => {
   const executable = installedDesktopExecutable()
   if (!executable) throw new Error('Set DESKTOP_EXECUTABLE to the installed Comfy Desktop')
-  const { version } = JSON.parse(await readFile('package.json', 'utf8')) as { version: string }
+  const version = await expectedVersion()
   const ctx = await launchApp(undefined, { stayOnHome: true })
   try {
     await test.step('The running process is the installed build of this version', async () => {
@@ -18,6 +24,7 @@ test('the installed app opens Set up with the runtime it ships @packaged', async
       }))
       expect(running).toMatchObject({ isPackaged: true, version })
       expect(await realpath(running.executable)).toBe(await realpath(executable))
+      expect(await ctx.panel.evaluate("window.api.getSetting('homeTourDone')")).toBe(true)
     })
 
     await test.step('Set up offers Install', async () => {

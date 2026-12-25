@@ -390,6 +390,7 @@ describe('stageModels', () => {
       signal: controller.signal
     })
     await vi.waitFor(() => expect(start).toHaveBeenCalled())
+    expect(start.mock.calls[0]?.[0].cancelledBy).toBe(controller.signal)
     controller.abort()
     await expect(staging).rejects.toThrow(/cancel/i)
     expect(cancel).toHaveBeenCalledWith('job-1')

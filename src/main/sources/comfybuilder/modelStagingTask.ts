@@ -6,6 +6,10 @@ import type { InstallationRecord } from '../../installations'
 
 const _stagingAborts = new Map<string, AbortController>()
 
+export function modelStagingSignal(installationId: string | null): AbortSignal | undefined {
+  return installationId ? _stagingAborts.get(installationId)?.signal : undefined
+}
+
 export function abortModelStaging(installationId: string): void {
   const ctrl = _stagingAborts.get(installationId)
   if (ctrl) {

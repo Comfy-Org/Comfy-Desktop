@@ -14,6 +14,7 @@ import {
   countCommitsAhead,
   gitDirPresence,
   resolveGitDir,
+  readGitCheckout,
   findNearestTag,
   findLatestVersionTag,
   lsRemoteLatestTag,
@@ -527,7 +528,7 @@ describe('gitFetchAndCheckout (system git)', () => {
   })
 })
 
-describe('gitDirPresence', () => {
+describe('local Git metadata', () => {
   let repoDir = ''
 
   beforeEach(() => {
@@ -540,6 +541,28 @@ describe('gitDirPresence', () => {
   })
 
   const dotGit = (): string => path.join(repoDir, '.git')
+
+  it('reads a linked worktree’s branch from its shared packed refs', async () => {
+    const gitDir = path.join(repoDir, 'common', 'worktrees', 'dev')
+    fs.mkdirSync(gitDir, { recursive: true })
+    fs.writeFileSync(dotGit(), 'gitdir: common/worktrees/dev\n')
+    fs.writeFileSync(path.join(gitDir, 'commondir'), '../..\n')
+    fs.writeFileSync(path.join(gitDir, 'HEAD'), 'ref: refs/heads/topic\n')
+    const commit = 'd'.repeat(40)
+    fs.writeFileSync(
+      path.join(repoDir, 'common', 'packed-refs'),
+      `${'a'.repeat(40)} refs/heads/topic-old\n${commit} refs/heads/topic\n`
+    )
+    await expect(readGitCheckout(repoDir)).resolves.toEqual({ branch: 'topic', commit })
+  })
+
+  it('keeps an unborn branch name without manufacturing a commit from other files', async () => {
+    fs.mkdirSync(dotGit())
+    fs.writeFileSync(path.join(dotGit(), 'HEAD'), 'ref: refs/heads/topic\n')
+    await expect(readGitCheckout(repoDir)).resolves.toEqual({ branch: 'topic', commit: null })
+    fs.writeFileSync(path.join(dotGit(), 'HEAD'), 'not a commit\n')
+    await expect(readGitCheckout(repoDir)).resolves.toEqual({ branch: '', commit: null })
+  })
 
   it('reports absent when there is no .git entry', () => {
     expect(gitDirPresence(repoDir)).toBe('absent')

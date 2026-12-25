@@ -14,6 +14,7 @@ const RENDERER_TESTS_THAT_READ_FILES = [
 const INJECTED_PAGE_SCRIPT_TESTS = [
   'src/main/lib/comfyContentScript.test.ts',
   'src/main/lib/comfyTerminalContentScript.test.ts',
+  'src/main/lib/logsPopoutScript.test.ts',
   'src/main/lib/comfyRunGateScript.test.ts',
   'src/main/auth/cloudViewSession/pageScripts.test.ts',
   'src/main/auth/signInPages.test.ts',
@@ -57,8 +58,7 @@ export default defineConfig({
             'e2e/support/videoRecording.test.ts',
             'e2e/support/appShutdown.test.ts',
             'e2e/support/rendererErrorGuard.test.ts',
-            'scripts/preview/**/*.test.mjs',
-            'scripts/dev-app/**/*.test.mjs',
+            'scripts/**/*.test.mjs',
             'src/renderer/csp.test.ts',
             ...RENDERER_TESTS_THAT_READ_FILES
           ],

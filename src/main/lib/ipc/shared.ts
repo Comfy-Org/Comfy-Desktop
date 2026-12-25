@@ -130,7 +130,7 @@ import {
 } from '../snapshots'
 import type { SnapshotExportEnvelope, Snapshot } from '../snapshots'
 import { getVariantLabel, buildPinnedVariant } from '../../sources/standalone'
-import type { FieldOption, SourcePlugin } from '../../types/sources'
+import type { FieldOption, InstallationRevision, SourcePlugin } from '../../types/sources'
 import { REQUIRES_STOPPED } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type {
   Theme,
@@ -640,18 +640,10 @@ export function installDirDashboardKind(
 }
 
 const _DIR_STATE_PROBE_TIMEOUT_MS = 8000
-export async function installDirStateAsync(dirPath: string): Promise<InstallDirState> {
-  if (!dirPath) return 'missing'
-  const probe = (async (): Promise<InstallDirState> => {
-    try {
-      return classifyReadableEntries(await fs.promises.readdir(dirPath))
-    } catch (e) {
-      return classifyDirError(e)
-    }
-  })()
+async function withDirProbeTimeout<T>(probe: Promise<T>, fallback: T): Promise<T> {
   let timer: NodeJS.Timeout | undefined
-  const timeout = new Promise<InstallDirState>((resolve) => {
-    timer = setTimeout(() => resolve('inaccessible'), _DIR_STATE_PROBE_TIMEOUT_MS)
+  const timeout = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), _DIR_STATE_PROBE_TIMEOUT_MS)
   })
   try {
     return await Promise.race([probe, timeout])
@@ -660,49 +652,122 @@ export async function installDirStateAsync(dirPath: string): Promise<InstallDirS
   }
 }
 
-const _installDirStateCache = new Map<string, InstallDirState>()
-
-export function getCachedInstallDirState(id: string): InstallDirState | undefined {
-  return _installDirStateCache.get(id)
+function readInstallDirState(dirPath: string): Promise<InstallDirState> {
+  return fs.promises.readdir(dirPath).then(classifyReadableEntries, classifyDirError)
 }
 
-let _refreshInstallDirStatesInFlight: Promise<void> | null = null
-export function refreshInstallDirStates(): Promise<void> {
-  if (_refreshInstallDirStatesInFlight) return _refreshInstallDirStatesInFlight
-  _refreshInstallDirStatesInFlight = (async (): Promise<void> => {
-    let changed = false
+export async function installDirStateAsync(dirPath: string): Promise<InstallDirState> {
+  if (!dirPath) return 'missing'
+  return withDirProbeTimeout(readInstallDirState(dirPath), 'inaccessible')
+}
+
+type InstallDirSnapshot = {
+  installPath: string
+  sourceId: string
+  reading: boolean
+  state?: InstallDirState
+  revision?: InstallationRevision
+}
+
+const _installDirStateCache = new Map<string, InstallDirSnapshot>()
+
+export function getCachedInstallDir(inst: InstallationRecord): InstallDirSnapshot | undefined {
+  const dir = _installDirStateCache.get(inst.id)
+  return dir && dir.installPath === inst.installPath && dir.sourceId === inst.sourceId
+    ? dir
+    : undefined
+}
+
+const DIR_CHANGE_BATCH_MS = 16
+
+async function refreshInstallDir(
+  id: string,
+  dir: InstallDirSnapshot,
+  source: SourcePlugin,
+  onChange: () => void
+): Promise<void> {
+  if (dir.reading) return
+  dir.reading = true
+
+  function update(state: InstallDirState | undefined, revision: InstallationRevision | undefined) {
+    if (_installDirStateCache.get(id) !== dir) return
+    const changed =
+      installDirDashboardKind(dir.state) !== installDirDashboardKind(state) ||
+      dir.revision?.branch !== revision?.branch ||
+      dir.revision?.commit !== revision?.commit
+    dir.state = state
+    dir.revision = revision
+    if (changed) onChange()
+  }
+
+  async function probe(): Promise<boolean> {
     try {
-      const all = await installations.list()
-      const local = all.filter((inst) => {
-        const source = sourceMap[inst.sourceId]
-        return (
-          source && !source.skipInstall && typeof inst.installPath === 'string' && inst.installPath
-        )
-      })
-      const probed = await Promise.all(
-        local.map(async (inst) => ({
-          id: inst.id,
-          state: await installDirStateAsync(inst.installPath)
-        }))
-      )
-      const tracked = new Set<string>()
-      for (const { id, state } of probed) {
-        tracked.add(id)
-        const prev = _installDirStateCache.get(id)
-        _installDirStateCache.set(id, state)
-        if (installDirDashboardKind(prev) !== installDirDashboardKind(state)) changed = true
-      }
-      for (const id of [..._installDirStateCache.keys()]) {
-        if (!tracked.has(id)) _installDirStateCache.delete(id)
-      }
-    } catch (err) {
-      console.warn('refreshInstallDirStates failed:', err)
+      const [state, revision] = await Promise.all([
+        source.skipInstall ? undefined : readInstallDirState(dir.installPath),
+        source.currentRevision?.(dir.installPath)
+      ])
+      update(state, revision)
+      return true
+    } finally {
+      dir.reading = false
     }
-    if (changed) _broadcastToRenderer('installations-changed', {})
-  })().finally(() => {
-    _refreshInstallDirStatesInFlight = null
-  })
-  return _refreshInstallDirStatesInFlight
+  }
+
+  const finished = await withDirProbeTimeout(probe(), false)
+  if (!finished && !source.skipInstall) update('inaccessible', dir.revision)
+}
+
+async function refreshListedDirs(all: InstallationRecord[]): Promise<void> {
+  let timer: NodeJS.Timeout | undefined
+  function flushChanges() {
+    if (!timer) return
+    clearTimeout(timer)
+    timer = undefined
+    _broadcastToRenderer('installations-changed', {})
+  }
+  function queueChange() {
+    timer ??= setTimeout(flushChanges, DIR_CHANGE_BATCH_MS)
+  }
+
+  const tracked = new Set<string>()
+  const checks: Promise<void>[] = []
+  for (const inst of all) {
+    const source = sourceMap[inst.sourceId]
+    if (
+      !source ||
+      (source.skipInstall && !source.currentRevision) ||
+      typeof inst.installPath !== 'string' ||
+      !inst.installPath
+    )
+      continue
+    tracked.add(inst.id)
+    const dir = getCachedInstallDir(inst) ?? {
+      sourceId: inst.sourceId,
+      installPath: inst.installPath,
+      reading: false
+    }
+    _installDirStateCache.set(inst.id, dir)
+    checks.push(refreshInstallDir(inst.id, dir, source, queueChange))
+  }
+  for (const id of _installDirStateCache.keys()) {
+    if (!tracked.has(id)) _installDirStateCache.delete(id)
+  }
+  await Promise.all(checks)
+  flushChanges()
+}
+
+let listingInstallDirs: Promise<void> | undefined
+
+export function refreshInstallDirStates(): Promise<void> {
+  return (listingInstallDirs ??= installations
+    .list()
+    .finally(() => {
+      listingInstallDirs = undefined
+    })
+    .then(refreshListedDirs)
+    .catch((err) => {
+      console.warn('refreshInstallDirStates failed:', err)
+    }))
 }
 
 export function openPath(targetPath: string): Promise<string> {

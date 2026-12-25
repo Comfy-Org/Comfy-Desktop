@@ -28,6 +28,7 @@ vi.mock('../../installations', () => ({ update: updateInstallation }))
 
 import {
   abortModelStaging,
+  modelStagingSignal,
   restageBuildModelsIfNeeded,
   startModelStaging
 } from './modelStagingTask'
@@ -136,7 +137,10 @@ describe('startModelStaging', () => {
 
     startModelStaging(record(), [model])
     await settle(() => expect(stageModels).toHaveBeenCalledOnce())
+    expect(modelStagingSignal('i1')).toBe(seenSignal)
+    expect(modelStagingSignal('i2')).toBeUndefined()
     abortModelStaging('i1')
+    expect(modelStagingSignal('i1')).toBeUndefined()
 
     await settle(() => expect(releaseLock).toHaveBeenCalledOnce())
     expect(seenSignal?.aborted).toBe(true)
