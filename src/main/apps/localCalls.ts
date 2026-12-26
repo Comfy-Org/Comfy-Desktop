@@ -4,7 +4,7 @@ export const UPLOAD_SUBFOLDER = 'comfy-apps'
 
 const PATHNAME = /^(\/[A-Za-z0-9_.+-]+){1,2}$/
 const PROMPT_ID = /^[A-Za-z0-9-]{1,64}$/
-const NODE_CLASS = /^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}$/
+const NODE_INFO_PATHNAME = /^\/object_info\/([A-Za-z0-9_][A-Za-z0-9_.+ -]{0,127})$/
 const FILE_NAME = /^[^\\/\0]{1,255}$/
 const SUBFOLDER = /^[^\0]{0,255}$/
 const UPLOAD_NAME =
@@ -72,8 +72,12 @@ function readGet(pathname: string, query: URLSearchParams): LocalCall | null {
   if (pathname === '/view') return withRunOf(viewCall(query), query.get('prompt_id'))
   const [, area, name = ''] = pathname.split('/')
   if (area === 'history' && PROMPT_ID.test(name)) return { kind: 'history', promptId: name }
-  if (area === 'object_info' && NODE_CLASS.test(name)) return { kind: 'object-info', node: name }
   return null
+}
+
+function nodeInfoCall(pathname: string): LocalCall | null {
+  const node = NODE_INFO_PATHNAME.exec(pathname)?.[1]
+  return node === undefined ? null : { kind: 'object-info', node }
 }
 
 function promptCall(body: unknown): LocalCall | null {
@@ -118,6 +122,8 @@ export function readLocalCall(raw: unknown): LocalCall | null {
   if (typeof path !== 'string') return null
   const queryAt = path.indexOf('?')
   const pathname = queryAt < 0 ? path : path.slice(0, queryAt)
+  const nodeInfo = method === 'GET' ? nodeInfoCall(pathname) : null
+  if (nodeInfo) return nodeInfo
   if (!PATHNAME.test(pathname)) return null
   const query = new URLSearchParams(queryAt < 0 ? '' : path.slice(queryAt + 1))
   if (method === 'GET') return readGet(pathname, query)

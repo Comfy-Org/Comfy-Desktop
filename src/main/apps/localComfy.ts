@@ -785,7 +785,7 @@ async function answerCall(
         queueViewOf(parsed(await forward(port, '/queue')), (id) => ownRuns.has(id))
       )
     case 'object-info':
-      return forward(port, `/object_info/${call.node}`)
+      return forward(port, `/object_info/${encodeURIComponent(call.node)}`)
     case 'upload':
       return forward(port, '/upload/image', { method: 'POST', form: uploadForm(call) })
     case 'prompt':
