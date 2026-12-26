@@ -114,6 +114,7 @@ export interface LocalShareJob {
     windows: 'building' | 'ready' | 'failed'
     cloud: 'building' | 'deploying' | 'ready' | 'failed'
   }
+  destinationProgress?: { windows: number; cloud: number }
   limit?: LocalShareLimit
   versionConflict?: 'stale' | 'already-published'
   failure?: LocalShareFailure

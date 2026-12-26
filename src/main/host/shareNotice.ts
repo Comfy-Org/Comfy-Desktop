@@ -11,7 +11,32 @@ function homeHasFocus(): boolean {
   return !!focused && findEntryByHostWindow(focused)?.installationId === null
 }
 
-function wordsFor({ phase, name, publication, failure, steps }: LocalShareJob) {
+function cloudReadyWords({ name }: LocalShareJob) {
+  return {
+    title: i18n.t('shareNotice.cloudReady', { name }),
+    body: i18n.t('shareNotice.cloudReadyBody')
+  }
+}
+
+function halfFailedWords({ name, destinations, failure }: LocalShareJob) {
+  if (!failure) return null
+  if (destinations?.windows === 'failed' && destinations.cloud === 'ready')
+    return {
+      title: i18n.t('shareNotice.windowsFailed', { name }),
+      body: i18n.t('shareNotice.windowsFailedBody')
+    }
+  if (destinations?.windows === 'ready' && destinations.cloud === 'failed')
+    return {
+      title: i18n.t('shareNotice.runFailed', { name }),
+      body: i18n.t('shareNotice.windowsReadyBody')
+    }
+  return null
+}
+
+function wordsFor(job: LocalShareJob) {
+  const { phase, name, publication, failure, steps, destinations } = job
+  const halfFailed = halfFailedWords(job)
+  if (halfFailed) return halfFailed
   const runs = publication?.kind === 'run'
   if (phase === 'done')
     return {
@@ -23,19 +48,27 @@ function wordsFor({ phase, name, publication, failure, steps }: LocalShareJob) {
       title: i18n.t(runs ? 'shareNotice.unknownRun' : 'shareNotice.unknown', { name }),
       body: i18n.t('shareNotice.checkBuilds')
     }
+  const onlyCloudFailed = failure?.kind === 'deployment' && destinations?.windows !== 'failed'
   return {
-    title: i18n.t(
-      runs || failure?.kind === 'deployment' ? 'shareNotice.runFailed' : 'shareNotice.shareFailed',
-      { name }
-    ),
+    title: i18n.t(runs || onlyCloudFailed ? 'shareNotice.runFailed' : 'shareNotice.shareFailed', {
+      name
+    }),
     body: i18n.t('shareNotice.seeWhy')
   }
 }
 
 export function notifyShareEnded(job: LocalShareJob): void {
+  show(wordsFor(job))
+}
+
+export function notifyShareCloudReady(job: LocalShareJob): void {
+  show(cloudReadyWords(job))
+}
+
+function show(words: { title: string; body: string }): void {
   if (homeHasFocus() || !Notification.isSupported()) return
   if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId(WINDOWS_APP_ID)
-  const notice = new Notification(wordsFor(job))
+  const notice = new Notification(words)
   const forget = () => shown.delete(notice)
   shown.add(notice)
   notice.on('click', () => {

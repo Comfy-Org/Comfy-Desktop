@@ -67,6 +67,16 @@ function failedSteps(steps: LocalShareStep[]): LocalShareStep[] {
   return steps.map((s) => (s.state === 'running' ? { ...s, state: 'failed' } : s))
 }
 
+type DestinationProgress = NonNullable<LocalShareJob['destinationProgress']>
+
+function progressAfter(
+  status: 'building' | 'deploying' | 'ready' | 'failed',
+  progress: number
+): number {
+  if (status === 'ready') return 1
+  return status === 'failed' ? progress : 0
+}
+
 function shareTask(
   { job, publication, existingTargets, cloudResult }: ShareProgress,
   changed: (state: LocalShareJob) => void,
@@ -76,7 +86,7 @@ function shareTask(
 ) {
   const stop = new AbortController()
   const { signal } = stop
-  const timeLeft = shareTimeLeft()
+  const timeLeft = shareTimeLeft(publication?.startCloudWhenLinuxReady)
   let imageReady = cloudResult?.imageReady ?? false
   let cloudFailure = cloudResult?.failure
   let retryWindows: (() => Promise<void>) | undefined
@@ -94,8 +104,22 @@ function shareTask(
         s.id === id && s.state === 'running'
           ? { ...s, progress: Math.max(s.progress, progress) }
           : s
-      )
+      ),
+      ...(id === 'deploy' && destinationProgressed({ cloud: progress }))
     })
+  }
+  function destinationProgressed(
+    reached: Partial<DestinationProgress>
+  ): Pick<LocalShareJob, 'destinationProgress'> {
+    const { destinations, destinationProgress: now } = state
+    if (!destinations || !now) return {}
+    const { windows = 0, cloud = 0 } = reached
+    return {
+      destinationProgress: {
+        windows: destinations.windows === 'building' ? Math.max(now.windows, windows) : now.windows,
+        cloud: Math.max(now.cloud, cloud)
+      }
+    }
   }
   const waiting = new Set<symbol>()
   function connection() {
@@ -166,12 +190,21 @@ function shareTask(
       })
     }
     if (publication.startCloudWhenLinuxReady === true && cloud && publication.windows) {
-      update({ destinations: state.destinations ?? { windows: 'building', cloud: 'building' } })
+      const destinations = state.destinations ?? { windows: 'building', cloud: 'building' }
+      update({
+        destinations,
+        destinationProgress: {
+          windows: progressAfter(destinations.windows, 0),
+          cloud: progressAfter(destinations.cloud, 0)
+        }
+      })
       const releaseId =
         state.releaseId ??
         (await untilRoom('versions', () => cutVersion(connect().api, publication, buildId)))
           .releaseId
       update({ releaseId })
+      const buildStartedAt = Date.now()
+      const windowsProgressed = (windows: number) => update(destinationProgressed({ windows }))
       let retried = false
       retryWindows = async () => {
         assertSession()
@@ -180,7 +213,7 @@ function shareTask(
         destination({ windows: 'building' })
         try {
           await retry.api.retryWindows(releaseId)
-          await waitForWindows(retry.api, buildId, releaseId, retry.pause)
+          await waitForWindows(retry.api, buildId, releaseId, retry.pause, windowsProgressed)
           destination({ windows: 'ready' })
         } catch (error) {
           if (signal.aborted) return
@@ -192,9 +225,18 @@ function shareTask(
       if (cloudResult) return finishWindows()
       try {
         const { api, pause } = connect()
-        imageReady = await waitForLinux(api, buildId, releaseId, pause, (windows) => {
-          if (!retried && windows !== state.destinations?.windows) destination({ windows })
-        })
+        imageReady = await waitForLinux(
+          api,
+          buildId,
+          releaseId,
+          pause,
+          (windows) => {
+            if (!retried && windows !== state.destinations?.windows) destination({ windows })
+          },
+          ({ windows, cloud }) =>
+            update(destinationProgressed(retried ? { cloud } : { windows, cloud })),
+          buildStartedAt
+        )
       } catch (error) {
         if (signal.aborted || error instanceof VersionGoneError) throw error
         cloudFailure = shareFailure(error, state, [])
@@ -207,7 +249,7 @@ function shareTask(
         if (retried || state.destinations?.windows !== 'building') return
         try {
           const { api, pause } = connect()
-          await waitForWindows(api, buildId, releaseId, pause)
+          await waitForWindows(api, buildId, releaseId, pause, windowsProgressed, buildStartedAt)
           destination({ windows: 'ready' })
         } catch (error) {
           if (error instanceof VersionGoneError) throw error
@@ -260,6 +302,11 @@ function shareTask(
     signal.throwIfAborted()
     if (!state.destinations) throw new Error('Missing destinations.')
     const destinations = { ...state.destinations, ...change }
+    const reached = state.destinationProgress ?? { windows: 0, cloud: 0 }
+    const destinationProgress = {
+      windows: change.windows ? progressAfter(change.windows, reached.windows) : reached.windows,
+      cloud: change.cloud ? progressAfter(change.cloud, reached.cloud) : reached.cloud
+    }
     const { windows, cloud } = destinations
     const build = step('build', Number(windows === 'ready') + Number(imageReady), 2)
     if (windows === 'failed' || (cloud === 'failed' && !imageReady)) build.state = 'failed'
@@ -281,6 +328,7 @@ function shareTask(
       phase,
       failure,
       destinations,
+      destinationProgress,
       steps: [
         ...state.steps.filter((s) => s.id !== 'build' && s.id !== 'deploy'),
         build,
@@ -342,6 +390,7 @@ function shareTask(
         update({
           phase: 'failed',
           destinations: state.releaseId ? state.destinations : undefined,
+          destinationProgress: state.releaseId ? state.destinationProgress : undefined,
           missingModels: state.phase === 'after' ? state.missingModels : [],
           searchingOnline: false,
           waitingForConnection: undefined,
