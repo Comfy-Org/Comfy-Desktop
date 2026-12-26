@@ -93,7 +93,8 @@ pnpm exec vitest run packages/host-contract/src/shared/telemetryEvents.test.ts s
 Charts and tools match events by name, so they lose data without an error when a
 name changes. The [telemetry event report](../../.github/workflows/telemetry-event-report.yml)
 compares the names each pull request sends with the base branch and adds a warning
-to its checks. It never blocks merging. Run it locally with:
+to its checks. When it cannot read a table or a name, it asks you to check by hand.
+It never blocks merging. Run it locally with:
 
 ```sh
 node .github/scripts/telemetry-event-changes.mjs --base "$(git merge-base origin/main HEAD)"

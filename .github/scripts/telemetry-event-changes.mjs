@@ -4,6 +4,18 @@ import { appendFileSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
+import {
+  builtPrefix,
+  eventName,
+  prefixRewrites,
+  readHelpers,
+  readNameFlow,
+  readNameTable,
+  readRateTable,
+  strings,
+  withoutTables
+} from './telemetry-event-changes-source.mjs'
+
 const registryPath = 'packages/host-contract/src/tooling/telemetry-events.json'
 const registrySource = 'telemetryEvents.ts'
 const mirrorSource = 'datadogMirroredEvents.ts'
@@ -11,9 +23,18 @@ const volumePolicy = 'telemetryVolumePolicy.ts'
 const sender = 'src/main/lib/telemetry.ts'
 const rendererSnapshot = 'src/renderer/telemetryEvents.snapshot.json'
 const notProducers = new Set([registrySource, mirrorSource, volumePolicy])
-const eventName = /^comfy\.(?:desktop|platform|unified_platform)(?:\.[a-z0-9_]+)+$/
-const builtPrefix = /^comfy\.(?:desktop|platform|unified_platform)(?:\.[a-z0-9_]+)+\.$/
-
+const unread = {
+  registry: 'The event registry has entries this check cannot read.',
+  references: 'The code refers to events in a way this check cannot match to the registry.',
+  renderer: 'The list of renderer events has entries this check cannot read.',
+  sending: 'The code that works out the sent event name changed or cannot be read.',
+  shared: 'A helper that works out shared event names changed.',
+  sampling: 'The table of sampled events cannot be found or read.',
+  dropped: 'The table of dropped events cannot be found or read.',
+  volume: 'The code that decides which events are sampled or dropped changed.',
+  mirror: 'The list of events copied to Datadog cannot be found or read.',
+  mirrorRule: 'The code that decides which events are copied to Datadog changed.'
+}
 function git(cwd, ...args) {
   return execFileSync('git', args, {
     cwd,
@@ -51,8 +72,12 @@ export function readTree(cwd, ref) {
   return files
 }
 
+function pathOf(files, fileName) {
+  return [...files.keys()].find((path) => path.endsWith(`/${fileName}`))
+}
+
 function named(files, fileName) {
-  return [...files].find(([path]) => path.endsWith(`/${fileName}`))?.[1] ?? ''
+  return files.get(pathOf(files, fileName))
 }
 
 function withoutStorageKeys(source) {
@@ -63,15 +88,35 @@ function withoutStorageKeys(source) {
     .replace(/\.(?:startsWith|includes)\(\s*(['"`]).*?\1/g, '')
 }
 
-function strings(source) {
-  return [...source.matchAll(/(['"`])((?:(?!\1)[^\\\n])*)\1/g)].map((match) => match[2])
+function readJson(text) {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
 }
 
-function registeredNames(files) {
+function readRegistry(text) {
   const names = new Map()
-  for (const [domain, actions] of Object.entries(JSON.parse(files.get(registryPath) ?? '{}')))
-    for (const [action, name] of Object.entries(actions)) names.set(`${domain}.${action}`, name)
-  return names
+  const invalid = new Set()
+  if (text === undefined) return { names, invalid, state: 'missing' }
+  const domains = readJson(text)
+  if (!domains || typeof domains !== 'object') return { names, invalid, state: 'broken' }
+  for (const [domain, actions] of Object.entries(domains))
+    for (const [action, name] of Object.entries(actions ?? {})) {
+      const key = `${domain}.${action}`
+      if (/^[A-Z0-9_]+\.[A-Z0-9_]+$/.test(key) && eventName.test(name)) names.set(key, name)
+      else invalid.add(key)
+    }
+  return { names, invalid, state: invalid.size ? 'partial' : 'read' }
+}
+
+function readRendererNames(text) {
+  if (text === undefined) return { names: [], state: 'missing' }
+  const entries = readJson(text)
+  if (!Array.isArray(entries)) return { names: [], state: 'broken' }
+  const names = entries.filter((name) => typeof name === 'string' && eventName.test(name))
+  return { names, state: names.length === entries.length ? 'read' : 'partial' }
 }
 
 function resolveNames(source, registry) {
@@ -81,22 +126,10 @@ function resolveNames(source, registry) {
   return names
 }
 
-export function prefixRewrites(source = '') {
-  const rules = []
-  for (const [, from, to] of source.matchAll(
-    /\.replace\(\s*(?:\/\^comfy\\\.(\w+)\\\.\/|['"`]comfy\.\w+\.['"`])\s*,\s*['"`](comfy\.\w+\.)['"`]\s*\)/g
-  ))
-    if (from) rules.push([`comfy.${from}.`, to])
-  for (const [, from, to] of source.matchAll(
-    /\.replace\(\s*['"`](comfy\.\w+\.)['"`]\s*,\s*['"`](comfy\.\w+\.)['"`]\s*\)/g
-  ))
-    rules.push([from, to])
-  const sliced = /`(comfy\.\w+\.)\$\{\s*\w+\.slice\(/.exec(source)?.[1]
-  const legacy =
-    /\bconst\s+\w*PREFIX\w*\s*=\s*['"`](comfy\.\w+\.)['"`]/.exec(source)?.[1] ??
-    /\.startsWith\(\s*['"`](comfy\.\w+\.)['"`]\s*\)/.exec(source)?.[1]
-  if (sliced && legacy && sliced !== legacy) rules.push([legacy, sliced])
-  return rules
+function unresolvedReferences(source, registry) {
+  const keys = [...source.matchAll(/\bEVENTS\.([A-Z0-9_]+\.[A-Z0-9_]+)\b/g)].map(([, key]) => key)
+  const dynamic = source.match(/\bEVENTS(?:\.\w+)?\[[^\]\n]*\]/g) ?? []
+  return [...keys.filter((key) => !registry.has(key)), ...dynamic]
 }
 
 function applyRewrites(name, rules) {
@@ -104,32 +137,6 @@ function applyRewrites(name, rules) {
     (current, [from, to]) => (current.startsWith(from) ? to + current.slice(from.length) : current),
     name
   )
-}
-
-function sendExpressions(source = '') {
-  return [
-    ...source.matchAll(/\bclient!?\.capture\(\{[\s\S]{0,200}?\bevent\s*(?::\s*([^\n]+?))?,\n/g)
-  ]
-    .map((match) => match[1] ?? 'event')
-    .sort()
-    .join('\n')
-}
-
-function volumeRules(source = '', registry) {
-  const constants = new Map(
-    [...source.matchAll(/\bconst\s+(\w+)\s*=\s*([\d.]+)\s*$/gm)].map(([, name, value]) => [
-      name,
-      Number(value)
-    ])
-  )
-  const resolve = (token) => registry.get(token.replace(/^EVENTS\./, '')) ?? token
-  const dropped = /DROPPED_EVENTS[^=]*=\s*new Set\(\[([\s\S]*?)\]\)/.exec(source)?.[1] ?? ''
-  const sampled = /SAMPLED_EVENT_RATES[^=]*=\s*new Map\(\[([\s\S]*?)\n\]\)/.exec(source)?.[1] ?? ''
-  const rates = new Map()
-  for (const [, name, rate] of sampled.matchAll(/\[\s*([^,\]]+?)\s*,\s*([\w.]+)\s*\]/g))
-    rates.set(resolve(name.replace(/^'|'$/g, '')), constants.get(rate) ?? Number(rate))
-  const registered = dropped.match(/EVENTS\.[A-Z0-9_]+\.[A-Z0-9_]+/g) ?? []
-  return { dropped: new Set([...strings(dropped), ...registered].map(resolve)), rates }
 }
 
 function snakeCaseKeys(files) {
@@ -151,11 +158,13 @@ function wordsIn(files) {
 }
 
 export function telemetryAt(files) {
-  const registry = registeredNames(files)
+  const registry = readRegistry(files.get(registryPath))
+  const renderer = readRendererNames(files.get(rendererSnapshot))
   const sendRules = prefixRewrites(files.get(sender))
   const rendererRules = prefixRewrites(named(files, registrySource))
   const names = new Set()
   const built = new Set()
+  const references = new Set()
   for (const [path, raw] of files) {
     if (!isProductSource(path)) continue
     const source = withoutStorageKeys(raw)
@@ -163,22 +172,37 @@ export function telemetryAt(files) {
     for (const value of strings(source))
       if (builtPrefix.test(value)) built.add(`${applyRewrites(value, rules)}*`)
     if (notProducers.has(path.split('/').at(-1))) continue
-    for (const name of resolveNames(source, registry)) names.add(applyRewrites(name, rules))
+    for (const name of resolveNames(source, registry.names)) names.add(applyRewrites(name, rules))
+    for (const key of unresolvedReferences(source, registry.names)) references.add(key)
   }
-  for (const name of JSON.parse(files.get(rendererSnapshot) ?? '[]'))
-    names.add(applyRewrites(name, [...rendererRules, ...sendRules]))
-  const { dropped, rates } = volumeRules(named(files, volumePolicy), registry)
+  const rendererNames = renderer.names.map((name) =>
+    applyRewrites(name, [...rendererRules, ...sendRules])
+  )
+  for (const name of rendererNames) names.add(name)
+  const policy = named(files, volumePolicy)
   const mirror = named(files, mirrorSource)
-  const sentName = (name) => applyRewrites(name, sendRules)
   return {
     names,
     built,
-    dropped: new Set([...dropped].map(sentName)),
-    rates: new Map([...rates].map(([name, rate]) => [sentName(name), rate])),
-    mirrored: /\bEVENTS\./.test(mirror) ? new Set(resolveNames(mirror, registry)) : null,
-    registry: new Map([...registry].map(([key, name]) => [key, sentName(name)])),
+    references: [...references].sort().join('\n'),
+    registry,
+    registryText: files.get(registryPath),
+    renderer: { ...renderer, names: new Set(rendererNames), text: files.get(rendererSnapshot) },
+    dropped: readNameTable(policy, 'DROPPED_EVENTS', registry.names),
+    sampled: readRateTable(policy, 'SAMPLED_EVENT_RATES', registry.names),
+    volumeRest: withoutTables(policy, ['DROPPED_EVENTS', 'SAMPLED_EVENT_RATES']),
+    mirrored: readNameTable(mirror, 'DATADOG_MIRRORED_EVENT_NAMES', registry.names),
+    mirrorRule: readHelpers(files, pathOf(files, mirrorSource), ['isDatadogMirroredEvent'])
+      .get('isDatadogMirroredEvent')
+      ?.split('\n')[0],
+    sentName: (name) => applyRewrites(name, sendRules),
     sendRules,
-    sendExpression: sendExpressions(files.get(sender)),
+    flow: readNameFlow(files, sender, sendRules),
+    helpers: readHelpers(files, pathOf(files, registrySource), [
+      'shellUiEventName',
+      'appPageEventName'
+    ]),
+    rendererRules,
     keys: snakeCaseKeys(files),
     words: wordsIn(files)
   }
@@ -192,40 +216,166 @@ function covers(pattern, name) {
   return pattern.endsWith('*') && name.startsWith(pattern.slice(0, -1))
 }
 
-export function compareTelemetry(base, head) {
-  const headBySuffix = new Map([...head.names, ...head.built].map((name) => [suffix(name), name]))
-  const headKeys = new Map([...base.registry].map(([key, name]) => [name, head.registry.get(key)]))
+function createFindings() {
+  const changed = new Set()
+  const unchanged = new Set()
+  return {
+    changed,
+    unchanged,
+    add(message, sameOnBothSides) {
+      if (sameOnBothSides) unchanged.add(message)
+      else changed.add(message)
+    }
+  }
+}
+
+function readablePair(base, head, message, findings) {
+  if (base.state === 'unreadable' || head.state === 'unreadable') {
+    findings.add(message, base.state === head.state && base.text === head.text)
+    return undefined
+  }
+  if (base.state === 'read' && head.state === 'missing') {
+    findings.add(message, false)
+    return undefined
+  }
+  return [base.entries ?? [], head.entries ?? []]
+}
+
+function checkSending(base, head, findings) {
+  if (!base.flow && !head.flow) return
+  const sameRules = JSON.stringify(base.sendRules) === JSON.stringify(head.sendRules)
+  if (
+    !base.flow ||
+    !head.flow ||
+    head.flow.unknownRewrite ||
+    base.flow.computed !== head.flow.computed ||
+    (sameRules && base.flow.rewrites !== head.flow.rewrites)
+  )
+    findings.add(unread.sending, false)
+  else if (head.flow.unknownCall) findings.add(unread.sending, true)
+}
+
+function checkHelpers(base, head, findings) {
+  const readable = ({ helpers, rendererRules }) => {
+    const text = helpers.get('shellUiEventName')
+    return !text || (/\{ return \w+<rewrite> \}/.test(text) && rendererRules.length > 0)
+  }
+  const shellChanged = base.helpers.get('shellUiEventName') !== head.helpers.get('shellUiEventName')
+  const pageName = base.helpers.get('appPageEventName')
+  if (
+    (shellChanged && !(readable(base) && readable(head))) ||
+    (pageName && pageName !== head.helpers.get('appPageEventName'))
+  )
+    findings.add(unread.shared, false)
+}
+
+function checkInputs(base, head, findings) {
+  if ([base, head].some(({ registry }) => ['broken', 'partial'].includes(registry.state)))
+    findings.add(unread.registry, base.registryText === head.registryText)
+  if (base.registry.state !== 'missing' && head.registry.state === 'missing')
+    findings.add(unread.registry, false)
+  if ([base, head].some(({ renderer }) => ['broken', 'partial'].includes(renderer.state)))
+    findings.add(unread.renderer, base.renderer.text === head.renderer.text)
+  if (head.references) findings.add(unread.references, base.references === head.references)
+  if (base.volumeRest !== undefined && head.volumeRest !== undefined)
+    if (base.volumeRest !== head.volumeRest) findings.add(unread.volume, false)
+  if (base.mirrorRule && base.mirrorRule !== head.mirrorRule) findings.add(unread.mirrorRule, false)
+}
+
+function compareNames(base, head) {
   const renamed = []
   const removed = []
+  const states = [base.registry.state, head.registry.state]
+  if (states.includes('broken') || (states[0] !== 'missing' && states[1] === 'missing'))
+    return { renamed, removed }
+  const keys = new Map([...base.registry.names].map(([key, name]) => [base.sentName(name), key]))
+  const headBySuffix = new Map([...head.names, ...head.built].map((name) => [suffix(name), name]))
+  const headNameFor = (name) => {
+    const registered = head.registry.names.get(keys.get(name))
+    return registered && head.sentName(registered)
+  }
   for (const name of [...base.names, ...base.built].sort()) {
     if (head.names.has(name) || head.built.has(name)) continue
     if ([...head.names].some((other) => covers(name, other))) continue
-    if ([...head.built].some((pattern) => covers(pattern, name)) && !base.registry.size) continue
-    const next = headBySuffix.get(suffix(name)) ?? headKeys.get(name)
+    if ([...head.built].some((pattern) => covers(pattern, name)) && !base.registry.names.size)
+      continue
+    if (head.registry.invalid.has(keys.get(name))) continue
+    if (['broken', 'partial'].includes(head.renderer.state) && base.renderer.names.has(name))
+      continue
+    const next = headBySuffix.get(suffix(name)) ?? headNameFor(name)
     if (next && next !== name) renamed.push({ from: name, to: next })
     else removed.push(name)
   }
-  const dropped = [...head.dropped].filter((name) => !base.dropped.has(name)).sort()
-  const baseRates = new Map([...base.rates].map(([name, rate]) => [suffix(name), rate]))
-  const headRates = new Set([...head.rates.keys()].map(suffix))
-  const sampled = [...head.rates]
-    .map(([name, rate]) => ({ name, from: baseRates.get(suffix(name)) ?? 1, to: rate }))
-    .filter(({ from, to }) => from !== to)
-  for (const [name, from] of base.rates)
-    if (!headRates.has(suffix(name)) && head.names.has(name)) sampled.push({ name, from, to: 1 })
-  const stillMirrored = new Set([...(head.mirrored ?? [])].map(suffix))
-  const unmirrored = [...((head.mirrored && base.mirrored) || [])]
-    .filter((name) => !stillMirrored.has(suffix(name)) && !removed.includes(name))
-    .sort()
-  const properties = [...base.keys].filter((key) => !head.words.has(key)).sort()
-  const sendingUnclear =
-    base.sendExpression !== head.sendExpression &&
-    JSON.stringify(base.sendRules) === JSON.stringify(head.sendRules)
-  return { renamed, removed, dropped, sampled, unmirrored, properties, sendingUnclear }
+  return { renamed, removed }
 }
 
-export function hasChanges(changes) {
-  return Object.values(changes).some((value) => (Array.isArray(value) ? value.length : value))
+function createSuccessor(base, head, renamed) {
+  const successors = new Map(renamed.map(({ from, to }) => [from, to]))
+  for (const [key, name] of base.registry.names) {
+    const next = head.registry.names.get(key)
+    if (next) successors.set(base.sentName(name), head.sentName(next))
+  }
+  return (name) => suffix(successors.get(base.sentName(name)) ?? base.sentName(name))
+}
+
+export function compareTelemetry(base, head) {
+  const findings = createFindings()
+  checkInputs(base, head, findings)
+  checkSending(base, head, findings)
+  checkHelpers(base, head, findings)
+  const { renamed, removed } = compareNames(base, head)
+  const successor = createSuccessor(base, head, renamed)
+  const [baseDropped, headDropped] =
+    readablePair(base.dropped, head.dropped, unread.dropped, findings) ?? []
+  const alreadyDropped = new Set((baseDropped ?? []).map(successor))
+  const dropped = (headDropped ?? [])
+    .map(head.sentName)
+    .filter((name) => !alreadyDropped.has(suffix(name)))
+    .sort()
+  const [baseSampled, headSampled] =
+    readablePair(base.sampled, head.sampled, unread.sampling, findings) ?? []
+  const baseRates = new Map((baseSampled ?? []).map(([name, rate]) => [successor(name), rate]))
+  const headRates = new Set((headSampled ?? []).map(([name]) => suffix(head.sentName(name))))
+  const sampled = (headSampled ?? [])
+    .map(([name, to]) => ({
+      name: head.sentName(name),
+      from: baseRates.get(suffix(head.sentName(name))) ?? 1,
+      to
+    }))
+    .filter(({ from, to }) => from !== to)
+  for (const [ending, from] of baseRates) {
+    const name = [...head.names].find((candidate) => suffix(candidate) === ending)
+    if (headSampled && !headRates.has(ending) && name) sampled.push({ name, from, to: 1 })
+  }
+  const [baseMirrored, headMirrored] =
+    readablePair(base.mirrored, head.mirrored, unread.mirror, findings) ?? []
+  const stillMirrored = new Set((headMirrored ?? []).map((name) => suffix(head.sentName(name))))
+  const unmirrored = (baseMirrored ?? [])
+    .filter((name) => !stillMirrored.has(successor(name)))
+    .map(base.sentName)
+    .filter((name) => !removed.includes(name))
+    .sort()
+  const properties = [...base.keys].filter((key) => !head.words.has(key)).sort()
+  return {
+    renamed,
+    removed,
+    dropped,
+    sampled,
+    unmirrored,
+    properties,
+    unreadable: [...findings.changed],
+    unchecked: [...findings.unchanged]
+  }
+}
+
+export function hasChanges({ unchecked: _unchecked, ...changes }) {
+  return Object.values(changes).some((found) => found.length > 0)
+}
+
+export function noChanges({ unchecked }) {
+  return unchecked.length
+    ? `No telemetry event changes found, but this check cannot read everything. ${unchecked.join(' ')}`
+    : 'No telemetry event changes found.'
 }
 
 function groupRenames(renamed) {
@@ -255,12 +405,7 @@ export function describeChanges(changes) {
     ],
     ['No longer copied to Datadog', changes.unmirrored],
     ['Properties the code no longer sets, which events may have carried', changes.properties],
-    [
-      'Check by hand',
-      changes.sendingUnclear
-        ? ['The code that sends events changed in a way this check cannot read.']
-        : []
-    ]
+    ['Check by hand', [...changes.unreadable, ...changes.unchecked]]
   ]
   return sections.filter(([, lines]) => lines.length)
 }
@@ -268,11 +413,27 @@ export function describeChanges(changes) {
 const pointer =
   'Charts and tools match events by name. Before this ships, ask a Comfy maintainer to run the internal event usage lookup and tell the owners it lists.'
 
+function literal(text) {
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()
+}
+
+function code(text) {
+  const safe = literal(text)
+  const longest = Math.max(0, ...(safe.match(/`+/g) ?? []).map((run) => run.length))
+  const fence = '`'.repeat(longest + 1)
+  return longest ? `${fence} ${safe} ${fence}` : `${fence}${safe}${fence}`
+}
+
+function escapeCommand(text) {
+  return text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')
+}
+
 export function markdown(changes) {
-  const sections = describeChanges(changes).map(
-    ([title, lines]) => `**${title}**\n\n${lines.map((line) => `- \`${line}\``).join('\n')}`
-  )
-  const names = changes.renamed.map(({ from, to }) => `- \`${from}\` to \`${to}\``).join('\n')
+  const sections = describeChanges(changes).map(([title, lines]) => {
+    const show = title === 'Check by hand' ? literal : code
+    return `**${title}**\n\n${lines.map((line) => `- ${show(line)}`).join('\n')}`
+  })
+  const names = changes.renamed.map(({ from, to }) => `- ${code(from)} to ${code(to)}`).join('\n')
   if (names)
     sections.push(`<details><summary>Every renamed event</summary>\n\n${names}\n\n</details>`)
   return `### Telemetry events changed\n\nThis is a report. It does not block merging.\n\n${sections.join('\n\n')}\n\n${pointer}\n`
@@ -281,10 +442,9 @@ export function markdown(changes) {
 export function annotation(changes) {
   const lines = describeChanges(changes).map(([title, items]) => {
     const more = items.length > 5 ? '; more in the job summary' : ''
-    return `${title}: ${items.slice(0, 5).join('; ')}${more}`
+    return `${title}: ${items.slice(0, 5).map(literal).join('; ')}${more}`
   })
-  const message = [...lines, pointer].join('\n').replaceAll('%', '%25').replaceAll('\n', '%0A')
-  return `::warning title=Telemetry events changed::${message}`
+  return `::warning title=Telemetry events changed::${escapeCommand([...lines, pointer].join('\n'))}`
 }
 
 export function run(cwd, argv, env = process.env) {
@@ -296,7 +456,11 @@ export function run(cwd, argv, env = process.env) {
     telemetryAt(readTree(cwd, head))
   )
   if (argv.includes('--json')) return JSON.stringify(changes, null, 2)
-  if (!hasChanges(changes)) return 'No telemetry event changes found.'
+  if (!hasChanges(changes)) {
+    const partial = env.GITHUB_ACTIONS && changes.unchecked.length
+    const title = '::warning title=Telemetry event report is incomplete::'
+    return `${partial ? title : ''}${noChanges(changes)}`
+  }
   const report = markdown(changes)
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, report)
   return env.GITHUB_ACTIONS ? annotation(changes) : report
@@ -307,6 +471,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     log(run(process.cwd(), process.argv.slice(2)))
   } catch (error) {
     if (!process.env.GITHUB_ACTIONS) throw error
-    log(`::warning title=Telemetry event report did not run::${error.message.split('\n')[0]}`)
+    const reason = escapeCommand(literal(error.message))
+    log(`::warning title=Telemetry event report did not run::Check the events by hand. ${reason}`)
   }
 }

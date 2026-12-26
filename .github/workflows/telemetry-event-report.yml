@@ -35,4 +35,5 @@ jobs:
         run: node --test .github/scripts/telemetry-event-changes.spec.mjs
 
       - name: Compare sent events with the base branch
+        if: ${{ !cancelled() }}
         run: node .github/scripts/telemetry-event-changes.mjs --base HEAD^1
