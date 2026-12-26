@@ -36,6 +36,7 @@ from comfy_template_search.hardware import (
     parse_backends,
     parse_editorial_boost,
 )
+from comfy_template_search import surfaces as catalog_surfaces
 from comfy_template_search.lexical import (
     BARE_LOOKUP_STOP,
     GENERIC_ALIAS_WORDS,
@@ -277,7 +278,7 @@ class SearchRequest:
 
     query: str
     top_k: int = 12
-    surface: str = "local_templates"
+    surface: str = catalog_surfaces.LOCAL
     filter_mode: FilterMode = "all"
     hf_authenticated: bool | None = None
     cloud_signed_in: bool | None = None

@@ -94,7 +94,7 @@ beforeAll(async () => {
     const parsed = new URL(req.url ?? '/', 'http://127.0.0.1')
     if (
       parsed.pathname === '/api/v1/catalog/templates' &&
-      parsed.searchParams.get('surface') === 'local_templates' &&
+      parsed.searchParams.get('surface') === 'local' &&
       parsed.searchParams.get('view') === 'full'
     ) {
       res.writeHead(200, {
@@ -141,7 +141,7 @@ beforeAll(async () => {
     }
     if (
       parsed.pathname === '/api/v1/catalog/templates' &&
-      parsed.searchParams.get('surface') === 'cloud_templates'
+      parsed.searchParams.get('surface') === 'cloud'
     ) {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ categories: [] }))

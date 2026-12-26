@@ -366,7 +366,7 @@ def _sample_catalog_payloads() -> dict[str, object]:
             "token": "deadbeefcafe1234" + ("00" * 24),
         },
         "templates": {
-            "local_templates": {
+            "local": {
                 "snapshot_id": "deadbeefcafe1234",
                 "categories": [
                     {
@@ -444,7 +444,7 @@ def _sample_catalog_payloads() -> dict[str, object]:
                     }
                 ],
             },
-            "cloud_templates": {
+            "cloud": {
                 "snapshot_id": "deadbeefcafe1234",
                 "categories": [
                     {
@@ -472,7 +472,7 @@ def _sample_catalog_payloads() -> dict[str, object]:
             },
         },
         "templates_zh": {
-            "local_templates": {
+            "local": {
                 "snapshot_id": "deadbeefcafe1234",
                 "categories": [
                     {
@@ -496,7 +496,7 @@ def _sample_catalog_payloads() -> dict[str, object]:
                 "deleted": False,
                 "data": {
                     "template_name": "utility_birefnet_remove_background",
-                    "available_surfaces": ["local_templates", "cloud_templates", "hub"],
+                    "available_surfaces": ["local", "cloud", "hub"],
                     "sample_searches": ["抠图", "remove background"],
                     "aliases": ["birefnet cutout"],
                     "hardware": {"resident_gb": 8, "vram_bound": False, "provenance": "measured"},
@@ -511,7 +511,7 @@ def _sample_catalog_payloads() -> dict[str, object]:
                 "data": {
                     "template_name": "secret_internal_hidden_wf",
                     "title": "CCC Hidden Workflow",
-                    "available_surfaces": ["local_templates", "hub"],
+                    "available_surfaces": ["local", "hub"],
                     "search_visibility": "hidden",
                 },
             },
@@ -532,7 +532,7 @@ def _sample_catalog_payloads() -> dict[str, object]:
                 "deleted": True,
                 "data": {
                     "template_name": "deleted_legacy_wf",
-                    "available_surfaces": ["local_templates"],
+                    "available_surfaces": ["local"],
                 },
             },
         ],
@@ -546,7 +546,7 @@ def _sample_catalog_payloads() -> dict[str, object]:
                     "title": "Remove Background App",
                     "description": "One-click transparent background removal Desktop Starter App.",
                     "template_kind": "app",
-                    "available_surfaces": ["desktop_starters"],
+                    "available_surfaces": ["desktop"],
                     "open_source": True,
                     "requires_hf_auth": False,
                     "output_type": "image",
@@ -597,7 +597,7 @@ def _route_mock_ccc_get(
     if path == "/api/v1/catalog/public-authority":
         return 200, fixture_doc["authority"], None
     if path == "/api/v1/catalog/templates":
-        surf = qs.get("surface", ["local_templates"])[0]
+        surf = qs.get("surface", ["local"])[0]
         loc = qs.get("locale", ["en"])[0]
         src = tmpls_zh if (loc == "zh" and surf in tmpls_zh) else tmpls_en
         body = src.get(surf, {"snapshot_id": "deadbeefcafe1234", "categories": []})
@@ -1265,7 +1265,7 @@ def test_dsa11_content_hash_tracks_card_and_workflow_sha256_mutations(tmp_path: 
     doc_wf_changed = copy.deepcopy(base_doc)
     local_cat = cast(
         list[dict[str, object]],
-        cast(dict[str, object], cast(dict[str, object], doc_wf_changed["templates"])["local_templates"])["categories"],
+        cast(dict[str, object], cast(dict[str, object], doc_wf_changed["templates"])["local"])["categories"],
     )
     first_tmpl = cast(list[dict[str, object]], local_cat[0]["templates"])[0]
     first_tmpl["workflowSha256"] = "aa" * 32
@@ -1412,7 +1412,7 @@ def test_estimated_vram_backfill_legacy_vram_model_size_measured_preservation_an
         json.dumps({
             "snapshot_id": "abcd1234abcd1234",
             "templates": {
-                "local_templates": {
+                "local": {
                     "snapshot_id": "abcd1234abcd1234",
                     "categories": [
                         {
@@ -1495,7 +1495,7 @@ def test_task_text_scrubs_model_brands_while_keeping_subject_loras_and_explicit_
         json.dumps({
             "snapshot_id": "1234567890abcdef",
             "templates": {
-                "local_templates": {
+                "local": {
                     "snapshot_id": "1234567890abcdef",
                     "categories": [
                         {
@@ -1803,7 +1803,7 @@ def test_a9_embed_fingerprint_independent_of_upstream_content_hash_and_checked_b
     tax_path = _write_sample_taxonomy(tmp_path / "taxonomy.toml")
     doc = _sample_catalog_payloads()
     t_root = cast(dict[str, object], doc["templates"])
-    local_doc = cast(dict[str, object], t_root["local_templates"])
+    local_doc = cast(dict[str, object], t_root["local"])
     cats = cast(list[dict[str, object]], local_doc["categories"])
     tmpls = cast(list[dict[str, object]], cats[0]["templates"])
     t0_meta = tmpls[0]
@@ -1813,7 +1813,7 @@ def test_a9_embed_fingerprint_independent_of_upstream_content_hash_and_checked_b
 
     doc_b = copy.deepcopy(doc)
     t_root_b = cast(dict[str, object], doc_b["templates"])
-    local_b = cast(dict[str, object], t_root_b["local_templates"])
+    local_b = cast(dict[str, object], t_root_b["local"])
     cats_b = cast(list[dict[str, object]], local_b["categories"])
     tmpls_b = cast(list[dict[str, object]], cats_b[0]["templates"])
     tmpls_b[0]["description"] = "Completely updated studio portrait lighting workflow description"
@@ -1929,7 +1929,7 @@ def test_wave_a_min_comfyui_version_and_prompt_targets_roundtrip(tmp_path: Path)
     tax_path = _write_sample_taxonomy(tmp_path / "taxonomy.toml")
     doc = _sample_catalog_payloads()
     t_root = cast(dict[str, object], doc["templates"])
-    local_doc = cast(dict[str, object], t_root["local_templates"])
+    local_doc = cast(dict[str, object], t_root["local"])
     cats = cast(list[dict[str, object]], local_doc["categories"])
     tmpls = cast(list[dict[str, object]], cats[0]["templates"])
     tmpls[0]["comfyuiVersion"] = "0.44.0"
@@ -2448,7 +2448,7 @@ def test_s2_subject_swap_and_anti_self_conflict_and_region_hull_bundle(tmp_path:
                         "title": "MiniMax H3 Dancing Video",
                         "description": "dancing to music audiovisual video clip",
                         "output_type": "video",
-                        "available_surfaces": ["local_templates"],
+                        "available_surfaces": ["local"],
                         "search_visibility": "generic",
                     },
                 },
@@ -2459,7 +2459,7 @@ def test_s2_subject_swap_and_anti_self_conflict_and_region_hull_bundle(tmp_path:
                         "title": "ACE Music Generator",
                         "description": "generate a music track audio only",
                         "output_type": "audio",
-                        "available_surfaces": ["local_templates"],
+                        "available_surfaces": ["local"],
                         "search_visibility": "generic",
                     },
                 },
@@ -2633,7 +2633,7 @@ anti = []
                         "output_type": "video",
                         "open_source": True,
                         "size": 30 * (1024**3),
-                        "available_surfaces": ["local_templates"],
+                        "available_surfaces": ["local"],
                         "search_visibility": "generic",
                         "workflow": {"nodes": [{"type": "LoadImage", "mode": 0}]},
                     },
@@ -2645,7 +2645,7 @@ anti = []
                         "title": "Runway Reference to Image",
                         "output_type": "video",
                         "open_source": False,
-                        "available_surfaces": ["cloud_templates"],
+                        "available_surfaces": ["cloud"],
                         "search_visibility": "generic",
                     },
                 },
@@ -2812,7 +2812,7 @@ anti = []
                         "open_source": True,
                         "size": 35 * (1024**3),
                         "hardware": {"resident_gb": 20.0, "vram_bound": True, "provenance": "measured"},
-                        "available_surfaces": ["local_templates"],
+                        "available_surfaces": ["local"],
                         "search_visibility": "generic",
                     },
                 },
@@ -2824,7 +2824,7 @@ anti = []
                         "output_type": "video",
                         "open_source": True,
                         "hardware": {"resident_gb": 28.0, "vram_bound": True, "provenance": "measured"},
-                        "available_surfaces": ["local_templates"],
+                        "available_surfaces": ["local"],
                         "search_visibility": "generic",
                     },
                 },
@@ -3164,7 +3164,7 @@ def test_i1_legacy_hardware_aliases_ignored_and_c1_mixed_output_type_preserved(t
     taxonomy = load_taxonomy_config(tax_path)
     doc = _sample_catalog_payloads()
     t_root = cast(dict[str, object], doc["templates"])
-    local_doc = cast(dict[str, object], t_root["local_templates"])
+    local_doc = cast(dict[str, object], t_root["local"])
     cats = cast(list[dict[str, object]], local_doc["categories"])
     tmpls = cast(list[dict[str, object]], cats[0]["templates"])
     tmpls[2]["outputType"] = "mixed"

@@ -600,7 +600,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     }) as Record<string, unknown>
 
     expect(req.ready_ids).toEqual(['image_flux2_fp8'])
-    expect(req.surface).toBe('local_templates')
+    expect(req.surface).toBe('local')
     expect(req).not.toHaveProperty('partner_enabled')
     expect(req).not.toHaveProperty('templates')
     expect(req).not.toHaveProperty('models')
@@ -1240,7 +1240,7 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     expect(capturedWire).toMatchObject({
       query: '',
       browse_default: true,
-      surface: 'local_templates',
+      surface: 'local',
       filter_mode: 'all'
     })
     expect(capturedWire).not.toHaveProperty('partner_enabled')

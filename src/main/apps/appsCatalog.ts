@@ -1,6 +1,7 @@
 import { app as electronApp, net, session } from 'electron'
 import path from 'path'
 
+import { CATALOG_SURFACES } from '@comfyorg/desktop-host-contract/src/shared/catalogCloud'
 import { stillsOf } from '@comfyorg/desktop-host-contract/src/shared/appStills'
 import {
   appCardEntry,
@@ -254,7 +255,7 @@ export async function listApps(): Promise<AppCard[]> {
   return (await loadApps()).map((app) => app.card)
 }
 
-const CATALOG_APPS_PATH = '/api/v1/catalog/items?type=app&surface=desktop_starters&limit=100'
+const CATALOG_APPS_PATH = `/api/v1/catalog/items?type=app&surface=${CATALOG_SURFACES.desktop}&limit=100`
 const MAX_APP_METADATA_PAGES = 20
 const SAVED_APP_EXCLUSIONS_FILE = 'apps-catalog-exclusions.json'
 const SAVED_APP_EXCLUSIONS_VERSION = 1
