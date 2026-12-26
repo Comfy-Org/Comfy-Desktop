@@ -3239,6 +3239,7 @@ def test_release_workflow_inline_python_snippets_parse_cleanly(tmp_path: Path) -
     assert 'if [[ "${#BUNDLE_REL_KEYS[@]}" -eq 0 ]]; then' in wf_text
     assert "G1 freshness guard failed closed" in wf_text
     assert "Custom ccc_url override is not allowed when publishing to prod" in wf_text
+    assert "needs.build-and-gate.outputs.should_publish == 'true' && github.ref == 'refs/heads/main'" in wf_text
 
     snippets: list[str] = []
     for raw_line in wf_text.splitlines():
@@ -3258,6 +3259,7 @@ def test_release_workflow_inline_python_snippets_parse_cleanly(tmp_path: Path) -
             .replace("${CUR_PROV_FILE}", "/tmp/cur.json")
             .replace("${NEW_LIVE_REV}", "2")
             .replace("${MIRROR_ENABLED}", "false")
+            .replace("${PUBLIC_CDN_ORIGIN}", "https://desktop-assets.comfy.org")
             .replace("${SMOKE_FILE}", "/tmp/smoke.json")
             .replace("${SNAPSHOT_ID}", "deadbeef12345678")
         )
@@ -3272,18 +3274,20 @@ def test_release_workflow_inline_python_snippets_parse_cleanly(tmp_path: Path) -
 
     receipt_path = tmp_path / "ci_gate_receipt.json"
     receipt_path.write_text(json.dumps({"has_region_hull": True}), encoding="utf-8")
+    origin = "https://desktop-assets.comfy.org"
+    bundle_files = [
+        {"sha256": "aa" * 32, "path": "weights.bin", "url": f"{origin}/search/{'aa' * 32}/weights.bin"},
+        {"sha256": "bb" * 32, "path": "tokenizer.model", "url": f"{origin}/search/{'bb' * 32}/tokenizer.model"},
+        {"sha256": "cc" * 32, "path": "catalog.json", "url": f"{origin}/search/{'cc' * 32}/catalog.json"},
+        {"sha256": "dd" * 32, "path": "vecs.npz", "url": f"{origin}/search/{'dd' * 32}/vecs.npz"},
+        {"sha256": "ee" * 32, "path": "taxonomy.toml", "url": f"{origin}/search/{'ee' * 32}/taxonomy.toml"},
+    ]
     bundle_path = tmp_path / "search-bundle.json"
     bundle_path.write_text(
         json.dumps({
             "snapshot_id": "deadbeef12345678",
             "model_version": "granite-r2-w3-lm2-v1",
-            "files": [
-                {"sha256": "aa" * 32, "path": "weights.bin"},
-                {"sha256": "bb" * 32, "path": "tokenizer.model"},
-                {"sha256": "cc" * 32, "path": "catalog.json"},
-                {"sha256": "dd" * 32, "path": "vecs.npz"},
-                {"sha256": "ee" * 32, "path": "taxonomy.toml"},
-            ],
+            "files": bundle_files,
         }),
         encoding="utf-8",
     )
@@ -3303,10 +3307,33 @@ def test_release_workflow_inline_python_snippets_parse_cleanly(tmp_path: Path) -
     assert "F02 guard failed" in hull_fail.stderr
 
     bundle_ok = subprocess.run(
-        [sys.executable, "-c", bundle_snippet, str(bundle_path), "false"], capture_output=True, text=True
+        [sys.executable, "-c", bundle_snippet, str(bundle_path), "false", origin], capture_output=True, text=True
     )
     assert bundle_ok.returncode == 0, bundle_ok.stderr
     assert bundle_ok.stdout.strip().splitlines()[:2] == [f"{'aa' * 32}/weights.bin", f"{'bb' * 32}/tokenizer.model"]
+
+    bad_bundle_path = tmp_path / "bad-search-bundle.json"
+    bad_bundle_path.write_text(
+        json.dumps({
+            "snapshot_id": "deadbeef12345678",
+            "model_version": "granite-r2-w3-lm2-v1",
+            "files": [
+                {
+                    "sha256": "aa" * 32,
+                    "path": "weights.bin",
+                    "url": f"https://catalog-assets.comfy.org/search/{'aa' * 32}/weights.bin",
+                }
+            ],
+        }),
+        encoding="utf-8",
+    )
+    bundle_bad_origin = subprocess.run(
+        [sys.executable, "-c", bundle_snippet, str(bad_bundle_path), "false", origin],
+        capture_output=True,
+        text=True,
+    )
+    assert bundle_bad_origin.returncode != 0
+    assert "CDN origin guard failed" in bundle_bad_origin.stderr
 
     smoke_ok = subprocess.run(
         [sys.executable, "-c", smoke_snippet, str(bundle_path), "deadbeef12345678", "granite-r2-w3-lm2-v1"],

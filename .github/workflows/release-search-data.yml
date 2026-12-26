@@ -475,7 +475,7 @@ jobs:
   publish:
     name: Publish Search Bundle
     needs: build-and-gate
-    if: needs.build-and-gate.outputs.should_publish == 'true'
+    if: needs.build-and-gate.outputs.should_publish == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: starter-templates
@@ -594,10 +594,10 @@ jobs:
             exit 1
           fi
 
-          # 2. Extract digest keys and validate mirror parity.
+          # 2. Extract digest keys, verify CDN origin parity, and validate mirror parity.
           BUNDLE_KEYS_FILE="${RUNNER_TEMP}/bundle_keys.txt"
-          python -c 'import json, sys; b = json.load(open(sys.argv[1])); has_m = any("mirror_url" in f for f in b["files"]); assert not (has_m and sys.argv[2] != "true"), "Mirror guard failed: search-bundle.json advertises mirror_url while MIRROR_ENABLED != true"; print("\n".join(f["sha256"] + "/" + f["path"] for f in b["files"]))' \
-            "${BUILD_DIR}/search-bundle.json" "${MIRROR_ENABLED}" > "${BUNDLE_KEYS_FILE}"
+          python -c 'import json, sys; b = json.load(open(sys.argv[1])); has_m = any("mirror_url" in f for f in b["files"]); assert not (has_m and sys.argv[2] != "true"), "Mirror guard failed: search-bundle.json advertises mirror_url while MIRROR_ENABLED != true"; expected_prefix = sys.argv[3].rstrip("/") + "/search/"; bad_urls = [f.get("url") for f in b["files"] if f.get("url") != expected_prefix + f["sha256"] + "/" + f["path"]]; assert not bad_urls, f"CDN origin guard failed: unexpected file urls {bad_urls}"; print("\n".join(f["sha256"] + "/" + f["path"] for f in b["files"]))' \
+            "${BUILD_DIR}/search-bundle.json" "${MIRROR_ENABLED}" "${PUBLIC_CDN_ORIGIN}" > "${BUNDLE_KEYS_FILE}"
           mapfile -t BUNDLE_REL_KEYS < "${BUNDLE_KEYS_FILE}"
           if [[ "${#BUNDLE_REL_KEYS[@]}" -eq 0 ]]; then
             echo "::error::Object verification guard failed: search-bundle.json produced 0 digest keys."
