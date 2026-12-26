@@ -137,8 +137,12 @@ export class ComfyDeployClient {
   }
 
   async listLiveDeployments(buildId?: string): Promise<DeploymentSummary[]> {
+    return (await this.listDeployments(buildId)).filter((deployment) => !deployment.deletedAt)
+  }
+
+  async listDeployments(buildId?: string): Promise<DeploymentSummary[]> {
     const token = await this.accessToken()
-    const live: DeploymentSummary[] = []
+    const found: DeploymentSummary[] = []
     const seen = new Set<string>()
     const seenCursors = new Set<string>()
     let cursor: string | undefined
@@ -153,9 +157,9 @@ export class ComfyDeployClient {
         token
       )
       for (const deployment of body.deployments ?? []) {
-        if (!deployment.deletedAt && !seen.has(deployment.id)) {
+        if (!seen.has(deployment.id)) {
           seen.add(deployment.id)
-          live.push(deployment)
+          found.push(deployment)
         }
       }
       if (!body.hasMore) break
@@ -166,7 +170,7 @@ export class ComfyDeployClient {
       seenCursors.add(next)
       cursor = next
     }
-    return live
+    return found
   }
 
   async getDeployment(id: string): Promise<DeploymentDetail> {

@@ -57,6 +57,16 @@ describe('ComfyDeployClient', () => {
     )
   })
 
+  it('keeps deleted deployments when every deployment is asked for', async () => {
+    const gone = deployment('d2', { deletedAt: '2026-12-02T00:00:00Z' })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(200, { deployments: [deployment('d1'), gone] }))
+    )
+
+    expect(await client().listDeployments()).toEqual([deployment('d1'), gone])
+  })
+
   it('lists the whole workspace when no build is named', async () => {
     const f = vi.fn().mockResolvedValue(jsonResponse(200, { deployments: [deployment('d1')] }))
     vi.stubGlobal('fetch', f)
