@@ -66,6 +66,10 @@ function headerString(value: string | string[] | undefined): string | undefined 
   return Array.isArray(value) ? value[0] : value
 }
 
+function cancellationError(): Error {
+  return new Error('Download cancelled')
+}
+
 export function download(
   url: string,
   destPath: string,
@@ -107,7 +111,7 @@ export function download(
         _skipMirror: true
       })
     } catch {
-      throw primaryErr
+      throw signal?.aborted ? cancellationError() : primaryErr
     }
   }
 
@@ -115,7 +119,7 @@ export function download(
 
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
-      reject(new Error('Download cancelled'))
+      reject(cancellationError())
       return
     }
 
@@ -158,8 +162,7 @@ export function download(
       request.setHeader('If-Range', existingMeta.etag)
     }
 
-    let aborted = false
-    let stalled = false
+    let active = true
     let settled = false
     let fileStream: fs.WriteStream | null = null
     const safeResolve = (v: string): void => {
@@ -176,44 +179,51 @@ export function download(
     }
 
     let idleTimer: ReturnType<typeof setTimeout> | null = null
-    const onStall = (): void => {
-      stalled = true
-      cleanup()
-      request.abort()
-      const err = new Error(`Download stalled: no data for ${Math.round(idleTimeoutMs / 1000)}s`)
-      if (fileStream) {
-        fileStream.close(() => safeReject(err))
-      } else {
-        safeReject(err)
-      }
+    const clearIdleTimer = (): void => {
+      if (idleTimer) clearTimeout(idleTimer)
+      idleTimer = null
     }
     const armIdleTimer = (): void => {
-      if (idleTimer) clearTimeout(idleTimer)
+      clearIdleTimer()
       idleTimer = setTimeout(onStall, idleTimeoutMs)
     }
 
-    const rejectCancelled = (): void => {
-      const err = new Error('Download cancelled')
-      if (fileStream) {
-        fileStream.close(() => safeReject(err))
-      } else {
-        safeReject(err)
-      }
-    }
-
-    const onAbort = (): void => {
-      aborted = true
-      request.abort()
-      rejectCancelled()
-    }
-    if (signal) signal.addEventListener('abort', onAbort, { once: true })
-
     const cleanup = (): void => {
-      if (idleTimer) {
-        clearTimeout(idleTimer)
-        idleTimer = null
+      active = false
+      clearIdleTimer()
+      signal?.removeEventListener('abort', onAbort)
+    }
+
+    const closeOutput = (done: () => void): void => {
+      const finish = (): void => {
+        if (settled) return
+        if (signal?.aborted) safeReject(cancellationError())
+        else done()
       }
-      if (signal) signal.removeEventListener('abort', onAbort)
+      if (fileStream) fileStream.close(finish)
+      else finish()
+    }
+
+    const stop = (err: Error): void => {
+      cleanup()
+      request.abort()
+      closeOutput(() => safeReject(err))
+    }
+    const onStall = (): void =>
+      stop(new Error(`Download stalled: no data for ${Math.round(idleTimeoutMs / 1000)}s`))
+    const onAbort = (): void => stop(cancellationError())
+    signal?.addEventListener('abort', onAbort, { once: true })
+
+    const failRequest = (err: Error): void => {
+      if (!active) return
+      cleanup()
+      closeOutput(() => {
+        if (resumeFrom === 0 && !_skipMirror) {
+          tryMirror(err).then(safeResolve, safeReject)
+        } else {
+          safeReject(err)
+        }
+      })
     }
 
     let redirectsLeft = _maxRedirects
@@ -221,7 +231,6 @@ export function download(
     request.on('redirect', (_status, _method, redirectUrl) => {
       const refuse = (message: string): void => {
         cleanup()
-        aborted = true
         request.abort()
         safeReject(new Error(message))
       }
@@ -242,16 +251,13 @@ export function download(
       request.followRedirect()
     })
 
-    request.on('response', (response) => {
+    request.on('response', (rawResponse) => {
+      if (!active) return
+      const response = rawResponse as Electron.IncomingMessage &
+        Pick<NodeJS.ReadableStream, 'pause' | 'resume'>
       const isResumed = response.statusCode === 206 && resumeFrom > 0
       if (!isResumed && response.statusCode !== 200) {
-        cleanup()
-        const err = new Error(`Download failed: HTTP ${response.statusCode}`)
-        if (resumeFrom === 0 && !_skipMirror) {
-          tryMirror(err).then(safeResolve, safeReject)
-        } else {
-          safeReject(err)
-        }
+        failRequest(new Error(`Download failed: HTTP ${response.statusCode}`))
         return
       }
 
@@ -289,9 +295,13 @@ export function download(
       let receivedBytes = baseBytes
       const startTime = Date.now()
 
-      fileStream = fs.createWriteStream(destPath, isResumed ? { flags: 'a' } : undefined)
-      fileStream.on('error', (err: Error) => {
-        cleanup()
+      const output = fs.createWriteStream(destPath, isResumed ? { flags: 'a' } : undefined)
+      fileStream = output
+      output.on('error', (err: Error) => {
+        if (active) {
+          cleanup()
+          request.abort()
+        }
         try {
           fs.unlinkSync(destPath)
         } catch {}
@@ -302,9 +312,19 @@ export function download(
       })
 
       response.on('data', (chunk: Buffer) => {
-        armIdleTimer()
+        if (!active) return
         receivedBytes += chunk.length
-        fileStream!.write(chunk)
+        if (output.write(chunk)) {
+          armIdleTimer()
+        } else {
+          clearIdleTimer()
+          response.pause()
+          output.once('drain', () => {
+            if (!active) return
+            armIdleTimer()
+            response.resume()
+          })
+        }
         if (onProgress) {
           const elapsedSecs = (Date.now() - startTime) / 1000
           const newBytes = receivedBytes - baseBytes
@@ -328,12 +348,11 @@ export function download(
       })
 
       response.on('end', () => {
+        if (!active) return
         cleanup()
-        if (aborted) {
-          return
-        }
-        fileStream!.end()
-        fileStream!.on('close', () => {
+        output.end()
+        output.on('close', () => {
+          if (settled) return
           if (effectiveSize > 0) {
             try {
               const actualSize = fs.statSync(destPath).size
@@ -371,21 +390,13 @@ export function download(
       })
 
       response.on('error', (err: Error) => {
+        if (!active) return
         cleanup()
-        if (aborted || stalled) return
-        fileStream!.close(() => safeReject(err))
+        closeOutput(() => safeReject(err))
       })
     })
 
-    request.on('error', (err: Error) => {
-      cleanup()
-      if (aborted || stalled) return
-      if (resumeFrom === 0 && !_skipMirror) {
-        tryMirror(err).then(safeResolve, safeReject)
-      } else {
-        safeReject(err)
-      }
-    })
+    request.on('error', failRequest)
     armIdleTimer()
     request.end()
   })
