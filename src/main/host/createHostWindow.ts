@@ -147,7 +147,7 @@ export function shouldShowInstallCloseConfirm(
   )
 }
 
-function localComfyRunningOrStarting(): boolean {
+export function localComfyRunningOrStarting(): boolean {
   return (
     [..._runningSessions.values()].some((session) => !session.url) ||
     _hasActiveLocalLaunch() ||
@@ -211,6 +211,8 @@ export interface HostWindowFactories {
     work: readonly InterruptedWork[]
   ) => Promise<CloseWindowChoice>
   detachInstallImpl: (entry: ComfyWindowEntry) => void
+  quitNeedsInstallAnswer: () => boolean
+  confirmQuitStopsInstalls: (askIn?: ComfyWindowEntry) => Promise<boolean>
   preClearedClose: WeakSet<BrowserWindow>
   computeInstallUpdateAvailable: (
     installationId: string
@@ -400,7 +402,11 @@ export async function confirmHostWindowClose(
   windowKey: number,
   fx: Pick<
     HostWindowFactories,
-    'consultPanelRendererClose' | 'confirmCloseInstanceWindow' | 'preClearedClose'
+    | 'consultPanelRendererClose'
+    | 'confirmCloseInstanceWindow'
+    | 'quitNeedsInstallAnswer'
+    | 'confirmQuitStopsInstalls'
+    | 'preClearedClose'
   >
 ): Promise<boolean> {
   const entry = comfyWindows.get(windowKey)
@@ -414,14 +420,18 @@ export async function confirmHostWindowClose(
   if (!entryForClose || comfyWindow.isDestroyed()) return false
   const forceClose = fx.preClearedClose.has(comfyWindow)
   let consequences = closeConsequences(entryForClose)
-  let askAboutWindow = shouldShowInstallCloseConfirm(
+  const installQuestionCoversClose =
+    consequences.quitsDesktop && consequences.work.length === 0 && fx.quitNeedsInstallAnswer()
+  const windowQuestion = shouldShowInstallCloseConfirm(
     settings.get('confirmBeforeClosingWindow') === true,
     consult,
     consequences.stopsLocalComfy,
     forceClose,
     consequences.quitsDesktop && isInstallHost(entryForClose)
   )
-  let agreedToStopBuilds = false
+  let askAboutWindow = windowQuestion && !installQuestionCoversClose
+  let agreedToStopBuilds =
+    windowQuestion && installQuestionCoversClose && consequences.stopsLocalComfy
   while (askAboutWindow || consequences.work.length > 0) {
     const { quitsDesktop, stopsLocalComfy, work } = consequences
     const choice = await fx.confirmCloseInstanceWindow(
@@ -448,6 +458,11 @@ export async function confirmHostWindowClose(
     consequences.work = agreeToStopWork(work, consequences.work)
   }
   fx.preClearedClose.delete(comfyWindow)
+  if (consequences.quitsDesktop && !(await fx.confirmQuitStopsInstalls(entryForClose))) {
+    forgetAgreedWork()
+    return false
+  }
+  if (comfyWindow.isDestroyed()) return false
   if (agreedToStopBuilds && consequences.isLastWindow && !keepsComfyRunningWhenWindowCloses()) {
     void stopEveryBuildRunningForAppsOnly()
   }

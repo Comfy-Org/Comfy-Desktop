@@ -455,7 +455,12 @@ describe('confirmHostWindowClose', () => {
     onTestFinished(() => _endLaunch('studio', launch))
   }
 
-  function closeEffects(answer: CloseWindowChoice = 'close'): {
+  function closeEffects(
+    answer: CloseWindowChoice = 'close',
+    stopsInstalls = true,
+    installing = false
+  ): {
+    askedAboutInstalls: unknown[]
     asked: { quitsDesktop: boolean; stopsLocalComfy: boolean }[]
     stoppedWork: string[][]
     fx: Parameters<typeof confirmHostWindowClose>[2]
@@ -463,9 +468,15 @@ describe('confirmHostWindowClose', () => {
   } {
     const consults: ((result: CloseConsultResult) => void)[] = []
     const asked: { quitsDesktop: boolean; stopsLocalComfy: boolean }[] = []
+    const askedAboutInstalls: unknown[] = []
     const stoppedWork: string[][] = []
     const fx = {
       preClearedClose: new WeakSet<Electron.BrowserWindow>(),
+      quitNeedsInstallAnswer: () => installing,
+      confirmQuitStopsInstalls: async (askIn?: ComfyWindowEntry) => {
+        askedAboutInstalls.push(askIn)
+        return stopsInstalls
+      },
       consultPanelRendererClose: () =>
         new Promise<CloseConsultResult>((resolve) => consults.push(resolve)),
       confirmCloseInstanceWindow: async (
@@ -480,7 +491,7 @@ describe('confirmHostWindowClose', () => {
         return answer
       }
     }
-    return { asked, stoppedWork, fx, consults }
+    return { asked, askedAboutInstalls, stoppedWork, fx, consults }
   }
 
   async function closeBothWindows({
@@ -531,6 +542,66 @@ describe('confirmHostWindowClose', () => {
 
     expect(effects.asked).toEqual([{ quitsDesktop: true, stopsLocalComfy: true }])
     expect(mocks.stopAppsBuilds).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([true, false])(
+    'asks about a running install in the last window before it closes, and closes: %s',
+    async (stopsInstalls) => {
+      const only = openDashboard()
+      const { askedAboutInstalls, fx, consults } = closeEffects('close', stopsInstalls)
+
+      const closing = confirmHostWindowClose(
+        only.win as unknown as Electron.BrowserWindow,
+        only.entry.windowKey,
+        fx
+      )
+      consults[0]?.('defer')
+
+      expect(await closing).toBe(stopsInstalls)
+      expect(askedAboutInstalls).toEqual([only.entry])
+    }
+  )
+
+  it.each([true, false])(
+    'asks only the install question when a ComfyUI also runs, and stops it only after Quit: %s',
+    async (quits) => {
+      mocks.appsBuildRunning = true
+      const only = openDashboard()
+      const { asked, askedAboutInstalls, fx, consults } = closeEffects('close', quits, true)
+      const answerInstalls = fx.confirmQuitStopsInstalls
+      fx.confirmQuitStopsInstalls = async (askIn) => {
+        expect(mocks.stopAppsBuilds).not.toHaveBeenCalled()
+        return answerInstalls(askIn)
+      }
+
+      const closing = confirmHostWindowClose(
+        only.win as unknown as Electron.BrowserWindow,
+        only.entry.windowKey,
+        fx
+      )
+      consults[0]?.('defer')
+
+      expect(await closing).toBe(quits)
+      expect(asked).toEqual([])
+      expect(askedAboutInstalls).toEqual([only.entry])
+      expect(mocks.stopAppsBuilds).toHaveBeenCalledTimes(quits ? 1 : 0)
+    }
+  )
+
+  it('does not ask about a running install while another window stays open', async () => {
+    const closed = openDashboard()
+    openDashboard()
+    const { askedAboutInstalls, fx, consults } = closeEffects('close', false)
+
+    const closing = confirmHostWindowClose(
+      closed.win as unknown as Electron.BrowserWindow,
+      closed.entry.windowKey,
+      fx
+    )
+    consults[0]?.('defer')
+
+    expect(await closing).toBe(true)
+    expect(askedAboutInstalls).toEqual([])
   })
 
   it('does not stop other builds when the window becomes the last one during confirmation', async () => {
@@ -718,6 +789,17 @@ describe('confirmHostWindowClose', () => {
       await closeSharingWindow(sharing, closeEffects())
 
       expect(workStoppedBy('quit')).toMatchObject([{ kind: 'share', name: 'Building' }])
+    })
+
+    it('asks about shares before a running install, and Keep installing asks about the shares again next time', async () => {
+      const only = openDashboard()
+      shareFrom(only.entry)
+      const effects = closeEffects('close', false, true)
+
+      expect(await closeSharingWindow(only, effects)).toBe(false)
+      expect(effects.stoppedWork).toEqual([['Checking models', 'Building']])
+      expect(effects.askedAboutInstalls).toEqual([only.entry])
+      expect(workStoppedBy('quit').filter(({ kind }) => kind === 'share')).toHaveLength(2)
     })
 
     it('asks when another part of Desktop closes the window without its own question, and Cancel keeps it', async () => {

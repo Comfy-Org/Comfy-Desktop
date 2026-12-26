@@ -140,6 +140,7 @@ import type {
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { findLockingProcesses } from '../file-lock-info'
 import { markStopRequested } from '../comfyProcessRecord'
+import { noteStoppedByQuit } from '../quit-state'
 import type { LaunchCmd } from '../process'
 import { getComfyArgsSchema, filterUnsupportedArgs, dropValuelessArgs } from '../comfy-args'
 import type { ComfyArgDef } from '../comfy-args'
@@ -1734,12 +1735,16 @@ export function hasActiveOperations(): boolean {
   return _runningSessions.size > 0 || _operationAborts.size > 0 || getActiveDownloads().length > 0
 }
 
-export async function getActiveDetails(): Promise<QuitActiveItem[]> {
+export async function getActiveDetails(
+  skipOperations: readonly string[] = []
+): Promise<QuitActiveItem[]> {
   const items: QuitActiveItem[] = []
   for (const [, session] of _runningSessions) {
     items.push({ name: session.installationName, type: 'session' })
   }
-  const operationIds = [..._operationAborts.keys()].filter((id) => !_runningSessions.has(id))
+  const operationIds = [..._operationAborts.keys()].filter(
+    (id) => !_runningSessions.has(id) && !skipOperations.includes(id)
+  )
   if (operationIds.length > 0) {
     const all = await installations.list()
     const byId = new Map(all.map((inst) => [inst.id, inst]))
@@ -1804,6 +1809,7 @@ export function cancelAll(): void {
   }
   for (const [id, abort] of _operationAborts) {
     markStopRequested(id)
+    noteStoppedByQuit(abort.signal)
     abort.abort()
   }
   _operationAborts.clear()

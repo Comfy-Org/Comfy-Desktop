@@ -75,6 +75,14 @@ describe('saved install failures', () => {
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
+  it('remembers that Desktop closed during the install', () => {
+    const failure = { message: 'closed', steps: [], failedPhase: null, log: '', at: 1 }
+    saveInstallFailure('build-1', { ...failure, interrupted: true }, dir)
+    saveInstallFailure('build-2', failure, dir)
+    expect(readInstallFailure('build-1', dir)).toEqual({ ...failure, interrupted: true })
+    expect(readInstallFailure('build-2', dir)).toEqual(failure)
+  })
+
   it('reads back what was saved, and nothing once cleared', () => {
     const failure = {
       message: 'pip exited with code 2',

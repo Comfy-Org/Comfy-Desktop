@@ -46,9 +46,10 @@ function cancelEntry(entry: SystemModalEntry): void {
 }
 
 function nativeDialogActions(spec: SystemModalSpec): SystemModalAction[] {
-  return spec.secondaryLabel && spec.secondaryLabel !== spec.cancelLabel
-    ? ['confirm', 'secondary', 'cancel']
-    : ['confirm', 'cancel']
+  if (!spec.secondaryLabel || spec.secondaryLabel === spec.cancelLabel) return ['confirm', 'cancel']
+  return spec.cancelLabel === spec.confirmLabel
+    ? ['confirm', 'secondary']
+    : ['confirm', 'secondary', 'cancel']
 }
 
 function nativeDialogDetail(spec: SystemModalSpec): string {
@@ -77,7 +78,7 @@ async function askWithNativeDialog(
       detail: nativeDialogDetail(spec),
       buttons: actions.map((action) => labels[action]),
       defaultId: spec.secondaryLabel === spec.cancelLabel ? actions.length - 1 : 0,
-      cancelId: actions.length - 1,
+      cancelId: Math.max(actions.indexOf('cancel'), 0),
       noLink: true,
       signal
     })

@@ -85,7 +85,8 @@ export function readInstallFailureOutcome(
         steps: Array.isArray(parsed.steps) ? parsed.steps : [],
         failedPhase: typeof parsed.failedPhase === 'string' ? parsed.failedPhase : null,
         log: parsed.log,
-        at: typeof parsed.at === 'number' ? parsed.at : 0
+        at: typeof parsed.at === 'number' ? parsed.at : 0,
+        ...(parsed.interrupted === true ? { interrupted: true } : {})
       }
     }
   } catch {

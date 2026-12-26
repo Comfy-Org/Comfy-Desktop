@@ -30,6 +30,7 @@ import {
   installsWillStop,
   localBuildsWillStop
 } from './lib/appUpdateReadyCopy'
+import { confirmQuitStopsInstalls, quitNeedsInstallAnswer } from './host/installQuitPrompt'
 import { hasRunningInstall } from './lib/ipc/installationVisibility'
 import { installationIdOf } from '@comfyorg/desktop-host-contract/src/shared/performanceTestSession'
 import { migrateXdgPaths, persistWinDataRootChoice } from './lib/paths'
@@ -56,6 +57,7 @@ import {
   clearQuitReason,
   isQuitInProgress,
   isUpdateInstallQuit,
+  noteOsShutdownRequested,
   setQuitReason,
   setSessionEnding
 } from './lib/quit-state'
@@ -285,11 +287,15 @@ function updateTrayMenu(): void {
   tray.setContextMenu(contextMenu)
 }
 
+let quitIsRelaunch = false
+
 function confirmRelaunch(relaunch: () => void): void {
   if (!mayQuitNow(() => confirmRelaunch(relaunch))) return
+  quitIsRelaunch = true
   try {
     relaunch()
   } catch (error) {
+    quitIsRelaunch = false
     forgetAgreedWork()
     console.error('Relaunch failed', error)
   }
@@ -1139,6 +1145,8 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     setHostWindowFactories({
       consultPanelRendererClose,
       confirmCloseInstanceWindow,
+      quitNeedsInstallAnswer,
+      confirmQuitStopsInstalls,
       detachInstallImpl: _detachInstallImpl,
       preClearedClose,
       computeInstallUpdateAvailable
@@ -1851,6 +1859,14 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
       event.preventDefault()
       return
     }
+    if (!isQuitInProgress() && !quitIsRelaunch && quitNeedsInstallAnswer()) {
+      event.preventDefault()
+      void confirmQuitStopsInstalls().then((quits) => {
+        if (quits) app.quit()
+        else forgetAgreedWork()
+      })
+      return
+    }
     if (!isQuitInProgress()) {
       setQuitReason('user-quit')
       ipc.cancelAll()
@@ -1896,6 +1912,9 @@ if (!holdsInstanceLockAtStart(draftLinkStartup)) {
     })
   )
 
+  if (process.platform !== 'win32') {
+    powerMonitor.on('shutdown', () => noteOsShutdownRequested())
+  }
   powerMonitor.on('suspend', () => {
     suspendActiveModelDownloadsForSleep()
   })

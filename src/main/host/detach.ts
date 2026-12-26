@@ -9,6 +9,8 @@ import type { ModalDetailGroup } from '@comfyorg/desktop-host-contract/src/types
 import { agreeToStopWork, workStoppedBy, type InterruptedWork } from './interruptedWork'
 import { interruptedWorkPrompt } from './interruptedWorkPrompt'
 import { recordDashboardSurface } from '../lib/lastSession'
+import { confirmQuitStopsInstalls, quitNeedsInstallAnswer } from './installQuitPrompt'
+import { runningInstallIds } from '../lib/ipc/installationVisibility'
 import {
   comfyWindows,
   getEntryByInstallationId,
@@ -174,10 +176,11 @@ export async function confirmAndCloseAllHostWindows(
     performQuit()
     return
   }
+  const asksAboutInstalls = quitNeedsInstallAnswer()
   const details: ModalDetailGroup[] = [{ label: i18n.t('quitDesktop.openBuilds'), items: titles }]
   if (ipc.hasActiveOperations()) {
     try {
-      const items = await ipc.getActiveDetails()
+      const items = await ipc.getActiveDetails(asksAboutInstalls ? runningInstallIds() : [])
       const operations = items.filter((i) => i.type === 'operation').map((i) => i.name)
       const downloads = items.filter((i) => i.type === 'download').map((i) => i.name)
       if (operations.length > 0)
@@ -192,6 +195,10 @@ export async function confirmAndCloseAllHostWindows(
       : entries[0]
   if (!overlayParentEntry) {
     performQuit()
+    return
+  }
+  if (asksAboutInstalls) {
+    if (await confirmQuitStopsInstalls(overlayParentEntry, details)) performQuit()
     return
   }
   const count = titles.length
