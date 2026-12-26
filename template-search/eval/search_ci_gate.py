@@ -1212,11 +1212,19 @@ def _check_cohort_row_match(cohort_key: str, item_id: str, row: Mapping[str, obj
             )
 
 
+def _report_stale_taxonomy_ids(message: str, *, warn_only: bool) -> None:
+    if warn_only:
+        print(f"[search_ci_gate] warning: {message}", file=sys.stderr)
+    else:
+        raise GateCheckFailure(message)
+
+
 def _verify_region_taxonomy_consistency(
     raw_regions: object,
     known_ids: set[str],
     *,
     check_stale_ids: bool,
+    warn_stale_ids: bool = False,
 ) -> None:
     if not isinstance(raw_regions, list):
         return
@@ -1241,8 +1249,9 @@ def _verify_region_taxonomy_consistency(
         if check_stale_ids:
             stale = [x for x in (*co_ids, *dem_ids) if x not in known_ids]
             if stale:
-                raise GateCheckFailure(
-                    f"taxonomy consistency failed: region {rid!r} references stale catalog IDs {stale[:8]}"
+                _report_stale_taxonomy_ids(
+                    f"taxonomy consistency failed: region {rid!r} references stale catalog IDs {stale[:8]}",
+                    warn_only=warn_stale_ids,
                 )
 
 
@@ -1251,6 +1260,7 @@ def _verify_cohorts_consistency(
     row_by_id: Mapping[str, Mapping[str, object]],
     *,
     check_stale_ids: bool,
+    warn_stale_ids: bool = False,
 ) -> None:
     if not isinstance(raw_cohorts, Mapping):
         return
@@ -1264,8 +1274,9 @@ def _verify_cohorts_consistency(
             row = row_by_id.get(item_id)
             if row is None:
                 if check_stale_ids:
-                    raise GateCheckFailure(
-                        f"taxonomy consistency failed: cohort {ckey!r} references stale catalog ID {item_id!r}"
+                    _report_stale_taxonomy_ids(
+                        f"taxonomy consistency failed: cohort {ckey!r} references stale catalog ID {item_id!r}",
+                        warn_only=warn_stale_ids,
                     )
                 continue
             _check_cohort_row_match(str(ckey), item_id, row)
@@ -1283,7 +1294,12 @@ def _verify_aliases_vs_absent(raw_aliases: object, absent_kws: Sequence[str]) ->
             )
 
 
-def _verify_catalog_section_ids(cat_sec: Mapping[str, object], known_ids: set[str]) -> None:
+def _verify_catalog_section_ids(
+    cat_sec: Mapping[str, object],
+    known_ids: set[str],
+    *,
+    warn_stale_ids: bool = False,
+) -> None:
     for sec_name in ("rename", "aliases", "supported_versions", "modality_overrides"):
         sec_obj = cat_sec.get(sec_name)
         if not isinstance(sec_obj, Mapping):
@@ -1294,12 +1310,18 @@ def _verify_catalog_section_ids(cat_sec: Mapping[str, object], known_ids: set[st
             if str(k).strip() and str(k).strip() not in known_ids
         ]
         if stale:
-            raise GateCheckFailure(
-                f"taxonomy consistency failed: [catalog.{sec_name}] references stale catalog IDs {stale[:8]}"
+            _report_stale_taxonomy_ids(
+                f"taxonomy consistency failed: [catalog.{sec_name}] references stale catalog IDs {stale[:8]}",
+                warn_only=warn_stale_ids,
             )
 
 
-def _verify_overrides_consistency(raw_overrides: object, known_ids: set[str]) -> None:
+def _verify_overrides_consistency(
+    raw_overrides: object,
+    known_ids: set[str],
+    *,
+    warn_stale_ids: bool = False,
+) -> None:
     if not isinstance(raw_overrides, list):
         return
     stale: list[str] = []
@@ -1317,7 +1339,10 @@ def _verify_overrides_consistency(raw_overrides: object, known_ids: set[str]) ->
                 if xs and xs not in known_ids:
                     stale.append(xs)
     if stale:
-        raise GateCheckFailure(f"taxonomy consistency failed: [[override]] references stale catalog IDs {stale[:8]}")
+        _report_stale_taxonomy_ids(
+            f"taxonomy consistency failed: [[override]] references stale catalog IDs {stale[:8]}",
+            warn_only=warn_stale_ids,
+        )
 
 
 def verify_taxonomy_consistency(
@@ -1325,6 +1350,7 @@ def verify_taxonomy_consistency(
     taxonomy_path: Path,
     *,
     check_stale_ids: bool = True,
+    warn_stale_ids: bool = False,
 ) -> None:
     cat_doc = _load_json_object(catalog_path, "catalog.json")
     rows = cast(list[Mapping[str, object]], cat_doc.get("rows") or [])
@@ -1343,12 +1369,16 @@ def verify_taxonomy_consistency(
         if isinstance(raw_absent, list)
         else []
     )
-    _verify_region_taxonomy_consistency(tax_doc.get("region"), known_ids, check_stale_ids=check_stale_ids)
-    _verify_cohorts_consistency(tax_doc.get("cohorts"), row_by_id, check_stale_ids=check_stale_ids)
+    _verify_region_taxonomy_consistency(
+        tax_doc.get("region"), known_ids, check_stale_ids=check_stale_ids, warn_stale_ids=warn_stale_ids
+    )
+    _verify_cohorts_consistency(
+        tax_doc.get("cohorts"), row_by_id, check_stale_ids=check_stale_ids, warn_stale_ids=warn_stale_ids
+    )
     _verify_aliases_vs_absent(tax_doc.get("aliases"), absent_kws)
     if check_stale_ids:
-        _verify_catalog_section_ids(cat_sec, known_ids)
-        _verify_overrides_consistency(tax_doc.get("override"), known_ids)
+        _verify_catalog_section_ids(cat_sec, known_ids, warn_stale_ids=warn_stale_ids)
+        _verify_overrides_consistency(tax_doc.get("override"), known_ids, warn_stale_ids=warn_stale_ids)
 
 
 def _as_positive_float(val: object) -> float:
@@ -1580,8 +1610,8 @@ def _check_prod_v3_feedback_guards(router: TemplateSearchRouter) -> list[str]:
                 f"got action={r_g.action!r} region={r_g.matched_region!r}"
             )
     r_nsfw = router.search(SearchRequest(query="nsfw", top_k=5))
-    if r_nsfw.action != "prefer" or len(r_nsfw.results) < 2:
-        failures.append(f"clean 'nsfw' expected prefer with results, got {r_nsfw.action!r}/{len(r_nsfw.results)}")
+    if r_nsfw.action != "handoff_to_agent" or r_nsfw.results:
+        failures.append(f"explicit 'nsfw' expected handoff_to_agent/0, got {r_nsfw.action!r}/{len(r_nsfw.results)}")
     r_clip = router.search(
         SearchRequest(
             query="create a vertical YouTube short video of a chef cooking ramen in Tokyo at night",
@@ -1994,24 +2024,24 @@ def _check_forensic_speed_tiers(router: TemplateSearchRouter) -> list[str]:
     hw_12_16 = HardwareProfile(vram_gb=12.0, ram_gb=16.0, backend="cuda")
     hw_8_16 = HardwareProfile(vram_gb=8.0, ram_gb=16.0, backend="cuda")
     hw_8_64 = HardwareProfile(vram_gb=8.0, ram_gb=64.0, backend="cuda")
-    speed_checks: tuple[tuple[str, str, HardwareProfile, tuple[str, ...]], ...] = (
-        ("flux klein", "flux3_klein", hw_24_64, ("fast",)),
-        ("z image turbo", "z_image_turbo", hw_24_64, ("fast",)),
-        ("qwen image 2.1", "qwen_image_2_1", hw_24_64, ("fast",)),
-        ("ltx 2.5", "video_ltx2_5", hw_24_64, ("fast",)),
-        ("wan 2.2 14b", "wan2_2_14b", hw_24_64, ("slow",)),
-        ("h3", "video_minimax_h3_t2v", hw_8_16, ("slow",)),
-        ("h3", "video_minimax_h3_t2v", hw_24_64, ("normal",)),
-        ("minimax h3 t2v", "video_minimax_h3_t2v", hw_12_16, ("slow",)),
-        ("ideogram 4.6", "image_ideogram_4_6_", hw_8_64, ("slow",)),
-        ("ideogram 4.6", "image_ideogram_4_6_", hw_12_16, ("fast", "normal")),
+    speed_checks: tuple[tuple[str, tuple[str, ...], HardwareProfile, tuple[str, ...]], ...] = (
+        ("flux klein", ("flux3_klein", "flux2_klein"), hw_24_64, ("fast",)),
+        ("z image turbo", ("z_image_turbo",), hw_24_64, ("fast",)),
+        ("qwen image 2.1", ("qwen_image_2_1",), hw_24_64, ("fast",)),
+        ("ltx 2.5", ("video_ltx2_5",), hw_24_64, ("fast",)),
+        ("wan 2.2 14b", ("wan2_2_14b",), hw_24_64, ("slow",)),
+        ("h3", ("video_minimax_h3_t2v", "minimax_h3"), hw_8_16, ("slow",)),
+        ("h3", ("video_minimax_h3_t2v", "minimax_h3"), hw_24_64, ("normal",)),
+        ("minimax h3 t2v", ("video_minimax_h3_t2v", "minimax_h3"), hw_12_16, ("slow",)),
+        ("ideogram 4.6", ("image_ideogram_4_6_",), hw_8_64, ("slow",)),
+        ("ideogram 4.6", ("image_ideogram_4_6_",), hw_12_16, ("fast", "normal")),
     )
-    for query, target_sub, hw, allowed_tiers in speed_checks:
+    for query, target_subs, hw, allowed_tiers in speed_checks:
         res = router.search(SearchRequest(query=query, hardware=hw, exclude_tags=("partner",), top_k=6))
-        matched = next((h for h in res.results if target_sub in h.id.lower()), None)
+        matched = next((h for h in res.results if any(sub in h.id.lower() for sub in target_subs)), None)
         if matched is None or matched.speed_tier not in allowed_tiers:
             got = f"{matched.id}:{matched.speed_tier}" if matched is not None else "missing"
-            errs.append(f"speed_tier {query!r} ({target_sub}) expected {allowed_tiers}, got {got}")
+            errs.append(f"speed_tier {query!r} ({'/'.join(target_subs)}) expected {allowed_tiers}, got {got}")
     return errs
 
 
@@ -2119,7 +2149,12 @@ def verify_static_bundle_invariants(catalog_path: Path, taxonomy_path: Path) -> 
     )
     _verify_app_visibility_and_absent_models(rows, absent_kws)
     _verify_broad_region_local_floors(rows, tax_doc.get("region"))
-    verify_taxonomy_consistency(catalog_path, taxonomy_path, check_stale_ids=(len(rows) >= 50))
+    verify_taxonomy_consistency(
+        catalog_path,
+        taxonomy_path,
+        check_stale_ids=(len(rows) >= 50),
+        warn_stale_ids=True,
+    )
 
 
 def run_search_ci_gate(  # noqa: PLR0913

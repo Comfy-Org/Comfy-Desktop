@@ -1741,7 +1741,7 @@ def test_s2_top50_demand_ci_suite_parses_with_custom_quality_case_loader() -> No
     assert all(c.query.strip() for c in cases)
     assert {c.expected_action for c in cases} <= {"prefer", "closest_alternatives", "handoff_to_agent"}
     refusals = [c for c in cases if c.expected_action == "handoff_to_agent"]
-    assert len(refusals) == 5
+    assert len(refusals) == 6
     assert all(c.require_empty_results for c in refusals)
     assert sum(c.min_fallback_templates >= 1 for c in refusals) == 4
     assert all(c.any_top3_substring for c in cases if c.expected_action == "prefer")
@@ -3184,22 +3184,36 @@ def test_g1_workflow_concurrency_freshness_provenance_mirror_parity_and_ci_wirin
     assert "release-search-data-${{ inputs.target || 'scheduled' }}" not in wf_text
     assert 'CCC_URL="${STAGING_CCC_URL:-https://stagingcloud.comfy.org}"' in wf_text
     assert 'CCC_URL="${PROD_CCC_URL:-https://cloud.comfy.org}"' in wf_text
+    assert 'CDN_BASE="${PROD_CDN_BASE_URL:-https://desktop-assets.comfy.org/search}"' in wf_text
+    assert 'CDN_BASE="${STAGING_CDN_BASE_URL:-https://desktop-assets.comfy.org/search}"' in wf_text
     assert "stagingapi.comfy.org" not in wf_text
     assert "https://api.comfy.org" not in wf_text
     assert "refusing to regress live ccc_live_rev" in wf_text
-    assert "aws s3api head-object" in wf_text
+    assert "r2_object_exists" in wf_text
+    assert "Range: bytes=0-0" in wf_text
     assert 'IMMUTABLE_PROVENANCE_KEY="${RELEASES_PREFIX}/${SNAPSHOT_ID}-${VECS_SHA16}/release_manifest.json"' in wf_text
-    assert wf_text.index("${IMMUTABLE_PROVENANCE_KEY}") < wf_text.index("s3://${R2_MANIFEST_BUCKET}/${MANIFEST_KEY}")
-    assert '--metadata "provenance-key=${IMMUTABLE_PROVENANCE_KEY}' in wf_text
+    assert wf_text.index("${IMMUTABLE_PROVENANCE_KEY}") < wf_text.index('r2_put_file "${BUILD_DIR}/search-bundle.json" "${MANIFEST_KEY}"')
     assert "SEARCH_R2_GRANITE_WEIGHTS_S3_URI" in wf_text
     assert "SEARCH_R2_GEMMA_WEIGHTS_S3_URI" in wf_text
     assert "SEARCH_R2_GRANITE_REGION_HULL_S3_URI" in wf_text
     assert "SEARCH_R2_GEMMA_REGION_HULL_S3_URI" in wf_text
     assert 'model_version=r"\'"${MODEL_VERSION}"\'"' in wf_text
+    assert "search-model-granite-r2-w3-lm2-v1" in wf_text
+    assert "1d57d818d2d045cc17e9a0d42c782ccaaedd52614355a9ca0dba915a380b49df" in wf_text
+    assert "65f86dc4869051f00a83dd757029e97227aa7bbb5957666ddbad629ed155baa4" in wf_text
+    assert "2049127e5ef491a86c6a5a790e4113880a3bede03a7ff4d6b1d0b310d27e665d" in wf_text
+    assert "41a5ae9e4c76bcccf33a4b83bdb4640ef3f3b6a7c050ce1c9645cfbb0ef0f53d" in wf_text
+    assert "b66c08c203c7aa33d2e31937234f0b9de882dc71765685f3290ba011799f5529" in wf_text
+    assert "32b45958613f693e0ad293c1f0e6ceb4ef9c75ba17d8286116f192f52fb59447" in wf_text
     assert 'echo "mirror_enabled=${MIRROR_ENABLED}"' in wf_text
     assert 'if [[ "${MIRROR_ENABLED}" == "true" ]]; then' in wf_text
     assert "MIRROR_ENABLED: ${{ steps.mode.outputs.mirror_enabled }}" in wf_text
     assert "advertises mirror_url while MIRROR_ENABLED != true" in wf_text
+    assert "environment: starter-templates" in wf_text
+    assert "secrets.CLOUDFLARE_ACCOUNT_ID" in wf_text
+    assert "secrets.R2_STARTER_TEMPLATES_TOKEN" in wf_text
+    assert "R2_BUCKET: desktop-assets" in wf_text
+    assert "PUBLIC_MANIFEST_URL=" in wf_text
     ci_text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "python-template-search:" in ci_text
     assert "pytest" in ci_text
@@ -3220,9 +3234,7 @@ def test_release_workflow_inline_python_snippets_parse_cleanly(tmp_path: Path) -
     assert "build-and-gate:" in wf_text
     assert "publish:" in wf_text
     assert "needs: build-and-gate" in wf_text
-    assert "search-data-staging" in wf_text
-    assert "search-data-prod-manual" in wf_text
-    assert "search-data-prod" in wf_text
+    assert "environment: starter-templates" in wf_text
     assert "mapfile -t BUNDLE_REL_KEYS < <(" not in wf_text
     assert 'if [[ "${#BUNDLE_REL_KEYS[@]}" -eq 0 ]]; then' in wf_text
     assert "G1 freshness guard failed closed" in wf_text
@@ -3246,6 +3258,8 @@ def test_release_workflow_inline_python_snippets_parse_cleanly(tmp_path: Path) -
             .replace("${CUR_PROV_FILE}", "/tmp/cur.json")
             .replace("${NEW_LIVE_REV}", "2")
             .replace("${MIRROR_ENABLED}", "false")
+            .replace("${SMOKE_FILE}", "/tmp/smoke.json")
+            .replace("${SNAPSHOT_ID}", "deadbeef12345678")
         )
         tokens = shlex.split(normalized, posix=True)
         assert tokens, f"Failed to parse python -c command line: {raw_line!r}"
@@ -3254,24 +3268,31 @@ def test_release_workflow_inline_python_snippets_parse_cleanly(tmp_path: Path) -
         ast.parse(code)
         snippets.append(code)
 
-    assert len(snippets) >= 5
+    assert len(snippets) >= 6
 
     receipt_path = tmp_path / "ci_gate_receipt.json"
     receipt_path.write_text(json.dumps({"has_region_hull": True}), encoding="utf-8")
     bundle_path = tmp_path / "search-bundle.json"
     bundle_path.write_text(
         json.dumps({
+            "snapshot_id": "deadbeef12345678",
+            "model_version": "granite-r2-w3-lm2-v1",
             "files": [
                 {"sha256": "aa" * 32, "path": "weights.bin"},
-                {"sha256": "bb" * 32, "path": "search_bank.npz"},
-            ]
+                {"sha256": "bb" * 32, "path": "tokenizer.model"},
+                {"sha256": "cc" * 32, "path": "catalog.json"},
+                {"sha256": "dd" * 32, "path": "vecs.npz"},
+                {"sha256": "ee" * 32, "path": "taxonomy.toml"},
+            ],
         }),
         encoding="utf-8",
     )
     hull_snippet = next(s for s in snippets if "has_region_hull" in s)
     bundle_snippet = next(s for s in snippets if "mirror_url" in s)
+    smoke_snippet = next(s for s in snippets if "snapshot_id" in s and "model_version" in s and "files" in s)
     assert '\\"' not in hull_snippet
     assert '\\"' not in bundle_snippet
+    assert '\\"' not in smoke_snippet
 
     hull_ok = subprocess.run([sys.executable, "-c", hull_snippet, str(receipt_path)], capture_output=True, text=True)
     assert hull_ok.returncode == 0, hull_ok.stderr
@@ -3285,4 +3306,140 @@ def test_release_workflow_inline_python_snippets_parse_cleanly(tmp_path: Path) -
         [sys.executable, "-c", bundle_snippet, str(bundle_path), "false"], capture_output=True, text=True
     )
     assert bundle_ok.returncode == 0, bundle_ok.stderr
-    assert bundle_ok.stdout.strip().splitlines() == [f"{'aa' * 32}/weights.bin", f"{'bb' * 32}/search_bank.npz"]
+    assert bundle_ok.stdout.strip().splitlines()[:2] == [f"{'aa' * 32}/weights.bin", f"{'bb' * 32}/tokenizer.model"]
+
+    smoke_ok = subprocess.run(
+        [sys.executable, "-c", smoke_snippet, str(bundle_path), "deadbeef12345678", "granite-r2-w3-lm2-v1"],
+        capture_output=True,
+        text=True,
+    )
+    assert smoke_ok.returncode == 0, smoke_ok.stderr
+
+
+def test_ccc_reconciles_uidless_view_full_templates_and_ignores_hub_only_name_collision(tmp_path: Path) -> None:
+    tax_path = _write_sample_taxonomy(tmp_path / "taxonomy.toml")
+    taxonomy = load_taxonomy_config(tax_path)
+    searchable_uid = "c537663c-1956-44ec-96b2-92d7413bdb86"
+    hub_only_uid = "ca1baeea-8cd9-4b24-9fc2-268e22a164d6"
+    pure_hub_uid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    fixture = {
+        "authority": {"revision_id": 1882, "token": "aeda6350c425dd94" + ("00" * 24)},
+        "templates": {
+            "local_templates": {
+                "snapshot_id": "aeda6350c425dd94",
+                "categories": [
+                    {
+                        "title": "3D",
+                        "templates": [
+                            {
+                                "name": "3d_hunyuan3d-v2.1",
+                                "title": "HY 3D 2.1: Single View to Model",
+                                "description": "Reconstruct a 3D mesh from one photo.",
+                                "mediaType": "3d",
+                                "outputType": "3d",
+                                "openSource": True,
+                                "workflowSha256": "11" * 32,
+                            }
+                        ],
+                    }
+                ],
+            }
+        },
+        "templates_zh": {
+            "local_templates": {
+                "categories": [
+                    {
+                        "title": "3D",
+                        "templates": [
+                            {
+                                "name": "3d_hunyuan3d-v2.1",
+                                "title": "混元3D 2.1",
+                                "description": "从单张照片重建3D模型。",
+                            }
+                        ],
+                    }
+                ]
+            }
+        },
+        "workflow_items": [
+            {
+                "uid": searchable_uid,
+                "data": {
+                    "template_name": "3d_hunyuan3d-v2.1",
+                    "title": "HY 3D 2.1: Single View to Model",
+                    "available_surfaces": ["hub", "desktop_starters", "cloud_templates", "local_templates"],
+                },
+            },
+            {
+                "uid": hub_only_uid,
+                "data": {
+                    "template_name": "3d_hunyuan3d-v2.1",
+                    "title": "HY 3D 2.1 Legacy Hub",
+                    "available_surfaces": ["hub"],
+                },
+            },
+            {
+                "uid": pure_hub_uid,
+                "data": {
+                    "template_name": "web_only_hub_demo",
+                    "title": "Web Only Hub Demo",
+                    "available_surfaces": ["hub"],
+                },
+            },
+        ],
+    }
+    fix_path = tmp_path / "live_shape_fixture.json"
+    fix_path.write_text(json.dumps(fixture), encoding="utf-8")
+    snap = load_fixture_snapshot(fix_path, taxonomy)
+    assert len(snap.cards) == 1
+    card = snap.cards[0]
+    assert card.resource_uid == searchable_uid
+    assert card.raw_name == "3d_hunyuan3d-v2.1"
+    assert "混元3D" in card.task_text
+    assert hub_only_uid in snap.hub_only_uids
+    assert pure_hub_uid in snap.hub_only_uids
+    assert "3d_hunyuan3d-v2.1" not in snap.hub_only_names
+    assert "web_only_hub_demo" in snap.hub_only_names
+
+
+def test_exact_app_title_rescues_generic_alias_and_warns_stale_taxonomy_ids(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from eval.search_ci_gate import verify_taxonomy_consistency  # noqa: PLC0415
+
+    enc = _SemanticGateStubEncoder()
+    v_img = enc.encode_one("photo portrait image", "document")
+    bank = tmp_path / "app_exact.npz"
+    np.savez(
+        bank,
+        names=np.array(["image_qwen_t2i", "app:multiple-angles"]),
+        resource_uids=np.array(["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"]),
+        template_names=np.array(["image_qwen_t2i", ""]),
+        template_kinds=np.array(["workflow", "app"]),
+        is_app=np.array([False, True], dtype=bool),
+        titles=np.array(["Qwen Image", "Angles"]),
+        open_source=np.array([True, False], dtype=bool),
+        output_modality=np.array(["image", "image"]),
+        inputs_str=np.array(["none", "image"]),
+        task_vecs=np.stack([v_img, v_img], axis=0).astype(np.float16),
+    )
+    tax = tmp_path / "app_exact_tax.toml"
+    tax.write_text(
+        'schema_version = "router-intent/1"\n'
+        '[[region]]\nid = "other_output"\ninputs = ["any"]\naction = "handoff_to_agent"\n'
+        'describe = ["angles chat question"]\ncluster_order = ["stale_missing_id"]\n',
+        encoding="utf-8",
+    )
+    rtr = TemplateSearchRouter(enc, bank, tax)
+    res = rtr.search(SearchRequest(query="Angles", top_k=10))
+    assert res.action == "prefer"
+    assert any(h.id == "app:multiple-angles" for h in res.results)
+
+    cat_p = tmp_path / "cat.json"
+    cat_p.write_text(
+        json.dumps({"rows": [{"name": "image_qwen_t2i", "resource_uid": "11111111-1111-4111-8111-111111111111"}]}),
+        encoding="utf-8",
+    )
+    verify_taxonomy_consistency(cat_p, tax, check_stale_ids=True, warn_stale_ids=True)
+    assert "stale catalog IDs" in capsys.readouterr().err

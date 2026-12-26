@@ -1419,6 +1419,63 @@ def _collect_templates_from_view_full(
     return snap_id
 
 
+def _surface_priority(surfaces: set[str]) -> tuple[int, int, int]:
+    return (
+        1 if ("local_templates" in surfaces or "cloud_templates" in surfaces) else 0,
+        1 if bool(surfaces & SEARCHABLE_SURFACES) else 0,
+        len(surfaces & SEARCHABLE_SURFACES),
+    )
+
+
+def _reconcile_view_full_templates_with_workflow_items(
+    raw: _RawCatalogPayloads,
+    wf_item_by_uid: Mapping[str, Mapping[str, object]],
+) -> tuple[
+    dict[str, dict[str, Mapping[str, object]]],
+    dict[str, set[str]],
+]:
+    canonical_uid_by_tname: dict[str, tuple[tuple[int, int, int], str]] = {}
+    for uid, item in sorted(wf_item_by_uid.items()):
+        data_raw = item.get("data")
+        doc: Mapping[str, object] = cast(Mapping[str, object], data_raw) if isinstance(data_raw, Mapping) else {}
+        tname = _first_non_empty(doc.get("template_name"))
+        if not tname:
+            continue
+        surfs = set(raw.template_surfaces.get(uid, set()))
+        surfs.update(_as_str_tuple(doc.get("available_surfaces")))
+        prio = _surface_priority(surfs)
+        prev = canonical_uid_by_tname.get(tname)
+        if prev is None or prio > prev[0]:
+            canonical_uid_by_tname[tname] = (prio, uid)
+
+    templates_by_locale: dict[str, dict[str, Mapping[str, object]]] = {}
+    for loc, bucket in raw.templates_by_locale.items():
+        merged_bucket: dict[str, Mapping[str, object]] = {}
+        for key, tmpl in bucket.items():
+            target_key = key
+            if key not in wf_item_by_uid:
+                tname = _first_non_empty(tmpl.get("name"), tmpl.get("template_name"), key)
+                resolved = canonical_uid_by_tname.get(tname)
+                if resolved is not None:
+                    target_key = resolved[1]
+            merged_bucket.setdefault(target_key, tmpl)
+        templates_by_locale[loc] = merged_bucket
+
+    merged_surfaces: dict[str, set[str]] = {}
+    en_raw = raw.templates_by_locale.get("en", {})
+    for key, surfs in raw.template_surfaces.items():
+        target_key = key
+        if key not in wf_item_by_uid:
+            tmpl = en_raw.get(key, {})
+            tname = _first_non_empty(tmpl.get("name"), tmpl.get("template_name"), key)
+            resolved = canonical_uid_by_tname.get(tname)
+            if resolved is not None:
+                target_key = resolved[1]
+        merged_surfaces.setdefault(target_key, set()).update(surfs)
+
+    return templates_by_locale, merged_surfaces
+
+
 def _build_workflow_cards(
     raw: _RawCatalogPayloads,
     taxonomy: TaxonomyConfig,
@@ -1432,7 +1489,6 @@ def _build_workflow_cards(
     set[str],
     set[str],
 ]:
-    en_tmpls = raw.templates_by_locale.get("en", {})
     wf_item_by_uid: dict[str, Mapping[str, object]] = {}
     inactive_uids: set[str] = set()
     for item in raw.workflow_items:
@@ -1444,10 +1500,14 @@ def _build_workflow_cards(
             continue
         wf_item_by_uid[uid] = item
 
+    templates_by_locale, merged_surfaces = _reconcile_view_full_templates_with_workflow_items(raw, wf_item_by_uid)
+    en_tmpls = templates_by_locale.get("en", {})
+
     all_uids = sorted((set(en_tmpls) | set(wf_item_by_uid)) - inactive_uids)
     cards: list[CatalogCard] = []
     active_uids: set[str] = set()
     active_names: set[str] = set()
+    searchable_names: set[str] = set()
     hidden_uids: set[str] = set()
     hidden_names: set[str] = set()
     hub_only_uids: set[str] = set()
@@ -1468,13 +1528,17 @@ def _build_workflow_cards(
         if tname:
             active_names.add(tname)
 
-        surfaces_set = set(raw.template_surfaces.get(uid, set()))
+        surfaces_set = set(merged_surfaces.get(uid, set()))
         surfaces_set.update(_as_str_tuple(ov.get("available_surfaces", doc.get("available_surfaces"))))
         surfaces_set.update(_as_str_tuple(tmpl.get("availableSurfaces")))
         if not (surfaces_set & SEARCHABLE_SURFACES):
             hub_only_uids.add(uid)
             hub_only_names.add(raw_name)
             continue
+
+        searchable_names.add(raw_name)
+        if tname:
+            searchable_names.add(tname)
 
         is_app_flag = _first_non_none_bool(ov.get("is_app"), doc.get("is_app"), tmpl.get("isApp"), default=False)
         raw_kind_hint = _first_non_empty(ov.get("template_kind"), doc.get("template_kind"), tmpl.get("templateKind"))
@@ -1503,9 +1567,10 @@ def _build_workflow_cards(
                 tmpl=tmpl,
                 ov=ov,
                 taxonomy=taxonomy,
-                templates_by_locale=raw.templates_by_locale,
+                templates_by_locale=templates_by_locale,
             )
         )
+    hub_only_names -= searchable_names
     return cards, active_uids, active_names, hidden_uids, hidden_names, hub_only_uids, hub_only_names
 
 
