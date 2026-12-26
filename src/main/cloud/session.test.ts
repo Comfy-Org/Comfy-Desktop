@@ -1591,6 +1591,20 @@ describe('CloudSession.switchWorkspace reauthorize', () => {
     })
   })
 
+  it('reports a pending transition until the destination workspace is active', async () => {
+    saveGrant(grantOn('w1'))
+    const session = new CloudSession()
+    const pending = deferred<Response>()
+    mintReply = () => pending.promise
+    const switching = session.switchWorkspace('w2')
+    await vi.waitFor(() => expect(mintRequests).toHaveLength(1))
+    expect(session.currentWorkspaceId()).toBe('w1')
+    expect(session.isAuthTransitionPending()).toBe(true)
+    pending.resolve(minted('w2'))
+    await expect(switching).resolves.toMatchObject({ workspaceId: 'w2', reached: true })
+    expect(session.isAuthTransitionPending()).toBe(false)
+  })
+
   it('a different account in the browser replaces the vault', async () => {
     saveGrant(grantOn('w1'))
     const held = new CloudSession()
@@ -3445,6 +3459,7 @@ describe('CloudSession ends a grant Cloud refuses to refresh', () => {
 
     await expect(request).resolves.toBeNull()
     expect(vaultOnDisk().grant).toEqual({ accessToken: grant.accessToken, expiresAt: PAST })
+    expect(session.isCurrentGrant(grant.accessToken)).toBe(false)
     await expect(session.getAccessToken()).resolves.toBe(grant.accessToken)
     expect(refresh).toHaveBeenCalledOnce()
 
@@ -3452,6 +3467,7 @@ describe('CloudSession ends a grant Cloud refuses to refresh', () => {
     await login
 
     expect(vaultOnDisk().grant).toEqual(fresh)
+    expect(session.isCurrentGrant(fresh.accessToken)).toBe(true)
     expect(signedOut).not.toHaveBeenCalled()
   })
 
@@ -3541,7 +3557,9 @@ describe('CloudSession ends a grant Cloud refuses to refresh', () => {
     const onSignedOut = vi.fn()
     const login = session.login()
 
+    expect(session.isCurrentGrant(grant.accessToken)).toBe(true)
     session.asTokenProvider(onSignedOut).onUnauthorized?.(grant.accessToken)
+    expect(session.isCurrentGrant(grant.accessToken)).toBe(false)
 
     expect(session.isSignedIn()).toBe(true)
     await expect(session.getAccessToken()).resolves.toBeNull()

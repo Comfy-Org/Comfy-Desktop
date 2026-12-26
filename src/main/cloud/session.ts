@@ -389,6 +389,10 @@ export class CloudSession {
     return this.grantGeneration
   }
 
+  isAuthTransitionPending(): boolean {
+    return this.switching !== null || this.loginInFlight !== null
+  }
+
   currentAuthGeneration(): number {
     return this.authGeneration
   }
@@ -409,6 +413,15 @@ export class CloudSession {
 
   private isRejected(grant: AuthTokens): boolean {
     return grant.accessToken === this.rejectedAccessToken
+  }
+
+  isCurrentGrant(accessToken: string): boolean {
+    const grant = loadGrant()
+    return (
+      grant?.accessToken === accessToken &&
+      !this.isRejected(grant) &&
+      this.deferredSignOut?.accessToken !== accessToken
+    )
   }
 
   async getGrantAccessToken(): Promise<string | null> {
@@ -577,7 +590,7 @@ export class CloudSession {
 
   private endRefusedGrant(grant: AuthTokens, refreshToken: string): void {
     if (loadGrant()?.refreshToken !== refreshToken) return
-    if (this.switching || this.loginInFlight) endGrant(grant.accessToken)
+    if (this.isAuthTransitionPending()) endGrant(grant.accessToken)
     this.signOutOnceSettled({
       accessToken: grant.accessToken,
       reason: 'refresh_refused',
@@ -592,7 +605,7 @@ export class CloudSession {
 
   private finishDeferredSignOut(): boolean {
     const signOut = this.deferredSignOut
-    if (!signOut || this.switching || this.loginInFlight) return false
+    if (!signOut || this.isAuthTransitionPending()) return false
     this.deferredSignOut = null
     if (loadGrant()?.accessToken !== signOut.accessToken) return false
     this.logout(signOut.reason)
@@ -741,7 +754,7 @@ export class CloudSession {
       if (intent === 'chosen' || this.switchIntent === 'restored') this.switchIntent = intent
       return this.switching.result
     }
-    if (intent === 'requested' && (this.switching || this.loginInFlight || this.viewConsentOpen)) {
+    if (intent === 'requested' && (this.isAuthTransitionPending() || this.viewConsentOpen)) {
       return Promise.resolve(this.unreached())
     }
     this.clearPendingLogin()
