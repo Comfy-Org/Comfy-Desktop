@@ -1457,6 +1457,7 @@ def _select_reconciled_uid(
 def _reconcile_view_full_templates_with_workflow_items(
     raw: _RawCatalogPayloads,
     wf_item_by_uid: Mapping[str, Mapping[str, object]],
+    inactive_uids: set[str],
 ) -> tuple[
     dict[str, dict[str, Mapping[str, object]]],
     dict[str, set[str]],
@@ -1481,11 +1482,12 @@ def _reconcile_view_full_templates_with_workflow_items(
         all_view_keys.update(bucket)
     for key in sorted(all_view_keys):
         view_surfs = set(raw.template_surfaces.get(key, set()))
-        if key in wf_item_by_uid:
-            key_resolution[key] = (key, view_surfs)
-            continue
         tmpl = en_raw.get(key, {})
         tname = _first_non_empty(tmpl.get("name"), tmpl.get("template_name"), key)
+        explicit_uid = _first_non_empty(tmpl.get("uid"))
+        if key in wf_item_by_uid or key in inactive_uids or (explicit_uid and explicit_uid != tname):
+            key_resolution[key] = (key, view_surfs)
+            continue
         cands = candidates_by_tname.get(tname, ())
         matched = _select_reconciled_uid(cands, view_surfs)
         if matched is not None:
@@ -1533,7 +1535,9 @@ def _build_workflow_cards(
             continue
         wf_item_by_uid[uid] = item
 
-    templates_by_locale, merged_surfaces = _reconcile_view_full_templates_with_workflow_items(raw, wf_item_by_uid)
+    templates_by_locale, merged_surfaces = _reconcile_view_full_templates_with_workflow_items(
+        raw, wf_item_by_uid, inactive_uids
+    )
     en_tmpls = templates_by_locale.get("en", {})
 
     all_uids = sorted((set(en_tmpls) | set(wf_item_by_uid)) - inactive_uids)
