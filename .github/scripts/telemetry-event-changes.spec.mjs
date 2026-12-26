@@ -17,7 +17,8 @@ const policyPath = 'src/main/lib/telemetryVolumePolicy.ts'
 const mirrorPath = 'packages/host-contract/src/shared/datadogMirroredEvents.ts'
 const senderPath = 'src/main/lib/telemetry.ts'
 
-const send = (event) => `client!.capture({\n  distinctId,\n  ${event},\n  properties\n})\n`
+const send = (event) =>
+  `function deliverEvent(event: string) {\n  client!.capture({\n    distinctId,\n    ${event},\n    properties\n  })\n}\n`
 const registry = (actions) => JSON.stringify({ APPS: actions })
 const desktop = (overrides = {}) => ({
   [registryPath]: registry({
@@ -81,11 +82,6 @@ describe('telemetry event changes', () => {
     const source =
       "const LEGACY_PREFIX = 'comfy.desktop.'\nreturn `comfy.platform.${name.slice(LEGACY_PREFIX.length)}`"
     assert.deepEqual(prefixRewrites(source), [['comfy.desktop.', 'comfy.platform.']])
-  })
-
-  it('asks for a manual check when the sent name is computed in a way it cannot read', () => {
-    const head = desktop({ [senderPath]: send('event: lookUpName(event)') })
-    assert.equal(compare(desktop(), head).unreadable.length, 1)
   })
 
   it('reports a registry key that gets a new name', () => {
@@ -185,8 +181,10 @@ describe('telemetry event changes', () => {
 
   it('asks for a manual check when the sampling logic changes', () => {
     const table = policy('[[EVENTS.APPS.RUN_STARTED, 0.1]]')
-    const base = desktop({ [policyPath]: `${table}export const keep = (rate) => rate` })
-    const head = desktop({ [policyPath]: `${table}export const keep = (rate) => rate / 2` })
+    const base = desktop({ [policyPath]: `${table}export function keep(rate) {\n  return rate\n}` })
+    const head = desktop({
+      [policyPath]: `${table}export function keep(rate) {\n  return rate / 2\n}`
+    })
     assert.equal(compare(base, head).unreadable.length, 1)
   })
 
@@ -223,56 +221,61 @@ describe('telemetry event changes', () => {
     assert.deepEqual(changes.unreadable, [])
   })
 
-  const delivery = (body, helpers = '') =>
-    `${helpers}function deliverEvent(\n  event: string,\n  properties: object\n) {\n${body}${send('event')}}\n`
-
-  it('asks for a manual check when the sent name is reassigned before sending', () => {
-    const base = desktop({ [senderPath]: delivery('') })
-    const rewrite = '  event = event.replace(/^comfy\\.platform\\./, WIRE_PREFIX)\n'
-    const constant = "const WIRE_PREFIX = 'comfy.unified_platform.'\n"
-    const head = desktop({ [senderPath]: delivery(rewrite, constant) })
-    assert.equal(compare(base, head).unreadable.length, 1)
-    const other = desktop({
-      [senderPath]: delivery(rewrite, "const WIRE_PREFIX = 'comfy.other.'\n")
-    })
-    assert.equal(compare(head, other).unreadable.length, 1)
-  })
-
-  it('asks for a manual check when a caller or an imported helper changes the sent name', () => {
-    const base = desktop({ [senderPath]: delivery('') })
-    const caller =
-      "import { wireName } from './wireName'\n" +
-      'export function capture(event: string) {\n  deliverEvent(wireName(event), {})\n}\n'
-    const helper = (value) => ({
-      'src/main/lib/wireName.ts': `export function wireName(name: string): string {\n  return name + '${value}'\n}\n`
-    })
-    const first = desktop({ [senderPath]: delivery('') + caller, ...helper('_a') })
-    const second = desktop({ [senderPath]: delivery('') + caller, ...helper('_b') })
-    assert.equal(compare(base, first).unreadable.length, 1)
-    assert.equal(compare(first, second).unreadable.length, 1)
-    assert.equal(hasChanges(compare(first, first)), false)
-  })
-
-  it('never calls a sent name unchanged when it cannot find the helper that computes it', () => {
-    for (const expression of ['packageHelper(event)', 'wire.nameFor(event)']) {
-      const files = desktop({ [senderPath]: send(`event: ${expression}`) })
-      const changes = compare(files, files)
-      assert.equal(changes.unchecked.length, 1, expression)
-      assert.match(noChanges(changes), /cannot read/)
+  it('asks for a manual check when the code that sends events changes', () => {
+    const rewrite = 'event = event.replace(/^comfy\\.platform\\./, WIRE_PREFIX)'
+    const { [senderPath]: _sender, ...withoutSender } = desktop()
+    for (const head of [
+      desktop({ [senderPath]: send('event: EVENTS.APPS.RUN_STARTED') }),
+      desktop({ [senderPath]: send('event').replace('client!', `${rewrite}\n  client!`) }),
+      desktop({ [senderPath]: `const WIRE_PREFIX = 'comfy.other.'\n${send('event')}` }),
+      withoutSender
+    ]) {
+      const { unreadable } = compare(desktop(), head)
+      assert.equal(unreadable.length, 1, head[senderPath])
+      assert.match(unreadable[0], /^src\/main\/lib\/telemetry\.ts: /)
     }
   })
 
-  it('asks for a manual check when a send stops using the known prefix rewrite', () => {
-    const rule =
-      "function sentName(event: string): string {\n  return event.replace(/^comfy\\.desktop\\./, 'comfy.platform.')\n}\n"
-    const base = desktop({ [senderPath]: rule + send('event: sentName(event)') })
-    const head = desktop({ [senderPath]: rule + send('event') })
-    assert.equal(compare(base, head).unreadable.length, 1)
+  it('ignores comments, layout and unrelated functions in the sending file', () => {
+    const source = send('event').replace('  client!', '  // Why\n    client!')
+    const head = desktop({ [senderPath]: `${source}\nfunction flush() {\n  queue.clear()\n}\n` })
+    assert.equal(hasChanges(compare(desktop(), head)), false)
   })
 
-  it('asks for a manual check when the sending file is gone', () => {
-    const { [senderPath]: _sender, ...head } = desktop()
-    assert.equal(compare(desktop(), head).unreadable.length, 1)
+  it('asks for a manual check when an imported naming helper changes or cannot be found', () => {
+    const withHelper = (body, specifier = './wireName') =>
+      desktop({
+        [senderPath]: `import { wireName } from '${specifier}'\n${send('event: wireName(event)')}`,
+        'src/main/lib/wireName.ts': `export const wireName = (name) => ${body}`,
+        'src/main/a/wireName.ts': 'export const wireName = (name) => name'
+      })
+    const { unreadable } = compare(withHelper('name'), withHelper("name + '_b'"))
+    assert.deepEqual(unreadable.length, 1)
+    assert.match(unreadable[0], /^src\/main\/lib\/wireName\.ts: /)
+    const missing = withHelper('name', 'some-package')
+    assert.match(noChanges(compare(missing, missing)), /cannot read/)
+  })
+
+  it('reads repeated entries the way the runtime does', () => {
+    const base = desktop({ [policyPath]: policy('[[EVENTS.APPS.RUN_STARTED, 0.1]]') })
+    const rates = '[[EVENTS.APPS.RUN_STARTED, 0.01], [EVENTS.APPS.RUN_STARTED, 0.1]]'
+    const head = desktop({ [policyPath]: policy(rates, "['app:a', 'app:a']") })
+    const changes = compare(base, head)
+    assert.deepEqual(changes.sampled, [])
+    assert.deepEqual(changes.dropped, ['app:a'])
+  })
+
+  it('treats a Datadog entry the runtime can no longer match as removed', () => {
+    const shared = {
+      'packages/host-contract/src/shared/telemetryEvents.ts':
+        "const LEGACY_PREFIX = 'comfy.desktop.'\nexport function shellUiEventName(name: string) {\n  return name.startsWith(LEGACY_PREFIX)\n    ? `comfy.platform.${name.slice(LEGACY_PREFIX.length)}`\n    : name\n}\n"
+    }
+    const rule =
+      'export function isDatadogMirroredEvent(name: string) {\n  return DATADOG_MIRRORED_EVENT_NAMES.has(shellUiEventName(name))\n}\n'
+    const listed = (name) => desktop({ ...shared, [mirrorPath]: mirror(`['${name}']`) + rule })
+    const canonical = listed('comfy.platform.apps.run_started')
+    const legacy = listed('comfy.desktop.apps.run_started')
+    assert.deepEqual(compare(canonical, legacy).unmirrored, ['comfy.platform.apps.run_started'])
   })
 
   it('asks for a manual check when an event reference is not in the registry', () => {

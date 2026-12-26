@@ -5,15 +5,13 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
 import {
-  builtPrefix,
   eventName,
+  namingCode,
+  namingHelpers,
   prefixRewrites,
-  readHelpers,
-  readNameFlow,
   readNameTable,
   readRateTable,
-  strings,
-  withoutTables
+  strings
 } from './telemetry-event-changes-source.mjs'
 
 const registryPath = 'packages/host-contract/src/tooling/telemetry-events.json'
@@ -23,18 +21,17 @@ const volumePolicy = 'telemetryVolumePolicy.ts'
 const sender = 'src/main/lib/telemetry.ts'
 const rendererSnapshot = 'src/renderer/telemetryEvents.snapshot.json'
 const notProducers = new Set([registrySource, mirrorSource, volumePolicy])
+const builtPrefix = /^comfy\.(?:desktop|platform|unified_platform)(?:\.[a-z0-9_]+)+\.$/
+const sendsEvent = /\bevent: string[\s\S]*(?:\.capture|captureEvent|deliverEvent)\(|\.capture\(\{/
 const unread = {
   registry: 'The event registry has entries this check cannot read.',
   references: 'The code refers to events in a way this check cannot match to the registry.',
   renderer: 'The list of renderer events has entries this check cannot read.',
-  sending: 'The code that works out the sent event name changed or cannot be read.',
-  shared: 'A helper that works out shared event names changed.',
   sampling: 'The table of sampled events cannot be found or read.',
   dropped: 'The table of dropped events cannot be found or read.',
-  volume: 'The code that decides which events are sampled or dropped changed.',
-  mirror: 'The list of events copied to Datadog cannot be found or read.',
-  mirrorRule: 'The code that decides which events are copied to Datadog changed.'
+  mirror: 'The list of events copied to Datadog cannot be found or read.'
 }
+
 function git(cwd, ...args) {
   return execFileSync('git', args, {
     cwd,
@@ -181,6 +178,9 @@ export function telemetryAt(files) {
   for (const name of rendererNames) names.add(name)
   const policy = named(files, volumePolicy)
   const mirror = named(files, mirrorSource)
+  const mirrorCode = namingCode(mirror, /\bisDatadogMirroredEvent\b/)
+  const mirrorRules = mirrorCode?.includes('shellUiEventName(') ? rendererRules : []
+  const mirrored = readNameTable(mirror, 'DATADOG_MIRRORED_EVENT_NAMES', registry.names)
   return {
     names,
     built,
@@ -190,19 +190,20 @@ export function telemetryAt(files) {
     renderer: { ...renderer, names: new Set(rendererNames), text: files.get(rendererSnapshot) },
     dropped: readNameTable(policy, 'DROPPED_EVENTS', registry.names),
     sampled: readRateTable(policy, 'SAMPLED_EVENT_RATES', registry.names),
-    volumeRest: withoutTables(policy, ['DROPPED_EVENTS', 'SAMPLED_EVENT_RATES']),
-    mirrored: readNameTable(mirror, 'DATADOG_MIRRORED_EVENT_NAMES', registry.names),
-    mirrorRule: readHelpers(files, pathOf(files, mirrorSource), ['isDatadogMirroredEvent'])
-      .get('isDatadogMirroredEvent')
-      ?.split('\n')[0],
+    mirrored: {
+      ...mirrored,
+      entries: mirrored.entries?.filter((name) => applyRewrites(name, mirrorRules) === name)
+    },
     sentName: (name) => applyRewrites(name, sendRules),
-    sendRules,
-    flow: readNameFlow(files, sender, sendRules),
-    helpers: readHelpers(files, pathOf(files, registrySource), [
-      'shellUiEventName',
-      'appPageEventName'
+    rules: JSON.stringify([sendRules, rendererRules]),
+    code: new Map([
+      [sender, namingCode(files.get(sender), sendsEvent) || null],
+      ...[registrySource, volumePolicy]
+        .filter((name) => pathOf(files, name))
+        .map((name) => [name, namingCode(named(files, name))]),
+      ...(mirror ? [[mirrorSource, mirrorCode]] : []),
+      ...namingHelpers(files, sender)
     ]),
-    rendererRules,
     keys: snakeCaseKeys(files),
     words: wordsIn(files)
   }
@@ -217,56 +218,26 @@ function covers(pattern, name) {
 }
 
 function createFindings() {
-  const changed = new Set()
-  const unchanged = new Set()
-  return {
-    changed,
-    unchanged,
-    add(message, sameOnBothSides) {
-      if (sameOnBothSides) unchanged.add(message)
-      else changed.add(message)
-    }
-  }
+  const findings = { unreadable: new Set(), unchecked: new Set() }
+  const add = (message, same) => findings[same ? 'unchecked' : 'unreadable'].add(message)
+  return { ...findings, add }
 }
 
 function readablePair(base, head, message, findings) {
-  if (base.state === 'unreadable' || head.state === 'unreadable') {
-    findings.add(message, base.state === head.state && base.text === head.text)
-    return undefined
-  }
-  if (base.state === 'read' && head.state === 'missing') {
-    findings.add(message, false)
-    return undefined
-  }
-  return [base.entries ?? [], head.entries ?? []]
+  const lost = base.state !== 'missing' && head.state === 'missing'
+  if (!lost && base.state !== 'unreadable' && head.state !== 'unreadable')
+    return [base.entries ?? [], head.entries ?? []]
+  findings.add(message, base.state === head.state && base.text === head.text)
+  return [[], []]
 }
 
-function checkSending(base, head, findings) {
-  if (!base.flow && !head.flow) return
-  const sameRules = JSON.stringify(base.sendRules) === JSON.stringify(head.sendRules)
-  if (
-    !base.flow ||
-    !head.flow ||
-    head.flow.unknownRewrite ||
-    base.flow.computed !== head.flow.computed ||
-    (sameRules && base.flow.rewrites !== head.flow.rewrites)
-  )
-    findings.add(unread.sending, false)
-  else if (head.flow.unknownCall) findings.add(unread.sending, true)
-}
-
-function checkHelpers(base, head, findings) {
-  const readable = ({ helpers, rendererRules }) => {
-    const text = helpers.get('shellUiEventName')
-    return !text || (/\{ return \w+<rewrite> \}/.test(text) && rendererRules.length > 0)
+function checkCode(base, head, explained, findings) {
+  for (const [file, after] of head.code) {
+    const before = base.code.get(file)
+    const message = `${file}: the code that names or sends events changed or cannot be read.`
+    if (after === null) findings.add(message, before === null)
+    else if (before !== undefined && before !== after && !explained) findings.add(message, false)
   }
-  const shellChanged = base.helpers.get('shellUiEventName') !== head.helpers.get('shellUiEventName')
-  const pageName = base.helpers.get('appPageEventName')
-  if (
-    (shellChanged && !(readable(base) && readable(head))) ||
-    (pageName && pageName !== head.helpers.get('appPageEventName'))
-  )
-    findings.add(unread.shared, false)
 }
 
 function checkInputs(base, head, findings) {
@@ -277,9 +248,6 @@ function checkInputs(base, head, findings) {
   if ([base, head].some(({ renderer }) => ['broken', 'partial'].includes(renderer.state)))
     findings.add(unread.renderer, base.renderer.text === head.renderer.text)
   if (head.references) findings.add(unread.references, base.references === head.references)
-  if (base.volumeRest !== undefined && head.volumeRest !== undefined)
-    if (base.volumeRest !== head.volumeRest) findings.add(unread.volume, false)
-  if (base.mirrorRule && base.mirrorRule !== head.mirrorRule) findings.add(unread.mirrorRule, false)
 }
 
 function compareNames(base, head) {
@@ -309,62 +277,65 @@ function compareNames(base, head) {
   return { renamed, removed }
 }
 
-function createSuccessor(base, head, renamed) {
-  const successors = new Map(renamed.map(({ from, to }) => [from, to]))
-  for (const [key, name] of base.registry.names) {
-    const next = head.registry.names.get(key)
-    if (next) successors.set(base.sentName(name), head.sentName(next))
-  }
-  return (name) => suffix(successors.get(base.sentName(name)) ?? base.sentName(name))
+function createMatcher(base, head) {
+  const registered = new Map()
+  for (const [key, name] of base.registry.names) registered.set(name, head.registry.names.get(key))
+  return (before, after) => before === after || registered.get(before) === after
 }
 
 export function compareTelemetry(base, head) {
   const findings = createFindings()
   checkInputs(base, head, findings)
-  checkSending(base, head, findings)
-  checkHelpers(base, head, findings)
   const { renamed, removed } = compareNames(base, head)
-  const successor = createSuccessor(base, head, renamed)
-  const [baseDropped, headDropped] =
-    readablePair(base.dropped, head.dropped, unread.dropped, findings) ?? []
-  const alreadyDropped = new Set((baseDropped ?? []).map(successor))
-  const dropped = (headDropped ?? [])
+  checkCode(base, head, base.rules !== head.rules && renamed.length > 0, findings)
+  const sameEntry = createMatcher(base, head)
+  const sameEvent = (before, after) =>
+    sameEntry(before, after) || base.sentName(before) === head.sentName(after)
+  const [baseDropped, headDropped] = readablePair(
+    base.dropped,
+    head.dropped,
+    unread.dropped,
+    findings
+  )
+  const dropped = headDropped
+    .filter((after) => !baseDropped.some((before) => sameEvent(before, after)))
     .map(head.sentName)
-    .filter((name) => !alreadyDropped.has(suffix(name)))
     .sort()
-  const [baseSampled, headSampled] =
-    readablePair(base.sampled, head.sampled, unread.sampling, findings) ?? []
-  const baseRates = new Map((baseSampled ?? []).map(([name, rate]) => [successor(name), rate]))
-  const headRates = new Set((headSampled ?? []).map(([name]) => suffix(head.sentName(name))))
-  const sampled = (headSampled ?? [])
-    .map(([name, to]) => ({
-      name: head.sentName(name),
-      from: baseRates.get(suffix(head.sentName(name))) ?? 1,
-      to
-    }))
-    .filter(({ from, to }) => from !== to)
-  for (const [ending, from] of baseRates) {
-    const name = [...head.names].find((candidate) => suffix(candidate) === ending)
-    if (headSampled && !headRates.has(ending) && name) sampled.push({ name, from, to: 1 })
+  const [baseSampled, headSampled] = readablePair(
+    base.sampled,
+    head.sampled,
+    unread.sampling,
+    findings
+  )
+  const sampled = headSampled.map(([name, to]) => ({
+    name: head.sentName(name),
+    from: baseSampled.find(([before]) => sameEvent(before, name))?.[1] ?? 1,
+    to
+  }))
+  for (const [before, from] of baseSampled) {
+    const name = [...head.names].find((after) => sameEvent(before, after))
+    if (name && !headSampled.some(([after]) => sameEvent(before, after)))
+      sampled.push({ name, from, to: 1 })
   }
-  const [baseMirrored, headMirrored] =
-    readablePair(base.mirrored, head.mirrored, unread.mirror, findings) ?? []
-  const stillMirrored = new Set((headMirrored ?? []).map((name) => suffix(head.sentName(name))))
-  const unmirrored = (baseMirrored ?? [])
-    .filter((name) => !stillMirrored.has(successor(name)))
-    .map(base.sentName)
-    .filter((name) => !removed.includes(name))
+  const [baseMirrored, headMirrored] = readablePair(
+    base.mirrored,
+    head.mirrored,
+    unread.mirror,
+    findings
+  )
+  const unmirrored = baseMirrored
+    .filter((before) => !headMirrored.some((after) => sameEntry(before, after)))
+    .filter((name) => !removed.includes(base.sentName(name)))
     .sort()
-  const properties = [...base.keys].filter((key) => !head.words.has(key)).sort()
   return {
     renamed,
     removed,
     dropped,
-    sampled,
+    sampled: sampled.filter(({ from, to }) => from !== to),
     unmirrored,
-    properties,
-    unreadable: [...findings.changed],
-    unchecked: [...findings.unchanged]
+    properties: [...base.keys].filter((key) => !head.words.has(key)).sort(),
+    unreadable: [...findings.unreadable],
+    unchecked: [...findings.unchecked]
   }
 }
 
