@@ -55,6 +55,7 @@ async function writeJournal(installPath: string, journal: TorchStackJournal): Pr
 
 export interface TorchStackTools {
   sendProgress: (phase: string, detail: Record<string, unknown>) => void
+  installPackagesStatus?: string
   sendOutput?: (text: string) => void
   update: (data: Record<string, unknown>) => Promise<unknown>
   signal?: AbortSignal
@@ -449,15 +450,15 @@ async function runPipTorchInstall(
 }
 
 async function rollback(venvPath: string, backupPath: string): Promise<void> {
-  if (fs.existsSync(backupPath)) {
-    await fs.promises.rm(venvPath, { recursive: true, force: true })
-    await renameWithLockRetry(backupPath, venvPath)
-  }
+  if (!fs.existsSync(backupPath)) throw new Error('previous environment backup not found')
+  await fs.promises.rm(venvPath, { recursive: true, force: true })
+  await renameWithLockRetry(backupPath, venvPath)
 }
 
 export interface TorchStackResult {
   ok: boolean
   message: string
+  restored?: boolean
 }
 
 export async function applyTorchStackTransaction(
@@ -509,7 +510,10 @@ export async function applyTorchStackTransaction(
         })
       })
 
-      tools.sendProgress('torch-swap', { percent: 65, status: 'Installing PyTorch packages…' })
+      tools.sendProgress('torch-swap', {
+        percent: 65,
+        status: tools.installPackagesStatus ?? 'Installing PyTorch packages…'
+      })
       let expectAbsent: string[]
       if (prepared.kind === 'bundle') {
         const dstSite = findSitePackages(venvPath)
@@ -558,9 +562,10 @@ export async function applyTorchStackTransaction(
         } catch (mdErr) {
           metadataNote = ` (stack metadata could not be reset: ${(mdErr as Error).message}; it will be reconciled on next launch)`
         }
-        await fs.promises.rm(journalPath(installPath), { force: true }).catch(() => {})
+        await fs.promises.rm(journalPath(installPath), { force: true })
         return {
           ok: false,
+          restored: !metadataNote,
           message: `${(err as Error).message} — the previous environment was restored${metadataNote}`
         }
       } catch (rbErr) {

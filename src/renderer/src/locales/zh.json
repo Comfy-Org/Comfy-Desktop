@@ -182,6 +182,12 @@
   },
   "standalone": {
     "setupTorchForDriver": "正在为你的 NVIDIA 驱动安装 PyTorch {version}…",
+    "setupTorchForGpu": "你的显卡仅支持部分 PyTorch 版本。正在安装兼容版本（{version}）…",
+    "gpuSetupTitle": "GPU 设置未完成",
+    "gpuSetupIncomplete": "ComfyUI 已安装，但暂时无法在这张显卡上运行模型。",
+    "gpuSetupSpace": "请在安装 ComfyUI 的磁盘上至少腾出 {gb} GB 空间。",
+    "gpuSetupSteps": "1. 在“构建”中，点击构建卡片上的“⋯” → “管理”。\n2. 在“概览”中，点击 PyTorch 旁的“更改”。\n3. 在 {backend} 下选择 {version} → “更换 PyTorch”，然后确认。",
+    "gpuSetupCopy": "复制步骤并继续",
     "setupTorchForDriverFailed": "无法安装适用于你的 NVIDIA 驱动的 PyTorch（{message}）。请检查网络连接后重新安装，或更新 NVIDIA 驱动。"
   },
   "leavePage": {

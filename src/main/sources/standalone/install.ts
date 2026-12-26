@@ -21,9 +21,10 @@ import * as snapshots from '../../lib/snapshots'
 import { fetchLatestRelease } from '../../lib/comfyui-releases'
 import { repairMacBinaries, codesignBinaries } from './macRepair'
 import { runComfyUIUpdate } from './updateOrchestrator'
-import { torchStackForNvidiaDriver } from './gpuFallback'
+import { torchStackForNvidiaHardware } from './gpuFallback'
 import {
   applyTorchStackTransaction,
+  DiskSpaceError,
   preflightDiskSpace,
   preparePipStack
 } from './torchStackTransaction'
@@ -41,6 +42,7 @@ import type { InstallationRecord } from '../../installations'
 import { formatComfyVersion, tagsEqual, type ComfyVersion } from '../../lib/version'
 import { resolveNestedComfyUIParent } from '../common/nestedRoot'
 import type {
+  GpuSetupNotice,
   InstallStep,
   InstallTools,
   PostInstallResult,
@@ -55,7 +57,12 @@ import {
 const BULKY_PREFIXES = ['torch', 'nvidia', 'triton', 'cuda']
 
 type InstallPhase =
-  InstallPhaseName | 'env_create' | 'package_copy' | 'torch_deps_sync' | 'torch_driver_fallback'
+  | InstallPhaseName
+  | 'env_create'
+  | 'package_copy'
+  | 'torch_deps_sync'
+  | 'torch_driver_fallback'
+  | 'torch_gpu_fallback'
 
 function emitInstallPhase(
   installation: InstallationRecord,
@@ -100,46 +107,72 @@ async function withPostInstallPhase<T>(
   }
 }
 
-async function installTorchForNvidiaDriver(
+async function installTorchForNvidiaHardware(
   installation: InstallationRecord,
   tools: PostInstallTools
-): Promise<TorchStackEntry | null> {
-  const needed = await torchStackForNvidiaDriver(installation)
-  if (!needed) return null
+): Promise<{ verifiedTorch?: TorchStackEntry; gpuSetupNotice?: GpuSetupNotice }> {
+  const needed = await torchStackForNvidiaHardware(installation, tools.signal)
+  if (tools.signal?.aborted) throw new Error('Cancelled')
+  if (!needed) return {}
   const logSetup = stepLog(tools.sendOutput, 'setup')
   const { entry, mismatch } = needed
   if (!entry) {
     logSetup(
       `Keeping the bundled PyTorch: it needs NVIDIA driver ${mismatch.required} (found ${mismatch.detected}), and no CUDA 12 PyTorch fits this GPU`
     )
-    return null
+    return {}
   }
-  const status = t('standalone.setupTorchForDriver', { version: entry.packages.torch })
+  const version = entry.packages.torch
+  const status = mismatch
+    ? t('standalone.setupTorchForDriver', { version })
+    : t('standalone.setupTorchForGpu', { version })
   logSetup(status)
   tools.sendProgress('setup', { percent: -1, status })
-  const result = await withPostInstallPhase(
-    installation,
-    'torch_driver_fallback',
-    async () => {
-      await preflightDiskSpace(installation, null, tools.signal, { pipSource: entry.source })
-      const switched = await applyTorchStackTransaction(
-        installation,
-        preparePipStack(entry.packages, entry),
-        {
-          ...tools,
-          sendProgress: (_phase, data) =>
-            tools.sendProgress('setup', data as { percent: number; status: string })
+  let canKeepBundle = !mismatch
+  try {
+    await withPostInstallPhase(
+      installation,
+      mismatch ? 'torch_driver_fallback' : 'torch_gpu_fallback',
+      async () => {
+        await preflightDiskSpace(installation, null, tools.signal, { pipSource: entry.source })
+        if (tools.signal?.aborted) throw new Error('Cancelled')
+        canKeepBundle = false
+        const switched = await applyTorchStackTransaction(
+          installation,
+          preparePipStack(entry.packages, entry),
+          {
+            ...tools,
+            installPackagesStatus: mismatch ? undefined : status,
+            sendProgress: (_phase, data) =>
+              tools.sendProgress('setup', data as { percent: number; status: string })
+          }
+        )
+        if (!switched.ok && !tools.signal?.aborted) {
+          if (mismatch) {
+            throw new Error(
+              t('standalone.setupTorchForDriverFailed', { message: switched.message })
+            )
+          }
+          canKeepBundle = switched.restored === true
+          throw new Error(switched.message)
         }
-      )
-      if (!switched.ok && !tools.signal?.aborted) {
-        throw new Error(t('standalone.setupTorchForDriverFailed', { message: switched.message }))
-      }
-      return switched
-    },
-    tools.signal
-  )
-  if (!result.ok || tools.signal?.aborted) throw new Error('Cancelled')
-  return entry
+      },
+      tools.signal
+    )
+  } catch (err) {
+    if (!canKeepBundle || tools.signal?.aborted) throw err
+    const reason = err instanceof Error ? err.message : String(err)
+    logSetup(
+      `Kept the bundled PyTorch. It cannot run on this GPU. Retry PyTorch ${version} under Manage → Overview → PyTorch → Change. ${reason}`
+    )
+    const gpuSetupNotice: GpuSetupNotice = { torchVersion: version }
+    if (err instanceof DiskSpaceError) {
+      gpuSetupNotice.diskShortfallBytes = err.requiredBytes - err.freeBytes
+    }
+    return { gpuSetupNotice }
+  }
+  if (tools.signal?.aborted) throw new Error('Cancelled')
+  return { verifiedTorch: entry }
 }
 
 async function stripMasterPackages(installPath: string): Promise<void> {
@@ -272,9 +305,9 @@ export async function postInstall(
   installation: InstallationRecord,
   tools: PostInstallTools
 ): Promise<PostInstallResult> {
-  await setUpEnvironmentAndComfy(installation, tools)
+  const gpuSetupNotice = await setUpEnvironmentAndComfy(installation, tools)
   const outcomes = await installChosenCustomNodes(installation, tools)
-  return { warnings: failedCustomNodeWarnings(outcomes) }
+  return { warnings: failedCustomNodeWarnings(outcomes), ...(gpuSetupNotice && { gpuSetupNotice }) }
 }
 
 function failedCustomNodeWarnings(outcomes: CustomNodeOutcome[]): string[] {
@@ -286,7 +319,7 @@ function failedCustomNodeWarnings(outcomes: CustomNodeOutcome[]): string[] {
 async function setUpEnvironmentAndComfy(
   installation: InstallationRecord,
   { sendProgress, sendOutput, update, signal }: PostInstallTools
-): Promise<void> {
+): Promise<GpuSetupNotice | undefined> {
   const logSetup = stepLog(sendOutput, 'setup')
   const reportSetup: PostInstallTools['sendProgress'] = (_step, data) => sendProgress('setup', data)
   const standaloneEnvDir = path.join(installation.installPath, 'standalone-env')
@@ -334,14 +367,14 @@ async function setUpEnvironmentAndComfy(
   logSetup('Removing duplicate copies of the large packages')
   sendProgress('setup', { percent: -1, status: t('standalone.setupRemovingDuplicates') })
   await stripMasterPackages(installation.installPath)
-  const torchForDriver = await installTorchForNvidiaDriver(installation, {
+  const { verifiedTorch, gpuSetupNotice } = await installTorchForNvidiaHardware(installation, {
     sendProgress,
     sendOutput,
     update,
     signal
   })
-  if (torchForDriver) {
-    installation = { ...installation, lastVerifiedTorchStack: torchForDriver } as InstallationRecord
+  if (verifiedTorch) {
+    installation = { ...installation, lastVerifiedTorchStack: verifiedTorch } as InstallationRecord
   }
 
   if (!isPygit2Configured() && !(await isGitAvailable())) {
@@ -373,7 +406,7 @@ async function setUpEnvironmentAndComfy(
     logSetup(`Could not save a snapshot of the fresh install: ${(err as Error).message}`)
   }
 
-  if (!installation.autoUpdateComfyUI) return
+  if (!installation.autoUpdateComfyUI) return gpuSetupNotice
 
   const logUpdate = stepLog(sendOutput, 'update')
   const keepDownloadedVersion = (): void => {
@@ -396,7 +429,7 @@ async function setUpEnvironmentAndComfy(
       'The ComfyUI in this download is not a git checkout, so its version cannot be changed'
     )
     keepDownloadedVersion()
-    return
+    return gpuSetupNotice
   }
 
   if (signal?.aborted) throw new Error('Cancelled')
@@ -468,6 +501,7 @@ async function setUpEnvironmentAndComfy(
     logUpdate(`Could not get ${target}: ${(err as Error).message}`)
     keepDownloadedVersion()
   }
+  return gpuSetupNotice
 }
 
 function findStandaloneRoot(dirPath: string): string | null {

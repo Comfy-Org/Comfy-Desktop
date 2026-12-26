@@ -656,6 +656,25 @@ describe('applyTorchStackTransaction (bundle path, real fs)', () => {
     return { kind: 'bundle', srcSite, stagingDir, entry }
   }
 
+  it('keeps the compatibility explanation visible while pip is installing', async () => {
+    fakeChild = makeFakeChild(1234)
+    const statuses: unknown[] = []
+    const transaction = applyTorchStackTransaction(
+      makeInstallation(),
+      preparePipStack({ torch: '2.12.1+cu126' }, null),
+      {
+        installPackagesStatus: 'localized GPU compatibility status',
+        sendProgress: (_phase, data) => statuses.push(data.status),
+        update: async () => {}
+      }
+    )
+    await vi.waitFor(() => expect(fakeChild.listenerCount('close')).toBe(1))
+    const installing = statuses.at(-1)
+    fakeChild.emit('close', 1)
+    await transaction
+    expect(installing).toBe('localized GPU compatibility status')
+  })
+
   it('rolls the venv back intact and leaves stack metadata untouched when verification fails', async () => {
     const update = vi.fn(async () => {})
     const result = await applyTorchStackTransaction(makeInstallation(), makePrepared(), {
@@ -664,6 +683,7 @@ describe('applyTorchStackTransaction (bundle path, real fs)', () => {
     })
 
     expect(result.ok).toBe(false)
+    expect(result.restored).toBe(true)
     expect(result.message).toContain('the previous environment was restored')
 
     expect(fs.existsSync(path.join(venvSite, 'torch-2.1.0.dist-info'))).toBe(true)
@@ -686,6 +706,31 @@ describe('applyTorchStackTransaction (bundle path, real fs)', () => {
     })
 
     expect(fs.existsSync(stagingDir)).toBe(false)
+  })
+
+  it('does not claim recovery if the original stack metadata cannot be saved', async () => {
+    const result = await applyTorchStackTransaction(makeInstallation(), makePrepared(), {
+      sendProgress: () => {},
+      update: async () => {
+        throw new Error('metadata write failed')
+      }
+    })
+    expect(result.ok).toBe(false)
+    expect(result.restored).toBe(false)
+    expect(result.message).toContain('metadata write failed')
+  })
+
+  it('does not claim recovery if the backup disappears during the transaction', async () => {
+    const result = await applyTorchStackTransaction(makeInstallation(), makePrepared(), {
+      sendProgress: (_phase, data) => {
+        if (data.percent === 85) fs.rmSync(venvDir + '.torch-backup', { recursive: true })
+      },
+      update: async () => {}
+    })
+    expect(result.ok).toBe(false)
+    expect(result.restored).not.toBe(true)
+    expect(result.message).toContain('rollback also failed')
+    expect(fs.existsSync(path.join(installPath, '.torch-stack-journal.json'))).toBe(true)
   })
 
   it('does not touch the venv when the signal is already aborted', async () => {
