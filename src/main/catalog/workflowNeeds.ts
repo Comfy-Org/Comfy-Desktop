@@ -2,7 +2,8 @@ import { net } from 'electron'
 import type {
   CatalogWorkflowInput,
   CatalogWorkflowModel,
-  CatalogWorkflowNeeds
+  CatalogWorkflowNeeds,
+  ModelsFolder
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { usableLocalBuilds } from '../apps/localBuild'
 import {
@@ -11,7 +12,7 @@ import {
   isTrustedHuggingFaceUrl
 } from '../lib/huggingFaceGate'
 import { huggingFaceSession } from '../lib/huggingFaceSession'
-import { missingModelFiles } from '../lib/modelDownloadPaths'
+import { missingModelFiles, modelsFolderOf } from '../lib/modelDownloadPaths'
 import { missingInputFiles } from '../sources/standalone/templateInputAssets'
 import {
   catalogWorkflow3dInputs,
@@ -245,6 +246,7 @@ async function describeInputs(inputs: TemplateInputAsset[]): Promise<CatalogWork
 
 interface MissingByBuild {
   models: Record<string, string[]>
+  folders: Record<string, ModelsFolder>
   inputs: Record<string, string[]>
 }
 
@@ -255,19 +257,24 @@ async function missingByBuild(
   const builds = await usableLocalBuilds()
   const entries = await Promise.all(
     builds.map(async (build) => {
-      const [lackedModels, lackedInputs] = await Promise.all([
+      const [lackedModels, lackedInputs, folder] = await Promise.all([
         missingModelFiles(build.id, models),
-        missingInputFiles(build.id, inputs)
+        missingInputFiles(build.id, inputs),
+        modelsFolderOf(build.id)
       ])
       return {
         id: build.id,
         models: lackedModels.map(modelKey),
-        inputs: lackedInputs?.map(({ filename }) => filename)
+        inputs: lackedInputs?.map(({ filename }) => filename),
+        folder
       }
     })
   )
   return {
     models: Object.fromEntries(entries.map(({ id, models }) => [id, models])),
+    folders: Object.fromEntries(
+      entries.flatMap(({ id, folder }) => (folder ? [[id, folder] as const] : []))
+    ),
     inputs: Object.fromEntries(
       entries.flatMap(({ id, inputs }) => (inputs ? [[id, inputs] as const] : []))
     )
@@ -301,7 +308,8 @@ export async function catalogWorkflowNeeds(id: unknown): Promise<CatalogWorkflow
     inputs: describedInputs,
     inputs3d: catalogWorkflow3dInputs(graph),
     missingByBuild: missing.models,
-    missingInputsByBuild: missing.inputs
+    missingInputsByBuild: missing.inputs,
+    modelsFolderByBuild: missing.folders
   }
 }
 

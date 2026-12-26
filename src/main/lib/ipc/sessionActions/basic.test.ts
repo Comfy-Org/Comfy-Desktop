@@ -7,6 +7,7 @@ const stopRunning = vi.fn<(id: string) => Promise<void>>()
 const runningSessions = new Map<string, { sourceInstallationId?: string }>()
 let keepComfyRunning = true
 
+vi.mock('electron', () => ({ app: { getPath: () => '/nonexistent' } }))
 vi.mock('../shared', () => ({
   installations: {
     get hasNameConflict() {

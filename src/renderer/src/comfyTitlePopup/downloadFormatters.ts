@@ -4,6 +4,7 @@ import { formatRelativeFromMs, type Translator } from '@renderer/lib/datetime'
 export interface DownloadFormatInput {
   filename: string
   directory?: string
+  savePath?: string
   progress: number
   receivedBytes?: number
   totalBytes?: number
@@ -16,6 +17,31 @@ export interface DownloadFormatInput {
 
 export function fileLabel(d: Pick<DownloadFormatInput, 'filename' | 'directory'>): string {
   return d.directory ? `${d.directory} / ${d.filename}` : d.filename
+}
+
+export function savingModelsFolder(
+  d: Pick<DownloadFormatInput, 'directory' | 'savePath' | 'status'>
+): string | null {
+  const live = d.status === 'pending' || d.status === 'downloading' || d.status === 'paused'
+  if (!live || !d.directory || !d.savePath) return null
+  const end = Math.max(d.savePath.lastIndexOf('/'), d.savePath.lastIndexOf('\\'))
+  if (end <= 0) return null
+  const folder = d.savePath.slice(0, end)
+  const type = d.directory.replaceAll('\\', '/')
+  if (!folder.replaceAll('\\', '/').endsWith(`/${type}`)) return folder
+  return folder.slice(0, -type.length - 1)
+}
+
+const DRIVE_START =
+  /^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+\\|\/(?:Volumes|mnt)\/[^/]+\/|(?:\/run)?\/media\/[^/]+\/[^/]+\/|\/[^/]+\/)/i
+
+export function savingFolderParts(
+  d: Parameters<typeof savingModelsFolder>[0]
+): { start: string; rest: string } | null {
+  const folder = savingModelsFolder(d)
+  if (folder === null) return null
+  const start = DRIVE_START.exec(folder)?.[0] ?? ''
+  return { start, rest: folder.slice(start.length) }
 }
 
 function formatEta(seconds: number, t: Translator): string {
