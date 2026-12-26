@@ -292,7 +292,8 @@ function coreBetaLogRecord(
 ): string {
   const [tag, consent] = optedIn ? ['[core-beta]', ', opted in'] : ['[core-campaign]', '']
   if (isCommitGrant(grant)) {
-    return `${tag} ${grant.arg} (core ${coreHead?.slice(0, 12)} in a granted commit range${consent})\n`
+    const floor = grant.releaseFloor === undefined ? '' : ` or a v${grant.releaseFloor}+ release`
+    return `${tag} ${grant.arg} (core ${coreHead?.slice(0, 12) ?? coreVersion} in a granted commit range${floor}${consent})\n`
   }
   return `${tag} ${grant.arg} (core ${coreVersion} >= ${grant.minCoreVersion}${consent})\n`
 }
