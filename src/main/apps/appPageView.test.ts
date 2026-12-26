@@ -149,6 +149,7 @@ import {
   reportedRunPages,
   runningAppCount,
   runningApps,
+  runningAppsOnQuit,
   sendAppOutputAction,
   titleBarApps,
   showAppOutputs,
@@ -1635,6 +1636,25 @@ describe('keeping apps running in the background', () => {
       finishLoading(UPSCALE_URL)
       page = hostedPage().webContents as unknown as WebContents
       noteAppPageRuns(page, [STOPPABLE])
+    })
+
+    it('distinguishes a new run of the same app when checking quit again', () => {
+      noteAppPageRunning(page, true)
+      const first = runningAppsOnQuit()
+      expect(first).toHaveLength(1)
+      noteAppPageRunning(page, false)
+      noteAppPageRunning(page, true)
+      expect(runningAppsOnQuit()).not.toEqual(first)
+    })
+
+    it('keeps quit consent across progress updates but not a replacement run', () => {
+      noteAppPageRunning(page, true)
+      const first = runningAppsOnQuit()
+      noteAppPageRuns(page, [{ ...STOPPABLE, progress: 0.5 }])
+      expect(runningAppsOnQuit()).toEqual(first)
+      noteAppPageRuns(page, [{ ...STOPPABLE, state: 'done' }])
+      noteAppPageRuns(page, [STOPPABLE])
+      expect(runningAppsOnQuit()).not.toEqual(first)
     })
 
     it('keeps the same life while a run goes on and after it ends', () => {

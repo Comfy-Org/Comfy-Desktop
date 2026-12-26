@@ -14,7 +14,7 @@ import {
   uniqueName,
   syncOemSeedBestEffort,
   isEffectivelyEmptyInstallDir,
-  getCachedInstallDirState,
+  getCachedInstallDir,
   refreshInstallDirStates,
   isInstallDirUnavailable,
   download,
@@ -97,11 +97,13 @@ export function enrichInstallationsForRenderer(allInstalls: InstallationRecord[]
   const visible = allInstalls.filter(
     (i) => isInstallationVisibleToRenderer(i) && !migratedSourceIds.has(i.id)
   )
-  const enriched = visible.map((inst) => {
-    const source = sourceMap[inst.sourceId]
-    if (!source) return inst as unknown as Record<string, unknown>
+  const enriched = visible.map((record) => {
+    const source = sourceMap[record.sourceId]
+    if (!source) return record as unknown as Record<string, unknown>
+    const dir = getCachedInstallDir(record)
+    const inst = dir?.revision ? { ...record, ...dir.revision } : record
     const listPreview = source.getListPreview ? source.getListPreview(inst) : undefined
-    const dirState = source.skipInstall ? undefined : getCachedInstallDirState(inst.id)
+    const dirState = dir?.state
     const dirUnavailable = isInstallDirUnavailable(dirState)
     const withInstallPath = (msg: string): string =>
       inst.installPath ? `${msg}\n\n${inst.installPath}` : msg
@@ -643,7 +645,8 @@ export function registerInstallationHandlers(): void {
         })
       }
     }
-    const sections = source.getDetailSections(inst)
+    const revision = getCachedInstallDir(inst)?.revision
+    const sections = source.getDetailSections(revision ? { ...inst, ...revision } : inst)
     if (failedInstall) {
       for (const section of sections) {
         if (Array.isArray(section.actions)) {

@@ -11,6 +11,22 @@ const uninstallDeadlineMs = 120_000
 
 const run = (command, args) => execFileSync(command, args, { stdio: 'inherit' })
 
+function verifyWindowsSignature(file) {
+  if (!process.argv.includes('--signed')) return
+  run('pwsh', [
+    '-NoProfile',
+    '-NonInteractive',
+    '-File',
+    'scripts/release-app/check-signature.ps1',
+    file
+  ])
+}
+
+function runWindowsInstaller(file, args) {
+  verifyWindowsSignature(file)
+  run(file, args)
+}
+
 function onlyMatch(paths, description) {
   if (paths.length !== 1) {
     throw new Error(`Expected exactly one ${description}, found: ${paths.join(', ') || 'none'}`)
@@ -35,11 +51,11 @@ const platforms = {
   win32: {
     executable: () =>
       path.join(onlyMatch(windowsInstallDirs(), 'installed copy'), `${productName}.exe`),
-    install: () => run(installerWithExtension('.exe'), ['/S', '/CURRENTUSER']),
-    uninstall: () => {
-      const dir = onlyMatch(windowsInstallDirs(), 'installed copy')
-      run(path.join(dir, `Uninstall ${productName}.exe`), ['/S'])
-    }
+    install: () => runWindowsInstaller(installerWithExtension('.exe'), ['/S', '/CURRENTUSER']),
+    uninstall: (executable) =>
+      runWindowsInstaller(path.join(path.dirname(executable), `Uninstall ${productName}.exe`), [
+        '/S'
+      ])
   },
   darwin: {
     executable: () => `/Applications/${productName}.app/Contents/MacOS/${productName}`,
@@ -87,6 +103,7 @@ async function main() {
     platform.install()
     const executable = platform.executable()
     if (!statSync(executable).isFile()) throw new Error(`${executable} is not a file`)
+    if (process.platform === 'win32') verifyWindowsSignature(executable)
     console.log(`Installed ${executable}`)
     if (process.env.GITHUB_ENV) {
       appendFileSync(process.env.GITHUB_ENV, `DESKTOP_EXECUTABLE=${executable}\n`)
@@ -95,12 +112,12 @@ async function main() {
   }
   if (action === 'uninstall') {
     const executable = platform.executable()
-    platform.uninstall()
+    platform.uninstall(executable)
     await waitUntilGone(executable)
     console.log(`Uninstalled ${executable}`)
     return
   }
-  throw new Error('usage: node scripts/packaged-app.mjs install|uninstall')
+  throw new Error('usage: node scripts/packaged-app.mjs install|uninstall [--signed]')
 }
 
 await main()

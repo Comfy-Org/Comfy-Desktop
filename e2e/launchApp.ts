@@ -50,31 +50,31 @@ export async function launchApp(
   options?: SeedOptions,
   launchOptions: LaunchOptions = {}
 ): Promise<AppContext> {
-  const { application, homeDir, cleanup: cleanupHarness } = await launchLauncherApp(options)
+  const { application: app, homeDir, cleanup } = await launchLauncherApp(options)
+  try {
+    await waitForChooserWebContents(app)
 
-  await waitForChooserWebContents(application)
+    await waitForWebContents(app, 'panel.html')
+    await waitForWebContents(app, 'comfyTitleBar.html')
 
-  await waitForWebContents(application, 'panel.html')
-  await waitForWebContents(application, 'comfyTitleBar.html')
+    const panel = panelPage(app)
+    const titleBar = titleBarPage(app)
 
-  const panel = panelPage(application)
-  const titleBar = titleBarPage(application)
+    await panel.waitForSelector('.panel-shell', { timeout: 30_000 })
+    await panel.waitForSelector('.chooser-view, .panel-chooser, [data-testid="setup-screen"]', {
+      timeout: 15_000
+    })
+    await titleBar.waitForSelector('.title-bar', { timeout: 15_000 })
 
-  await panel.waitForSelector('.panel-shell', { timeout: 30_000 })
-  await panel.waitForSelector('.chooser-view, .panel-chooser, [data-testid="setup-screen"]', {
-    timeout: 15_000
-  })
-  await titleBar.waitForSelector('.title-bar', { timeout: 15_000 })
+    if (!launchOptions.stayOnHome && (await panel.isVisible(HOME_VIEW))) {
+      await showBuildsPage(panel)
+    }
 
-  if (!launchOptions.stayOnHome && (await panel.isVisible(HOME_VIEW))) {
-    await showBuildsPage(panel)
-  }
-
-  return {
-    app: application,
-    panel,
-    titleBar,
-    homeDir,
-    cleanup: cleanupHarness
+    return { app, panel, titleBar, homeDir, cleanup }
+  } catch (error) {
+    await cleanup().catch((stopError: unknown) => {
+      console.error(`[e2e-harness] could not stop the app after UI setup failed: ${stopError}`)
+    })
+    throw error
   }
 }

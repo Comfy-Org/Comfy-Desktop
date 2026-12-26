@@ -2631,7 +2631,8 @@ class TemplateSearchRouter:
             dtype=np.bool_,
         )
         exact_rows = self._match_exact_title_rows(req, vis_hidden)
-        if not exact_rows and (
+        exact_app_rows = [] if exact_rows else self._match_exact_app_title_rows(req, vis_hidden)
+        if not exact_rows and not exact_app_rows and (
             self._matches_absent_model(req.query) or self._matches_absent_ecosystem(req.query, vis_hidden)
         ):
             return SearchResponse(
@@ -2670,6 +2671,15 @@ class TemplateSearchRouter:
             exact_rows=exact_rows,
             short_flag=short_flag,
         )
+        if action == "handoff_to_agent" and exact_app_rows:
+            exact_rows = exact_app_rows
+            named_mask = np.zeros(self.row_count, dtype=np.bool_)
+            for idx in exact_rows:
+                named_mask[idx] = True
+            explicit_model = True
+            action = "prefer"
+            matched_region = "exact_title"
+            chosen_reg = None
 
         base_compat = self._build_compat_mask(req, vis_hidden, vis_name_only, named_mask)
         compat = self._apply_region_compat_gates(
@@ -2804,6 +2814,35 @@ class TemplateSearchRouter:
             )
 
         shown_rows = ranked_rows[:limit]
+        if action == "prefer" and exact_app_rows:
+            shown_set = set(shown_rows)
+            missing_apps = [r for r in exact_app_rows if r not in shown_set and base_compat.item(r)]
+            if missing_apps:
+                oom_badges = ("below_min_vram", "below_min_ram", "unsupported_backend")
+
+                def _tier_of(row_idx: int) -> int:
+                    if hw_badges.get(row_idx, "ok") in oom_badges:
+                        return 2
+                    rb = badges_map.get(row_idx, ())
+                    if "requires_update" in rb or "needs_hf_login" in rb:
+                        return 1
+                    return 0
+
+                for r in missing_apps:
+                    if score.item(r) <= -1e8:
+                        score[r] = max(float(task_cos.item(r)), 0.5)
+                        pre_policy_score[r] = score[r]
+                    app_tier = _tier_of(r)
+                    insert_at = next(
+                        (i for i, existing in enumerate(shown_rows) if _tier_of(existing) >= app_tier),
+                        len(shown_rows),
+                    )
+                    if insert_at == 0 and len(shown_rows) >= 1 and limit > 1 and _tier_of(shown_rows[0]) == app_tier:
+                        insert_at = 1
+                    if insert_at >= limit:
+                        shown_rows = [*shown_rows[: limit - 1], r]
+                    else:
+                        shown_rows = (shown_rows[:insert_at] + [r] + shown_rows[insert_at:])[:limit]
         exact_set = set(exact_rows)
         is_fallback_action = action in ("handoff_to_agent", "closest_alternatives")
         routing_path = self._classify_routing_path(
@@ -3906,6 +3945,25 @@ class TemplateSearchRouter:
         vis_none: BoolArray = np.zeros(self.row_count, dtype=np.bool_)
         compat = self._build_compat_mask(req, vis_hidden, vis_none, probe_named)
         return [idx for idx in cands if compat.item(idx)]
+
+    def _match_exact_app_title_rows(self, req: SearchRequest, vis_hidden: BoolArray) -> list[int]:
+        nk = _norm_exact_key(req.query)
+        cands = self._exact_lookup.get(nk)
+        if not cands:
+            return []
+        app_cands = [
+            idx
+            for idx in cands
+            if self.template_kinds[idx] in ("app", "hosted_app", "app_workflow") or self.ids[idx].startswith("app:")
+        ]
+        if not app_cands:
+            return []
+        probe_named: BoolArray = np.zeros(self.row_count, dtype=np.bool_)
+        for idx in app_cands:
+            probe_named[idx] = True
+        vis_none: BoolArray = np.zeros(self.row_count, dtype=np.bool_)
+        compat = self._build_compat_mask(req, vis_hidden, vis_none, probe_named)
+        return [idx for idx in app_cands if compat.item(idx)]
 
     def _find_offline_rows(
         self,

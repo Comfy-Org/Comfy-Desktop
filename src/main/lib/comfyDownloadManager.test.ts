@@ -758,6 +758,57 @@ describe('asset download retries', () => {
     }
   })
 
+  it('warns for an unfinished asset only on quit or when its own server stops', async () => {
+    const outputDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'comfy-input-'))
+    const server = 'http://127.0.0.1:8188'
+    const url = server + '/api/view?filename=sample.png'
+    const h = makeAssetHarness()
+    try {
+      const job = await startExactAssetDownload(h, url, outputDir)
+      if (job.status !== 'accepted') throw new Error('Expected an asset download')
+      const work = { id: job.downloadId, name: 'sample.png' }
+      expect(mod.interruptedDownloads({ quitsDesktop: false })).not.toContainEqual(work)
+      expect(
+        mod.interruptedDownloads({ quitsDesktop: false, stoppingServer: 'http://127.0.0.1:8189' })
+      ).not.toContainEqual(work)
+      expect(
+        mod.interruptedDownloads({ quitsDesktop: false, stoppingServer: server })
+      ).toContainEqual(work)
+      const item = bindAssetItem(h, url)
+      mod.detachWindowDownloads(h.win)
+      expect(mod.interruptedDownloads({ quitsDesktop: true })).toContainEqual(work)
+      await fs.promises.writeFile(item.tempPath, 'image')
+      item.getDone()!({}, 'completed')
+      expect(mod.interruptedDownloads({ quitsDesktop: true })).not.toContainEqual(work)
+    } finally {
+      await fs.promises.rm(outputDir, { recursive: true, force: true })
+    }
+  })
+
+  it('protects an in-progress file save until it is cancelled, regardless of its extension', async () => {
+    const h = makeAssetHarness()
+    const finish = Promise.withResolvers<void>()
+    const name = 'clip.mp4'
+    const id = mod.startFileSave({
+      window: h.win,
+      savePath: path.join(os.tmpdir(), name),
+      transfer: () => finish.promise
+    })
+    try {
+      expect(mod.interruptedDownloads({ quitsDesktop: true })).toContainEqual({ id, name })
+      expect(
+        mod.interruptedDownloads({ quitsDesktop: false, stoppingServer: 'http://127.0.0.1:8188' })
+      ).not.toContainEqual({
+        id,
+        name
+      })
+      mod.cancelModelDownload(id)
+      expect(mod.interruptedDownloads({ quitsDesktop: true })).not.toContainEqual({ id, name })
+    } finally {
+      finish.resolve()
+    }
+  })
+
   it('snapshots only the active download for the exact destination', async () => {
     const firstDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'comfy-input-first-'))
     const secondDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'comfy-input-second-'))

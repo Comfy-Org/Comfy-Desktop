@@ -1,4 +1,4 @@
-import { app, ipcMain } from 'electron'
+import { ipcMain } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 import { PICKER_SETTINGS_CHANNELS as CH } from '@comfyorg/desktop-host-contract/src/types/ipc'
 
@@ -155,15 +155,7 @@ export function registerPickerSettingsIpc(options: PickerSettingsIpcOptions): vo
     dispatchInvoke('preview-local-migration', event, payload?.installationId)
   )
 
-  ipcMain.on(CH.relaunchApp, () => {
-    try {
-      app.relaunch()
-    } catch (err) {
-      console.error('Picker: relaunch failed', err)
-      return
-    }
-    options.quitForRelaunch()
-  })
+  ipcMain.on(CH.relaunchApp, options.quitForRelaunch)
 
   ipcMain.handle(CH.getLocaleMessages, (event) => dispatchInvoke('get-locale-messages', event))
   ipcMain.handle(CH.getLocale, (event) => dispatchInvoke('get-locale', event))

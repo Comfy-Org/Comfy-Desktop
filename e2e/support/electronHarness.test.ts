@@ -1,5 +1,8 @@
 import path from 'node:path'
+import type { ElectronApplication } from '@playwright/test'
 import { afterEach, expect, it, vi } from 'vitest'
+import { launchApp } from '../launchApp'
+import * as harness from './electronHarness'
 import { assertInstalledAppSupports, buildTestLaunch } from './electronHarness'
 import { FakeCloud } from './fakeCloud'
 import { CLOUD_ORIGIN, FakeCloudWeb } from './fakeCloudWeb'
@@ -7,6 +10,21 @@ import { CLOUD_ORIGIN, FakeCloudWeb } from './fakeCloudWeb'
 const telemetryBlocker = path.resolve('e2e/support/blockExternalTelemetry.cjs')
 
 afterEach(() => vi.unstubAllEnvs())
+
+it('cleans up a launched app before reporting that its UI failed to open', async () => {
+  const failure = new Error('window closed before the panel appeared')
+  const cleanup = vi.fn().mockResolvedValue(undefined)
+  using launch = vi.spyOn(harness, 'launchLauncherApp').mockResolvedValue({
+    application: { evaluate: vi.fn().mockRejectedValue(failure) } as unknown as ElectronApplication,
+    homeDir: 'home',
+    rendererErrors: () => [],
+    cleanup
+  })
+
+  await expect(launchApp()).rejects.toBe(failure)
+  expect(launch).toHaveBeenCalledOnce()
+  expect(cleanup).toHaveBeenCalledOnce()
+})
 
 it.each(['macos', 'windows', 'linux', 'dev-server'])(
   'keeps %s off live telemetry and flags even with inherited PostHog settings',

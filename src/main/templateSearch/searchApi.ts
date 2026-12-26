@@ -469,9 +469,22 @@ function resolveAppHit(
 ): WireResolution {
   const rawUid = optString(raw.resource_uid)
   const slugCandidate = rawId.startsWith('app:') ? rawId.slice(4).trim() : rawId.trim()
-  const app =
-    (slugCandidate ? ctx.appsById.get(slugCandidate) : undefined) ??
-    (rawUid ? ctx.appsByUid.get(rawUid) : undefined)
+  const appByUid = rawUid ? ctx.appsByUid.get(rawUid) : undefined
+  const appBySlug = slugCandidate ? ctx.appsById.get(slugCandidate) : undefined
+  let app = appByUid
+  if (!app && appBySlug) {
+    const rawUidIsCanonical = Boolean(
+      rawUid && rawUid !== slugCandidate && rawUid !== `app:${slugCandidate}`
+    )
+    const slugHasCanonicalUid = Boolean(
+      appBySlug.resourceUid &&
+      appBySlug.resourceUid !== appBySlug.id &&
+      appBySlug.resourceUid !== `app:${appBySlug.id}`
+    )
+    if (!rawUidIsCanonical || !slugHasCanonicalUid || appBySlug.resourceUid === rawUid) {
+      app = appBySlug
+    }
+  }
   if (!app) return { kind: 'unresolved' }
 
   const openSource = app.openSource ?? raw.open_source !== false
@@ -547,6 +560,10 @@ function resolveAppHit(
   return { kind: 'matched', item: { hit, why } }
 }
 
+function hasCanonicalWorkflowUid(workflow: CatalogWorkflow): boolean {
+  return Boolean(workflow.id) && workflow.id !== workflow.templateName
+}
+
 function resolveWorkflowHit(
   raw: Record<string, unknown>,
   rawId: string,
@@ -563,9 +580,14 @@ function resolveWorkflowHit(
   const rawTname =
     optString(raw.template_name) ?? (!rawId.startsWith('wf:') ? optString(rawId) : null)
 
-  const workflow =
-    (rawUid ? ctx.workflowsByUid.get(rawUid) : undefined) ??
-    (rawTname ? ctx.workflowsByTemplateName.get(rawTname) : undefined)
+  let workflow = rawUid ? ctx.workflowsByUid.get(rawUid) : undefined
+  if (!workflow && rawTname) {
+    const candidate = ctx.workflowsByTemplateName.get(rawTname)
+    const rawUidIsCanonical = Boolean(rawUid && rawUid !== rawTname)
+    if (candidate && (!rawUidIsCanonical || !hasCanonicalWorkflowUid(candidate))) {
+      workflow = candidate
+    }
+  }
   if (!workflow) return { kind: 'unresolved' }
   if (workflow.searchVisibility === 'hidden') return { kind: 'filtered' }
   const templateName = workflow.templateName ?? rawTname

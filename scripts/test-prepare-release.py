@@ -12,7 +12,7 @@ workflows = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows"
 def step(workflow, job, name):
     return subprocess.check_output([
         "ruby", "-ryaml", "-e",
-        'puts YAML.load_file(ARGV[0])["jobs"][ARGV[1]]["steps"].find { |s| s["name"] == ARGV[2] }.fetch("run")',
+        'puts YAML.load_file(ARGV[0], aliases: true)["jobs"][ARGV[1]]["steps"].find { |s| s["name"] == ARGV[2] }.fetch("run")',
         workflows / (workflow + ".yml"), job, name,
     ], text=True)
 
@@ -43,6 +43,54 @@ class PrepareTest(unittest.TestCase):
                                 capture_output=True, text=True, env=dict(self.env, **env))
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result.stdout + result.stderr
+
+    def test_candidate_inputs_and_report_names(self):
+        validate = step("ci", "validate", "Validate candidate inputs")
+        editor = step("real-comfy", "real-comfy", "Validate candidate inputs")
+        valid = dict(CANDIDATE="42", DESKTOP_SHA=self.sha, COVERAGE="full")
+        for candidate, sha in (("", ""), ("", self.sha), ("1,2", self.sha), ("42", "main"), ("42", "")):
+            for script in (validate, editor):
+                self.execute(script, False, **dict(valid, CANDIDATE=candidate, DESKTOP_SHA=sha))
+        self.execute(editor, **valid)
+        for change in ({}, {"COVERAGE": "linux"}, {"DESKTOP_SHA": "0" * 40}, {"CANDIDATE": "43"}):
+            self.execute(validate, **dict(valid, **change))
+        reports = (self.root / "output").read_text().splitlines()
+        self.assertEqual(len(set(reports)), 4)
+
+    def test_candidate_requires_the_full_suite_unless_linux_only(self):
+        gate = step("ci", "e2e-result", "Require every E2E job to pass")
+        passed = dict(CALLED="true", EXPECTED="success",
+                      CHECKS="success", RESULT="success", DEV_SERVER_RESULT="success", EDITOR_RESULT="success")
+        self.execute(gate, **passed)
+        self.execute(gate, **dict(passed, CALLED="false", CHECKS="failure"))
+        for job in ("CHECKS", "RESULT", "DEV_SERVER_RESULT", "EDITOR_RESULT"):
+            for result in ("failure", "cancelled", "skipped"):
+                with self.subTest(job=job, result=result):
+                    self.execute(gate, False, **{**passed, job: result})
+        linux = dict(passed, EXPECTED="skipped", DEV_SERVER_RESULT="skipped", EDITOR_RESULT="skipped")
+        self.execute(gate, **linux)
+        self.execute(gate, False, **dict(linux, RESULT="skipped"))
+
+    def test_candidate_replaces_the_installed_package_only_at_the_selected_revision(self):
+        install = step("ci", "checks", "Install candidate before running Desktop")
+        self.assertEqual(install, step("real-comfy", "real-comfy", "Install candidate before running Desktop"))
+        verify = step("ci", "checks", "Verify Desktop revision")
+        self.assertEqual(verify, step("real-comfy", "real-comfy", "Verify Desktop revision"))
+        self.execute(verify, False, DESKTOP_SHA="0" * 40)
+        self.execute(verify, DESKTOP_SHA=self.sha)
+        installed = self.root / "node_modules/@comfyorg/shell-ui"
+        installed.mkdir(parents=True)
+        (installed / "package.json").write_text("{}")
+        (installed / "old").touch()
+        package = self.root / "package"
+        package.mkdir()
+        (package / "package.json").write_text('{"version":"1.0.0"}')
+        runner = "D:runner"
+        (self.root / runner / "candidate").mkdir(parents=True)
+        self.execute(f"tar -czf - package > {runner}/candidate/shell-ui.tgz")
+        self.execute(install, RUNNER_TEMP=runner)
+        self.assertFalse((installed / "old").exists())
+        self.assertEqual(json.loads((installed / "package.json").read_text())["version"], "1.0.0")
 
     def test_manual_dispatch_pins_only_the_new_branch_and_never_replaces_it(self):
         request = step("prepare-release", "prepare", "Request renderer preparation")

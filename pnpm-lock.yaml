@@ -80,6 +80,9 @@ importers:
       '@datadog/datadog-ci':
         specifier: ^5.27.0
         version: 5.27.0
+      '@electron/asar':
+        specifier: 3.4.1
+        version: 3.4.1
       '@electron/rebuild':
         specifier: ^4.2.1
         version: 4.2.1

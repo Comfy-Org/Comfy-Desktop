@@ -124,6 +124,15 @@
     "messageOne": "要退出 Comfy 吗？这将关闭正在运行的 ComfyUI 构建。",
     "messageMany": "要退出 Comfy 吗？这将关闭 {count} 个正在运行的 ComfyUI 构建。"
   },
+  "downloadClose": {
+    "detailOne": "现在关闭窗口将取消此次下载。",
+    "detailMany": "现在关闭窗口将取消 {count} 个下载任务。"
+  },
+  "downloadQuit": {
+    "template": "模板模型下载将暂停。下次启动时，可在“下载”中继续下载。",
+    "detailOne": "现在退出将取消此次下载。",
+    "detailMany": "现在退出将取消 {count} 个下载任务。"
+  },
   "shareQuit": {
     "detailOne": "{name}尚未完成共享。退出会停止共享。",
     "detailMany": "{count} 个构建尚未完成共享。退出会停止共享。",

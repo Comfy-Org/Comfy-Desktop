@@ -158,6 +158,36 @@ describe('system modal when its page cannot show the dialog', () => {
     expect(view.showTimer).toBeNull()
   })
 
+  it('shows the safe action once as the native default when the in-app dialog offers it beside Close', async () => {
+    showMessageBox.mockResolvedValue({ response: 1 })
+    const parent = makeParent()
+    const answer = openSystemModalAsync({
+      parent,
+      spec: {
+        title: 'Close anyway?',
+        message: 'Closing now will cancel this download.',
+        hint: 'preview.zip',
+        confirmLabel: 'Close window',
+        cancelLabel: 'Keep downloading',
+        secondaryLabel: 'Keep downloading',
+        theme: { bg: '#000000', text: '#ffffff' }
+      }
+    })
+    const view = latestView()
+    sendFromModalPage(view, 'comfy-systemmodal:ready')
+    sendFromModalPage(view, 'comfy-systemmodal:render-failed')
+    await expect(answer).resolves.toBe(false)
+    expect(showMessageBox).toHaveBeenCalledWith(
+      parent,
+      expect.objectContaining({
+        buttons: ['Close window', 'Keep downloading'],
+        defaultId: 1,
+        cancelId: 1,
+        detail: 'Closing now will cancel this download.\n\npreview.zip'
+      })
+    )
+  })
+
   it('keeps the window open when Cancel is chosen in the native dialog', async () => {
     showMessageBox.mockResolvedValue({ response: 1, checkboxChecked: false })
     const answer = askToCloseWindow(makeParent())
