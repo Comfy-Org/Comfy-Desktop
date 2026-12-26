@@ -3,7 +3,7 @@ import fs from 'fs'
 import path from 'path'
 import { execFile } from 'child_process'
 import { downloadAndExtract, downloadAndExtractMulti, stepLog } from '../../lib/installer'
-import type { InstallPhaseName, InstallPhaseStatus } from '../../lib/installer'
+import type { InstallPhaseInfo, InstallPhaseName, InstallPhaseStatus } from '../../lib/installer'
 import * as mainTelemetry from '../../lib/telemetry'
 import { buildErrorFields } from '@comfyorg/desktop-host-contract/src/shared/errorEvent'
 import { copyDirWithProgress } from '../../lib/copy'
@@ -61,7 +61,7 @@ function emitInstallPhase(
   installation: InstallationRecord,
   phase: InstallPhase,
   status: InstallPhaseStatus | 'update_aborted' | 'cancelled',
-  info: { durationMs?: number; error?: unknown } = {}
+  info: InstallPhaseInfo = {}
 ): void {
   try {
     const props: Record<string, string | number | null> = {
@@ -71,6 +71,10 @@ function emitInstallPhase(
       status
     }
     if (typeof info.durationMs === 'number') props.duration_ms = info.durationMs
+    if (info.autoResumeAttempts) {
+      props.auto_resume_attempts = info.autoResumeAttempts
+      props.auto_resume_bytes = info.autoResumeBytes ?? 0
+    }
     if (status === 'error') {
       Object.assign(props, buildErrorFields(info.error))
     }
@@ -230,11 +234,8 @@ export async function install(
 ): Promise<void> {
   const installerCtx = {
     ...tools,
-    onPhase: (
-      phase: InstallPhaseName,
-      status: InstallPhaseStatus,
-      info?: { durationMs?: number; error?: unknown }
-    ) => emitInstallPhase(installation, phase, status, info ?? {})
+    onPhase: (phase: InstallPhaseName, status: InstallPhaseStatus, info?: InstallPhaseInfo) =>
+      emitInstallPhase(installation, phase, status, info ?? {})
   }
   const files = installation.downloadFiles as
     Array<{ url: string; filename: string; size: number }> | undefined

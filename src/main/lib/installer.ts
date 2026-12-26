@@ -5,22 +5,25 @@ import { t } from './i18n'
 import type { Cache } from './cache'
 import { isDownloadComplete } from './download'
 import { isSecurePublicDownloadUrl } from './downloadUrlPolicy'
-import type { DownloadProgress } from './download'
+import type { DownloadOptions, DownloadProgress } from './download'
 import type { ExtractProgress } from './extract'
 
 export type InstallPhaseName = 'download' | 'extract'
 export type InstallPhaseStatus = 'start' | 'end' | 'error'
+export interface InstallPhaseInfo {
+  durationMs?: number
+  error?: unknown
+  autoResumeAttempts?: number
+  autoResumeBytes?: number
+}
+
 export interface InstallerContext {
   sendProgress: (step: string, data: { percent: number; status: string }) => void
   download: (
     url: string,
     dest: string,
     onProgress: ((p: DownloadProgress) => void) | null,
-    options?: {
-      signal?: AbortSignal
-      expectedSize?: number
-      validateUrl?: (url: string) => boolean
-    }
+    options?: DownloadOptions
   ) => Promise<string>
   cache: Cache
   extract: (
@@ -31,11 +34,7 @@ export interface InstallerContext {
   ) => Promise<void>
   sendOutput?: (text: string) => void
   signal?: AbortSignal
-  onPhase?: (
-    phase: InstallPhaseName,
-    status: InstallPhaseStatus,
-    info?: { durationMs?: number; error?: unknown }
-  ) => void
+  onPhase?: (phase: InstallPhaseName, status: InstallPhaseStatus, info?: InstallPhaseInfo) => void
 }
 
 export function stepLog(
@@ -52,25 +51,48 @@ function sizeNote(bytes: number | undefined): string {
 async function withInstallPhase<T>(
   onPhase: InstallerContext['onPhase'],
   phase: InstallPhaseName,
-  fn: () => Promise<T>
+  fn: (info: InstallPhaseInfo) => Promise<T>
 ): Promise<T> {
-  const safeOnPhase = (
-    status: InstallPhaseStatus,
-    info?: { durationMs?: number; error?: unknown }
-  ): void => {
+  const safeOnPhase = (status: InstallPhaseStatus, info?: InstallPhaseInfo): void => {
     try {
       onPhase?.(phase, status, info)
     } catch {}
   }
   safeOnPhase('start')
   const t0 = Date.now()
+  const info: InstallPhaseInfo = {}
   try {
-    const result = await fn()
-    safeOnPhase('end', { durationMs: Date.now() - t0 })
+    const result = await fn(info)
+    safeOnPhase('end', { ...info, durationMs: Date.now() - t0 })
     return result
   } catch (err) {
-    safeOnPhase('error', { durationMs: Date.now() - t0, error: err })
+    safeOnPhase('error', { ...info, durationMs: Date.now() - t0, error: err })
     throw err
+  }
+}
+
+function archiveOptions(
+  ctx: InstallerContext,
+  info: InstallPhaseInfo,
+  expectedSize: number | undefined,
+  percent: () => number
+): DownloadOptions {
+  let reusedBytes = 0
+  return {
+    signal: ctx.signal,
+    expectedSize,
+    validateUrl: isSecurePublicDownloadUrl,
+    autoResume: {
+      onWaiting: () =>
+        ctx.sendProgress('download', { percent: percent(), status: t('installer.reconnecting') }),
+      onAttempt: () => {
+        info.autoResumeAttempts = (info.autoResumeAttempts ?? 0) + 1
+      },
+      onResumed: (offset) => {
+        info.autoResumeBytes = (info.autoResumeBytes ?? 0) + offset - reusedBytes
+        reusedBytes = offset
+      }
+    }
   }
 }
 
@@ -161,7 +183,7 @@ export async function downloadAndExtract(
   fs.mkdirSync(cacheBase, { recursive: true })
   const cachePath = path.join(cacheBase, filename)
 
-  await withInstallPhase(onPhase, 'download', () =>
+  await withInstallPhase(onPhase, 'download', (info) =>
     withDownloadLock(
       cachePath,
       {
@@ -178,16 +200,18 @@ export async function downloadAndExtract(
         } else {
           logDownload(`Downloading ${filename}${sizeNote(expectedSize)}`)
           sendProgress('download', { percent: 0, status: t('installer.startingDownload') })
+          let percent = 0
           await download(
             url,
             cachePath,
             (p) => {
+              percent = p.percent
               sendProgress('download', {
-                percent: p.percent,
+                percent,
                 status: t('installer.downloading', { progress: formatDownloadDetail(p) })
               })
             },
-            { signal, expectedSize, validateUrl: isSecurePublicDownloadUrl }
+            archiveOptions(ctx, info, expectedSize, () => percent)
           )
           cache.evict()
         }
@@ -238,7 +262,7 @@ export async function downloadAndExtractMulti(
   let allCached = true
   const overallStart = Date.now()
 
-  await withInstallPhase(onPhase, 'download', async () => {
+  await withInstallPhase(onPhase, 'download', async (info) => {
     for (let i = 0; i < count; i++) {
       const file = files[i]!
       const fileCachePath = path.join(cacheBase, file.filename)
@@ -268,12 +292,12 @@ export async function downloadAndExtractMulti(
           } else {
             logDownload(`Downloading ${file.filename}${sizeNote(file.size)}`)
             allCached = false
-            const basePercent =
+            let percent =
               totalBytes > 0
                 ? Math.round((completedBytes / totalBytes) * 100)
                 : Math.round((i / count) * 100)
             sendProgress('download', {
-              percent: basePercent,
+              percent,
               status: `${t('installer.startingDownload')}${fileLabel}`
             })
             await download(
@@ -294,7 +318,7 @@ export async function downloadAndExtractMulti(
                 const sizeDisplay = totalMB
                   ? `${(receivedTotal / 1048576).toFixed(0)} / ${totalMB} MB`
                   : `${p.receivedMB} / ${p.totalMB} MB`
-                const percent =
+                percent =
                   totalBytes > 0
                     ? Math.round((receivedTotal / totalBytes) * 100)
                     : Math.round(((i + p.percent / 100) / count) * 100)
@@ -305,11 +329,7 @@ export async function downloadAndExtractMulti(
                   })
                 })
               },
-              {
-                signal,
-                expectedSize: file.size || undefined,
-                validateUrl: isSecurePublicDownloadUrl
-              }
+              archiveOptions(ctx, info, file.size || undefined, () => percent)
             )
             completedBytes += file.size || 0
           }
