@@ -7,6 +7,7 @@ on:
       - .github/workflows/prepare-release.yml
       - scripts/test-prepare-release.py
       - .github/scripts/next-desktop-version.py
+      - .github/scripts/wait-for-rc.py
   workflow_dispatch:
     inputs:
       bump:
@@ -72,6 +73,8 @@ jobs:
     name: Prepare Desktop ${{ needs.select.outputs.version }}
     runs-on: ubuntu-latest
     permissions: {}
+    outputs:
+      platform_run: ${{ steps.dispatch.outputs.run }}
     steps:
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         id: app
@@ -82,10 +85,45 @@ jobs:
           repositories: platform
           permission-actions: write
       - name: Request renderer preparation
+        id: dispatch
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
-          gh workflow run shell-ui-release.yml --repo Comfy-Org/platform --ref main -f desktop_run="$GITHUB_RUN_ID"
+          run=$(gh api repos/Comfy-Org/platform/actions/workflows/shell-ui-release.yml/dispatches \
+            -H 'X-GitHub-Api-Version: 2026-03-10' -f ref=main -f "inputs[desktop_run]=$GITHUB_RUN_ID" \
+            --jq .workflow_run_id)
+          [[ "$run" =~ ^[1-9][0-9]*$ ]]
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "Waiting for [Shell UI](https://github.com/Comfy-Org/platform/actions/runs/$run) and the first RC PR." >> "$GITHUB_STEP_SUMMARY"
+
+  monitor:
+    needs: [select, prepare]
+    name: Wait for Desktop ${{ needs.select.outputs.version }} RC PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        id: app
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.CLOUD_CODE_BOT_PRIVATE_KEY }}
+          owner: Comfy-Org
+          repositories: platform
+          permission-actions: read
+      - name: Track publication, release branch and RC PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLATFORM_TOKEN: ${{ steps.app.outputs.token }}
+          PLATFORM_RUN: ${{ needs.prepare.outputs.platform_run }}
+          VERSION: ${{ needs.select.outputs.version }}
+        run: python3 .github/scripts/wait-for-rc.py
 
   cut:
     if: github.event_name == 'push'

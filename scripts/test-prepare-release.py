@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import pathlib
@@ -5,6 +6,7 @@ import runpy
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 workflows = pathlib.Path(__file__).resolve().parents[1] / ".github/workflows"
 
@@ -94,8 +96,12 @@ class PrepareTest(unittest.TestCase):
 
     def test_manual_dispatch_pins_only_the_new_branch_and_never_replaces_it(self):
         request = step("prepare-release", "prepare", "Request renderer preparation")
-        self.assertIn("shell-ui-release.yml", self.execute('gh() { echo "$@"; }\n' + request,
-                                                            GITHUB_RUN_ID="123"))
+        dispatch = 'gh() { echo "$@" >&2; echo "$RESULT"; }\n' + request
+        self.env.update(GITHUB_STEP_SUMMARY=str(self.root / "summary"), GITHUB_RUN_ID="123")
+        self.assertIn("inputs[desktop_run]=123", self.execute(dispatch, RESULT="456"))
+        self.assertIn("run=456", (self.root / "output").read_text())
+        self.execute(dispatch, False, RESULT="null")
+        self.execute('gh() { return 1; }\n' + request, False)
         verify = step("desktop-shell-cut", "pin", "Verify manual release request")
         create = step("desktop-shell-cut", "pin", "Create the pinned release branch")
         rc = step("desktop-shell-cut", "pin", "Request the first RC")
@@ -111,7 +117,19 @@ class PrepareTest(unittest.TestCase):
         auto = json.dumps(dict(run, display_title="Prepare Desktop minor"))
         job = dict(name="Prepare Desktop 1.4.0", conclusion="success")
         self.execute(jobs + verify, RUN=auto, JOBS=json.dumps(dict(jobs=[job])))
+        active = json.dumps(dict(json.loads(auto), status="in_progress", conclusion=None))
+        self.execute(jobs + verify, RUN=active, JOBS=json.dumps(dict(jobs=[job])))
+        for conclusion in ["failure", "timed_out"]:
+            expired = json.dumps(dict(json.loads(auto), status="completed", conclusion=conclusion))
+            self.execute(jobs + verify, RUN=expired, JOBS=json.dumps(dict(jobs=[job])))
+            self.execute(jobs + verify, False, RUN=expired, JOBS=json.dumps(dict(jobs=[dict(job, conclusion="failure")])))
+            self.execute(api + verify, False, RUN=json.dumps(dict(run, status="completed", conclusion=conclusion)))
+        for invalid_run in [dict(run, status="in_progress", conclusion=None),
+                            dict(json.loads(auto), conclusion="cancelled"),
+                            dict(json.loads(auto), status="completed", conclusion=None)]:
+            self.execute(jobs + verify, False, RUN=json.dumps(invalid_run), JOBS=json.dumps(dict(jobs=[job])))
         for invalid in [[], [job, job], [dict(job, conclusion="failure")], [dict(job, name="Prepare Desktop 1.5.0")]]:
+            self.execute(jobs + verify, False, RUN=active, JOBS=json.dumps(dict(jobs=invalid)))
             self.execute(jobs + verify, False, RUN=auto, JOBS=json.dumps(dict(jobs=invalid)))
         self.execute(api + verify, False, GITHUB_ACTOR="other")
         self.execute(api + verify, False, RUN=json.dumps(dict(run, conclusion="cancelled")))
@@ -142,6 +160,7 @@ class PrepareTest(unittest.TestCase):
         ref = "refs/heads/release/1.4.0"
         self.assertEqual(self.execute_git("ls-remote", "origin", ref).split()[0], pin)
         commands = self.execute('gh() { echo "$@"; }\n' + rc, PIN_SHA=pin).splitlines()
+        self.assertIn("desktop_run=123", commands[0])
         self.assertIn("prepared_sha=" + pin, commands[0])
         self.assertEqual(commands[1], "workflow run update-shell-ui.yml --repo org/desktop --ref main -f version=0.3.0")
         warning = self.execute('gh() { test "$3" = version-bump.yml; }\n' + rc, PIN_SHA=pin)
@@ -154,6 +173,139 @@ class PrepareTest(unittest.TestCase):
         (self.root / "pnpm-lock.yaml").write_text("lock")
         self.execute(create, False)
         self.assertEqual(self.execute_git("ls-remote", "origin", ref).split()[0], pin)
+
+    def test_creation_records_the_returned_pr_without_a_second_lookup(self):
+        create = step("version-bump", "bump", "Create or update version bump pull request")
+        self.execute("""gh() {
+          [[ "$1 $2" == "pr create" ]] || return 1
+          echo 'https://github.com/org/desktop/pull/7'
+        }
+        """ + create, EXISTING_PR_NUMBER="", AUTOMATED_SHA=self.sha, PR_BRANCH="rc", BODY_FILE="body",
+                     NEW_VERSION="1.4.0-rc.1", GITHUB_SERVER_URL="https://github.com")
+        self.assertIn("pull_request_number=7", (self.root / "output").read_text().splitlines())
+
+    def test_manual_edit_retains_the_existing_pr_number(self):
+        edit = step("version-bump", "bump", "Create or update version bump pull request")
+        self.execute("""gh() { [[ "$1 $2 $3" == "pr edit 9" ]]; }
+        """ + edit, EXISTING_PR_NUMBER="9", AUTOMATED_SHA="", BODY_FILE="body",
+                     NEW_VERSION="1.4.0", GITHUB_SERVER_URL="https://github.com")
+        self.assertIn("pull_request_url=https://github.com/org/desktop/pull/9",
+                      (self.root / "output").read_text().splitlines())
+
+    def test_wait_for_first_rc(self):
+        monitor = runpy.run_path(str(workflows.parent / "scripts/wait-for-rc.py"))
+        summary = self.root / "summary"
+        self.env.update(GITHUB_RUN_ID="123", VERSION=self.version, PLATFORM_RUN="456",
+                        GH_TOKEN="desktop", PLATFORM_TOKEN="platform", GITHUB_STEP_SUMMARY=str(summary))
+        self.enterContext(patch.dict(os.environ, self.env))
+        self.enterContext(patch("time.sleep"))
+        success = dict(status="completed", conclusion="success")
+        running = dict(status="in_progress", conclusion=None)
+        pin = dict(workflow_runs=[dict(id=1, display_title="Pin for Desktop run 124"),
+                                  dict(id=2, display_title="Pin for Desktop run 123")])
+        bump = dict(workflow_runs=[dict(id=3, display_title="RC for Desktop run 123")])
+        pr = dict(number=7, base=dict(sha=self.sha, ref="release/1.4.0"),
+                  head=dict(sha=self.sha, ref="automation/version-bump/release-1.4.0/v1.4.0-rc.1", repo=dict(full_name="org/desktop")),
+                  user=dict(login="cloud-code-bot[bot]"), state="open", merged_at=None)
+
+        def record(parent):
+            data = json.dumps(dict(base=self.sha, desktopRun=parent)).encode()
+            return dict(content=base64.b64encode(data).decode())
+
+        def check(responses):
+            summary.write_text("")
+            replies = iter(responses)
+
+            def api(command, env, timeout):
+                path = command[-1]
+                self.assertEqual(env["GH_TOKEN"], "platform" if "Comfy-Org/platform" in path else "desktop")
+                self.assertFalse(path.endswith("runs/1"))
+                if "/pulls/" in path:
+                    self.assertEqual(path, "repos/org/desktop/pulls/7")
+                response = next(replies)
+                if callable(response):
+                    response = response()
+                if isinstance(response, Exception):
+                    raise response
+                return json.dumps(response)
+
+            with patch("subprocess.check_output", side_effect=api):
+                monitor["wait"]()
+            self.assertIn("org/desktop/pull/7", summary.read_text())
+
+        label = subprocess.check_output([
+            "ruby", "-ryaml", "-e", 'puts YAML.load_file(ARGV[0], aliases: true)["jobs"]["report-rc"].fetch("name")',
+            workflows / "version-bump.yml",
+        ], text=True).strip().replace("${{ needs.bump.outputs.number }}", "7")
+        label = label.replace("${{ needs.bump.outputs.head_sha }}", self.sha)
+        created = dict(jobs=[dict(name=label.replace("${{ needs.bump.result }}", "success"))])
+        interrupted = dict(jobs=[dict(name=label.replace("${{ needs.bump.result }}", "failure"))])
+        with self.assertRaisesRegex(RuntimeError, "failed after creating"):
+            check([success, pin, success, bump, running, interrupted, pr, record("123")])
+        self.assertIn("org/desktop/pull/7", summary.read_text())
+        with self.assertRaisesRegex(RuntimeError, "without a matching"):
+            check([success, pin, success, bump, success, created, dict(pr, head=dict(pr["head"], sha="a" * 40)), record("123")])
+        pending = dict(jobs=[])
+        chain = [running, success, dict(workflow_runs=[]), pin, success, bump]
+        with self.assertRaisesRegex(RuntimeError, "without a matching"):
+            check(chain + [success, created, dict(pr, number=8)])
+        check([subprocess.CalledProcessError(1, "gh")] + chain + [running, pending, running, created, pr, record("123")])
+        with self.assertRaisesRegex(RuntimeError, "without a matching"):
+            check(chain + [success, created, pr, record("124")])
+        check(chain + [success, created, dict(pr, state="closed", merged_at="now"), record("123")])
+        failed = dict(status="completed", conclusion="failure")
+        missing = dict(workflow_runs=[])
+        check([failed, missing, pin, failed, missing, bump, running, created, pr, record("123")])
+        for prefix in [[failed], [success, pin, failed]]:
+            with patch("time.monotonic", return_value=0) as clock, patch("time.sleep") as sleep:
+                def advance_poll(seconds):
+                    clock.return_value += seconds
+
+                sleep.side_effect = advance_poll
+                with self.assertRaises(TimeoutError):
+                    check(prefix + [missing] * 120)
+                self.assertEqual(clock.return_value, 1800)
+                self.assertIn("ended with failure", summary.read_text())
+        invalid = [dict(pr, state="closed"), dict(pr, head=dict(pr["head"], repo=None)),
+                   dict(pr, user=dict(login="other")), dict(pr, base=dict(ref="main")), dict(pr, head=dict(ref="other"))]
+        for responses in [chain + [failed, pending],
+                          chain + [failed, created, pr, record("124")],
+                          *(chain + [failed, created, item] for item in invalid)]:
+            with self.assertRaisesRegex(RuntimeError, "failure"):
+                check(responses)
+            self.assertIn("actions/runs/", summary.read_text())
+        with patch("time.monotonic", return_value=0) as clock:
+            def finish_late():
+                clock.return_value = 1800
+                return record("123")
+
+            with self.assertRaises(TimeoutError):
+                check([success, pin, success, bump, success, created, pr, finish_late])
+            self.assertNotIn("pull/7", summary.read_text())
+
+        for outcome in [running, subprocess.CalledProcessError(1, "gh")]:
+            with patch("time.monotonic", return_value=0) as clock, patch("time.sleep") as sleep:
+                def advance(seconds):
+                    clock.return_value += seconds
+
+                def near_deadline():
+                    advance(1799)
+                    return outcome
+
+                sleep.side_effect = advance
+                with self.assertRaises(TimeoutError):
+                    check([near_deadline])
+                sleep.assert_called_once_with(1)
+        with patch("time.monotonic", side_effect=[0, 1799, 1800]), patch(
+            "subprocess.check_output", return_value=json.dumps(success)
+        ) as request, self.assertRaises(TimeoutError):
+            monitor["wait"]()
+        self.assertEqual(request.call_args.kwargs["timeout"], 1)
+        with patch("time.monotonic", side_effect=[0, 1800]), self.assertRaisesRegex(TimeoutError, "30 minutes"):
+            check([running])
+        with patch("subprocess.check_output", side_effect=subprocess.CalledProcessError(1, "gh")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                monitor["wait"]()
 
     def test_select_first_free_version(self):
         select = runpy.run_path(str(workflows.parent / "scripts/next-desktop-version.py"))["select_version"]
@@ -452,7 +604,7 @@ class PrepareTest(unittest.TestCase):
         self.assertNotIn(self.sha, notes)
         self.execute(body, False, AUTOMATED_SHA=self.sha, NEW_VERSION="1.4.0", RUNNER_TEMP=str(self.root))
 
-    def test_hotfix_preserves_existing_version_branch(self):
+    def prepare_version_branch(self):
         push = step("version-bump", "bump", "Commit and push version bump branch")
         self.execute_git("config", "user.name", "Test")
         self.execute_git("config", "user.email", "test@example.invalid")
@@ -465,6 +617,18 @@ class PrepareTest(unittest.TestCase):
         manifest.write_text("{}")
         self.execute_git("add", "package.json")
         self.execute_git("commit", "-qm", "manifest")
+        return push, branch, manifest
+
+    def test_manual_bump_reports_the_pushed_commit(self):
+        push, branch, manifest = self.prepare_version_branch()
+        manifest.write_text('{"version":"1.4.0-rc.2"}')
+        (self.root / "output").touch()
+        self.execute(push, HOTFIX_SHA="")
+        pushed = self.execute_git("ls-remote", "origin", branch).split()[0]
+        self.assertEqual((self.root / "output").read_text().strip(), f"head_sha={pushed}")
+
+    def test_hotfix_preserves_existing_version_branch(self):
+        push, branch, manifest = self.prepare_version_branch()
         self.env.update(HOTFIX_SHA=self.execute_git("rev-parse", "HEAD"))
         manifest.write_text('{"version":"1.4.0-rc.2"}')
         self.execute(push, False)
