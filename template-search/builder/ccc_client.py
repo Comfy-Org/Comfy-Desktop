@@ -1427,6 +1427,33 @@ def _surface_priority(surfaces: set[str]) -> tuple[int, int, int]:
     )
 
 
+def _select_reconciled_uid(
+    candidates: Sequence[tuple[str, set[str]]],
+    view_surfs: set[str],
+) -> tuple[str, set[str]] | None:
+    best_key: tuple[int, int, int, int, str] | None = None
+    best_match: tuple[str, set[str]] | None = None
+    for uid, item_surfs in candidates:
+        if not (item_surfs & SEARCHABLE_SURFACES):
+            continue
+        explicit_template_surfs = item_surfs & set(TEMPLATE_SURFACES)
+        if view_surfs and explicit_template_surfs:
+            overlap = view_surfs & explicit_template_surfs
+            if not overlap:
+                continue
+            allowed_surfs = overlap
+            covers_all = 1 if view_surfs <= explicit_template_surfs else 0
+        else:
+            allowed_surfs = set(view_surfs)
+            covers_all = 1
+        prio = _surface_priority(item_surfs)
+        rank = (covers_all, prio[0], prio[1], prio[2], "")
+        if best_key is None or rank > best_key:
+            best_key = rank
+            best_match = (uid, allowed_surfs)
+    return best_match
+
+
 def _reconcile_view_full_templates_with_workflow_items(
     raw: _RawCatalogPayloads,
     wf_item_by_uid: Mapping[str, Mapping[str, object]],
@@ -1434,7 +1461,7 @@ def _reconcile_view_full_templates_with_workflow_items(
     dict[str, dict[str, Mapping[str, object]]],
     dict[str, set[str]],
 ]:
-    canonical_uid_by_tname: dict[str, tuple[tuple[int, int, int], str]] = {}
+    candidates_by_tname: dict[str, list[tuple[str, set[str]]]] = {}
     for uid, item in sorted(wf_item_by_uid.items()):
         data_raw = item.get("data")
         doc: Mapping[str, object] = cast(Mapping[str, object], data_raw) if isinstance(data_raw, Mapping) else {}
@@ -1443,35 +1470,41 @@ def _reconcile_view_full_templates_with_workflow_items(
             continue
         surfs = set(raw.template_surfaces.get(uid, set()))
         surfs.update(_as_str_tuple(doc.get("available_surfaces")))
-        prio = _surface_priority(surfs)
-        prev = canonical_uid_by_tname.get(tname)
-        if prev is None or prio > prev[0]:
-            canonical_uid_by_tname[tname] = (prio, uid)
+        if not (surfs & SEARCHABLE_SURFACES):
+            continue
+        candidates_by_tname.setdefault(tname, []).append((uid, surfs))
+
+    en_raw = raw.templates_by_locale.get("en", {})
+    key_resolution: dict[str, tuple[str, set[str]]] = {}
+    all_view_keys = set(raw.template_surfaces)
+    for bucket in raw.templates_by_locale.values():
+        all_view_keys.update(bucket)
+    for key in sorted(all_view_keys):
+        view_surfs = set(raw.template_surfaces.get(key, set()))
+        if key in wf_item_by_uid:
+            key_resolution[key] = (key, view_surfs)
+            continue
+        tmpl = en_raw.get(key, {})
+        tname = _first_non_empty(tmpl.get("name"), tmpl.get("template_name"), key)
+        cands = candidates_by_tname.get(tname, ())
+        matched = _select_reconciled_uid(cands, view_surfs)
+        if matched is not None:
+            key_resolution[key] = matched
+        else:
+            key_resolution[key] = (key, view_surfs)
 
     templates_by_locale: dict[str, dict[str, Mapping[str, object]]] = {}
     for loc, bucket in raw.templates_by_locale.items():
         merged_bucket: dict[str, Mapping[str, object]] = {}
         for key, tmpl in bucket.items():
-            target_key = key
-            if key not in wf_item_by_uid:
-                tname = _first_non_empty(tmpl.get("name"), tmpl.get("template_name"), key)
-                resolved = canonical_uid_by_tname.get(tname)
-                if resolved is not None:
-                    target_key = resolved[1]
+            target_key = key_resolution.get(key, (key, set()))[0]
             merged_bucket.setdefault(target_key, tmpl)
         templates_by_locale[loc] = merged_bucket
 
     merged_surfaces: dict[str, set[str]] = {}
-    en_raw = raw.templates_by_locale.get("en", {})
     for key, surfs in raw.template_surfaces.items():
-        target_key = key
-        if key not in wf_item_by_uid:
-            tmpl = en_raw.get(key, {})
-            tname = _first_non_empty(tmpl.get("name"), tmpl.get("template_name"), key)
-            resolved = canonical_uid_by_tname.get(tname)
-            if resolved is not None:
-                target_key = resolved[1]
-        merged_surfaces.setdefault(target_key, set()).update(surfs)
+        target_key, allowed_surfs = key_resolution.get(key, (key, set(surfs)))
+        merged_surfaces.setdefault(target_key, set()).update(allowed_surfs)
 
     return templates_by_locale, merged_surfaces
 

@@ -3470,3 +3470,223 @@ def test_exact_app_title_rescues_generic_alias_and_warns_stale_taxonomy_ids(
     )
     verify_taxonomy_consistency(cat_p, tax, check_stale_ids=True, warn_stale_ids=True)
     assert "stale catalog IDs" in capsys.readouterr().err
+
+
+def test_ccc_reconcile_unpublish_local_only_reuse_rename_and_rollback(tmp_path: Path) -> None:
+    tax_path = _write_sample_taxonomy(tmp_path / "taxonomy.toml")
+    taxonomy = load_taxonomy_config(tax_path)
+    uid_old = "11111111-1111-4111-8111-111111111111"
+    uid_new_local = "22222222-2222-4222-8222-222222222222"
+    uid_rename = "33333333-3333-4333-8333-333333333333"
+    uid_cloud_only = "44444444-4444-4444-8444-444444444444"
+
+    rev1_fixture = {
+        "authority": {"revision_id": 100, "token": "1111111111111111" + ("00" * 24)},
+        "templates": {
+            "local_templates": {
+                "snapshot_id": "1111111111111111",
+                "categories": [
+                    {
+                        "title": "Image",
+                        "templates": [
+                            {
+                                "name": "shared_portrait_tpl",
+                                "title": "Original Cloud+Local Portrait",
+                                "description": "Original workflow available locally and on cloud.",
+                                "mediaType": "image",
+                                "outputType": "image",
+                                "openSource": True,
+                                "workflowSha256": "aa" * 32,
+                            },
+                            {
+                                "name": "rename_me_v1",
+                                "title": "Stable Renamed Workflow",
+                                "description": "Workflow that will be renamed in rev 2.",
+                                "mediaType": "image",
+                                "outputType": "image",
+                                "openSource": True,
+                                "workflowSha256": "bb" * 32,
+                            },
+                        ],
+                    }
+                ],
+            },
+            "cloud_templates": {
+                "snapshot_id": "1111111111111111",
+                "categories": [
+                    {
+                        "title": "Image",
+                        "templates": [
+                            {
+                                "name": "shared_portrait_tpl",
+                                "title": "Original Cloud+Local Portrait",
+                                "description": "Original workflow available locally and on cloud.",
+                                "mediaType": "image",
+                                "outputType": "image",
+                                "openSource": True,
+                                "workflowSha256": "aa" * 32,
+                            }
+                        ],
+                    }
+                ],
+            },
+        },
+        "workflow_items": [
+            {
+                "uid": uid_old,
+                "enabled": True,
+                "deleted": False,
+                "data": {
+                    "template_name": "shared_portrait_tpl",
+                    "available_surfaces": ["local_templates", "cloud_templates", "hub"],
+                },
+            },
+            {
+                "uid": uid_rename,
+                "enabled": True,
+                "deleted": False,
+                "data": {
+                    "template_name": "rename_me_v1",
+                    "available_surfaces": ["local_templates"],
+                },
+            },
+        ],
+    }
+
+    rev2_fixture = {
+        "authority": {"revision_id": 101, "token": "2222222222222222" + ("00" * 24)},
+        "templates": {
+            "local_templates": {
+                "snapshot_id": "2222222222222222",
+                "categories": [
+                    {
+                        "title": "Image",
+                        "templates": [
+                            {
+                                "name": "shared_portrait_tpl",
+                                "title": "Local-Only Replacement Portrait",
+                                "description": "Local-only replacement with no cloud metadata.",
+                                "mediaType": "image",
+                                "outputType": "image",
+                                "openSource": True,
+                                "workflowSha256": "cc" * 32,
+                            },
+                            {
+                                "name": "rename_me_v2",
+                                "title": "Stable Renamed Workflow",
+                                "description": "Renamed workflow keeping its UID.",
+                                "mediaType": "image",
+                                "outputType": "image",
+                                "openSource": True,
+                                "workflowSha256": "bb" * 32,
+                            },
+                            {
+                                "name": "cross_surface_only_name",
+                                "title": "Local-Only Unmatched Row",
+                                "description": "Must never reconcile onto a cloud-only UID.",
+                                "mediaType": "image",
+                                "outputType": "image",
+                                "openSource": True,
+                                "workflowSha256": "dd" * 32,
+                            },
+                        ],
+                    }
+                ],
+            },
+            "cloud_templates": {
+                "snapshot_id": "2222222222222222",
+                "categories": [
+                    {
+                        "title": "Image",
+                        "templates": [
+                            {
+                                "name": "shared_portrait_tpl",
+                                "title": "Stale Cloud View Entry",
+                                "description": "Stale cloud surface entry during rollout skew.",
+                                "mediaType": "image",
+                                "outputType": "image",
+                                "openSource": False,
+                                "workflowSha256": "aa" * 32,
+                            }
+                        ],
+                    }
+                ],
+            },
+        },
+        "workflow_items": [
+            {
+                "uid": uid_old,
+                "enabled": False,
+                "deleted": True,
+                "data": {
+                    "template_name": "shared_portrait_tpl",
+                    "available_surfaces": ["local_templates", "cloud_templates"],
+                },
+            },
+            {
+                "uid": uid_new_local,
+                "enabled": True,
+                "deleted": False,
+                "data": {
+                    "template_name": "shared_portrait_tpl",
+                    "available_surfaces": ["local_templates"],
+                },
+            },
+            {
+                "uid": uid_rename,
+                "enabled": True,
+                "deleted": False,
+                "data": {
+                    "template_name": "rename_me_v2",
+                    "available_surfaces": ["local_templates"],
+                },
+            },
+            {
+                "uid": uid_cloud_only,
+                "enabled": True,
+                "deleted": False,
+                "data": {
+                    "template_name": "cross_surface_only_name",
+                    "title": "Cloud Only Workflow",
+                    "available_surfaces": ["cloud_templates"],
+                },
+            },
+        ],
+    }
+
+    rev1_path = tmp_path / "rev1.json"
+    rev2_path = tmp_path / "rev2.json"
+    rev1_path.write_text(json.dumps(rev1_fixture), encoding="utf-8")
+    rev2_path.write_text(json.dumps(rev2_fixture), encoding="utf-8")
+
+    snap1 = load_fixture_snapshot(rev1_path, taxonomy)
+    snap2 = load_fixture_snapshot(rev2_path, taxonomy)
+    snap1_rollback = load_fixture_snapshot(rev1_path, taxonomy)
+
+    s1_by_uid = {c.resource_uid: c for c in snap1.cards}
+    assert uid_old in s1_by_uid
+    assert set(s1_by_uid[uid_old].available_surfaces) >= {"local_templates", "cloud_templates"}
+
+    s2_by_uid = {c.resource_uid: c for c in snap2.cards}
+    assert uid_old not in s2_by_uid
+    assert uid_new_local in s2_by_uid
+    assert s2_by_uid[uid_new_local].template_name == "shared_portrait_tpl"
+    assert s2_by_uid[uid_new_local].available_surfaces == ("local_templates",)
+    assert "cloud_templates" not in s2_by_uid[uid_new_local].available_surfaces
+
+    assert s2_by_uid[uid_rename].template_name == "rename_me_v2"
+
+    assert uid_cloud_only in s2_by_uid
+    assert s2_by_uid[uid_cloud_only].available_surfaces == ("cloud_templates",)
+    local_unmatched = [
+        c
+        for c in snap2.cards
+        if c.template_name == "cross_surface_only_name" and c.resource_uid != uid_cloud_only
+    ]
+    assert len(local_unmatched) == 1
+    assert local_unmatched[0].available_surfaces == ("local_templates",)
+
+    assert snap1_rollback.snapshot_id == snap1.snapshot_id
+    assert [
+        (c.resource_uid, c.template_name, c.available_surfaces) for c in snap1_rollback.cards
+    ] == [(c.resource_uid, c.template_name, c.available_surfaces) for c in snap1.cards]
