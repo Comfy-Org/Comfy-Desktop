@@ -3,10 +3,11 @@ import type { WebContents } from 'electron'
 
 import type { AppOutput, AppOutputs } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import * as installations from '../installations'
-import { comfyOutputPath } from '../lib/outputFolders'
+import type { InstallationRecord } from '../installations'
+import { comfyOutputPath, comfyResultPath } from '../lib/outputFolders'
 import { runPool } from '../sources/standalone/templateDownloadCore'
 import { pageBuildId } from './localComfy'
-import type { ComfyOutputFile, OutputRequest } from './outputRequest'
+import type { ComfyOutputFile, ComfyResultFile, OutputRequest } from './outputRequest'
 
 const FILES_AT_ONCE = 4
 
@@ -33,9 +34,21 @@ export async function locateOutputFiles(
   return { outputs: { items, index: request.index }, files }
 }
 
-export async function findInPageBuild(page: WebContents): Promise<FindOutputFile> {
+async function buildOfPage(page: WebContents): Promise<InstallationRecord | null> {
   const buildId = pageBuildId(page)
-  const build = buildId ? await installations.get(buildId).catch(() => null) : null
+  return buildId ? await installations.get(buildId).catch(() => null) : null
+}
+
+export async function findInPageBuild(page: WebContents): Promise<FindOutputFile> {
+  const build = await buildOfPage(page)
   if (!build) return async () => null
   return (file, bytes) => comfyOutputPath(build, file, bytes)
+}
+
+export async function findResultFile(
+  page: WebContents,
+  file: ComfyResultFile
+): Promise<string | null> {
+  const build = await buildOfPage(page)
+  return build ? comfyResultPath(build, file) : null
 }

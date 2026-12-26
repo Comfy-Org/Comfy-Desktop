@@ -103,6 +103,7 @@ import {
   THUMBNAIL_WAIT_MS,
   comfyFoldersOf,
   comfyOutputPath,
+  comfyResultPath,
   copyOutputImage,
   hasOutputFolder,
   launchFoldersOf,
@@ -610,6 +611,32 @@ describe('outputFilePath', () => {
     expect(await outputFilePath(outside)).toBeNull()
     expect(await outputFilePath(path.join(ownDir, '..', 'outside', 'secret.png'))).toBeNull()
     expect(await outputFilePath('still.png')).toBeNull()
+  })
+})
+
+describe('comfyResultPath', () => {
+  const appsBuild = (): InstallationRecord =>
+    install('Apps', { useSharedOutput: false, outputDir: ownDir })
+  const clip = { filename: 'clip.mp4', subfolder: 'apps', size: 4 }
+
+  it("finds the file by name and size in the build's own output folder", async () => {
+    const file = path.join(ownDir, 'apps', 'clip.mp4')
+    write(file, Buffer.from('clip'))
+
+    expect(await comfyResultPath(appsBuild(), clip)).toBe(file)
+  })
+
+  it('finds nothing when the file is gone or was written again', async () => {
+    write(path.join(ownDir, 'apps', 'clip.mp4'), Buffer.from('another clip'))
+
+    expect(await comfyResultPath(appsBuild(), clip)).toBeNull()
+    expect(await comfyResultPath(appsBuild(), { ...clip, filename: 'gone.mp4' })).toBeNull()
+  })
+
+  it("refuses a subfolder that climbs out of the build's output folder", async () => {
+    write(path.join(outsideDir, 'clip.mp4'), Buffer.from('clip'))
+
+    expect(await comfyResultPath(appsBuild(), { ...clip, subfolder: '../outside' })).toBeNull()
   })
 })
 

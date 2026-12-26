@@ -9,6 +9,10 @@ export interface ComfyOutputFile {
   subfolder: string
 }
 
+export interface ComfyResultFile extends ComfyOutputFile {
+  size: number
+}
+
 export interface RequestedOutput extends AppOutput {
   comfyFile?: ComfyOutputFile
 }
@@ -74,6 +78,12 @@ function readComfyFile(value: unknown): ComfyOutputFile | null {
   if (type !== 'output' || typeof filename !== 'string' || typeof subfolder !== 'string')
     return null
   return filename.length + subfolder.length > MAX_PATH_LENGTH ? null : { filename, subfolder }
+}
+
+export function readResultFile(value: unknown): ComfyResultFile | null {
+  const file = readComfyFile(value)
+  const size = isRecord(value) ? value['size'] : null
+  return file && isIndex(size) ? { ...file, size } : null
 }
 
 function readSavedPlace(value: Record<string, unknown>): Partial<RequestedOutput> {
