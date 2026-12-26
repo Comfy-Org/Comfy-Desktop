@@ -278,14 +278,13 @@ export function markdown(changes) {
   return `### Telemetry events changed\n\nThis is a report. It does not block merging.\n\n${sections.join('\n\n')}\n\n${pointer}\n`
 }
 
-function annotation(changes) {
-  const summary = describeChanges(changes)
-    .map(
-      ([title, lines]) =>
-        `${title}: ${lines.slice(0, 5).join('; ')}${lines.length > 5 ? '; more in the job summary' : ''}`
-    )
-    .join('%0A')
-  return `::warning title=Telemetry events changed::${summary}%0A${pointer}`
+export function annotation(changes) {
+  const lines = describeChanges(changes).map(([title, items]) => {
+    const more = items.length > 5 ? '; more in the job summary' : ''
+    return `${title}: ${items.slice(0, 5).join('; ')}${more}`
+  })
+  const message = [...lines, pointer].join('\n').replaceAll('%', '%25').replaceAll('\n', '%0A')
+  return `::warning title=Telemetry events changed::${message}`
 }
 
 export function run(cwd, argv, env = process.env) {

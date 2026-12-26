@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import {
+  annotation,
   compareTelemetry,
   describeChanges,
   hasChanges,
@@ -141,5 +142,12 @@ describe('telemetry event changes', () => {
       ['Renamed', ['comfy.desktop.* is now comfy.platform.* (6 names)']]
     ])
     assert.match(markdown(changes), /`comfy\.desktop\.app\.e5` to `comfy\.platform\.app\.e5`/)
+  })
+
+  it('escapes percentages and line breaks in the check warning', () => {
+    const sampled = [{ name: 'comfy.platform.app.opened', from: 1, to: 0.1 }]
+    const warning = annotation({ ...compare(desktop(), desktop()), sampled })
+    assert.match(warning, /^::warning title=Telemetry events changed::[^\n]*100%25 to 10%25%0A/)
+    assert.equal(warning.includes('\n'), false)
   })
 })
