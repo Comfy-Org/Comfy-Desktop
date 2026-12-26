@@ -379,17 +379,10 @@
     {
       "name": "ci36_jargon_gguf_low_vram",
       "query": "gguf",
-      "expected_action": "prefer",
-      "any_top3_substring": [
-        "int8",
-        "turbo",
-        "klein",
-        "flux",
-        "wan",
-        "qwen",
-        "moss",
-        "ideogram"
-      ]
+      "expected_action": "handoff_to_agent",
+      "require_empty_results": true,
+      "min_fallback_templates": 0,
+      "any_top3_substring": []
     },
     {
       "name": "ci37_competitor_veo_3",
