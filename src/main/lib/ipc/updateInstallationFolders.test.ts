@@ -102,6 +102,12 @@ describe('saving the Folders tab switches', () => {
     expect(saved).toEqual({ useSharedModels: false })
   })
 
+  it('does not let a managed build change any folder', async () => {
+    const saved = await saveFolderSwitches('comfybuilder')
+
+    expect(saved).toEqual({})
+  })
+
   it.each(['standalone', 'portable'])(
     'still lets a %s build choose its own input and output folders',
     async (sourceId) => {

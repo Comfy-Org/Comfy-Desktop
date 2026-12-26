@@ -82,8 +82,17 @@ describe('comfybuilder.getDetailSections', () => {
     expect(tabsOf(sectionsFor(record()))).not.toContain('snapshots')
   })
 
-  it('declares NO storage section, because a reduced one shows shared models', () => {
-    expect(tabsOf(sectionsFor(record()))).not.toContain('storage')
+  it('sends its folders, all read-only, so Desktop refuses to change them', () => {
+    const storage = sectionsFor(record({ useSharedModels: false })).find((s) => s.tab === 'storage')
+    const values = Object.fromEntries((storage?.fields ?? []).map((f) => [f.id, f.value]))
+    expect(values).toMatchObject({
+      useSharedModels: false,
+      modelDirs: [],
+      useSharedInput: true,
+      useSharedOutput: true
+    })
+    expect(values.installModelsDir).toMatch(/studio.ComfyUI.models$/)
+    expect(storage?.fields?.filter((f) => f.editable !== false)).toEqual([])
   })
 
   it('keeps startup arguments editable', () => {
