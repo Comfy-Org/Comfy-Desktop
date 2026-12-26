@@ -2,12 +2,89 @@ import importlib.util
 import json
 import pathlib
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("stable", pathlib.Path(__file__).resolve().parents[1] / ".github/scripts/stable.py")
 stable = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(stable)
+
+
+class ReleaseAlert(unittest.TestCase):
+    def setUp(self):
+        root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.summary = root / "summary"
+        self.enterContext(patch.dict(stable.env, clear=True, GITHUB_REPOSITORY="org/desktop",
+                                     GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2", GITHUB_REF_NAME="v1.4.0-rc.1",
+                                     GITHUB_STEP_SUMMARY=str(self.summary), SLACK_CHANNEL_ID="desktop",
+                                     SLACK_BOT_TOKEN="test-token", INSTALLERS_RESULT="failure"))
+        self.https = self.enterContext(patch.object(stable.http.client, "HTTPSConnection"))
+        self.connection = self.https.return_value
+        self.response = self.connection.getresponse.return_value
+        self.response.status = 200
+        self.response.read.return_value = b'{"ok": true}'
+
+    def test_rc_reports_all_failed_checks_once_and_links_to_the_attempt(self):
+        stable.env.update(REAL_COMFY_RESULT="failure", LINUX_RESULT="failure", LINUX_STAGE="RC telemetry")
+        stable.alert_release_failures()
+        self.https.assert_called_once_with("slack.com", timeout=10)
+        self.connection.request.assert_called_once()
+        method, path, body, headers = self.connection.request.call_args.args
+        self.assertEqual((method, path), ("POST", "/api/chat.postMessage"))
+        self.assertEqual(headers["Authorization"], "Bearer test-token")
+        self.assertEqual(json.loads(body), {
+            "channel": "desktop", "unfurl_links": False,
+            "text": ":red_circle: Desktop `v1.4.0-rc.1` · Windows Real ComfyUI, RC telemetry, "
+                    "macOS and Windows installer checks failed. "
+                    "<https://github.com/org/desktop/actions/runs/123/attempts/2|Review before promoting to Stable>",
+        })
+        self.connection.close.assert_called_once()
+
+    def test_stable_failure_points_to_the_rollout_without_claiming_publication_was_blocked(self):
+        stable.env.update(GITHUB_REF_NAME="v1.4.0", LINUX_RESULT="success", REAL_COMFY_RESULT="skipped")
+        stable.alert_release_failures()
+        message = json.loads(self.connection.request.call_args.args[2])["text"]
+        self.assertIn("v1.4.0", message)
+        self.assertIn("Check the Stable rollout", message)
+        self.assertNotIn("Real ComfyUI", message)
+        self.assertNotIn("Linux", message)
+
+    def test_success_skips_and_unrelated_tags_are_quiet(self):
+        for result in ["success", "skipped", "cancelled"]:
+            with patch.dict(stable.env, INSTALLERS_RESULT=result):
+                stable.alert_release_failures()
+        for tag in ["main", "v1.4.0-beta.2", "v1.4.0-rc.1<!channel>"]:
+            with patch.dict(stable.env, GITHUB_REF_NAME=tag):
+                stable.alert_release_failures()
+        self.https.assert_not_called()
+
+    def test_slack_rejections_keep_the_summary_and_do_not_print_response_bodies(self):
+        for status, error, expected in [(200, "not_in_channel", "Invite the bot"), (200, "invalid_auth", "rejected"),
+                                        (429, "ratelimited", "HTTP 429")]:
+            with self.subTest(error=error):
+                self.response.status = status
+                self.response.read.return_value = json.dumps({"ok": False, "error": error, "detail": "test-token"})
+                with self.assertRaisesRegex(ValueError, expected) as failure:
+                    stable.alert_release_failures()
+                self.assertNotIn("test-token", str(failure.exception))
+                self.assertNotIn("test-token", self.summary.read_text())
+                self.assertIn("macOS and Windows installer checks", self.summary.read_text())
+
+    def test_delivery_timeout_does_not_retry_or_erase_the_summary(self):
+        self.connection.getresponse.side_effect = TimeoutError()
+        with self.assertRaises(TimeoutError):
+            stable.alert_release_failures()
+        self.connection.request.assert_called_once()
+        self.connection.close.assert_called_once()
+        self.assertIn("runs/123/attempts/2", self.summary.read_text())
+
+    def test_missing_token_stops_before_contacting_slack(self):
+        del stable.env["SLACK_BOT_TOKEN"]
+        with self.assertRaisesRegex(ValueError, "SLACK_BOT_TOKEN"):
+            stable.alert_release_failures()
+        self.https.assert_not_called()
+        self.assertIn("installer checks", self.summary.read_text())
 
 
 class Promotion(unittest.TestCase):

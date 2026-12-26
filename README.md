@@ -307,6 +307,8 @@ Production builds run through [ToDesktop](https://www.todesktop.com/) in CI.
 3. After GitHub publishes the packaged RC, the bot opens a Stable version PR against `release/1.4.0`. QA tests the linked `1.4.0-rc.1` and can share feedback in Slack or review the PR on GitHub. Formal QA approval is optional.
 4. Check the release notes and wait for green CI. Check the older-branch exception below before merging. Anyone GitHub allows to squash-merge the generated Stable PR can start promotion. GitHub branch rules determine which reviews are required. On an unprotected release branch, promotion can proceed without a review.
 
+The release workflow reports failed Real ComfyUI, Linux, telemetry and installer checks in one message per failed attempt to `#epd-desktop`. Invite the app behind `SLACK_BOT_TOKEN` to that channel. The run summary records the failed checks even if Slack rejects the message. The alert runs independently of publication and promotion.
+
 **[Shell UI on main](docs/shell-sync.png)**
 
 After requesting the first RC or a hotfix RC, Desktop queues [Update shell-ui dependency](../../actions/workflows/update-shell-ui.yml) with the exact release pin. The bot opens a separate PR against `main` and requests auto-merge after checks. Release preparation does not wait for this PR. The updater skips equal or older versions and leaves open dependency and preparation PRs alone.

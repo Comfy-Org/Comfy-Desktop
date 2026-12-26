@@ -532,6 +532,32 @@ jobs:
     with:
       run_id: ${{ github.run_id }}
 
+  alert-release-checks:
+    name: Report failed release checks to Desktop
+    needs: [real-comfy, smoke-linux-appimage, release-installers]
+    if: >-
+      !cancelled() && github.repository == 'Comfy-Org/Comfy-Desktop' &&
+      startsWith(github.ref, 'refs/tags/v') &&
+      (needs.real-comfy.result == 'failure' || needs.smoke-linux-appimage.result == 'failure' ||
+       needs.release-installers.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Notify epd-desktop
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          SLACK_CHANNEL_ID: C07H3GLKDPF
+          REAL_COMFY_RESULT: ${{ needs.real-comfy.result }}
+          LINUX_RESULT: ${{ needs.smoke-linux-appimage.result }}
+          LINUX_STAGE: ${{ needs.smoke-linux-appimage.outputs.failure_stage }}
+          INSTALLERS_RESULT: ${{ needs.release-installers.result }}
+        run: python3 .github/scripts/stable.py alert
+
   release:
     needs: [resolve-pr, build, smoke-linux-appimage, real-comfy]
     if: >
