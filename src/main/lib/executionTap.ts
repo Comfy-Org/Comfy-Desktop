@@ -29,6 +29,7 @@ const TRACEBACK_START = /^Traceback \(most recent call last\):/
 const TRACEBACK_HEADER = 'Traceback (most recent call last):'
 const PROMPT_GOT = /^got prompt/i
 const PROMPT_DONE = /^Prompt executed in (?<seconds>\d+(?:\.\d+)?)\s*seconds?\s*$/i
+const LONG_PROMPT_DONE = /^Prompt executed in \d\d:\d\d:\d\d$/i
 const VALIDATION_FAIL = /^Failed to validate prompt for output (?<nodeId>\S+):/i
 const EXCEPTION_LINE = /^(?:[A-Za-z_][A-Za-z0-9_]*\.)*[A-Z_][A-Za-z0-9_]*(?::(?:\s|$)|$)/
 const CHAIN_MARKERS = [
@@ -54,6 +55,7 @@ const VALIDATION_DETAIL = /^[*-]/
 
 export function createExecutionTap(opts: {
   installationId: string
+  checkCompletedJob?: () => Promise<boolean>
   getFailureGpuContext?: () => telemetry.TelemetryContext
   variant?: string | null
   release?: string | null
@@ -126,21 +128,37 @@ export function createExecutionTap(opts: {
     })
   }
 
-  function emitFirstCompletedIfNeeded(): void {
-    if (state.completedCount !== 1) return
-    void (async () => {
+  let firstGenerationRecorded = false
+  let checking = false
+  let checkRequested = false
+
+  async function checkFirstGeneration(): Promise<void> {
+    if (!opts.checkCompletedJob || baseContext.session_kind !== 'normal' || firstGenerationRecorded)
+      return
+    checkRequested = true
+    if (checking) return
+    checking = true
+    while (checkRequested && !state.summaryFlushed && !firstGenerationRecorded) {
+      checkRequested = false
       try {
         const inst = await installationsApi.get(state.installationId)
-        if (!inst || (inst as Record<string, unknown>)['firstRunAt']) return
+        if (!inst || state.summaryFlushed) continue
+        if (inst.firstRunAt) {
+          firstGenerationRecorded = true
+          break
+        }
+        if (!(await opts.checkCompletedJob()) || state.summaryFlushed) continue
         const firstRunAt = new Date().toISOString()
-        await installationsApi.update(state.installationId, { firstRunAt })
+        if (!(await installationsApi.update(state.installationId, { firstRunAt }))) continue
+        firstGenerationRecorded = true
         telemetry.emit(EVENTS.EXECUTION.FIRST_COMPLETED, {
           ...baseContext,
           first_run_at: firstRunAt
         })
         telemetry.registerPersonPropertiesOnce({ first_generation_at: firstRunAt })
       } catch {}
-    })()
+    }
+    checking = false
   }
 
   function emitTracebackError(): void {
@@ -229,7 +247,13 @@ export function createExecutionTap(opts: {
     if (PROMPT_DONE.test(trimmed)) {
       consumePromptStart()
       state.completedCount++
-      emitFirstCompletedIfNeeded()
+      void checkFirstGeneration()
+      return
+    }
+
+    if (LONG_PROMPT_DONE.test(trimmed)) {
+      consumePromptStart()
+      void checkFirstGeneration()
       return
     }
 

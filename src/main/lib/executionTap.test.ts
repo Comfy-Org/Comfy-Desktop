@@ -13,6 +13,7 @@ vi.mock('electron', () => ({
 
 const { createExecutionTap } = await import('./executionTap')
 const telemetry = await import('./telemetry')
+const installations = await import('../installations')
 
 describe('executionTap', () => {
   let captured: Array<{ event: string; ctx: Record<string, unknown> }>
@@ -27,6 +28,167 @@ describe('executionTap', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  describe('first generation', () => {
+    const installationId = 'inst-1'
+    const installation = {
+      id: installationId,
+      name: 'Local',
+      sourceId: 'standalone',
+      installPath: 'build',
+      createdAt: '2026-12-01T00:00:00Z'
+    }
+    const finished = '[INFO] got prompt\n[INFO] Prompt executed in 0.25 seconds\n'
+    const first = 'comfy.platform.execution.first_completed'
+    const settled = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+    beforeEach(() => {
+      vi.spyOn(installations, 'get').mockResolvedValue(installation)
+      vi.spyOn(installations, 'update').mockResolvedValue(installation)
+      vi.spyOn(telemetry, 'registerPersonPropertiesOnce').mockImplementation(() => {})
+    })
+
+    it('accepts the first confirmed success after errors, a cancellation and an unavailable server', async () => {
+      const checkCompletedJob = vi
+        .fn<() => Promise<boolean>>()
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(false)
+        .mockRejectedValueOnce(new Error('unavailable'))
+        .mockResolvedValue(true)
+      const tap = createExecutionTap({
+        installationId,
+        checkCompletedJob,
+        variant: 'cpu',
+        release: 'stable'
+      })
+      tap.ingest(
+        'got prompt\nFailed to validate prompt for output 3:\n* LoadImage 2:\ninvalid prompt\n',
+        'stderr'
+      )
+      await settled()
+      expect(checkCompletedJob).not.toHaveBeenCalled()
+      for (const detail of [
+        '[ERROR] Traceback (most recent call last):\nNotADirectoryError: blocked\n\n',
+        '[INFO] Processing interrupted\n',
+        ''
+      ]) {
+        tap.ingest(`[INFO] got prompt\n${detail}[INFO] Prompt executed in 0.25 seconds\n`, 'stderr')
+        await settled()
+        expect(installations.update).not.toHaveBeenCalled()
+        expect(telemetry.registerPersonPropertiesOnce).not.toHaveBeenCalled()
+        expect(captured.map(({ event }) => event)).not.toContain(first)
+      }
+
+      tap.ingest(finished, 'stdout')
+      await settled()
+      tap.ingest(finished, 'stderr')
+      await settled()
+      tap.flushSummary()
+      expect(checkCompletedJob).toHaveBeenCalledTimes(4)
+      expect(installations.update).toHaveBeenCalledOnce()
+      const { ctx } = captured.find(({ event }) => event === first)!
+      expect(ctx).toMatchObject({
+        installation_id: installationId,
+        variant: 'cpu',
+        release: 'stable',
+        deployment: 'local',
+        session_kind: 'normal',
+        first_run_at: expect.any(String)
+      })
+      expect(installations.update).toHaveBeenCalledWith(installationId, {
+        firstRunAt: ctx.first_run_at
+      })
+      expect(telemetry.registerPersonPropertiesOnce).toHaveBeenCalledExactlyOnceWith({
+        first_generation_at: ctx.first_run_at
+      })
+      expect(captured.filter(({ event }) => event === first)).toHaveLength(1)
+      expect(captured.at(-1)?.ctx).toMatchObject({
+        started_count: 6,
+        completed_count: 5,
+        error_count: 2
+      })
+    })
+
+    it('recognizes long jobs without changing the legacy seconds counter or trusting the log', async () => {
+      const checkCompletedJob = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+      const tap = createExecutionTap({ installationId, checkCompletedJob })
+      tap.ingest('[INFO] Prompt executed in 00:10:01\n', 'stderr')
+      await settled()
+      expect(installations.update).not.toHaveBeenCalled()
+      tap.ingest('\u001b[32m[INFO]\u001b[0m \u001b[32mPrompt executed in 01:', 'stderr')
+      tap.ingest('12:23\u001b[0m\n', 'stderr')
+      await settled()
+      tap.flushSummary()
+      expect(captured.map(({ event }) => event)).toEqual([
+        first,
+        'comfy.platform.execution.session_summary'
+      ])
+      expect(captured.at(-1)?.ctx.completed_count).toBe(0)
+    })
+
+    it('coalesces overlapping wakeups and rechecks when the first snapshot missed the success', async () => {
+      const snapshot = Promise.withResolvers<boolean>()
+      const checkCompletedJob = vi
+        .fn()
+        .mockReturnValueOnce(snapshot.promise)
+        .mockResolvedValue(true)
+      const tap = createExecutionTap({ installationId, checkCompletedJob })
+      tap.ingest(finished, 'stdout')
+      await settled()
+      tap.ingest(finished.repeat(100), 'stderr')
+      await settled()
+      expect(checkCompletedJob).toHaveBeenCalledOnce()
+      snapshot.resolve(false)
+      await settled()
+      expect(checkCompletedJob).toHaveBeenCalledTimes(2)
+      expect(captured.map(({ event }) => event)).toEqual([first])
+    })
+
+    it('ignores a late result after shutdown and allows the next session to confirm a job', async () => {
+      const snapshot = Promise.withResolvers<boolean>()
+      const tap = createExecutionTap({ installationId, checkCompletedJob: () => snapshot.promise })
+      tap.ingest(finished, 'stdout')
+      await settled()
+      tap.flushSummary()
+      snapshot.resolve(true)
+      await settled()
+      expect(installations.update).not.toHaveBeenCalled()
+      createExecutionTap({ installationId, checkCompletedJob: async () => true }).ingest(
+        finished,
+        'stdout'
+      )
+      await settled()
+      expect(captured.map(({ event }) => event)).toEqual([
+        'comfy.platform.execution.session_summary',
+        first
+      ])
+    })
+
+    it('does no checks for performance tests, unmanaged sessions or builds with a prior stamp', async () => {
+      const checkCompletedJob = vi.fn().mockResolvedValue(true)
+      createExecutionTap({
+        installationId,
+        sessionKind: 'performance_test',
+        checkCompletedJob
+      }).ingest(finished, 'stdout')
+      createExecutionTap({ installationId }).ingest(finished, 'stdout')
+      await settled()
+      expect(installations.get).not.toHaveBeenCalled()
+      vi.mocked(installations.get).mockResolvedValue({
+        ...installation,
+        firstRunAt: '2026-12-01T00:00:00Z'
+      })
+      const tap = createExecutionTap({ installationId, checkCompletedJob })
+      tap.ingest(finished, 'stdout')
+      await settled()
+      tap.ingest(finished, 'stdout')
+      await settled()
+      expect(installations.get).toHaveBeenCalledOnce()
+      expect(checkCompletedJob).not.toHaveBeenCalled()
+      expect(installations.update).not.toHaveBeenCalled()
+      expect(captured).toEqual([])
+    })
   })
 
   it('aggregates starts and completions into the session summary', () => {
