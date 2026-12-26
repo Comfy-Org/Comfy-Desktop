@@ -87,3 +87,19 @@ pnpm exec vitest run packages/host-contract/src/shared/telemetryEvents.test.ts -
 git diff -- packages/host-contract/src/tooling/telemetry-events.json
 pnpm exec vitest run packages/host-contract/src/shared/telemetryEvents.test.ts scripts/eslint/telemetry.test.ts
 ```
+
+## Rename, remove or sample an event
+
+Charts and tools match events by name, so they lose data without an error when a
+name changes. The [telemetry event report](../../.github/workflows/telemetry-event-report.yml)
+compares the names each pull request sends with the base branch and adds a warning
+to its checks. It never blocks merging. Run it locally with:
+
+```sh
+node .github/scripts/telemetry-event-changes.mjs --base "$(git merge-base origin/main HEAD)"
+```
+
+The report cannot see names that Core or a hosted page builds, changes inside an
+unchanged name family such as `comfy.platform.apps.*`, a property removed from one
+event but still set elsewhere, or a change in what a value means. Say so in the pull
+request when you make one of these.
