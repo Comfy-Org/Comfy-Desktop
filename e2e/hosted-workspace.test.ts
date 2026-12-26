@@ -757,7 +757,7 @@ test('a slow first response still opens hosted Home @macos @windows', async () =
     const { application, cleanup } = await launchHostedWorkspace(url)
     try {
       await requestSeen
-      expect(await visiblePanel(application, url)).toContain('panel.html')
+      await expect.poll(() => visiblePanel(application, url)).toContain('panel.html')
       release()
       await expect.poll(() => visiblePanel(application, url), { timeout: 15000 }).toBe(url)
     } finally {
