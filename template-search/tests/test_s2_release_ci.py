@@ -3191,8 +3191,11 @@ def test_g1_workflow_concurrency_freshness_provenance_mirror_parity_and_ci_wirin
     assert "refusing to regress live ccc_live_rev" in wf_text
     assert "r2_object_exists" in wf_text
     assert "Range: bytes=0-0" in wf_text
-    assert 'IMMUTABLE_PROVENANCE_KEY="${RELEASES_PREFIX}/${SNAPSHOT_ID}-${VECS_SHA16}/release_manifest.json"' in wf_text
+    assert 'ARCHIVE_DIR="${RELEASES_PREFIX}/${SNAPSHOT_ID}-${VECS_SHA16}-${BUNDLE_SHA16}"' in wf_text
+    assert 'IMMUTABLE_PROVENANCE_KEY="${ARCHIVE_DIR}/release_manifest.json"' in wf_text
+    assert 'IMMUTABLE_MANIFEST_KEY="${ARCHIVE_DIR}/search-bundle.json"' in wf_text
     assert wf_text.index("${IMMUTABLE_PROVENANCE_KEY}") < wf_text.index('r2_put_file "${BUILD_DIR}/search-bundle.json" "${MANIFEST_KEY}"')
+    assert wf_text.index("${IMMUTABLE_MANIFEST_KEY}") < wf_text.index('r2_put_file "${BUILD_DIR}/search-bundle.json" "${MANIFEST_KEY}"')
     assert "SEARCH_R2_GRANITE_WEIGHTS_S3_URI" in wf_text
     assert "SEARCH_R2_GEMMA_WEIGHTS_S3_URI" in wf_text
     assert "SEARCH_R2_GRANITE_REGION_HULL_S3_URI" in wf_text
