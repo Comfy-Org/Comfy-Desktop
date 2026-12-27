@@ -239,6 +239,7 @@ async function loadEditorGraph(url: string): Promise<Record<string, unknown>> {
       await unlinkDiskGraph(url)
       throw new EditorGraphEvictedError(url)
     }
+    invalidatedDiskUrls.delete(url)
     return graph
   } catch (err) {
     if (isAuthoritativeGraphDenial(err)) {
@@ -247,7 +248,7 @@ async function loadEditorGraph(url: string): Promise<Record<string, unknown>> {
       }
       throw err
     }
-    if ((urlGenerations.get(url) ?? 0) !== generationAtStart) {
+    if ((urlGenerations.get(url) ?? 0) !== generationAtStart || invalidatedDiskUrls.has(url)) {
       throw new EditorGraphEvictedError(url)
     }
     const cached = await readDiskGraph(url)

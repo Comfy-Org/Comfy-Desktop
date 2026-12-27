@@ -245,7 +245,7 @@ describe('editorGraph bounded on-disk LRU cache', () => {
 
     netState.online = false
     netState.fetch.mockRejectedValueOnce(new Error('offline'))
-    await expect(fetchEditorGraph(url)).rejects.toThrow('offline')
+    await expect(fetchEditorGraph(url)).rejects.toThrow('evicted')
   })
 
   it('invalidates evicted graphs even when disk unlink fails or an in-flight download resolves late', async () => {
@@ -262,7 +262,7 @@ describe('editorGraph bounded on-disk LRU cache', () => {
 
     netState.online = false
     netState.fetch.mockRejectedValueOnce(new Error('offline'))
-    await expect(fetchEditorGraph(lockedUrl)).rejects.toThrow('offline')
+    await expect(fetchEditorGraph(lockedUrl)).rejects.toThrow('evicted')
 
     netState.online = true
     const racingUrl = 'https://comfy.org/api/v1/catalog/media/wf-racing/ver-1'

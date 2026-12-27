@@ -980,7 +980,6 @@ async function fetchCatalogWorkflows(locale: string): Promise<ResolvedWorkflow[]
   const items = listedItems(fetched, templates)
   const workflows = uniqueWorkflows(workflowsFrom(items, locale))
   if (workflows.length === 0) return workflows
-  reconcileListedSource('catalog', new Set(workflows.map((workflow) => workflow.card.id)))
   if (templates !== null) {
     void saveCatalog(items, Date.now())
     return workflows
@@ -1056,17 +1055,18 @@ function workflowCache(
   const source: ListedSource = options?.source ?? 'catalog'
   let cache: CacheEntry | null = null
   let inFlight: { locale: string; request: Promise<ResolvedWorkflow[]> } | null = null
+  let requestSeq = 0
 
-  async function load(locale: string): Promise<CacheEntry> {
+  async function load(locale: string): Promise<{ entry: CacheEntry; authoritative: boolean }> {
     const saved = options?.fallbackOnly ? null : await savedWorkflows?.(locale, { freshOnly: true })
-    if (saved) return saved
+    if (saved) return { entry: saved, authoritative: false }
     if (Boolean(app) && typeof net?.isOnline === 'function' && !net.isOnline()) {
       const offlineSaved = await savedWorkflows?.(locale)
-      if (offlineSaved) return offlineSaved
+      if (offlineSaved) return { entry: offlineSaved, authoritative: false }
       throw new Error('offline')
     }
     const workflows = await fetchWorkflows(locale)
-    return { locale, loadedAt: Date.now(), workflows }
+    return { entry: { locale, loadedAt: Date.now(), workflows }, authoritative: true }
   }
 
   return {
@@ -1085,10 +1085,19 @@ function workflowCache(
       if (inFlight?.locale === locale) {
         return (await inFlight.request).map(({ card }) => card)
       }
+      const seq = ++requestSeq
       const request = load(locale)
-        .then((entry) => {
+        .then(({ entry, authoritative }) => {
           rememberListed(entry.workflows, source)
-          if (inFlight?.request === request) cache = entry
+          if (seq === requestSeq) {
+            if (authoritative) {
+              reconcileListedSource(
+                source,
+                new Set(entry.workflows.map((workflow) => workflow.card.id))
+              )
+            }
+            cache = entry
+          }
           return entry.workflows
         })
         .catch(async (err: unknown) => {
@@ -1107,6 +1116,7 @@ function workflowCache(
     reset(): void {
       cache = null
       inFlight = null
+      requestSeq++
     }
   }
 }
