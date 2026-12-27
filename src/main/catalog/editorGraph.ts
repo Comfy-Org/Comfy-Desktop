@@ -12,6 +12,8 @@ const DISK_GRAPH_CACHE_DIR = 'workflow-graphs'
 
 const graphs = new Map<string, Promise<Record<string, unknown>>>()
 const writtenDiskPaths = new Set<string>()
+const invalidatedDiskUrls = new Set<string>()
+const urlGenerations = new Map<string, number>()
 const activeTmpPaths = new Set<string>()
 const activeWriteTargets = new Set<string>()
 let pruneQueue: Promise<void> = Promise.resolve()
@@ -41,6 +43,7 @@ function touchDiskGraph(url: string): void {
 }
 
 async function readDiskGraph(url: string): Promise<Record<string, unknown> | null> {
+  if (invalidatedDiskUrls.has(url)) return null
   const dir = resolveDiskCacheDir()
   if (!dir) return null
   const filePath = diskPathFor(dir, url)
@@ -135,6 +138,7 @@ async function writeDiskGraph(url: string, graph: Record<string, unknown>): Prom
     await fs.promises.writeFile(tmpPath, serialized, 'utf8')
     await fs.promises.rename(tmpPath, filePath)
     writtenDiskPaths.add(filePath)
+    invalidatedDiskUrls.delete(url)
   } catch {
     await fs.promises.unlink(tmpPath).catch(() => {})
     return
@@ -145,14 +149,58 @@ async function writeDiskGraph(url: string, graph: Record<string, unknown>): Prom
   await schedulePruneDiskGraphs(dir)
 }
 
+export class EditorGraphHttpError extends Error {
+  readonly status: number
+
+  constructor(status: number, url: string) {
+    super(`Workflow download failed (HTTP ${status}) for ${url}`)
+    this.name = 'EditorGraphHttpError'
+    this.status = status
+  }
+}
+
+export class EditorGraphEvictedError extends Error {
+  constructor(url: string) {
+    super(`Workflow graph was evicted for ${url}`)
+    this.name = 'EditorGraphEvictedError'
+  }
+}
+
+export function isAuthoritativeGraphDenial(err: unknown): boolean {
+  return (
+    err instanceof EditorGraphEvictedError ||
+    (err instanceof EditorGraphHttpError && err.status === 410)
+  )
+}
+
+async function unlinkDiskGraph(url: string): Promise<void> {
+  const dir = resolveDiskCacheDir()
+  if (!dir) return
+  const filePath = diskPathFor(dir, url)
+  writtenDiskPaths.delete(filePath)
+  try {
+    await fs.promises.unlink(filePath)
+  } catch {}
+}
+
+export async function evictEditorGraph(url: string): Promise<void> {
+  urlGenerations.set(url, (urlGenerations.get(url) ?? 0) + 1)
+  invalidatedDiskUrls.add(url)
+  graphs.delete(url)
+  await unlinkDiskGraph(url)
+}
+
 async function downloadEditorGraph(url: string): Promise<Record<string, unknown>> {
   const response = await net.fetch(url, {
     credentials: 'omit',
     redirect: 'error',
     signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS)
   })
-  if (!response.ok || !response.body) {
-    throw new Error(`Workflow download failed (HTTP ${response.status}) for ${url}`)
+  if (!response.ok) {
+    throw new EditorGraphHttpError(response.status, url)
+  }
+  if (!response.body) {
+    throw new Error(`Workflow download failed (empty body) for ${url}`)
   }
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
@@ -175,6 +223,7 @@ async function downloadEditorGraph(url: string): Promise<Record<string, unknown>
 }
 
 async function loadEditorGraph(url: string): Promise<Record<string, unknown>> {
+  const generationAtStart = urlGenerations.get(url) ?? 0
   const isOffline = typeof net.isOnline === 'function' && !net.isOnline()
   if (isOffline) {
     const cached = await readDiskGraph(url)
@@ -182,9 +231,26 @@ async function loadEditorGraph(url: string): Promise<Record<string, unknown>> {
   }
   try {
     const graph = await downloadEditorGraph(url)
+    if ((urlGenerations.get(url) ?? 0) !== generationAtStart) {
+      throw new EditorGraphEvictedError(url)
+    }
     await writeDiskGraph(url, graph)
+    if ((urlGenerations.get(url) ?? 0) !== generationAtStart) {
+      await unlinkDiskGraph(url)
+      throw new EditorGraphEvictedError(url)
+    }
+    invalidatedDiskUrls.delete(url)
     return graph
   } catch (err) {
+    if (isAuthoritativeGraphDenial(err)) {
+      if (!(err instanceof EditorGraphEvictedError)) {
+        await evictEditorGraph(url)
+      }
+      throw err
+    }
+    if ((urlGenerations.get(url) ?? 0) !== generationAtStart || invalidatedDiskUrls.has(url)) {
+      throw new EditorGraphEvictedError(url)
+    }
     const cached = await readDiskGraph(url)
     if (cached) return cached
     throw err
@@ -215,6 +281,8 @@ export function _setEditorGraphCacheDirForTest(dir: string | null | undefined): 
 export function _forgetEditorGraphsForTest(options?: { keepDisk?: boolean }): void {
   graphs.clear()
   if (!options?.keepDisk) {
+    invalidatedDiskUrls.clear()
+    urlGenerations.clear()
     for (const filePath of writtenDiskPaths) {
       try {
         fs.unlinkSync(filePath)

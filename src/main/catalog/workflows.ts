@@ -28,6 +28,7 @@ import {
   isDevCatalogMediaOverrideActive,
   isDevCatalogUrlOverrideActive
 } from './catalogConfig'
+import { evictEditorGraph } from './editorGraph'
 
 export { HUB_ORIGIN }
 export const HOME_ROW_SIZE = 12
@@ -995,10 +996,46 @@ interface CacheEntry {
   workflows: ResolvedWorkflow[]
 }
 
-const listedById = new Map<string, ResolvedWorkflow>()
+type ListedSource = 'home' | 'catalog' | 'local_overlay' | 'cloud_overlay'
 
-function rememberListed(workflows: ResolvedWorkflow[]): void {
-  for (const workflow of workflows) listedById.set(workflow.card.id, workflow)
+const listedById = new Map<string, ResolvedWorkflow>()
+const listedSources = new Map<string, Set<ListedSource>>()
+let localOverlayRequestSeq = 0
+let cloudOverlayRequestSeq = 0
+
+function markListedSource(id: string, source: ListedSource): void {
+  let sources = listedSources.get(id)
+  if (!sources) {
+    sources = new Set<ListedSource>()
+    listedSources.set(id, sources)
+  }
+  sources.add(source)
+}
+
+function deleteListed(id: string): void {
+  const removed = listedById.get(id)
+  listedById.delete(id)
+  listedSources.delete(id)
+  if (removed?.editorGraphUrl) {
+    void evictEditorGraph(removed.editorGraphUrl)
+  }
+}
+
+function reconcileListedSource(source: ListedSource, activeIds: ReadonlySet<string>): void {
+  for (const [id, sources] of listedSources.entries()) {
+    if (!sources.has(source) || activeIds.has(id)) continue
+    sources.delete(source)
+    if (sources.size === 0) {
+      deleteListed(id)
+    }
+  }
+}
+
+function rememberListed(workflows: ResolvedWorkflow[], source: ListedSource = 'catalog'): void {
+  for (const workflow of workflows) {
+    listedById.set(workflow.card.id, workflow)
+    markListedSource(workflow.card.id, source)
+  }
 }
 
 function cardsOf(workflows: ResolvedWorkflow[]): CatalogWorkflow[] {
@@ -1013,21 +1050,23 @@ function cacheIsFresh(loadedAt: number): boolean {
 function workflowCache(
   fetchWorkflows: (locale: string) => Promise<ResolvedWorkflow[]>,
   savedWorkflows?: typeof savedCatalogFor,
-  options?: { fallbackOnly?: boolean }
+  options?: { fallbackOnly?: boolean; source?: ListedSource }
 ) {
+  const source: ListedSource = options?.source ?? 'catalog'
   let cache: CacheEntry | null = null
   let inFlight: { locale: string; request: Promise<ResolvedWorkflow[]> } | null = null
+  let requestSeq = 0
 
-  async function load(locale: string): Promise<CacheEntry> {
+  async function load(locale: string): Promise<{ entry: CacheEntry; authoritative: boolean }> {
     const saved = options?.fallbackOnly ? null : await savedWorkflows?.(locale, { freshOnly: true })
-    if (saved) return saved
+    if (saved) return { entry: saved, authoritative: false }
     if (Boolean(app) && typeof net?.isOnline === 'function' && !net.isOnline()) {
       const offlineSaved = await savedWorkflows?.(locale)
-      if (offlineSaved) return offlineSaved
+      if (offlineSaved) return { entry: offlineSaved, authoritative: false }
       throw new Error('offline')
     }
     const workflows = await fetchWorkflows(locale)
-    return { locale, loadedAt: Date.now(), workflows }
+    return { entry: { locale, loadedAt: Date.now(), workflows }, authoritative: true }
   }
 
   return {
@@ -1036,7 +1075,7 @@ function workflowCache(
       const saved = await savedWorkflows?.(locale)
       if (cache?.locale === locale) return cardsOf(cache.workflows)
       if (!saved) return null
-      rememberListed(saved.workflows)
+      rememberListed(saved.workflows, source)
       return cardsOf(saved.workflows)
     },
     async cards(locale: string): Promise<CatalogWorkflow[]> {
@@ -1046,17 +1085,26 @@ function workflowCache(
       if (inFlight?.locale === locale) {
         return (await inFlight.request).map(({ card }) => card)
       }
+      const seq = ++requestSeq
       const request = load(locale)
-        .then((entry) => {
-          rememberListed(entry.workflows)
-          if (inFlight?.request === request) cache = entry
+        .then(({ entry, authoritative }) => {
+          rememberListed(entry.workflows, source)
+          if (seq === requestSeq) {
+            if (authoritative) {
+              reconcileListedSource(
+                source,
+                new Set(entry.workflows.map((workflow) => workflow.card.id))
+              )
+            }
+            cache = entry
+          }
           return entry.workflows
         })
         .catch(async (err: unknown) => {
           if (cache?.locale === locale && cache.workflows.length > 0) return cache.workflows
           const saved = await savedWorkflows?.(locale)
           if (!saved) throw err
-          rememberListed(saved.workflows)
+          rememberListed(saved.workflows, source)
           return saved.workflows
         })
         .finally(() => {
@@ -1068,6 +1116,7 @@ function workflowCache(
     reset(): void {
       cache = null
       inFlight = null
+      requestSeq++
     }
   }
 }
@@ -1081,8 +1130,8 @@ async function savedHomeFor(locale: string): Promise<CacheEntry | null> {
   }
 }
 
-const home = workflowCache(fetchHomeWorkflows, savedHomeFor, { fallbackOnly: true })
-const catalog = workflowCache(fetchCatalogWorkflows, savedCatalogFor)
+const home = workflowCache(fetchHomeWorkflows, savedHomeFor, { fallbackOnly: true, source: 'home' })
+const catalog = workflowCache(fetchCatalogWorkflows, savedCatalogFor, { source: 'catalog' })
 
 let catalogWarmed = false
 
@@ -1129,8 +1178,11 @@ export function listedWorkflow(id: string): ResolvedWorkflow | undefined {
     if (isHiddenIdentity(hidden, direct.card.id, direct.templateName ?? direct.card.templateName)) {
       return undefined
     }
-    const matchingCloud =
-      cloudById ?? (direct.templateName ? cloudOverlay?.byName.get(direct.templateName) : undefined)
+    const matchingCloud = matchOverlayEntry(
+      cloudOverlay,
+      direct.card.id,
+      direct.templateName ?? direct.card.templateName
+    )
     if (
       matchingCloud &&
       !isHiddenIdentity(hidden, matchingCloud.uid, matchingCloud.templateName) &&
@@ -1498,8 +1550,12 @@ export async function readLocalTemplatesOverlay(options?: {
   const url = localTemplatesOverlayUrl()
   const headers: Record<string, string> = {}
   if (previous?.etag) headers['if-none-match'] = previous.etag
+  const requestSeq = ++localOverlayRequestSeq
   const request = withinTimeout(async (signal) => {
     const response = await fetchOverlay(url, { headers, signal })
+    if (requestSeq !== localOverlayRequestSeq) {
+      return cachedOverlay?.issuer === issuer ? cachedOverlay : previous
+    }
     if (response.status === 304 && previous) {
       localOverlayFailed = null
       const refreshed: LocalTemplatesOverlay = {
@@ -1519,9 +1575,12 @@ export async function readLocalTemplatesOverlay(options?: {
       loadedAt: now
     })
     if (parsed) {
+      if (requestSeq !== localOverlayRequestSeq) {
+        return cachedOverlay?.issuer === issuer ? cachedOverlay : parsed
+      }
       localOverlayFailed = null
       cachedOverlay = parsed
-      rememberOverlayWorkflows(parsed)
+      rememberOverlayWorkflows(parsed, undefined, { reconcile: true })
       saveOverlayToDisk(SAVED_LOCAL_OVERLAY_FILE, {
         issuer,
         snapshotId: parsed.snapshotId,
@@ -1588,8 +1647,12 @@ export async function readCloudTemplatesOverlay(options?: {
   const url = cloudTemplatesOverlayUrl()
   const headers: Record<string, string> = {}
   if (previous?.etag) headers['if-none-match'] = previous.etag
+  const requestSeq = ++cloudOverlayRequestSeq
   const request = withinTimeout(async (signal) => {
     const response = await fetchOverlay(url, { headers, signal })
+    if (requestSeq !== cloudOverlayRequestSeq) {
+      return cachedCloudOverlay?.issuer === issuer ? cachedCloudOverlay : previous
+    }
     if (response.status === 304 && previous) {
       cloudOverlayFailed = null
       const refreshed: LocalTemplatesOverlay = {
@@ -1609,9 +1672,12 @@ export async function readCloudTemplatesOverlay(options?: {
       loadedAt: now
     })
     if (parsed) {
+      if (requestSeq !== cloudOverlayRequestSeq) {
+        return cachedCloudOverlay?.issuer === issuer ? cachedCloudOverlay : parsed
+      }
       cloudOverlayFailed = null
       cachedCloudOverlay = parsed
-      rememberCloudOverlayWorkflows(parsed)
+      rememberCloudOverlayWorkflows(parsed, undefined, { reconcile: true })
       saveOverlayToDisk(SAVED_CLOUD_OVERLAY_FILE, {
         issuer,
         snapshotId: parsed.snapshotId,
@@ -1728,7 +1794,7 @@ function purgeHiddenFromListed(hidden: HiddenWorkflowIdentities): void {
       isHiddenIdentity(hidden, key, workflow.templateName) ||
       isHiddenIdentity(hidden, workflow.card.id, workflow.card.templateName)
     ) {
-      listedById.delete(key)
+      deleteListed(key)
     }
   }
 }
@@ -1920,7 +1986,8 @@ function overlayItemToResolvedWorkflow(
 
 function rememberOverlayWorkflows(
   overlay: LocalTemplatesOverlay,
-  peerCloudOverlay?: LocalTemplatesOverlay | null
+  peerCloudOverlay?: LocalTemplatesOverlay | null,
+  options?: { reconcile?: boolean }
 ): void {
   const cloudOverlay =
     peerCloudOverlay !== undefined
@@ -1930,10 +1997,11 @@ function rememberOverlayWorkflows(
         : null
   const hidden = collectHiddenIdentities(overlay, cloudOverlay)
   purgeHiddenFromListed(hidden)
+  const activeIds = new Set<string>()
   for (const entry of overlay.byName.values()) {
     if (isHiddenIdentity(hidden, entry.uid, entry.templateName)) {
-      if (entry.uid) listedById.delete(entry.uid)
-      listedById.delete(entry.templateName)
+      if (entry.uid) deleteListed(entry.uid)
+      deleteListed(entry.templateName)
       continue
     }
     if (!isEligibleOverlayWorkflow(entry)) continue
@@ -1944,6 +2012,8 @@ function rememberOverlayWorkflows(
       isEligibleCloudOverlayWorkflow(cloudMatch)
     )
     const resolved = overlayItemToResolvedWorkflow(entry, { inLocal: true, inCloud })
+    activeIds.add(resolved.card.id)
+    markListedSource(resolved.card.id, 'local_overlay')
     const existing = listedById.get(resolved.card.id)
     if (!existing) {
       listedById.set(resolved.card.id, resolved)
@@ -1972,11 +2042,15 @@ function rememberOverlayWorkflows(
       })
     }
   }
+  if (options?.reconcile) {
+    reconcileListedSource('local_overlay', activeIds)
+  }
 }
 
 function rememberCloudOverlayWorkflows(
   cloudOverlay: LocalTemplatesOverlay,
-  peerLocalOverlay?: LocalTemplatesOverlay | null
+  peerLocalOverlay?: LocalTemplatesOverlay | null,
+  options?: { reconcile?: boolean }
 ): void {
   const localOverlay =
     peerLocalOverlay !== undefined
@@ -1986,10 +2060,11 @@ function rememberCloudOverlayWorkflows(
         : null
   const hidden = collectHiddenIdentities(localOverlay, cloudOverlay)
   purgeHiddenFromListed(hidden)
+  const activeIds = new Set<string>()
   for (const entry of cloudOverlay.byName.values()) {
     if (isHiddenIdentity(hidden, entry.uid, entry.templateName)) {
-      if (entry.uid) listedById.delete(entry.uid)
-      listedById.delete(entry.templateName)
+      if (entry.uid) deleteListed(entry.uid)
+      deleteListed(entry.templateName)
       continue
     }
     if (!isEligibleCloudOverlayWorkflow(entry)) continue
@@ -2000,6 +2075,8 @@ function rememberCloudOverlayWorkflows(
       isEligibleOverlayWorkflow(localMatch)
     )
     const resolved = overlayItemToResolvedWorkflow(entry, { inLocal, inCloud: true })
+    activeIds.add(resolved.card.id)
+    markListedSource(resolved.card.id, 'cloud_overlay')
     const existing = listedById.get(resolved.card.id)
     if (!existing) {
       listedById.set(resolved.card.id, resolved)
@@ -2025,6 +2102,9 @@ function rememberCloudOverlayWorkflows(
         }
       })
     }
+  }
+  if (options?.reconcile) {
+    reconcileListedSource('cloud_overlay', activeIds)
   }
 }
 
@@ -2068,6 +2148,7 @@ export function mergeSearchableCatalogWorkflows(
       )
       const resolved = overlayItemToResolvedWorkflow(entry, { inLocal: true, inCloud })
       listedById.set(resolved.card.id, resolved)
+      markListedSource(resolved.card.id, 'local_overlay')
       seenIds.add(resolved.card.id)
       seenNames.add(entry.templateName)
       if (!entryCanonUid) seenUidlessNames.add(entry.templateName)
@@ -2092,6 +2173,7 @@ export function mergeSearchableCatalogWorkflows(
       )
       const resolved = overlayItemToResolvedWorkflow(entry, { inLocal, inCloud: true })
       listedById.set(resolved.card.id, resolved)
+      markListedSource(resolved.card.id, 'cloud_overlay')
       seenIds.add(resolved.card.id)
       seenNames.add(entry.templateName)
       if (!entryCanonUid) seenUidlessNames.add(entry.templateName)
@@ -2114,6 +2196,9 @@ export function _resetCatalogWorkflowsForTest(): void {
   home.reset()
   catalog.reset()
   listedById.clear()
+  listedSources.clear()
+  localOverlayRequestSeq = 0
+  cloudOverlayRequestSeq = 0
   savedCatalog = null
   catalogWrites = Promise.resolve()
   overlayWrites = Promise.resolve()

@@ -1141,4 +1141,29 @@ describe('downloading one file a catalog workflow needs', () => {
       expect.objectContaining({ workspaceId: 'personal' })
     )
   })
+
+  it('refuses cloudPrompt fallback when editorGraphUrl returns HTTP 410 (withdrawn)', async () => {
+    const withdrawnUrl = 'https://comfy.org/api/v1/catalog/media/wf-withdrawn-410/v1'
+    mocks.fetch.mockResolvedValueOnce(new Response('Gone', { status: 410 }))
+    mocks.listed.mockImplementation((id) =>
+      id === 'catalog-withdrawn'
+        ? {
+            card: {
+              id: 'catalog-withdrawn',
+              title: 'Withdrawn Cloud Workflow',
+              canOpenLocal: false,
+              canOpenCloud: true,
+              minComfyUIVersion: null
+            },
+            editorGraphUrl: withdrawnUrl,
+            cloudPrompt: PROMPT
+          }
+        : undefined
+    )
+
+    expect(
+      await launchCatalogWorkflow(PAGE, 'catalog-withdrawn', { where: 'cloud' }, 'personal')
+    ).toEqual({ opened: false, error: 'workflowLaunch.openFailed' })
+    expect(mocks.open).not.toHaveBeenCalled()
+  })
 })
