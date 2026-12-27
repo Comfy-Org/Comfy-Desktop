@@ -12,7 +12,12 @@ function send(eventName: string, properties: telemetry.TelemetryContext): void {
 }
 
 export function reportStartAttempt(attempt: StartAttempt): void {
-  send(TEMPLATE_SEARCH_EVENTS.processStarted, {
+  if (attempt.result === 'aborted') return
+  const eventName =
+    attempt.result === 'ready'
+      ? TEMPLATE_SEARCH_EVENTS.processStarted
+      : TEMPLATE_SEARCH_EVENTS.processStartFailed
+  send(eventName, {
     result: attempt.result,
     start_ms: attempt.startMs,
     bundle_version: attempt.bundleVersion,
@@ -23,7 +28,19 @@ export function reportStartAttempt(attempt: StartAttempt): void {
 
 export function reportBundleDownload(download: BundleDownload): void {
   if (download.result === 'up_to_date') return
-  send(TEMPLATE_SEARCH_EVENTS.bundleDownloaded, {
+  if (download.result === 'completed') {
+    send(TEMPLATE_SEARCH_EVENTS.bundleDownloaded, {
+      result: download.result,
+      size_bytes: download.bytes,
+      duration_ms: download.durationMs,
+      trigger: download.trigger,
+      bundle_version: download.version,
+      snapshot_id: download.snapshotId,
+      used_mirror: download.usedMirror
+    })
+    return
+  }
+  send(TEMPLATE_SEARCH_EVENTS.bundleDownloadFailed, {
     result: download.result,
     size_bytes: download.bytes,
     duration_ms: download.durationMs,

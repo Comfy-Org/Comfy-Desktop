@@ -400,13 +400,11 @@ export function peekTemplateSearchConfig(): TemplateSearchConfig {
 }
 
 export function peekTemplateSearchEnrolled(): boolean {
-  if (hasAnyDevEnrollmentOverride()) return true
-  return currentPeekResolved().enrolled
+  return peekTemplateSearchConfig().enrolled
 }
 
 export async function isTemplateSearchEnrolled(): Promise<boolean> {
-  if (hasAnyDevEnrollmentOverride()) return true
-  return (await rawTemplateSearchFlag()).enrolled
+  return withDevOverrides((await rawTemplateSearchFlag()).config).enrolled
 }
 
 export async function isTemplateSearchFlagEnabled(): Promise<boolean> {

@@ -606,6 +606,8 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       promptPrefillEnabled: false,
       badHwFitMode: 'hide'
     })
+    expect(peekTemplateSearchEnrolled()).toBe(false)
+    expect(await isTemplateSearchEnrolled()).toBe(false)
     delete process.env[TEMPLATE_SEARCH_POPOVER_LAYOUT_ENV]
     delete process.env[TEMPLATE_SEARCH_PROMPT_PREFILL_ENV]
 

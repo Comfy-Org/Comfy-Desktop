@@ -332,7 +332,9 @@
   },
   "TEMPLATE_SEARCH": {
     "BUNDLE_DOWNLOADED": "comfy.platform.template_search.bundle_downloaded",
-    "PROCESS_STARTED": "comfy.platform.template_search.process_started"
+    "BUNDLE_DOWNLOAD_FAILED": "comfy.platform.template_search.bundle_download_failed",
+    "PROCESS_STARTED": "comfy.platform.template_search.process_started",
+    "PROCESS_START_FAILED": "comfy.platform.template_search.process_start_failed"
   },
   "TITLE_MENU": {
     "ITEM_CLICKED": "comfy.platform.title_menu.item_clicked"

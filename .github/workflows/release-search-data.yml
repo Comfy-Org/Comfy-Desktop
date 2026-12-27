@@ -659,9 +659,11 @@ jobs:
             echo "::notice::China mirror not fully configured; skipping optional mirror upload."
           fi
 
-          # 4. Upload immutable snapshot-keyed provenance + manifest archive FIRST, verify both exist, then promote live pointer LAST.
-          IMMUTABLE_PROVENANCE_KEY="${RELEASES_PREFIX}/${SNAPSHOT_ID}-${VECS_SHA16}/release_manifest.json"
-          IMMUTABLE_MANIFEST_KEY="${RELEASES_PREFIX}/${SNAPSHOT_ID}-${VECS_SHA16}/search-bundle.json"
+          # 4. Upload immutable content-keyed provenance + manifest archive FIRST, verify both exist, then promote live pointer LAST.
+          BUNDLE_SHA16=$(sha256sum "${BUILD_DIR}/search-bundle.json" | awk '{print substr($1,1,16)}')
+          ARCHIVE_DIR="${RELEASES_PREFIX}/${SNAPSHOT_ID}-${VECS_SHA16}-${BUNDLE_SHA16}"
+          IMMUTABLE_PROVENANCE_KEY="${ARCHIVE_DIR}/release_manifest.json"
+          IMMUTABLE_MANIFEST_KEY="${ARCHIVE_DIR}/search-bundle.json"
           r2_put_file "${BUILD_DIR}/release_manifest.json" "${IMMUTABLE_PROVENANCE_KEY}" "public, max-age=31536000, immutable" "application/json"
           r2_put_file "${BUILD_DIR}/search-bundle.json" "${IMMUTABLE_MANIFEST_KEY}" "public, max-age=31536000, immutable" "application/json"
           if ! r2_object_exists "${IMMUTABLE_PROVENANCE_KEY}" || ! r2_object_exists "${IMMUTABLE_MANIFEST_KEY}"; then

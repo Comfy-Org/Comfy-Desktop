@@ -323,8 +323,8 @@ describe('launching workflows from the published catalog', () => {
     expect(mocks.open).not.toHaveBeenCalled()
   })
 
-  it('falls back to the validated API prompt for Cloud when the graph is transiently unavailable', async () => {
-    mocks.fetch.mockResolvedValue(new Response(null, { status: 503 }))
+  it('falls back to the validated API prompt for Cloud when the graph is unavailable', async () => {
+    mocks.fetch.mockResolvedValue(new Response(null, { status: 404 }))
     expect(await launchCatalogWorkflow(PAGE, 'catalog-id', { where: 'cloud' }, 'personal')).toEqual(
       {
         opened: true
@@ -1142,9 +1142,9 @@ describe('downloading one file a catalog workflow needs', () => {
     )
   })
 
-  it('refuses cloudPrompt fallback when editorGraphUrl returns HTTP 404 (withdrawn)', async () => {
-    const withdrawnUrl = 'https://comfy.org/api/v1/catalog/media/wf-withdrawn-404/v1'
-    mocks.fetch.mockResolvedValueOnce(new Response('Not Found', { status: 404 }))
+  it('refuses cloudPrompt fallback when editorGraphUrl returns HTTP 410 (withdrawn)', async () => {
+    const withdrawnUrl = 'https://comfy.org/api/v1/catalog/media/wf-withdrawn-410/v1'
+    mocks.fetch.mockResolvedValueOnce(new Response('Gone', { status: 410 }))
     mocks.listed.mockImplementation((id) =>
       id === 'catalog-withdrawn'
         ? {

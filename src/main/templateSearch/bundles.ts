@@ -942,15 +942,17 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
             '[template-search] bundle refresh skipped (keeping cached bundle):',
             err instanceof Error ? err.message : String(err)
           )
-          reportDownload({
-            result: 'failed',
-            bytes: progress.received,
-            version: null,
-            snapshotId: null,
-            usedMirror: false,
-            hasCachedBundle: true,
-            failureReason
-          })
+          if (failureReason !== 'offline') {
+            reportDownload({
+              result: 'failed',
+              bytes: progress.received,
+              version: null,
+              snapshotId: null,
+              usedMirror: false,
+              hasCachedBundle: true,
+              failureReason
+            })
+          }
           return
         }
         console.warn(

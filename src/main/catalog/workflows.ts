@@ -980,7 +980,7 @@ async function fetchCatalogWorkflows(locale: string): Promise<ResolvedWorkflow[]
   const items = listedItems(fetched, templates)
   const workflows = uniqueWorkflows(workflowsFrom(items, locale))
   if (workflows.length === 0) return workflows
-  reconcileListedSource('base', new Set(workflows.map((workflow) => workflow.card.id)))
+  reconcileListedSource('catalog', new Set(workflows.map((workflow) => workflow.card.id)))
   if (templates !== null) {
     void saveCatalog(items, Date.now())
     return workflows
@@ -997,10 +997,12 @@ interface CacheEntry {
   workflows: ResolvedWorkflow[]
 }
 
-type ListedSource = 'base' | 'local_overlay' | 'cloud_overlay'
+type ListedSource = 'home' | 'catalog' | 'local_overlay' | 'cloud_overlay'
 
 const listedById = new Map<string, ResolvedWorkflow>()
 const listedSources = new Map<string, Set<ListedSource>>()
+let localOverlayRequestSeq = 0
+let cloudOverlayRequestSeq = 0
 
 function markListedSource(id: string, source: ListedSource): void {
   let sources = listedSources.get(id)
@@ -1030,7 +1032,7 @@ function reconcileListedSource(source: ListedSource, activeIds: ReadonlySet<stri
   }
 }
 
-function rememberListed(workflows: ResolvedWorkflow[], source: ListedSource = 'base'): void {
+function rememberListed(workflows: ResolvedWorkflow[], source: ListedSource = 'catalog'): void {
   for (const workflow of workflows) {
     listedById.set(workflow.card.id, workflow)
     markListedSource(workflow.card.id, source)
@@ -1049,8 +1051,9 @@ function cacheIsFresh(loadedAt: number): boolean {
 function workflowCache(
   fetchWorkflows: (locale: string) => Promise<ResolvedWorkflow[]>,
   savedWorkflows?: typeof savedCatalogFor,
-  options?: { fallbackOnly?: boolean }
+  options?: { fallbackOnly?: boolean; source?: ListedSource }
 ) {
+  const source: ListedSource = options?.source ?? 'catalog'
   let cache: CacheEntry | null = null
   let inFlight: { locale: string; request: Promise<ResolvedWorkflow[]> } | null = null
 
@@ -1072,7 +1075,7 @@ function workflowCache(
       const saved = await savedWorkflows?.(locale)
       if (cache?.locale === locale) return cardsOf(cache.workflows)
       if (!saved) return null
-      rememberListed(saved.workflows)
+      rememberListed(saved.workflows, source)
       return cardsOf(saved.workflows)
     },
     async cards(locale: string): Promise<CatalogWorkflow[]> {
@@ -1084,7 +1087,7 @@ function workflowCache(
       }
       const request = load(locale)
         .then((entry) => {
-          rememberListed(entry.workflows)
+          rememberListed(entry.workflows, source)
           if (inFlight?.request === request) cache = entry
           return entry.workflows
         })
@@ -1092,7 +1095,7 @@ function workflowCache(
           if (cache?.locale === locale && cache.workflows.length > 0) return cache.workflows
           const saved = await savedWorkflows?.(locale)
           if (!saved) throw err
-          rememberListed(saved.workflows)
+          rememberListed(saved.workflows, source)
           return saved.workflows
         })
         .finally(() => {
@@ -1117,8 +1120,8 @@ async function savedHomeFor(locale: string): Promise<CacheEntry | null> {
   }
 }
 
-const home = workflowCache(fetchHomeWorkflows, savedHomeFor, { fallbackOnly: true })
-const catalog = workflowCache(fetchCatalogWorkflows, savedCatalogFor)
+const home = workflowCache(fetchHomeWorkflows, savedHomeFor, { fallbackOnly: true, source: 'home' })
+const catalog = workflowCache(fetchCatalogWorkflows, savedCatalogFor, { source: 'catalog' })
 
 let catalogWarmed = false
 
@@ -1537,8 +1540,12 @@ export async function readLocalTemplatesOverlay(options?: {
   const url = localTemplatesOverlayUrl()
   const headers: Record<string, string> = {}
   if (previous?.etag) headers['if-none-match'] = previous.etag
+  const requestSeq = ++localOverlayRequestSeq
   const request = withinTimeout(async (signal) => {
     const response = await fetchOverlay(url, { headers, signal })
+    if (requestSeq !== localOverlayRequestSeq) {
+      return cachedOverlay?.issuer === issuer ? cachedOverlay : previous
+    }
     if (response.status === 304 && previous) {
       localOverlayFailed = null
       const refreshed: LocalTemplatesOverlay = {
@@ -1558,6 +1565,9 @@ export async function readLocalTemplatesOverlay(options?: {
       loadedAt: now
     })
     if (parsed) {
+      if (requestSeq !== localOverlayRequestSeq) {
+        return cachedOverlay?.issuer === issuer ? cachedOverlay : parsed
+      }
       localOverlayFailed = null
       cachedOverlay = parsed
       rememberOverlayWorkflows(parsed, undefined, { reconcile: true })
@@ -1627,8 +1637,12 @@ export async function readCloudTemplatesOverlay(options?: {
   const url = cloudTemplatesOverlayUrl()
   const headers: Record<string, string> = {}
   if (previous?.etag) headers['if-none-match'] = previous.etag
+  const requestSeq = ++cloudOverlayRequestSeq
   const request = withinTimeout(async (signal) => {
     const response = await fetchOverlay(url, { headers, signal })
+    if (requestSeq !== cloudOverlayRequestSeq) {
+      return cachedCloudOverlay?.issuer === issuer ? cachedCloudOverlay : previous
+    }
     if (response.status === 304 && previous) {
       cloudOverlayFailed = null
       const refreshed: LocalTemplatesOverlay = {
@@ -1648,6 +1662,9 @@ export async function readCloudTemplatesOverlay(options?: {
       loadedAt: now
     })
     if (parsed) {
+      if (requestSeq !== cloudOverlayRequestSeq) {
+        return cachedCloudOverlay?.issuer === issuer ? cachedCloudOverlay : parsed
+      }
       cloudOverlayFailed = null
       cachedCloudOverlay = parsed
       rememberCloudOverlayWorkflows(parsed, undefined, { reconcile: true })
@@ -2170,6 +2187,8 @@ export function _resetCatalogWorkflowsForTest(): void {
   catalog.reset()
   listedById.clear()
   listedSources.clear()
+  localOverlayRequestSeq = 0
+  cloudOverlayRequestSeq = 0
   savedCatalog = null
   catalogWrites = Promise.resolve()
   overlayWrites = Promise.resolve()

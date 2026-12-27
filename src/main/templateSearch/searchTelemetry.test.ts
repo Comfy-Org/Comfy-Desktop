@@ -107,13 +107,16 @@ describe('template search telemetry reporting', () => {
     const failAns = await failedService.search(() => ({ query: 'flux' }))
     expect(failAns.kind).toBe('unavailable')
     expect(captureMock).toHaveBeenCalledTimes(1)
-    expect(captureMock).toHaveBeenCalledWith('comfy.platform.template_search.process_started', {
-      result: 'failed',
-      start_ms: expect.any(Number),
-      bundle_version: 'v1-snap-tel-1',
-      snapshot_id: 'snap-tel-1',
-      is_verified: false
-    })
+    expect(captureMock).toHaveBeenCalledWith(
+      'comfy.platform.template_search.process_start_failed',
+      {
+        result: 'failed',
+        start_ms: expect.any(Number),
+        bundle_version: 'v1-snap-tel-1',
+        snapshot_id: 'snap-tel-1',
+        is_verified: false
+      }
+    )
 
     captureMock.mockReset()
     const nonSuccessAttempts: StartAttempt['result'][] = [
@@ -132,11 +135,16 @@ describe('template search telemetry reporting', () => {
         verified: false
       })
     }
-    expect(captureMock).toHaveBeenCalledTimes(nonSuccessAttempts.length)
-    expect(captureMock.mock.calls.map((call) => call[1].result)).toEqual(nonSuccessAttempts)
+    expect(captureMock).toHaveBeenCalledTimes(4)
+    expect(captureMock.mock.calls.map((call) => [call[0], call[1].result])).toEqual([
+      ['comfy.platform.template_search.process_start_failed', 'failed'],
+      ['comfy.platform.template_search.process_start_failed', 'runtime_unsupported'],
+      ['comfy.platform.template_search.process_start_failed', 'incompatible'],
+      ['comfy.platform.template_search.process_start_failed', 'bundle_invalid']
+    ])
   })
 
-  it('emits comfy.platform.template_search.bundle_downloaded for completed and failed downloads while skipping up_to_date checks', async () => {
+  it('emits bundle_downloaded on success and bundle_download_failed on failure while skipping up_to_date checks', async () => {
     const files = ['weights.bin', 'tokenizer.model', 'search_bank.npz']
     const payloads = new Map(files.map((name) => [name, Buffer.from(`telemetry-payload-${name}`)]))
     const totalBytes = [...payloads.values()].reduce((sum, buf) => sum + buf.byteLength, 0)
@@ -188,8 +196,7 @@ describe('template search telemetry reporting', () => {
       trigger: 'retry',
       bundle_version: expect.stringMatching(/^v1-snap-dl-1-[0-9a-f]{8}$/),
       snapshot_id: 'snap-dl-1',
-      used_mirror: false,
-      has_cached_bundle: false
+      used_mirror: false
     })
 
     captureMock.mockReset()
@@ -211,17 +218,20 @@ describe('template search telemetry reporting', () => {
 
     await failedStore.download({ trigger: 'retry' })
     expect(captureMock).toHaveBeenCalledTimes(1)
-    expect(captureMock).toHaveBeenCalledWith('comfy.platform.template_search.bundle_downloaded', {
-      result: 'failed',
-      size_bytes: 0,
-      duration_ms: expect.any(Number),
-      trigger: 'retry',
-      bundle_version: null,
-      snapshot_id: null,
-      used_mirror: false,
-      has_cached_bundle: false,
-      failure_reason: 'download_failed'
-    })
+    expect(captureMock).toHaveBeenCalledWith(
+      'comfy.platform.template_search.bundle_download_failed',
+      {
+        result: 'failed',
+        size_bytes: 0,
+        duration_ms: expect.any(Number),
+        trigger: 'retry',
+        bundle_version: null,
+        snapshot_id: null,
+        used_mirror: false,
+        has_cached_bundle: false,
+        failure_reason: 'download_failed'
+      }
+    )
 
     captureMock.mockReset()
     const outcomes: BundleDownload['result'][] = ['failed', 'no_readable_version', 'up_to_date']
@@ -237,20 +247,20 @@ describe('template search telemetry reporting', () => {
         hasCachedBundle: true,
         failureReason:
           result === 'failed'
-            ? 'offline'
+            ? 'download_failed'
             : result === 'no_readable_version'
               ? 'update_desktop'
               : null
       })
     }
     expect(captureMock).toHaveBeenCalledTimes(2)
-    expect(captureMock.mock.calls.map((call) => call[1].result)).toEqual([
-      'failed',
-      'no_readable_version'
+    expect(captureMock.mock.calls.map((call) => [call[0], call[1].result])).toEqual([
+      ['comfy.platform.template_search.bundle_download_failed', 'failed'],
+      ['comfy.platform.template_search.bundle_download_failed', 'no_readable_version']
     ])
     expect(captureMock.mock.calls[0]?.[1]).toMatchObject({
       has_cached_bundle: true,
-      failure_reason: 'offline'
+      failure_reason: 'download_failed'
     })
   })
 })
