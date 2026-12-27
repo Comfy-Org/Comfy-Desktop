@@ -2927,4 +2927,109 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
     expect(restoredOld?.canOpenLocal).toBe(true)
     expect(restoredOld?.canOpenCloud).toBe(true)
   })
+
+  it('prunes vanished workflows from listedWorkflow on authoritative overlay refresh without dropping other-surface items', async () => {
+    const rev1LocalBody = JSON.stringify({
+      categories: [
+        {
+          title: 'Image',
+          templates: [
+            {
+              uid: 'uid-withdrawn',
+              name: 'tpl_withdrawn',
+              title: 'Will Be Withdrawn',
+              workflowUrl: '/api/v1/catalog/media/wf-withdrawn/v1'
+            },
+            {
+              uid: 'uid-shared',
+              name: 'tpl_shared',
+              title: 'Shared Local And Cloud',
+              workflowUrl: '/api/v1/catalog/media/wf-shared/v1'
+            }
+          ]
+        }
+      ]
+    })
+    const rev1CloudBody = JSON.stringify({
+      categories: [
+        {
+          title: 'Image',
+          templates: [
+            {
+              uid: 'uid-shared',
+              name: 'tpl_shared',
+              title: 'Shared Local And Cloud',
+              workflowUrl: '/api/v1/catalog/media/wf-shared/v1'
+            }
+          ]
+        }
+      ]
+    })
+
+    await readLocalTemplatesOverlay({
+      force: true,
+      now: 10_000,
+      fetchOverlay: async () => ({
+        status: 200,
+        body: rev1LocalBody,
+        etag: '"local-1"',
+        snapshotId: 'snap-1'
+      })
+    })
+    await readCloudTemplatesOverlay({
+      force: true,
+      now: 10_000,
+      fetchOverlay: async () => ({
+        status: 200,
+        body: rev1CloudBody,
+        etag: '"cloud-1"',
+        snapshotId: 'snap-1'
+      })
+    })
+
+    expect(listedWorkflow('uid-withdrawn')).toBeDefined()
+    expect(listedWorkflow('uid-shared')).toBeDefined()
+
+    const rev2LocalBody = JSON.stringify({
+      categories: [
+        {
+          title: 'Image',
+          templates: [
+            {
+              uid: 'uid-survivor',
+              name: 'tpl_survivor',
+              title: 'Still Live',
+              workflowUrl: '/api/v1/catalog/media/wf-survivor/v1'
+            }
+          ]
+        }
+      ]
+    })
+    await readLocalTemplatesOverlay({
+      force: true,
+      now: 80_000,
+      fetchOverlay: async () => ({
+        status: 200,
+        body: rev2LocalBody,
+        etag: '"local-2"',
+        snapshotId: 'snap-2'
+      })
+    })
+
+    expect(listedWorkflow('uid-withdrawn')).toBeUndefined()
+    expect(listedWorkflow('uid-shared')).toBeDefined()
+    expect(listedWorkflow('uid-survivor')).toBeDefined()
+
+    await readLocalTemplatesOverlay({
+      force: true,
+      now: 150_000,
+      fetchOverlay: async () => ({
+        status: 503,
+        body: '',
+        etag: null,
+        snapshotId: null
+      })
+    })
+    expect(listedWorkflow('uid-survivor')).toBeDefined()
+  })
 })

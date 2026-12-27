@@ -219,4 +219,26 @@ describe('editorGraph bounded on-disk LRU cache', () => {
     expect(fs.existsSync(lockedOldest)).toBe(true)
     expect(fs.existsSync(nextOldest)).toBe(false)
   })
+
+  it('evicts cached graph and refuses disk fallback on authoritative HTTP 404/410/403 denial', async () => {
+    const url = 'https://comfy.org/api/v1/catalog/media/wf-withdrawn/ver-1'
+    const graph = makeGraph(77)
+    netState.fetch.mockResolvedValueOnce(graphResponse(graph))
+    expect(await fetchEditorGraph(url)).toEqual(graph)
+
+    const diskFile = path.join(
+      cacheRoot,
+      `${crypto.createHash('sha256').update(url).digest('hex')}.json`
+    )
+    expect(fs.existsSync(diskFile)).toBe(true)
+
+    _forgetEditorGraphsForTest({ keepDisk: true })
+    netState.fetch.mockResolvedValueOnce(new Response('Not Found', { status: 404 }))
+    await expect(fetchEditorGraph(url)).rejects.toThrow('HTTP 404')
+    expect(fs.existsSync(diskFile)).toBe(false)
+
+    netState.online = false
+    netState.fetch.mockRejectedValueOnce(new Error('offline'))
+    await expect(fetchEditorGraph(url)).rejects.toThrow('offline')
+  })
 })

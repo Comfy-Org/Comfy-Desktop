@@ -105,6 +105,8 @@ export interface BundleDownload {
   version: string | null
   snapshotId: string | null
   usedMirror: boolean
+  hasCachedBundle?: boolean
+  failureReason?: string | null
 }
 
 export interface BundleStoreDeps {
@@ -860,7 +862,16 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
     const startedAt = now()
     deps.onDownloadStart?.()
     const reportDownload = (
-      payload: Pick<BundleDownload, 'result' | 'bytes' | 'version' | 'snapshotId' | 'usedMirror'>
+      payload: Pick<
+        BundleDownload,
+        | 'result'
+        | 'bytes'
+        | 'version'
+        | 'snapshotId'
+        | 'usedMirror'
+        | 'hasCachedBundle'
+        | 'failureReason'
+      >
     ): void => deps.onDownloaded?.({ ...payload, durationMs: now() - startedAt, trigger })
 
     downloading = syncNewest(endpoint)
@@ -871,7 +882,9 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
             bytes: outcome.bytes,
             version: outcome.version,
             snapshotId: outcome.snapshotId,
-            usedMirror: outcome.usedMirror
+            usedMirror: outcome.usedMirror,
+            hasCachedBundle: false,
+            failureReason: null
           })
           waitingForRetry = false
           lastFailure = DOWNLOAD_FAILED
@@ -888,7 +901,9 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
             bytes: 0,
             version: outcome.version,
             snapshotId: outcome.snapshotId,
-            usedMirror: false
+            usedMirror: false,
+            hasCachedBundle: true,
+            failureReason: null
           })
           waitingForRetry = false
           lastFailure = DOWNLOAD_FAILED
@@ -905,23 +920,37 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
           if (!fallbackLocal) report({ kind: 'waiting_for_build' })
           return
         }
+        const fallbackLocal = await newest()
         reportDownload({
           result: 'no_readable_version',
           bytes: 0,
           version: null,
           snapshotId: null,
-          usedMirror: false
+          usedMirror: false,
+          hasCachedBundle: Boolean(fallbackLocal),
+          failureReason: 'update_desktop'
         })
-        const fallbackLocal = await newest()
         if (!fallbackLocal) report(UPDATE_DESKTOP)
       })
       .catch(async (err: unknown) => {
         const fallbackLocal = await newest()
+        const availability = failureAvailability(err)
+        const failureReason =
+          availability.kind === 'unavailable' ? availability.reason : 'download_failed'
         if (fallbackLocal) {
           console.warn(
             '[template-search] bundle refresh skipped (keeping cached bundle):',
             err instanceof Error ? err.message : String(err)
           )
+          reportDownload({
+            result: 'failed',
+            bytes: progress.received,
+            version: null,
+            snapshotId: null,
+            usedMirror: false,
+            hasCachedBundle: true,
+            failureReason
+          })
           return
         }
         console.warn(
@@ -933,9 +962,10 @@ export function createBundleStore(deps: BundleStoreDeps): BundleSource & {
           bytes: progress.received,
           version: null,
           snapshotId: null,
-          usedMirror: false
+          usedMirror: false,
+          hasCachedBundle: false,
+          failureReason
         })
-        const availability = failureAvailability(err)
         waitingForRetry = true
         lastFailure = availability
         deps.onAvailability(availability)

@@ -181,10 +181,15 @@ export function parseTemplateSearchConfig(
   }
 
   const isControlVariant = typeof value === 'string' && value.trim().toLowerCase() === 'control'
+  const explicitKillSwitch =
+    payloadMode === 'off' ||
+    payloadLayout === 'off' ||
+    variantLayout === 'off' ||
+    variantMode === 'off'
 
   let mode: TemplateSearchMode
   let popoverLayout: TemplateSearchPopoverLayout
-  if (payloadMode === 'off' || payloadLayout === 'off' || variantLayout === 'off') {
+  if (explicitKillSwitch) {
     mode = 'off'
     popoverLayout = 'off'
   } else if (flagEnabled === false) {
@@ -200,7 +205,7 @@ export function parseTemplateSearchConfig(
     popoverLayout = 'split_preview'
   } else if (variantMode !== null) {
     mode = variantMode
-    popoverLayout = mode === 'off' ? 'off' : 'split_preview'
+    popoverLayout = 'split_preview'
   } else if (payloadLayout !== null) {
     mode = 'semantic'
     popoverLayout = payloadLayout
@@ -215,6 +220,7 @@ export function parseTemplateSearchConfig(
     popoverLayout = 'off'
   }
 
+  const enrolled = mode !== 'off' || (isControlVariant && !explicitKillSwitch)
   const promptPrefillEnabled =
     mode === 'off' ? false : parseTemplateSearchPromptPrefillPayload(payload) === true
   const badHwFitMode =
@@ -222,7 +228,7 @@ export function parseTemplateSearchConfig(
 
   return {
     enabled: mode !== 'off',
-    enrolled: true,
+    enrolled,
     mode,
     popoverLayout,
     promptPrefillEnabled,
@@ -296,7 +302,7 @@ function withDevOverrides(base: TemplateSearchConfig): TemplateSearchConfig {
 
   return {
     enabled: mode !== 'off',
-    enrolled: hasEnrollmentOverride ? true : base.enrolled,
+    enrolled: hasEnrollmentOverride ? mode !== 'off' : base.enrolled,
     mode,
     popoverLayout,
     promptPrefillEnabled: mode === 'off' ? false : (prefillOverride ?? base.promptPrefillEnabled),
@@ -325,7 +331,7 @@ const flag = makeOpsFlag<ResolvedTemplateSearchFlag>({
     }
     return {
       config,
-      enrolled: true,
+      enrolled: config.enrolled,
       source: origin ?? 'remote'
     }
   },

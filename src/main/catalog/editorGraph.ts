@@ -145,14 +145,49 @@ async function writeDiskGraph(url: string, graph: Record<string, unknown>): Prom
   await schedulePruneDiskGraphs(dir)
 }
 
+export class EditorGraphHttpError extends Error {
+  readonly status: number
+
+  constructor(status: number, url: string) {
+    super(`Workflow download failed (HTTP ${status}) for ${url}`)
+    this.name = 'EditorGraphHttpError'
+    this.status = status
+  }
+}
+
+export function isAuthoritativeGraphDenial(err: unknown): boolean {
+  return (
+    err instanceof EditorGraphHttpError &&
+    (err.status === 403 || err.status === 404 || err.status === 410)
+  )
+}
+
+async function unlinkDiskGraph(url: string): Promise<void> {
+  const dir = resolveDiskCacheDir()
+  if (!dir) return
+  const filePath = diskPathFor(dir, url)
+  writtenDiskPaths.delete(filePath)
+  try {
+    await fs.promises.unlink(filePath)
+  } catch {}
+}
+
+export async function evictEditorGraph(url: string): Promise<void> {
+  graphs.delete(url)
+  await unlinkDiskGraph(url)
+}
+
 async function downloadEditorGraph(url: string): Promise<Record<string, unknown>> {
   const response = await net.fetch(url, {
     credentials: 'omit',
     redirect: 'error',
     signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS)
   })
-  if (!response.ok || !response.body) {
-    throw new Error(`Workflow download failed (HTTP ${response.status}) for ${url}`)
+  if (!response.ok) {
+    throw new EditorGraphHttpError(response.status, url)
+  }
+  if (!response.body) {
+    throw new Error(`Workflow download failed (empty body) for ${url}`)
   }
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
@@ -185,6 +220,10 @@ async function loadEditorGraph(url: string): Promise<Record<string, unknown>> {
     await writeDiskGraph(url, graph)
     return graph
   } catch (err) {
+    if (isAuthoritativeGraphDenial(err)) {
+      await evictEditorGraph(url)
+      throw err
+    }
     const cached = await readDiskGraph(url)
     if (cached) return cached
     throw err

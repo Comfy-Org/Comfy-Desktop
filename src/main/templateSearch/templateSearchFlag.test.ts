@@ -280,7 +280,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
 
     expect(parseTemplateSearchConfig('off', undefined)).toEqual({
       enabled: false,
-      enrolled: true,
+      enrolled: false,
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
@@ -304,7 +304,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     })
     expect(parseTemplateSearchConfig(false, undefined)).toEqual({
       enabled: false,
-      enrolled: true,
+      enrolled: false,
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
@@ -312,7 +312,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     })
     expect(parseTemplateSearchConfig(false, { popover_layout: 'split_preview' })).toEqual({
       enabled: false,
-      enrolled: true,
+      enrolled: false,
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
@@ -326,7 +326,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       })
     ).toEqual({
       enabled: false,
-      enrolled: true,
+      enrolled: false,
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
@@ -340,7 +340,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
       })
     ).toEqual({
       enabled: false,
-      enrolled: true,
+      enrolled: false,
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
@@ -396,7 +396,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     })
     expect(parseTemplateSearchConfig(undefined, { mode: 'off' })).toEqual({
       enabled: false,
-      enrolled: true,
+      enrolled: false,
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
@@ -418,7 +418,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     })
     expect(parseTemplateSearchConfig(true, { popover_layout: 'off' })).toEqual({
       enabled: false,
-      enrolled: true,
+      enrolled: false,
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,
@@ -439,6 +439,20 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
 
     const parsedFalse = opsState.capturedParse?.(false, null, Date.now(), 'remote')
     expect(parsedFalse).toEqual({
+      config: {
+        enabled: false,
+        enrolled: false,
+        mode: 'off',
+        popoverLayout: 'off',
+        promptPrefillEnabled: false,
+        badHwFitMode: 'badge'
+      },
+      enrolled: false,
+      source: 'remote'
+    })
+
+    const parsedControl = opsState.capturedParse?.('control', null, Date.now(), 'remote')
+    expect(parsedControl).toEqual({
       config: {
         enabled: false,
         enrolled: true,
@@ -586,7 +600,7 @@ describe('templateSearchFlag (desktop_template_search_v1)', () => {
     process.env[TEMPLATE_SEARCH_PROMPT_PREFILL_ENV] = '1'
     expect(await getTemplateSearchConfig()).toEqual({
       enabled: false,
-      enrolled: true,
+      enrolled: false,
       mode: 'off',
       popoverLayout: 'off',
       promptPrefillEnabled: false,

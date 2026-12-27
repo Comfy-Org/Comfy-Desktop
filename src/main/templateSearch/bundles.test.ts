@@ -510,7 +510,26 @@ describe('lean C2 flat files[] bundle downloader', () => {
     await store.download({ trigger: 'retry' })
 
     expect(availabilities).toEqual([])
-    expect(downloads).toEqual([])
+    expect(downloads).toEqual([
+      expect.objectContaining({
+        result: 'failed',
+        trigger: 'launch',
+        hasCachedBundle: true,
+        failureReason: 'offline'
+      }),
+      expect.objectContaining({
+        result: 'failed',
+        trigger: 'update_check',
+        hasCachedBundle: true,
+        failureReason: 'offline'
+      }),
+      expect.objectContaining({
+        result: 'failed',
+        trigger: 'retry',
+        hasCachedBundle: true,
+        failureReason: 'offline'
+      })
+    ])
     expect(await store.prepare()).toMatchObject({
       kind: 'ready',
       snapshotId: 'snap-cached'
