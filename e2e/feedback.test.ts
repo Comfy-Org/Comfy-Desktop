@@ -27,7 +27,7 @@ test.beforeAll(async () => {
 <html>
   <body>
     <button id="submit">Submit feedback</button>
-    <script>
+    <script type="module">
       const embedId = new URL(location.href).searchParams.get('typeform-embed-id')
       const formId = '${FORM_ID}'
       parent.postMessage({ type: 'form-ready', embedId, formId, isClosed: false }, '*')
@@ -75,6 +75,14 @@ async function inFeedbackFrame(script: string): Promise<void> {
   }, script)
 }
 
+function postFeedbackMessage(
+  type: 'form-submitting' | 'form-submit',
+  embedId: string
+): Promise<void> {
+  const message = { type, embedId, formId: FORM_ID }
+  return inFeedbackFrame(`parent.postMessage(${JSON.stringify(message)}, '*')`)
+}
+
 test('feedback opens the SDK form with version and platform metadata and can be dismissed @windows @macos @linux', async () => {
   const url = await openFeedback()
   expect(url.pathname).toBe(`/to/${FORM_ID}`)
@@ -93,10 +101,10 @@ test('feedback opens the SDK form with version and platform metadata and can be 
 
 test('only a successful SDK submission closes feedback, including after reopening @windows @macos @linux', async () => {
   const firstUrl = await openFeedback()
-  await inFeedbackFrame(`parent.postMessage({ type: 'form-submitting', embedId, formId }, '*')`)
-  await inFeedbackFrame(
-    `parent.postMessage({ type: 'form-submit', embedId: 'another-form', formId }, '*')`
-  )
+  const firstEmbedId = firstUrl.searchParams.get('typeform-embed-id')
+  if (!firstEmbedId) throw new Error('Feedback embed ID is missing')
+  await postFeedbackMessage('form-submitting', firstEmbedId)
+  await postFeedbackMessage('form-submit', 'another-form')
   await ctx.panel.evaluate('new Promise(resolve => setTimeout(resolve, 2200))')
   expect(await submissions()).toBe(0)
   expect(await ctx.panel.isVisible(FEEDBACK_FRAME)).toBe(true)
@@ -106,11 +114,8 @@ test('only a successful SDK submission closes feedback, including after reopenin
   await expect.poll(() => ctx.panel.exists(FEEDBACK_FRAME)).toBe(false)
 
   const secondUrl = await openFeedback()
-  const previousEmbedId = firstUrl.searchParams.get('typeform-embed-id')
-  expect(secondUrl.searchParams.get('typeform-embed-id')).not.toBe(previousEmbedId)
-  await inFeedbackFrame(
-    `parent.postMessage({ type: 'form-submit', embedId: ${JSON.stringify(previousEmbedId)}, formId }, '*')`
-  )
+  expect(secondUrl.searchParams.get('typeform-embed-id')).not.toBe(firstEmbedId)
+  await postFeedbackMessage('form-submit', firstEmbedId)
   await ctx.panel.evaluate('new Promise(resolve => setTimeout(resolve, 2200))')
   expect(await submissions()).toBe(1)
   expect(await ctx.panel.isVisible(FEEDBACK_FRAME)).toBe(true)
