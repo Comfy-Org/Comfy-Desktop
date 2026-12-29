@@ -38,6 +38,7 @@ import {
   AGENT_TELEMETRY_ENV_VARS,
   type AgentClientContext
 } from '../agentClientContext'
+import { agentTelemetryConsentPath, writeAgentTelemetryConsent } from '../agentTelemetryConsent'
 import { extractNested as extract } from '../extract'
 import { deleteDir, formatDeleteStatus } from '../delete'
 import { deleteAction, untrackAction } from '../actions'
@@ -1068,9 +1069,17 @@ export function envForSpawn(
   launchEnv: Record<string, string | undefined>,
   agentTelemetryAllowed: boolean
 ): Record<string, string | undefined> {
-  if (agentTelemetryAllowed) return launchEnv
   const env = { ...launchEnv }
-  turnAgentTelemetryOff(env)
+  for (const key of Object.keys(env)) {
+    if (key.toUpperCase() === 'AGENT_TELEMETRY_CONSENT_FILE') delete env[key]
+  }
+  if (!agentTelemetryAllowed) {
+    turnAgentTelemetryOff(env)
+    writeAgentTelemetryConsent(false)
+    return env
+  }
+  if (writeAgentTelemetryConsent(true))
+    env.AGENT_TELEMETRY_CONSENT_FILE = agentTelemetryConsentPath()
   return env
 }
 

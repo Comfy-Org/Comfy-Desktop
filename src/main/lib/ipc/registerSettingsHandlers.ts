@@ -11,6 +11,7 @@ import {
   _broadcastToRenderer
 } from './shared'
 import { updateTitleBarOverlay } from '../titleBarOverlay'
+import { writeAgentTelemetryConsent } from '../agentTelemetryConsent'
 import * as mainTelemetry from '../telemetry'
 import { refreshCoreBetaFlags } from '../coreBetaCampaignFlags'
 import { detectFirstUseState } from '../firstUseDetection'
@@ -284,6 +285,7 @@ export function applySettingSet(key: string, value: unknown): void {
     const state: mainTelemetry.ConsentState =
       value === true ? 'granted' : value === false ? 'denied' : 'undecided'
     mainTelemetry.setConsentState(state)
+    writeAgentTelemetryConsent(value === true)
   }
   if (key === 'betaFeaturesEnabled' || key === 'telemetryEnabled') {
     mainTelemetry.setFlagEvaluationBetaFeatures(settings.peekBetaFeaturesEnabled())

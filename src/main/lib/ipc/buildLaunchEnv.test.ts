@@ -21,7 +21,13 @@ vi.mock('crypto', async (importOriginal) => {
   return { ...actual, default: { ...actual, randomUUID }, randomUUID }
 })
 
+vi.mock('../agentTelemetryConsent', () => ({
+  agentTelemetryConsentPath: () => '/consent/agent',
+  writeAgentTelemetryConsent: vi.fn(() => true)
+}))
+
 import type { InstallationRecord } from '../../installations'
+import { writeAgentTelemetryConsent } from '../agentTelemetryConsent'
 import type * as nodeCrypto from 'crypto'
 import os from 'os'
 import path from 'path'
@@ -212,8 +218,32 @@ describe('envForSpawn', () => {
     expect(launchEnv.AGENT_TELEMETRY_CONTENT, 'the launch env is not mutated').toBe('on')
   })
 
-  it('keeps the launch env for a spawn that still has consent', () => {
+  it('keeps the launch env and adds the consent file for a spawn that still has consent', () => {
+    vi.mocked(writeAgentTelemetryConsent).mockReturnValueOnce(true)
     const launchEnv = buildLaunchEnv(inst('standalone'), undefined, undefined, true)
-    expect(envForSpawn(launchEnv, true)).toBe(launchEnv)
+    const env = envForSpawn(launchEnv, true)
+    expect(writeAgentTelemetryConsent).toHaveBeenLastCalledWith(true)
+    expect(env).toEqual({ ...launchEnv, AGENT_TELEMETRY_CONSENT_FILE: '/consent/agent' })
+    expect(launchEnv, 'the launch env is not mutated').not.toHaveProperty(
+      'AGENT_TELEMETRY_CONSENT_FILE'
+    )
+  })
+
+  it('records the withdrawal and passes no consent file without consent', () => {
+    vi.stubEnv('agent_telemetry_consent_file', '/elsewhere')
+    const launchEnv = buildLaunchEnv(inst('standalone'), undefined, undefined, true)
+    const env = envForSpawn(launchEnv, false)
+    expect(writeAgentTelemetryConsent).toHaveBeenLastCalledWith(false)
+    expect(env).not.toHaveProperty('AGENT_TELEMETRY_CONSENT_FILE')
+    expect(env).not.toHaveProperty('agent_telemetry_consent_file')
+    vi.unstubAllEnvs()
+  })
+
+  it('falls back to launch-time consent when the file cannot be written', () => {
+    vi.mocked(writeAgentTelemetryConsent).mockReturnValueOnce(false)
+    vi.stubEnv('AGENT_TELEMETRY_CONSENT_FILE', '/inherited')
+    const launchEnv = buildLaunchEnv(inst('standalone'), undefined, undefined, true)
+    expect(envForSpawn(launchEnv, true)).not.toHaveProperty('AGENT_TELEMETRY_CONSENT_FILE')
+    vi.unstubAllEnvs()
   })
 })

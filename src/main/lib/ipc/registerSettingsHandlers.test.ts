@@ -43,6 +43,7 @@ vi.mock('./shared', async () => {
   }
 })
 vi.mock('../titleBarOverlay', () => ({ updateTitleBarOverlay: vi.fn() }))
+vi.mock('../agentTelemetryConsent', () => ({ writeAgentTelemetryConsent: vi.fn(() => true) }))
 vi.mock('../telemetry', () => ({
   setConsentState: vi.fn(),
   registerPersonProperties: vi.fn(),
@@ -60,6 +61,7 @@ vi.mock('../../settings', () => ({}))
 import { globalSettingsEvents } from '../globalSettingsEvents'
 import { setFlagEvaluationBetaFeatures } from '../telemetry'
 import { refreshCoreBetaFlags } from '../coreBetaCampaignFlags'
+import { writeAgentTelemetryConsent } from '../agentTelemetryConsent'
 import { ipcMain } from './shared'
 import {
   applySettingSet,
@@ -267,6 +269,16 @@ describe('applySettingSet beta enrolment consent', () => {
       expect(refreshCoreBetaFlags).toHaveBeenCalledOnce()
     }
   )
+
+  it.each([
+    [true, true],
+    [false, false],
+    [null, false]
+  ])('tells a running agent at once when telemetry consent becomes %s', (consent, allowed) => {
+    applySettingSet('telemetryEnabled', consent)
+
+    expect(writeAgentTelemetryConsent).toHaveBeenLastCalledWith(allowed)
+  })
 
   it('leaves flag evaluation alone for an unrelated setting', () => {
     applySettingSet('theme', 'dark')
