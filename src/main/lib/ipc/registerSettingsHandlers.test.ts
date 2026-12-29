@@ -43,7 +43,7 @@ vi.mock('./shared', async () => {
   }
 })
 vi.mock('../titleBarOverlay', () => ({ updateTitleBarOverlay: vi.fn() }))
-vi.mock('../agentTelemetryConsent', () => ({ writeAgentTelemetryConsent: vi.fn(() => true) }))
+vi.mock('../agentTelemetryConsent', () => ({ recordAgentTelemetryConsent: vi.fn() }))
 vi.mock('../telemetry', () => ({
   setConsentState: vi.fn(),
   registerPersonProperties: vi.fn(),
@@ -61,7 +61,7 @@ vi.mock('../../settings', () => ({}))
 import { globalSettingsEvents } from '../globalSettingsEvents'
 import { setFlagEvaluationBetaFeatures } from '../telemetry'
 import { refreshCoreBetaFlags } from '../coreBetaCampaignFlags'
-import { writeAgentTelemetryConsent } from '../agentTelemetryConsent'
+import { recordAgentTelemetryConsent } from '../agentTelemetryConsent'
 import { ipcMain } from './shared'
 import {
   applySettingSet,
@@ -275,9 +275,23 @@ describe('applySettingSet beta enrolment consent', () => {
     [false, false],
     [null, false]
   ])('tells a running agent at once when telemetry consent becomes %s', (consent, allowed) => {
+    vi.mocked(recordAgentTelemetryConsent).mockClear()
+
     applySettingSet('telemetryEnabled', consent)
 
-    expect(writeAgentTelemetryConsent).toHaveBeenLastCalledWith(allowed)
+    expect(recordAgentTelemetryConsent).toHaveBeenCalledExactlyOnceWith(allowed)
+  })
+
+  it('keeps a running agent off when a grant could not be saved', () => {
+    vi.mocked(recordAgentTelemetryConsent).mockClear()
+    mockConsent.withheld = true
+    try {
+      applySettingSet('telemetryEnabled', true)
+    } finally {
+      mockConsent.withheld = false
+    }
+
+    expect(recordAgentTelemetryConsent).toHaveBeenCalledExactlyOnceWith(false)
   })
 
   it('leaves flag evaluation alone for an unrelated setting', () => {

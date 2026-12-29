@@ -36,3 +36,20 @@ export function writeAgentTelemetryConsent(allowed: boolean): boolean {
     return false
   }
 }
+
+const WITHDRAWAL_RETRY_MS = 1000
+const WITHDRAWAL_ATTEMPTS = 5
+let consentGeneration = 0
+
+export function recordAgentTelemetryConsent(allowed: boolean): void {
+  const generation = ++consentGeneration
+  const attempt = (left: number): void => {
+    if (generation !== consentGeneration) return
+    if (writeAgentTelemetryConsent(allowed) || allowed) return
+    console.warn(
+      `Agent telemetry: could not record the opt-out for running agents (${left - 1} retries left)`
+    )
+    if (left > 1) setTimeout(() => attempt(left - 1), WITHDRAWAL_RETRY_MS).unref?.()
+  }
+  attempt(WITHDRAWAL_ATTEMPTS)
+}
