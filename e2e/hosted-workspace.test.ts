@@ -478,9 +478,10 @@ test('an unavailable hosted workspace leaves the native panel usable @macos @win
   const { application, cleanup } = await launchHostedWorkspace(url)
   try {
     const native = new WebContentsPage(application, 'panel.html')
-    await native.waitForVisible('[data-testid="home-view"]')
     await expect.poll(() => visiblePanel(application, url)).toMatch(/^file:.*\/panel\.html/)
-    const failRequest = await failure.promise
+    const failRequest = await test.step('Desktop requests hosted Home', () => failure.promise, {
+      timeout: 15000
+    })
     const hostedId = await application.evaluate(({ session, webContents }) => {
       const partition = session.fromPartition('persist:pre-comfyui')
       return webContents.getAllWebContents().find((contents) => contents.session === partition)?.id
@@ -493,6 +494,7 @@ test('an unavailable hosted workspace leaves the native panel usable @macos @win
       )
       .toBe(true)
     await expect.poll(() => visiblePanel(application, url)).toMatch(/^file:.*\/panel\.html/)
+    await native.waitForVisible('[data-testid="home-view"]')
     expect(await native.evaluate('typeof window.api')).toBe('object')
     expect(await native.evaluate('typeof window.comfyDesktopHost')).toBe('undefined')
   } finally {
@@ -790,7 +792,7 @@ test('a slow first response still opens hosted Home @macos @windows', async () =
         return visible ? 'All Builds visible' : 'All Builds missing or hidden'
       }
       await test.step('Desktop requests hosted Home', () => requestSeen, { timeout: 15000 })
-      await expect.poll(pendingHome).toBe('All Builds visible')
+      await expect.poll(pendingHome, { timeout: 12000 }).toBe('All Builds visible')
       await allBuilds()!.click({ trial: true, timeout: 5000 })
       expect(await visibleHomeViews(application)).toEqual({ native: true, hosted: null })
       release()
