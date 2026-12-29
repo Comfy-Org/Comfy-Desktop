@@ -364,7 +364,9 @@ export async function launchLauncherApp(options?: SeedOptions): Promise<Launcher
   try {
     await waitForWindowAndLogAppEvents(application)
     const appPid = await evalWithRetry(() => application.evaluate(() => globalThis.process.pid))
-    shutdownHandle = createShutdown(shutdownTarget(appPid, startTimeOrUnknown(appPid)))
+    const appStartTime =
+      appPid === application.process()?.pid ? undefined : startTimeOrUnknown(appPid)
+    shutdownHandle = createShutdown(shutdownTarget(appPid, appStartTime))
   } catch (error) {
     rendererGuard.stop()
     await createShutdown(shutdownTarget())
