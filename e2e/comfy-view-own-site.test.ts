@@ -143,11 +143,15 @@ function viewOn(site: Site | null): WebContentsPage {
 }
 
 async function bridgeReport(page: WebContentsPage): Promise<unknown> {
-  await page.waitFor(async () => (await page.textOf('#bridge')) !== 'pending', {
-    ...LONG_WAIT,
-    message: 'the page never finished asking Desktop'
-  })
-  return JSON.parse((await page.textOf('#bridge')) ?? 'null')
+  let report = ''
+  await page.waitFor(
+    async () => {
+      report = (await page.textOf('#bridge')) ?? ''
+      return report !== '' && report !== 'pending'
+    },
+    { ...LONG_WAIT, message: 'the page never finished asking Desktop' }
+  )
+  return JSON.parse(report)
 }
 
 function windowCount(): Promise<number> {
