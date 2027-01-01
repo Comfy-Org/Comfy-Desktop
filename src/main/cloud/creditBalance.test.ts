@@ -154,6 +154,56 @@ describe('CreditBalance', () => {
     expect(states).not.toContainEqual({ status: 'ready', cents: 999 })
   })
 
+  it('keeps a successful read when a forced refresh queued behind it fails', async () => {
+    const { balance, states } = setup()
+    await balance.refresh()
+    vi.advanceTimersByTime(CREDIT_BALANCE_MIN_INTERVAL_MS)
+    const read = deferred()
+    fetchMock.mockReturnValueOnce(read.promise).mockResolvedValueOnce(balanceReply({}, 503))
+
+    const pending = balance.refresh()
+    void balance.refresh(true)
+    read.resolve(balanceReply({ amount_micros: 85 }))
+
+    await expect(pending).resolves.toEqual({ status: 'ready', cents: 85 })
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3))
+    await balance.refresh()
+    expect(balance.current()).toEqual({ status: 'ready', cents: 85 })
+    expect(states).toEqual([
+      { status: 'ready', cents: 500 },
+      { status: 'ready', cents: 85 }
+    ])
+  })
+
+  it('shows no error for a failed first read while a forced refresh is queued behind it', async () => {
+    const { balance, states } = setup()
+    const read = deferred()
+    fetchMock.mockReturnValueOnce(read.promise)
+
+    const pending = balance.refresh()
+    void balance.refresh(true)
+    read.resolve(balanceReply({}, 503))
+    await pending
+
+    await vi.waitFor(() => expect(balance.current()).toEqual({ status: 'ready', cents: 500 }))
+    expect(states).toEqual([{ status: 'ready', cents: 500 }])
+  })
+
+  it('drops the old workspace value when a forced refresh was queued before the switch', async () => {
+    const { balance, states } = setup()
+    const oldWorkspace = deferred()
+    fetchMock.mockReturnValueOnce(oldWorkspace.promise).mockResolvedValueOnce(balanceReply({}, 503))
+
+    const pending = balance.refresh()
+    void balance.refresh(true)
+    balance.authChanged()
+    oldWorkspace.resolve(balanceReply({ amount_micros: 999 }))
+    await pending
+
+    await vi.waitFor(() => expect(balance.current()).toEqual({ status: 'error' }))
+    expect(states).toEqual([{ status: 'loading' }, { status: 'error' }])
+  })
+
   it('has no value and fetches nothing while signed out', async () => {
     const { balance, signed, states } = setup({ signedIn: false })
 
