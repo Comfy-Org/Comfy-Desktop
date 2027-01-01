@@ -2,7 +2,9 @@ import fs from 'fs'
 import path from 'path'
 import * as installations from '../installations'
 import * as settings from '../settings'
+import type { ModelsFolder } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import {
+  isSamePath,
   mapLegacyFolderType,
   resolveInstallModelSearchPaths,
   type InstallModelSearch
@@ -52,6 +54,16 @@ export async function resolveDownloadContextById(
     }
   } catch {
     return null
+  }
+}
+
+export async function modelsFolderOf(installationId: string): Promise<ModelsFolder | null> {
+  const context = await resolveDownloadContextById(installationId)
+  if (!context) return null
+  const { downloadBaseDir } = context
+  return {
+    path: downloadBaseDir,
+    shared: getSharedModelsDirs().some((dir) => isSamePath(dir, downloadBaseDir))
   }
 }
 

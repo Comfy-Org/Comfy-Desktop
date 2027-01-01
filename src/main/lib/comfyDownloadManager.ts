@@ -442,7 +442,12 @@ function pushRecent(progress: DownloadProgress): void {
 export function getDownloadsTrayState(): DownloadsTrayState {
   const active: DownloadProgress[] = []
   for (const pending of pendingDownloads.values()) {
-    if (isLiveStatus(pending.lastProgress.status)) active.push(pending.lastProgress)
+    if (!isLiveStatus(pending.lastProgress.status)) continue
+    active.push(
+      pending.kind === 'model'
+        ? { ...pending.lastProgress, savePath: pending.savePath }
+        : pending.lastProgress
+    )
   }
   const recent = recentDownloads.filter((row) => {
     if (row.status !== 'error') return true

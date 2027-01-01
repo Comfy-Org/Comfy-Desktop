@@ -102,6 +102,71 @@ describe('comfyTitlePopup/DownloadsView', () => {
     expect(style).toContain('42%')
   })
 
+  it.each([
+    ['checkpoints', '/Volumes/Media/models/checkpoints/a.bin', '/Volumes/Media/models'],
+    ['vae', 'D:\\ComfyUI-Shared\\models\\vae\\a.bin', 'D:\\ComfyUI-Shared\\models'],
+    ['loras/flux', 'D:\\models\\loras\\flux\\a.bin', 'D:\\models'],
+    ['clip', '/models/text_encoders/a.bin', '/models/text_encoders']
+  ])(
+    'says which models folder a running %s download saves to: %s',
+    async (directory, savePath, folder) => {
+      const { default: DownloadsView } = await import('./DownloadsView.vue')
+      const model = { url: 'https://example.com/a.bin', filename: 'a.bin', directory, savePath }
+      const wrapper = mount(DownloadsView, {
+        props: {
+          state: {
+            active: [{ ...model, progress: 0.4, status: 'downloading' }],
+            recent: [
+              { ...model, url: 'https://example.com/b.bin', progress: 1, status: 'completed' }
+            ]
+          } satisfies MockDownloadsState
+        }
+      })
+      await flushPromises()
+      const lines = wrapper.findAll('.downloads-item-folder')
+      expect(lines).toHaveLength(1)
+      expect(lines[0]!.findAll(':scope > span').map((part) => part.text())).toEqual([
+        'Saving to',
+        folder
+      ])
+      expect(lines[0]!.attributes('title')).toBe(savePath)
+    }
+  )
+
+  it.each([
+    ['D:\\', 'Studio projects\\Shared library\\ComfyUI-Shared\\models'],
+    ['\\\\nas\\media\\', 'Studio projects\\Shared library\\ComfyUI-Shared\\models'],
+    ['/Volumes/Media/', 'Studio projects/Shared library/ComfyUI-Shared/models'],
+    ['/media/ada/Disk/', 'Studio projects/Shared library/ComfyUI-Shared/models'],
+    ['/home/', 'ada/Studio projects/Shared library/ComfyUI-Shared/models']
+  ])('keeps %s and the end of a path that does not fit in the tray', async (drive, rest) => {
+    const { default: DownloadsView } = await import('./DownloadsView.vue')
+    const separator = rest.includes('\\') ? '\\' : '/'
+    const wrapper = mount(DownloadsView, {
+      props: {
+        state: {
+          active: [
+            {
+              url: 'https://example.com/a.bin',
+              filename: 'a.bin',
+              directory: 'vae',
+              savePath: [drive + rest, 'vae', 'a.bin'].join(separator),
+              progress: 0.4,
+              status: 'downloading'
+            }
+          ],
+          recent: []
+        } satisfies MockDownloadsState
+      }
+    })
+    await flushPromises()
+    const [start, end] = wrapper.findAll('.downloads-item-folder-path > span')
+    expect(start!.element.textContent).toBe(drive)
+    expect(start!.classes()).toContain('shrink-0')
+    expect(end!.text()).toBe(rest)
+    expect(end!.classes(), 'the cut falls at the start of the rest').toContain('[direction:rtl]')
+  })
+
   it('renders a paused entry with a paused subtitle showing the percentage', async () => {
     const { default: DownloadsView } = await import('./DownloadsView.vue')
     const state: MockDownloadsState = {
