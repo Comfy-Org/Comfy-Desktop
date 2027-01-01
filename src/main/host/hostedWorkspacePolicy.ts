@@ -1,9 +1,10 @@
 import type { FeatureFlagValue } from '../lib/telemetry'
 
 const DEFAULT_WORKSPACE_URL = 'https://app.comfy.org/'
+const STAGING_WORKSPACE_HOST = 'stagingapp.comfy.org'
 const APPROVED_HOSTS = new Set([
   'app.comfy.org',
-  'stagingplatform.comfy.org',
+  STAGING_WORKSPACE_HOST,
   'testplatform.comfy.org',
   'comfy-platform-mvp.comfy.org'
 ])
@@ -59,7 +60,7 @@ export function allowsHostedSessionToken(
 ): boolean {
   if (issuer === 'https://cloud.comfy.org') return origin === 'https://app.comfy.org'
   if (issuer === 'https://stagingcloud.comfy.org')
-    return origin === 'https://stagingplatform.comfy.org'
+    return origin === `https://${STAGING_WORKSPACE_HOST}`
   if (issuer === 'https://testcloud.comfy.org') return origin === 'https://testplatform.comfy.org'
   return (
     localTest &&
