@@ -14,7 +14,9 @@ const mocks = vi.hoisted(() => ({
   sessionWorkspace: { workspaceType: 'personal' } as Record<string, string>,
   onToken: () => {},
   fromPanel: true,
-  openSavedWorkflow: vi.fn()
+  openSavedWorkflow: vi.fn(),
+  listDeployments: vi.fn(),
+  getReleaseOwner: vi.fn()
 }))
 
 vi.mock('electron', () => ({
@@ -28,6 +30,8 @@ vi.mock('../apps/localBuild', () => ({ usableLocalBuilds: async () => mocks.loca
 vi.mock('../host/registry', () => ({ isPanelSender: () => mocks.fromPanel }))
 vi.mock('./i18n', () => ({ t: (key: string) => key }))
 vi.mock('../devplatform/session', () => ({
+  getBuilderClient: () => ({ getReleaseOwner: mocks.getReleaseOwner }),
+  getDeployClient: () => ({ listDeployments: mocks.listDeployments }),
   getCloudSession: () => ({
     status: () => ({ signedIn: mocks.signedIn, ...mocks.sessionWorkspace }),
     currentSubject: () => mocks.subject,
@@ -402,6 +406,72 @@ describe('recent workflows on Comfy Cloud', () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toContain('/api/userdata?dir=workflows&recurse=true&split=false&full_info=true')
     expect(init.headers).toMatchObject({ Authorization: 'Bearer token' })
+  })
+
+  describe('workflows saved for a custom deployment', () => {
+    const deployment = (releaseId: string, deletedAt: string | null = null) => ({
+      id: `d-${releaseId}`,
+      releaseId,
+      deletedAt
+    })
+
+    beforeEach(() => {
+      signIn()
+      mocks.installs.push(CLOUD)
+      mocks.getReleaseOwner.mockImplementation(async (releaseId: string) => ({
+        buildId: releaseId === 'gone' ? 'aaaaaaaa-1111' : 'bbbbbbbb-2222'
+      }))
+      mocks.listDeployments.mockResolvedValue([
+        deployment('gone', '2026-12-09T00:00:00Z'),
+        deployment('live')
+      ])
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () =>
+          Response.json([
+            { path: 'Motion (aaaaaaaa)/dynamic motion.json', modified: Date.now() - 1_000 },
+            { path: 'Upscale (bbbbbbbb)/upscale.json', modified: Date.now() - 2_000 },
+            { path: 'Drafts (cccccccc)/never deployed.json', modified: Date.now() - 3_000 },
+            { path: 'dynamic motion.json', modified: Date.now() - 4_000 }
+          ])
+        )
+      )
+    })
+    afterEach(() => vi.useRealTimers())
+
+    const EVERY_PATH = [
+      'Motion (aaaaaaaa)/dynamic motion.json',
+      'Upscale (bbbbbbbb)/upscale.json',
+      'Drafts (cccccccc)/never deployed.json',
+      'dynamic motion.json'
+    ]
+
+    it('leaves out only those whose deployment was deleted', async () => {
+      expect((await list()).map((w) => w.path)).toEqual(EVERY_PATH.slice(1))
+    })
+
+    it('keeps them all when the deployments cannot be read', async () => {
+      mocks.listDeployments.mockRejectedValue(new Error('offline'))
+      expect((await list()).map((w) => w.path)).toEqual(EVERY_PATH)
+    })
+
+    it('keeps them all when the deployments take too long to answer', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      mocks.listDeployments.mockReturnValue(new Promise(() => {}))
+      const listing = list()
+      await vi.waitFor(() => expect(mocks.listDeployments).toHaveBeenCalled())
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect((await listing).map((w) => w.path)).toEqual(EVERY_PATH)
+    })
+
+    it('does not ask for deployments when no workflow is in a build folder', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => Response.json([{ path: 'upscale.json', modified: Date.now() }]))
+      )
+      expect(await list()).toHaveLength(1)
+      expect(mocks.listDeployments).not.toHaveBeenCalled()
+    })
   })
 
   it('does not ask Cloud when the workspace has no Comfy Cloud build', async () => {
