@@ -11,6 +11,7 @@ import { byTestId, TID } from './support/testIds'
 
 let ctx: AppContext
 let sourcePath: string
+let destPath: string | undefined
 
 const SOURCE_ID = 'inst-copy-update-fail-source'
 const SOURCE_NAME = 'Copy-Update Fail Source'
@@ -64,6 +65,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await ctx?.cleanup()
+  if (destPath) await rm(destPath, { recursive: true, force: true })
   if (sourcePath) await rm(sourcePath, { recursive: true, force: true })
 })
 
@@ -132,7 +134,7 @@ test('copy-update keeps the new install when the chained update fails @real-comf
   expect(newEntry?.installPath, 'new install must carry an installPath').toBeTruthy()
   const newId = newEntry!.id
 
-  const destPath = newEntry!.installPath!
+  destPath = newEntry!.installPath!
   expect(await pathExists(destPath), `destination dir ${destPath} missing after copy-update`).toBe(
     true
   )
@@ -160,6 +162,5 @@ test('copy-update keeps the new install when the chained update fails @real-comf
   const logText = await readFile(appLogPath, 'utf8')
   expect(logText, `app.log never carried the update-failure marker`).toMatch(/Update/)
 
-  await rm(destPath, { recursive: true, force: true })
   await closeTitlePopupIfOpen(ctx.app)
 })
