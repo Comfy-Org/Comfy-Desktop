@@ -64,9 +64,15 @@ test.beforeAll(async () => {
 })
 
 test.afterAll(async () => {
-  await ctx?.cleanup()
-  if (destPath) await rm(destPath, { recursive: true, force: true })
-  if (sourcePath) await rm(sourcePath, { recursive: true, force: true })
+  try {
+    await ctx?.cleanup()
+  } finally {
+    try {
+      if (destPath) await rm(destPath, { recursive: true, force: true })
+    } finally {
+      if (sourcePath) await rm(sourcePath, { recursive: true, force: true })
+    }
+  }
 })
 
 test('copy-update keeps the new install when the chained update fails @real-comfy', async () => {
