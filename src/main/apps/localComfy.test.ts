@@ -518,6 +518,15 @@ describe('a run from an app page', () => {
     expect(busyAppOn(STUDIO, 'remove-background')).toBe('product-swap')
   })
 
+  it('can ask what a node named with a space offers, such as Video Slice', async () => {
+    const answer = await localFetch({ path: '/object_info/Video Slice' })
+
+    expect(answer.status).toBe(200)
+    expect(comfy.calls('/object_info/Video%20Slice')).toEqual([
+      { port: PORT, method: 'GET', path: '/object_info/Video%20Slice', body: null }
+    ])
+  })
+
   it("is sent as Desktop's client, whatever client the page named", async () => {
     const prompt = { 1: { class_type: 'LoadImage', inputs: { image: 'a.png' } } }
     const extraData = { comfy_app: { name: 'Remove Background', seconds: 12 } }
