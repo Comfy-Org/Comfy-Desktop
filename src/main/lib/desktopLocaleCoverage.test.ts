@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'fs'
 import path from 'path'
-import { init, getMessages } from './i18n'
+import { init, getMessages, resolveSystemLocale } from './i18n'
+import desktopEn from '../../renderer/src/locales/en.json'
+import desktopZhTW from '../../renderer/src/locales/zh-TW.json'
 
 type Tree = Record<string, unknown>
 
@@ -65,6 +67,44 @@ function flatten(obj: Tree, prefix = ''): Map<string, string> {
   return out
 }
 
+function placeholders(message: string): string[] {
+  return (message.match(/\{(\w+)\}/g) ?? []).sort()
+}
+
+describe('Traditional Chinese (Taiwan)', () => {
+  const en = flatten(desktopEn)
+  const zhTW = flatten(desktopZhTW)
+
+  it('translates every Desktop-owned key without changing its placeholders', () => {
+    expect([...zhTW.keys()].sort()).toEqual([...en.keys()].sort())
+    for (const [key, source] of en) {
+      const translated = zhTW.get(key)!
+      expect(translated.trim(), key).not.toBe('')
+      expect(placeholders(translated), key).toEqual(placeholders(source))
+    }
+  })
+
+  it.each(['zh-TW', 'zh-Hant', 'zh-Hant-TW', 'zh-Hant-HK', 'zh-MO', 'zh_TW'])(
+    'selects zh-TW for the %s system locale when the shared catalog supports it',
+    (locale) => {
+      expect(resolveSystemLocale(locale, ['en', 'zh', 'zh-TW'])).toBe('zh-TW')
+    }
+  )
+
+  it.each(['zh', 'zh-CN', 'zh-Hans', 'zh-Hans-TW'])(
+    'keeps the %s system locale in Simplified Chinese even when zh-TW is available',
+    (locale) => {
+      expect(resolveSystemLocale(locale, ['en', 'zh', 'zh-TW'])).toBe('zh')
+    }
+  )
+
+  it('uses the existing fallback until the shared catalog includes zh-TW', () => {
+    expect(resolveSystemLocale('zh-TW', ['en', 'zh'])).toBe('zh')
+    expect(resolveSystemLocale('en-US', ['en', 'zh', 'zh-TW'])).toBe('en')
+    expect(resolveSystemLocale('ja-JP', ['en', 'zh', 'zh-TW'])).toBe('en')
+  })
+})
+
 describe('locale coverage', () => {
   init('en')
   const en = getMessages()
@@ -100,7 +140,6 @@ describe('locale coverage', () => {
   })
 
   it('zh preserves every {placeholder} from the en string', () => {
-    const placeholders = (s: string): string[] => (s.match(/\{(\w+)\}/g) ?? []).sort()
     const mismatches: string[] = []
     for (const [key, enVal] of enKeys) {
       const zhVal = zhKeys.get(key)
