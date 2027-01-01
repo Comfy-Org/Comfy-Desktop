@@ -10,10 +10,10 @@ describe('the catalog rules Web and Desktop share', () => {
     expect(
       runsOnCloud({
         works_on_cloud: false,
-        available_surfaces: ['desktop_starters', 'cloud_templates']
+        available_surfaces: ['desktop', 'cloud']
       })
     ).toBe(true)
-    expect(runsOnCloud({ available_surfaces: ['desktop_starters', 'hub'] })).toBe(false)
+    expect(runsOnCloud({ available_surfaces: ['desktop', 'hub'] })).toBe(false)
   })
 
   it('needs custom nodes only when the catalog names some', () => {

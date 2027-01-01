@@ -17,6 +17,7 @@ import {
   type TemplateSearchSurface,
   type TemplateSearchWorkflowHit
 } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
+import { CATALOG_SURFACES } from '@comfyorg/desktop-host-contract/src/shared/catalogCloud'
 import type { AppCard, CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import type { BuildTemplates } from './buildTemplates'
 import {
@@ -431,7 +432,7 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
         description: app.description,
         thumbnailUrl: app.covers[0]?.stillUrl ?? app.covers[0]?.url ?? null,
         category: 'Apps',
-        supportedSurfaces: ['desktop_starters'],
+        supportedSurfaces: [CATALOG_SURFACES.desktop],
         partner,
         openSource,
         needsDownload: false,
@@ -548,9 +549,9 @@ export function runLexicalFallbackSearch(params: LexicalFallbackParams): Templat
       if ((wf.inputKinds?.[kind] ?? 0) > 0) needs.push(kind)
     }
 
-    const supportedSurfaces = ['desktop_starters']
-    if (wf.canOpenLocal) supportedSurfaces.push('local_templates')
-    if (wf.canOpenCloud) supportedSurfaces.push('cloud_templates')
+    const supportedSurfaces: string[] = [CATALOG_SURFACES.desktop]
+    if (wf.canOpenLocal) supportedSurfaces.push(CATALOG_SURFACES.local)
+    if (wf.canOpenCloud) supportedSurfaces.push(CATALOG_SURFACES.cloud)
 
     const worksOffline =
       !runsOnlyOnCloud &&

@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, ClassVar, cast
 
+from comfy_template_search import surfaces as catalog_surfaces
 from comfy_template_search.encoder import (
     SUPPORTED_WEIGHTS_MAGICS,
     SearchBundleError,
@@ -417,7 +418,7 @@ def parse_wire_search(raw_obj: object) -> tuple[SearchRequest, tuple[str, ...], 
     req = SearchRequest(
         query=q_raw,
         top_k=max(1, lim_raw) if lim_raw > 0 else 1,
-        surface=str(doc.get("surface", "local_templates") or "local_templates").strip(),
+        surface=str(doc.get("surface", catalog_surfaces.LOCAL) or catalog_surfaces.LOCAL).strip(),
         filter_mode=fm_raw,
         hf_authenticated=_opt_bool(doc, "hf_authenticated"),
         cloud_signed_in=_opt_bool(doc, "cloud_signed_in"),

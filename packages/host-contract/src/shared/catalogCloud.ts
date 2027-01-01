@@ -1,8 +1,11 @@
 type JsonRecord = Record<string, unknown>
 
+export const CATALOG_SURFACES = { desktop: 'desktop', cloud: 'cloud', local: 'local' } as const
+
 function hasCloudTick(data: JsonRecord): boolean {
   return (
-    Array.isArray(data.available_surfaces) && data.available_surfaces.includes('cloud_templates')
+    Array.isArray(data.available_surfaces) &&
+    data.available_surfaces.includes(CATALOG_SURFACES.cloud)
   )
 }
 
