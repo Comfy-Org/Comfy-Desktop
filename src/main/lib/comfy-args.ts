@@ -17,6 +17,7 @@ export interface ComfyArgDef {
 export interface ComfyArgsSchema {
   args: ComfyArgDef[]
   knownFlags: Set<string>
+  valueRequiredFlags?: Set<string>
 }
 
 export const COMFY_DISCOVERY_TIMEOUT_MS = 60_000
@@ -199,6 +200,7 @@ interface ParsedOption {
   metavar?: string
   choices?: string[]
   help: string
+  valueRequired?: boolean
 }
 
 function parseOptionsSection(optionsText: string): ParsedOption[] {
@@ -241,17 +243,20 @@ function parseOptionBlock(flagLine: string, helpText: string): ParsedOption {
 
   const isMulti = afterFlag.includes('...')
 
-  const choicesMatch = afterFlag.match(/\[?\{([^}]+)\}\]?/) || afterFlag.match(/\[([\w,]+)\]/)
+  const braceChoices = afterFlag.match(/\[?\{([^}]+)\}\]?/)
+  const choicesMatch = braceChoices || afterFlag.match(/\[([\w,]+)\]/)
   if (choicesMatch) {
     const choices = choicesMatch[1]!.split(',').map((s) => s.trim())
     const isOptional = afterFlag.startsWith('[')
+    const isBracketedChoiceMetavar = !braceChoices && !isMulti && choices.length > 1
     return {
       name,
       flag,
       help: helpText,
       choices,
       type: isMulti ? 'multi-value' : isOptional ? 'optional-value' : 'value',
-      metavar: undefined
+      metavar: undefined,
+      valueRequired: isBracketedChoiceMetavar || undefined
     }
   }
 
@@ -285,11 +290,13 @@ export function parseHelpOutput(helpText: string): ComfyArgsSchema {
 
   const parsedOptions = parseOptionsSection(optionsText)
   const knownFlags = new Set<string>()
+  const valueRequiredFlags = new Set<string>()
 
   const args: ComfyArgDef[] = []
   for (const opt of parsedOptions) {
     if (opt.name === 'h' || opt.name === 'help') continue
     knownFlags.add(opt.name)
+    if (opt.valueRequired) valueRequiredFlags.add(opt.name)
     if (PRINT_AND_EXIT_ARGS.has(opt.name)) continue
     args.push({
       name: opt.name,
@@ -310,7 +317,7 @@ export function parseHelpOutput(helpText: string): ComfyArgsSchema {
     return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi)
   })
 
-  return { args, knownFlags }
+  return { args, knownFlags, valueRequiredFlags }
 }
 
 const schemaCache = new Map<string, { schema: ComfyArgsSchema; revision: string }>()
@@ -417,7 +424,13 @@ export function filterUnsupportedArgs(userArgs: string[], schema: ComfyArgsSchem
 
 export function dropValuelessArgs(args: string[], schema: ComfyArgsSchema): string[] {
   const needsValue = new Set(
-    schema.args.filter((a) => a.type === 'value' && !a.name.startsWith('tls-')).map((a) => a.name)
+    schema.args
+      .filter(
+        (a) =>
+          (a.type === 'value' || schema.valueRequiredFlags?.has(a.name)) &&
+          !a.name.startsWith('tls-')
+      )
+      .map((a) => a.name)
   )
   return args.filter((arg, i) => {
     if (!arg.startsWith('--')) return true

@@ -441,6 +441,39 @@ options:
     }
   })
 
+  it('drops a bare --preview-method, whose [a,b,c] metavar argparse prints for a required value', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const sample = parseHelpOutput(SAMPLE_HELP)
+      expect(
+        sample.args.find((a) => a.name === 'preview-method')?.type,
+        'the Startup Arguments screen still reads it as an optional value'
+      ).toBe('optional-value')
+      expect(
+        dropValuelessArgs(['--preview-method', '--lowvram'], sample),
+        'a bare --preview-method makes argparse exit: "expected one argument"'
+      ).toEqual(['--lowvram'])
+      expect(dropValuelessArgs(['--lowvram', '--preview-method'], sample)).toEqual(['--lowvram'])
+      expect(dropValuelessArgs(['--preview-method='], sample)).toEqual([])
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('--preview-method'))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('keeps --preview-method with a value, and bare optional-value flags like --listen and --verbose', () => {
+    const sample = parseHelpOutput(SAMPLE_HELP)
+    const args = [
+      '--preview-method',
+      'auto',
+      '--preview-method=taesd',
+      '--listen',
+      '--verbose',
+      '--enable-manager'
+    ]
+    expect(dropValuelessArgs(args, sample)).toEqual(args)
+  })
+
   it('keeps a bare variadic flag, which may take zero values', () => {
     const fast = parseHelpOutput(`usage: main.py [-h] [--fast [FAST ...]] [--lowvram]
 
