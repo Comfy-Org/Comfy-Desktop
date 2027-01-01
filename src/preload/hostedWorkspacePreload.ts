@@ -7,6 +7,7 @@ if (process.isMainFrame) {
     if (!navigator.onLine) ipcRenderer.send(channels.offline)
   })
   const host: ComfyDesktopHost = {
+    openBilling: (page, workspaceId) => ipcRenderer.invoke(channels.openBilling, page, workspaceId),
     sessionToken: () => ipcRenderer.invoke(channels.sessionToken),
     version: () => ipcRenderer.invoke(channels.version),
     account: () => ipcRenderer.invoke(channels.account),

@@ -101,6 +101,17 @@ beforeEach(() => {
 })
 
 describe('ViewWorkspaceGrants', () => {
+  it('discards Desktop and view approvals when the account changes before switch completion', () => {
+    grants.allowView(viewA, 'ws-2')
+    expect(grants.mayHold(viewA, 'ws-1')).toBe(true)
+    user = 'user-2'
+    expect(grants.mayHold(viewA, 'ws-1')).toBe(false)
+    signInAt('ws-2')
+    expect(grants.mayHold(viewA, 'ws-2')).toBe(false)
+    grants.allowDesktop('ws-2')
+    expect(grants.mayHold(viewA, 'ws-2')).toBe(true)
+  })
+
   it('reports one minted event for views sharing a mint and none for a cached token', async () => {
     await Promise.all([grants.tokenFor(viewA, 'ws-1'), grants.tokenFor(viewB, 'ws-1')])
     await grants.tokenFor(viewA, 'ws-1')
@@ -456,6 +467,7 @@ describe('ViewWorkspaceGrants', () => {
   it('never hands one account a token minted for another account in the same workspace', async () => {
     await grants.tokenFor(viewA, 'ws-1')
     user = 'user-2'
+    grants.allowDesktop('ws-1')
 
     await expect(grants.tokenFor(viewA, 'ws-1')).resolves.toBe(mintedToken('ws-1'))
     expect(mint).toHaveBeenCalledTimes(2)
@@ -473,8 +485,8 @@ describe('ViewWorkspaceGrants', () => {
     const firstUserToken = accessToken('ws-1')
     await vi.waitFor(() => expect(reads).toBe(1))
     grants.endAll()
-    grants.allowDesktop('ws-1')
     user = 'user-2'
+    grants.allowDesktop('ws-1')
     before.resolve(firstUserToken)
 
     await expect(stale).resolves.toBeNull()
@@ -489,6 +501,7 @@ describe('ViewWorkspaceGrants', () => {
     const pending = grants.tokenFor(viewA, 'ws-1')
     await vi.waitFor(() => expect(mint).toHaveBeenCalledOnce())
     user = 'user-2'
+    grants.allowDesktop('ws-1')
     reply.resolve(minted('ws-1'))
 
     await expect(pending).resolves.toBeNull()

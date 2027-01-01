@@ -135,7 +135,7 @@ interface MintedToken {
 
 export class ViewWorkspaceGrants {
   private epoch = 0
-  private seeded = false
+  private seededSubject: string | null | undefined
   private desktopAllowed = new Set<string>()
   private viewAllowed = new WeakMap<WebContents, Set<string>>()
   private refusedViews = new WeakSet<WebContents>()
@@ -165,7 +165,7 @@ export class ViewWorkspaceGrants {
 
   endAll(): void {
     this.epoch += 1
-    this.seeded = true
+    this.seededSubject = this.session.currentSubject()
     this.desktopAllowed = new Set()
     this.viewAllowed = new WeakMap()
     this.refusedViews = new WeakSet()
@@ -238,8 +238,10 @@ export class ViewWorkspaceGrants {
   }
 
   seed(): void {
-    if (this.seeded) return
-    this.seeded = true
+    const subject = this.session.currentSubject()
+    if (this.seededSubject === subject) return
+    if (this.seededSubject !== undefined) return this.endAll()
+    this.seededSubject = subject
     const current = this.session.currentWorkspaceId()
     if (current) this.desktopAllowed.add(current)
   }
