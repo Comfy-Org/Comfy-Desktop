@@ -1,8 +1,15 @@
 name: Version Bump PR
+run-name: ${{ inputs.desktop_run && format('RC for Desktop run {0}', inputs.desktop_run) || github.workflow }}
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/version-bump.yml
   workflow_dispatch:
     inputs:
+      desktop_run:
+        description: Original Desktop preparation run ID for progress tracking
+        type: string
       target_branch:
         description: Branch to update
         required: true
@@ -34,18 +41,31 @@ on:
           - rc
           - stable
 
-permissions:
-  actions: read
-  contents: write
-  pull-requests: write
-  issues: write
+permissions: {}
 
 concurrency:
-  group: version-bump-${{ github.event.inputs.target_branch }}
+  group: version-bump-${{ inputs.target_branch || github.run_id }}
   cancel-in-progress: false
 
 jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-prepare-release.py
+
   bump:
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+      issues: write
+    if: github.event_name == 'workflow_dispatch'
     outputs:
       number: ${{ steps.upsert_pr.outputs.pull_request_number }}
       head: ${{ steps.prepare.outputs.pr_branch }}
@@ -227,10 +247,10 @@ jobs:
           if [[ -n "$HOTFIX_SHA$PREPARED_SHA" ]]; then
             [[ "$(git ls-remote --exit-code origin "refs/heads/$TARGET_BRANCH" | cut -f1)" == "$HOTFIX_SHA$PREPARED_SHA" ]]
             git push --force-with-lease="refs/heads/$PR_BRANCH:" origin "HEAD:refs/heads/$PR_BRANCH"
-            echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           else
             git push --force origin "${PR_BRANCH}"
           fi
+          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Draft release notes from commits since last tag
         id: notes
@@ -378,46 +398,19 @@ jobs:
               echo "Failed to update existing PR #${EXISTING_PR_NUMBER}."
               exit 1
             fi
+            PR_NUMBER="$EXISTING_PR_NUMBER"
+            PR_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR_NUMBER"
           else
-            CREATE_OUTPUT=""
-            if ! CREATE_OUTPUT="$(gh pr create \
+            PR_URL="$(gh pr create \
               --repo "${GITHUB_REPOSITORY}" \
               --base "${TARGET_BRANCH}" \
               --head "${PR_BRANCH}" \
               --title "chore: bump version to ${NEW_VERSION}" \
-              --body-file "${BODY_FILE}" 2>&1)"; then
-              echo "Failed to create PR for ${PR_BRANCH} -> ${TARGET_BRANCH}."
-              echo "${CREATE_OUTPUT}"
-              exit 1
-            fi
-            echo "${CREATE_OUTPUT}"
+              --body-file "${BODY_FILE}")"
+            PR_NUMBER="${PR_URL##*/}"
           fi
-
-          PR_NUMBER="$(gh pr list \
-            --repo "${GITHUB_REPOSITORY}" \
-            --base "${TARGET_BRANCH}" \
-            --head "${PR_BRANCH}" \
-            --state open \
-            --json number \
-            --jq '.[0].number // ""')"
-          PR_URL="$(gh pr list \
-            --repo "${GITHUB_REPOSITORY}" \
-            --base "${TARGET_BRANCH}" \
-            --head "${PR_BRANCH}" \
-            --state open \
-            --json url \
-            --jq '.[0].url // ""')"
-
-          if [ -z "${PR_NUMBER}" ] || [ -z "${PR_URL}" ]; then
-            echo "Could not resolve PR metadata after create/update."
-            gh pr list \
-              --repo "${GITHUB_REPOSITORY}" \
-              --base "${TARGET_BRANCH}" \
-              --head "${PR_BRANCH}" \
-              --state open \
-              --json number,url
-            exit 1
-          fi
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ && "$PR_URL" == "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR_NUMBER" ]]
+          echo "$PR_URL"
 
           echo "pull_request_number=${PR_NUMBER}" >> "$GITHUB_OUTPUT"
           echo "pull_request_url=${PR_URL}" >> "$GITHUB_OUTPUT"
@@ -461,6 +454,17 @@ jobs:
             echo "Tip: add the 'automerge' label to ${PR_URL} once you're"
             echo "happy with the notes — the PR will merge as soon as CI is green."
           fi
+
+  report-rc:
+    needs: bump
+    if: ${{ !cancelled() && inputs.desktop_run != '' && needs.bump.outputs.number != '' }}
+    name: 'RC PR #${{ needs.bump.outputs.number }} at ${{ needs.bump.outputs.head_sha }} (${{ needs.bump.result }})'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - env:
+          PR_NUMBER: ${{ needs.bump.outputs.number }}
+        run: echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$PR_NUMBER" >> "$GITHUB_STEP_SUMMARY"
 
   merge-rc:
     needs: bump
