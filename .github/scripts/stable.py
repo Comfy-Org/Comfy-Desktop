@@ -1,3 +1,4 @@
+import http.client
 import json
 import os
 import pathlib
@@ -99,7 +100,7 @@ def route():
     return "distribute" if pr["head"]["ref"].startswith("automation/stable/") else "skip"
 
 
-def report_rc_failure(pr):
+def failed_release_checks():
     failures = []
     if env.get("REAL_COMFY_RESULT") == "failure":
         failures.append("Windows Real ComfyUI")
@@ -107,6 +108,46 @@ def report_rc_failure(pr):
         failures.append(env.get("LINUX_STAGE") or "Linux AppImage checks")
     if env.get("INSTALLERS_RESULT") == "failure":
         failures.append("macOS and Windows installer checks")
+    return failures
+
+
+def alert_release_failures():
+    failures = failed_release_checks()
+    tag = env["GITHUB_REF_NAME"]
+    if not failures or not re.fullmatch(rf"v{version_pattern}(?:-rc\.\d+)?", tag):
+        return
+    attempt = env["GITHUB_RUN_ATTEMPT"]
+    url = f"https://github.com/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}/attempts/{attempt}"
+    action = "Review before promoting to Stable" if "-rc." in tag else "Check the Stable rollout"
+    headline = f"Desktop `{tag}` · {', '.join(failures)} failed."
+    with open(env["GITHUB_STEP_SUMMARY"], "a") as summary:
+        print(f"{headline} [{action}]({url})", file=summary)
+    post_release_alert(f":red_circle: {headline} <{url}|{action}>")
+
+
+def post_release_alert(message):
+    token = env.get("SLACK_BOT_TOKEN")
+    if not token:
+        raise ValueError("Cannot alert #epd-desktop without SLACK_BOT_TOKEN")
+    connection = http.client.HTTPSConnection("slack.com", timeout=10)
+    try:
+        connection.request("POST", "/api/chat.postMessage",
+                           json.dumps({"channel": env["SLACK_CHANNEL_ID"], "text": message, "unfurl_links": False}),
+                           {"Authorization": f"Bearer {token}", "Content-Type": "application/json; charset=utf-8"})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise ValueError(f"Slack returned HTTP {response.status}")
+        result = json.load(response)
+        if result.get("error") == "not_in_channel":
+            raise ValueError("Slack not_in_channel. Invite the bot behind SLACK_BOT_TOKEN to #epd-desktop.")
+        if result.get("ok") is not True:
+            raise ValueError("Slack rejected the Desktop release alert")
+    finally:
+        connection.close()
+
+
+def report_rc_failure(pr):
+    failures = failed_release_checks()
     if failures:
         url = f"https://github.com/{env['GITHUB_REPOSITORY']}/actions/runs/{env['GITHUB_RUN_ID']}"
         message = f"{' and '.join(failures)} failed on the RC. Review the [test results]({url}) before merging this Stable PR."
@@ -248,4 +289,5 @@ if __name__ == "__main__":
     if sys.argv[1] == "route":
         print(route())
         sys.exit()
-    {"verify": verify_tag, "release": verify_release, "propose": propose, "distribute": distribute}[sys.argv[1]]()
+    {"verify": verify_tag, "release": verify_release, "propose": propose, "distribute": distribute,
+     "alert": alert_release_failures}[sys.argv[1]]()
