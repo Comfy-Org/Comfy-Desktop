@@ -1062,6 +1062,58 @@ it('keeps the deployment progress when Windows finishes during the deployment', 
   expect(job.state().phase).toBe('done')
 })
 
+it('reports Windows and Cloud progress separately, and starts Windows again on a retry', async () => {
+  const linuxReady = Promise.withResolvers<Response>()
+  const cloudReady = Promise.withResolvers<Response>()
+  const windowsReady = Promise.withResolvers<Response>()
+  const instance = { id: 'instance', releaseId: 'release' }
+  const building = (linux: string, windows: string) =>
+    Response.json({
+      ...release,
+      status: 'building',
+      artifacts: [
+        { id: 'l', os: 'linux', gpu: 'nvidia', status: linux },
+        { id: 'w', os: 'windows', gpu: 'nvidia', status: windows }
+      ],
+      timeline: [
+        { phase: 'freeze', artifactId: 'w' },
+        { phase: 'validate', artifactId: 'l' }
+      ]
+    })
+  const requests = stubPublication([
+    Response.json({ releaseId: 'release' }),
+    building('building', 'building'),
+    linuxReady.promise,
+    Response.json({ id: 'instance' }),
+    Response.json({
+      ...instance,
+      status: 'provisioning',
+      progress: { step: 'staging_models', bytesDone: 5, bytesTotal: 10 }
+    }),
+    cloudReady.promise,
+    Response.json({ artifactId: 'artifact' }),
+    windowsReady.promise
+  ])
+  const { job, ready, running } = startSharing(combined)
+  await ready
+  job.approve([])
+  await vi.waitFor(() => expect(requests()).toHaveLength(3))
+  const { windows, cloud } = job.state().destinationProgress!
+  expect(windows).toBeCloseTo(2 / 6)
+  expect(cloud).toBeCloseTo(4 / 7)
+
+  linuxReady.resolve(building('ready', 'failed'))
+  await vi.waitFor(() => expect(requests()).toHaveLength(6))
+  expect(job.state().destinationProgress).toEqual({ windows, cloud: 0.35 })
+
+  const retry = job.retryWindows()
+  expect(job.state().destinationProgress).toEqual({ windows: 0, cloud: 0.35 })
+  windowsReady.resolve(combinedVersion('ready'))
+  cloudReady.resolve(Response.json({ ...instance, status: 'ready' }))
+  await Promise.all([retry, running])
+  expect(job.state().destinationProgress).toEqual({ windows: 1, cloud: 1 })
+})
+
 it('keeps the connection wait visible when Cloud finishes while Windows is offline', async () => {
   const held = Promise.withResolvers<void>()
   const { job, ready, running, waits } = combinedShare(['building', dropped(), 'ready'])

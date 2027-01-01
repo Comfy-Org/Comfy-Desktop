@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   getAllWindows: vi.fn(() => [] as unknown[]),
   openExternal: vi.fn(async () => {}),
   notifyShareEnded: vi.fn(),
+  notifyShareCloudReady: vi.fn(),
   openSystemModalAsync: vi.fn(async () => false),
   login: vi.fn(),
   currentAuthGeneration: vi.fn(() => 1),
@@ -103,7 +104,10 @@ vi.mock('electron', () => ({
   shell: { openExternal: mocks.openExternal }
 }))
 
-vi.mock('../../host/shareNotice', () => ({ notifyShareEnded: mocks.notifyShareEnded }))
+vi.mock('../../host/shareNotice', () => ({
+  notifyShareEnded: mocks.notifyShareEnded,
+  notifyShareCloudReady: mocks.notifyShareCloudReady
+}))
 
 vi.mock('../../popups/systemModal', () => ({
   openSystemModalAsync: mocks.openSystemModalAsync
@@ -1292,6 +1296,52 @@ describe('registerDevPlatformHandlers', () => {
 
       await failBeforeSaving(2)
       expect(mocks.notifyShareEnded.mock.calls[1]).toMatchObject([{ phase: 'failed' }])
+    })
+
+    it('says once that Cloud is ready while Windows still builds, then that the share ended', async () => {
+      mocks.notifyShareEnded.mockClear()
+      const windowsReady = Promise.withResolvers<void>()
+      let reads = 0
+      const version = (status: string, windows: string) =>
+        Response.json({
+          id: 'release',
+          buildId: 'draft',
+          deployable: true,
+          status,
+          artifacts: [
+            { os: 'linux', gpu: 'nvidia', status: 'ready' },
+            { os: 'windows', gpu: 'nvidia', status: windows }
+          ]
+        })
+      vi.stubGlobal('fetch', async (url: string) => {
+        if (url.includes('/compute-catalog'))
+          return Response.json({
+            regions: [{ region: 'us', gpus: [{ gpuClass: 'h100', pricePerHourUsd: 4 }] }]
+          })
+        if (url.endsWith('/releases')) return Response.json({ releaseId: 'release' })
+        if (url.includes('/release-labels'))
+          return Response.json({ labels: [{ releaseId: 'release' }] })
+        if (url.endsWith('/release')) {
+          reads += 1
+          if (reads === 1) return version('building', 'building')
+          await windowsReady.promise
+          return version('complete', 'ready')
+        }
+        if (url.endsWith('/deployments')) return Response.json({ id: 'instance' })
+        return Response.json({ id: 'instance', releaseId: 'release', status: 'ready' })
+      })
+      const { list, saving } = await startSaving(combinedShare)
+      saving.resolve({ workspaceId: 'w1', buildId: 'draft' })
+      await vi.waitFor(() => expect(list()).toMatchObject([{ destinations: { cloud: 'ready' } }]))
+      expect(mocks.notifyShareCloudReady.mock.calls).toMatchObject([
+        [{ name: 'Local', destinations: { windows: 'building', cloud: 'ready' } }]
+      ])
+      expect(mocks.notifyShareEnded).not.toHaveBeenCalled()
+
+      windowsReady.resolve()
+      await vi.waitFor(() => expect(list()).toMatchObject([{ phase: 'done' }]))
+      expect(mocks.notifyShareCloudReady).toHaveBeenCalledOnce()
+      expect(mocks.notifyShareEnded).toHaveBeenCalledOnce()
     })
 
     it('keeps a share finished when its notification cannot be shown', async () => {

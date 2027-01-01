@@ -351,11 +351,16 @@ export async function waitForWindows(
   api: Api,
   buildId: string,
   releaseId: string,
-  pause: ShareConnection['pause']
+  pause: ShareConnection['pause'],
+  progressed: (progress: number) => void,
+  startedAt = Date.now()
 ) {
   await waitForReady(async () => {
-    const state = targetState(await readVersion(api, buildId, releaseId), 'windows')
+    const release = await readVersion(api, buildId, releaseId)
+    const state = targetState(release, 'windows')
     if (state === 'failed') throw new ShareStageError('build')
+    if (state === 'building')
+      progressed(buildProgress(['windows'], release, Date.now() - startedAt))
     return state === 'ready'
   }, pause)
 }
@@ -365,12 +370,19 @@ export async function waitForLinux(
   buildId: string,
   releaseId: string,
   pause: ShareConnection['pause'],
-  windows: (status: 'building' | 'ready' | 'failed') => void
+  windows: (status: 'building' | 'ready' | 'failed') => void,
+  progressed: (progress: { windows: number; cloud: number }) => void,
+  startedAt: number
 ) {
   let deployable = false
   await waitForReady(async () => {
     const release = await readVersion(api, buildId, releaseId)
     windows(targetState(release, 'windows'))
+    const elapsedMs = Date.now() - startedAt
+    progressed({
+      windows: buildProgress(['windows'], release, elapsedMs),
+      cloud: buildProgress(['linux'], release, elapsedMs)
+    })
     const linux = targetState(release, 'linux')
     deployable = linux === 'ready' && !['stopped', 'stopping'].includes(release.status)
     return linux !== 'building'

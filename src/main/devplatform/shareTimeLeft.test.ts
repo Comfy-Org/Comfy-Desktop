@@ -91,7 +91,40 @@ it('says nothing while models are still being found, or for a draft', () => {
   expect(shareTimeLeft()(sharing('build', { publication: undefined }), 0)).toBeUndefined()
 })
 
-it('gives no estimate while Windows and Cloud move ahead separately', () => {
-  const destinations = { windows: 'building', cloud: 'deploying' } as const
-  expect(shareTimeLeft()(sharing('build', { destinations }), 0)).toBeUndefined()
+it('waits for the slower of Windows and Cloud while they move ahead separately', () => {
+  const timeLeft = shareTimeLeft(true)
+  const split = (
+    windows: 'building' | 'ready' | 'failed',
+    cloud: 'building' | 'deploying' | 'ready'
+  ) => sharing('build', { destinations: { windows, cloud } })
+  expect(timeLeft(sharing('build'), 0)).toBe(12)
+  expect(timeLeft(split('building', 'building'), 0)).toBe(12)
+  expect(timeLeft(split('building', 'deploying'), 4 * MINUTE)).toBe(8)
+  expect(timeLeft(split('ready', 'deploying'), 5 * MINUTE)).toBe(2)
+  expect(timeLeft(split('failed', 'deploying'), 6 * MINUTE)).toBe(1)
+})
+
+it('starts the Windows clock again when Windows is tried again', () => {
+  const timeLeft = shareTimeLeft(true)
+  const windows = (state: 'building' | 'failed', phase: 'after' | 'failed' = 'after') =>
+    sharing('build', { phase, destinations: { windows: state, cloud: 'ready' } })
+  timeLeft(windows('building'), 0)
+  expect(timeLeft(windows('building'), 13 * MINUTE)).toBeUndefined()
+  timeLeft(windows('failed', 'failed'), 14 * MINUTE)
+  expect(timeLeft(windows('building'), 20 * MINUTE)).toBe(12)
+})
+
+it('keeps counting the Windows build while the share waits for room, and restarts the deployment', () => {
+  const timeLeft = shareTimeLeft(true)
+  const cloudDeploying = (windows: 'building' | 'ready', job: Partial<LocalShareJob> = {}) =>
+    sharing('build', {
+      releaseId: 'release',
+      destinations: { windows, cloud: 'deploying' },
+      ...job
+    })
+  expect(timeLeft(cloudDeploying('building'), 0)).toBe(12)
+  const waiting = cloudDeploying('building', { phase: 'failed', limit: 'deployments' })
+  expect(timeLeft(waiting, MINUTE)).toBeUndefined()
+  expect(timeLeft(cloudDeploying('building'), 8 * MINUTE)).toBe(4)
+  expect(timeLeft(cloudDeploying('ready'), 8 * MINUTE)).toBe(3)
 })

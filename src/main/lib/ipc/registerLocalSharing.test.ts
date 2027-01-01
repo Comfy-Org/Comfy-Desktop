@@ -8,6 +8,7 @@ import type { LocalPublication } from '@comfyorg/desktop-host-contract/src/types
 
 const mocks = vi.hoisted(() => ({
   notifyShareEnded: vi.fn(),
+  notifyShareCloudReady: vi.fn(),
   stateDir: '',
   session: {} as unknown,
   builder: {} as unknown
@@ -18,7 +19,10 @@ vi.mock('node:timers/promises', () => ({
   setTimeout: () => new Promise((resolve) => setImmediate(resolve))
 }))
 vi.mock('../../host/registry', () => ({ isPanelSender: () => true }))
-vi.mock('../../host/shareNotice', () => ({ notifyShareEnded: mocks.notifyShareEnded }))
+vi.mock('../../host/shareNotice', () => ({
+  notifyShareEnded: mocks.notifyShareEnded,
+  notifyShareCloudReady: mocks.notifyShareCloudReady
+}))
 vi.mock('../paths', () => ({ stateDir: () => mocks.stateDir, dataDir: () => mocks.stateDir }))
 vi.mock('../../settings', () => ({ get: () => undefined, defaults: {} }))
 vi.mock('../../devplatform/session', () => ({
@@ -221,6 +225,7 @@ async function settled(turns = 20) {
 
 beforeEach(() => {
   mocks.notifyShareEnded.mockClear()
+  mocks.notifyShareCloudReady.mockClear()
   mocks.stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'saved-shares-'))
 })
 
@@ -336,6 +341,24 @@ it('keeps following a new version of an existing build', async () => {
   Object.assign(server, { linux: 'ready', windows: 'ready' })
   await vi.waitFor(() => expect(reopened.jobs()).toMatchObject([{ id, phase: 'done' }]))
   expect(server.deployRequests).toEqual([])
+})
+
+it('keeps Cloud ready after a restart without announcing it again', async () => {
+  const { id, server, desktop } = await shareUntilBuilding(cloudFirst)
+  Object.assign(server, { linux: 'ready', deployment: 'ready' })
+  const cloudReady = [{ id, phase: 'after', destinations: { windows: 'building', cloud: 'ready' } }]
+  await vi.waitFor(() => expect(desktop.jobs()).toMatchObject(cloudReady))
+  desktop.quit()
+
+  const reopened = launchDesktop()
+  await vi.waitFor(() =>
+    expect(reopened.jobs()).toMatchObject([{ id, destinationProgress: { cloud: 1 } }])
+  )
+  expect(reopened.jobs()).toMatchObject(cloudReady)
+  server.windows = 'ready'
+  await vi.waitFor(() => expect(reopened.jobs()).toMatchObject([{ id, phase: 'done' }]))
+  expect(mocks.notifyShareCloudReady).toHaveBeenCalledOnce()
+  expect(mocks.notifyShareEnded).toHaveBeenCalledOnce()
 })
 
 it('does not ask for a refused deployment again while Windows still builds', async () => {
