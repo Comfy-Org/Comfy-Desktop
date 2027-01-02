@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clipboard } from 'electron'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -55,7 +56,13 @@ vi.mock('../appLog', async (importOriginal) => ({
   getAppLogDir: () => h.logDir
 }))
 
+vi.mock('../../popups/systemModal', () => ({
+  hasSystemModal: vi.fn(() => false),
+  openSystemModalAsync: vi.fn(async () => false)
+}))
+
 vi.mock('electron', () => ({
+  clipboard: { writeText: vi.fn() },
   app: {
     isPackaged: false,
     getPath: () => os.tmpdir(),
@@ -283,6 +290,8 @@ vi.mock('child_process', async (importOriginal) => {
 })
 
 import { registerInstallationHandlers } from './registerInstallationHandlers'
+import { comfyWindows, type ComfyWindowEntry } from '../../host/registry'
+import { hasSystemModal, openSystemModalAsync } from '../../popups/systemModal'
 import { _operationAborts } from './shared'
 import { download } from '../download'
 import { restoreSnapshotIntoInstallation } from '../standaloneMigration'
@@ -928,6 +937,121 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
       installPath: path.join(root, id),
       status: 'installed',
       createdAt: new Date(0).toISOString()
+    })
+
+    describe('when the GPU setup can be retried', () => {
+      const parent = { isDestroyed: vi.fn(() => false) }
+      const theme = { bg: '#000000', text: '#ffffff' }
+      const gpuSetupNotice = { torchVersion: '2.12.1+cu126', diskShortfallBytes: 1024 ** 3 + 1 }
+
+      beforeEach(() => {
+        vi.spyOn(standalone, 'postInstall').mockResolvedValue({ gpuSetupNotice })
+        vi.mocked(clipboard.writeText).mockReset()
+        vi.mocked(openSystemModalAsync).mockReset().mockResolvedValue(false)
+        vi.mocked(hasSystemModal).mockReturnValue(false)
+        parent.isDestroyed.mockReturnValue(false)
+        comfyWindows.set(2, {
+          window: { isDestroyed: () => false },
+          panelView: { webContents: {} },
+          lastTheme: theme
+        } as unknown as ComfyWindowEntry)
+        comfyWindows.set(1, {
+          window: parent,
+          panelView: { webContents: sender },
+          lastTheme: theme
+        } as unknown as ComfyWindowEntry)
+      })
+
+      afterEach(() => {
+        comfyWindows.delete(1)
+        comfyWindows.delete(2)
+        vi.restoreAllMocks()
+      })
+
+      it('saves the build and awaits its own panel before returning a successful launch result', async () => {
+        const answer = Promise.withResolvers<boolean>()
+        const shown = Promise.withResolvers<void>()
+        vi.mocked(openSystemModalAsync).mockImplementationOnce(() => {
+          shown.resolve()
+          return answer.promise
+        })
+        const pending = install(picked({ release: 'stable' }))
+        expect(await Promise.race([pending, shown.promise])).toBeUndefined()
+        expect(record()).toMatchObject({ status: 'installed', installedOnce: true })
+        expect(record()).not.toHaveProperty('gpuSetupNotice')
+        expect(autoStart()).toBe(installId)
+        expect(_operationAborts.has(installId)).toBe(false)
+        expect(openSystemModalAsync).toHaveBeenCalledWith({
+          parent,
+          spec: expect.objectContaining({
+            title: 'GPU setup didn’t finish',
+            message: expect.stringContaining('1.1 GB'),
+            confirmLabel: 'Copy steps and continue',
+            cancelLabel: 'Continue',
+            secondaryLabel: 'Continue',
+            theme
+          })
+        })
+        expect(clipboard.writeText).not.toHaveBeenCalled()
+        answer.resolve(true)
+        expect(await pending).toEqual({ ok: true })
+        expect(clipboard.writeText).toHaveBeenCalledOnce()
+        const steps = vi.mocked(clipboard.writeText).mock.calls[0]![0]
+        expect(steps).toContain('1.1 GB')
+        expect(steps).toContain('Manage')
+        expect(steps).toContain('Overview')
+        expect(steps).toContain('Change PyTorch')
+        expect(steps).toContain('CUDA 12.6')
+        expect(steps).toContain('2.12.1+cu126')
+        expect(steps).not.toContain(installPath)
+      })
+
+      it.each(['busy', 'missing', 'destroyed'])(
+        'does not disturb another dialog or window when the panel is %s',
+        async (state) => {
+          if (state === 'busy') vi.mocked(hasSystemModal).mockReturnValue(true)
+          if (state === 'missing') comfyWindows.delete(1)
+          if (state === 'destroyed') parent.isDestroyed.mockReturnValue(true)
+          expect(await install(picked({ release: 'stable' }))).toEqual({ ok: true })
+          expect(openSystemModalAsync).not.toHaveBeenCalled()
+          expect(clipboard.writeText).not.toHaveBeenCalled()
+        }
+      )
+
+      it('skips the notice if the install is cancelled before handoff', async () => {
+        vi.mocked(standalone.postInstall!).mockImplementationOnce(async () => {
+          _operationAborts.get(installId)?.abort()
+          return { gpuSetupNotice }
+        })
+        await install(picked({ release: 'stable' }))
+        expect(openSystemModalAsync).not.toHaveBeenCalled()
+        expect(clipboard.writeText).not.toHaveBeenCalled()
+      })
+
+      it.each(['dismissed', 'host closed', 'dialog error', 'clipboard error'])(
+        'keeps success on %s',
+        async (outcome) => {
+          if (outcome === 'host closed') {
+            vi.mocked(openSystemModalAsync).mockImplementationOnce(async () => {
+              parent.isDestroyed.mockReturnValue(true)
+              return true
+            })
+          }
+          if (outcome === 'dialog error')
+            vi.mocked(openSystemModalAsync).mockRejectedValueOnce(new Error('gone'))
+          if (outcome === 'clipboard error') {
+            vi.mocked(openSystemModalAsync).mockResolvedValueOnce(true)
+            vi.mocked(clipboard.writeText).mockImplementationOnce(() => {
+              throw new Error('unavailable')
+            })
+          }
+          expect(await install(picked({ release: 'stable' }))).toEqual({ ok: true })
+          expect(openSystemModalAsync).toHaveBeenCalledOnce()
+          expect(clipboard.writeText).toHaveBeenCalledTimes(outcome === 'clipboard error' ? 1 : 0)
+          expect(record().status).toBe('installed')
+          expect(autoStart()).toBe(installId)
+        }
+      )
     })
 
     it('starts the first build with Desktop once it installs', async () => {

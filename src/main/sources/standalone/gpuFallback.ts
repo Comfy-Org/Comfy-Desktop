@@ -13,15 +13,17 @@ import type {
   HardwareValidation,
   NvidiaDriverCheck
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
-import { getTorchVersion } from './envPaths'
+import { getTorchVersion, variantAccel, variantMatchesHost } from './envPaths'
 import type { TorchSeriesInfo } from './torchIndexManifest'
 import {
+  allGpusBelowCudaMinimum,
   indexStacksForVariant,
   nvidiaDriverMismatch,
   refreshComputeCaps,
   refreshNvidiaDriver,
   refreshRemoteIndexStacks,
-  torchSeriesInfo
+  torchSeriesInfo,
+  torchFitsDetectedGpu
 } from './torchIndexManifest'
 import { entryPythonCompatible } from './torchStackCatalog'
 import type { TorchStackEntry } from './torchStackCatalog'
@@ -123,35 +125,61 @@ export async function withGpuFallbackWarning(
   }
 }
 
-export interface DriverTorchSwitch {
-  mismatch: { required: string; detected: string }
-  entry: TorchStackEntry | undefined
+type DriverMismatch = NonNullable<ReturnType<typeof nvidiaDriverMismatch>>
+type NvidiaTorchSwitch =
+  | { mismatch: DriverMismatch | null; entry: TorchStackEntry }
+  | { mismatch: DriverMismatch; entry: undefined }
+
+function isNewNvidiaInstall(installation: InstallationRecord, variant: string): boolean {
+  return (
+    installation.status === 'installing' &&
+    !installation.installedOnce &&
+    installation.comfyVersion == null &&
+    !installation.pendingSnapshotRestore &&
+    !installation.adopted &&
+    process.arch === 'x64' &&
+    (process.platform === 'win32' || process.platform === 'linux') &&
+    variantMatchesHost(variant) &&
+    variantAccel(variant) === 'nvidia'
+  )
 }
 
-export async function torchStackForNvidiaDriver(
-  installation: InstallationRecord
-): Promise<DriverTorchSwitch | null> {
+export async function torchStackForNvidiaHardware(
+  installation: InstallationRecord,
+  signal?: AbortSignal
+): Promise<NvidiaTorchSwitch | null> {
   const installed = getTorchVersion(installation)
   const installedSeries = installed ? seriesOf(installed) : null
   if (!installed || !minimumDriverOf(installedSeries)) return null
   await refreshNvidiaDriver()
   const mismatch = nvidiaDriverMismatch(installedSeries)
-  if (!mismatch) return null
-  await Promise.all([refreshComputeCaps(), refreshRemoteIndexStacks()])
-  const runnable = indexStacksForVariant(String(installation.variant)).filter((entry) => {
+  const variant = String(installation.variant)
+  if (mismatch) {
+    await Promise.all([refreshComputeCaps(), refreshRemoteIndexStacks()])
+  } else {
+    if (
+      !isNewNvidiaInstall(installation, variant) ||
+      isDevVersion(installed) ||
+      !(await allGpusBelowCudaMinimum(torchLocalTag(installed), signal))
+    )
+      return null
+    const activeSeries = seriesOf(installed)
+    if (!minimumDriverOf(activeSeries) || nvidiaDriverMismatch(activeSeries)) return null
+  }
+  const runnable = indexStacksForVariant(variant).filter((entry) => {
     const series = seriesOf(entry.packages.torch)
     return (
       !entry.capWarning &&
+      (mismatch || torchFitsDetectedGpu(entry.packages.torch)) &&
       !isDevVersion(entry.packages.torch) &&
       entryPythonCompatible(installation, entry) &&
       !!minimumDriverOf(series) &&
       !nvidiaDriverMismatch(series)
     )
   })
-  return {
-    mismatch,
-    entry:
-      runnable.find((e) => publicVersion(e.packages.torch) === publicVersion(installed)) ??
-      runnable[0]
-  }
+  const entry =
+    runnable.find((e) => publicVersion(e.packages.torch) === publicVersion(installed)) ??
+    runnable[0]
+  if (entry) return { mismatch, entry }
+  return mismatch ? { mismatch, entry } : null
 }

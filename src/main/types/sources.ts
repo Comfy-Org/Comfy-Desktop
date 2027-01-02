@@ -72,8 +72,14 @@ export interface PostInstallTools {
   signal?: AbortSignal
 }
 
+export interface GpuSetupNotice {
+  torchVersion: string
+  diskShortfallBytes?: number
+}
+
 export interface PostInstallResult {
   warnings?: string[]
+  gpuSetupNotice?: GpuSetupNotice
 }
 
 export interface ActionResult {

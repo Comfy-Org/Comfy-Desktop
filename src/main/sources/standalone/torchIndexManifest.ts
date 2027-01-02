@@ -256,7 +256,7 @@ function parseRemoteManifest(
 let _remoteDefs: TorchIndexStackDef[] | null = null
 let _remoteSeries: Record<string, TorchSeriesInfo> | null = null
 let _remoteDiskLoaded = false
-let _remoteAttempted = false
+let _remoteStatus: 'unfetched' | 'ready' | 'failed' = 'unfetched'
 let _remoteRefresh: Promise<void> | null = null
 
 export function _setRemoteDefsForTest(
@@ -266,14 +266,14 @@ export function _setRemoteDefsForTest(
   _remoteDefs = defs
   _remoteSeries = series ?? null
   _remoteDiskLoaded = true
-  _remoteAttempted = true
+  _remoteStatus = defs ? 'ready' : 'failed'
 }
 
 export function _resetRemoteForTest(): void {
   _remoteDefs = null
   _remoteSeries = null
   _remoteDiskLoaded = false
-  _remoteAttempted = false
+  _remoteStatus = 'unfetched'
   _remoteRefresh = null
 }
 
@@ -296,6 +296,7 @@ async function fetchRemoteIndexStacks(): Promise<void> {
   try {
     const data = await fetchJSON(REMOTE_MANIFEST_URL, { refresh: true })
     const parsed = parseRemoteManifest(data)
+    _remoteStatus = parsed ? 'ready' : 'failed'
     if (parsed !== null) {
       _remoteDefs = parsed.defs
       _remoteSeries = parsed.series
@@ -308,8 +309,7 @@ async function fetchRemoteIndexStacks(): Promise<void> {
       } catch {}
     }
   } catch {
-  } finally {
-    _remoteAttempted = true
+    _remoteStatus = 'failed'
   }
 }
 
@@ -321,8 +321,22 @@ export function refreshRemoteIndexStacks(): Promise<void> {
 }
 
 export function ensureRemoteIndexStacks(): Promise<void> {
-  if (_remoteAttempted) return Promise.resolve()
+  if (_remoteStatus !== 'unfetched') return Promise.resolve()
   return refreshRemoteIndexStacks()
+}
+
+const GPU_CATALOG_WAIT_MS = 2000
+
+async function waitForGpuCatalog(signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return false
+  if (!_remoteRefresh && _remoteStatus === 'ready') return true
+  const deadline = AbortSignal.timeout(GPU_CATALOG_WAIT_MS)
+  const stop = signal ? AbortSignal.any([signal, deadline]) : deadline
+  const stopped = new Promise<void>((resolve) => {
+    stop.addEventListener('abort', () => resolve(), { once: true })
+  })
+  await Promise.race([_remoteRefresh ?? ensureRemoteIndexStacks(), stopped])
+  return !stop.aborted && _remoteStatus === 'ready'
 }
 
 function sourceFor(def: TorchIndexStackDef): TorchStackSource {
@@ -352,28 +366,33 @@ export function _setComputeCapProbeForTest(
   _probeFn = probe ?? probeComputeCaps
 }
 
-function probeComputeCaps(): Promise<number[] | null> {
+function probeComputeCaps(signal?: AbortSignal): Promise<number[] | null> {
   return new Promise((resolve) => {
     execFile(
       'nvidia-smi',
       ['--query-gpu=compute_cap', '--format=csv,noheader'],
-      { windowsHide: true, timeout: 10_000, maxBuffer: 64 * 1024 },
+      { windowsHide: true, timeout: 10_000, maxBuffer: 64 * 1024, signal },
       (err, stdout) => {
         if (err) return resolve(null)
         const caps = stdout
+          .replace(/\r?\n$/, '')
           .split('\n')
-          .map((line) => Number.parseFloat(line.trim()))
-          .filter((n) => Number.isFinite(n) && n > 0)
-        resolve(caps.length > 0 ? caps : null)
+          .map((line) => Number(line.trim()))
+        resolve(caps)
       }
     )
   })
 }
 
-let _probeFn: () => Promise<number[] | null> = probeComputeCaps
+let _probeFn = probeComputeCaps
 
-export async function refreshComputeCaps(): Promise<void> {
-  _computeCaps = await _probeFn()
+export async function refreshComputeCaps(options?: {
+  requireAll?: boolean
+  signal?: AbortSignal
+}): Promise<void> {
+  const caps = await _probeFn(options?.signal)
+  const valid = caps?.filter((cap) => Number.isFinite(cap) && cap > 0)
+  _computeCaps = options?.requireAll && valid?.length !== caps?.length ? null : (valid ?? null)
 }
 
 let _nvidiaDriver: string | null | undefined
@@ -432,6 +451,30 @@ function gpuRangedDefs(match: (def: TorchIndexStackDef) => boolean): TorchIndexS
 function cudaSeriesNumber(seriesId: string): number | null {
   const cu = /^cu(\d+)$/.exec(seriesId)?.[1]
   return cu ? Number(cu) : null
+}
+
+function belowCudaMinimum(seriesId: string, highest: number): boolean | null {
+  const builds = activeDefs().filter(
+    (def) =>
+      def.indexTag === seriesId &&
+      def.platforms.includes(process.platform) &&
+      !isDevVersion(def.packages.torch)
+  )
+  if (!builds.length) return null
+  return builds.every((def) => def.computeCap && highest < def.computeCap.min)
+}
+
+export async function allGpusBelowCudaMinimum(
+  seriesId: string,
+  signal?: AbortSignal
+): Promise<boolean> {
+  if (!_nvidiaDriver || cudaSeriesNumber(seriesId) == null) return false
+  await refreshComputeCaps({ requireAll: true, signal })
+  if (!_computeCaps?.length) return false
+  const highest = Math.max(..._computeCaps)
+  if (belowCudaMinimum(seriesId, highest) === false) return false
+  if (!(await waitForGpuCatalog(signal))) return false
+  return belowCudaMinimum(seriesId, highest) === true
 }
 
 function nearestLowerCudaRangedDefs(seriesId: string): TorchIndexStackDef[] {
