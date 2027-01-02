@@ -135,6 +135,26 @@ describe('fetchJSON — mirror fallback semantics', () => {
     await expect(p).rejects.toThrow(/ERR_CONTENT_DECODING_FAILED/)
   })
 
+  it('retries the mirror when the primary response is aborted mid-body', async () => {
+    const p = fetchJSON(PRIMARY)
+    const res = Object.assign(new EventEmitter(), { statusCode: 200, headers: {} })
+    requests[0]!.emit('response', res)
+    res.emit('data', '{"partial":')
+    res.emit('aborted')
+    await new Promise((r) => setImmediate(r))
+    expect(requests[1]?.__url).toBe(MIRROR)
+    requests[1]!.emit('response', makeResponse(200, '{"from":"mirror"}'))
+    await expect(p).resolves.toEqual({ from: 'mirror' })
+  })
+
+  it('rejects instead of hanging when a response is aborted outside the R2 namespace', async () => {
+    const p = fetchJSON('https://api.github.com/repos/x/y/releases')
+    const res = Object.assign(new EventEmitter(), { statusCode: 200, headers: {} })
+    requests[0]!.emit('response', res)
+    res.emit('aborted')
+    await expect(p).rejects.toThrow(/Response aborted/)
+  })
+
   it('does NOT send the primary If-None-Match to the mirror', async () => {
     const p = fetchJSON(PRIMARY)
     requests[0]!.emit('response', makeResponse(500, ''))
