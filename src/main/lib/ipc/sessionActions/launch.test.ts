@@ -438,6 +438,7 @@ import {
   peekBetaActivationNotice
 } from '../../betaActivationNotice'
 import * as settingsModule from '../../../settings'
+import * as installationsModule from '../../../installations'
 import { setHardwareProbe } from '../../agentClientContext'
 import { getAppVersion } from '../shared'
 import { instanceModelPathsYaml } from '../../models'
@@ -6300,6 +6301,68 @@ describe('prior ComfyUI process handling at launch', () => {
     expect(res.port).toBe(launchHarness.nextPort)
     const [started] = eventsNamed('comfy.platform.comfyui.boot_started')
     expect(started?.port_bumped_from).toBe(PORT)
+  })
+
+  it('checks the live port and discards a pending completion from a replaced process', async () => {
+    neighbourOn(PORT, fakeChild() as unknown as ChildProcess)
+    let sessionFile = ''
+    launchHarness.spawn = (...args) => {
+      sessionFile = (args[3] as Record<string, string>).__COMFY_CLI_SESSION__!
+      const child = Object.assign(fakeChild(), { exitCode: null, signalCode: null })
+      children.push(child)
+      return child
+    }
+    const id = 'restarted-first-run'
+    const result = await handleLaunch(ctxFor(id))
+    expect(result.port).toBe(launchHarness.nextPort)
+    const record = { ...install(), id }
+    vi.spyOn(installationsModule, 'get').mockResolvedValue(record)
+    const update = vi.spyOn(installationsModule, 'update').mockResolvedValue(record)
+    vi.spyOn(telemetry, 'registerPersonPropertiesOnce').mockImplementation(() => {})
+    const pending = Promise.withResolvers<Response>()
+    const completed = () =>
+      Response.json({ jobs: [{ id: 'one', status: 'completed', execution_end_time: Date.now() }] })
+    const request = vi
+      .spyOn(globalThis, 'fetch')
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce(completed())
+    const finish = () =>
+      children
+        .at(-1)!
+        .stderr.emit('data', Buffer.from('got prompt\nPrompt executed in 0.5 seconds\n'))
+    finish()
+    await vi.waitFor(() =>
+      expect(request).toHaveBeenCalledExactlyOnceWith(
+        `http://127.0.0.1:${result.port}/api/jobs?status=completed&limit=1`,
+        expect.objectContaining({ redirect: 'error', signal: expect.any(AbortSignal) })
+      )
+    )
+    expect(sessionFile).toBeTruthy()
+    fs.writeFileSync(`${sessionFile}.reboot`, '')
+    children[0]!.emit('exit', 0, null)
+    children[0]!.emit('close', 0, null)
+    await vi.waitFor(() => expect(children).toHaveLength(2))
+    pending.resolve(completed())
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(update).not.toHaveBeenCalled()
+    finish()
+    await vi.waitFor(() =>
+      expect(eventsNamed('comfy.platform.execution.first_completed')).toHaveLength(1)
+    )
+    expect(update).toHaveBeenCalledExactlyOnceWith(id, { firstRunAt: expect.any(String) })
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not query another server for a launch without a managed port', async () => {
+    launchHarness.launchCommand = { ...launchHarness.launchCommand!, skipPortWait: true }
+    expect((await handleLaunch(ctxFor('no-managed-port'))).ok).toBe(true)
+    vi.spyOn(installationsModule, 'get').mockResolvedValue(install())
+    const update = vi.spyOn(installationsModule, 'update').mockResolvedValue(install())
+    const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'))
+    children[0]!.stdout.emit('data', Buffer.from('Prompt executed in 0.2 seconds\n'))
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(request).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
   })
 
   it('names the restarting build when the installation asks before changing port', async () => {

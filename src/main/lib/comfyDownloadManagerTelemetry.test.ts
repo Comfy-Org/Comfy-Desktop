@@ -38,6 +38,7 @@ vi.mock('../installations', () => ({
   list: async () => [installation],
   update: async (_id: string, fields: Partial<InstallationRecord>) => {
     installation = { ...installation, ...fields }
+    return installation
   }
 }))
 vi.mock('../host/registry', () => ({ findInstallationIdByComfySender: () => buildId }))
@@ -242,7 +243,7 @@ describe('model download events through the real manager and transfer', () => {
     telemetry.captureInstallCompleted({ installationId: buildId, method: 'express', express: true })
     const job = await manager.startManagedModelJob(options('success'))
     await expect(job.completion).resolves.toMatchObject({ status: 'completed' })
-    createExecutionTap({ installationId: buildId }).ingest(
+    createExecutionTap({ installationId: buildId, checkCompletedJob: async () => true }).ingest(
       'got prompt\nPrompt executed in 0.5 seconds\n',
       'stdout'
     )
@@ -254,6 +255,22 @@ describe('model download events through the real manager and transfer', () => {
           .map(({ event }) => event)
       ).toEqual(['comfy.platform.install.completed', ...downloadAttempt, firstExecution])
     )
+  })
+
+  it('keeps counting downloads after a failed run until the server confirms a success', async () => {
+    const checkCompletedJob = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    const tap = createExecutionTap({ installationId: buildId, checkCompletedJob })
+    const finish = () => tap.ingest('got prompt\nPrompt executed in 0.5 seconds\n', 'stdout')
+    finish()
+    await vi.waitFor(() => expect(checkCompletedJob).toHaveBeenCalledOnce())
+    const before = await manager.startManagedModelJob(options('success'))
+    await expect(before.completion).resolves.toMatchObject({ status: 'completed' })
+    expect(eventNames()).toEqual(downloadAttempt)
+    finish()
+    await vi.waitFor(() => expect(eventNames()).toContain(firstExecution))
+    const after = await manager.startManagedModelJob(options('success', 'second.safetensors'))
+    await expect(after.completion).resolves.toMatchObject({ status: 'completed' })
+    expect(eventNames()).toEqual([...downloadAttempt, firstExecution])
   })
 
   it.each([
@@ -282,7 +299,7 @@ describe('model download events through the real manager and transfer', () => {
     expect(manager.pauseModelDownload(first.id)).toBe(true)
     expect(manager.pauseModelDownload(first.id)).toBe(true)
     expect(eventNames()).toEqual([downloadStarted])
-    createExecutionTap({ installationId: buildId }).ingest(
+    createExecutionTap({ installationId: buildId, checkCompletedJob: async () => true }).ingest(
       'got prompt\nPrompt executed in 0.5 seconds\n',
       'stdout'
     )
