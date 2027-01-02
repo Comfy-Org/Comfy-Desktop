@@ -8,11 +8,12 @@ import {
   shownOutputFile
 } from '../../apps/appPageView'
 import { appsPageAdmits, isAppsPageSender } from '../../apps/appsPages'
-import { findInPageBuild, locateOutputFiles } from '../../apps/outputFiles'
-import { readOutputAction, readOutputRequest } from '../../apps/outputRequest'
+import { findInPageBuild, findResultFile, locateOutputFiles } from '../../apps/outputFiles'
+import { readOutputAction, readOutputRequest, readResultFile } from '../../apps/outputRequest'
 import { revealOutputFile } from '../outputFolders'
 
 export const APPS_OUTPUTS_SHOW_CHANNEL = 'apps-outputs:show'
+export const APPS_OUTPUTS_SHOW_IN_FOLDER_CHANNEL = 'apps-outputs:show-in-folder'
 export const APPS_OUTPUT_ACTION_CHANNEL = 'apps:output-action'
 
 const latestRequest = new WeakMap<WebContents, number>()
@@ -41,6 +42,16 @@ export async function showOutputFromAppsPage(
   return showAppOutputs(event.sender, sentFrom, located.outputs, located.files)
 }
 
+export async function showFileFromAppsPage(
+  event: IpcMainInvokeEvent,
+  raw: unknown
+): Promise<boolean> {
+  if (loadedAppPage(event.sender) === null || !(await isFromAppsPage(event))) return false
+  const file = readResultFile(raw)
+  const found = file ? await findResultFile(event.sender, file).catch(() => null) : null
+  return found !== null && (await revealOutputFile(found).catch(() => false))
+}
+
 export function takeOutputAction(event: IpcMainEvent, raw: unknown): void {
   const action = readOutputAction(raw)
   if (!action) return
@@ -52,5 +63,6 @@ export function takeOutputAction(event: IpcMainEvent, raw: unknown): void {
 
 export function registerAppsOutputsHandlers(): void {
   ipcMain.handle(APPS_OUTPUTS_SHOW_CHANNEL, showOutputFromAppsPage)
+  ipcMain.handle(APPS_OUTPUTS_SHOW_IN_FOLDER_CHANNEL, showFileFromAppsPage)
   ipcMain.on(APPS_OUTPUT_ACTION_CHANNEL, takeOutputAction)
 }

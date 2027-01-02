@@ -8,7 +8,7 @@ import { ipcMain, nativeImage, net, protocol, shell } from 'electron'
 import * as installations from '../installations'
 import type { InstallationRecord } from '../installations'
 import * as settings from '../settings'
-import type { ComfyOutputFile } from '../apps/outputRequest'
+import type { ComfyOutputFile, ComfyResultFile } from '../apps/outputRequest'
 import { assetKind } from './assets'
 import { searchTerm } from './assetSearch'
 import { copyImageToClipboard } from './clipboardImage'
@@ -213,17 +213,33 @@ async function hasSameBytes(file: string, bytes: Uint8Array): Promise<boolean> {
   }
 }
 
-export async function comfyOutputPath(
+async function pathInOutputFolder(
   inst: InstallationRecord,
-  file: ComfyOutputFile,
-  bytes: Uint8Array
+  file: ComfyOutputFile
 ): Promise<string | null> {
   const dir = outputDirFor(inst)
   const root = dir ? await realDir(dir) : null
   if (!root) return null
   const real = await allowedPath(path.join(root, file.subfolder, file.filename))
-  if (!real || !isInsideRoot(real, root)) return null
-  return (await hasSameBytes(real, bytes)) ? real : null
+  return real && isInsideRoot(real, root) ? real : null
+}
+
+export async function comfyOutputPath(
+  inst: InstallationRecord,
+  file: ComfyOutputFile,
+  bytes: Uint8Array
+): Promise<string | null> {
+  const real = await pathInOutputFolder(inst, file)
+  return real && (await hasSameBytes(real, bytes)) ? real : null
+}
+
+export async function comfyResultPath(
+  inst: InstallationRecord,
+  file: ComfyResultFile
+): Promise<string | null> {
+  const real = await pathInOutputFolder(inst, file)
+  const stat = real ? await fsp.stat(real).catch(() => null) : null
+  return stat?.isFile() && stat.size === file.size ? real : null
 }
 
 export async function revealOutputFile(target: string): Promise<boolean> {

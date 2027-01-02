@@ -66,7 +66,8 @@ const outputs: ComfyDesktopHostedOutputsBridge = {
       callback(action)
     ipcRenderer.on('apps-outputs:action', handler)
     return () => ipcRenderer.removeListener('apps-outputs:action', handler)
-  }
+  },
+  showFileInFolder: (file) => ipcRenderer.invoke('apps-outputs:show-in-folder', file)
 }
 
 const NO_PATH: ComfyDesktopAssetFailure = { error: 'no-path' }

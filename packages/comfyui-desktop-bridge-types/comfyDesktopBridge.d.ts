@@ -658,6 +658,10 @@ export interface ComfyDesktopOutput {
    */
   comfyFile?: ComfyDesktopOutputFile
 }
+/** A result file of a run on this computer, with its size in bytes, which tells it from a newer file of the same name. */
+export interface ComfyDesktopResultFile extends ComfyDesktopOutputFile {
+  size: number
+}
 /** At most 40 outputs and 100 MB of bytes in all, and the index of the one to show first. */
 export interface ComfyDesktopShowOutputRequest {
   items: ComfyDesktopOutput[]
@@ -680,12 +684,22 @@ export interface ComfyDesktopOutputAction {
  * itself: Download, Open workflow and Show in folder come back to the page on
  * `onOutputAction`, only while the page that showed the outputs is still the
  * app's loaded page. Desktop itself only shows a found `comfyFile` in its
- * folder, and opens the Assets page for View in Assets.
+ * folder, and opens the Assets page for View in Assets. A page's own button
+ * shows a result in its folder with `showFileInFolder`.
  */
 export interface ComfyDesktopHostedOutputsBridge {
   /** Resolves true once Desktop shows the outputs, and false when the app is not on screen or a newer request from the page replaced this one. Rejects a request Desktop cannot show. */
   showOutput(request: ComfyDesktopShowOutputRequest): Promise<boolean>
   onOutputAction(callback: (action: ComfyDesktopOutputAction) => void): () => void
+  /**
+   * Shows a file ComfyUI saved in its folder, in Finder, File Explorer or the
+   * system's file manager, for the page's own button on a This computer
+   * result. Desktop looks for it in the output folder of the build the page
+   * runs on. Resolves false, and shows nothing, when no file of that name and
+   * `size` is there. Absent on Desktop builds before it: keep the page's
+   * download there.
+   */
+  showFileInFolder?(file: ComfyDesktopResultFile): Promise<boolean>
 }
 /** A kind of picture an app input takes. Desktop tells it by the file's extension. */
 export type ComfyDesktopAssetKind = 'image' | 'video'
