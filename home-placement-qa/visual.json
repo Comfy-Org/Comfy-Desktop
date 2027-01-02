@@ -1,7 +1,7 @@
 {
   "summary": "Desktop Home driven with Playwright against a local catalog-api and ingest built from cloud feat/catalog-placement-hub-order (27aa58c85f2) and from cloud main (dc86070610a), seeded with 1,039 production workflows. Lists published through PUT /api/v1/catalog/placements/desktop.home.workflows.",
   "counts": {
-    "pass": 7,
+    "pass": 8,
     "fail": 0,
     "escalated": 0,
     "inconclusive": 1
@@ -11,6 +11,13 @@
       "claim": "A published list of 3 shows only those 3 cards, in list order, and sends no event",
       "screenshot": "shots/three-placed.png",
       "trace": "trace-three-placed.zip",
+      "assert_kind": "mechanical",
+      "result": "pass"
+    },
+    {
+      "claim": "A list of 10 published through the admin page (pw stack, cloud 701bf51533f, revision 1) shows all 10 cards and sends no event. Signed out, the 6 local workflows come first and the 4 API workflows after, each in list order, from shell-ui homeWorkflowsFor()",
+      "screenshot": "shots/admin-published-10.png",
+      "trace": "trace-admin-published-10.zip",
       "assert_kind": "mechanical",
       "result": "pass"
     },
