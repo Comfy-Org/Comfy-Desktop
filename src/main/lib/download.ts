@@ -1,6 +1,7 @@
 import { net } from 'electron'
 import fs from 'fs'
 import path from 'path'
+import { setTimeout as wait } from 'node:timers/promises'
 import * as settings from '../settings'
 import { r2MirrorUrl } from './r2Mirror'
 import {
@@ -31,6 +32,11 @@ export interface DownloadOptions {
   expectedSize?: number
   idleTimeoutMs?: number
   validateUrl?: DownloadUrlCheck
+  autoResume?: {
+    onWaiting: () => void
+    onAttempt: () => void
+    onResumed: (offset: number) => void
+  }
   _skipMirror?: boolean
   _maxRedirects?: number
 }
@@ -38,6 +44,22 @@ export interface DownloadOptions {
 export const META_SUFFIX = '.dl-meta'
 
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000
+const RESUME_DELAYS = [2_000, 10_000, 30_000]
+const INTERRUPTIONS = new Set([
+  'ECONNRESET',
+  'net::ERR_CONNECTION_RESET',
+  'net::ERR_CONNECTION_CLOSED',
+  'net::ERR_HTTP2_PROTOCOL_ERROR',
+  'net::ERR_CONTENT_LENGTH_MISMATCH'
+])
+
+class DownloadStalled extends Error {}
+
+interface PartialDownload {
+  offset: number
+  etag: string
+  total: number
+}
 
 export function downloadMetaPath(filePath: string): string {
   return filePath + META_SUFFIX
@@ -55,9 +77,30 @@ function readMeta(metaPath: string): DownloadMeta | null {
   }
 }
 
-function writeMeta(metaPath: string, meta: DownloadMeta): void {
+function readPartial(
+  url: string,
+  dest: string,
+  expectedSize?: number,
+  meta = readMeta(downloadMetaPath(dest))
+): PartialDownload | undefined {
+  if (
+    meta?.url !== url ||
+    typeof meta.etag !== 'string' ||
+    !/^"[\x21\x23-\x7e]*"$/.test(meta.etag) ||
+    !Number.isSafeInteger(meta.expectedSize) ||
+    (expectedSize && expectedSize !== meta.expectedSize)
+  )
+    return
+  const file = fs.statSync(dest, { throwIfNoEntry: false })
+  if (file?.isFile() && file.size > 0 && file.size < meta.expectedSize) {
+    return { offset: file.size, etag: meta.etag, total: meta.expectedSize }
+  }
+}
+
+function discardPartial(dest: string): void {
   try {
-    fs.writeFileSync(metaPath, JSON.stringify(meta))
+    fs.rmSync(dest, { force: true })
+    fs.rmSync(downloadMetaPath(dest), { force: true })
   } catch {}
 }
 
@@ -66,7 +109,23 @@ function headerString(value: string | string[] | undefined): string | undefined 
   return Array.isArray(value) ? value[0] : value
 }
 
-export function download(
+function archiveEtag(headers: Electron.IncomingMessage['headers']): string | undefined {
+  for (const name of ['etag', 'content-range', 'content-length', 'content-encoding']) {
+    const value = headers[name]
+    if (Array.isArray(value) && value.length !== 1) return
+  }
+  const encoding = headerString(headers['content-encoding'])
+  if (encoding && encoding !== 'identity') return
+  const length = headerString(headers['content-length'])
+  if (length !== undefined && !/^\d+$/.test(length)) return
+  return headerString(headers['etag'])
+}
+
+function isInterrupted(err: unknown): boolean {
+  return err instanceof DownloadStalled || (err instanceof Error && INTERRUPTIONS.has(err.message))
+}
+
+export async function download(
   url: string,
   destPath: string,
   onProgress: ((progress: DownloadProgress) => void) | null,
@@ -74,9 +133,38 @@ export function download(
 ): Promise<string> {
   const opts: DownloadOptions =
     typeof options === 'number' ? { _maxRedirects: options } : (options ?? {})
+  let retry: PartialDownload | undefined
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await downloadOnce(url, destPath, onProgress, opts, retry)
+    } catch (err) {
+      const delay = RESUME_DELAYS[attempt]
+      if (!opts.autoResume || delay === undefined || opts.signal?.aborted || !isInterrupted(err)) {
+        throw err
+      }
+      retry = readPartial(url, destPath, opts.expectedSize)
+      if (!retry) throw err
+      opts.autoResume.onWaiting()
+      try {
+        await wait(delay, undefined, { signal: opts.signal })
+      } catch {
+        throw new Error('Download cancelled')
+      }
+    }
+  }
+}
+
+function downloadOnce(
+  url: string,
+  destPath: string,
+  onProgress: ((progress: DownloadProgress) => void) | null,
+  opts: DownloadOptions,
+  retry?: PartialDownload
+): Promise<string> {
   const {
     signal,
     expectedSize,
+    autoResume,
     idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
     validateUrl = isPermittedDownloadUrl,
     _maxRedirects = 5,
@@ -91,22 +179,14 @@ export function download(
   const mirror = mirrorEnabled ? r2MirrorUrl(url) : undefined
   const tryMirror = async (primaryErr: Error): Promise<string> => {
     if (!mirror || mirror === url) throw primaryErr
-    try {
-      fs.unlinkSync(destPath)
-    } catch {}
-    try {
-      fs.unlinkSync(downloadMetaPath(destPath))
-    } catch {}
+    discardPartial(destPath)
     try {
       return await download(mirror, destPath, onProgress, {
-        signal,
-        expectedSize,
-        idleTimeoutMs,
-        validateUrl,
-        _maxRedirects,
+        ...opts,
         _skipMirror: true
       })
-    } catch {
+    } catch (err) {
+      if (autoResume && signal?.aborted) throw err
       throw primaryErr
     }
   }
@@ -123,7 +203,21 @@ export function download(
 
     let resumeFrom = 0
     const existingMeta = readMeta(metaPath)
-    if (existingMeta && fs.existsSync(destPath)) {
+    const partial = autoResume && readPartial(url, destPath, expectedSize, existingMeta)
+    if (autoResume) {
+      if (
+        retry &&
+        (partial?.offset !== retry.offset ||
+          partial.etag !== retry.etag ||
+          partial.total !== retry.total)
+      ) {
+        discardPartial(destPath)
+        reject(new Error('Download failed: partial file changed before resuming'))
+        return
+      }
+      resumeFrom = partial?.offset ?? 0
+      if (!partial && fs.existsSync(metaPath)) discardPartial(destPath)
+    } else if (existingMeta && fs.existsSync(destPath)) {
       if (existingMeta.url === url) {
         try {
           resumeFrom = fs.statSync(destPath).size
@@ -132,12 +226,7 @@ export function download(
         }
       }
       if (resumeFrom === 0) {
-        try {
-          fs.unlinkSync(destPath)
-        } catch {}
-        try {
-          fs.unlinkSync(metaPath)
-        } catch {}
+        discardPartial(destPath)
       } else if (existingMeta.expectedSize > 0 && resumeFrom >= existingMeta.expectedSize) {
         try {
           fs.unlinkSync(metaPath)
@@ -158,73 +247,43 @@ export function download(
       request.setHeader('If-Range', existingMeta.etag)
     }
 
-    let aborted = false
-    let stalled = false
-    let settled = false
+    let stopped = false
     let fileStream: fs.WriteStream | null = null
-    const safeResolve = (v: string): void => {
-      if (!settled) {
-        settled = true
-        resolve(v)
-      }
+    let idleTimer: ReturnType<typeof setTimeout>
+    const cleanup = (): void => {
+      stopped = true
+      clearTimeout(idleTimer)
+      signal?.removeEventListener('abort', onAbort)
     }
-    const safeReject = (e: Error): void => {
-      if (!settled) {
-        settled = true
-        reject(e)
-      }
-    }
-
-    let idleTimer: ReturnType<typeof setTimeout> | null = null
-    const onStall = (): void => {
-      stalled = true
+    const fail = (err: Error, allowMirror = false): void => {
+      if (stopped) return
       cleanup()
       request.abort()
-      const err = new Error(`Download stalled: no data for ${Math.round(idleTimeoutMs / 1000)}s`)
       if (fileStream) {
-        fileStream.close(() => safeReject(err))
+        fileStream.close(() => reject(err))
+      } else if (allowMirror && resumeFrom === 0 && !_skipMirror) {
+        resolve(tryMirror(err))
       } else {
-        safeReject(err)
+        reject(err)
       }
+    }
+    const onStall = (): void => {
+      fail(
+        new DownloadStalled(`Download stalled: no data for ${Math.round(idleTimeoutMs / 1000)}s`)
+      )
     }
     const armIdleTimer = (): void => {
-      if (idleTimer) clearTimeout(idleTimer)
+      clearTimeout(idleTimer)
       idleTimer = setTimeout(onStall, idleTimeoutMs)
     }
-
-    const rejectCancelled = (): void => {
-      const err = new Error('Download cancelled')
-      if (fileStream) {
-        fileStream.close(() => safeReject(err))
-      } else {
-        safeReject(err)
-      }
-    }
-
-    const onAbort = (): void => {
-      aborted = true
-      request.abort()
-      rejectCancelled()
-    }
-    if (signal) signal.addEventListener('abort', onAbort, { once: true })
-
-    const cleanup = (): void => {
-      if (idleTimer) {
-        clearTimeout(idleTimer)
-        idleTimer = null
-      }
-      if (signal) signal.removeEventListener('abort', onAbort)
-    }
+    const onAbort = (): void => fail(new Error('Download cancelled'))
+    signal?.addEventListener('abort', onAbort, { once: true })
 
     let redirectsLeft = _maxRedirects
     let currentUrl = url
     request.on('redirect', (_status, _method, redirectUrl) => {
-      const refuse = (message: string): void => {
-        cleanup()
-        aborted = true
-        request.abort()
-        safeReject(new Error(message))
-      }
+      if (stopped) return
+      const refuse = (message: string): void => fail(new Error(message))
       if (redirectsLeft <= 0) {
         refuse('Download failed: too many redirects')
         return
@@ -243,38 +302,54 @@ export function download(
     })
 
     request.on('response', (response) => {
+      response.on('error', (err: Error) => fail(err))
+      if (stopped) return
       const isResumed = response.statusCode === 206 && resumeFrom > 0
-      if (!isResumed && response.statusCode !== 200) {
-        cleanup()
-        const err = new Error(`Download failed: HTTP ${response.statusCode}`)
-        if (resumeFrom === 0 && !_skipMirror) {
-          tryMirror(err).then(safeResolve, safeReject)
-        } else {
-          safeReject(err)
+      const contentLength = headerString(response.headers['content-length'])
+      const etag = autoResume
+        ? archiveEtag(response.headers)
+        : headerString(response.headers['etag'])
+      if (partial && isResumed) {
+        const { offset, total } = partial
+        try {
+          if (
+            etag !== partial.etag ||
+            headerString(response.headers['content-range']) !==
+              `bytes ${offset}-${total - 1}/${total}` ||
+            contentLength !== String(total - offset) ||
+            fs.statSync(destPath).size !== offset
+          ) {
+            discardPartial(destPath)
+            fail(new Error('Download failed: invalid response to resume request'))
+            return
+          }
+        } catch (err) {
+          fail(err as Error)
+          return
         }
+        if (retry) autoResume?.onResumed(offset)
+      }
+      if (retry && response.statusCode === 200) {
+        discardPartial(destPath)
+        fail(new Error('Download failed: server did not resume the archive'))
+        return
+      }
+      if (!isResumed && response.statusCode !== 200) {
+        if (partial && response.statusCode === 416) discardPartial(destPath)
+        fail(new Error(`Download failed: HTTP ${response.statusCode}`), true)
         return
       }
 
-      let baseBytes = 0
-      if (isResumed) {
-        baseBytes = resumeFrom
-      } else if (resumeFrom > 0) {
-        try {
-          fs.unlinkSync(destPath)
-        } catch {}
-      }
-
-      const rawContentLength = response.headers['content-length']
-      const contentLength = Array.isArray(rawContentLength) ? rawContentLength[0] : rawContentLength
+      const baseBytes = isResumed ? resumeFrom : 0
+      if (!isResumed && resumeFrom > 0) discardPartial(destPath)
       const chunkTotalBytes = parseInt(contentLength ?? '0', 10)
-      const totalBytes = isResumed ? baseBytes + chunkTotalBytes : chunkTotalBytes
+      const totalBytes = baseBytes + chunkTotalBytes
 
       const sizeFromHeaders = chunkTotalBytes > 0 ? totalBytes : 0
       const effectiveSize = expectedSize || sizeFromHeaders
 
       if (expectedSize && sizeFromHeaders > 0 && expectedSize !== sizeFromHeaders) {
-        cleanup()
-        safeReject(
+        fail(
           new Error(
             `Download size mismatch: expected ${expectedSize} bytes but server reported ${sizeFromHeaders}`
           )
@@ -282,9 +357,18 @@ export function download(
         return
       }
 
-      const etag = headerString(response.headers['etag'])
       const lastModified = headerString(response.headers['last-modified'])
-      writeMeta(metaPath, { url, expectedSize: effectiveSize, etag, lastModified })
+      try {
+        fs.writeFileSync(
+          metaPath,
+          JSON.stringify({ url, expectedSize: effectiveSize, etag, lastModified })
+        )
+      } catch (err) {
+        if (autoResume) {
+          fail(err as Error)
+          return
+        }
+      }
 
       let receivedBytes = baseBytes
       const startTime = Date.now()
@@ -292,16 +376,13 @@ export function download(
       fileStream = fs.createWriteStream(destPath, isResumed ? { flags: 'a' } : undefined)
       fileStream.on('error', (err: Error) => {
         cleanup()
-        try {
-          fs.unlinkSync(destPath)
-        } catch {}
-        try {
-          fs.unlinkSync(metaPath)
-        } catch {}
-        safeReject(err)
+        request.abort()
+        discardPartial(destPath)
+        reject(err)
       })
 
       response.on('data', (chunk: Buffer) => {
+        if (stopped) return
         armIdleTimer()
         receivedBytes += chunk.length
         fileStream!.write(chunk)
@@ -328,65 +409,39 @@ export function download(
       })
 
       response.on('end', () => {
+        if (stopped) return
         cleanup()
-        if (aborted) {
-          return
-        }
-        fileStream!.end()
-        fileStream!.on('close', () => {
-          if (effectiveSize > 0) {
-            try {
+        fileStream!.close(() => {
+          if (fileStream!.errored) return
+          if (signal?.aborted) {
+            reject(new Error('Download cancelled'))
+            return
+          }
+          try {
+            if (effectiveSize > 0) {
               const actualSize = fs.statSync(destPath).size
               if (actualSize !== effectiveSize) {
-                try {
-                  fs.unlinkSync(destPath)
-                } catch {}
-                try {
-                  fs.unlinkSync(metaPath)
-                } catch {}
-                safeReject(
-                  new Error(
-                    `Download incomplete: expected ${effectiveSize} bytes but got ${actualSize}`
-                  )
+                throw new Error(
+                  `Download incomplete: expected ${effectiveSize} bytes but got ${actualSize}`
                 )
-                return
               }
-            } catch (err) {
-              try {
-                fs.unlinkSync(destPath)
-              } catch {}
-              try {
-                fs.unlinkSync(metaPath)
-              } catch {}
-              safeReject(err as Error)
-              return
             }
+          } catch (err) {
+            discardPartial(destPath)
+            reject(err)
+            return
           }
-
           try {
             fs.unlinkSync(metaPath)
           } catch {}
-          safeResolve(destPath)
+          resolve(destPath)
         })
       })
-
-      response.on('error', (err: Error) => {
-        cleanup()
-        if (aborted || stalled) return
-        fileStream!.close(() => safeReject(err))
-      })
     })
 
-    request.on('error', (err: Error) => {
-      cleanup()
-      if (aborted || stalled) return
-      if (resumeFrom === 0 && !_skipMirror) {
-        tryMirror(err).then(safeResolve, safeReject)
-      } else {
-        safeReject(err)
-      }
-    })
+    request.on('error', (err: Error) => fail(err, true))
     armIdleTimer()
+    if (retry) autoResume?.onAttempt()
     request.end()
   })
 }
