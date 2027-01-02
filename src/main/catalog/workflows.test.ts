@@ -2780,4 +2780,256 @@ describe('SAVED_CATALOG_VERSION 4 search metadata, dev overrides, and view=full 
     expect(fetchLocal).toHaveBeenCalledTimes(3)
     expect(fetchCloud).toHaveBeenCalledTimes(3)
   })
+
+  it('prevents a local-only replacement reusing a template name from inheriting Run on Cloud or hidden state from a different UID, and supports rollback', () => {
+    const rev1Local = parseLocalTemplatesOverlay(
+      {
+        categories: [
+          {
+            title: 'Image',
+            type: 'image',
+            templates: [
+              {
+                uid: 'uid-old-cloud',
+                name: 'shared_tpl_name',
+                title: 'Old Cloud-Eligible Workflow',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/old1/v1'
+              }
+            ]
+          }
+        ]
+      },
+      { issuer: CLOUD_CONFIG.issuer, snapshotId: 'snap-rev-1', loadedAt: 1_000 }
+    )
+    const staleCloudOverlay = parseLocalTemplatesOverlay(
+      {
+        categories: [
+          {
+            title: 'Cloud',
+            type: 'image',
+            templates: [
+              {
+                uid: 'uid-old-cloud',
+                name: 'shared_tpl_name',
+                title: 'Old Cloud-Eligible Workflow',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/old1/v1'
+              },
+              {
+                uid: 'uid-old-hidden',
+                name: 'reused_hidden_name',
+                title: 'Old Hidden Workflow',
+                openSource: true,
+                searchVisibility: 'hidden',
+                workflowUrl: '/api/v1/catalog/media/hid1/v1'
+              }
+            ]
+          }
+        ]
+      },
+      { issuer: CLOUD_CONFIG.issuer, snapshotId: 'snap-rev-1', loadedAt: 1_000 }
+    )
+    const rev2LocalReplacement = parseLocalTemplatesOverlay(
+      {
+        categories: [
+          {
+            title: 'Image',
+            type: 'image',
+            templates: [
+              {
+                uid: 'uid-new-local-only',
+                name: 'shared_tpl_name',
+                title: 'Local-Only Replacement',
+                openSource: true,
+                workflowUrl: '/api/v1/catalog/media/new1/v1'
+              },
+              {
+                uid: 'uid-new-visible',
+                name: 'reused_hidden_name',
+                title: 'New Active Replacement',
+                openSource: true,
+                searchVisibility: 'generic',
+                workflowUrl: '/api/v1/catalog/media/vis1/v1'
+              }
+            ]
+          }
+        ]
+      },
+      { issuer: CLOUD_CONFIG.issuer, snapshotId: 'snap-rev-2', loadedAt: 2_000 }
+    )
+
+    const rev2BaseCard: CatalogWorkflow = {
+      id: 'uid-new-local-only',
+      templateName: 'shared_tpl_name',
+      title: 'Local-Only Replacement',
+      description: '',
+      thumbnailUrl: null,
+      canOpenLocal: true,
+      canOpenCloud: false,
+      minComfyUIVersion: null,
+      hubUrl: 'https://comfy.org/hub/workflows/shared-tpl-name',
+      tutorialUrl: null,
+      longDescription: null,
+      author: null,
+      generationType: 'image',
+      useCases: [],
+      models: [],
+      uses: null,
+      license: 'open-source',
+      publishedAt: null,
+      media: []
+    }
+
+    const applied = applyLocalTemplatesOverlay(
+      [rev2BaseCard],
+      rev2LocalReplacement,
+      staleCloudOverlay
+    )
+    expect(applied).toHaveLength(1)
+    expect(applied[0]?.id).toBe('uid-new-local-only')
+    expect(applied[0]?.canOpenLocal).toBe(true)
+    expect(applied[0]?.canOpenCloud).toBe(false)
+
+    const mergedOverlayOnly = mergeSearchableCatalogWorkflows(
+      [],
+      rev2LocalReplacement,
+      staleCloudOverlay
+    )
+    const newLocalCard = mergedOverlayOnly.find((c) => c.id === 'uid-new-local-only')
+    expect(newLocalCard).toBeDefined()
+    expect(newLocalCard?.canOpenLocal).toBe(true)
+    expect(newLocalCard?.canOpenCloud).toBe(false)
+    expect(listedWorkflow('uid-new-local-only')?.card.canOpenCloud).toBe(false)
+
+    const newVisibleCard = mergedOverlayOnly.find((c) => c.id === 'uid-new-visible')
+    expect(newVisibleCard).toBeDefined()
+    expect(mergedOverlayOnly.find((c) => c.id === 'uid-old-hidden')).toBeUndefined()
+    expect(listedWorkflow('uid-old-hidden')).toBeUndefined()
+
+    const staleOldCard: CatalogWorkflow = {
+      ...rev2BaseCard,
+      id: 'uid-old-cloud',
+      canOpenCloud: true
+    }
+    const mergedWithStaleCard = mergeSearchableCatalogWorkflows(
+      [staleOldCard],
+      rev2LocalReplacement,
+      staleCloudOverlay
+    )
+    const preservedNewLocal = mergedWithStaleCard.find((c) => c.id === 'uid-new-local-only')
+    expect(preservedNewLocal).toBeDefined()
+    expect(preservedNewLocal?.canOpenLocal).toBe(true)
+    expect(preservedNewLocal?.canOpenCloud).toBe(false)
+
+    const rolledBack = mergeSearchableCatalogWorkflows([], rev1Local, staleCloudOverlay)
+    const restoredOld = rolledBack.find((c) => c.id === 'uid-old-cloud')
+    expect(restoredOld?.canOpenLocal).toBe(true)
+    expect(restoredOld?.canOpenCloud).toBe(true)
+  })
+
+  it('prunes vanished workflows from listedWorkflow on authoritative overlay refresh without dropping other-surface items', async () => {
+    const rev1LocalBody = JSON.stringify({
+      categories: [
+        {
+          title: 'Image',
+          templates: [
+            {
+              uid: 'uid-withdrawn',
+              name: 'tpl_withdrawn',
+              title: 'Will Be Withdrawn',
+              workflowUrl: '/api/v1/catalog/media/wf-withdrawn/v1'
+            },
+            {
+              uid: 'uid-shared',
+              name: 'tpl_shared',
+              title: 'Shared Local And Cloud',
+              workflowUrl: '/api/v1/catalog/media/wf-shared/v1'
+            }
+          ]
+        }
+      ]
+    })
+    const rev1CloudBody = JSON.stringify({
+      categories: [
+        {
+          title: 'Image',
+          templates: [
+            {
+              uid: 'uid-shared',
+              name: 'tpl_shared',
+              title: 'Shared Local And Cloud',
+              workflowUrl: '/api/v1/catalog/media/wf-shared/v1'
+            }
+          ]
+        }
+      ]
+    })
+
+    await readLocalTemplatesOverlay({
+      force: true,
+      now: 10_000,
+      fetchOverlay: async () => ({
+        status: 200,
+        body: rev1LocalBody,
+        etag: '"local-1"',
+        snapshotId: 'snap-1'
+      })
+    })
+    await readCloudTemplatesOverlay({
+      force: true,
+      now: 10_000,
+      fetchOverlay: async () => ({
+        status: 200,
+        body: rev1CloudBody,
+        etag: '"cloud-1"',
+        snapshotId: 'snap-1'
+      })
+    })
+
+    expect(listedWorkflow('uid-withdrawn')).toBeDefined()
+    expect(listedWorkflow('uid-shared')).toBeDefined()
+
+    const rev2LocalBody = JSON.stringify({
+      categories: [
+        {
+          title: 'Image',
+          templates: [
+            {
+              uid: 'uid-survivor',
+              name: 'tpl_survivor',
+              title: 'Still Live',
+              workflowUrl: '/api/v1/catalog/media/wf-survivor/v1'
+            }
+          ]
+        }
+      ]
+    })
+    await readLocalTemplatesOverlay({
+      force: true,
+      now: 80_000,
+      fetchOverlay: async () => ({
+        status: 200,
+        body: rev2LocalBody,
+        etag: '"local-2"',
+        snapshotId: 'snap-2'
+      })
+    })
+
+    expect(listedWorkflow('uid-withdrawn')).toBeUndefined()
+    expect(listedWorkflow('uid-shared')).toBeDefined()
+    expect(listedWorkflow('uid-survivor')).toBeDefined()
+
+    await readLocalTemplatesOverlay({
+      force: true,
+      now: 150_000,
+      fetchOverlay: async () => ({
+        status: 503,
+        body: '',
+        etag: null,
+        snapshotId: null
+      })
+    })
+    expect(listedWorkflow('uid-survivor')).toBeDefined()
+  })
 })

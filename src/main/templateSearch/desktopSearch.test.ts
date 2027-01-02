@@ -2649,4 +2649,273 @@ describe('desktopSearch BE-27512 contract, zero-install catalog authority, and D
     expect(res.result.results[0]?.hardwareBadge).toBe('ok')
     expect(res.result.results[0]?.speedTier).not.toBe('slow')
   })
+
+  it('fails closed on stale warm-bundle UID hits when the workflow name is reused by a different UID on local or cloud surfaces, while keeping pre-#22692 uid-less catalog entries working', () => {
+    const localOnlyReplacement = makeWorkflow({
+      id: 'uid-new-local-only',
+      templateName: 'shared_workflow_name',
+      title: 'Local Only Replacement',
+      canOpenLocal: true,
+      canOpenCloud: false,
+      license: 'open-source'
+    })
+    const cloudReplacement = makeWorkflow({
+      id: 'uid-new-cloud-only',
+      templateName: 'shared_cloud_name',
+      title: 'Cloud Replacement',
+      canOpenLocal: false,
+      canOpenCloud: true,
+      license: 'partner'
+    })
+    const uidlessLegacy = makeWorkflow({
+      id: 'legacy_uidless_tpl',
+      templateName: 'legacy_uidless_tpl',
+      title: 'Legacy Pre-22692 View Full Template',
+      canOpenLocal: true,
+      canOpenCloud: false,
+      license: 'open-source'
+    })
+    const replacementApp = makeApp({
+      id: 'shared-app-slug',
+      resourceUid: 'app-uid-new',
+      title: 'Replacement App'
+    })
+
+    const ctx: CatalogResolutionContext = {
+      workflowsByUid: new Map([
+        [localOnlyReplacement.id, localOnlyReplacement],
+        [cloudReplacement.id, cloudReplacement],
+        [uidlessLegacy.id, uidlessLegacy]
+      ]),
+      workflowsByTemplateName: new Map([
+        ['shared_workflow_name', localOnlyReplacement],
+        ['shared_cloud_name', cloudReplacement],
+        ['legacy_uidless_tpl', uidlessLegacy]
+      ]),
+      appsById: new Map([[replacementApp.id, replacementApp]]),
+      appsByUid: new Map([[replacementApp.resourceUid!, replacementApp]]),
+      cccSnapshotId: 'snap-rev-2',
+      hostEnv: SIGNED_OUT_8GB_ENV
+    }
+
+    const staleOnly = parseSearchReply(
+      {
+        answer: 'templates',
+        data: { version: 'rev-1', catalog: 'snap-rev-1' },
+        results: [
+          {
+            id: 'shared_workflow_name',
+            resource_uid: 'uid-old-unpublished',
+            template_name: 'shared_workflow_name',
+            open_source: false,
+            fit: 0.95
+          },
+          {
+            id: 'shared_cloud_name',
+            resource_uid: 'uid-old-cloud-unpublished',
+            template_name: 'shared_cloud_name',
+            open_source: true,
+            fit: 0.91
+          },
+          {
+            id: 'app:shared-app-slug',
+            resource_uid: 'app-uid-old-unpublished',
+            launch_kind: 'hosted_app',
+            open_source: false,
+            fit: 0.9
+          }
+        ]
+      },
+      ctx,
+      { query: 'shared workflow' }
+    )
+    expect(staleOnly).toBeNull()
+
+    const mixedWithLegacy = parseSearchReply(
+      {
+        answer: 'templates',
+        data: { version: 'rev-1', catalog: 'snap-rev-1' },
+        results: [
+          {
+            id: 'shared_workflow_name',
+            resource_uid: 'uid-old-unpublished',
+            template_name: 'shared_workflow_name',
+            open_source: false,
+            fit: 0.95
+          },
+          {
+            id: 'legacy_uidless_tpl',
+            resource_uid: '11111111-1111-4111-8111-111111111111',
+            template_name: 'legacy_uidless_tpl',
+            open_source: true,
+            fit: 0.88
+          }
+        ]
+      },
+      ctx,
+      { query: 'legacy' }
+    )
+    expect(mixedWithLegacy?.results.map((r) => r.id)).toEqual(['legacy_uidless_tpl'])
+  })
+
+  it('handles warm-bundle unpublish, rename, local-only replacement, and rollback across manifest updates', async () => {
+    const rev1OldCloudWf = makeWorkflow({
+      id: 'uid-old-cloud',
+      templateName: 'shared_portrait_name',
+      title: 'Original Portrait Workflow',
+      canOpenLocal: true,
+      canOpenCloud: true,
+      license: 'partner'
+    })
+    const rev1RenamedWf = makeWorkflow({
+      id: 'uid-stable-renamed',
+      templateName: 'portrait_v1_slug',
+      title: 'Stable Portrait Workflow',
+      canOpenLocal: true,
+      canOpenCloud: false,
+      license: 'open-source'
+    })
+    const rev2LocalOnlyReplacement = makeWorkflow({
+      id: 'uid-new-local-only',
+      templateName: 'shared_portrait_name',
+      title: 'Local Only Portrait Replacement',
+      canOpenLocal: true,
+      canOpenCloud: false,
+      license: 'open-source'
+    })
+    const rev2RenamedWf = makeWorkflow({
+      id: 'uid-stable-renamed',
+      templateName: 'portrait_v2_renamed_slug',
+      title: 'Stable Portrait Workflow Renamed',
+      canOpenLocal: true,
+      canOpenCloud: false,
+      license: 'open-source'
+    })
+
+    let activeCatalog: { workflows: CatalogWorkflow[]; snapshotId: string } = {
+      workflows: [rev2LocalOnlyReplacement, rev2RenamedWf],
+      snapshotId: 'snap-rev-2'
+    }
+    let activeBundleHits: Record<string, unknown>[] = [
+      {
+        id: 'shared_portrait_name',
+        resource_uid: 'uid-old-cloud',
+        template_name: 'shared_portrait_name',
+        open_source: false,
+        fit: 0.96
+      },
+      {
+        id: 'portrait_v1_slug',
+        resource_uid: 'uid-stable-renamed',
+        template_name: 'portrait_v1_slug',
+        open_source: true,
+        fit: 0.89
+      }
+    ]
+    let activeBundleRev = 'rev-1'
+
+    const search = createDesktopSearch({
+      process: {
+        search: vi.fn(async () => ({
+          kind: 'answer' as const,
+          body: {
+            answer: 'templates',
+            data: { version: activeBundleRev, catalog: activeCatalog.snapshotId },
+            results: activeBundleHits
+          },
+          coldStart: false,
+          roundTripMs: 5,
+          partnerSwitch: true,
+          snapshotId: activeCatalog.snapshotId,
+          bundleVersion: `granite-${activeBundleRev}`
+        })),
+        availability: async () => ({ kind: 'ready' })
+      },
+      isLocalInstallation: () => true,
+      terminalEnvOf: () => null,
+      isFlagEnabled: async () => true,
+      getSearchMode: async () => 'semantic',
+      getBadHwFitMode: async () => 'badge',
+      partnersOn: () => true,
+      catalog: {
+        getLocale: () => 'en',
+        loadWorkflows: async () => activeCatalog,
+        loadApps: async () => [],
+        loadHostEnv: async () => SIGNED_OUT_8GB_ENV
+      }
+    })
+
+    const warmRev1AgainstRev2 = await search.search('portrait')
+    expect(warmRev1AgainstRev2.kind).toBe('result')
+    if (warmRev1AgainstRev2.kind !== 'result') return
+    expect(warmRev1AgainstRev2.result.results.map((r) => r.id)).toEqual([
+      'portrait_v2_renamed_slug'
+    ])
+    const renamedHit = warmRev1AgainstRev2.result.results[0]
+    expect(renamedHit && isWorkflowSearchHit(renamedHit)).toBe(true)
+    if (renamedHit && isWorkflowSearchHit(renamedHit)) {
+      expect(renamedHit.resourceUid).toBe('uid-stable-renamed')
+      expect(renamedHit.templateName).toBe('portrait_v2_renamed_slug')
+    }
+
+    activeBundleRev = 'rev-2'
+    activeBundleHits = [
+      {
+        id: 'shared_portrait_name',
+        resource_uid: 'uid-new-local-only',
+        template_name: 'shared_portrait_name',
+        open_source: true,
+        fit: 0.95
+      },
+      {
+        id: 'portrait_v2_renamed_slug',
+        resource_uid: 'uid-stable-renamed',
+        template_name: 'portrait_v2_renamed_slug',
+        open_source: true,
+        fit: 0.89
+      }
+    ]
+    const updatedRev2 = await search.search('portrait')
+    expect(updatedRev2.kind).toBe('result')
+    if (updatedRev2.kind !== 'result') return
+    const localReplacementHit = updatedRev2.result.results[0]
+    expect(localReplacementHit && isWorkflowSearchHit(localReplacementHit)).toBe(true)
+    if (localReplacementHit && isWorkflowSearchHit(localReplacementHit)) {
+      expect(localReplacementHit.resourceUid).toBe('uid-new-local-only')
+      expect(localReplacementHit.partner).toBe(false)
+      expect(localReplacementHit.supportedSurfaces).toEqual(['desktop_starters', 'local_templates'])
+      expect(localReplacementHit.supportedSurfaces).not.toContain('cloud_templates')
+    }
+
+    activeCatalog = {
+      workflows: [rev1OldCloudWf, rev1RenamedWf],
+      snapshotId: 'snap-rev-1'
+    }
+    const rev2BundleAfterCatalogRollback = await search.search('portrait')
+    expect(rev2BundleAfterCatalogRollback.kind).toBe('result')
+    if (rev2BundleAfterCatalogRollback.kind !== 'result') return
+    expect(rev2BundleAfterCatalogRollback.result.results.map((r) => r.id)).toEqual([
+      'portrait_v1_slug'
+    ])
+
+    activeBundleRev = 'rev-1'
+    activeBundleHits = [
+      {
+        id: 'shared_portrait_name',
+        resource_uid: 'uid-old-cloud',
+        template_name: 'shared_portrait_name',
+        open_source: false,
+        fit: 0.96
+      }
+    ]
+    const rolledBack = await search.search('portrait')
+    expect(rolledBack.kind).toBe('result')
+    if (rolledBack.kind !== 'result') return
+    const restoredHit = rolledBack.result.results[0]
+    expect(restoredHit && isWorkflowSearchHit(restoredHit)).toBe(true)
+    if (restoredHit && isWorkflowSearchHit(restoredHit)) {
+      expect(restoredHit.resourceUid).toBe('uid-old-cloud')
+      expect(restoredHit.supportedSurfaces).toContain('cloud_templates')
+    }
+  })
 })

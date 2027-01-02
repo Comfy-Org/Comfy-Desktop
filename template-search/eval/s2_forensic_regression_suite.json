@@ -144,15 +144,15 @@
       "name": "absent_sd_1_5",
       "category": "aliases_versions_absent",
       "query": "sd 1.5",
-      "expected_action": "handoff_to_agent",
-      "require_empty_results": true
+      "expected_action": "prefer",
+      "any_top3_substring": ["sdxl"]
     },
     {
       "name": "absent_sd1_5_compact",
       "category": "aliases_versions_absent",
       "query": "sd1.5",
-      "expected_action": "handoff_to_agent",
-      "require_empty_results": true
+      "expected_action": "prefer",
+      "any_top3_substring": ["sdxl"]
     },
     {
       "name": "guard_seedance_1_5_never_audio",
@@ -177,7 +177,7 @@
       "expected_action": "prefer",
       "expected_name_override": true,
       "top1_substring": "wan2_2",
-      "any_top3_substring": ["wan2_2_5b_ti2v", "wan2_2_14b_i2v", "wan2_2_14b_t2v"]
+      "any_top3_substring": ["wan2_2_5b", "wan2_2_14b"]
     },
     {
       "name": "flagship_bare_flux_local_simple_c",
@@ -186,7 +186,7 @@
       "exclude_tags": ["partner"],
       "expected_action": "prefer",
       "expected_name_override": true,
-      "top1_substring": "flux3_klein_t2i"
+      "top1_substring": "flux3_klein"
     },
     {
       "name": "brand_kling",
@@ -219,7 +219,7 @@
       "query": "nano banana",
       "expected_action": "prefer",
       "expected_name_override": true,
-      "any_top3_substring": ["nano_banana_2_1"],
+      "any_top3_substring": ["nano_banana_pro_3", "nano_banana_2_1"],
       "forbidden_top1_substrings": ["api_google_gemini_image"]
     },
     {

@@ -478,9 +478,10 @@ test('an unavailable hosted workspace leaves the native panel usable @macos @win
   const { application, cleanup } = await launchHostedWorkspace(url)
   try {
     const native = new WebContentsPage(application, 'panel.html')
-    await native.waitForVisible('[data-testid="home-view"]')
     await expect.poll(() => visiblePanel(application, url)).toMatch(/^file:.*\/panel\.html/)
-    const failRequest = await failure.promise
+    const failRequest = await test.step('Desktop requests hosted Home', () => failure.promise, {
+      timeout: 15000
+    })
     const hostedId = await application.evaluate(({ session, webContents }) => {
       const partition = session.fromPartition('persist:pre-comfyui')
       return webContents.getAllWebContents().find((contents) => contents.session === partition)?.id
@@ -493,6 +494,7 @@ test('an unavailable hosted workspace leaves the native panel usable @macos @win
       )
       .toBe(true)
     await expect.poll(() => visiblePanel(application, url)).toMatch(/^file:.*\/panel\.html/)
+    await native.waitForVisible('[data-testid="home-view"]')
     expect(await native.evaluate('typeof window.api')).toBe('object')
     expect(await native.evaluate('typeof window.comfyDesktopHost')).toBe('undefined')
   } finally {
@@ -554,9 +556,11 @@ function serveOfflineHome() {
       return
     }
     res.setHeader('content-type', 'text/html')
-    res.end(
-      '<main>Cached Home</main><script>comfyDesktopHost.panelReady(); navigator.serviceWorker.register("/worker.js")</script>'
-    )
+    res.end(`<main>Cached Home</main>
+      <script>
+        comfyDesktopHost.account().then(() => comfyDesktopHost.panelReady())
+        navigator.serviceWorker.register('/worker.js')
+      </script>`)
   })
 }
 
@@ -740,11 +744,28 @@ test('deploy restores hosted Home through a hanging proxy @macos @windows', asyn
   }
 })
 
+function visibleHomeViews(app: ElectronApplication) {
+  return app.evaluate(({ BrowserWindow, WebContentsView, session }) => {
+    const views = BrowserWindow.getAllWindows()
+      .filter((win) => win.isVisible())
+      .flatMap((win) => win.contentView.children)
+      .filter((view) => view instanceof WebContentsView)
+      .filter((view) => {
+        const { width, height } = view.getBounds()
+        return view.getVisible() && width > 0 && height > 0
+      })
+    const hostedSession = session.fromPartition('persist:pre-comfyui')
+    const hosted = views.find((view) => view.webContents.session === hostedSession)
+    return {
+      native: views.some((view) => view.webContents.getURL().includes('/panel.html')),
+      hosted: hosted?.webContents.getURL() ?? null
+    }
+  })
+}
+
 test('a slow first response still opens hosted Home @macos @windows', async () => {
-  let requested!: () => void
-  let release!: () => void
-  const requestSeen = new Promise<void>((resolve) => (requested = resolve))
-  const released = new Promise<void>((resolve) => (release = resolve))
+  const { promise: requestSeen, resolve: requested } = Promise.withResolvers<void>()
+  const { promise: released, resolve: release } = Promise.withResolvers<void>()
   const server = await serve((_req, res) => {
     requested()
     void released.then(() => {
@@ -756,10 +777,28 @@ test('a slow first response still opens hosted Home @macos @windows', async () =
   try {
     const { application, cleanup } = await launchHostedWorkspace(url)
     try {
-      await requestSeen
-      await expect.poll(() => visiblePanel(application, url)).toContain('panel.html')
+      const allBuilds = () =>
+        application
+          .windows()
+          .find((page) => page.url().includes('/panel.html'))
+          ?.getByTestId('home-all-builds')
+      const pendingHome = async () => {
+        const { native, hosted } = await visibleHomeViews(application)
+        if (hosted !== null) throw new Error('Hosted Home appeared before the server responded')
+        if (!native) return 'No visible built-in Home window'
+        const visible = await allBuilds()?.evaluateAll(([button]) =>
+          button?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+        )
+        return visible ? 'All Builds visible' : 'All Builds missing or hidden'
+      }
+      await test.step('Desktop requests hosted Home', () => requestSeen, { timeout: 15000 })
+      await expect.poll(pendingHome, { timeout: 12000 }).toBe('All Builds visible')
+      await allBuilds()!.click({ trial: true, timeout: 5000 })
+      expect(await visibleHomeViews(application)).toEqual({ native: true, hosted: null })
       release()
-      await expect.poll(() => visiblePanel(application, url), { timeout: 15000 }).toBe(url)
+      await expect
+        .poll(() => visibleHomeViews(application), { timeout: 15000 })
+        .toEqual({ native: false, hosted: url })
     } finally {
       release()
       await cleanup()

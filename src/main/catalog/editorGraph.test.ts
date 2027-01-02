@@ -23,6 +23,7 @@ import {
   DISK_GRAPH_CACHE_LIMIT,
   _forgetEditorGraphsForTest,
   _setEditorGraphCacheDirForTest,
+  evictEditorGraph,
   fetchEditorGraph
 } from './editorGraph'
 
@@ -218,5 +219,69 @@ describe('editorGraph bounded on-disk LRU cache', () => {
     expect(remaining).toHaveLength(DISK_GRAPH_CACHE_LIMIT)
     expect(fs.existsSync(lockedOldest)).toBe(true)
     expect(fs.existsSync(nextOldest)).toBe(false)
+  })
+
+  it('evicts cached graph on HTTP 410 and keeps offline fallback on HTTP 404 server errors', async () => {
+    const url = 'https://comfy.org/api/v1/catalog/media/wf-withdrawn/ver-1'
+    const graph = makeGraph(77)
+    netState.fetch.mockResolvedValueOnce(graphResponse(graph))
+    expect(await fetchEditorGraph(url)).toEqual(graph)
+
+    const diskFile = path.join(
+      cacheRoot,
+      `${crypto.createHash('sha256').update(url).digest('hex')}.json`
+    )
+    expect(fs.existsSync(diskFile)).toBe(true)
+
+    _forgetEditorGraphsForTest({ keepDisk: true })
+    netState.fetch.mockResolvedValueOnce(new Response('Not Found', { status: 404 }))
+    expect(await fetchEditorGraph(url)).toEqual(graph)
+    expect(fs.existsSync(diskFile)).toBe(true)
+
+    _forgetEditorGraphsForTest({ keepDisk: true })
+    netState.fetch.mockResolvedValueOnce(new Response('Gone', { status: 410 }))
+    await expect(fetchEditorGraph(url)).rejects.toThrow('HTTP 410')
+    expect(fs.existsSync(diskFile)).toBe(false)
+
+    netState.online = false
+    netState.fetch.mockRejectedValueOnce(new Error('offline'))
+    await expect(fetchEditorGraph(url)).rejects.toThrow('evicted')
+  })
+
+  it('invalidates evicted graphs even when disk unlink fails or an in-flight download resolves late', async () => {
+    const lockedUrl = 'https://comfy.org/api/v1/catalog/media/wf-locked/ver-1'
+    netState.fetch.mockResolvedValueOnce(graphResponse(makeGraph(88)))
+    expect(await fetchEditorGraph(lockedUrl)).toEqual(makeGraph(88))
+
+    const unlinkSpy = vi.spyOn(fs.promises, 'unlink').mockRejectedValueOnce(new Error('EACCES'))
+    try {
+      await evictEditorGraph(lockedUrl)
+    } finally {
+      unlinkSpy.mockRestore()
+    }
+
+    netState.online = false
+    netState.fetch.mockRejectedValueOnce(new Error('offline'))
+    await expect(fetchEditorGraph(lockedUrl)).rejects.toThrow('evicted')
+
+    netState.online = true
+    const racingUrl = 'https://comfy.org/api/v1/catalog/media/wf-racing/ver-1'
+    let resolveFetch!: (res: Response) => void
+    netState.fetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve
+        })
+    )
+    const pendingLoad = fetchEditorGraph(racingUrl)
+    await evictEditorGraph(racingUrl)
+    resolveFetch(graphResponse(makeGraph(89)))
+    await expect(pendingLoad).rejects.toThrow('evicted')
+
+    const racingFile = path.join(
+      cacheRoot,
+      `${crypto.createHash('sha256').update(racingUrl).digest('hex')}.json`
+    )
+    expect(fs.existsSync(racingFile)).toBe(false)
   })
 })

@@ -43,7 +43,7 @@ import {
 } from '../sources/standalone/templateDownloadTask'
 import { downloadInputAssets, missingInputFiles } from '../sources/standalone/templateInputAssets'
 import type { InstallationRecord } from '../installations'
-import { fetchEditorGraph } from './editorGraph'
+import { fetchEditorGraph, isAuthoritativeGraphDenial } from './editorGraph'
 import {
   catalogWorkflowInputs,
   catalogWorkflowModels,
@@ -361,8 +361,10 @@ async function openListedWorkflow(
     ) {
       return { opened: false, error: t('workflowLaunch.openFailed') }
     }
+    let graphDenied = false
     const graph = workflow.editorGraphUrl
       ? await fetchEditorGraph(workflow.editorGraphUrl).catch((err: unknown) => {
+          if (isAuthoritativeGraphDenial(err)) graphDenied = true
           console.warn('[catalog-launch] editor_graph_fetch_failed', {
             id: workflow.card.id,
             editorGraphUrl: workflow.editorGraphUrl,
@@ -384,7 +386,7 @@ async function openListedWorkflow(
     if (graph) {
       return await openCatalogInComfy(page, { ...target, graph, name, ...attributionField }, scope)
     }
-    if (target.where === 'cloud' && workflow.cloudPrompt) {
+    if (!graphDenied && target.where === 'cloud' && workflow.cloudPrompt) {
       return await openCatalogInComfy(
         page,
         { ...target, prompt: workflow.cloudPrompt, name, ...attributionField },
@@ -394,7 +396,8 @@ async function openListedWorkflow(
     console.warn('[catalog-launch] no_graph_or_cloud_prompt', {
       id: workflow.card.id,
       where: target.where,
-      editorGraphUrl: workflow.editorGraphUrl
+      editorGraphUrl: workflow.editorGraphUrl,
+      ...(graphDenied ? { graphDenied: true } : {})
     })
     return { opened: false, error: t('workflowLaunch.openFailed') }
   } catch (err) {
