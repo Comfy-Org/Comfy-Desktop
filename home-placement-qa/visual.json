@@ -1,0 +1,67 @@
+{
+  "summary": "Desktop Home driven with Playwright against a local catalog-api and ingest built from cloud feat/catalog-placement-hub-order (27aa58c85f2) and from cloud main (dc86070610a), seeded with 1,039 production workflows. Lists published through PUT /api/v1/catalog/placements/desktop.home.workflows.",
+  "counts": {
+    "pass": 7,
+    "fail": 0,
+    "escalated": 0,
+    "inconclusive": 1
+  },
+  "claims": [
+    {
+      "claim": "A published list of 3 shows only those 3 cards, in list order, and sends no event",
+      "screenshot": "shots/three-placed.png",
+      "trace": "trace-three-placed.zip",
+      "assert_kind": "mechanical",
+      "result": "pass"
+    },
+    {
+      "claim": "Fewer than 12 placed workflows give fewer cards, with no fill from desktop_starters",
+      "screenshot": "shots/three-placed.png",
+      "trace": "trace-three-placed.zip",
+      "assert_kind": "mechanical",
+      "result": "pass"
+    },
+    {
+      "claim": "With no list published, Home shows the same 12 cards as the main catalog and sends reason empty",
+      "screenshot": "shots/no-list-published.png",
+      "trace": "trace-no-list-published.zip",
+      "assert_kind": "mechanical",
+      "result": "pass"
+    },
+    {
+      "claim": "After an empty list is published, Home shows the same 12 cards and sends reason empty",
+      "screenshot": "shots/empty-list-published.png",
+      "trace": "trace-empty-list-published.zip",
+      "assert_kind": "mechanical",
+      "result": "pass"
+    },
+    {
+      "claim": "A catalog built from cloud main answers 400 to placement=, and Home shows today's 12 cards and sends reason error, status 400",
+      "screenshot": "shots/main-catalog-400.png",
+      "trace": "trace-main-catalog-400.zip",
+      "assert_kind": "mechanical",
+      "result": "pass"
+    },
+    {
+      "claim": "With catalog-api stopped behind a live front door, Home sends reason error, status 503, and shows no workflow row, as main does",
+      "screenshot": "shots/catalog-api-down.png",
+      "trace": "trace-catalog-api-down.zip",
+      "assert_kind": "mechanical",
+      "result": "pass"
+    },
+    {
+      "claim": "With the whole catalog origin down, Home shows no workflow row and sends no event, because the template list read fails before the placement read",
+      "screenshot": "shots/all-down.png",
+      "trace": "trace-all-down.zip",
+      "assert_kind": "mechanical",
+      "result": "pass"
+    },
+    {
+      "claim": "The Workflows page list is unchanged",
+      "assert_kind": "mechanical",
+      "result": "inconclusive",
+      "why_inconclusive": "Not driven in the app. Covered only by the unchanged catalog unit tests."
+    }
+  ],
+  "escalations": []
+}
