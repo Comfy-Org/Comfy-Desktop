@@ -182,6 +182,12 @@ export function uniqueName(
   return `${stem} (${suffix})`
 }
 
+const addedThisRun = new Set<string>()
+
+export function wasAddedThisRun(id: string): boolean {
+  return addedThisRun.has(id)
+}
+
 export async function add(installation: Record<string, unknown>): Promise<InstallationRecord> {
   if (isBeingDiscarded(installation.installPath)) {
     throw new Error('This folder is being removed. Choose a different folder.')
@@ -194,6 +200,7 @@ export async function add(installation: Record<string, unknown>): Promise<Instal
       createdAt: new Date().toISOString(),
       ...installation
     } as InstallationRecord
+    addedThisRun.add(entry.id)
     installations.unshift(entry)
     await save(installations)
     return entry

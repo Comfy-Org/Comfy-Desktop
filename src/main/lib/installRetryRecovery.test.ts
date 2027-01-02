@@ -8,12 +8,15 @@ const h = vi.hoisted(() => ({
   failureSaved: true,
   unreadable: false,
   get: vi.fn<() => Promise<InstallationRecord | null>>(),
+  addedThisRun: false,
+  saved: [] as Array<{ id: string; failure: { interrupted?: boolean; message: string } }>,
   cleared: [] as string[],
   updates: [] as Array<{ id: string; data: Record<string, unknown> }>
 }))
 
 vi.mock('../installations', () => ({
   get: h.get,
+  wasAddedThisRun: () => h.addedThisRun,
   update: vi.fn(async (id: string, data: Record<string, unknown>) => {
     h.updates.push({ id, data })
     return null
@@ -25,6 +28,9 @@ vi.mock('./installFailureRecord', () => ({
   readInstallFailureOutcome: vi.fn(() => ({
     kind: h.unreadable ? 'unreadable' : h.failureSaved ? 'saved' : 'absent'
   })),
+  saveInstallFailure: vi.fn((id: string, failure: { interrupted?: boolean; message: string }) => {
+    h.saved.push({ id, failure })
+  }),
   clearInstallFailure: vi.fn((id: string) => {
     h.cleared.push(id)
   })
@@ -35,8 +41,9 @@ import {
   canTryInstallAgain,
   canDeleteFailedInstall,
   forgetFailureOfWorkingBuild,
+  rememberInterruptedFirstInstall,
   shouldPreserveRetry,
-  showInterruptedRetryAsFailed
+  showInterruptedInstallAsFailed
 } from './installRetryRecovery'
 import { discardSetAsideInstalls } from './failedInstallFolder'
 import { INSTALL_MARKER_FILE } from './installMarker'
@@ -75,6 +82,8 @@ beforeEach(() => {
   installPath = path.join(root, 'ComfyUI Build')
   h.failureSaved = true
   h.unreadable = false
+  h.addedThisRun = false
+  h.saved = []
   h.cleared = []
   h.updates = []
 })
@@ -155,7 +164,7 @@ describe('shouldPreserveRetry', () => {
   )
 })
 
-describe('showInterruptedRetryAsFailed', () => {
+describe('showInterruptedInstallAsFailed', () => {
   it('recovers without a restart when the log becomes readable', async () => {
     vi.useFakeTimers()
     try {
@@ -163,7 +172,7 @@ describe('showInterruptedRetryAsFailed', () => {
       const notify = vi.fn()
       h.get.mockResolvedValue(inst)
       h.unreadable = true
-      expect(await showInterruptedRetryAsFailed(inst, notify)).toBe(false)
+      expect(await showInterruptedInstallAsFailed(inst, notify)).toBe(false)
       expect(h.updates).toEqual([])
       await vi.advanceTimersByTimeAsync(1000)
       expect(notify).not.toHaveBeenCalled()
@@ -181,7 +190,7 @@ describe('showInterruptedRetryAsFailed', () => {
     try {
       const notify = vi.fn()
       h.unreadable = true
-      await showInterruptedRetryAsFailed(build('installing'), notify)
+      await showInterruptedInstallAsFailed(build('installing'), notify)
       h.get.mockResolvedValue(build('installed'))
       h.unreadable = false
       await vi.runAllTimersAsync()
@@ -193,29 +202,61 @@ describe('showInterruptedRetryAsFailed', () => {
   })
 
   it('shows the build as failed again when Desktop quit while trying again', async () => {
-    expect(await showInterruptedRetryAsFailed(build('installing'))).toBe(true)
+    expect(await showInterruptedInstallAsFailed(build('installing'))).toBe(true)
     expect(h.updates).toEqual([{ id: 'build-1', data: { status: 'failed' } }])
   })
 
   it('leaves the half-done retry in the build folder for the next Try again to replace', async () => {
     ownedFolder(installPath, 'half-done retry\n')
 
-    await showInterruptedRetryAsFailed(build('installing'))
+    await showInterruptedInstallAsFailed(build('installing'))
 
     expect(mainPy()).toBe('half-done retry\n')
   })
 
-  it('leaves an ordinary interrupted install alone', async () => {
+  it('shows a first install that Desktop quit or crashed during as interrupted, with its files kept', async () => {
     h.failureSaved = false
+    ownedFolder(installPath, 'half-done first install\n')
 
-    expect(await showInterruptedRetryAsFailed(build('installing'))).toBe(false)
+    expect(await showInterruptedInstallAsFailed(build('installing'))).toBe(true)
+    expect(h.updates).toEqual([{ id: 'build-1', data: { status: 'failed' } }])
+    expect(h.saved).toEqual([
+      { id: 'build-1', failure: expect.objectContaining({ interrupted: true }) }
+    ])
+    expect(mainPy()).toBe('half-done first install\n')
+  })
+
+  it('keeps the reason of an earlier failure instead of replacing it', async () => {
+    await showInterruptedInstallAsFailed(build('installing'))
+    expect(h.saved).toEqual([])
+  })
+
+  it.each<[string, Partial<InstallationRecord>]>([
+    ['is being migrated from another ComfyUI', { copyReason: 'standalone-migration' }],
+    ['was adopted from a folder the user already had', { adopted: true }],
+    ['has been opened before', { lastLaunchedAt: 1 }],
+    ['installed once', { installedOnce: true }]
+  ])('leaves a build alone when it %s', async (_case, overrides) => {
+    h.failureSaved = false
+    expect(await showInterruptedInstallAsFailed({ ...build('installing'), ...overrides })).toBe(
+      false
+    )
     expect(h.updates).toEqual([])
+    expect(h.saved).toEqual([])
+  })
+
+  it('leaves a build alone when it was added since Desktop started, before its install begins', async () => {
+    h.failureSaved = false
+    h.addedThisRun = true
+    expect(await showInterruptedInstallAsFailed(build('installing'))).toBe(false)
+    expect(h.updates).toEqual([])
+    expect(h.saved).toEqual([])
   })
 
   it('leaves a retry that is still running alone', async () => {
     markInstallRunning('build-1')
     try {
-      expect(await showInterruptedRetryAsFailed(build('installing'))).toBe(false)
+      expect(await showInterruptedInstallAsFailed(build('installing'))).toBe(false)
       expect(h.updates).toEqual([])
     } finally {
       markInstallSettled('build-1')
@@ -225,10 +266,35 @@ describe('showInterruptedRetryAsFailed', () => {
   it.each(['installed', 'failed', 'updating', 'partial-delete'])(
     'changes nothing for a build that is %s',
     async (status) => {
-      expect(await showInterruptedRetryAsFailed(build(status))).toBe(false)
+      expect(await showInterruptedInstallAsFailed(build(status))).toBe(false)
       expect(h.updates).toEqual([])
     }
   )
+})
+
+describe('rememberInterruptedFirstInstall', () => {
+  it('saves the interruption of a first install from a team build, so it offers Try again', () => {
+    h.failureSaved = false
+    rememberInterruptedFirstInstall({ ...build('installing'), sourceId: 'comfybuilder' })
+    expect(h.saved).toEqual([
+      { id: 'build-1', failure: expect.objectContaining({ interrupted: true }) }
+    ])
+  })
+
+  it.each(['updating', 'installed', 'failed'])(
+    'saves nothing for a build that is %s, so Try again can never replace it',
+    (status) => {
+      h.failureSaved = false
+      rememberInterruptedFirstInstall(build(status))
+      expect(h.saved).toEqual([])
+    }
+  )
+
+  it('waits for a saved log that cannot be read yet', () => {
+    h.unreadable = true
+    rememberInterruptedFirstInstall(build('installing'))
+    expect(h.saved).toEqual([])
+  })
 })
 
 describe('discardSetAsideInstalls', () => {

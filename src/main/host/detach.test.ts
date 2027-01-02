@@ -15,8 +15,11 @@ const mocks = vi.hoisted(() => ({
       confirmLabel?: string
       cancelLabel?: string
       confirmStyle?: string
+      secondaryLabel?: string
+      note?: string
       details?: { label?: string; items: string[] }[]
     }
+    callback?: (action: 'confirm' | 'secondary' | 'cancel') => void
   }[],
   locale: 'en' as 'en' | 'zh',
   stopAppsBuilds: vi.fn(async () => {}),
@@ -50,10 +53,12 @@ vi.mock('../apps/localComfy', () => ({
   hasBuildsRunningForAppsOnly: () => mocks.appsBuildRunning,
   stopEveryBuildRunningForAppsOnly: () => mocks.stopAppsBuilds()
 }))
+vi.mock('../auth/firebaseBridge/restoreParentWindow', () => ({ restoreParentWindow: vi.fn() }))
 vi.mock('../popups/systemModal', async (importOriginal) => ({
   ...(await importOriginal<typeof SystemModalModule>()),
   openSystemModalAsync: async (options: (typeof mocks.asked)[number]) => {
     mocks.asked.push(options)
+    if (options.spec.secondaryLabel) options.callback?.(mocks.agrees ? 'secondary' : 'confirm')
     return mocks.agrees
   }
 }))
@@ -72,8 +77,10 @@ vi.mock('../settings', async (importOriginal) => {
 
 import { confirmHostWindowClose } from './createHostWindow'
 import { forgetAgreedWork, workStoppedBy } from './interruptedWork'
+import { confirmQuitStopsInstalls, quitNeedsInstallAnswer } from './installQuitPrompt'
 import { trackUnfinishedShares } from '../devplatform/unfinishedShares'
 import * as ipc from '../lib/ipc'
+import { markInstallRunning, markInstallSettled } from '../lib/ipc/installationVisibility'
 import { _beginLaunch, _endLaunch, _runningSessions, type SessionInfo } from '../lib/ipc/shared'
 import {
   comfyWindows,
@@ -139,6 +146,8 @@ async function confirmAndCloseHostWindow(window: Electron.BrowserWindow): Promis
     await confirmHostWindowClose(window, entry.windowKey, {
       consultPanelRendererClose: async () => 'defer',
       confirmCloseInstanceWindow,
+      quitNeedsInstallAnswer,
+      confirmQuitStopsInstalls,
       preClearedClose
     })
   )
@@ -627,6 +636,73 @@ describe('quitting while a ComfyUI runs with no window', () => {
       expect(mocks.asked[0]?.spec.details?.[0]?.items).toEqual(['Studio'])
     })
   })
+})
+
+describe('leaving Comfy while a build installs', () => {
+  let installs = 0
+
+  function startInstall(): string {
+    const id = `new-build-${++installs}`
+    markInstallRunning(id)
+    onTestFinished(() => markInstallSettled(id))
+    return id
+  }
+
+  function openDashboard(): FakeWindow {
+    const win = makeWindow()
+    const entry = makeEntry(win)
+    comfyWindows.set(entry.windowKey, entry)
+    return win
+  }
+
+  beforeEach(() => {
+    mocks.confirmBeforeClosing = true
+    mocks.asked = []
+    mocks.stopAppsBuilds.mockClear()
+    _runningSessions.set('studio', {
+      port: 8188,
+      mode: 'window',
+      installationName: 'Studio'
+    } as SessionInfo)
+  })
+
+  it.each([true, false])(
+    'asks one question for the last window, and stops the ComfyUI used by apps only after Quit: %s',
+    async (quits) => {
+      mocks.keepComfyRunning = false
+      mocks.appsBuildRunning = true
+      mocks.agrees = quits
+      startInstall()
+      const win = openDashboard()
+
+      await confirmAndCloseHostWindow(win as unknown as Electron.BrowserWindow)
+
+      expect(mocks.asked.map((asked) => asked.spec.title)).toEqual(['Quit while installing?'])
+      expect(mocks.asked[0]?.spec.note).toBe('This also stops the running ComfyUI build.')
+      expect(mocks.stopAppsBuilds).toHaveBeenCalledTimes(quits ? 1 : 0)
+      expect(win.closed).toBe(quits)
+    }
+  )
+
+  it.each([true, false])(
+    'asks one question for Quit Comfy, listing the open builds but not the install again: %s',
+    async (quits) => {
+      mocks.keepComfyRunning = undefined
+      mocks.agrees = quits
+      const installing = startInstall()
+      const getDetails = vi.spyOn(ipc, 'getActiveDetails').mockResolvedValue([])
+      onTestFinished(() => getDetails.mockRestore())
+      openDashboard()
+      const performQuit = vi.fn()
+
+      await confirmAndCloseAllHostWindows(null, performQuit)
+
+      expect(mocks.asked.map((asked) => asked.spec.title)).toEqual(['Quit while installing?'])
+      expect(mocks.asked[0]?.spec.details).toEqual([{ label: 'Open builds', items: ['Studio'] }])
+      expect(getDetails).toHaveBeenCalledWith([installing])
+      expect(performQuit).toHaveBeenCalledTimes(quits ? 1 : 0)
+    }
+  )
 })
 
 describe('returning to the dashboard from a running ComfyUI', () => {

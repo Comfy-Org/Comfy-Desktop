@@ -1,10 +1,12 @@
 import * as installations from '../installations'
+import * as i18n from './i18n'
 import type { InstallationRecord } from '../installations'
 import { containsRegisteredBuild, ownsInstallFolder } from './failedInstallFolder'
 import {
   clearInstallFailure,
   hasInstallFailure,
-  readInstallFailureOutcome
+  readInstallFailureOutcome,
+  saveInstallFailure
 } from './installFailureRecord'
 import { isInstallRunning } from './ipc/installationVisibility'
 
@@ -40,16 +42,43 @@ export async function backfillInstalledOnce(inst: InstallationRecord): Promise<v
   }
 }
 
+function isInterruptedFirstInstall(inst: InstallationRecord): boolean {
+  return (
+    inst.status === 'installing' &&
+    !inst.installedOnce &&
+    !inst.lastLaunchedAt &&
+    !inst.adopted &&
+    inst.copyReason !== 'standalone-migration' &&
+    !isInstallRunning(inst.id) &&
+    !installations.wasAddedThisRun(inst.id)
+  )
+}
+
+export function rememberInterruptedFirstInstall(inst: InstallationRecord): boolean {
+  if (!isInterruptedFirstInstall(inst)) return false
+  if (readInstallFailureOutcome(inst.id).kind !== 'absent') return false
+  const message = i18n.t('errors.installInterruptedMessage')
+  saveInstallFailure(inst.id, {
+    message,
+    steps: [],
+    failedPhase: null,
+    log: `${message}\n`,
+    at: Date.now(),
+    interrupted: true
+  })
+  return true
+}
+
 const RECOVERY_DELAYS_MS = [1000, 5000, 30000]
 
-export async function showInterruptedRetryAsFailed(
+export async function showInterruptedInstallAsFailed(
   inst: InstallationRecord,
   onDeferredRecovery?: () => void,
   attempt = 0
 ): Promise<boolean> {
   if (inst.status !== 'installing' || inst.installedOnce || isInstallRunning(inst.id)) return false
   const { kind } = readInstallFailureOutcome(inst.id)
-  if (kind === 'saved') {
+  if (kind === 'saved' || rememberInterruptedFirstInstall(inst)) {
     await installations.update(inst.id, { status: 'failed' })
     return true
   }
@@ -60,12 +89,12 @@ export async function showInterruptedRetryAsFailed(
         const current = await installations.get(inst.id)
         if (
           current &&
-          (await showInterruptedRetryAsFailed(current, onDeferredRecovery, attempt + 1))
+          (await showInterruptedInstallAsFailed(current, onDeferredRecovery, attempt + 1))
         ) {
           onDeferredRecovery()
         }
       } catch (err) {
-        console.warn('[install] could not recheck interrupted retry', inst.id, err)
+        console.warn('[install] could not recheck interrupted install', inst.id, err)
       }
     }, delay).unref()
   }

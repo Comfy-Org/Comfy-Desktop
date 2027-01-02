@@ -283,7 +283,7 @@ vi.mock('child_process', async (importOriginal) => {
 })
 
 import { registerInstallationHandlers } from './registerInstallationHandlers'
-import { _operationAborts } from './shared'
+import { _operationAborts, cancelAll } from './shared'
 import { download } from '../download'
 import { restoreSnapshotIntoInstallation } from '../standaloneMigration'
 import * as installations from '../../installations'
@@ -291,6 +291,7 @@ import { getLogsBuffer } from '../logsBroadcast'
 import { clearVersionCache } from '../version-resolve'
 import { standalone } from '../../sources/standalone'
 import { getVenvDir } from '../../sources/standalone/envPaths'
+import { clearQuitReason, setQuitReason } from '../quit-state'
 import { readInstallFailure, saveInstallFailure } from '../installFailureRecord'
 import { INSTALL_MARKER_FILE } from '../installMarker'
 
@@ -662,6 +663,70 @@ describe.skipIf(!gitAvailable())('installing a standalone build', () => {
       expect(readInstallFailure(installId)?.message, 'Try again is still offered').toContain(
         'ECONNRESET'
       )
+    })
+
+    it.each(['user-quit', 'update-install'] as const)(
+      'keeps the first install and its files, ready to try again, when Desktop stops it for %s',
+      async (reason) => {
+        vi.mocked(download).mockImplementationOnce(async () => {
+          fs.writeFileSync(firstAttempt(), 'half done\n')
+          setQuitReason(reason)
+          cancelAll()
+          throw new Error('The download was cancelled')
+        })
+        try {
+          const result = await install(
+            picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG })
+          )
+
+          expect(result).toEqual({ ok: false, cancelled: true })
+          expect(record().status).toBe('failed')
+          expect(fs.existsSync(firstAttempt())).toBe(true)
+          expect(readInstallFailure(installId)).toMatchObject({ interrupted: true })
+          expect(await offersDelete()).toBe(true)
+        } finally {
+          clearQuitReason()
+        }
+
+        expect((await tryAgain()).ok).toBe(true)
+        expect(record().status).toBe('installed')
+        expect(fs.existsSync(firstAttempt())).toBe(false)
+        await vi.waitFor(() => expect(setAsideFolders()).toEqual([]))
+      }
+    )
+
+    it('still removes the build when the person cancels the first install', async () => {
+      vi.mocked(download).mockImplementationOnce(async () => {
+        _operationAborts.get(installId)!.abort()
+        throw new Error('The download was cancelled')
+      })
+      await install(picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }))
+      expect(h.records.has(installId)).toBe(false)
+      expect(fs.existsSync(installPath)).toBe(false)
+    })
+
+    it('does not bring back an install the person cancelled just before quitting', async () => {
+      let whileCancelling: unknown
+      vi.mocked(download).mockImplementationOnce(async () => {
+        _operationAborts.get(installId)!.abort()
+        setQuitReason('user-quit')
+        cancelAll()
+        await vi.waitFor(() => expect(record().status).not.toBe('installing'))
+        whileCancelling = record().status
+        throw new Error('The download was cancelled')
+      })
+      try {
+        await install(picked({ release: 'stable', comfyVersion: NEWEST_STABLE_TAG }))
+      } finally {
+        clearQuitReason()
+      }
+
+      expect(whileCancelling, 'what the next launch finds if Desktop closes now').toBe(
+        'partial-delete'
+      )
+      expect(h.records.has(installId)).toBe(false)
+      expect(fs.existsSync(installPath)).toBe(false)
+      expect(readInstallFailure(installId)).toBeNull()
     })
 
     it('counts a retry as a new install even when the first attempt saved its version', async () => {

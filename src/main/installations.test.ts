@@ -44,6 +44,24 @@ const localCategoryFor = (sourceId: string): string | undefined => {
 }
 const resolveCategory = (inst: InstallationRecord) => localCategoryFor(inst.sourceId)
 
+describe('installations.wasAddedThisRun', () => {
+  it('tells a build added since Desktop started from one saved by an earlier run', async () => {
+    const installations = await loadInstallations()
+    const entry = await installations.add({
+      name: 'ComfyUI',
+      installPath: path.join(tmpRoot, 'a'),
+      sourceId: 'standalone',
+      status: 'installing'
+    })
+    expect(installations.wasAddedThisRun(entry.id)).toBe(true)
+
+    vi.resetModules()
+    const nextRun = await loadInstallations()
+    expect((await nextRun.get(entry.id))?.status).toBe('installing')
+    expect(nextRun.wasAddedThisRun(entry.id)).toBe(false)
+  })
+})
+
 describe('installations.markLaunched', () => {
   it('writes both lastLaunchedAt and lastLaunchedAtByCategory[category]', async () => {
     const installations = await loadInstallations()

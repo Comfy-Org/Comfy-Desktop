@@ -124,6 +124,14 @@
     "messageOne": "Quit Comfy? This will close the running ComfyUI build.",
     "messageMany": "Quit Comfy? This will close {count} running ComfyUI builds."
   },
+  "quitWhileInstalling": {
+    "title": "Quit while installing?",
+    "messageOne": "{name} is still installing. If you quit, the install stops and you can start it over next time.",
+    "messageMany": "Some builds are still installing. If you quit, the installs stop and you can start them over next time.",
+    "alsoStopsComfy": "This also stops the running ComfyUI build.",
+    "keep": "Keep installing",
+    "quit": "Quit"
+  },
   "downloadClose": {
     "detailOne": "Closing now will cancel this download.",
     "detailMany": "Closing now will cancel {count} downloads."
@@ -174,7 +182,10 @@
     "nvidiaDriverTooOld": "Your NVIDIA driver is too old for this PyTorch. Update the NVIDIA driver, or pick a different PyTorch in the Update tab.",
     "nvidiaDriverTooOldSwitch": "Your NVIDIA driver is too old for this PyTorch. Switch PyTorch to {series} in the Update tab.",
     "nvidiaDriverTooOldUpdate": "Your NVIDIA driver is too old for this PyTorch. Update the driver to {version} or newer.",
-    "nvidiaDriverTooOldUpdateOrSwitch": "Your NVIDIA driver is too old for this PyTorch. Update the driver to {version} or newer, or switch PyTorch to {series} in the Update tab."
+    "nvidiaDriverTooOldUpdateOrSwitch": "Your NVIDIA driver is too old for this PyTorch. Update the driver to {version} or newer, or switch PyTorch to {series} in the Update tab.",
+    "installInterrupted": "Install interrupted",
+    "installInterruptedDetail": "Comfy closed before this install finished. Open it to try again.",
+    "installInterruptedMessage": "Comfy closed before this install finished."
   },
   "newInstall": {
     "legacyGpuCpu": "{model} isn't supported for GPU acceleration, so the CPU build is recommended.",
