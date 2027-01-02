@@ -7,7 +7,7 @@ import {
   renameAction,
   untrackAction
 } from '../../lib/actions'
-import { buildLaunchSettingsFields } from '../common/launchSettingsFields'
+import { buildLaunchSettingsFields, buildStorageFields } from '../common/launchSettingsFields'
 import { getAvailableUpdate, getCachedVersions } from '../../devplatform/versionCache'
 import { formatComfyVersion } from '../../lib/version'
 import type { ComfyVersion } from '../../lib/version'
@@ -140,6 +140,10 @@ function buildUpdateSection(installation: InstallationRecord): Record<string, un
   }
 }
 
+function readOnlyStorageFields(installation: InstallationRecord): Record<string, unknown>[] {
+  return buildStorageFields(installation).map((field) => ({ ...field, editable: false }))
+}
+
 export function getDetailSections(installation: InstallationRecord): Record<string, unknown>[] {
   const installed = installation.status === 'installed'
 
@@ -159,6 +163,10 @@ export function getDetailSections(installation: InstallationRecord): Record<stri
       tab: 'settings',
       title: t('common.launchSettings'),
       fields: buildLaunchSettingsFields(installation, { defaultLaunchArgs: DEFAULT_LAUNCH_ARGS })
+    },
+    {
+      tab: 'storage',
+      fields: readOnlyStorageFields(installation)
     },
     {
       pinBottom: true,
