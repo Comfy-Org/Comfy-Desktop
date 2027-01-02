@@ -12,6 +12,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../lib/fetch', () => ({ fetchJSON: vi.fn(), forgetCachedResponses: vi.fn() }))
 vi.mock('../lib/paths', () => ({ cacheDir: () => '/cache' }))
+vi.mock('../lib/telemetry', () => ({ emit: vi.fn() }))
 vi.mock('../lib/i18n', () => ({
   getAvailableLocales: () => [
     { value: 'en', label: 'English' },
@@ -28,6 +29,7 @@ import path from 'path'
 import type { CatalogWorkflow } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { CLOUD_CONFIG } from '../cloud/config'
 import { fetchJSON, forgetCachedResponses } from '../lib/fetch'
+import { emit } from '../lib/telemetry'
 import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
 import {
   HOME_ROW_SIZE,
@@ -51,6 +53,7 @@ import {
 } from './workflows'
 
 const mockedFetchJSON = vi.mocked(fetchJSON)
+const mockedEmit = vi.mocked(emit)
 const mockedForgetCachedResponses = vi.mocked(forgetCachedResponses)
 const mockedReadSaved = vi.mocked(readFileSafeAsync)
 const mockedWriteSaved = vi.mocked(writeFileSafeAsync)
@@ -88,10 +91,26 @@ function isTemplateIndexRequest(url: string): boolean {
   return new URL(url).pathname === '/templates/index.json'
 }
 
-function catalogRequests(): string[] {
+function isPlacementRequest(url: string): boolean {
+  return new URL(url).searchParams.has('placement')
+}
+
+function itemsRequests(): string[] {
   return mockedFetchJSON.mock.calls
     .map(([url]) => url)
     .filter((url) => new URL(url).pathname === '/api/v1/catalog/items')
+}
+
+function catalogRequests(): string[] {
+  return itemsRequests().filter((url) => !isPlacementRequest(url))
+}
+
+function placementRequests(): string[] {
+  return itemsRequests().filter(isPlacementRequest)
+}
+
+function httpError(status: number): Error {
+  return Object.assign(new Error(`HTTP ${status}`), { status })
 }
 
 function serveCatalogPagesInTurn(...pages: unknown[]): void {
@@ -103,12 +122,18 @@ function serveCatalogPagesInTurn(...pages: unknown[]): void {
 }
 
 function serveCatalog(pages: {
+  placed?: unknown[] | Error
   desktop: unknown[]
   everything: unknown[]
   templates?: Record<string, unknown>[]
 }): void {
   mockedFetchJSON.mockImplementation(async (url) => {
     if (isTemplateIndexRequest(url)) return templateIndex(pages.templates)
+    if (isPlacementRequest(url)) {
+      const placed = pages.placed ?? httpError(400)
+      if (placed instanceof Error) throw placed
+      return { items: placed }
+    }
     const surface = new URL(url).searchParams.get('surface')
     return { items: surface === 'desktop_starters' ? pages.desktop : pages.everything }
   })
@@ -401,6 +426,7 @@ describe('Home example workflows from the Comfy content catalog', () => {
   it('reads further catalog pages until the Home row is full, and stops after a few', async () => {
     mockedFetchJSON.mockImplementation(async (url) => {
       if (isTemplateIndexRequest(url)) return templateIndex()
+      if (isPlacementRequest(url)) throw httpError(400)
       const cursor = Number(new URL(url).searchParams.get('cursor') ?? 0)
       return {
         items: [
@@ -442,6 +468,7 @@ describe('Home example workflows from the Comfy content catalog', () => {
     const firstPageCount = HOME_ROW_SIZE + 8
     mockedFetchJSON.mockImplementation(async (url) => {
       if (isTemplateIndexRequest(url)) return templateIndex()
+      if (isPlacementRequest(url)) throw httpError(400)
       if (new URL(url).searchParams.has('cursor')) throw new Error('HTTP 503')
       return {
         items: Array.from({ length: firstPageCount }, (_, index) =>
@@ -582,6 +609,99 @@ describe('Home example workflows from the Comfy content catalog', () => {
     mockedFetchJSON.mockRejectedValue(new Error('HTTP 503'))
 
     await expect(listHomeWorkflows('en')).rejects.toThrow('HTTP 503')
+  })
+})
+
+describe('Home workflows from the published placement list', () => {
+  const FALLBACK_EVENT = 'comfy.platform.catalog.home_placement_fallback_used'
+
+  function ids(cards: CatalogWorkflow[]): string[] {
+    return cards.map(({ id }) => id)
+  }
+
+  function desktopRow(count: number): Record<string, unknown>[] {
+    return Array.from({ length: count }, (_, index) => catalogItem({ uid: `starter-${index}` }))
+  }
+
+  it('asks the catalog for the Home placement list of workflows', async () => {
+    serveCatalog({ placed: [catalogItem({ uid: 'placed' })], desktop: [], everything: [] })
+
+    await listHomeWorkflows('en')
+
+    const [request] = placementRequests()
+    expect(Object.fromEntries(new URL(request!).searchParams)).toEqual({
+      type: 'workflow',
+      placement: 'desktop.home.workflows',
+      limit: String(HOME_WORKFLOW_LIMIT)
+    })
+  })
+
+  it('shows the placed workflows in the order the catalog sends them', async () => {
+    serveCatalog({
+      placed: ['third', 'first', 'second'].map((uid) => catalogItem({ uid })),
+      desktop: desktopRow(HOME_ROW_SIZE),
+      everything: []
+    })
+
+    expect(ids(await listHomeWorkflows('en'))).toEqual(['third', 'first', 'second'])
+    expect(catalogRequests()).toEqual([])
+    expect(mockedEmit).not.toHaveBeenCalled()
+  })
+
+  it('shows fewer cards than a row when fewer workflows are placed, and fills no place', async () => {
+    serveCatalog({
+      placed: [catalogItem({ uid: 'only-pick' })],
+      desktop: desktopRow(HOME_ROW_SIZE),
+      everything: desktopRow(HOME_ROW_SIZE)
+    })
+
+    expect(ids(await listHomeWorkflows('en'))).toEqual(['only-pick'])
+  })
+
+  it('still leaves out placed workflows that are not native templates or need custom nodes', async () => {
+    serveCatalog({
+      placed: [
+        catalogItem({ uid: 'hub-only', data: { title: 'Not a template' } }),
+        catalogItem({ uid: 'custom', data: { requires_custom_nodes: ['kjnodes'] } }),
+        catalogItem({ uid: 'native' })
+      ],
+      desktop: desktopRow(HOME_ROW_SIZE),
+      everything: []
+    })
+
+    expect(ids(await listHomeWorkflows('en'))).toEqual(['native'])
+  })
+
+  it('uses the Desktop starters and reports it when the catalog refuses the placement read', async () => {
+    serveCatalog({ placed: httpError(400), desktop: desktopRow(2), everything: [] })
+
+    expect(ids(await listHomeWorkflows('en'))).toEqual(['starter-0', 'starter-1'])
+    expect(mockedEmit.mock.calls).toEqual([[FALLBACK_EVENT, { reason: 'error', status: 400 }]])
+  })
+
+  it('uses the Desktop starters and reports it when the placement read fails', async () => {
+    serveCatalog({ placed: new Error('socket hang up'), desktop: desktopRow(1), everything: [] })
+
+    expect(ids(await listHomeWorkflows('en'))).toEqual(['starter-0'])
+    expect(mockedEmit.mock.calls).toEqual([[FALLBACK_EVENT, { reason: 'error' }]])
+  })
+
+  it('uses the Desktop starters and reports it when no list is published', async () => {
+    serveCatalog({ placed: [], desktop: desktopRow(1), everything: [] })
+
+    expect(ids(await listHomeWorkflows('en'))).toEqual(['starter-0'])
+    expect(mockedEmit.mock.calls).toEqual([[FALLBACK_EVENT, { reason: 'empty' }]])
+  })
+
+  it('uses the Desktop starters and reports it when no placed workflow can show on Desktop', async () => {
+    serveCatalog({
+      placed: [catalogItem({ uid: 'hub-only', data: { title: 'Not a template' } })],
+      desktop: desktopRow(1),
+      everything: []
+    })
+
+    expect(ids(await listHomeWorkflows('en'))).toEqual(['starter-0'])
+    expect(mockedEmit.mock.calls).toEqual([[FALLBACK_EVENT, { reason: 'none_native' }]])
   })
 })
 

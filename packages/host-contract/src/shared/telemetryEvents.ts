@@ -91,6 +91,9 @@ export const EVENTS = {
     CHECKOUT_OPENED: 'comfy.platform.billing.checkout_opened',
     TIER_CHANGED: 'comfy.platform.billing.tier_changed'
   },
+  CATALOG: {
+    HOME_PLACEMENT_FALLBACK_USED: 'comfy.platform.catalog.home_placement_fallback_used'
+  },
   CLOUD: {
     ENTERED: 'comfy.platform.cloud.entered'
   },

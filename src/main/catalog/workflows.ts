@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import semver from 'semver'
 import { readOpenRequest } from '../apps/openRequest'
 import { fetchJSON, forgetCachedResponses } from '../lib/fetch'
+import * as telemetry from '../lib/telemetry'
 import { getAvailableLocales } from '../lib/i18n'
 import { cacheDir } from '../lib/paths'
 import { readFileSafeAsync, writeFileSafeAsync } from '../lib/safe-file'
@@ -19,6 +20,7 @@ import type {
   CatalogWorkflowMedia
 } from '@comfyorg/desktop-host-contract/src/types/ipc'
 import { badgesFrom } from '@comfyorg/desktop-host-contract/src/shared/catalogBadges'
+import { EVENTS } from '@comfyorg/desktop-host-contract/src/shared/telemetryEvents'
 import { parseCatalogHardware } from '@comfyorg/desktop-host-contract/src/shared/templateSearch'
 import { runsOnCloud } from '@comfyorg/desktop-host-contract/src/shared/catalogCloud'
 import {
@@ -49,6 +51,7 @@ const CATALOG_MEDIA_PATH_PREFIX = '/catalog-media/'
 const CATALOG_MEDIA_API_PATH_PREFIX = '/api/v1/catalog/media/'
 const CATALOG_ITEMS_PATH = '/api/v1/catalog/items'
 const DESKTOP_SURFACE = 'desktop_starters'
+const HOME_PLACEMENT = 'desktop.home.workflows'
 const FETCH_TIMEOUT_MS = 8000
 const OVERLAY_TTL_MS = 60 * 1000
 const CACHE_TTL_MS = 10 * 60 * 1000
@@ -150,6 +153,12 @@ export function catalogWorkflowsUrl(
   if (surface) url.searchParams.set('surface', surface)
   url.searchParams.set('limit', String(limit))
   if (cursor) url.searchParams.set('cursor', cursor)
+  return url.toString()
+}
+
+function homePlacementUrl(): string {
+  const url = new URL(catalogWorkflowsUrl(null))
+  url.searchParams.set('placement', HOME_PLACEMENT)
   return url.toString()
 }
 
@@ -796,6 +805,18 @@ async function fetchTemplateIndex(): Promise<TemplateIndex> {
   }
 }
 
+function nativeWorkflowsFrom(
+  items: unknown[],
+  locale: string,
+  templates: TemplateIndex
+): ResolvedWorkflow[] {
+  const native = items.filter((item) => isNativeTemplate(item, templates))
+  return workflowsFrom(
+    native.map((item) => withTemplateFacts(item, templates)),
+    locale
+  )
+}
+
 async function homeTemplates(
   surface: string | null,
   locale: string,
@@ -806,21 +827,43 @@ async function homeTemplates(
   for (let pages = 0; pages < MAX_HOME_CATALOG_PAGES; pages++) {
     const url = catalogWorkflowsUrl(surface, CATALOG_PAGE_SIZE, cursor)
     const page = catalogPage(await fetchPage(url))
-    const native = page.items.filter((item) => isNativeTemplate(item, templates))
-    found.push(
-      ...workflowsFrom(
-        native.map((item) => withTemplateFacts(item, templates)),
-        locale
-      )
-    )
+    found.push(...nativeWorkflowsFrom(page.items, locale, templates))
     if (page.nextCursor === null || uniqueWorkflows(found).length >= HOME_ROW_SIZE) break
     cursor = page.nextCursor
   }
   return uniqueWorkflows(found).slice(0, HOME_WORKFLOW_LIMIT)
 }
 
+type HomePlacementFallback = 'empty' | 'none_native' | 'error'
+
+function reportHomePlacementFallback(reason: HomePlacementFallback, err?: unknown): void {
+  const status = asRecord(err)?.status
+  telemetry.emit(EVENTS.CATALOG.HOME_PLACEMENT_FALLBACK_USED, {
+    reason,
+    ...(typeof status === 'number' && { status })
+  })
+}
+
+async function placedHomeWorkflows(
+  locale: string,
+  templates: TemplateIndex
+): Promise<ResolvedWorkflow[] | null> {
+  try {
+    const { items } = catalogPage(await fetchPage(homePlacementUrl()))
+    const placed = uniqueWorkflows(nativeWorkflowsFrom(items, locale, templates))
+    if (placed.length > 0) return placed
+    reportHomePlacementFallback(items.length === 0 ? 'empty' : 'none_native')
+  } catch (err) {
+    console.warn('[catalog] could not read the Home placement list:', err)
+    reportHomePlacementFallback('error', err)
+  }
+  return null
+}
+
 async function fetchHomeWorkflows(locale: string): Promise<ResolvedWorkflow[]> {
   const templates = await fetchTemplateIndex()
+  const placed = await placedHomeWorkflows(locale, templates)
+  if (placed !== null) return placed
   const forDesktop = await homeTemplates(DESKTOP_SURFACE, locale, templates)
   return forDesktop.length > 0 ? forDesktop : homeTemplates(null, locale, templates)
 }
