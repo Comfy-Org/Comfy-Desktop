@@ -1,7 +1,8 @@
-import { EventEmitter } from 'events'
+import { EventEmitter, once } from 'events'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { PassThrough } from 'stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { R2_BASE_URL, R2_MIRROR_BASE_URL } from './r2Mirror'
 
@@ -41,7 +42,7 @@ vi.mock('electron', () => ({
   }
 }))
 
-import { download } from './download'
+import { download, downloadMetaPath } from './download'
 
 function makeResponse(
   statusCode: number,
@@ -98,6 +99,17 @@ describe('download — R2 mirror fallback for binaries', () => {
     expect(fs.readFileSync(dest, 'utf-8')).toBe('ok-via-mirror')
   })
 
+  it('reports cancellation while the mirror is downloading instead of the primary error', async () => {
+    const controller = new AbortController()
+    const result = download(PRIMARY_BIN, path.join(tmpDir, 'bundle.7z'), null, {
+      signal: controller.signal
+    })
+    requests[0]!.emit('error', new Error('connection reset'))
+    expect(requests[1]?.__url).toBe(MIRROR_BIN)
+    controller.abort()
+    await expect(result).rejects.toThrow('Download cancelled')
+  })
+
   it('rejects with the primary error when both legs fail', async () => {
     const dest = path.join(tmpDir, 'bundle.7z')
     const p = download(PRIMARY_BIN, dest, null)
@@ -147,6 +159,7 @@ describe('download — no-progress watchdog', () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.useRealTimers()
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
@@ -159,6 +172,110 @@ describe('download — no-progress watchdog', () => {
     req.emit('response', res)
     return res
   }
+
+  function startWithSlowDisk(signal?: AbortSignal, url = URL) {
+    const dest = path.join(tmpDir, 'bundle.7z')
+    const file = fs.createWriteStream(dest, { highWaterMark: 1 })
+    vi.spyOn(fs, 'createWriteStream').mockReturnValueOnce(file)
+    const response = Object.assign(new PassThrough(), {
+      statusCode: 200,
+      headers: { 'content-length': '4' }
+    })
+    const progress = vi.fn()
+    const result = download(url, dest, progress, { idleTimeoutMs: 1000, signal })
+    const request = requests[0]!
+    request.emit('response', response)
+    response.write('ab')
+    return { dest, file, response, request, result, progress }
+  }
+
+  it('waits for the file to drain before reading more bytes, even past the network timeout', async () => {
+    const { dest, response, request, result, progress } = startWithSlowDisk()
+    response.end('cd')
+    vi.advanceTimersByTime(2000)
+
+    expect(progress).toHaveBeenCalledTimes(1)
+    expect(request.abort).not.toHaveBeenCalled()
+    await expect(result).resolves.toBe(dest)
+    expect(progress).toHaveBeenLastCalledWith(expect.objectContaining({ receivedBytes: 4 }))
+    expect(fs.readFileSync(dest, 'utf8')).toBe('abcd')
+  })
+
+  it('restarts the network timeout once the file can accept data again', async () => {
+    const { file, response, result } = startWithSlowDisk()
+    const rejection = expect(result).rejects.toThrow(/stalled/i)
+    vi.advanceTimersByTime(900)
+    await once(file, 'drain')
+    expect(response.isPaused()).toBe(false)
+    vi.advanceTimersByTime(900)
+    expect(requests[0]!.abort).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(100)
+    await rejection
+  })
+
+  it('does not resume or time out a cancelled download when a late write drains', async () => {
+    const controller = new AbortController()
+    const { file, response, request, result } = startWithSlowDisk(controller.signal)
+    const resumed = vi.spyOn(response, 'resume')
+    controller.abort()
+    file.emit('drain')
+    vi.advanceTimersByTime(2000)
+
+    await expect(result).rejects.toThrow(/cancelled/i)
+    expect(resumed).not.toHaveBeenCalled()
+    expect(request.abort).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['request', 'response'] as const)(
+    'closes the partial file before a retry after a %s error under backpressure',
+    async (source) => {
+      const transfer = startWithSlowDisk()
+      const { file, response, result, dest } = transfer
+      const resumed = vi.spyOn(response, 'resume')
+      transfer[source].emit('error', new Error('connection reset'))
+      file.emit('drain')
+
+      await expect(result).rejects.toThrow('connection reset')
+      expect(file.closed).toBe(true)
+      expect(resumed).not.toHaveBeenCalled()
+      expect(fs.readFileSync(dest, 'utf8')).toBe('ab')
+      expect(fs.existsSync(downloadMetaPath(dest))).toBe(true)
+    }
+  )
+
+  it('aborts the request if the disk fails while the response is paused', async () => {
+    const { file, request, result } = startWithSlowDisk()
+    file.destroy(new Error('no space left on device'))
+    await expect(result).rejects.toThrow('no space left on device')
+    expect(request.abort).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the partial file and skips the mirror when cancelled while flushing a failed request', async () => {
+    settingsState['useChineseMirrors'] = true
+    const controller = new AbortController()
+    const { dest, request, result } = startWithSlowDisk(controller.signal, PRIMARY_BIN)
+
+    request.emit('error', new Error('connection reset'))
+    controller.abort()
+
+    await expect(result).rejects.toThrow('Download cancelled')
+    expect(requests).toHaveLength(1)
+    expect(fs.readFileSync(dest, 'utf8')).toBe('ab')
+    expect(fs.existsSync(downloadMetaPath(dest))).toBe(true)
+  })
+
+  it('does not start a mirror download after a pending write rejects the transfer', async () => {
+    settingsState['useChineseMirrors'] = true
+    const { file, request, result } = startWithSlowDisk(undefined, PRIMARY_BIN)
+    const closed = new Promise<void>((resolve) => file.once('close', resolve))
+
+    request.emit('error', new Error('connection reset'))
+    file.destroy(new Error('no space left on device'))
+
+    await expect(result).rejects.toThrow('no space left on device')
+    await closed
+    expect(requests).toHaveLength(1)
+  })
 
   it('aborts and rejects when no bytes arrive within idleTimeoutMs', async () => {
     const dest = path.join(tmpDir, 'model.safetensors')
