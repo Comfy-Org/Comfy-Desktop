@@ -1,10 +1,10 @@
 {
   "summary": "Desktop Home driven with Playwright against a local catalog-api and ingest built from cloud feat/catalog-placement-hub-order (27aa58c85f2) and from cloud main (dc86070610a), seeded with 1,039 production workflows. Lists published through PUT /api/v1/catalog/placements/desktop.home.workflows.",
   "counts": {
-    "pass": 8,
+    "pass": 13,
     "fail": 0,
     "escalated": 0,
-    "inconclusive": 1
+    "inconclusive": 2
   },
   "claims": [
     {
@@ -68,6 +68,47 @@
       "assert_kind": "mechanical",
       "result": "inconclusive",
       "why_inconclusive": "Not driven in the app. Covered only by the unchanged catalog unit tests."
+    },
+    {
+      "claim": "Chinese Desktop (language zh) shows the same 10 cards in the same order as English, with Chinese titles",
+      "screenshot": "shots/tip-zh.png",
+      "trace": "trace-tip-zh.zip",
+      "assert_kind": "mechanical",
+      "result": "pass"
+    },
+    {
+      "claim": "Japanese setting (language ja): Desktop has no Japanese strings, so the app and the cards fall back to English, in the same order",
+      "screenshot": "shots/tip-ja.png",
+      "trace": "trace-tip-ja.zip",
+      "assert_kind": "mechanical",
+      "result": "pass"
+    },
+    {
+      "claim": "Workflows page full walk across a list publish between page 1 and page 2: 11 pages, all 200, 685 of 685 received, 0 repeated, 0 hidden; Desktop lists 684 unique (1 needs custom nodes, as today); Templates page renders, no crash",
+      "screenshot": "shots/walk-across-publish.png",
+      "trace": "trace-walk-across-publish.zip",
+      "assert_kind": "mechanical",
+      "result": "pass"
+    },
+    {
+      "claim": "Signed in, Home keeps the list order",
+      "assert_kind": "mechanical",
+      "result": "inconclusive",
+      "why_inconclusive": "Code-proven, not screen-proven. No signed-in state can be made without a real account. homeWorkflowsFor(list, false) returns the list order (shell-ui 0.7.0 homeWorkflows.ts:14-20, HomeFeatured.vue:94); platform test HomeView.apps.test.ts:540, not run here."
+    },
+    {
+      "claim": "Old build (PR base d7702f115) against list revision 2: main sends Home the 8 placed workflows that are native templates first, then today's order (26 in all); signed out, the row shows 12 cards led by the 4 local picks, and the 4 API picks do not appear",
+      "screenshot": "shots/old-main-build.png",
+      "trace": "trace-old-main-build.zip",
+      "assert_kind": "mechanical",
+      "result": "pass"
+    },
+    {
+      "claim": "New build against the same revision 2: main sends only the 8 placed native workflows; signed out, the row shows those 8, local first, with no fill and no event",
+      "screenshot": "shots/new-build-rev2.png",
+      "trace": "trace-new-build-rev2.zip",
+      "assert_kind": "mechanical",
+      "result": "pass"
     }
   ],
   "escalations": []
